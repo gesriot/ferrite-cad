@@ -1,29 +1,13 @@
 # §25G — закреплённая вершина собственного Line-профиля
 
-[Точный request/result и UI-контракт](sketch-constraints-copy.md),
-[проверки и ограничения](fixed-sketch-vertex-verification.md).
-Fixed закрепляет **один** endpoint одного сохранённого Line профиля в заданных
-конечных X/Y миллиметрах через существующий `SketchConstraintRule::Fixed`,
-существующий перевод в solver и прежнюю операцию `edit-sketch-constraints-copy`.
-Новой команды, нового writer, rebuild или publish здесь нет.
+Откройте **Edit sketch…**. Выберите конец линии и нажмите **Fix**. Закрепление удерживает этот конец в показанном положении. Завершите правку кнопкой **Finish**.
 
-Три разные вещи, которые этот срез намеренно не смешивает:
+Правила выбора и черновой истории описаны в [режиме эскиза](sketch-mode.md#constraints-and-dimensions). Ниже сохранён рецепт для версии этого среза.
 
-* **Stored coordinates** — то, что записано в `.fcad` и что discovery отдаёт в
-  `constraint_edit.curves`. Они остаются исходными данными solver и **не**
-  перезаписываются его решением ни при одной публикации.
-* **Solved coordinates** — presentation одного rebuild. Их измеряют по телу
-  (STL/FBX), а не читают из stored curves.
 * **Degrees of freedom** — измеренный результат solve. H/V плюс две длины дают
   полностью размерный прямоугольник с DOF 2 (две трансляции); один Fixed
   endpoint снимает ровно эти две степени и даёт DOF 0. Снятие закрепления
   возвращает DOF 2.
-
-Ограничения среза: не более одного Fixed на профиль, только собственные XY Line
-polygons с одним positive literal Blind/NewBody, прежние H/V + Line length +
-adjacent Coincident closure. Нет отверстий, новых форм, нескольких закреплений,
-произвольных ограничений, live solver drag, in-place Save и persistent undo.
-Coordinate edit, drag и Snap constrained Sketch по-прежнему недоступны.
 
 Ниже запускаемый рецепт через публичный CLI: create → H/V + размеры →
 inspect UUID/version → Fixed copy → cold rebuild → независимый STL/FBX →
@@ -193,9 +177,4 @@ print(json.dumps({"artifacts": str(root), "pinned_mm": [lo[:2], hi[:2]],
                   "dof": {"dimensioned": 2, "pinned": 0, "unpinned": 2}}, ensure_ascii=False))
 ```
 
-`solve.degrees_of_freedom` — измеренный результат одного cold rebuild
-опубликованной копии, а не обещание. Отдельные inspect/export читают отдельные
-snapshots. Constraint-copy защищён полным `--expect-version`; экспорты такого
-guard не имеют. При отказе/конфликте новой копии нет. Exit 7 после publish
-оставляет копию целой, повтор запрещён без проверки назначения. UI собирает тот
-же ordered request до публикации; отдельных CLI-команд для UI-жестов нет.
+[Исходная проверка и результаты на прежнем интерфейсе](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/fixed-sketch-vertex.md).

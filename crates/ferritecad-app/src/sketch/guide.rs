@@ -4,7 +4,7 @@
 
 /// How far from a guide the pointer may be, measured across it, and still hold it,
 /// in logical points. The distance to the guide, never to its origin: the pointer
-/// may be as far along it as the canvas goes.
+/// may be as far along it as the viewport goes.
 pub(super) const APERTURE_POINTS: f64 = 8.0;
 /// The held guide is kept until another is nearer by **more than** this; a first
 /// choice treats the guides within **strictly less** than this of the nearest as one

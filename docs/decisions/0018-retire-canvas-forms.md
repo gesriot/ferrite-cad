@@ -1,6 +1,6 @@
 # 18. Retire the 2D canvas forms
 
-**Status:** accepted design.
+**Status:** implemented. The creation, saved-curve and constraint canvas forms have been retired.
 
 ## Decision
 

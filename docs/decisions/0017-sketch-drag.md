@@ -2,8 +2,8 @@
 
 **Status:** accepted design.
 
-[ADR 0018](0018-retire-canvas-forms.md) retires the separate saved vertex, circle
-and annulus forms; their replacements use the viewport sketch draft.
+[ADR 0018](0018-retire-canvas-forms.md) retires the separate saved vertex, circle,
+annulus and constraint forms; their replacements use the viewport sketch draft.
 
 ## Who owns the gesture
 

@@ -2506,7 +2506,7 @@ presentation и report. UI draft и text/JSON CLI используют ту же
 Coordinate drag/Snap constrained Sketch остаются запрещены. Нет произвольных
 families, dimensions, live solver, in-place Save или persistent undo.
 [Точный контракт и рецепт](sketch-constraints-copy.md),
-[локальные доказательства и ограничения](sketch-constraints-copy-verification.md).
+[локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/sketch-constraints-copy-verification.md).
 CI базы и локальные проверки нового незакоммиченного diff учитываются отдельно;
 новые gates включены в существующий runtime workflow.
 
@@ -2525,7 +2525,7 @@ Clear непустого запроса дают один шаг. Отказ, в
 Undo/Redo остаются видимыми над каталогами и выключены при job. Прежние request,
 validator, worker и CLI сохраняются, solver при работе с историей не запускается.
 [Контракт](sketch-constraints-copy.md#25e-1-история-несохранённого-hv-draft),
-[локальные проверки и ограничения](constraint-draft-history-verification.md).
+[локальные проверки и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/constraint-draft-history-verification.md).
 Независимое ревью не потребовало изменений кода: 39 native app tests, пять
 исполненных stub draft tests и один явный native skip, fmt/clippy прошли.
 Повторный GUI проверил историю Add/Remove/Clear, Save Cancel и обе публикации;
@@ -2543,7 +2543,7 @@ UI `Edit constraints` применяет длину отдельным Add, бе
 Неприменённое поле и selection не входят в bounded историю. Native gates проверяют
 60×30×10 mm / 18000 mm³, наклонную длину, exact removal/replacement, реальный solver
 conflict, сохранность и delivery. [Контракт и рецепт](line-length-constraints.md),
-[локальные доказательства](line-length-constraints-verification.md).
+[локальные доказательства](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/line-length-constraints-verification.md).
 Изменения оставлены unstaged/uncommitted для независимого ревью; CI базы отдельно.
 
 Независимое ревью §25F сохранило production-код. Повторены 367 domain/job/eval,
@@ -2564,7 +2564,7 @@ CI исправленного head/merge учитывается отдельно
 после отмены замены недоступен тем же validator. CLI/jobs/schema не менялись:
 новая длина получает UUID только при реальной публикации общей операции.
 [Контракт](sketch-constraints-copy.md#25f-1-замена-сохранённой-длины),
-[локальные проверки](replace-line-length-ui.md). Изменения оставлены
+[локальные проверки](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/replace-line-length-ui.md). Изменения оставлены
 unstaged/uncommitted для независимого ревью; CI базы отдельно.
 
 Независимое ревью §25F-1 дополнило исполняемые проверки отказа общего validator
@@ -2600,7 +2600,7 @@ reopen, 60×30×10 mm / 18000 mm³, положение закреплённой 
 остаются запрещены; отверстий, новых форм, нескольких закреплений, произвольных
 ограничений, live solver drag, in-place Save и persistent undo нет.
 [Контракт и рецепт](fixed-sketch-vertex.md),
-[локальные доказательства и ограничения](fixed-sketch-vertex-verification.md).
+[локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/fixed-sketch-vertex-verification.md).
 Независимое ревью исправило потерю circle-черновика при Cancel во время
 сохранения, добавило C++/Rust проверки offsets ABI, сравнение всех SQL-ячеек
 и проверку cache miss/hit в разных сессиях. CI head и merge учитывается по
@@ -2647,7 +2647,7 @@ cold reopen, квадрат 60×60×10 mm / 36000 mm³, замену ведущ�
 дуг, отверстий, Parallel, Perpendicular, live solver drag, in-place Save и
 persistent undo нет; coordinate drag/Snap constrained Sketch остаются запрещены.
 [Контракт и рецепт](equal-line-lengths.md),
-[локальные доказательства и ограничения](equal-line-lengths-verification.md).
+[локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/equal-line-lengths-verification.md).
 Независимое ревью исправило потерю circle-черновика при Cancel во время
 сохранения, добавило C++/Rust проверки offsets ABI, сравнение всех SQL-ячеек
 и проверку cache miss/hit в разных сессиях. CI head и merge учитывается по
@@ -2707,7 +2707,7 @@ redundant и настоящий solver conflict с typed diagnostics. Окруж
 и persistent undo нет; coordinate drag/Snap constrained Sketch остаются
 запрещены.
 [Контракт и рецепт](line-pair-orientation.md),
-[локальные доказательства и ограничения](line-pair-orientation-verification.md).
+[локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/line-pair-orientation-verification.md).
 Независимое ревью усилило сопоставление request → обе опубликованные Lines,
 добавило пять новых FBX в существующую pinned-reader кампанию CI и исправило
 учёт stub/domain skips. Native, настоящий stub, Markdown-рецепт и 16 малых
@@ -3083,7 +3083,7 @@ UUID, удаление обоих возвращает `edit-circle`, `edit-extr
 отверстия, mouse drag, live solve, boolean Cut, in-place Save и выражения вместо
 literal radius в срез не входят.
 [Контракт и рецепт](circle-radius-constraints.md),
-[локальные доказательства и ограничения](circle-radius-constraints-verification.md).
+[локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/circle-radius-constraints-verification.md).
 Изменения оставлены unstaged/uncommitted для независимого ревью; CI базы
 учитывается отдельно от нового diff. Интерактивный GUI smoke отложен по
 указанию пользователя и не считается пройденным.
@@ -3092,7 +3092,7 @@ literal radius в срез не входят.
 Remove и replacement доступны); скрыты неприменимые Line-действия у Circle.
 Добавлены исполняемые UI/CLI worker parity и отдельная OCCT/no-solver сборка
 в прежнем runtime workflow: 79 exact executions и 36 ufbx чтений на ОС.
-[Протокол ревью](circle-radius-constraints-verification.md#независимое-ревью--2026-09-16).
+[Протокол ревью](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/circle-radius-constraints-verification.md).
 GUI разрешён пользователем, но пока не исполнен из-за заблокированного Mac.
 
 
@@ -3162,7 +3162,7 @@ allowlist. Независимый STL проверяет замкнутость,
 сохранённых строк. Настоящий solver conflict через product request структурно
 недостижим, и это названо, а не изображено.
 [Контракт и рецепт](annular-circle-constraints.md),
-[локальные доказательства и ограничения](annular-circle-constraints-verification.md).
+[локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/annular-circle-constraints-verification.md).
 Изменения оставлены unstaged/uncommitted для независимого ревью; CI базы
 учитывается отдельно от нового diff. Оконный GUI smoke не исполнен: в сессии нет
 инструмента управления нативным интерфейсом macOS (экран при этом не заблокирован).
@@ -3173,7 +3173,7 @@ allowlist. Независимый STL проверяет замкнутость,
 добавление → Undo/Redo → Save Cancel → publish/Open, затем отказ при снятии
 одной Concentric и успешное снятие её с Fixed. GUI/CLI STL и FBX побайтово равны,
 peak footprint 188.08 MiB, swap без роста, exit 0.
-[Подробный протокол](annular-circle-constraints-verification.md#независимое-ревью--2026-09-16).
+[Подробный протокол](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/annular-circle-constraints-verification.md).
 
 
 **§26A — реализован первый настоящий Cut в существующем Body.**
@@ -4387,8 +4387,8 @@ copy…* stays for a clean document. Its availability is the window's own predic
 not a hand-set flag; a solver or Chamfer refusal, a stale form or a cancellation
 accept nothing and keep the draft. No new constraint kind, geometry, solver policy,
 command or JSON. The other copy-only editors remain (obligation 1 above continues).
-[Contract](constraint-session-apply.md),
-[verification and the macOS handoff](constraint-session-apply-verification.md).
+[Contract](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/constraint-session-apply.md),
+[verification and the macOS handoff](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/constraint-session-apply-verification.md).
 
 Independent macOS review of §30C exercised height → constraints → document
 Undo/Redo → Save/Save As, a Chamfer refusal with retained draft/Redo, and circle
@@ -5276,7 +5276,7 @@ redundant relation is not named. The limit it keeps (redundancy is ranked at the
 start positions) is documented, not hidden. Contract, executed recipe, gates, mutations,
 resources and the independent window recipe:
 [collinear-sketch-lines.md](collinear-sketch-lines.md),
-[collinear-sketch-lines-verification.md](collinear-sketch-lines-verification.md).
+[collinear-sketch-lines-verification.md](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/collinear-sketch-lines-verification.md).
 Independent macOS window review passed Add/Undo/Redo, the occupied-pair refusal,
 Save Cancel, session Apply/Undo/Redo, export before Save, exact replacement by
 Parallel, async Open and tab-local draft preservation. The wider form remained
@@ -5453,7 +5453,7 @@ or pointer command in the CLI.
   grows by 112 to 470 of its 768 points).
 
 Contract, decisions, executed gates, mutations, defects found while building, resources and the
-independent window recipe: [constraint-canvas-picking.md](constraint-canvas-picking.md). Independent
+independent window recipe: [constraint-canvas-picking.md](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/constraint-canvas-picking.md). Independent
 review fixed a held click surviving focus loss, cover/uncover or release just outside the canvas; one
 executed failing-first gate demonstrated it. Full native and true-stub repeats each passed 820 tests
 with 4 existing ignored cases; every new required marker was present. The real 2x window checked
@@ -5489,7 +5489,7 @@ capability, FFI, solver equation, jobs operation, CLI request, stored position o
 families keep their selectors.
 
 Contract, decisions, executed gates, mutations, resources, N/A and the independent window recipe:
-[sketch-dimension-labels.md](sketch-dimension-labels.md). Author evidence before publication (no CI of the unstaged diff, no window): 22 kernel-free gates (5 pure, 14 form on
+[sketch-dimension-labels.md](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/sketch-dimension-labels.md). Author evidence before publication (no CI of the unstaged diff, no window): 22 kernel-free gates (5 pure, 14 form on
 real egui events at 1x and 2x, 3 tab) and 2 native session gates (a saved Line length and a saved Circle radius
 chosen by their labels over a stored-guess-versus-solved Sketch, replaced, applied, exported before Save, undone,
 redone, saved and reopened cold against the peer CLI, SQL and payload equal after the one mapping of the fresh
@@ -5535,7 +5535,7 @@ adapter over §31F: no new constraint, document field, schema, capability, FFI, 
 CLI request, stored label position or placement engine; the other families keep their selectors.
 
 Contract, the two decisions, executed gates, mutations, resources, N/A and the independent window recipe:
-[sketch-angle-dimension.md](sketch-angle-dimension.md). Author evidence before publication (no CI of the unstaged
+[sketch-angle-dimension.md](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/sketch-angle-dimension.md). Author evidence before publication (no CI of the unstaged
 diff, no window): 21 kernel-free gates (5 pure, 13 form on real egui events at 1x and 2x, 3 tab) and 1 native
 session gate (a quadrilateral whose stored guess turns ±77.1° and whose saved +100° / −100° angles, the second with
 its first vector reversed, solve it differently; the −100° label chosen under Dimension and replaced by −130°, equal
@@ -5578,7 +5578,7 @@ request, stored marker position or placement engine; an annulus, a mixed profile
 refusals and lists.
 
 Contract, the two decisions, executed gates, mutations, resources, N/A and the independent window recipe:
-[sketch-constraint-markers.md](sketch-constraint-markers.md). Author evidence before publication (no CI of the
+[sketch-constraint-markers.md](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/sketch-constraint-markers.md). Author evidence before publication (no CI of the
 unstaged diff, no window): 22 kernel-free gates (5 pure, 14 form on real egui events at 1x and 2x, 3 tab) and 2 native
 session gates (a rectangle whose guess differs from its solved shape: the EqualLength marker chosen under Rule where it
 shares a place with a Parallel, removed, applied, exported before Save, undone, redone, saved and reopened cold against

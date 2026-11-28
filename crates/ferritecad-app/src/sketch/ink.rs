@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Shared constraint marker and dimension ink for both sketch editors.
+//! Constraint marker and dimension styling in the sketch viewport.
 use super::dimension;
 const SELECTED_COLOUR: egui::Color32 = egui::Color32::from_rgb(90, 175, 255);
 const HOVER_COLOUR: egui::Color32 = egui::Color32::LIGHT_YELLOW;
