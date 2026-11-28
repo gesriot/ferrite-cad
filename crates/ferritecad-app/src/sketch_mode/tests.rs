@@ -505,8 +505,10 @@ pub(crate) mod constraint_tabs;
 mod constraint_widgets;
 pub(crate) mod curve_edits;
 mod gpu;
+mod owned_drawings;
 mod prediction;
 pub(crate) mod round_edits;
+mod rule_tabs;
 pub(crate) mod widgets;
 pub(crate) mod window;
 

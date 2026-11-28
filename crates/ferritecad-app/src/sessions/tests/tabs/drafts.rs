@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! §30P: each tab keeps its own unfinished edit forms. Through the window's own
 //! owners — `Tabs`, each tab's `Sessions`, the window's `Edits` and
-//! `sketch::Editor` (with the constraints editor inside it), the arrival statement
+//! `sketch::Editor`, the arrival statement
 //! `present` and the availability predicates the buttons and handlers share —
 //! without a graphics device.
 
@@ -9,15 +9,9 @@ use super::*;
 use crate::{Loads, exports::Exports};
 use ferritecad_ui::{PointerButton, ViewportEvent};
 
-/// §31K: the canvas drawing of the constraints form follows its tab.
-mod canvas_form;
 /// §30U: Close with an unfinished form.
 mod close_form;
-/// §31L: the saved dimensions of a constraints form follow its tab.
-mod dimension_form;
 mod held_sketch;
-/// §31N: the saved rule markers of a constraints form follow its tab.
-mod marker_form;
 pub(in crate::sessions::tests::tabs) mod model_tree;
 /// §30Q: Open, New and Recover beside these forms, through the same owners.
 mod open_new_recover;
@@ -28,8 +22,6 @@ mod quit_forms;
 /// §30W: window New stays whole through Quit.
 mod quit_new;
 mod tree_commands;
-/// §31M: the saved angles of a constraints form follow its tab.
-mod turn_form;
 
 impl Window {
     /// `App::begin_edit`: the height form on the shown tab's accepted version.
@@ -40,7 +32,7 @@ impl Window {
     }
 
     /// The window's `can_leave_tab`, for this window with nothing else running.
-    fn can_leave(&self) -> bool {
+    pub(crate) fn can_leave(&self) -> bool {
         crate::can_leave_tab(
             &self.creates,
             &Loads::default(),
