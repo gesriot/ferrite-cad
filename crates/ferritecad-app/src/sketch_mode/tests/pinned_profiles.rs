@@ -109,6 +109,63 @@ fn drag_and_fix(
     add(w, ui, id, peer, "Fix", rule);
 }
 
+/// Give an unconstrained cylinder a radius and a fixed centre using the visible handles.
+pub(crate) fn constrain_circle(
+    path: &Path,
+    source: &crate::sketch_facts::Source,
+    id: ObjectId,
+) -> (crate::sketch::Editor, EditRequest, Vec<EditChange>) {
+    let (sketch, mut peer) = stored(path);
+    assert_eq!(id, sketch);
+    assert!(peer.constraints.is_empty());
+    let [curve] = peer.curves.as_slice() else {
+        panic!("one circle")
+    };
+    let circle = curve.id;
+    let SketchGeometry::Circle { center, radius } = curve.geometry else {
+        panic!("circle")
+    };
+    let (mut w, mut ui) = opened(path, id, &peer);
+    assert_eq!(version(&w), source.version);
+    click(&mut w, point(center.x + radius, center.y), false);
+    add(
+        &mut w,
+        &mut ui,
+        id,
+        &mut peer,
+        "Radius",
+        Rule::Radius {
+            curve: circle,
+            radius: Expression::constant(radius).expect("measured radius"),
+        },
+    );
+    set_dimension(&mut w, &mut ui, id, &mut peer, radius, 6.75);
+    drag_and_fix(
+        &mut w,
+        &mut ui,
+        id,
+        &mut peer,
+        SketchPointRef::new(circle, SketchPointSelector::Center),
+        center,
+        point(-3.5, 4.3),
+    );
+    let mut prediction = stored(path).1;
+    prediction.constraints.clone_from(&peer.constraints);
+    assert_eq!(solve(id, &mut prediction), 0);
+    assert_eq!(prediction.curves, peer.curves);
+    let changes: Vec<_> = peer
+        .constraints
+        .into_iter()
+        .map(|constraint| EditChange::AddConstraint {
+            sketch: id,
+            constraint,
+        })
+        .collect();
+    let request = finish(&mut w, &mut ui);
+    assert_eq!(request.changes, changes);
+    (w.creates.sketch, request, changes)
+}
+
 pub(crate) fn pin_circle(
     path: &Path,
     source: &crate::sketch_facts::Source,

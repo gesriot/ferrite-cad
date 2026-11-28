@@ -8,6 +8,98 @@ use super::*;
 use crate::sessions::tests::tabs::{Drawn, Window, plate};
 use ferritecad_ui::ModelEdit;
 
+/// A horizontal and a vertical dimension keep this Parallel from solving. Also construct the
+/// independent worker input, since the refused viewport edit never sends a transaction.
+pub(crate) fn incompatible_parallel(
+    path: &std::path::Path,
+    sketch: ObjectId,
+    sides: [usize; 2],
+) -> (crate::sketch::Editor, EditRequest) {
+    let (_, saved) = super::curve_edits::stored(path);
+    let mut w = open(path, Drawn::Native);
+    enter(&mut w, sketch, ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    w.input
+        .frame(([-12., 1., -1.], [38., 20., 1.]))
+        .expect("frame chamfer plate");
+    for (i, side) in sides.into_iter().enumerate() {
+        let draft = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+        let SketchGeometry::Line { start, end } = draft.state.curves[side].geometry else {
+            panic!("plate side");
+        };
+        click(
+            &mut w,
+            point((start.x + end.x) / 2., (start.y + end.y) / 2.),
+            i == 1,
+        );
+    }
+    let draft = w.creates.sketch.viewport.draft.as_ref().expect("open");
+    assert_eq!(
+        draft.state.selected,
+        sides.map(|i| Selection::Curve(saved.curves[i].id))
+    );
+    let before = draft.state.clone();
+    ui.press(&mut w, "Parallel", false);
+    let draft = w
+        .creates
+        .sketch
+        .viewport
+        .draft
+        .as_ref()
+        .expect("refused draft");
+    assert!(!draft.message.is_empty());
+    assert_eq!(draft.state, before);
+    assert!(draft.undo.is_empty() && draft.redo.is_empty());
+    assert!(pending(&w).is_empty());
+    assert!(w.creates.sketch.viewport.take_request().is_none());
+    let [a, b] = sides.map(|i| {
+        let line = saved.curves[i].id;
+        ferritecad_document::SketchSegmentRef::new(
+            SketchPointRef::new(line, SketchPointSelector::Start),
+            SketchPointRef::new(line, SketchPointSelector::End),
+        )
+    });
+    let request = EditRequest {
+        source: path.to_path_buf(),
+        expected: version(&w),
+        destination: Default::default(),
+        changes: vec![EditChange::AddConstraint {
+            sketch,
+            constraint: SketchConstraint {
+                id: StableEntityId::new(),
+                rule: SketchConstraintRule::Parallel { a, b },
+            },
+        }],
+    };
+    (w.creates.sketch, request)
+}
+
+pub(crate) fn narrow_chamfer_plate(
+    path: &std::path::Path,
+    sketch: ObjectId,
+) -> (crate::sketch::Editor, EditRequest) {
+    let saved = super::curve_edits::stored(path).1;
+    let id = super::saved_polygons::dimension_id(&saved, 41.125);
+    let mut w = open(path, Drawn::Native);
+    enter(&mut w, sketch, ModelEdit::Sketch);
+    w.input
+        .frame(([-80.; 3], [80.; 3]))
+        .expect("show dimensions");
+    let mut ui = Ui::new(&mut w);
+    super::constraint_widgets::click_label(&mut w, &mut ui, id);
+    ui.replace_dimension_text(&mut w, "1");
+    ui.press(&mut w, "Set", false);
+    let request = super::window::finish(&mut w, &mut ui);
+    let set = EditChange::constant(
+        sketch,
+        ferritecad_document::ExpressionSlot::Distance { constraint: id },
+        1.,
+    )
+    .expect("width");
+    assert!(request.changes.contains(&set));
+    (w.creates.sketch, request)
+}
+
 /// Prepare one reversible edit on the shown plate for the window-transition tests.
 pub(crate) fn edit_plate(w: &mut Window) -> Vec<EditChange> {
     let (sketch, saved) = super::curve_edits::stored(&w.sessions.export_path().expect("plate"));

@@ -3470,49 +3470,12 @@ pub(crate) mod tests {
         );
     }
 
-    /// Height, then the constraint form's own widgets, then Undo and Redo, an
-    /// unsaved export, Save and a cold reopen on `source`, each against the
-    /// command line doing the same to the same document; then a branch after Undo.
-    fn native_constraint_gate(
-        root: &Path,
-        source: &Path,
-        height: f64,
-        draft: impl FnOnce(
-            &Path,
-            &crate::sketch_facts::Source,
-            ObjectId,
-        ) -> (crate::constraints::Editor, ferritecad_jobs::EditRequest),
-    ) {
-        native_constraint_gate_with(root, source, height, None, draft);
-    }
-
     /// A name under which a saved model's exports go to the pinned reader, and a reader of
     /// the saved STL of the caller's own.
     type SavedReader<'a> = (&'a str, &'a dyn Fn(&Path, &[u8]));
 
-    /// The same, with a name under which the saved model's exports go to the pinned reader
-    /// (`FCAD_ANALYTIC_ARTIFACTS`, as the Circle and annulus gates') and a reader of the saved
-    /// STL of the caller's own.
-    fn native_constraint_gate_with(
-        root: &Path,
-        source: &Path,
-        height: f64,
-        readers: Option<SavedReader<'_>>,
-        draft: impl FnOnce(
-            &Path,
-            &crate::sketch_facts::Source,
-            ObjectId,
-        ) -> (crate::constraints::Editor, ferritecad_jobs::EditRequest),
-    ) {
-        native_sketch_session(root, source, height, readers, |path, reading, sketch| {
-            let (form, request) = draft(path, reading, sketch);
-            let mut forms = crate::sketch::Editor::default();
-            forms.constraints = form;
-            let changes = request.changes.clone();
-            (forms, request, changes)
-        });
-    }
-
+    /// Apply Height and a viewport rule edit. Check Undo, Redo, unsaved exports, Save, a cold
+    /// reopen and branching after Undo against the same operations through the CLI.
     fn native_sketch_session(
         root: &Path,
         source: &Path,
@@ -3772,64 +3735,15 @@ pub(crate) mod tests {
             return;
         }
         let root = tempfile::tempdir().expect("dir");
+        let bare = root.path().join("bare.fcad");
         let path = root.path().join("dart.fcad");
-        ferritecad_jobs::create_document_with_kernel(
-            ferritecad_jobs::CreateDocumentRequest::new(
-                &path,
-                ferritecad_jobs::NewDocument::SketchExtrude(
-                    ferritecad_document::PolygonExtrusion::new(
-                        vec![[0., 0.], [40., 0.], [10., 10.], [0., 40.]],
-                        10.,
-                    )
-                    .expect("a dart"),
-                ),
-                "test",
-            ),
-            ferritecad_occt::OcctKernel::new,
-            &OperationContext::default(),
-        )
-        .expect("source");
-        // A profile that already holds its closure joints (what removing the last
-        // constraint leaves), so that the angle is the one thing the edit adds.
-        {
-            use ferritecad_document::{
-                AddLineConstraint, AddSketchConstraint, LineConstraintKind, SketchConstraintEdits,
-            };
-            let mut document = Document::open(&path).expect("document");
-            let (sketch, drawing) = ferritecad_fixtures::sketch(&document).expect("Sketch");
-            let curve = drawing.curves[0].id;
-            let prepared = ferritecad_fixtures::constraint_changes(
-                &document,
-                sketch,
-                &SketchConstraintEdits {
-                    remove: vec![],
-                    add: vec![AddSketchConstraint::Line(AddLineConstraint::Line {
-                        curve,
-                        kind: LineConstraintKind::Horizontal,
-                    })],
-                },
-            )
-            .expect("prepare");
-            let horizontal = ferritecad_fixtures::added_constraints(&prepared)
-                .last()
-                .expect("the Horizontal")
-                .id;
-            document.write_changes(&prepared).expect("joints");
-            let prepared = ferritecad_fixtures::constraint_changes(
-                &document,
-                sketch,
-                &SketchConstraintEdits {
-                    remove: vec![horizontal],
-                    add: vec![],
-                },
-            )
-            .expect("prepare");
-            document.write_changes(&prepared).expect("removed");
-            document.close().expect("close");
-        }
-        native_constraint_gate(root.path(), &path, 9.5, |path, source, _| {
-            // Lines 2 and 3, the second vector turned: 110 is -70 from Line 2.
-            crate::constraints::tests::angle::typed_angle_apply(path, source, (2, 3), true, "110")
+        let sketch = crate::sketch_mode::tests::saved_angle::seed_reversed_dart(&bare, &path, 130.);
+        let saved = crate::sketch_mode::tests::curve_edits::stored(&path).1;
+        let angle =
+            crate::sketch_mode::tests::saved_polygons::dimension_id(&saved, 130_f64.to_radians());
+        native_sketch_session(root.path(), &path, 9.5, None, |path, source, id| {
+            assert_eq!(id, sketch);
+            crate::sketch_mode::tests::saved_polygons::set(path, source, sketch, angle, "110")
         });
     }
 
@@ -3903,10 +3817,13 @@ pub(crate) mod tests {
             document.write_changes(&prepared).expect("removed");
             document.close().expect("close");
         }
-        native_constraint_gate(root.path(), &path, 9.5, |path, source, _| {
-            // The rims are Lines 1 and 5.
-            crate::constraints::tests::collinear::collinear_apply(path, source, (1, 5))
-        });
+        native_sketch_session(
+            root.path(),
+            &path,
+            9.5,
+            None,
+            crate::sketch_mode::tests::collinear::join_rims,
+        );
     }
 
     #[test]
@@ -3933,15 +3850,13 @@ pub(crate) mod tests {
             &OperationContext::default(),
         )
         .expect("source");
-        native_constraint_gate(root.path(), &path, 9.5, |path, source, sketch| {
-            crate::constraints::tests::session_apply::typed_circle(
-                path,
-                source,
-                sketch,
-                "6.75",
-                ("-3.5", "4.25"),
-            )
-        });
+        native_sketch_session(
+            root.path(),
+            &path,
+            9.5,
+            None,
+            crate::sketch_mode::tests::pinned_profiles::constrain_circle,
+        );
     }
 
     /// Resize the solved trapezoid, turn its free side and pin the second endpoint.
@@ -4255,37 +4170,31 @@ pub(crate) mod tests {
         assert!(sessions.can_redo());
         move_native(&mut sessions, false);
         let accepted = sessions.export_path().expect("accepted");
-        let reading = crate::sketch_facts::read(&accepted).expect("reading");
-        let stored = reading.constraint_sketches[0]
-            .stored
-            .as_ref()
-            .expect("stored");
+        let (_, stored) = crate::sketch_mode::tests::curve_edits::stored(&accepted);
         let width = stored
             .curves
             .iter()
             .position(|c| {
-                stored_length_of(stored, c.id).is_some_and(|mm| (mm - 41.125).abs() < 1e-9)
+                stored_length_of(&stored, c.id).is_some_and(|mm| (mm - 41.125).abs() < 1e-9)
             })
             .expect("the width Line");
         let height_line = stored
             .curves
             .iter()
-            .position(|c| stored_length_of(stored, c.id).is_some_and(|mm| (mm - 10.5).abs() < 1e-9))
+            .position(|c| {
+                stored_length_of(&stored, c.id).is_some_and(|mm| (mm - 10.5).abs() < 1e-9)
+            })
             .expect("the depth Line");
         let accepted_bytes = std::fs::read(&accepted).expect("accepted bytes");
 
-        // The solver: a horizontal Line parallel to a vertical one. The form cannot
-        // know; the worker says so, and the session did not move. (A session with
-        // a Redo to lose does not lose it.)
+        // The preview refuses before submission. The same incompatible rule offered to the
+        // worker cannot move the accepted version or consume its pending Redo.
         move_native(&mut sessions, true);
         let accepted = sessions.export_path().expect("accepted");
-        let reading = crate::sketch_facts::read(&accepted).expect("reading");
-        let (form, request) = crate::constraints::tests::session_apply::typed_parallel(
+        let (form, request) = crate::sketch_mode::tests::constraint_tabs::incompatible_parallel(
             &accepted,
-            &reading,
             sketch,
-            width + 1,
-            height_line + 1,
+            [width, height_line],
         );
         assert!(sessions.can_redo());
         let said = refused_constraints_native(&mut sessions, &request);
@@ -4299,39 +4208,11 @@ pub(crate) mod tests {
             "a refused edit changed an accepted version"
         );
 
-        // The Chamfer: a width that leaves no room for it is refused where it is
-        // typed (the form offers no Apply), and, past the form, by the worker.
+        // The sketch solves at one millimetre. Its consumer cannot fit the chamfer.
         let accepted = sessions.export_path().expect("accepted");
-        let reading = crate::sketch_facts::read(&accepted).expect("reading");
-        let (form, offered) = crate::constraints::tests::session_apply::replace_length_offers_apply(
-            &accepted,
-            &reading,
-            sketch,
-            width + 1,
-            "1",
-        );
-        assert!(form.active(), "the draft was erased");
-        let mut forged = ferritecad_jobs::EditRequest {
-            changes: crate::transaction_tests::constraint_changes(
-                &(accepted.clone()),
-                sketch,
-                &(form.draft_edits().expect("a draft")),
-            ),
-            source: accepted.clone(),
-            expected: reading.version,
-            destination: PathBuf::new(),
-        };
-        if offered {
-            // The form leaves the judgement to the document: the worker refuses.
-            refused_constraints_native(&mut sessions, &forged);
-        } else {
-            forged.changes = crate::transaction_tests::constraint_changes(
-                &forged.source,
-                sketch,
-                &form.draft_edits().expect("a draft"),
-            );
-            refused_constraints_native(&mut sessions, &forged);
-        }
+        let (form, request) =
+            crate::sketch_mode::tests::constraint_tabs::narrow_chamfer_plate(&accepted, sketch);
+        refused_constraints_native(&mut sessions, &request);
         assert!(form.active());
         drop(root);
     }

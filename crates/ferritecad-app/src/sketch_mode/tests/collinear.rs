@@ -58,6 +58,46 @@ fn pick_rims(w: &mut Window) {
     click(w, midpoints[1], true);
 }
 
+/// Add collinearity to the U that already has its eight closure joints.
+pub(crate) fn join_rims(
+    path: &Path,
+    source: &crate::sketch_facts::Source,
+    sketch: ObjectId,
+) -> (crate::sketch::Editor, EditRequest, Vec<EditChange>) {
+    let (id, saved) = super::curve_edits::stored(path);
+    assert_eq!(id, sketch);
+    assert_eq!(saved.constraints.len(), 8);
+    let mut shown = saved.clone();
+    super::polygon_rules::solve(sketch, &mut shown);
+    let mut w = open(path, Drawn::Native);
+    assert_eq!(version(&w), source.version);
+    w.input
+        .frame(([-10., -10., -20.], [60., 32., 20.]))
+        .expect("U in view");
+    enter(&mut w, id, ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    super::polygon_plates::pair(
+        &mut w,
+        &mut ui,
+        id,
+        &mut shown,
+        ([0, 4], "Collinear"),
+        |a, b| SketchConstraintRule::Collinear { a, b },
+    );
+    let mut predicted = Sketch {
+        constraints: shown.constraints.clone(),
+        ..saved
+    };
+    let mut changes = super::polygon_rules::geometry_for_display(id, &mut predicted, &shown);
+    changes.push(EditChange::AddConstraint {
+        sketch: id,
+        constraint: shown.constraints.last().expect("Collinear").clone(),
+    });
+    let request = finish(&mut w, &mut ui);
+    assert_eq!(request.changes, changes);
+    (w.creates.sketch, request, changes)
+}
+
 /// Build the CLI edit using only the stored sketch and the public solver.
 /// Removing one rule and adding another are separate preview solves in the window.
 fn edit_from_display(
