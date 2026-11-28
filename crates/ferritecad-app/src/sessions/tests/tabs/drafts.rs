@@ -130,36 +130,6 @@ impl Window {
         self.apply_vertices_form()
     }
 
-    /// **Apply constraints** pressed on the shown tab's form and run as
-    /// `App::apply_constraints`.
-    fn apply_constraints_form(&mut self) -> ferritecad_jobs::EditRequest {
-        self.tell_forms();
-        crate::constraints::tests::session_apply::press(
-            &mut self.creates.sketch.constraints,
-            "Apply constraints",
-        );
-        let request = self
-            .creates
-            .sketch
-            .constraints
-            .take_apply_request()
-            .expect("asked");
-        self.accept(request.clone());
-        request
-    }
-
-    /// The shown tab's constraints form, opened and filled through its widgets:
-    /// one Parallel pair of `a` and `b`, as `typed_parallel` presses it.
-    fn constraints_draft(&mut self, a: usize, b: usize) {
-        let current = self.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        let sketch = crate::sketch_mode::tests::curve_edits::sketch_id(&reading);
-        let (editor, _asked) = crate::constraints::tests::session_apply::typed_parallel(
-            &current, &reading, sketch, a, b,
-        );
-        self.creates.sketch.constraints = editor;
-    }
-
     /// Shows `tab` and checks that every tab's unsaved state stayed as it was.
     pub(crate) fn round(&mut self, tab: TabId) {
         assert!(self.can_leave(), "an idle form holds no window");
@@ -1311,11 +1281,8 @@ fn native_drafts_of_two_models_apply_after_returning_and_save_like_the_command_l
     }
 }
 
-/// Two copies of a dimensioned plate, each with a *Replace length* draft — one
-/// pending removal and one addition over the same stored ids — kept across
-/// switches and applied after returning, each to its own tab, like the command
-/// line (the newly added constraint ids are random: they are the only cells set
-/// aside, and only by the existing explicit-new-id comparison).
+/// Two copies of a dimensioned plate keep different edits to the same saved rule. Each tab
+/// publishes its own drawing, including the original constraint identities, like the CLI.
 #[test]
 fn native_replace_length_drafts_of_two_copies_apply_to_their_own_tab_like_the_command_line() {
     if !native() {
@@ -1332,30 +1299,24 @@ fn native_replace_length_drafts_of_two_copies_apply_to_their_own_tab_like_the_co
     std::fs::copy(&path, &b_file).expect("b");
     let sketch = crate::sketch_mode::tests::curve_edits::sketch_id(&source);
     let old: Vec<_> = stored_constraints(&a_file).iter().map(|c| c.id).collect();
-    let mut w = Window::new(Drawn::Native, None);
-    let draft = |w: &mut Window, length: &str| {
-        let current = w.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        let (editor, _) = crate::constraints::tests::session_apply::typed_replace_length(
-            &current, &reading, sketch, 2, length,
-        );
-        w.creates.sketch.constraints = editor;
-        w.creates.sketch.constraints.draft_edits().expect("a draft")
+    use crate::sketch_mode::tests::{
+        cli::cli_edit, constraint_tabs::pending, saved_polygons, widgets::Ui,
     };
-    w.open(&a_file);
-    let a = w.sessions.tab();
-    let a_edits = draft(&mut w, "38.5");
-    assert_eq!((a_edits.remove.len(), a_edits.add.len()), (1, 1));
-    w.open(&b_file);
-    let b_edits = draft(&mut w, "44");
-    assert_eq!(
-        a_edits.remove, b_edits.remove,
-        "one stored id in both copies"
+    let width = saved_polygons::dimension_id(
+        &crate::sketch_mode::tests::curve_edits::stored(&path).1,
+        41.,
     );
-    assert_ne!(a_edits.add, b_edits.add);
+    let mut w = Window::new(Drawn::Native, None);
+    w.open(&a_file);
+    let mut ui = Ui::new(&mut w);
+    let a = w.sessions.tab();
+    let a_edits = saved_polygons::set_on_tab(&mut w, &mut ui, &path, sketch, width, "38.5");
+    w.open(&b_file);
+    let b_edits = saved_polygons::set_on_tab(&mut w, &mut ui, &path, sketch, width, "44");
+    assert_ne!(a_edits, b_edits);
     w.round(a);
-    assert_eq!(w.creates.sketch.constraints.draft_edits(), Some(a_edits));
-    let a_request = w.apply_constraints_form();
+    assert_eq!(pending(&w), a_edits);
+    assert_eq!(w.apply_vertices_form().changes, a_edits);
     assert!(
         w.sessions.dirty()
             && !w
@@ -1366,18 +1327,24 @@ fn native_replace_length_drafts_of_two_copies_apply_to_their_own_tab_like_the_co
     );
     let b = w.tabs.order()[1];
     w.round(b);
-    assert_eq!(w.creates.sketch.constraints.draft_edits(), Some(b_edits));
-    let b_request = w.apply_constraints_form();
+    assert_eq!(pending(&w), b_edits);
+    assert_eq!(w.apply_vertices_form().changes, b_edits);
     assert!(w.save(SaveTarget::InPlace).published);
     w.round(a);
     assert!(w.save(SaveTarget::InPlace).published);
     w.sessions.stop_all();
     w.tabs.stop_all();
-    for (file, request, tag) in [(&a_file, &a_request, "a"), (&b_file, &b_request, "b")] {
+    for (file, changes, tag) in [(&a_file, &a_edits, "a"), (&b_file, &b_edits, "b")] {
         let peer = root.path().join(format!("{tag}-peer.fcad"));
-        constraint_peer(&path, request, root.path(), &peer);
-        let added = same_model_with_explicit_new_ids(file, &peer, sketch, &old, tag);
-        assert_eq!(added.len(), 1, "{tag}: one new constraint");
+        cli_edit(&path, &peer, source.version, changes);
+        assert!(same_model_with_explicit_new_ids(file, &peer, sketch, &old, tag).is_empty());
+        assert_eq!(
+            stored_constraints(file)
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            old
+        );
     }
 }
 

@@ -8,6 +8,37 @@ use super::*;
 use crate::sessions::tests::tabs::{Drawn, Window, plate};
 use ferritecad_ui::ModelEdit;
 
+/// Prepare one reversible edit on the shown plate for the window-transition tests.
+pub(crate) fn edit_plate(w: &mut Window) -> Vec<EditChange> {
+    let (sketch, saved) = super::curve_edits::stored(&w.sessions.export_path().expect("plate"));
+    let mut ui = Ui::new(w);
+    w.input.frame(([-80.; 3], [80.; 3])).expect("frame");
+    enter(w, sketch, ModelEdit::Sketch);
+    if ferritecad_eval::solver_available() {
+        pick_plate_sides(w, &saved, [0, 2]);
+        press_rule(&mut ui, w, "Parallel");
+    } else {
+        ui.press(w, "Point", false);
+        click(w, point(3., 4.), false);
+    }
+    // The next click is in the side panel, outside the sketch picture.
+    w.creates.sketch.viewport.clear_pointer();
+    let changes = pending(w);
+    assert_eq!(changes.len(), 1);
+    changes
+}
+
+pub(crate) fn pending(w: &Window) -> Vec<EditChange> {
+    let draft = w
+        .creates
+        .sketch
+        .viewport
+        .draft
+        .as_ref()
+        .expect("plate draft");
+    draft.changes().expect("pending changes")
+}
+
 #[derive(Clone, Copy)]
 enum Dimension {
     Angle,

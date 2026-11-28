@@ -7,7 +7,7 @@ use super::polygon_rules::{geometry_for_display, solve};
 use super::widgets::{Ui, text};
 use super::window::{enter, finish, open, version};
 use super::*;
-use crate::sessions::tests::tabs::Drawn;
+use crate::sessions::tests::tabs::{Drawn, Window};
 use crate::sketch_facts::Source;
 use ferritecad_document::{Expression, ExpressionSlot};
 use ferritecad_ui::ModelEdit;
@@ -33,6 +33,23 @@ pub(crate) fn set(
     id: StableEntityId,
     typed: &str,
 ) -> (crate::sketch::Editor, EditRequest, Vec<EditChange>) {
+    let mut w = open(path, Drawn::Native);
+    assert_eq!(version(&w), source.version);
+    let mut ui = Ui::new(&mut w);
+    let changes = set_on_tab(&mut w, &mut ui, path, sketch, id, typed);
+    let request = finish(&mut w, &mut ui);
+    assert_eq!(request.changes, changes);
+    (w.creates.sketch, request, changes)
+}
+
+pub(crate) fn set_on_tab(
+    w: &mut Window,
+    ui: &mut Ui,
+    path: &Path,
+    sketch: ObjectId,
+    id: StableEntityId,
+    typed: &str,
+) -> Vec<EditChange> {
     let (stored_id, original) = stored(path);
     assert_eq!(sketch, stored_id);
     let mut shown = original.clone();
@@ -66,21 +83,18 @@ pub(crate) fn set(
     let set = EditChange::constant(sketch, slot, constant).expect("new value");
     let root = tempfile::tempdir().expect("rules-only control");
     let only = root.path().join("value.fcad");
-    cli_edit(path, &only, source.version, std::slice::from_ref(&set));
+    cli_edit(path, &only, version(w), std::slice::from_ref(&set));
     let mut other = stored(&only).1;
     assert_eq!(solve(sketch, &mut other), freedom);
     changes.push(set);
 
-    let mut w = open(path, Drawn::Native);
-    assert_eq!(version(&w), source.version);
-    enter(&mut w, sketch, ModelEdit::Sketch);
+    enter(w, sketch, ModelEdit::Sketch);
     w.input
         .frame(([-80., -65., -1.], [90., 75., 1.]))
         .expect("show all dimensions");
-    let mut ui = Ui::new(&mut w);
-    click_label(&mut w, &mut ui, id);
-    ui.replace_dimension_text(&mut w, typed);
-    ui.press(&mut w, "Set", false);
+    click_label(w, ui, id);
+    ui.replace_dimension_text(w, typed);
+    ui.press(w, "Set", false);
     let state = &w
         .creates
         .sketch
@@ -99,9 +113,8 @@ pub(crate) fn set(
             .degrees_of_freedom(),
         freedom
     );
-    let request = finish(&mut w, &mut ui);
-    assert_eq!(request.changes, changes);
-    (w.creates.sketch, request, changes)
+    assert_eq!(super::constraint_tabs::pending(w), changes);
+    changes
 }
 
 type Line = ([f64; 2], [f64; 2]);
