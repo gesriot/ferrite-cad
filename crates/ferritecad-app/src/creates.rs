@@ -279,17 +279,11 @@ impl Creates {
         self.held_new = None;
     }
 
-    /// The constraints form is the caller of its own Apply, not an operation blocking it.
-    pub(crate) fn can_apply_constraints(&self) -> bool {
-        !self.running() && self.form.is_none() && self.sketch.constraints.active()
-    }
-
     /// The angle form is the caller of its own Apply, not an operation blocking it.
     pub(crate) fn can_apply_angle(&self) -> bool {
         !self.running()
             && self.form.is_none()
             && self.sketch.editing_saved_angle()
-            && !self.sketch.constraints.active()
             && !self.sketch.cuts.active()
             && !self.sketch.fillets.active()
             && !self.sketch.chamfers.active()

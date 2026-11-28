@@ -116,11 +116,7 @@ impl Editor {
             };
             let selected = draft.state.selected.contains(&Selection::Constraint(c.id));
             let hot = self.hovered == Some(Selection::Constraint(c.id));
-            let mut style = if marker {
-                ink::marker_look(selected, hot, false, true)
-            } else {
-                ink::label_look(selected, hot, false, true)
-            };
+            let mut style = ink::label_style(selected, hot, marker);
             if selected {
                 style.0.color = colour(SKETCH_SELECTED_COLOUR);
             }
@@ -187,7 +183,7 @@ fn caption(
     curves: &[ferritecad_document::SketchCurve],
     diameter: bool,
 ) -> Option<(ferritecad_document::Point2, String, bool)> {
-    use crate::sketch::{dimension, marker::Kind};
+    use crate::sketch::dimension;
     use ferritecad_document::{Point2, SketchConstraintRule as R};
     let points = c.rule.points();
     let mut locations = points
@@ -215,13 +211,13 @@ fn caption(
         }
     };
     let mark = match &c.rule {
-        R::Fixed { .. } => Kind::Fixed,
-        R::Horizontal { .. } => Kind::Horizontal,
-        R::Vertical { .. } => Kind::Vertical,
-        R::Parallel { .. } => Kind::Parallel,
-        R::Perpendicular { .. } => Kind::Perpendicular,
-        R::Collinear { .. } => Kind::Collinear,
-        R::EqualLength { .. } => Kind::EqualLength,
+        R::Fixed { .. } => "Fix",
+        R::Horizontal { .. } => "H",
+        R::Vertical { .. } => "V",
+        R::Parallel { .. } => "Par",
+        R::Perpendicular { .. } => "Perp",
+        R::Collinear { .. } => "Col",
+        R::EqualLength { .. } => "Eq",
         R::Coincident { .. } => return Some((anchor, "Coincident".into(), true)),
         R::Distance { distance, .. } => {
             return Some((
@@ -252,5 +248,5 @@ fn caption(
         }
         _ => return None,
     };
-    Some((anchor, mark.short().into(), true))
+    Some((anchor, mark.into(), true))
 }

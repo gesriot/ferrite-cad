@@ -93,19 +93,8 @@ impl Window {
             &self.edits,
             &self.sessions,
         );
-        let constraints = crate::can_apply_constraints(
-            &self.creates,
-            &loads,
-            &exports,
-            &self.edits,
-            &self.sessions,
-        );
         let unsaved = self.sessions.dirty();
         self.creates.sketch.set_test_session(true, sketch, unsaved);
-        self.creates
-            .sketch
-            .constraints
-            .set_session(true, constraints, unsaved);
     }
 
     /// Finish the shown sketch draft through the existing session apply route.

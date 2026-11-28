@@ -179,8 +179,11 @@ fn native_conflicting_sketch_opens_with_named_rules_and_an_unbuilt_dependent() {
     {
         return;
     }
-    let (_root, path, source, curves) = crate::constraints::tests::diameter::round_fixture(&[5.]);
-    let sketch = crate::sketch_mode::tests::curve_edits::sketch_id(&source);
+    let root = tempfile::tempdir().expect("directory");
+    let path = root.path().join("round.fcad");
+    crate::feature_tests::write_round(&path, [12., -7.], &[5.], 15., false);
+    let (sketch, drawing) = crate::sketch_mode::tests::curve_edits::stored(&path);
+    let circle = drawing.curves[0].id;
     let ids = [StableEntityId::new(), StableEntityId::new()];
     let mut document = Document::open(&path).expect("valid document");
     let changes: Vec<_> = ids
@@ -191,7 +194,7 @@ fn native_conflicting_sketch_opens_with_named_rules_and_an_unbuilt_dependent() {
             constraint: ferritecad_document::SketchConstraint {
                 id: *id,
                 rule: ferritecad_document::SketchConstraintRule::Radius {
-                    curve: curves[0],
+                    curve: circle,
                     radius: ferritecad_document::Expression::constant(radius).expect("radius"),
                 },
             },
@@ -244,7 +247,7 @@ fn native_conflicting_sketch_opens_with_named_rules_and_an_unbuilt_dependent() {
         let words = crate::ConstraintWords::of(constraint.id, &constraint.rule);
         assert_eq!(
             words.says,
-            format!("Radius: curve {} has radius {radius} mm", curves[0])
+            format!("Radius: curve {} has radius {radius} mm", circle)
         );
         for expected in [&words.says, &words.identifier] {
             assert!(row.note.contains(expected), "{} lacks {expected}", row.note);
@@ -252,7 +255,7 @@ fn native_conflicting_sketch_opens_with_named_rules_and_an_unbuilt_dependent() {
         }
     }
     assert!(text.contains(&sketch.to_string()));
-    assert!(text.contains(&curves[0].to_string()));
+    assert!(text.contains(&circle.to_string()));
     assert!(!text.contains("No solved constrained sketches"));
     assert_eq!(
         ferritecad_sketch_solver::native_solves(),

@@ -9,8 +9,6 @@ pub(crate) mod dimension;
 pub(crate) mod grid;
 pub(crate) mod guide;
 pub(crate) mod ink;
-pub(crate) mod marker;
-mod navigation;
 mod revolve_angle;
 
 #[derive(Debug, Default)]
@@ -21,10 +19,6 @@ pub(crate) struct Editor {
     pub(crate) sweeps: crate::sweeps::Editor,
     /// Text editing over the current accepted document, following Model selection.
     pub(crate) parameters: crate::parameters::Editor,
-    pub(crate) constraints: crate::constraints::Editor,
-    /// The circular cut form. Its own editor beside the constraint one: a cut
-    /// is added to a body's history, not to a drawing, and it reads a different
-    /// catalogue of the same pinned reading.
     pub(crate) cuts: crate::cuts::Editor,
     /// §28A: the single-edge fillet form, beside the cut one for the same
     /// reason: it adds to a Body's history and reads its own catalogue.
@@ -59,7 +53,6 @@ impl Editor {
     pub(crate) fn only_editing_cut(&self) -> bool {
         self.cuts.editing_saved()
             && self.angle.editing_angle.is_none()
-            && !self.constraints.active()
             && !self.fillets.active()
             && !self.chamfers.active()
     }
@@ -67,7 +60,6 @@ impl Editor {
     pub(crate) fn only_adding_cut(&self) -> bool {
         self.cuts.adding()
             && self.angle.editing_angle.is_none()
-            && !self.constraints.active()
             && !self.fillets.active()
             && !self.chamfers.active()
     }
@@ -75,14 +67,12 @@ impl Editor {
     pub(crate) fn only_adding_fillet(&self) -> bool {
         self.fillets.adding()
             && self.angle.editing_angle.is_none()
-            && !self.constraints.active()
             && !self.cuts.active()
             && !self.chamfers.active()
     }
     pub(crate) fn only_editing_fillet_radius(&self) -> bool {
         self.fillets.editing_radius()
             && self.angle.editing_angle.is_none()
-            && !self.constraints.active()
             && !self.cuts.active()
             && !self.chamfers.active()
     }
@@ -90,14 +80,12 @@ impl Editor {
     pub(crate) fn only_adding_chamfer(&self) -> bool {
         self.chamfers.adding()
             && self.angle.editing_angle.is_none()
-            && !self.constraints.active()
             && !self.cuts.active()
             && !self.fillets.active()
     }
     pub(crate) fn only_editing_chamfer_distance(&self) -> bool {
         self.chamfers.editing_distance()
             && self.angle.editing_angle.is_none()
-            && !self.constraints.active()
             && !self.cuts.active()
             && !self.fillets.active()
     }
@@ -109,7 +97,6 @@ impl Editor {
     }
     pub(crate) fn active(&self) -> bool {
         self.angle.editing_angle.is_some()
-            || self.constraints.active()
             || self.cuts.active()
             || self.fillets.active()
             || self.chamfers.active()
@@ -123,7 +110,6 @@ impl Editor {
         // the frame in between.
         let (begin, unsaved) = (self.can_begin_angle, self.unsaved);
         let angle = self.angle.can_apply_angle;
-        let constraints = self.constraints.session();
         let cuts = self.cuts.session();
         let cuts_add = self.cuts.add_session();
         let fillets = self.fillets.session();
@@ -134,8 +120,6 @@ impl Editor {
         self.can_begin_angle = begin;
         self.angle.can_apply_angle = angle;
         self.unsaved = unsaved;
-        self.constraints
-            .set_session(constraints.0, constraints.1, constraints.2);
         self.cuts.set_session(cuts.0, cuts.1, cuts.2);
         self.cuts.set_add(cuts_add);
         self.fillets.set_session(fillets.0, fillets.1, fillets.2);
@@ -161,7 +145,6 @@ impl Editor {
     /// tab keeps (§30P).
     pub(crate) fn saved_object_open(&self) -> bool {
         self.angle.editing_angle.is_some()
-            || self.constraints.active()
             || self.cuts.active()
             || self.fillets.active()
             || self.chamfers.active()
@@ -169,10 +152,10 @@ impl Editor {
             || self.viewport.active()
             || self.sweeps.active()
     }
-    /// A captured sketch-mode handle or constraint-canvas pan holds window transitions
+    /// A captured sketch-mode handle holds window transitions
     /// until the pointer is released or the gesture is cancelled.
     pub(crate) fn gesturing(&self) -> bool {
-        self.viewport.gesturing() || self.constraints.panning()
+        self.viewport.gesturing()
     }
     pub(crate) fn take_cut_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
         self.cuts.take_request()
@@ -276,14 +259,6 @@ impl Editor {
             self.viewport.draw(ui, running, outcome);
             return;
         }
-        // §31J: a pan whose canvas is no longer drawn (another profile was chosen while
-        // the middle button was held) would hold the window for good.
-        let frame = ui.ctx().cumulative_frame_nr();
-        self.constraints.forget_undrawn(frame);
-        if self.constraints.active() {
-            self.constraints.draw(ui, running);
-            return;
-        }
         if self.cuts.active() {
             self.cuts.set_outcome(outcome);
             self.cuts.draw(ui, running);
@@ -338,64 +313,6 @@ pub(crate) fn finish_angle_edit(
         editor.draft_published(&saved.destination);
     }
     edits.finish(generation, result)
-}
-
-/// Coordinates beyond this are not drawn by the constraint canvas.
-const DRAWABLE_MM: f64 = 1e6;
-
-/// How near a press must be to a vertex or a handle to take it, in egui logical
-/// points: independent of zoom and of the display's pixels per point (§25C).
-const PICK_POINTS: f32 = 9.0;
-
-/// The screen point of the document point `p` (mm) on a canvas `rect` whose
-/// lower-left corner shows `minimum` at `scale` logical points per mm; +Y is up.
-/// The transform of the retained constraint canvas.
-fn canvas_point(rect: egui::Rect, minimum: [f64; 2], scale: f32, p: [f64; 2]) -> egui::Pos2 {
-    rect.left_bottom()
-        + egui::vec2(
-            ((p[0] - minimum[0]) * f64::from(scale)) as f32,
-            -((p[1] - minimum[1]) * f64::from(scale)) as f32,
-        )
-}
-
-/// The document point (mm) under the screen position `pos` of that canvas.
-fn canvas_mm(rect: egui::Rect, minimum: [f64; 2], scale: f32, pos: egui::Pos2) -> [f64; 2] {
-    let origin = rect.left_bottom();
-    [
-        minimum[0] + f64::from(pos.x - origin.x) / f64::from(scale),
-        minimum[1] + f64::from(origin.y - pos.y) / f64::from(scale),
-    ]
-}
-
-/// A canvas's background and millimetre grid; returns the grid step in mm. At most
-/// ~50 lines, even for very small or far-translated drawings.
-fn paint_grid(painter: &egui::Painter, rect: egui::Rect, minimum: [f64; 2], scale: f32) -> f64 {
-    painter.rect_filled(rect, 0., egui::Color32::from_gray(25));
-    let grid = 10_f64.powf((40.0 / f64::from(scale)).log10().floor());
-    for axis in 0..2 {
-        for i in 0..55 {
-            let value = (minimum[axis] / grid).ceil() * grid + f64::from(i) * grid;
-            let mut p = minimum;
-            p[axis] = value;
-            let start = canvas_point(rect, minimum, scale, p);
-            let end = if axis == 0 {
-                egui::pos2(start.x, rect.top())
-            } else {
-                egui::pos2(rect.right(), start.y)
-            };
-            painter.line_segment([start, end], (1., egui::Color32::from_gray(48)));
-        }
-    }
-    grid
-}
-
-/// Whether a press or a move at `pos` is on this canvas, as an input the form takes:
-/// the form is enabled, the point is visible on the canvas and no other window covers it.
-fn pointer_over(ui: &egui::Ui, visible: egui::Rect, pos: egui::Pos2) -> bool {
-    ui.is_enabled()
-        && ui.input(|i| i.focused)
-        && visible.contains(pos)
-        && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
 }
 
 pub(crate) fn number(s: &str) -> Result<f64> {
@@ -2113,14 +2030,8 @@ pub(crate) mod tests {
 }
 
 #[cfg(test)]
-#[path = "sketch/accepted_tests.rs"]
-pub(crate) mod accepted_tests;
-#[cfg(test)]
 #[path = "sketch/analytic_tests.rs"]
 pub(crate) mod analytic_tests;
-#[cfg(test)]
-#[path = "sketch/dimension_tests.rs"]
-pub(crate) mod dimension_tests;
 #[cfg(test)]
 #[path = "sketch/drag_tests.rs"]
 pub(crate) mod drag_tests;
@@ -2128,14 +2039,8 @@ pub(crate) mod drag_tests;
 #[path = "sketch/guide_tests.rs"]
 pub(crate) mod guide_tests;
 #[cfg(test)]
-#[path = "sketch/marker_tests.rs"]
-pub(crate) mod marker_tests;
-#[cfg(test)]
 #[path = "sketch/navigation_tests.rs"]
 pub(crate) mod navigation_tests;
 #[cfg(test)]
 #[path = "sketch/object_snap_tests.rs"]
 pub(crate) mod object_snap_tests;
-#[cfg(test)]
-#[path = "sketch/turn_label_tests.rs"]
-pub(crate) mod turn_label_tests;
