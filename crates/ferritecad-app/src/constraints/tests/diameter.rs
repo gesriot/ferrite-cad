@@ -144,29 +144,6 @@ fn opened(path: &Path, source: &ExtrudeEditSource) -> (Editor, egui::Context) {
     (e, ctx)
 }
 
-/// A circle picked and a diameter typed through the widgets, optionally added.
-/// For the window's tab gate: the form as a person leaves it.
-pub(crate) fn typed_diameter(
-    path: &Path,
-    source: &ExtrudeEditSource,
-    text: &str,
-    add: bool,
-) -> Editor {
-    let (mut e, ctx) = opened(path, source);
-    let curve = source.constraint_sketches[0]
-        .stored
-        .as_ref()
-        .expect("stored")
-        .curves[0]
-        .id;
-    click(&ctx, &mut e, &format!("Circle · {}", short(curve)));
-    enter_field(&ctx, &mut e, "Diameter mm", text, false);
-    if add {
-        click(&ctx, &mut e, "Add diameter");
-    }
-    e
-}
-
 /// A diameter is the half radius, in the Radius slot, as one step and one
 /// request; text that is no diameter stays in the box and changes nothing.
 #[test]

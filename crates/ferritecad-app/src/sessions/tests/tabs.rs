@@ -375,7 +375,7 @@ impl Window {
     }
 }
 
-fn plate(path: &Path, height: f64) {
+pub(crate) fn plate(path: &Path, height: f64) {
     create_document(
         CreateDocumentRequest::new(
             path,

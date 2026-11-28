@@ -54,24 +54,6 @@ fn right_edge(out: &egui::FullOutput, pick: impl Fn(&str) -> bool) -> f32 {
         .fold(f32::MIN, f32::max)
 }
 
-/// A pair picked and an angle typed through the widgets, optionally added. For
-/// the window's tab gate: the form as a person leaves it.
-pub(crate) fn typed_angle(
-    path: &Path,
-    source: &ExtrudeEditSource,
-    text: &str,
-    add: bool,
-) -> Editor {
-    let (mut e, ctx) = opened_form(path, source);
-    pair(&ctx, &mut e, 1, 2);
-    click(&ctx, &mut e, "B: start>end");
-    enter_field(&ctx, &mut e, ANGLE_BOX, text, false);
-    if add {
-        click(&ctx, &mut e, "Add directed angle");
-    }
-    e
-}
-
 /// The two explicit vectors, the signed angle and the pair slot, through the
 /// widgets: one accepted add is one step, and text that is no angle stays in
 /// the box and changes nothing.

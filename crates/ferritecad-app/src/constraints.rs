@@ -430,13 +430,6 @@ impl Editor {
     pub(crate) fn draft_pin(&self) -> Option<LineEndpoint> {
         self.draft.as_ref().map(|d| d.endpoint)
     }
-    /// §31E, tests: the picked circle and the unapplied Diameter text.
-    #[cfg(test)]
-    pub(crate) fn draft_diameter(&self) -> Option<(Option<StableEntityId>, String)> {
-        self.draft
-            .as_ref()
-            .map(|d| (d.selected, d.diameter_mm.clone()))
-    }
     /// §31F, tests: the pair, the end each vector starts at and the unapplied
     /// angle text.
     #[cfg(test)]

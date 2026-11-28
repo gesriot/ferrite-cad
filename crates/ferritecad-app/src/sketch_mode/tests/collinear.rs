@@ -508,6 +508,28 @@ fn native_collinear_viewport_and_cli_publish_the_same_geometry() {
     }
 }
 
+pub(super) fn pick_plate_sides(w: &mut Window, saved: &Sketch, sides: [usize; 2]) {
+    w.input
+        .frame(([-55., -40., -10.], [110., 70., 10.]))
+        .expect("plate in view");
+    for (i, side) in sides.into_iter().enumerate() {
+        let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+        let SketchGeometry::Line { start, end } = d.state.curves[side].geometry else {
+            panic!("plate side");
+        };
+        let at = point(start.x * 0.75 + end.x * 0.25, start.y * 0.75 + end.y * 0.25);
+        click(w, at, i == 1);
+    }
+    let selected = sides.map(|i| Selection::Curve(saved.curves[i].id));
+    let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+    assert_eq!(
+        d.state.selected,
+        selected,
+        "pick the two shown sides: {:?}",
+        sides.map(|i| &d.state.curves[i].geometry)
+    );
+}
+
 /// A pair in one tab is independent of the pending Collinear in the other.
 #[test]
 fn native_picked_pair_after_collinear_in_two_plate_tabs() {
@@ -520,42 +542,9 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
     let root = tempfile::tempdir().expect("directory");
     let plate = root.path().join("plate.fcad");
     let copy = root.path().join("copy.fcad");
-    ferritecad_jobs::create_document(
-        ferritecad_jobs::CreateDocumentRequest::new(
-            &plate,
-            ferritecad_jobs::NewDocument::SamplePlate(ferritecad_jobs::PlateSize {
-                width: 80.,
-                depth: 40.,
-                height: 12.,
-            }),
-            "keep",
-        ),
-        &OperationContext::default(),
-    )
-    .expect("sample plate");
+    crate::sessions::tests::tabs::plate(&plate, 12.);
     std::fs::copy(&plate, &copy).expect("copy");
     let (sketch, saved) = super::curve_edits::stored(&plate);
-    let pick_pair = |w: &mut Window, sides: [usize; 2]| {
-        w.input
-            .frame(([-55., -40., -10.], [110., 70., 10.]))
-            .expect("plate in view");
-        for (i, side) in sides.into_iter().enumerate() {
-            let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
-            let SketchGeometry::Line { start, end } = d.state.curves[side].geometry else {
-                panic!("plate side");
-            };
-            let at = point(start.x * 0.75 + end.x * 0.25, start.y * 0.75 + end.y * 0.25);
-            click(w, at, i == 1);
-        }
-        let selected = sides.map(|i| Selection::Curve(saved.curves[i].id));
-        let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
-        assert_eq!(
-            d.state.selected,
-            selected,
-            "pick the two shown sides: {:?}",
-            sides.map(|i| &d.state.curves[i].geometry)
-        );
-    };
     let facts = |w: &Window| {
         let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
         (d.state.clone(), d.undo.len(), d.redo.len(), version(w))
@@ -564,19 +553,19 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
     let a = w.sessions.tab();
     enter(&mut w, sketch, ModelEdit::Sketch);
     let mut ui = Ui::new(&mut w);
-    pick_pair(&mut w, [0, 2]);
+    pick_plate_sides(&mut w, &saved, [0, 2]);
     press_rule(&mut ui, &mut w, "Collinear");
     let state_a = facts(&w);
     assert_eq!((state_a.1, state_a.2), (1, 0));
     w.open(&copy);
     let b = w.sessions.tab();
     enter(&mut w, sketch, ModelEdit::Sketch);
-    pick_pair(&mut w, [1, 3]);
+    pick_plate_sides(&mut w, &saved, [1, 3]);
     let state_b = facts(&w);
     for _ in 0..20 {
-        w.switch(a);
+        w.round(a);
         assert_eq!(facts(&w), state_a);
-        w.switch(b);
+        w.round(b);
         assert_eq!(facts(&w), state_b);
     }
     press_rule(&mut ui, &mut w, "Collinear");
@@ -592,10 +581,10 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
             b: segment(saved.curves[3].id),
         }
     );
-    w.switch(a);
+    w.round(a);
     assert_eq!(facts(&w), state_a);
     assert!(!w.sessions.dirty());
-    w.switch(b);
+    w.round(b);
     assert_eq!(facts(&w), added);
     assert!(!w.sessions.dirty());
     // The opposite sides now overlap; this plate checks ownership, and the U checks reselection.

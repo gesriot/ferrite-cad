@@ -36,22 +36,6 @@ pub(crate) fn collinear_apply(
     (e, request)
 }
 
-/// A pair picked and, optionally, a collinearity added through the widgets:
-/// the form as a person leaves it, for the window's tab gate.
-pub(crate) fn typed_collinear(
-    path: &Path,
-    source: &ExtrudeEditSource,
-    (a, b): (usize, usize),
-    add: bool,
-) -> Editor {
-    let (mut e, ctx) = opened_form(path, source);
-    pair(&ctx, &mut e, a, b);
-    if add {
-        click(&ctx, &mut e, "Add Collinear");
-    }
-    e
-}
-
 /// The pair, the button, the slot and the steps, through the widgets: one
 /// accepted add is one step; the vector directions of the angle row are read by
 /// nothing here; a second answer on the pair is refused in words.
