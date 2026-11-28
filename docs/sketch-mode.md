@@ -73,10 +73,12 @@ counterclockwise from the first selected line to the second. Select a circle for
 or **Diameter**. A disabled button explains the selection it needs. Arc ends and centres
 can be snapped to but cannot be used as constraint points.
 
-A new dimension starts at its measured value. Click its label to select it. Type a
-**Value** in millimetres or degrees and press Enter or **Set**. Selecting another item
-discards the unsubmitted text. Select **Diameter (Ø)** on a saved radius to enter the full width with
-the same constraint UUID. Only the radius is saved, so reopening the sketch shows **Radius (R)**.
+Adding a constraint selects the new rule, so select the curves or points again to add another.
+A new dimension starts at its measured value. Click an existing dimension label to select it.
+Type a **Value** in millimetres or degrees and press Enter or **Set**. Selecting another item
+discards the unsubmitted text. Select **Diameter (Ø)** on a saved radius to enter the full width
+with the same constraint UUID. Only the radius is saved, so reopening the sketch shows
+**Radius (R)**.
 A dimension driven by an expression shows its source instead: edit it in **Parameters**.
 Click a marker to select a geometric rule.
 The selected marker or dimension is highlighted like a selected curve.

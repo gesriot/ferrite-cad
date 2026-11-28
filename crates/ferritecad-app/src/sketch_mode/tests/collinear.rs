@@ -505,20 +505,20 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
             .frame(([-55., -40., -10.], [110., 70., 10.]))
             .expect("plate in view");
         for (i, side) in sides.into_iter().enumerate() {
-            let (p, q) = super::polygon_rules::ends(&saved, side);
-            click(w, point((p.x + q.x) / 2., (p.y + q.y) / 2.), i == 1);
+            let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+            let SketchGeometry::Line { start, end } = d.state.curves[side].geometry else {
+                panic!("plate side");
+            };
+            let at = point(start.x * 0.75 + end.x * 0.25, start.y * 0.75 + end.y * 0.25);
+            click(w, at, i == 1);
         }
         let selected = sides.map(|i| Selection::Curve(saved.curves[i].id));
+        let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
         assert_eq!(
-            w.creates
-                .sketch
-                .viewport
-                .draft
-                .as_ref()
-                .expect("draft")
-                .state
-                .selected,
-            selected
+            d.state.selected,
+            selected,
+            "pick the two shown sides: {:?}",
+            sides.map(|i| &d.state.curves[i].geometry)
         );
         selected
     };
@@ -570,9 +570,28 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
     w.switch(b);
     assert_eq!(facts(&w), added);
     assert!(!w.sessions.dirty());
-    let another = rules::Button::Equal.rule(&added.0.curves, &added.0.selected, true);
+    assert_eq!(added.0.selected, [Selection::Constraint(rule.id)]);
     assert_eq!(
-        added.0.selected, pair,
-        "the pair is not consumed; Equal: {another:?}"
+        rules::Button::Equal.rule(&added.0.curves, &added.0.selected, true),
+        Err("Select two lines.".into())
     );
+
+    assert_eq!(pick_pair(&mut w, [1, 3]), pair);
+    let reselected = facts(&w);
+    let mut expected = added.clone();
+    expected.0.selected = pair.to_vec();
+    assert_eq!(reselected, expected);
+    assert_eq!(
+        rules::Button::Equal.rule(&reselected.0.curves, &reselected.0.selected, true),
+        Ok(SketchConstraintRule::EqualLength {
+            a: segment(saved.curves[1].id),
+            b: segment(saved.curves[3].id)
+        })
+    );
+    w.switch(a);
+    assert_eq!(facts(&w), state_a);
+    assert!(!w.sessions.dirty());
+    w.switch(b);
+    assert_eq!(facts(&w), reselected);
+    assert!(!w.sessions.dirty());
 }
