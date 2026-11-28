@@ -30,7 +30,7 @@ surviving commands.
 | Disable only snapping to objects | A nearby object takes priority over guides and grid. |
 | Type a new X/Y when fixing a point | Fix holds the point at its current position. |
 | Reverse either line vector when creating a directed angle | CLI `add_constraint` accepts directed references. Select an existing angle in the viewport to set its value or delete it. |
-| Pick an obscured rule from the complete list of curves and constraints | Select geometry, markers and labels in the viewport. |
+| Pick an obscured rule from the complete list of curves and constraints | Select geometry, markers and labels in the viewport. A fully obscured curve cannot be picked separately; undo the step that placed it there or use CLI `edit`. |
 | Keep the picked curves or points selected after adding a constraint, to add another constraint to them | Adding a constraint selects the new rule. Select the curves or points again (click, then Shift-click) before adding the next one. |
 | Keep typed but unsubmitted values for several dimensions while selecting other items | Press **Set** or Enter before selecting another item; **Value** shows the selected dimension's current value |
 | Stage a batch containing an intermediate unsolvable set of rules | Each viewport rule edit solves immediately. Submit a complete batch through CLI `edit`. |

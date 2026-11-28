@@ -39,6 +39,13 @@ fn measure(vectors: &[[[f64; 2]; 2]], first: usize, second: usize) -> ([f64; 4],
     )
 }
 
+fn segment(curve: StableEntityId) -> ferritecad_document::SketchSegmentRef {
+    ferritecad_document::SketchSegmentRef::new(
+        SketchPointRef::new(curve, SketchPointSelector::Start),
+        SketchPointRef::new(curve, SketchPointSelector::End),
+    )
+}
+
 fn pick_rims(w: &mut Window) {
     let draft = w.creates.sketch.viewport.draft.as_ref().expect("draft");
     let midpoints = [0, 4].map(|i| {
@@ -175,6 +182,34 @@ fn native_collinear_viewport_and_cli_publish_the_same_geometry() {
     }
     pick_rims(&mut w);
     press_rule(&mut controls, &mut w, "Collinear");
+    controls.paint(
+        &mut w.creates.sketch.viewport,
+        w.input.camera(),
+        w.input.region(),
+    );
+    let draft = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+    let added = draft.state.constraints.last().expect("new Collinear");
+    assert_eq!(draft.state.selected, [Selection::Constraint(added.id)]);
+    assert_eq!(
+        rules::Button::Equal.rule(&draft.state.curves, &draft.state.selected, true),
+        Err("Select two lines.".into())
+    );
+    let history = (draft.undo.clone(), draft.redo.clone());
+    pick_rims(&mut w);
+    let draft = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+    let [a, b] = [0, 4].map(|i| saved.curves[i].id);
+    assert_eq!(
+        draft.state.selected,
+        [Selection::Curve(a), Selection::Curve(b)]
+    );
+    assert_eq!((&draft.undo, &draft.redo), (&history.0, &history.1));
+    assert_eq!(
+        rules::Button::Equal.rule(&draft.state.curves, &draft.state.selected, true),
+        Ok(SketchConstraintRule::EqualLength {
+            a: segment(a),
+            b: segment(b)
+        })
+    );
     let request = finish(&mut w, &mut controls);
     assert_eq!(request.changes.len(), 9);
     assert!(
@@ -520,7 +555,6 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
             "pick the two shown sides: {:?}",
             sides.map(|i| &d.state.curves[i].geometry)
         );
-        selected
     };
     let facts = |w: &Window| {
         let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
@@ -537,7 +571,7 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
     w.open(&copy);
     let b = w.sessions.tab();
     enter(&mut w, sketch, ModelEdit::Sketch);
-    let pair = pick_pair(&mut w, [1, 3]);
+    pick_pair(&mut w, [1, 3]);
     let state_b = facts(&w);
     for _ in 0..20 {
         w.switch(a);
@@ -551,12 +585,6 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
     assert_eq!((added.1, added.2), (1, 0));
     assert_eq!(added.0.constraints.len(), state_b.0.constraints.len() + 1);
     let rule = added.0.constraints.last().expect("added Collinear");
-    let segment = |curve| {
-        ferritecad_document::SketchSegmentRef::new(
-            SketchPointRef::new(curve, SketchPointSelector::Start),
-            SketchPointRef::new(curve, SketchPointSelector::End),
-        )
-    };
     assert_eq!(
         rule.rule,
         SketchConstraintRule::Collinear {
@@ -570,28 +598,10 @@ fn native_picked_pair_after_collinear_in_two_plate_tabs() {
     w.switch(b);
     assert_eq!(facts(&w), added);
     assert!(!w.sessions.dirty());
+    // The opposite sides now overlap; this plate checks ownership, and the U checks reselection.
     assert_eq!(added.0.selected, [Selection::Constraint(rule.id)]);
     assert_eq!(
         rules::Button::Equal.rule(&added.0.curves, &added.0.selected, true),
         Err("Select two lines.".into())
     );
-
-    assert_eq!(pick_pair(&mut w, [1, 3]), pair);
-    let reselected = facts(&w);
-    let mut expected = added.clone();
-    expected.0.selected = pair.to_vec();
-    assert_eq!(reselected, expected);
-    assert_eq!(
-        rules::Button::Equal.rule(&reselected.0.curves, &reselected.0.selected, true),
-        Ok(SketchConstraintRule::EqualLength {
-            a: segment(saved.curves[1].id),
-            b: segment(saved.curves[3].id)
-        })
-    );
-    w.switch(a);
-    assert_eq!(facts(&w), state_a);
-    assert!(!w.sessions.dirty());
-    w.switch(b);
-    assert_eq!(facts(&w), reselected);
-    assert!(!w.sessions.dirty());
 }

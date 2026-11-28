@@ -28,7 +28,8 @@ Turn a finished sketch into a body with [Extrude… and Revolve…](extrude-and-
 - **Select** picks a curve, point, or constraint label. Near a line end, circle centre
   or standalone point, the point takes priority over the curve. Shift-click adds to or
   removes from the selection. At a shared corner, Shift-click can pick the other line's
-  end. Clicking empty space clears the selection.
+  end. A line fully covered by another line cannot be picked separately. Clicking empty space
+  clears the selection.
 - The **Construction** checkbox controls new curves. The **Construction** button
   makes the selected curves construction curves, or makes them main curves when
   all are already construction curves.
