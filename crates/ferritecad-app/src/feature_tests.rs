@@ -694,6 +694,20 @@ fn fixed_origin(curve: StableEntityId) -> AddSketchConstraint {
     )
 }
 
+/// A rough quadrilateral with a solved 60 mm horizontal side, a 30 mm vertical
+/// side and a horizontal third side. The last side is free to turn.
+pub(crate) fn write_guessed_rectangle(path: &std::path::Path) {
+    write_ruled_quadrilateral(path, |ids| {
+        vec![
+            line_rule(ids[0], LineConstraintKind::Horizontal),
+            line_rule(ids[1], LineConstraintKind::Vertical),
+            side_length(ids[0], 60.),
+            side_length(ids[1], 30.),
+            line_rule(ids[2], LineConstraintKind::Horizontal),
+        ]
+    });
+}
+
 /// A rectangle whose Sketch STORES a rough guess (a 12 × 8 mm parallelogram about the origin) and
 /// keeps the rules that solve it into a different shape: Line 1's start fixed at the origin, Line 1
 /// horizontal and 60 mm, Line 2 vertical and 30 mm, and Lines 1 and 3 of **equal length** and

@@ -3944,14 +3944,9 @@ pub(crate) mod tests {
         });
     }
 
-    /// §31K: a constrained rectangle whose Sketch stores a rough guess, its rules chosen on
-    /// the canvas of the accepted solved drawing (Pair A and B, the Line, the End), Applied
-    /// into an unsaved session after a height step, exported before Save, undone, redone
-    /// and saved, each against the command line given the same UUIDs; the saved model is
-    /// read back by the drawing of its own rebuild and by an STL reader that is not the writer.
+    /// Resize the solved trapezoid, turn its free side and pin the second endpoint.
     #[test]
-    fn native_rules_chosen_on_the_canvas_of_a_constrained_rectangle_are_applied_like_the_command_line()
-     {
+    fn native_constrained_rectangle_is_resized_and_pinned_in_the_viewport_like_the_cli() {
         if !native() {
             return;
         }
@@ -3961,28 +3956,21 @@ pub(crate) mod tests {
         }
         let root = tempfile::tempdir().expect("dir");
         let path = root.path().join("rectangle.fcad");
-        crate::constraints::tests::canvas::write_guessed_rectangle(&path);
-        native_constraint_gate_with(
+        crate::feature_tests::write_guessed_rectangle(&path);
+        native_sketch_session(
             root.path(),
             &path,
             9.5,
             Some(("constraint-canvas-rectangle", &|saved, stl| {
-                crate::constraints::tests::canvas::saved_rectangle_is_what_the_rules_ask(
-                    saved, stl, 9.5,
-                )
+                crate::sketch_mode::tests::pinned_profiles::saved_rectangle(saved, stl, 9.5)
             })),
-            |path, source, sketch| {
-                crate::constraints::tests::canvas::native_rectangle(path, source, sketch)
-            },
+            crate::sketch_mode::tests::pinned_profiles::pin_rectangle,
         );
     }
 
-    /// §31K: a cylinder whose Sketch stores the circle (4.5, 0) r 1.2 and keeps a Radius and
-    /// a Fixed centre that solve it at (0, 0) r 10; the ring and the centre picked on the
-    /// canvas of that solved circle replace both rules, through the same session route.
+    /// Set the radius on the solved circle and move its pin to a new grid point.
     #[test]
-    fn native_a_radius_and_a_fixed_centre_chosen_on_the_canvas_of_a_solved_circle_are_applied_like_the_command_line()
-     {
+    fn native_solved_circle_is_resized_and_pinned_in_the_viewport_like_the_cli() {
         if !native() {
             return;
         }
@@ -3993,18 +3981,14 @@ pub(crate) mod tests {
         let root = tempfile::tempdir().expect("dir");
         let path = root.path().join("cylinder.fcad");
         crate::feature_tests::write_guessed_circle(&path);
-        native_constraint_gate_with(
+        native_sketch_session(
             root.path(),
             &path,
             9.5,
             Some(("constraint-canvas-circle", &|saved, stl| {
-                crate::constraints::tests::canvas::saved_circle_is_what_the_rules_ask(
-                    saved, stl, 9.5,
-                )
+                crate::sketch_mode::tests::pinned_profiles::saved_circle(saved, stl, 9.5)
             })),
-            |path, source, sketch| {
-                crate::constraints::tests::canvas::native_circle(path, source, sketch)
-            },
+            crate::sketch_mode::tests::pinned_profiles::pin_circle,
         );
     }
 

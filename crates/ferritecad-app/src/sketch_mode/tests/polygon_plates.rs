@@ -29,7 +29,7 @@ fn plate(path: &Path, points: [[f64; 2]; 4]) {
     attach_source_claim(path);
 }
 
-fn pair(
+pub(super) fn pair(
     w: &mut Window,
     ui: &mut Ui,
     sketch: ObjectId,

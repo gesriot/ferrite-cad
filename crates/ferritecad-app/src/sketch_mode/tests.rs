@@ -555,6 +555,7 @@ mod dimension_history;
 mod dragging;
 mod dressed_plate;
 mod horizontal_finish;
+pub(crate) mod pinned_profiles;
 mod polygon_plates;
 pub(crate) mod polygon_rules;
 pub(crate) mod revolved_profile;

@@ -106,7 +106,7 @@ pub(crate) fn set(
 
 type Line = ([f64; 2], [f64; 2]);
 
-fn cold_polygon(path: &Path) -> (Sketch, Vec<Line>, Vec<String>) {
+pub(super) fn cold_polygon(path: &Path) -> (Sketch, Vec<Line>, Vec<String>) {
     let (id, saved) = stored(path);
     let mut w = open(path, Drawn::Native);
     let source = w.scene.edit_source.as_ref().expect("cold source");
