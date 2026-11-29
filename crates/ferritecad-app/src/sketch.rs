@@ -19,6 +19,8 @@ pub(crate) struct Editor {
     pub(crate) sweeps: crate::sweeps::Editor,
     /// Text editing over the current accepted document, following Model selection.
     pub(crate) parameters: crate::parameters::Editor,
+    /// The circular cut form: a cut is added to a body's history, not to a
+    /// drawing, and it reads its own catalogue of the same pinned reading.
     pub(crate) cuts: crate::cuts::Editor,
     /// §28A: the single-edge fillet form, beside the cut one for the same
     /// reason: it adds to a Body's history and reads its own catalogue.
