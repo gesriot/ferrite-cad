@@ -233,53 +233,29 @@
         "aarch64-apple-darwin": [
           "libTKBO.8.0.dylib",
           "libTKBRep.8.0.dylib",
-          "libTKBin.8.0.dylib",
-          "libTKBinL.8.0.dylib",
-          "libTKBinTObj.8.0.dylib",
-          "libTKBinXCAF.8.0.dylib",
           "libTKBool.8.0.dylib",
           "libTKCAF.8.0.dylib",
           "libTKCDF.8.0.dylib",
           "libTKDE.8.0.dylib",
-          "libTKDECascade.8.0.dylib",
-          "libTKDEIGES.8.0.dylib",
-          "libTKDEOBJ.8.0.dylib",
-          "libTKDEPLY.8.0.dylib",
           "libTKDESTEP.8.0.dylib",
-          "libTKDESTL.8.0.dylib",
-          "libTKDEVRML.8.0.dylib",
-          "libTKExpress.8.0.dylib",
-          "libTKFeat.8.0.dylib",
           "libTKFillet.8.0.dylib",
           "libTKG2d.8.0.dylib",
           "libTKG3d.8.0.dylib",
           "libTKGeomAlgo.8.0.dylib",
           "libTKGeomBase.8.0.dylib",
           "libTKHLR.8.0.dylib",
-          "libTKHelix.8.0.dylib",
           "libTKLCAF.8.0.dylib",
           "libTKMath.8.0.dylib",
           "libTKMesh.8.0.dylib",
-          "libTKMeshVS.8.0.dylib",
           "libTKOffset.8.0.dylib",
-          "libTKOpenGl.8.0.dylib",
           "libTKPrim.8.0.dylib",
-          "libTKRWMesh.8.0.dylib",
           "libTKService.8.0.dylib",
           "libTKShHealing.8.0.dylib",
-          "libTKStd.8.0.dylib",
-          "libTKStdL.8.0.dylib",
-          "libTKTObj.8.0.dylib",
           "libTKTopAlgo.8.0.dylib",
           "libTKV3d.8.0.dylib",
           "libTKVCAF.8.0.dylib",
           "libTKXCAF.8.0.dylib",
-          "libTKXMesh.8.0.dylib",
           "libTKXSBase.8.0.dylib",
-          "libTKXml.8.0.dylib",
-          "libTKXmlL.8.0.dylib",
-          "libTKXmlTObj.8.0.dylib",
-          "libTKXmlXCAF.8.0.dylib",
           "libTKernel.8.0.dylib"
         ],
         "x86_64-pc-windows-msvc": [
@@ -499,26 +475,6 @@
         {
           "owner": "native+occt@8.0.1",
           "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKBin.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKBinL.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKBinTObj.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKBinXCAF.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
           "path": "FerriteCAD.app/Contents/Frameworks/libTKBool.8.0.dylib"
         },
         {
@@ -539,47 +495,7 @@
         {
           "owner": "native+occt@8.0.1",
           "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKDECascade.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKDEIGES.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKDEOBJ.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKDEPLY.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
           "path": "FerriteCAD.app/Contents/Frameworks/libTKDESTEP.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKDESTL.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKDEVRML.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKExpress.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKFeat.8.0.dylib"
         },
         {
           "owner": "native+occt@8.0.1",
@@ -614,11 +530,6 @@
         {
           "owner": "native+occt@8.0.1",
           "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKHelix.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
           "path": "FerriteCAD.app/Contents/Frameworks/libTKLCAF.8.0.dylib"
         },
         {
@@ -634,27 +545,12 @@
         {
           "owner": "native+occt@8.0.1",
           "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKMeshVS.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
           "path": "FerriteCAD.app/Contents/Frameworks/libTKOffset.8.0.dylib"
         },
         {
           "owner": "native+occt@8.0.1",
           "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKOpenGl.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
           "path": "FerriteCAD.app/Contents/Frameworks/libTKPrim.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKRWMesh.8.0.dylib"
         },
         {
           "owner": "native+occt@8.0.1",
@@ -665,21 +561,6 @@
           "owner": "native+occt@8.0.1",
           "ownerKind": "component",
           "path": "FerriteCAD.app/Contents/Frameworks/libTKShHealing.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKStd.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKStdL.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKTObj.8.0.dylib"
         },
         {
           "owner": "native+occt@8.0.1",
@@ -704,32 +585,7 @@
         {
           "owner": "native+occt@8.0.1",
           "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKXMesh.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
           "path": "FerriteCAD.app/Contents/Frameworks/libTKXSBase.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKXml.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKXmlL.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKXmlTObj.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKXmlXCAF.8.0.dylib"
         },
         {
           "owner": "native+occt@8.0.1",

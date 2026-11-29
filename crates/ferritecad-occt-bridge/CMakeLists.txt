@@ -33,14 +33,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# Only what the adapter calls. Visualization, DataExchange and the OCAF
-# document toolkits are not needed here: this slice builds solids, it does not
-# read STEP or open a viewer.
-# DataExchange and ApplicationFramework arrive with STEP import: XDE keeps a
-# document, and the STEP reader lives in DataExchange. Visualization is here
-# for the same reason the other tools list it — Open CASCADE's imported
-# targets pull it in transitively and omitting it breaks the link on some
-# installs — and not because anything draws.
+# Load the module targets, including the dependencies used by STEP and XDE.
+# Module discovery does not make every toolkit in those modules a direct link.
 find_package(OpenCASCADE REQUIRED COMPONENTS
   FoundationClasses
   ModelingData
@@ -50,24 +44,18 @@ find_package(OpenCASCADE REQUIRED COMPONENTS
   DataExchange
 )
 
-# Stock OpenCASCADEConfig.cmake sets OpenCASCADE_LIBRARIES to every toolkit in
-# the install. Rebuild the link set from the modules actually requested, the
-# same way tools/occt-smoke does.
-set(_occt_link_libs "")
-foreach(_comp IN ITEMS FoundationClasses ModelingData ModelingAlgorithms
-                       Visualization ApplicationFramework DataExchange)
-  if(DEFINED OpenCASCADE_${_comp}_LIBRARIES)
-    list(APPEND _occt_link_libs ${OpenCASCADE_${_comp}_LIBRARIES})
+# Link only the toolkits the bridge uses directly. Shared OCCT libraries retain
+# their own runtime dependencies, including those of STEP and XDE.
+set(_occt_link_libs
+  TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo
+  TKPrim TKBO TKFillet TKOffset TKMesh
+  TKLCAF TKXSBase TKDESTEP TKXCAF
+)
+foreach(_occt_lib IN LISTS _occt_link_libs)
+  if(NOT TARGET "${_occt_lib}")
+    message(FATAL_ERROR "Required Open CASCADE toolkit ${_occt_lib} is unavailable.")
   endif()
 endforeach()
-list(REMOVE_DUPLICATES _occt_link_libs)
-if(NOT _occt_link_libs)
-  set(_occt_link_libs ${OpenCASCADE_LIBRARIES})
-endif()
-if(NOT _occt_link_libs)
-  message(FATAL_ERROR
-    "No Open CASCADE libraries resolved. Check OpenCASCADE_DIR.")
-endif()
 
 # Refuse a static Open CASCADE. A static build changes the licensing,
 # packaging and testing path entirely, and must not enter a release by way of
@@ -142,8 +130,8 @@ target_link_libraries(ferritecad_occt_bridge PRIVATE ${_occt_link_libs})
 # these expressions once per configuration, and one file cannot hold two
 # answers.
 #
-# `occt_libraries` is the toolkit list resolved above, so the Rust side never
-# has to guess which toolkits this build of Open CASCADE actually provides.
+# `occt_libraries` is the explicit toolkit list checked above, so the Rust side
+# links exactly the toolkits the bridge links.
 string(REPLACE ";" "," _occt_libs_csv "${_occt_link_libs}")
 file(GENERATE
   OUTPUT "${CMAKE_BINARY_DIR}/ferritecad-bridge-info-$<CONFIG>.txt"
