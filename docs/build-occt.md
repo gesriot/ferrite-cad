@@ -105,7 +105,7 @@ platform and runner architecture.
 
 ## Required OCCT modules
 
-The adapter directly calls only this subset:
+The bridge loads these OCCT modules to discover their imported targets:
 
 - `FoundationClasses` – collections, `Standard_Failure`, `Message_ProgressRange`
 - `ModelingData` – `TopoDS`, `BRep`, `Geom`
@@ -113,6 +113,15 @@ The adapter directly calls only this subset:
 - `Visualization` has no direct FerriteCAD API use: rendering goes through
   `wgpu`, and the adapter takes only tessellation data from OCCT
 - `DataExchange` – STEP through XDE
+
+Its direct link set is explicit in
+[`crates/ferritecad-occt-bridge/CMakeLists.txt`](../crates/ferritecad-occt-bridge/CMakeLists.txt):
+`TKernel`, `TKMath`, `TKG2d`, `TKG3d`, `TKGeomBase`, `TKBRep`,
+`TKGeomAlgo`, `TKTopAlgo`, `TKPrim`, `TKBO`, `TKBool`, `TKShHealing`,
+`TKFillet`, `TKOffset`, `TKMesh`, `TKCDF`, `TKLCAF`, `TKCAF`, `TKXSBase`,
+`TKDESTEP` and `TKXCAF`. Configuration fails with the toolkit name when one
+of those targets is absent. The other toolkits in the discovered modules are
+not added to the direct link set.
 
 That does not make the Visualization module optional in the stock OCCT build.
 XCAF/DataExchange toolkits link to Visualization toolkits such as `TKService`,
