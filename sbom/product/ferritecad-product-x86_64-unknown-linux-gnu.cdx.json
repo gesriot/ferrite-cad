@@ -8629,7 +8629,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:c4d1dc0e7eacbd4857c00206fae7d19804cb8232234eb5cb2b99204c85093139"
+        "value": "sbom/native/native-assets-inventory.json@sha256:581dcee3bafc61b19d46cf8310b2529f5eae9b0a2b1c16cb647b8651bfce6787"
       },
       {
         "name": "ferritecad:sbom:merged-from",

@@ -47,9 +47,9 @@ find_package(OpenCASCADE REQUIRED COMPONENTS
 # Link only the toolkits the bridge uses directly. Shared OCCT libraries retain
 # their own runtime dependencies, including those of STEP and XDE.
 set(_occt_link_libs
-  TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo
-  TKPrim TKBO TKBool TKShHealing TKFillet TKOffset TKMesh
-  TKCDF TKLCAF TKCAF TKXSBase TKDESTEP TKXCAF
+  TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo
+  TKPrim TKBO TKFillet TKOffset TKMesh
+  TKLCAF TKXSBase TKDESTEP TKXCAF
 )
 foreach(_occt_lib IN LISTS _occt_link_libs)
   if(NOT TARGET "${_occt_lib}")

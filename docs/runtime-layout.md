@@ -1,16 +1,40 @@
 <!-- SPDX-License-Identifier: MIT -->
 # The runtime closure of a FerriteCAD release
 
-**Status:** historical baseline measured on Linux, macOS and Windows by the
+**Status:** the explicit dynamic OCCT link set has a current macOS measurement
+below. The historical baseline was measured on Linux, macOS and Windows by the
 [combined runtime layout](../.github/workflows/runtime-layout.yml) workflow in
 [run 32666664382](https://github.com/gesriot/ferrite-cad/actions/runs/32666664382).
-The counts and sizes below describe that run. Packaging and desktop launch have
+The table under [the historical closure](#what-the-closure-actually-holds)
+describes that run. Packaging and desktop launch have
 since been implemented; §23B adds `Info.plist` and `CodeResources` to the macOS
 layout. For the current build and launch instructions, see
 [the local application recipe below](#build-a-local-application-package).
 Current macOS delivery policy is [Apple Silicon only](platform-support.md):
 staging and native bundle checks require exactly arm64 in every Mach-O image.
-This does not change the historical measurements below.
+This does not change the historical measurements.
+
+## Current explicit dynamic link set
+
+On an Apple silicon Mac with pinned OCCT 8.0.1 and PlaneGCS, release binaries
+from the same source before and after the explicit bridge link set were walked
+with [`tools/runtime-closure.sh`](../tools/runtime-closure.sh). The bridge names
+15 toolkits directly; the loader brings in 11 more through their shared-library
+dependencies. Both product binaries have the same OCCT and PlaneGCS closure.
+
+| macOS release measurement | Before | Explicit link set |
+| --- | ---: | ---: |
+| Direct OCCT imports in each executable | 50 | 15 |
+| OCCT toolkit files in each closure | 50 | 26 |
+| OCCT bytes in each closure | 70 597 936 | 57 372 832 |
+| PlaneGCS files and bytes in each closure | 1, 612 800 | 1, 612 800 |
+| Non-system libraries each executable must ship | 51, 71 210 736 bytes | 27, 57 985 632 bytes |
+| Unaccounted-for files | 0 | 0 |
+
+The explicit-set macOS stage contains 31 files, including both executables,
+`Info.plist` and `CodeResources`, totalling 86 376 867 bytes in this build.
+The native inventory and product SBOM list those 26 OCCT libraries. The older
+three-platform table below remains the record of its own run.
 
 ## Why this needed its own slice
 
