@@ -130,8 +130,8 @@ target_link_libraries(ferritecad_occt_bridge PRIVATE ${_occt_link_libs})
 # these expressions once per configuration, and one file cannot hold two
 # answers.
 #
-# `occt_libraries` is the toolkit list resolved above, so the Rust side never
-# has to guess which toolkits this build of Open CASCADE actually provides.
+# `occt_libraries` is the explicit toolkit list checked above, so the Rust side
+# links exactly the toolkits the bridge links.
 string(REPLACE ";" "," _occt_libs_csv "${_occt_link_libs}")
 file(GENERATE
   OUTPUT "${CMAKE_BINARY_DIR}/ferritecad-bridge-info-$<CONFIG>.txt"
