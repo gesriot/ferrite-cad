@@ -1,12 +1,10 @@
-# §25E–I — ограничения Line в новой копии
+# Связи линий в режиме эскиза
 
-Контракт реализации: существующие собственные XY Line polygons, 3..256 сегментов,
-один positive literal Blind/NewBody и его Body. Stored координаты остаются
-исходным состоянием solver; они не являются solved presentation. Coordinate edit,
-drag и Snap constrained Sketch по-прежнему недоступны. Отдельная операция ниже
-добавляет/удаляет Horizontal/Vertical и евклидову длину Line. Нет in-place Save.
-[§27G](revolve-profile-constraints.md) расширяет класс Line-профилей тем же
-request на профиль сохранённого Revolve с отверстием (полный оборот и сектор).
+Откройте **Edit sketch…** и выберите линию, конец или пару линий в [режиме эскиза](sketch-mode.md#constraints-and-dimensions). Нажмите кнопку связи. Для размера введите **Value** и нажмите **Set**. **Finish** передаёт одну транзакцию текущей вкладке. Один Undo документа возвращает рисунок к версии перед Finish.
+
+CLI принимает **edit** с ожидаемой версией документа. Формы изменений и порядок проверки описаны в [транзакциях](edit-transactions.md). Ниже сохранён рецепт для версии §25E.
+
+## Контракт среза §25E–I
 
 ## Request и атомарность
 
@@ -144,106 +142,6 @@ unknown rules нельзя трактовать как разрешённую п
 быть UTF-8 до файловой работы JSON-адаптера. Exit 7 означает потерю отчёта, а не
 откат; публикация сохраняется. Не повторять автоматически после 7.
 
-## Запись и владение
-
-Один jobs snapshot/copy/baseline/transaction/changed rebuild/SQLite close/Keep путь
-с прежними version, alias, reference, cancellation и generation guards.
-Разрешены только payload/hash/schema_version выбранного Sketch и необходимый
-переход capability `sketch.constraints.v1` в required. v1 без constraints становится
-v2 с корректным envelope/header. Optional capability row при повышении сохраняет
-rowid; посторонние rows/metadata, source bytes/claims, все прежние object/curve/
-Body/Extrude/reference/constraint IDs остаются. Closure retention сохраняет v2;
-публичного v2→v1 перехода здесь нет. Solved координаты не записываются.
-
-UI задаёт те же remove/add в отдельном draft, без solver на redraw. Save Cancel,
-отказ, отмена и stale ответ сохраняют draft и принятую сцену. После publish обычный
-async Open показывает solved модель и существующие solver facts.
-
-### §25E-1: история несохранённого H/V draft
-
-Кнопки Undo/Redo сохраняют точные ordered `remove/add`, включая UUID удаляемых
-persisted constraints. Каждый успешный Add H/V и фактическое переключение Remove
-создают один checkpoint. Clear непустого запроса — один обратимый шаг; пустого —
-no-op. Выбор сегмента, отказ Add и no-op не входят в историю и сохраняют Redo.
-Новая фактическая правка после Undo очищает Redo. Каждый стек ограничен 128
-checkpoint: при переполнении удаляется самый старый. Это память текущего draft,
-не undo опубликованного документа; новые constraint UUID по-прежнему создаёт
-общая операция, а не UI.
-
-Undo/Redo доступны только с соответствующей историей и без выполняющегося job.
-Восстановление очищает локальную ошибку предыдущего действия; текущая validation
-вычисляется прежним валидатором для восстановленного запроса. Пустой запрос
-остаётся открытым draft, но Save требует прежний валидный непустой request.
-Кнопки истории и Cancel находятся над прокручиваемыми каталогами; длинный pending
-list не скрывает Save/Clear. Глобальные keyboard shortcuts не добавлены.
-
-Save Cancel, ошибка/отмена job и stale reply сохраняют оба стека и edits.
-Явный Cancel draft и успешная публикация закрывают draft вместе с историей;
-новый draft начинает с пустыми стеками. Save отправляет восстановленные edits
-с исходными source/version/Sketch IDs через прежний worker. История не запускает
-solver, не меняет CLI/JSON или запрет coordinate drag constrained Sketch.
-[Проверки §25E-1](constraint-draft-history-verification.md).
-
-
-### §25F: поле длины и pending request
-
-`Edit constraints …` открывает `Sketch constraints — new copy`. Stored координаты
-показаны отдельно от pending/сохранённых связей и solved результата. Поле
-`Line length (mm)` принимает временно незавершённую строку; только успешное
-`Add length` проверяет её через `LineLengthMm::new` и добавляет один checkpoint.
-Внутренний checked тип хранит биты конечного положительного f64, поэтому точное Eq
-не допускает NaN/zero и не использует приблизительное сравнение истории.
-Ввод, выбор Line и отказ не очищают Redo. Undo/Redo восстанавливают только ordered
-request: выбранная Line и ещё не применённая строка поля остаются как есть.
-Save использует принятый request, а не неприменённый текст поля. Add не запускает
-solver. Running выключает поле и действия; новый draft сбрасывает поле и историю.
-
-Сохранённая длина отображается с mm и exact UUID; Remove работает для неё так же,
-как для H/V. Для замены выберите Remove существующей длины и Add length с новым
-числом до Save, либо одно действие `Replace length` (§25F-1). Если закрытый H/V-прямоугольник получает несовместимые длины
-противоположных сторон, структурный request допустим, но настоящий solver
-отказывает до publish. Typed conflict именует существующие/proposed UUID;
-proposed ID при отказе не подтверждает наличие ограничения на диске.
-
-### §25F-1: замена сохранённой длины
-
-`Replace length` относится к выбранному Line и его сохранённому Distance,
-включая сохранённую обратную ориентацию endpoints. Показывается stored mm и
-exact UUID. Без выбора или без сохранённой длины действие недоступно; `Add length`
-для новой связи остаётся. Поле и selection не входят в историю и не перезаписывают
-друг друга. `LineLengthMm::new` и `ConstraintSketchChoice::validate_edits` те же;
-NaN/zero/overflow/незавершённый текст и отказ validator не меняют request/Undo/Redo.
-Solver на ввод, Apply, Undo и redraw не запускается.
-
-Значение, отличное от stored, даёт один proposed request: UUID старой длины в
-`remove` ровно один раз (позиция сохраняется, если removal уже был) и одна новая
-Distance выбранного Line в `add` (обновление на прежнем месте или append). Прочие
-pending H/V/длины/удаления и их порядок сохраняются. Повторный Apply того же
-значения к тому же запросу — no-op. Возврат к stored длине снимает только этот
-UUID из `remove` и pending Distance этого Line из `add`: это явно «оставить
-существующую длину с прежним UUID». Пустой draft после такой отмены допустим
-как состояние редактора и не отправляется в jobs; Save по-прежнему требует
-валидный непустой request. Один успешный Apply — один checkpoint на весь
-remove/add. Running выключает поле и действия.
-
-### Точные типы и конфликт
-
-UUID и версии следуют общему [JSON v1](cli-json-v1.md). destination — UTF-8 строка
-того пути, который был опубликован (относительный путь не канонизируется).
-Все counts/DOF — неотрицательные JSON integers, координаты — конечные numbers/mm.
-Имена/refusals — точные строки или null; diagnostic prose может меняться.
-Новые UUID выдаются при подготовке request, один раз; failure не обещает, что
-эти proposed IDs существуют в опубликованном документе.
-
-`constraint_conflict.sketch_id` идентифицирует выбранный Sketch; constraints —
-упорядоченные typed facts существующего `SketchConflict`, не solver ordinals.
-Текущий разрешённый класс выдаёт пять rule kinds выше. Defensive projection
-также понимает `perpendicular` и `parallel` с a/b сегментами
-`{from:point,to:point}`; point имеет тот же `{curve_id,at}`. Неизвестное будущее
-правило отдаётся как `{kind:"unknown"}`: клиент останавливает автоматическую
-правку. Это не расширяет допустимый request. Невозможность solve/сходимости,
-недопустимый solved polygon и потеря topology ref всегда отказывают до publish.
-
 ## Запускаемый рецепт агента
 
 Нужны CLI с OCCT + PlaneGCS и независимый pinned ufbx reader из
@@ -347,81 +245,4 @@ print(json.dumps({"directory":str(root),"degrees_of_freedom":result["solve"]["de
     "stl_bounds_mm":[lo,hi],"volume_mm3":abs(volume6)/6,"ufbx":read.stdout.strip()}))
 ```
 
-Последующие inspect/validate/export читают отдельные снимки. Expected version
-защищает copy edit; экспорт не имеет version guard. Наличие stored H/V и успешная
-validation сами по себе не доказывают geometry: рецепт экспортирует после холодного
-rebuild и читает реальные STL/FBX. Удаление H освобождает условие; retained closure
-и будущие solves не обещают восстановить координаты какой-либо предыдущей сцены.
-
-### §25G: закрепление одной вершины профиля
-
-Тонкий UI-адаптер в том же окне `Edit constraints`. Над каталогом сохранённых
-связей: выбранный Line из прежнего segment list, явный `Pin Start`/`Pin End`,
-поля `Fixed X (mm)` и `Fixed Y (mm)` и действие `Add Fixed point`. Под ними
-строка «Stored start/end of the selected Line: (x, y) mm» показывает **stored**
-координату выбранного endpoint, поэтому выбор конца не требует чтения текущего
-solved drawing. Персистентный Fixed отображается в каталоге как
-`Fixed point <start|end> (x, y) mm · UUID` — своим именем, а не прежним
-fallback-ярлыком `Coincident closure` — и поддерживает тот же exact `Remove`.
-
-Один `Add Fixed point` — один прежний bounded `History::change`; неприменённые
-поля X/Y, выбор сегмента и выбор endpoint в историю не входят. Отказ валидатора
-(второй Fixed, нефинитное или непарсящееся число) и no-op сохраняют Redo и
-не меняют draft. Running блокирует действие и сохраняет набранное. Пустой draft
-в job не отправляется; Save Cancel, ошибка/отмена и stale reply сохраняют оба
-стека и edits. Замена закрепления собирается прежними средствами: `Remove` на
-сохранённом Fixed и `Add Fixed point` дают один атомарный remove+add request.
-UI и CLI используют одну предметную политику; UUID нового ограничения по-прежнему
-создаёт общая операция при реальной публикации, а не UI.
-
-### §25H: равенство длин двух Lines
-
-Тонкий UI-адаптер в том же окне `Edit constraints`. Над каталогом сохранённых
-связей строка `Line pair:` даёт `Pair Line A` и `Pair Line B`, а следующая
-строка — действие `Add Equal length`. Обе стороны берутся из того же прежнего
-segment list: выбор сегмента и нажатие `Pair Line A`/`Pair Line B` запоминает
-эту Line как сторону пары, а строка `Pair: A <id> · B <id>` показывает выбранную
-пару (`none` до выбора). Второго каталога и второго списка нет. Строка названа
-нейтрально, потому что §25I просит у этой же пары ещё два действия; сами
-свойства независимы.
-
-Выбор сегмента и выбор любой стороны пары — selections: они не входят в bounded
-историю и не очищают Redo. Один успешный `Add Equal length` — один прежний
-`History::change`. Отказ общего валидатора (self-pair, duplicate, reversed
-duplicate, чужая Line) и no-op сохраняют draft, оба стека и Redo. Running
-блокирует действие и сохраняет обе стороны пары. `Add Equal length` недоступен,
-пока не выбраны обе стороны; solver на выбор, Add, Undo и redraw не запускается.
-
-Персистентное равенство показано в каталоге как `Equal length · UUID` и
-`Lines <a> = <b>` — своим именем и обеими Lines, а не прежним fallback-ярлыком
-`Coincident closure` — и поддерживает тот же exact `Remove`. Замена пары
-собирается прежними средствами: `Remove` на сохранённом равенстве и
-`Add Equal length` дают один атомарный remove+add request. UI и CLI используют
-одну предметную политику; UUID нового ограничения по-прежнему создаёт общая
-операция при реальной публикации, а не UI. Новые поля не вытесняют
-Save/Undo/Redo/Cancel за пределы доступной области окна.
-
-### §25I: относительная ориентация двух Lines
-
-Тот же тонкий адаптер и **та же выбранная пара**: к строке действий рядом с
-`Add Equal length` добавлены `Add Parallel` и `Add Perpendicular`. Второго
-каталога, второго выбора пары и второй формы здесь нет — один `Pair Line A` /
-`Pair Line B` обслуживает все три свойства, и оба выбранных UUID по-прежнему
-названы строкой `Pair: A <id> · B <id>`. Оба действия недоступны, пока не
-выбраны обе стороны.
-
-Выбор стороны — selection: он не входит в bounded историю и не очищает Redo.
-Один успешный `Add Parallel` или `Add Perpendicular` — один прежний
-`History::change`. Отказ общего валидатора (self-pair, чужая Line, тот же ответ,
-другой ответ на ту же пару, reversed duplicate) и no-op сохраняют draft, оба
-стека и Redo. Running блокирует оба действия и сохраняет обе стороны пары;
-solver на выбор, Add, Undo и redraw не запускается.
-
-Персистентная связь показана в каталоге как `Parallel · UUID` либо
-`Perpendicular · UUID` и `Lines <a> and <b>` — видом связи, exact UUID и обеими
-Lines, а не прежним fallback-ярлыком `Coincident closure` — и поддерживает тот
-же exact `Remove`. Замена собирается прежними средствами: `Remove` на
-сохранённой связи и `Add Parallel`/`Add Perpendicular` дают один атомарный
-remove+add request, в том числе смену ответа на ту же пару. Новые действия не
-вытесняют Save/Undo/Redo/Cancel и прежние Add/Replace за пределы доступной
-области окна.
+[Исходная проверка и результаты на прежнем интерфейсе](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/sketch-constraints-copy.md).

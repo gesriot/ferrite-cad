@@ -17,7 +17,6 @@ pub(crate) enum Form {
     Angle,
     Radius,
     Distance,
-    Constraints,
 }
 
 /// Window state checked by a form button and rechecked when it submits its request.
@@ -229,7 +228,6 @@ impl App {
             Form::Cut => "cut.fcad",
             Form::Fillet => "fillet.fcad",
             Form::Chamfer => "chamfer.fcad",
-            Form::Constraints => "sketch-constraints.fcad",
             Form::Height => "edited.fcad",
             Form::Angle => "edited-revolve.fcad",
             Form::Radius => "edited-fillet.fcad",
@@ -267,10 +265,6 @@ impl App {
                             Form::Cut => AppEvent::SketchEdited { generation, result },
                             Form::Fillet => AppEvent::SketchEdited { generation, result },
                             Form::Chamfer => AppEvent::SketchEdited { generation, result },
-                            Form::Constraints => AppEvent::SketchConstraintsEdited {
-                                generation,
-                                result: Box::new(result),
-                            },
                             Form::Height => AppEvent::Edited { generation, result },
                             Form::Angle => AppEvent::RevolveAngleEdited { generation, result },
                             Form::Radius => AppEvent::FilletRadiusEdited { generation, result },

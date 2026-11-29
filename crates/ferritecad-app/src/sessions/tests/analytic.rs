@@ -1173,13 +1173,8 @@ fn native_constraints_applied_and_removed_through_the_session_keep_the_sketch_ed
         crate::sessions::test_open::open_in(private.path(), &source, HistoryLimits::default())
             .expect("session"),
     );
-    let (_form, constraints) = crate::constraints::tests::session_apply::typed_circle(
-        &source,
-        &opened,
-        sketch,
-        "6.75",
-        ("-3.5", "4.25"),
-    );
+    let (_, constraints, _) =
+        crate::sketch_mode::tests::pinned_profiles::constrain_circle(&source, &opened, sketch);
     apply_constraints_native(&mut sessions, &constraints);
     let constrained =
         crate::sketch_facts::read(&sessions.export_path().expect("accepted")).expect("reading");

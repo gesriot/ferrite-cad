@@ -254,7 +254,7 @@ pub(super) fn set_number(rule: &mut Rule, text: &str, diameter: bool) -> Result<
 }
 
 /// A typed line length in millimetres, with the dimension field's refusal.
-pub(crate) fn parse_length(text: &str) -> std::result::Result<LineLengthMm, String> {
+fn parse_length(text: &str) -> std::result::Result<LineLengthMm, String> {
     text.trim()
         .parse::<f64>()
         .map_err(|_| ferritecad_types::CadError::input("enter a finite positive Line length in mm"))
@@ -262,10 +262,7 @@ pub(crate) fn parse_length(text: &str) -> std::result::Result<LineLengthMm, Stri
         .map_err(|e| e.to_string())
 }
 /// A positive radius, converting a diameter field to the stored radius.
-pub(crate) fn parse_radius(
-    text: &str,
-    diameter: bool,
-) -> std::result::Result<CircleRadiusMm, String> {
+fn parse_radius(text: &str, diameter: bool) -> std::result::Result<CircleRadiusMm, String> {
     Ok(match diameter {
         false => text
             .trim()
@@ -281,7 +278,7 @@ pub(crate) fn parse_radius(
     })
 }
 /// A directed angle typed in degrees, retaining the validated angle in radians.
-pub(crate) fn parse_angle(text: &str) -> std::result::Result<DirectedAngle, String> {
+fn parse_angle(text: &str) -> std::result::Result<DirectedAngle, String> {
     text.trim()
         .parse::<f64>()
         .map_err(|_| {

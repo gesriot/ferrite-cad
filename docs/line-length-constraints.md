@@ -1,14 +1,12 @@
 # §25F — сохраняемая длина Line
 
-[Точный request/result и UI-контракт](sketch-constraints-copy.md),
-[проверки и ограничения](line-length-constraints-verification.md).
+Откройте **Edit sketch…**. Выберите линию и нажмите **Distance**. Чтобы изменить сохранённую длину, выберите подпись размера, введите **Value** и нажмите **Set**. Завершите правку кнопкой **Finish**.
+
+Правила выбора и черновой истории описаны в [режиме эскиза](sketch-mode.md#constraints-and-dimensions). Ниже сохранён рецепт для версии этого среза.
+
 Длина — положительное конечное евклидово расстояние Start/End одного Line в mm.
 Stored координаты остаются inputs solver. Translation under-constrained модели
 может изменяться; измерять нужно размеры/объём, а не фиксированное положение.
-Нет arbitrary point-to-point dimensions, formula/Parameter, solver preview,
-in-place Save или coordinate drag constrained Sketch.
-UI `Replace length` (§25F-1) собирает тот же remove/add request одним действием;
-CLI по-прежнему передаёт конечные массивы без имитации мыши.
 
 Ниже запускаемый рецепт через публичный CLI. Нужны OCCT + PlaneGCS, `FERRITECAD`
 и `FCAD_UFBX_READER` — путь к существующему pinned reader, собранному из
@@ -108,9 +106,4 @@ print(json.dumps({"artifacts": str(root), "dimensions_mm": dimensions, "volume_m
                   "solve": published["solve"]}, ensure_ascii=False))
 ```
 
-`solve.degrees_of_freedom` — измеренный результат, не обещание fully constrained.
-Отдельные inspect/export читают отдельные snapshots. Constraint-copy защищён
-полным `--expect-version`; экспорты такого guard не имеют. При отказе/конфликте
-нет новой копии. Exit 7 после publish оставляет копию целой, повтор запрещён без
-проверки назначения. UI Undo/Redo меняет request до публикации; CLI воспроизводит
-финальный ordered request без команд для отдельных UI-жестов.
+[Исходная проверка и результаты на прежнем интерфейсе](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/line-length-constraints.md).

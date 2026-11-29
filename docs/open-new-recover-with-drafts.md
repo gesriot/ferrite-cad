@@ -105,11 +105,8 @@ drag; returning to A cannot resume a held pointer from the previous tab.
   recorder lanes. Concurrent explicit listing/claim operations still used the existing
   exclusive protocol; this change addressed automatic cleanup, not all contention
   (explicit listing was addressed by §30S: [contract](recovery-inspection-contention.md)).
-* **Drawing button permission (review).** The old saved-form fallback could enable
-  Create sketch + Extrude during a camera gesture even though its handler refused
-  the request. At the time, the fix used the window's New permission alone. The real-widget
-  regression failed before the change and passes after it; a dirty document still
-  permits New when idle.
+* **New during a camera gesture.** The window holds **New…** until the gesture
+  ends. An unsaved document still permits **New…** when idle.
 * A test-only timing error (reading the store before asynchronous retirement finished)
   was corrected by waiting for lease and directory, as §30O's tests do.
 

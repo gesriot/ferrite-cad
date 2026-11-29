@@ -70,36 +70,21 @@ fn a_held_sketch_keeps_its_lines_and_selection_until_cancel() {
         },
     };
 
-    // Behind the window's back A's session accepts another version.
-    let hidden = w.tabs.hidden_sessions_mut(a).expect("A");
-    let (tx, rx) = mpsc::channel();
-    let generation = hidden
-        .apply(
-            hidden.export_source().expect("open").version(),
-            vec![
-                EditChange::constant(
-                    feature,
-                    ferritecad_document::ExpressionSlot::ExtrudeDistance,
-                    20.0,
-                )
-                .expect("test value"),
-                EditChange::AddCurve {
-                    sketch,
-                    curve: added.clone(),
-                },
-            ],
-            move |_, reply| {
-                tx.send(reply).expect("deliver");
+    w.advance_parked(
+        a,
+        vec![
+            EditChange::constant(
+                feature,
+                ferritecad_document::ExpressionSlot::ExtrudeDistance,
+                20.0,
+            )
+            .expect("test value"),
+            EditChange::AddCurve {
+                sketch,
+                curve: added.clone(),
             },
-        )
-        .expect("started");
-    assert!(matches!(
-        hidden.finish_apply(generation, wait(&rx)),
-        Edited::Show(_)
-    ));
-    hidden.commit_staged().expect("accepted");
-    assert!(hidden.finish_scene(generation, Ok(())));
-
+        ],
+    );
     w.round(a);
     assert!(w.sessions.stale_draft(), "the form is held");
 
@@ -136,4 +121,31 @@ fn a_held_sketch_keeps_its_lines_and_selection_until_cancel() {
     assert_eq!(curve_edits::curves(&w.creates.sketch), expected);
     assert_eq!(strokes(&mut w), [false; 5]);
     assert_eq!(current, window::version(&w));
+}
+
+impl Window {
+    /// Accept a worker result in the parked session before the tab restores its draft.
+    pub(crate) fn advance_parked(
+        &mut self,
+        tab: TabId,
+        changes: Vec<ferritecad_document::EditChange>,
+    ) {
+        let hidden = self.tabs.hidden_sessions_mut(tab).expect("A");
+        let (tx, rx) = mpsc::channel();
+        let generation = hidden
+            .apply(
+                hidden.export_source().expect("open").version(),
+                changes,
+                move |_, reply| {
+                    tx.send(reply).expect("deliver");
+                },
+            )
+            .expect("started");
+        assert!(matches!(
+            hidden.finish_apply(generation, wait(&rx)),
+            Edited::Show(_)
+        ));
+        hidden.commit_staged().expect("accepted");
+        assert!(hidden.finish_scene(generation, Ok(())));
+    }
 }

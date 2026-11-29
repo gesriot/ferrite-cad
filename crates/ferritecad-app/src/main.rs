@@ -29,7 +29,6 @@
 
 mod chamfers;
 mod checkpoints;
-mod constraints;
 mod creates;
 mod cuts;
 mod dialogs;
@@ -285,10 +284,6 @@ enum AppEvent {
         result: Result<ferritecad_jobs::StlExport>,
     },
     /// A saved edit has finished; opening its output is a separate event.
-    SketchConstraintsEdited {
-        generation: u64,
-        result: Box<Result<ferritecad_jobs::EditedDocument>>,
-    },
     SketchEdited {
         generation: u64,
         result: Result<ferritecad_jobs::EditedDocument>,
@@ -1181,20 +1176,6 @@ fn document_io_idle(loads: &Loads, exports: &exports::Exports) -> bool {
         && !exports.configuring_stl()
 }
 
-/// Shared by the constraints form's Apply button and the command that starts its worker.
-fn can_apply_constraints(
-    creates: &creates::Creates,
-    loads: &Loads,
-    exports: &exports::Exports,
-    edits: &edits::Edits,
-    sessions: &sessions::Sessions,
-) -> bool {
-    creates.can_apply_constraints()
-        && document_io_idle(loads, exports)
-        && !edits.busy()
-        && sessions.takes_form_apply()
-}
-
 fn ask_new(
     creates: &mut creates::Creates,
     loads: &Loads,
@@ -1489,9 +1470,7 @@ fn prepare_arrival<P>(
     // anything: these are the coordinates the rebuild built its profiles from.
     let drawings = ferritecad_scene::sketch_drawings(&loaded.sketch_presentations)?;
     let prepared = prepare(Arc::new(snapshot), &drawings)?;
-    // The same drawings, kept for the constraints form as the rebuild saw them (§31K): the
-    // version stamp is the one of the reading the edit facts come from, so the two are
-    // offered together or not at all.
+    // Pair the rebuilt presentations with the edit facts from the same accepted version.
     let sketches = sketch::accepted::Accepted::new(
         loaded.edit_source.as_ref().map(|source| source.version),
         loaded.sketch_presentations,
@@ -2948,18 +2927,6 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
-            AppEvent::SketchConstraintsEdited { generation, result } => {
-                if let Some(path) = constraints::finish_edit(
-                    &mut self.creates.sketch.constraints,
-                    &mut self.edits,
-                    generation,
-                    *result,
-                ) {
-                    self.open(path);
-                }
-                self.input.request_redraw();
-                self.request_frame_now(event_loop);
-            }
             AppEvent::SketchEdited { generation, result } => {
                 if let Some(path) = sketch::finish_edit(
                     &mut self.creates.sketch,
@@ -3434,13 +3401,6 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.loads,
                     &self.exports,
                 );
-                let constraints_apply = can_apply_constraints(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.edits,
-                    &self.sessions,
-                );
                 let angle_apply = can_apply_angle(
                     &self.creates,
                     &self.loads,
@@ -3582,11 +3542,6 @@ impl ApplicationHandler<AppEvent> for App {
                     keep_ready,
                     [radius_apply, distance_apply],
                     [fillet_add, chamfer_add],
-                );
-                self.creates.sketch.constraints.set_session(
-                    session_idle && !self.edits.busy(),
-                    constraints_apply,
-                    self.sessions.dirty(),
                 );
                 self.creates.set_can_create(creatable);
                 // §30M: the crash copies an earlier window left, and the open
@@ -3893,22 +3848,6 @@ impl ApplicationHandler<AppEvent> for App {
                                 self.input.request_redraw();
                             }
                             _ => {}
-                        }
-                        if let Some(request) = self.creates.sketch.constraints.take_request() {
-                            self.ask_where_to_edit(
-                                numeric::Form::Constraints,
-                                request.source,
-                                request.expected,
-                                request.changes,
-                            );
-                        }
-                        if let Some(request) = self.creates.sketch.constraints.take_apply_request()
-                        {
-                            self.apply_expressions(
-                                numeric::can_apply,
-                                request.expected,
-                                request.changes,
-                            );
                         }
                         if let Some(request) = self.creates.sketch.sweeps.take_request() {
                             self.apply_expressions(
@@ -6098,7 +6037,6 @@ impl Live {
             scene: workspace::Scene {
                 document: scene.document.as_deref(),
                 edit_source: scene.edit_source.as_ref(),
-                sketches: &scene.sketches,
                 definitions: &definitions,
                 chosen_row,
                 offers: &offers,

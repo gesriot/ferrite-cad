@@ -141,8 +141,8 @@ fn late_cancel_returns_all_forms_and_published_save_then_final_quit_cleans_up() 
     let a_files = private_count(&w.sessions);
     w.open(&b_file);
     let b = w.sessions.tab();
-    w.constraints_draft(1, 3);
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Undo");
+    crate::sketch_mode::tests::constraint_tabs::edit_plate(&mut w);
+    crate::sketch::tests::press(&mut w.creates.sketch, "Undo");
     let b_form = format!("{:?}", w.creates.sketch);
     let b_base = w.sessions.export_source().expect("B base");
     w.create(ferritecad_jobs::NewDocument::Empty)
@@ -194,9 +194,9 @@ fn late_cancel_returns_all_forms_and_published_save_then_final_quit_cleans_up() 
         &b_base,
         &w.sessions.export_source().expect("B")
     ));
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Redo");
-    assert!(w.creates.sketch.constraints.take_apply_request().is_none());
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Undo");
+    crate::sketch::tests::press(&mut w.creates.sketch, "Redo");
+    assert!(w.creates.sketch.viewport.take_request().is_none());
+    crate::sketch::tests::press(&mut w.creates.sketch, "Undo");
     assert_eq!(format!("{:?}", w.creates.sketch), b_form);
     w.round(a);
     let private = w

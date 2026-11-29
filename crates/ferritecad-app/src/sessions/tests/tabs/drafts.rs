@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! §30P: each tab keeps its own unfinished edit forms. Through the window's own
 //! owners — `Tabs`, each tab's `Sessions`, the window's `Edits` and
-//! `sketch::Editor` (with the constraints editor inside it), the arrival statement
+//! `sketch::Editor`, the arrival statement
 //! `present` and the availability predicates the buttons and handlers share —
 //! without a graphics device.
 
@@ -9,15 +9,9 @@ use super::*;
 use crate::{Loads, exports::Exports};
 use ferritecad_ui::{PointerButton, ViewportEvent};
 
-/// §31K: the canvas drawing of the constraints form follows its tab.
-mod canvas_form;
 /// §30U: Close with an unfinished form.
 mod close_form;
-/// §31L: the saved dimensions of a constraints form follow its tab.
-mod dimension_form;
 mod held_sketch;
-/// §31N: the saved rule markers of a constraints form follow its tab.
-mod marker_form;
 pub(in crate::sessions::tests::tabs) mod model_tree;
 /// §30Q: Open, New and Recover beside these forms, through the same owners.
 mod open_new_recover;
@@ -28,8 +22,6 @@ mod quit_forms;
 /// §30W: window New stays whole through Quit.
 mod quit_new;
 mod tree_commands;
-/// §31M: the saved angles of a constraints form follow its tab.
-mod turn_form;
 
 impl Window {
     /// `App::begin_edit`: the height form on the shown tab's accepted version.
@@ -40,7 +32,7 @@ impl Window {
     }
 
     /// The window's `can_leave_tab`, for this window with nothing else running.
-    fn can_leave(&self) -> bool {
+    pub(crate) fn can_leave(&self) -> bool {
         crate::can_leave_tab(
             &self.creates,
             &Loads::default(),
@@ -101,19 +93,8 @@ impl Window {
             &self.edits,
             &self.sessions,
         );
-        let constraints = crate::can_apply_constraints(
-            &self.creates,
-            &loads,
-            &exports,
-            &self.edits,
-            &self.sessions,
-        );
         let unsaved = self.sessions.dirty();
         self.creates.sketch.set_test_session(true, sketch, unsaved);
-        self.creates
-            .sketch
-            .constraints
-            .set_session(true, constraints, unsaved);
     }
 
     /// Finish the shown sketch draft through the existing session apply route.
@@ -130,64 +111,8 @@ impl Window {
         self.apply_vertices_form()
     }
 
-    /// **Apply constraints** pressed on the shown tab's form and run as
-    /// `App::apply_constraints`.
-    fn apply_constraints_form(&mut self) -> ferritecad_jobs::EditRequest {
-        self.tell_forms();
-        crate::constraints::tests::session_apply::press(
-            &mut self.creates.sketch.constraints,
-            "Apply constraints",
-        );
-        let request = self
-            .creates
-            .sketch
-            .constraints
-            .take_apply_request()
-            .expect("asked");
-        self.accept(request.clone());
-        request
-    }
-
-    /// The shown tab's constraints form, opened and filled through its widgets:
-    /// one Parallel pair of `a` and `b`, as `typed_parallel` presses it.
-    fn constraints_draft(&mut self, a: usize, b: usize) {
-        let current = self.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        let sketch = crate::sketch_mode::tests::curve_edits::sketch_id(&reading);
-        let (editor, _asked) = crate::constraints::tests::session_apply::typed_parallel(
-            &current, &reading, sketch, a, b,
-        );
-        self.creates.sketch.constraints = editor;
-    }
-
-    /// §31E: the shown tab's constraints form on its circle, a Diameter typed
-    /// through the widgets and, if asked, added.
-    fn diameter_draft(&mut self, text: &str, add: bool) {
-        let current = self.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        self.creates.sketch.constraints =
-            crate::constraints::tests::diameter::typed_diameter(&current, &reading, text, add);
-    }
-
-    /// §31F: the shown tab's constraints form on its first two Lines, a directed
-    /// angle typed through the widgets (the second vector turned) and, if asked,
-    /// added.
-    fn angle_draft(&mut self, text: &str, add: bool) {
-        let current = self.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        self.creates.sketch.constraints =
-            crate::constraints::tests::angle::typed_angle(&current, &reading, text, add);
-    }
-
-    fn collinear_draft(&mut self, pair: (usize, usize), add: bool) {
-        let current = self.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        self.creates.sketch.constraints =
-            crate::constraints::tests::collinear::typed_collinear(&current, &reading, pair, add);
-    }
-
     /// Shows `tab` and checks that every tab's unsaved state stayed as it was.
-    fn round(&mut self, tab: TabId) {
+    pub(crate) fn round(&mut self, tab: TabId) {
         assert!(self.can_leave(), "an idle form holds no window");
         self.switch(tab);
     }
@@ -288,349 +213,6 @@ fn height_drafts_of_two_copies_stay_literal_and_apply_only_to_their_own_tab() {
         "and kept the form"
     );
     assert_ne!(std::fs::read(&b_file).expect("b"), originals.1);
-}
-
-/// The constraints form of two copies — the same Sketch, the same Line ids, the
-/// same controls — keeps each tab's pending additions, picks and request Undo
-/// and Redo; a hundred switches copy no history and make no version.
-#[test]
-fn constraint_drafts_with_one_set_of_ids_keep_picks_changes_and_history_per_tab() {
-    let user = tempfile::tempdir().expect("user");
-    let a_file = user.path().join("plate.fcad");
-    plate(&a_file, 12.0);
-    let b_file = user.path().join("copy.fcad");
-    std::fs::copy(&a_file, &b_file).expect("copy");
-
-    let mut w = Window::new(Drawn::Mock, None);
-    w.open(&a_file);
-    let a = w.sessions.tab();
-    w.constraints_draft(1, 3);
-    let a_edits = w.creates.sketch.constraints.draft_edits().expect("A");
-    let a_state = w.creates.sketch.constraints.draft_state().expect("A");
-    assert_eq!(a_edits.add.len(), 1);
-    w.open(&b_file);
-    let b = w.sessions.tab();
-    assert!(
-        !w.creates.sketch.constraints.active(),
-        "a new tab opens with no form"
-    );
-    // Open waits while a form is open in the window; here A's was parked by the
-    // statement that added B (`Tabs::open`) exactly as a switch parks it.
-    assert!(w.tabs.has_draft(a));
-    w.constraints_draft(2, 4);
-    let b_edits = w.creates.sketch.constraints.draft_edits().expect("B");
-    let b_state = w.creates.sketch.constraints.draft_state().expect("B");
-    assert_ne!(a_edits, b_edits, "two drafts over one set of ids");
-
-    w.round(a);
-    assert_eq!(
-        w.creates.sketch.constraints.draft_edits(),
-        Some(a_edits.clone())
-    );
-    assert_eq!(w.creates.sketch.constraints.draft_state(), Some(a_state));
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Undo");
-    let undone = w.creates.sketch.constraints.draft_state().expect("A");
-    assert_eq!((undone.3, undone.4), (a_state.3 - 1, a_state.4 + 1));
-    assert!(
-        w.creates
-            .sketch
-            .constraints
-            .draft_edits()
-            .expect("A")
-            .add
-            .is_empty()
-    );
-    w.round(b);
-    assert_eq!(
-        w.creates.sketch.constraints.draft_edits(),
-        Some(b_edits.clone())
-    );
-    assert_eq!(w.creates.sketch.constraints.draft_state(), Some(b_state));
-    w.round(a);
-    assert_eq!(w.creates.sketch.constraints.draft_state(), Some(undone));
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Redo");
-    assert_eq!(
-        w.creates.sketch.constraints.draft_edits(),
-        Some(a_edits.clone())
-    );
-
-    // A hundred switches: the drafts move, nothing is copied or made.
-    let files = (private_count(&w.sessions), private_count(w.hidden(b)));
-    w.round(b);
-    let leases = Arc::strong_count(&w.hidden(a).export_source().expect("A"));
-    for _ in 0..50 {
-        w.round(a);
-        w.round(b);
-    }
-    assert_eq!(
-        Arc::strong_count(&w.hidden(a).export_source().expect("A")),
-        leases,
-        "a hidden draft holds one lease of its version, however often it moved"
-    );
-    assert_eq!(w.creates.sketch.constraints.draft_edits(), Some(b_edits));
-    w.round(a);
-    assert_eq!(w.creates.sketch.constraints.draft_edits(), Some(a_edits));
-    assert_eq!(
-        (private_count(&w.sessions), private_count(w.hidden(b))),
-        files
-    );
-    assert!(!w.sessions.dirty() && !w.hidden(b).dirty());
-    assert_eq!(
-        std::fs::read(&a_file).expect("a"),
-        std::fs::read(&b_file).expect("b"),
-        "nothing was written"
-    );
-}
-
-/// §31F: two copies of one plate (one set of ids, the same controls) keep each
-/// their own pair, vector directions and angle text, refused text included,
-/// through every switch; adding in one tab changes that tab's draft only.
-#[test]
-fn a_typed_angle_its_pair_and_directions_follow_their_tab() {
-    let user = tempfile::tempdir().expect("user");
-    let a_file = user.path().join("plate.fcad");
-    plate(&a_file, 12.0);
-    let b_file = user.path().join("copy.fcad");
-    std::fs::copy(&a_file, &b_file).expect("copy");
-
-    let mut w = Window::new(Drawn::Mock, None);
-    w.open(&a_file);
-    let a = w.sessions.tab();
-    w.angle_draft("30", false);
-    let facts = |w: &Window| {
-        (
-            w.creates.sketch.constraints.draft_angle().expect("a form"),
-            w.creates.sketch.constraints.draft_state().expect("a form"),
-        )
-    };
-    let a_state = facts(&w);
-    assert_eq!(a_state.0.2, "30");
-    assert!(
-        a_state.0.0.0.is_some() && a_state.0.0.1.is_some(),
-        "the pair was picked"
-    );
-    assert_eq!(
-        a_state.0.1,
-        (
-            ferritecad_document::LineEndpoint::Start,
-            ferritecad_document::LineEndpoint::End
-        ),
-        "the second vector was turned"
-    );
-    w.open(&b_file);
-    let b = w.sessions.tab();
-    assert!(
-        !w.creates.sketch.constraints.active(),
-        "a new tab opens with no form"
-    );
-    assert!(w.tabs.has_draft(a));
-    // B holds text the box refuses: Add keeps it, with its pair and directions.
-    w.angle_draft("270", true);
-    let b_state = facts(&w);
-    assert_eq!(b_state.0.2, "270");
-    assert_eq!(b_state.1.3, 0, "a refused add made no step");
-    assert_ne!(a_state, b_state);
-
-    for _ in 0..20 {
-        w.round(a);
-        assert_eq!(facts(&w), a_state);
-        w.round(b);
-        assert_eq!(facts(&w), b_state);
-    }
-    // An accepted add in A is A's one step; B is where it was.
-    w.round(a);
-    crate::constraints::tests::session_apply::press(
-        &mut w.creates.sketch.constraints,
-        "Add directed angle",
-    );
-    let added = w.creates.sketch.constraints.draft_edits().expect("A");
-    assert_eq!(added.add.len(), 1);
-    let a_added = facts(&w);
-    assert_eq!((a_added.1.3, a_added.1.4), (1, 0));
-    assert_eq!(
-        a_added.0, a_state.0,
-        "the text, the pair and the directions are not consumed"
-    );
-    w.round(b);
-    assert_eq!(facts(&w), b_state);
-    assert!(
-        w.creates
-            .sketch
-            .constraints
-            .draft_edits()
-            .expect("B")
-            .add
-            .is_empty()
-    );
-    w.round(a);
-    assert_eq!(facts(&w), a_added);
-    assert!(
-        !w.sessions.dirty() && !w.hidden(b).dirty(),
-        "a draft is not a change"
-    );
-}
-
-/// §31G: two copies of one plate (one set of ids, the same controls) keep each
-/// their own picked pair and pending collinearity through every switch; adding in
-/// one tab changes that tab's draft only, and neither the pair nor the vector
-/// directions of the angle row are consumed by the add.
-#[test]
-fn a_picked_pair_and_a_pending_collinear_follow_their_tab() {
-    let user = tempfile::tempdir().expect("user");
-    let a_file = user.path().join("plate.fcad");
-    plate(&a_file, 12.0);
-    let b_file = user.path().join("copy.fcad");
-    std::fs::copy(&a_file, &b_file).expect("copy");
-
-    let mut w = Window::new(Drawn::Mock, None);
-    w.open(&a_file);
-    let a = w.sessions.tab();
-    w.collinear_draft((1, 3), true);
-    let facts = |w: &Window| {
-        (
-            w.creates.sketch.constraints.draft_angle().expect("a form"),
-            w.creates.sketch.constraints.draft_state().expect("a form"),
-            w.creates.sketch.constraints.draft_edits().expect("a form"),
-        )
-    };
-    let a_state = facts(&w);
-    assert_eq!(a_state.2.add.len(), 1, "A holds its collinearity");
-    assert_eq!((a_state.1.3, a_state.1.4), (1, 0));
-    w.open(&b_file);
-    let b = w.sessions.tab();
-    assert!(
-        !w.creates.sketch.constraints.active(),
-        "a new tab opens with no form"
-    );
-    assert!(w.tabs.has_draft(a));
-    // B picks another pair and adds nothing.
-    w.collinear_draft((2, 4), false);
-    let b_state = facts(&w);
-    assert!(b_state.2.add.is_empty());
-    assert_ne!(a_state.0.0, b_state.0.0, "the pairs differ");
-
-    for _ in 0..20 {
-        w.round(a);
-        assert_eq!(facts(&w), a_state);
-        w.round(b);
-        assert_eq!(facts(&w), b_state);
-    }
-    // An accepted add in B is B's one step; A is where it was.
-    crate::constraints::tests::session_apply::press(
-        &mut w.creates.sketch.constraints,
-        "Add Collinear",
-    );
-    let b_added = facts(&w);
-    assert_eq!(b_added.2.add.len(), 1);
-    assert_eq!((b_added.1.3, b_added.1.4), (1, 0));
-    assert_eq!(
-        b_added.0, b_state.0,
-        "the pair and the directions are not consumed"
-    );
-    w.round(a);
-    assert_eq!(facts(&w), a_state);
-    w.round(b);
-    assert_eq!(facts(&w), b_added);
-    assert!(
-        !w.sessions.dirty() && !w.hidden(a).dirty(),
-        "a draft is not a change"
-    );
-}
-
-/// §31E: two copies of one cylinder (one set of ids, the same controls) keep each
-/// their own picked circle and Diameter text, refused text included, through every
-/// switch; adding in one tab changes that tab's draft only.
-#[test]
-fn a_typed_diameter_and_the_picked_circle_follow_their_tab() {
-    if !ferritecad_occt::is_available() {
-        ferritecad_fixtures::native_dependencies(&[(false, "OCCT")]);
-        return;
-    }
-    let user = tempfile::tempdir().expect("user");
-    let a_file = user.path().join("cylinder.fcad");
-    ferritecad_jobs::create_document_with_kernel(
-        CreateDocumentRequest::new(
-            &a_file,
-            NewDocument::CircleExtrude(
-                ferritecad_document::CircleExtrusion::new([12., -7.], 10., 15.).expect("a circle"),
-            ),
-            "keep",
-        ),
-        ferritecad_occt::OcctKernel::new,
-        &OperationContext::default(),
-    )
-    .expect("a cylinder");
-    let b_file = user.path().join("copy.fcad");
-    std::fs::copy(&a_file, &b_file).expect("copy");
-
-    let mut w = Window::new(Drawn::Native, None);
-    w.open(&a_file);
-    let a = w.sessions.tab();
-    w.diameter_draft("13.5", false);
-    let facts = |w: &Window| {
-        (
-            w.creates
-                .sketch
-                .constraints
-                .draft_diameter()
-                .expect("a form"),
-            w.creates.sketch.constraints.draft_state().expect("a form"),
-        )
-    };
-    let a_state = facts(&w);
-    assert_eq!(a_state.0.1, "13.5");
-    assert!(a_state.0.0.is_some(), "the circle was picked");
-    w.open(&b_file);
-    let b = w.sessions.tab();
-    assert!(
-        !w.creates.sketch.constraints.active(),
-        "a new tab opens with no form"
-    );
-    assert!(w.tabs.has_draft(a));
-    // B holds text the box refuses: Add diameter keeps it, with its picked circle.
-    w.diameter_draft("abc", true);
-    let b_state = facts(&w);
-    assert_eq!(b_state.0.1, "abc");
-    assert_eq!(b_state.1.3, 0, "a refused add made no step");
-    assert_ne!(a_state, b_state);
-
-    for _ in 0..20 {
-        w.round(a);
-        assert_eq!(facts(&w), a_state);
-        w.round(b);
-        assert_eq!(facts(&w), b_state);
-    }
-    // An accepted add in A is A's one step; B is where it was.
-    w.round(a);
-    crate::constraints::tests::session_apply::press(
-        &mut w.creates.sketch.constraints,
-        "Add diameter",
-    );
-    let added = w.creates.sketch.constraints.draft_edits().expect("A");
-    assert_eq!(added.add.len(), 1);
-    let a_added = facts(&w);
-    assert_eq!((a_added.1.3, a_added.1.4), (1, 0));
-    assert_eq!(
-        a_added.0, a_state.0,
-        "the text and the pick are not consumed"
-    );
-    w.round(b);
-    assert_eq!(facts(&w), b_state);
-    assert!(
-        w.creates
-            .sketch
-            .constraints
-            .draft_edits()
-            .expect("B")
-            .add
-            .is_empty()
-    );
-    w.round(a);
-    assert_eq!(facts(&w), a_added);
-    assert!(
-        !w.sessions.dirty() && !w.hidden(b).dirty(),
-        "a draft is not a change"
-    );
 }
 
 /// Two copies of a ring keep independent tab cameras, dragged geometry and draft
@@ -1680,11 +1262,8 @@ fn native_drafts_of_two_models_apply_after_returning_and_save_like_the_command_l
     }
 }
 
-/// Two copies of a dimensioned plate, each with a *Replace length* draft — one
-/// pending removal and one addition over the same stored ids — kept across
-/// switches and applied after returning, each to its own tab, like the command
-/// line (the newly added constraint ids are random: they are the only cells set
-/// aside, and only by the existing explicit-new-id comparison).
+/// Two copies of a dimensioned plate keep different edits to the same saved rule. Each tab
+/// publishes its own drawing, including the original constraint identities, like the CLI.
 #[test]
 fn native_replace_length_drafts_of_two_copies_apply_to_their_own_tab_like_the_command_line() {
     if !native() {
@@ -1701,30 +1280,24 @@ fn native_replace_length_drafts_of_two_copies_apply_to_their_own_tab_like_the_co
     std::fs::copy(&path, &b_file).expect("b");
     let sketch = crate::sketch_mode::tests::curve_edits::sketch_id(&source);
     let old: Vec<_> = stored_constraints(&a_file).iter().map(|c| c.id).collect();
-    let mut w = Window::new(Drawn::Native, None);
-    let draft = |w: &mut Window, length: &str| {
-        let current = w.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        let (editor, _) = crate::constraints::tests::session_apply::typed_replace_length(
-            &current, &reading, sketch, 2, length,
-        );
-        w.creates.sketch.constraints = editor;
-        w.creates.sketch.constraints.draft_edits().expect("a draft")
+    use crate::sketch_mode::tests::{
+        cli::cli_edit, constraint_tabs::pending, saved_polygons, widgets::Ui,
     };
-    w.open(&a_file);
-    let a = w.sessions.tab();
-    let a_edits = draft(&mut w, "38.5");
-    assert_eq!((a_edits.remove.len(), a_edits.add.len()), (1, 1));
-    w.open(&b_file);
-    let b_edits = draft(&mut w, "44");
-    assert_eq!(
-        a_edits.remove, b_edits.remove,
-        "one stored id in both copies"
+    let width = saved_polygons::dimension_id(
+        &crate::sketch_mode::tests::curve_edits::stored(&path).1,
+        41.,
     );
-    assert_ne!(a_edits.add, b_edits.add);
+    let mut w = Window::new(Drawn::Native, None);
+    w.open(&a_file);
+    let mut ui = Ui::new(&mut w);
+    let a = w.sessions.tab();
+    let a_edits = saved_polygons::set_on_tab(&mut w, &mut ui, &path, sketch, width, "38.5");
+    w.open(&b_file);
+    let b_edits = saved_polygons::set_on_tab(&mut w, &mut ui, &path, sketch, width, "44");
+    assert_ne!(a_edits, b_edits);
     w.round(a);
-    assert_eq!(w.creates.sketch.constraints.draft_edits(), Some(a_edits));
-    let a_request = w.apply_constraints_form();
+    assert_eq!(pending(&w), a_edits);
+    assert_eq!(w.apply_vertices_form().changes, a_edits);
     assert!(
         w.sessions.dirty()
             && !w
@@ -1735,18 +1308,24 @@ fn native_replace_length_drafts_of_two_copies_apply_to_their_own_tab_like_the_co
     );
     let b = w.tabs.order()[1];
     w.round(b);
-    assert_eq!(w.creates.sketch.constraints.draft_edits(), Some(b_edits));
-    let b_request = w.apply_constraints_form();
+    assert_eq!(pending(&w), b_edits);
+    assert_eq!(w.apply_vertices_form().changes, b_edits);
     assert!(w.save(SaveTarget::InPlace).published);
     w.round(a);
     assert!(w.save(SaveTarget::InPlace).published);
     w.sessions.stop_all();
     w.tabs.stop_all();
-    for (file, request, tag) in [(&a_file, &a_request, "a"), (&b_file, &b_request, "b")] {
+    for (file, changes, tag) in [(&a_file, &a_edits, "a"), (&b_file, &b_edits, "b")] {
         let peer = root.path().join(format!("{tag}-peer.fcad"));
-        constraint_peer(&path, request, root.path(), &peer);
-        let added = same_model_with_explicit_new_ids(file, &peer, sketch, &old, tag);
-        assert_eq!(added.len(), 1, "{tag}: one new constraint");
+        cli_edit(&path, &peer, source.version, changes);
+        assert!(same_model_with_explicit_new_ids(file, &peer, sketch, &old, tag).is_empty());
+        assert_eq!(
+            stored_constraints(file)
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            old
+        );
     }
 }
 

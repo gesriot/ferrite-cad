@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Grid steps shared by the sketch editors.
+//! Grid steps for placing and dragging geometry in the sketch viewport.
 /// Editor-only step. Not model data, not a preference, not persisted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Snap {

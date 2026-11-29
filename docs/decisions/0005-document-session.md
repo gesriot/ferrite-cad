@@ -7,7 +7,7 @@ The executable contract and its checks are in [../document-session.md](../docume
 and [../document-session-verification.md](../document-session-verification.md).
 
 [ADR 0018](0018-retire-canvas-forms.md) retires the separate sketch creation form,
-and the saved vertex, circle and annulus forms.
+and the saved vertex, circle, annulus and constraint forms.
 The window creates sketches in the viewport and applies a sweep to the accepted sketch.
 
 ## The problem

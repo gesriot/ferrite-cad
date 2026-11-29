@@ -1,23 +1,8 @@
 # §25H — равенство длин двух Lines
 
-[Точный request/result и UI-контракт](sketch-constraints-copy.md),
-[проверки и ограничения](equal-line-lengths-verification.md).
-Equal length — **постоянная связь двух целых Lines** одного собственного XY
-профиля: существующий `SketchConstraintRule::EqualLength { a, b }` с двумя
-`SketchSegmentRef` Start→End, существующий перевод в solver и прежняя операция
-`edit-sketch-constraints-copy`. Новой команды, writer, rebuild, publish или
-схемы БД здесь нет.
+Откройте **Edit sketch…**. Щелчком и Shift-щелчком выберите две линии и нажмите **Equal**. Связь уравнивает их длины. Завершите правку кнопкой **Finish**.
 
-Чем это **не** является:
-
-* не копированием числа в второй `Distance` — числа у равенства нет вовсе;
-* не записью решённых координат обратно в исходный Sketch — stored координаты
-  остаются inputs solver при любой публикации;
-* не клиентской таблицей связей — пара живёт в документе как один constraint
-  со своим UUID.
-
-Поэтому изменение **ведущей** длины меняет обе стороны: связь остаётся в силе,
-и её UUID переживает замену `Distance` (remove exact UUID + add новой длины).
+Правила выбора и черновой истории описаны в [режиме эскиза](sketch-mode.md#constraints-and-dimensions). Ниже сохранён рецепт для версии этого среза.
 
 Структурная политика пары:
 
@@ -37,12 +22,6 @@ Equal length — **постоянная связь двух целых Lines** �
 DOF 0; замена ведущей длины 60→45 даёт 45×45×10 mm и 20250 mm³, сохраняя UUID
 равенства; удаление exact UUID равенства возвращает DOF 1 и сохраняет H/V,
 Fixed, ведущую длину и Coincident closure.
-
-Ограничения среза: нынешний managed собственный XY Line polygon, один positive
-literal Blind/NewBody, прежние H/V + Line length + один Fixed + adjacent
-Coincident closure. Нет окружностей, дуг, отверстий, Parallel, Perpendicular,
-live solver drag, in-place Save, новой схемы и FFI. Coordinate drag и Snap
-constrained Sketch по-прежнему недоступны.
 
 Ниже запускаемый рецепт через публичный CLI: create → H/V + одна длина + Fixed →
 EqualLength → независимый STL/FBX → замена ведущей длины → удаление → отказы.
@@ -238,9 +217,4 @@ print(json.dumps({"artifacts": str(root), "equal_length_id": equal_id,
                   "redundant": said_twice}, ensure_ascii=False))
 ```
 
-`solve.degrees_of_freedom` — измеренный результат одного cold rebuild
-опубликованной копии, а не обещание. Отдельные inspect/export читают отдельные
-snapshots. Constraint-copy защищён полным `--expect-version`; экспорты такого
-guard не имеют. При отказе/конфликте новой копии нет. Exit 7 после publish
-оставляет копию целой, повтор запрещён без проверки назначения. UI собирает тот
-же ordered request до публикации; отдельных CLI-команд для UI-жестов нет.
+[Исходная проверка и результаты на прежнем интерфейсе](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/equal-line-lengths.md).

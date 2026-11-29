@@ -1,6 +1,6 @@
 # §25N — параметрическая окружность: сохранённый радиус и закреплённый центр
 
-[Локальные доказательства и ограничения](circle-radius-constraints-verification.md).
+[Локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/circle-radius-constraints-verification.md).
 Тот же сохраняемый constraint-маршрут, что у
 [Line-ограничений (§25E–I)](sketch-constraints-copy.md): один снимок, общая
 подготовка, атомарный remove/add, baseline cold rebuild, strict-проверка refs,
@@ -8,13 +8,7 @@
 Новый — словарь: у сохранённой аналитической окружности §25J появляются **радиус
 в mm** и **закрепление центра** в точных X/Y mm.
 
-UI: `Edit constraints <имя> — <UUID>…` → строка `Circle · …`; CLI — та же
-команда, что и у Line:
-
-```text
-ferritecad edit-sketch-constraints-copy <source.fcad> --sketch UUID \
-    --expect-version HASH --request <request.json> -o <copy.fcad> [--json]
-```
+В окне связи редактируются в [режиме эскиза](sketch-mode.md#constraints-and-dimensions).
 
 ## Что появляется
 
@@ -178,33 +172,9 @@ Line-поля не меняются.
 envelope, `operation` и коды 0/2/7 не менялись. Успех сообщает факты
 публикации; потеря stdout после состоявшейся публикации — 7, копия цела.
 
-## UI
+## В окне
 
-Тот же constraint draft и тот же worker. Круговой профиль показывает строку
-`Circle · <UUID> · centre (x, y) mm · radius r mm` — сохранённые числа, не
-решённые — и поля `Radius mm` плюс прежние `Fixed X/Y (mm)`. Кнопки
-`Add radius` и `Add Fixed centre`. Один Apply — один шаг Undo, до 128; Undo и
-Redo не обращаются ни к одному job. Save Cancel, отказ, устаревший ответ и
-отказ последующего Open сохраняют черновик и историю; поля недоступны, пока
-worker занят. Валидация — `validate_edits` того же документа; второй копии
-правил в UI нет.
-
-Сохранённые `Radius` и `Fixed centre` показывают собственные UUID и адресуемую
-Circle. У каждого есть `Remove`: замена радиуса — отметить прежний UUID и
-добавить новый радиус в том же запросе; оба шага доступны Undo/Redo. У формы
-окружности нет действий H/V, Line length, Line pair и endpoint pin.
-
-В сборке с OCCT без solver можно создать и cold-rebuild обычный цилиндр или
-кольцо, а discovery читает ограничения. Добавление ограничения отказывает
-`unsupported` без публикации. Даже удаление последнего ограничения из уже
-ограниченного источника требует solver: общий copy job сначала cold-rebuild'ит
-исходник и проверяет его refs. `solve: null` относится к результату без
-оставшихся ограничений, а не отменяет проверку исходника.
-
-Диаметр — не второе ограничение: §31E добавляет к этой форме строку
-`Diameter mm`/`Add diameter` и к request v1 строгую форму
-`{"rule":"diameter","curve_id":…,"diameter_mm":…}`; обе готовят тот же `Radius`
-с `R = D/2` и тот же слот ([контракт](circle-diameter-input.md)).
+Откройте **Edit sketch…**. Выберите окружность и нажмите **Radius** или **Diameter**. Для закрепления выберите центр и нажмите **Fix**. Нажмите **Finish**, чтобы применить изменения к документу.
 
 ## Рецепт
 

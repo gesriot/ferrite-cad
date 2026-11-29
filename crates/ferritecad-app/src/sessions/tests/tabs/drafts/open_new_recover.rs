@@ -463,7 +463,7 @@ fn open_over_unfinished_forms_keeps_them_with_their_tab_through_every_answer() {
     loads.stop_all();
 }
 
-/// New beside unfinished forms: A's constraints draft (with its request history)
+/// New beside unfinished forms: A's sketch draft (with its request history)
 /// is set aside — not overwritten — while New's form or drawing is open; the
 /// window is held, and Close and Quit stop at the forms set aside. A size that is
 /// not a number, a document the kernel refuses, a picture the device refuses and
@@ -481,19 +481,19 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     w.open(&a_file);
     let a = w.sessions.tab();
     w.apply(14.0);
-    w.constraints_draft(1, 3);
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Undo");
-    let a_edits = w.creates.sketch.constraints.draft_edits().expect("A");
-    let a_state = w.creates.sketch.constraints.draft_state().expect("A");
-    assert!(a_state.4 > 0, "a request Redo to keep");
+    let prepared = crate::sketch_mode::tests::constraint_tabs::edit_plate(&mut w);
+    crate::sketch::tests::press(&mut w.creates.sketch, "Undo");
+    let a_state = crate::sketch_mode::tests::curve_edits::state(&w.creates.sketch).expect("A");
+    assert_eq!((a_state.1, a_state.2), (0, 1));
+    assert!(crate::sketch_mode::tests::constraint_tabs::pending(&w).is_empty());
     let a_back = |w: &Window| {
         assert_eq!(w.sessions.tab(), a);
         assert!(!w.tabs.has_aside());
         assert_eq!(
-            w.creates.sketch.constraints.draft_edits(),
-            Some(a_edits.clone())
+            crate::sketch_mode::tests::curve_edits::state(&w.creates.sketch).as_ref(),
+            Some(&a_state)
         );
-        assert_eq!(w.creates.sketch.constraints.draft_state(), Some(a_state));
+        assert!(crate::sketch_mode::tests::constraint_tabs::pending(w).is_empty());
         assert!(w.sessions.dirty() && w.sessions.can_undo());
         assert!(w.sessions.takes_form_apply());
     };
@@ -681,14 +681,14 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     assert!(w.hidden(a).dirty() && w.hidden(a).can_undo());
     w.round(a);
     a_back(&w);
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Redo");
-    assert_eq!(a_edits.add.len() + 1, {
-        let redone = w.creates.sketch.constraints.draft_edits().expect("A");
-        redone.add.len()
-    });
-    // Its Apply is offered again, through the predicate its button asks.
+    crate::sketch::tests::press(&mut w.creates.sketch, "Redo");
+    assert_eq!(
+        crate::sketch_mode::tests::constraint_tabs::pending(&w),
+        prepared
+    );
+    // Finish is offered again through the same predicate as its button.
     w.tell_forms();
-    assert!(crate::can_apply_constraints(
+    assert!(crate::numeric::can_submit_sketch_or_sweep(
         &w.creates,
         &Loads::default(),
         &Exports::default(),

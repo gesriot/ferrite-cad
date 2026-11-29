@@ -13,19 +13,15 @@ use ferritecad_kernel::OperationContext;
 use ferritecad_ui::ModelEdit;
 use std::path::Path;
 
-#[test]
-fn native_set_of_a_saved_reversed_angle_matches_the_independent_cli_edit() {
-    if !ferritecad_fixtures::native_dependencies(&[
-        (ferritecad_eval::solver_available(), "PLANEGCS"),
-        (ferritecad_occt::is_available(), "OCCT"),
-    ]) {
-        return;
-    }
-    let root = tempfile::tempdir().expect("directory");
-    let bare = root.path().join("dart.fcad");
+fn direction(saved: &Sketch, index: usize, at: LineEndpoint) -> DirectedLine {
+    DirectedLine::new(saved.curves[index].id, at, at.other()).expect("directed line")
+}
+
+/// Write the dart, then add the four joins and reversed angle through a versioned CLI edit.
+pub(crate) fn seed_reversed_dart(bare: &Path, source: &Path, degrees: f64) -> ObjectId {
     ferritecad_jobs::create_document_with_kernel(
         ferritecad_jobs::CreateDocumentRequest::new(
-            &bare,
+            bare,
             ferritecad_jobs::NewDocument::SketchExtrude(
                 ferritecad_document::PolygonExtrusion::new(
                     vec![[0., 0.], [40., 0.], [10., 10.], [0., 40.]],
@@ -39,12 +35,9 @@ fn native_set_of_a_saved_reversed_angle_matches_the_independent_cli_edit() {
         &OperationContext::default(),
     )
     .expect("create dart");
-    crate::sketch::drag_tests::attach_source_claim(&bare);
-    let doc = Document::open_read_only(&bare).expect("document");
+    crate::sketch::drag_tests::attach_source_claim(bare);
+    let doc = Document::open_read_only(bare).expect("document");
     let (sketch, saved) = ferritecad_fixtures::sketch(&doc).expect("source sketch");
-    let direction = |index: usize, at: LineEndpoint| {
-        DirectedLine::new(saved.curves[index].id, at, at.other()).expect("directed line")
-    };
     let seed = ferritecad_fixtures::constraint_changes(
         &doc,
         sketch,
@@ -52,24 +45,38 @@ fn native_set_of_a_saved_reversed_angle_matches_the_independent_cli_edit() {
             remove: vec![],
             add: vec![AddSketchConstraint::Line(
                 AddLineConstraint::DirectedAngle {
-                    a: direction(1, LineEndpoint::Start),
-                    b: direction(2, LineEndpoint::End),
-                    angle: DirectedAngle::from_degrees(110.).expect("angle"),
+                    a: direction(&saved, 1, LineEndpoint::Start),
+                    b: direction(&saved, 2, LineEndpoint::End),
+                    angle: DirectedAngle::from_degrees(degrees).expect("angle"),
                 },
             )],
         },
     )
     .expect("closure joints and reversed angle");
-    let source = root.path().join("saved.fcad");
     cli_edit(
-        &bare,
-        &source,
+        bare,
+        source,
         ferritecad_document::ExtrudeEditSource::read(&doc)
             .expect("facts")
             .version,
         &seed,
     );
     doc.close().expect("close");
+    sketch
+}
+
+#[test]
+fn native_set_of_a_saved_reversed_angle_matches_the_independent_cli_edit() {
+    if !ferritecad_fixtures::native_dependencies(&[
+        (ferritecad_eval::solver_available(), "PLANEGCS"),
+        (ferritecad_occt::is_available(), "OCCT"),
+    ]) {
+        return;
+    }
+    let root = tempfile::tempdir().expect("directory");
+    let bare = root.path().join("dart.fcad");
+    let source = root.path().join("saved.fcad");
+    let sketch = seed_reversed_dart(&bare, &source, 110.);
     let before = std::fs::read(&source).expect("saved source");
     let doc = Document::open_read_only(&source).expect("seeded source");
     let (_, saved) = ferritecad_fixtures::sketch(&doc).expect("saved sketch");
@@ -123,8 +130,8 @@ fn native_set_of_a_saved_reversed_angle_matches_the_independent_cli_edit() {
             remove: vec![id],
             add: vec![AddSketchConstraint::Line(
                 AddLineConstraint::DirectedAngle {
-                    a: direction(1, LineEndpoint::Start),
-                    b: direction(2, LineEndpoint::End),
+                    a: direction(&saved, 1, LineEndpoint::Start),
+                    b: direction(&saved, 2, LineEndpoint::End),
                     angle: to,
                 },
             )],

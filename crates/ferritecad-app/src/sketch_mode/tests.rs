@@ -501,11 +501,14 @@ fn standard_plane_reuse_is_by_exact_placement_and_sketch_name_is_first_free() {
 
 mod buttons;
 mod constraint_owners;
+pub(crate) mod constraint_tabs;
 mod constraint_widgets;
 pub(crate) mod curve_edits;
 mod gpu;
+mod owned_drawings;
 mod prediction;
 pub(crate) mod round_edits;
+mod rule_tabs;
 pub(crate) mod widgets;
 pub(crate) mod window;
 
@@ -548,14 +551,17 @@ fn deleting_a_circle_explicitly_removes_its_whole_curve_radius_constraint() {
 
 mod circular_rules;
 pub(crate) mod cli;
-mod collinear;
+pub(crate) mod collinear;
 mod diameter;
 mod dimension_history;
 mod dragging;
 mod dressed_plate;
 mod horizontal_finish;
+pub(crate) mod pinned_profiles;
 mod polygon_plates;
 pub(crate) mod polygon_rules;
 pub(crate) mod revolved_profile;
-mod saved_angle;
+pub(crate) mod saved_angle;
+pub(crate) mod saved_markers;
+pub(crate) mod saved_polygons;
 pub(crate) mod saved_radius;

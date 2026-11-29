@@ -39,6 +39,13 @@ fn measure(vectors: &[[[f64; 2]; 2]], first: usize, second: usize) -> ([f64; 4],
     )
 }
 
+fn segment(curve: StableEntityId) -> ferritecad_document::SketchSegmentRef {
+    ferritecad_document::SketchSegmentRef::new(
+        SketchPointRef::new(curve, SketchPointSelector::Start),
+        SketchPointRef::new(curve, SketchPointSelector::End),
+    )
+}
+
 fn pick_rims(w: &mut Window) {
     let draft = w.creates.sketch.viewport.draft.as_ref().expect("draft");
     let midpoints = [0, 4].map(|i| {
@@ -49,6 +56,46 @@ fn pick_rims(w: &mut Window) {
     });
     click(w, midpoints[0], false);
     click(w, midpoints[1], true);
+}
+
+/// Add collinearity to the U that already has its eight closure joints.
+pub(crate) fn join_rims(
+    path: &Path,
+    source: &crate::sketch_facts::Source,
+    sketch: ObjectId,
+) -> (crate::sketch::Editor, EditRequest, Vec<EditChange>) {
+    let (id, saved) = super::curve_edits::stored(path);
+    assert_eq!(id, sketch);
+    assert_eq!(saved.constraints.len(), 8);
+    let mut shown = saved.clone();
+    super::polygon_rules::solve(sketch, &mut shown);
+    let mut w = open(path, Drawn::Native);
+    assert_eq!(version(&w), source.version);
+    w.input
+        .frame(([-10., -10., -20.], [60., 32., 20.]))
+        .expect("U in view");
+    enter(&mut w, id, ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    super::polygon_plates::pair(
+        &mut w,
+        &mut ui,
+        id,
+        &mut shown,
+        ([0, 4], "Collinear"),
+        |a, b| SketchConstraintRule::Collinear { a, b },
+    );
+    let mut predicted = Sketch {
+        constraints: shown.constraints.clone(),
+        ..saved
+    };
+    let mut changes = super::polygon_rules::geometry_for_display(id, &mut predicted, &shown);
+    changes.push(EditChange::AddConstraint {
+        sketch: id,
+        constraint: shown.constraints.last().expect("Collinear").clone(),
+    });
+    let request = finish(&mut w, &mut ui);
+    assert_eq!(request.changes, changes);
+    (w.creates.sketch, request, changes)
 }
 
 /// Build the CLI edit using only the stored sketch and the public solver.
@@ -175,6 +222,34 @@ fn native_collinear_viewport_and_cli_publish_the_same_geometry() {
     }
     pick_rims(&mut w);
     press_rule(&mut controls, &mut w, "Collinear");
+    controls.paint(
+        &mut w.creates.sketch.viewport,
+        w.input.camera(),
+        w.input.region(),
+    );
+    let draft = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+    let added = draft.state.constraints.last().expect("new Collinear");
+    assert_eq!(draft.state.selected, [Selection::Constraint(added.id)]);
+    assert_eq!(
+        rules::Button::Equal.rule(&draft.state.curves, &draft.state.selected, true),
+        Err("Select two lines.".into())
+    );
+    let history = (draft.undo.clone(), draft.redo.clone());
+    pick_rims(&mut w);
+    let draft = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+    let [a, b] = [0, 4].map(|i| saved.curves[i].id);
+    assert_eq!(
+        draft.state.selected,
+        [Selection::Curve(a), Selection::Curve(b)]
+    );
+    assert_eq!((&draft.undo, &draft.redo), (&history.0, &history.1));
+    assert_eq!(
+        rules::Button::Equal.rule(&draft.state.curves, &draft.state.selected, true),
+        Ok(SketchConstraintRule::EqualLength {
+            a: segment(a),
+            b: segment(b)
+        })
+    );
     let request = finish(&mut w, &mut controls);
     assert_eq!(request.changes.len(), 9);
     assert!(
@@ -471,4 +546,91 @@ fn native_collinear_viewport_and_cli_publish_the_same_geometry() {
         assert_eq!(sketch_of(path).0.constraints, ui_rules[..8]);
         assert_eq!(solved(path).1.0, 16);
     }
+}
+
+pub(super) fn pick_plate_sides(w: &mut Window, saved: &Sketch, sides: [usize; 2]) {
+    w.input
+        .frame(([-55., -40., -10.], [110., 70., 10.]))
+        .expect("plate in view");
+    for (i, side) in sides.into_iter().enumerate() {
+        let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+        let SketchGeometry::Line { start, end } = d.state.curves[side].geometry else {
+            panic!("plate side");
+        };
+        let at = point(start.x * 0.75 + end.x * 0.25, start.y * 0.75 + end.y * 0.25);
+        click(w, at, i == 1);
+    }
+    let selected = sides.map(|i| Selection::Curve(saved.curves[i].id));
+    let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+    assert_eq!(
+        d.state.selected,
+        selected,
+        "pick the two shown sides: {:?}",
+        sides.map(|i| &d.state.curves[i].geometry)
+    );
+}
+
+/// A pair in one tab is independent of the pending Collinear in the other.
+#[test]
+fn native_picked_pair_after_collinear_in_two_plate_tabs() {
+    if !ferritecad_fixtures::native_dependencies(&[
+        (ferritecad_occt::is_available(), "OCCT"),
+        (ferritecad_eval::solver_available(), "PLANEGCS"),
+    ]) {
+        return;
+    }
+    let root = tempfile::tempdir().expect("directory");
+    let plate = root.path().join("plate.fcad");
+    let copy = root.path().join("copy.fcad");
+    crate::sessions::tests::tabs::plate(&plate, 12.);
+    std::fs::copy(&plate, &copy).expect("copy");
+    let (sketch, saved) = super::curve_edits::stored(&plate);
+    let facts = |w: &Window| {
+        let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
+        (d.state.clone(), d.undo.len(), d.redo.len(), version(w))
+    };
+    let mut w = open(&plate, Drawn::Native);
+    let a = w.sessions.tab();
+    enter(&mut w, sketch, ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    pick_plate_sides(&mut w, &saved, [0, 2]);
+    press_rule(&mut ui, &mut w, "Collinear");
+    let state_a = facts(&w);
+    assert_eq!((state_a.1, state_a.2), (1, 0));
+    w.open(&copy);
+    let b = w.sessions.tab();
+    enter(&mut w, sketch, ModelEdit::Sketch);
+    pick_plate_sides(&mut w, &saved, [1, 3]);
+    let state_b = facts(&w);
+    for _ in 0..20 {
+        w.round(a);
+        assert_eq!(facts(&w), state_a);
+        w.round(b);
+        assert_eq!(facts(&w), state_b);
+    }
+    press_rule(&mut ui, &mut w, "Collinear");
+    let added = facts(&w);
+    assert_eq!(added.3, state_b.3);
+    assert_eq!((added.1, added.2), (1, 0));
+    assert_eq!(added.0.constraints.len(), state_b.0.constraints.len() + 1);
+    let rule = added.0.constraints.last().expect("added Collinear");
+    assert_eq!(
+        rule.rule,
+        SketchConstraintRule::Collinear {
+            a: segment(saved.curves[1].id),
+            b: segment(saved.curves[3].id),
+        }
+    );
+    w.round(a);
+    assert_eq!(facts(&w), state_a);
+    assert!(!w.sessions.dirty());
+    w.round(b);
+    assert_eq!(facts(&w), added);
+    assert!(!w.sessions.dirty());
+    // The opposite sides now overlap; this plate checks ownership, and the U checks reselection.
+    assert_eq!(added.0.selected, [Selection::Constraint(rule.id)]);
+    assert_eq!(
+        rules::Button::Equal.rule(&added.0.curves, &added.0.selected, true),
+        Err("Select two lines.".into())
+    );
 }

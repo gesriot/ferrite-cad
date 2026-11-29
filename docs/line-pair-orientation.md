@@ -1,26 +1,8 @@
 # §25I — относительная ориентация двух Lines
 
-[Точный request/result и UI-контракт](sketch-constraints-copy.md),
-[проверки и ограничения](line-pair-orientation-verification.md).
-Parallel и Perpendicular — **постоянная связь двух целых Lines** одного
-собственного XY профиля: существующие `SketchConstraintRule::Parallel { a, b }`
-и `SketchConstraintRule::Perpendicular { a, b }` с двумя `SketchSegmentRef`
-Start→End, существующий перевод в solver и прежняя операция
-`edit-sketch-constraints-copy`. Новой команды, writer, rebuild, publish, схемы
-БД или FFI здесь нет.
+Откройте **Edit sketch…**. Выберите две линии и нажмите **Parallel** или **Perpendicular**. Порядок выбора определяет пару. Завершите правку кнопкой **Finish**.
 
-Чем это **не** является:
-
-* не Horizontal/Vertical — связь ничего не говорит о собственном направлении
-  ни одной из сторон и потому держится на наклонном профиле, который при этом
-  остаётся свободным вращаться;
-* не записью решённых координат обратно в исходный Sketch — stored координаты
-  остаются inputs solver при любой публикации;
-* не вторым вычисленным размером — у связи нет числа, и она не подставляет
-  угол в градусах.
-
-Поэтому изменение **ведущей** длины меняет размер, но не форму: связи остаются
-в силе, и их UUID переживают замену `Distance`.
+Правила выбора и черновой истории описаны в [режиме эскиза](sketch-mode.md#constraints-and-dimensions). Ниже сохранён рецепт для версии этого среза.
 
 Структурная политика пары:
 
@@ -60,12 +42,6 @@ Start→End, существующий перевод в solver и прежняя
 входом solver и не перезаписываются решением, поэтому при ненулевом DOF
 конкретные XY и axis-aligned extents не являются контрактом: контракт — длины,
 нормированные cross/dot выбранных сторон, площадь и объём.
-
-Ограничения среза: нынешний managed собственный XY Line polygon, один positive
-literal Blind/NewBody, прежние H/V + Line length + один Fixed + EqualLength +
-adjacent Coincident closure. Нет окружностей, дуг, отверстий, углов в градусах,
-Tangent, Symmetric, live solver drag, in-place Save, новой схемы и FFI.
-Coordinate drag и Snap constrained Sketch по-прежнему недоступны.
 
 Ниже запускаемый рецепт через публичный CLI: create → относительный
 прямоугольник → независимый STL/FBX → замена ведущей длины → удаление →
@@ -295,9 +271,4 @@ print(json.dumps({"artifacts": str(root), "relations": {f"{k}": v
                   "redundant": fourth}, ensure_ascii=False))
 ```
 
-`solve.degrees_of_freedom` — измеренный результат одного cold rebuild
-опубликованной копии, а не обещание. Отдельные inspect/export читают отдельные
-snapshots. Constraint-copy защищён полным `--expect-version`; экспорты такого
-guard не имеют. При отказе/конфликте новой копии нет. Exit 7 после publish
-оставляет копию целой, повтор запрещён без проверки назначения. UI собирает тот
-же ordered request до публикации; отдельных CLI-команд для UI-жестов нет.
+[Исходная проверка и результаты на прежнем интерфейсе](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/line-pair-orientation.md).

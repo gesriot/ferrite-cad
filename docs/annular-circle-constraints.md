@@ -1,6 +1,6 @@
 # §25O — параметрическое кольцо: два радиуса, общий центр, один pin
 
-[Локальные доказательства и ограничения](annular-circle-constraints-verification.md).
+[Локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/annular-circle-constraints-verification.md).
 Тот же сохраняемый constraint-маршрут, что у
 [Line-ограничений (§25E–I)](sketch-constraints-copy.md) и
 [одной окружности (§25N)](circle-radius-constraints.md): один снимок, общая
@@ -10,13 +10,7 @@
 появляются **радиус каждой окружности**, **концентричность** и **закрепление
 общего центра** в точных X/Y mm.
 
-UI: `Edit constraints <имя> — <UUID>…` → строки `Boundary circle · …` и
-`Bore circle · …`; CLI — та же команда, что у Line и у одной окружности:
-
-```text
-ferritecad edit-sketch-constraints-copy <source.fcad> --sketch UUID \
-    --expect-version HASH --request <request.json> -o <copy.fcad> [--json]
-```
+В окне связи редактируются в [режиме эскиза](sketch-mode.md#constraints-and-dimensions).
 
 ## Что появляется
 
@@ -177,34 +171,9 @@ payload не может переименовать замыкание в сни�
 Прежние bounded чтение (65536 байт), UTF-8 preflight, `--expect-version`,
 envelope, `operation` и коды 0/2/7 не менялись.
 
-## UI
+## В окне
 
-Тот же constraint draft и тот же worker. Кольцевой профиль показывает две строки
-— `Boundary circle · <UUID> · centre (x, y) mm · radius R mm` и `Bore circle ·
-…` — сохранённые числа, не решённые. Выбор строки задаёт окружность для `Radius`
-и `Fixed centre`; `Pair Circle A`/`Pair Circle B` задают пару, `Add Concentric`
-её добавляет. Неприменимые Line-действия (`Add Horizontal`, `Add length`,
-`Pin Start`, `Pair Line A`) скрыты.
-
-Сохранённые строки показывают собственные UUID и адресуемую геометрию:
-`Radius R mm · <UUID>`, `Concentric · <UUID>` с обеими окружностями,
-`Fixed centre (x, y) mm · <UUID>`. У каждой есть `Remove`; концентричность
-**не** попадает в нередактируемую строку `Coincident closure`. Один Apply — один
-шаг Undo, до 128; Undo и Redo не обращаются ни к одному job. Save Cancel, отказ
-worker, устаревший ответ и отказ последующего Open сохраняют черновик и историю
-через общий `draft_published`/`draft_load_finished`. Валидация — `validate_edits`
-того же документа; второй копии правил в UI нет.
-
-В сборке с OCCT без solver кольцо создаётся и cold-rebuild'ится, discovery
-читает ограничения, а добавление ограничения отказывает `unsupported` без
-публикации. Даже удаление последнего ограничения из уже ограниченного источника
-требует solver: общий copy job сначала cold-rebuild'ит исходник и проверяет его
-refs.
-
-Диаметр каждой из двух окружностей вводится тем же способом, что и у одной
-(§31E): строка `Diameter mm`/`Add diameter` у выбранной по UUID окружности и
-форма `{"rule":"diameter",…}` в request v1 дают прежний `Radius` с `R = D/2`;
-роли boundary/bore остаются сохранёнными ([контракт](circle-diameter-input.md)).
+Откройте **Edit sketch…**. Выберите окружность для **Radius** или **Diameter**. Для концентричности выберите оба центра и нажмите **Coincident**. **Fix** закрепляет выбранный центр. Нажмите **Finish**, чтобы применить изменения к документу.
 
 ## Рецепт
 

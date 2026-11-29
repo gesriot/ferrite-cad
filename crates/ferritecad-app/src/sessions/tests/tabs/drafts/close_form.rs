@@ -80,8 +80,8 @@ fn same_document_tabs_keep_literal_forms_and_history_until_their_own_close_succe
     w.open(&a_file);
     let a = w.sessions.tab();
     let a_base = w.sessions.export_source().expect("base");
-    w.constraints_draft(1, 3);
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Undo");
+    crate::sketch_mode::tests::constraint_tabs::edit_plate(&mut w);
+    crate::sketch::tests::press(&mut w.creates.sketch, "Undo");
     let a_form = format!("{:?}", w.creates.sketch);
     w.open(&b_file);
     let b = w.sessions.tab();
@@ -164,7 +164,7 @@ fn same_document_tabs_keep_literal_forms_and_history_until_their_own_close_succe
     assert_eq!(w.tabs.count(), 1);
     w.round(a);
     assert_eq!(format!("{:?}", w.creates.sketch), a_form);
-    crate::constraints::tests::session_apply::press(&mut w.creates.sketch.constraints, "Redo");
+    crate::sketch::tests::press(&mut w.creates.sketch, "Redo");
     assert_ne!(
         format!("{:?}", w.creates.sketch),
         a_form,
@@ -395,7 +395,6 @@ pub(super) fn form_families(quit: bool) {
     for (kind, path) in [
         ("height", &polygon.1),
         ("vertices", &polygon.1),
-        ("constraints", &polygon.1),
         ("circle", &circle),
         ("annulus", &annulus),
         ("angle", &sector),
@@ -428,9 +427,6 @@ pub(super) fn form_families(quit: bool) {
                 )
                 .0;
                 crate::sketch::tests::press(&mut w.creates.sketch, "Undo");
-            }
-            "constraints" => {
-                w.constraints_draft(1, 3);
             }
             "circle" => {
                 w.creates.sketch = crate::sketch::tests::analytic_apply::typed_circle(
