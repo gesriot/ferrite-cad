@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # The runtime closure of a FerriteCAD release
 
-**Status:** the explicit dynamic OCCT link set has a current macOS measurement
-below. The historical baseline was measured on Linux, macOS and Windows by the
+**Status:** the explicit dynamic OCCT link set has current local and
+three-platform measurements below. The historical baseline was measured by the
 [combined runtime layout](../.github/workflows/runtime-layout.yml) workflow in
 [run 32666664382](https://github.com/gesriot/ferrite-cad/actions/runs/32666664382).
 The table under [the historical closure](#what-the-closure-actually-holds)
@@ -35,6 +35,28 @@ The explicit-set macOS stage contains 31 files, including both executables,
 `Info.plist` and `CodeResources`, totalling 86 376 867 bytes in this build.
 The native inventory and product SBOM list those 26 OCCT libraries. The older
 three-platform table below remains the record of its own run.
+
+The [three-platform runtime layout run](https://github.com/gesriot/ferrite-cad/actions/runs/46268752093)
+measured the release binaries and started each extracted archive at commit
+`4ad664ab`. Its OCCT pin is the same, but runner compilers and installed
+library bytes differ from the local Mac measurement above. Each product binary
+had the following closure; `shipped` includes OCCT and PlaneGCS:
+
+| Current CI closure, each binary | Linux | macOS | Windows |
+| --- | ---: | ---: | ---: |
+| Direct OCCT imports | 15 | 15 | 14 |
+| OCCT toolkit files | 26 | 26 | 25 |
+| OCCT bytes | 66 178 968 | 58 399 136 | 41 539 584 |
+| PlaneGCS files and bytes | 1, 913 032 | 1, 636 080 | 1, 503 296 |
+| Shipped dependency files and bytes | 27, 67 092 000 | 27, 59 035 216 | 26, 42 042 880 |
+| Unaccounted-for files | 0 | 0 | 0 |
+| Whole staged layout, files and bytes | 29, 113 804 869 | 31, 87 941 267 | 28, 70 908 928 |
+
+The Windows import table omits `TKOffset`, which the bridge directly needs on
+Linux and macOS; Windows resolves its bridge calls without a runtime edge to
+that toolkit. The same 15-toolkit source list built and passed native tests
+and archive checks on all three platforms. The extracted CLI rebuilt a
+document with OCCT, and the extracted viewer found PlaneGCS on each platform.
 
 ## Why this needed its own slice
 
