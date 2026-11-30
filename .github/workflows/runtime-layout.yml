@@ -257,6 +257,10 @@ jobs:
       # Open CASCADE, from the pin.
       # ---------------------------------------------------------------------
 
+      - name: Identify the OCCT build toolchain
+        id: occt-toolchain
+        run: cmake -S tools/occt/compiler -B occt-compiler -G Ninja ${{ matrix.cmake_extra }}
+
       - name: Restore a cached Open CASCADE build
         id: occt-cache
         uses: actions/cache/restore@v6
@@ -267,7 +271,7 @@ jobs:
           # key: that cache carries records this workflow does not write, and
           # sharing the name would let one workflow hand the other an install
           # it considers incomplete.
-          key: occt-layout-${{ env.OCCT_COMMIT }}-${{ matrix.name }}-${{ runner.arch }}-v1
+          key: occt-layout-${{ env.OCCT_COMMIT }}-${{ matrix.name }}-${{ runner.arch }}-${{ steps.occt-toolchain.outputs.toolchain }}-v2
 
       - name: Build pinned Open CASCADE
         if: steps.occt-cache.outputs.cache-hit != 'true'
@@ -314,7 +318,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/install
-          key: occt-layout-${{ env.OCCT_COMMIT }}-${{ matrix.name }}-${{ runner.arch }}-v1
+          key: ${{ steps.occt-cache.outputs.cache-primary-key }}
 
       - name: Say where Open CASCADE is
         id: occt
@@ -422,6 +426,7 @@ jobs:
       # ---------------------------------------------------------------------
 
       - name: Run the whole workspace with OCCT without the solver
+        id: no-solver
         env:
           FERRITECAD_REQUIRE_OCCT: '1'
           FERRITECAD_REQUIRE_PLANEGCS: '0'
@@ -432,7 +437,7 @@ jobs:
           set -euo pipefail
           source tools/occt/test-env.sh
           cargo build --workspace --all-targets
-          cargo test --workspace -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
+          cargo test --workspace --no-fail-fast -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
           python3 - <<'PY'
           import os, shutil
           from pathlib import Path
@@ -442,6 +447,7 @@ jobs:
           python3 tools/occt/check-cli-recipes.py no-solver target/debug/ferritecad
 
       - name: Run the whole workspace with OCCT and PlaneGCS
+        if: ${{ !cancelled() && (success() || steps.no-solver.outcome == 'failure') }}
         env:
           FERRITECAD_REQUIRE_OCCT: '1'
           FERRITECAD_REQUIRE_PLANEGCS: '1'
@@ -452,7 +458,7 @@ jobs:
           set -euo pipefail
           source tools/occt/test-env.sh
           cargo build --workspace --all-targets --all-features
-          cargo test --workspace --all-features -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
+          cargo test --workspace --no-fail-fast --all-features -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
           python3 - <<'PY'
           import os, shutil
           from pathlib import Path
