@@ -30,6 +30,7 @@
 //! into a directory the caller owns, so a test run leaves the checkout as it
 //! found it.
 
+pub mod archive;
 mod edit_request;
 pub use edit_request::edit_request_json;
 

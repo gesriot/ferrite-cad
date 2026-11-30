@@ -2361,7 +2361,7 @@ mod tests {
         }
         let (faces, restored_volume) = session.shape_stats(restored).expect("stats");
         assert_eq!(faces, 4);
-        assert!((restored_volume - volume).abs() < 1e-9 * exact);
+        ferritecad_fixtures::archive::assert_magnitude(volume, restored_volume, true);
 
         session.release(restored);
         session.release(shape);

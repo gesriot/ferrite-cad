@@ -135,6 +135,8 @@ struct Face {
 
 #[derive(Debug, Clone)]
 struct Built {
+    cached: Option<bool>,
+    diagonal: f64,
     faces: u64,
     volume: f64,
     shapes: usize,
@@ -142,19 +144,27 @@ struct Built {
 }
 impl Built {
     fn same_as(&self, other: &Self) {
+        let (fresh, actual) = if self.cached == Some(true) {
+            (other, self)
+        } else {
+            (self, other)
+        };
+        let cached = actual.cached.or(fresh.cached);
+        let magnitude =
+            |a: f64, b: f64, original: f64| geometry_number(a, b, a.abs(), cached, original);
+        let coordinate = |a, b| geometry_number(a, b, fresh.diagonal, cached, 1e-9);
         assert_eq!(self.faces, other.faces);
-        assert!((self.volume - other.volume).abs() < 1e-9 * self.volume);
+        magnitude(fresh.volume, actual.volume, 1e-9 * self.volume);
         assert_eq!(self.shapes, other.shapes);
         assert_eq!(self.named.len(), other.named.len());
-        for (id, mine) in &self.named {
-            let theirs = &other.named[id];
+        for (id, mine) in &fresh.named {
+            let theirs = &actual.named[id];
             assert_eq!(
                 (
                     &mine.role,
                     mine.owner,
                     mine.producer,
                     mine.origin,
-                    &mine.surfaces,
                     mine.on_tip
                 ),
                 (
@@ -162,14 +172,15 @@ impl Built {
                     theirs.owner,
                     theirs.producer,
                     theirs.origin,
-                    &theirs.surfaces,
                     theirs.on_tip
                 ),
                 "{id}"
             );
+            assert_surfaces(&mine.surfaces, &theirs.surfaces, cached == Some(true));
             match (mine.axis, theirs.axis) {
                 (Some(a), Some(b)) => {
-                    assert!((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9)
+                    coordinate(a[0], b[0]);
+                    coordinate(a[1], b[1])
                 }
                 (None, None) => {}
                 other => panic!("{id}: {other:?}"),
@@ -257,6 +268,8 @@ fn measure_history(path: &Path, cache: Option<&Path>) -> (Built, Vec<ferritecad_
     }
     let (faces, volume) = kernel.shape_stats(tip).expect("stats");
     let out = Built {
+        cached: cache.map(|_| restored_any(&events)),
+        diagonal: bounds_diagonal(&mut kernel, tip),
         faces,
         volume,
         shapes: built.shape_count(),

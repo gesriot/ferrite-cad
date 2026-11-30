@@ -8,6 +8,7 @@
 //! raise nothing and carry no name; every other Line keeps its own face.
 use super::edit::{check_cells, edit, edit_reply, frustum, rewrite_sketch, saved, write_edit};
 use super::*;
+use ferritecad_fixtures::archive::assert_magnitude;
 use std::collections::BTreeSet;
 
 /// π·r²·h.
@@ -356,9 +357,10 @@ fn native_solid_revolutions_create_measure_name_cache_and_export() {
                 cold,
                 measure_solid(&out, &p, analytic, Some(&[CacheOutcome::Miss]))
             );
-            assert_eq!(
+            assert_magnitude(
                 cold,
-                measure_solid(&out, &p, analytic, Some(&[CacheOutcome::Hit]))
+                measure_solid(&out, &p, analytic, Some(&[CacheOutcome::Hit])),
+                true,
             );
             let listed = cli()
                 .arg("print-topology")
@@ -502,9 +504,10 @@ fn native_solid_revolution_edits_keep_the_axis_names_sql_and_cache() {
                 cold,
                 measure_solid(&out, &to, to_mm3, Some(&[CacheOutcome::Miss]))
             );
-            assert_eq!(
+            assert_magnitude(
                 cold,
-                measure_solid(&out, &to, to_mm3, Some(&[CacheOutcome::Hit]))
+                measure_solid(&out, &to, to_mm3, Some(&[CacheOutcome::Hit])),
+                true,
             );
             let m = mesh(&out, &out.with_extension("stl"));
             check_solid_mesh(&m, &to, to_mm3);

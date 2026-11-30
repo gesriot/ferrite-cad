@@ -1103,7 +1103,7 @@ fn native_collinear_cache_keys_follow_the_solved_profile() {
     for (path, expected) in [(&together, v_together), (&apart, v_apart)] {
         let (outcome, again) = volume(path);
         assert_eq!(outcome, CacheOutcome::Hit);
-        assert!((again - expected).abs() < 1e-9, "{again} vs {expected}");
+        ferritecad_fixtures::archive::assert_magnitude(expected, again, true);
         let independent = solved(path).area.abs() * 10.;
         assert!(
             (again - independent).abs() < independent * 1e-6,

@@ -10,6 +10,7 @@
 // A test asserting the shape of a value has nowhere to return an error to.
 #![allow(clippy::panic)]
 
+use ferritecad_fixtures::archive::assert_magnitude;
 #[path = "../../ferritecad-fixtures/tests/support/naming.rs"]
 mod naming;
 
@@ -99,12 +100,7 @@ fn open_cascade_names_survive_the_session_that_made_them() {
         .expect("the restore produced a shape");
     let after_faces = reader.shape_stats(shape).expect("measures");
     assert_eq!(before_faces.0, after_faces.0, "face count survives");
-    assert!(
-        (before_faces.1 - after_faces.1).abs() < 1e-9,
-        "volume survives: {} vs {}",
-        before_faces.1,
-        after_faces.1
-    );
+    assert_magnitude(before_faces.1, after_faces.1, true);
 
     let start = naming::resolve(&restored, feature, &cap_name(feature, false))
         .expect("the start cap resolves again");

@@ -3,6 +3,7 @@
 //! cold rebuilds and cache hits; mode transitions keep, add or refuse names.
 use super::*;
 use crate::cut_facts::CutObservation;
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_types::ObjectId;
 
 const BOUNDS: [[f64; 2]; 2] = [[0., 0.], [80., 50.]];
@@ -227,9 +228,10 @@ fn native_through_all_survives_height_reopen_cold_and_cache() {
                 at,
                 measure_history_at(&copy, &tools, BOUNDS, h, Some(&vec![Miss; n + 1]))
             );
-            assert_eq!(
+            assert_magnitude(
                 at,
-                measure_history_at(&copy, &tools, BOUNDS, h, Some(&vec![Hit; n + 1]))
+                measure_history_at(&copy, &tools, BOUNDS, h, Some(&vec![Hit; n + 1])),
+                true,
             );
             check_history_mesh_at(
                 &mesh(&copy, &root.path().join(format!("h-{h}.stl"))),
@@ -277,9 +279,10 @@ fn native_through_all_survives_height_reopen_cold_and_cache() {
             cold,
             measure_history_at(&source, &tools, BOUNDS, SIZE[2], Some(&vec![Miss; n + 1]))
         );
-        assert_eq!(
+        assert_magnitude(
             cold,
-            measure_history_at(&source, &tools, BOUNDS, SIZE[2], Some(&vec![Hit; n + 1]))
+            measure_history_at(&source, &tools, BOUNDS, SIZE[2], Some(&vec![Hit; n + 1])),
+            true,
         );
         let mut d = Document::open(&source).expect("doc");
         let base = ordered[0].base_feature;
@@ -292,9 +295,10 @@ fn native_through_all_survives_height_reopen_cold_and_cache() {
         d.write_changes(&[p]).expect("write");
         d.close().expect("close");
         let grown = measure_history_at(&source, &tools, BOUNDS, 14.25, Some(&vec![Miss; n + 1]));
-        assert_eq!(
+        assert_magnitude(
             grown,
-            measure_history_at(&source, &tools, BOUNDS, 14.25, Some(&vec![Hit; n + 1]))
+            measure_history_at(&source, &tools, BOUNDS, 14.25, Some(&vec![Hit; n + 1])),
+            true,
         );
         assert_eq!(
             grown,

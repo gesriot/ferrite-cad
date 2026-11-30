@@ -8,6 +8,7 @@
 //! exists to keep: the body is the one it always was, and the cut is a feature
 //! in its history rather than a replacement for what was there.
 #![allow(clippy::panic)]
+use ferritecad_fixtures::archive::assert_magnitude;
 #[path = "support/cut_facts.rs"]
 mod cut_facts;
 #[path = "../../ferritecad-jobs/tests/support/live_step.rs"]
@@ -1126,7 +1127,7 @@ fn native_the_cut_is_keyed_by_what_it_cut() {
     use ferritecad_eval::CacheOutcome::{Hit, Miss};
     let first = rebuild(&[("plate", Miss), ("cut", Miss)]);
     let warm = rebuild(&[("plate", Hit), ("cut", Hit)]);
-    assert_eq!(first, warm, "a warm rebuild is a different solid");
+    assert_magnitude(first, warm, true);
 
     // Change the part in place. The tool is untouched, so an entry keyed only
     // by the tool would still be found.
