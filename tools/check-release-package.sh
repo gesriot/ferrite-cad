@@ -678,8 +678,6 @@ fi
 # Running what came out of the archive.
 # ---------------------------------------------------------------------------
 
-runtime_probe_require_inspector "$platform"
-
 # The ad-hoc signature the delivery carries, asked of the bundle that came out
 # of the archive rather than of the one that went in. Editing load commands
 # invalidated every image's signature, staging wrote them again and then signed

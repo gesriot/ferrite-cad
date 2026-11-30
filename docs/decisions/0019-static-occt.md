@@ -2,17 +2,19 @@
 # 19. Link Open CASCADE statically
 
 **Status:** accepted, 2026-11-29. Supersedes the dynamic-only OCCT policy in
-`docs/build-occt.md` and the OCCT exception to the general linking rule in
-`THIRD_PARTY_LICENSES.md`. PlaneGCS remains dynamically linked.
+`docs/build-occt.md` and, for Open CASCADE only, the dynamic-linking rule for
+copyleft libraries in `THIRD_PARTY_LICENSES.md`. PlaneGCS remains dynamically
+linked.
 
 ## Context
 
-On an Apple silicon Mac, a matched FerriteCAD release CLI built against pinned
-OCCT 8.0.1 took 48.49 ms median for `--help` with shared toolkits and 9.49 ms
-with static toolkits, across 31 warm-cache launches each. The model with 20
-holes also improved in the same experiment. Both builds passed the targeted
-native checks and produced byte-identical STL for six small models. The
-shared toolkit closure added 26 dynamic libraries to process startup.
+On an Apple silicon Mac, two FerriteCAD release CLIs were built from the same
+source against pinned OCCT 8.0.1 with the same compiler and build flags, one
+with shared and one with static toolkits. Across 31 alternating warm-cache
+launches each, the median for `--help` fell from 48.16 ms to 9.20 ms. A cold
+rebuild of the model with 20 holes fell from 144.58 ms to 103.28 ms (15 runs
+each). Six models exported byte-identical STL with both builds. The shared
+toolkit closure added 26 dynamic libraries to process startup.
 
 The earlier dynamic-only policy gave this project one build and packaging path
 and made the OCCT libraries individually replaceable. It was an engineering
@@ -46,10 +48,16 @@ OCCT's static MSVC archives use the same `/MD` runtime family as Rust.
 ## Consequences
 
 Each executable and test binary that reaches the OCCT adapter grows because
-it contains the linked toolkit code. The separate OCCT runtime files disappear
-from the package. Debug and release build directories also grow, and a full
-relink may increase CI time. The pull request records measured binary sizes,
-build directory sizes and CI timings and stops if the stated limits are met.
+it contains the linked toolkit code. In the matched macOS build the Cargo
+release directory grew from 601 MiB to 1,024 MiB, the debug directory for all
+workspace targets and features from 9,709 MiB to 11,174 MiB, and the largest
+viewer test executable from 118.6 MiB to 142.9 MiB. The separate OCCT runtime
+files disappear from the package. Both product executables now carry their own
+copy of the toolkits, so the packaged runtime files shrink on macOS and Windows
+and grow on Linux; [`runtime-layout.md`](../runtime-layout.md) has the
+measured sizes. With a fresh static OCCT build, the OCCT pin job took up to
+1 h 46 min on Linux and macOS and 2 h 52 min on Windows, within the 6-hour job
+limit.
 
 OCCT's `LICENSE_LGPL_21.txt` and `OCCT_LGPL_EXCEPTION.txt` remain in the
 package. Replacement now means rebuilding FerriteCAD against a build of the

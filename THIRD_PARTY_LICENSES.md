@@ -6,9 +6,12 @@ who redistributes a build containing them.
 
 Two rules follow from those terms and are enforced rather than remembered:
 
-- **PlaneGCS remains dynamically linked and replaceable.** Open CASCADE is
-  statically linked under [ADR 0019](docs/decisions/0019-static-occt.md), with
-  the relinking materials still outstanding as stated below.
+- **Copyleft libraries are linked dynamically, never compiled in, with one
+  exception.** The user must be able to replace them with their own build,
+  which a shared library allows. Open CASCADE is the exception: it is linked
+  statically under [ADR 0019](docs/decisions/0019-static-occt.md), and the
+  relinking materials that static linkage calls for are still outstanding, as
+  stated below.
 - **Nothing under the GPL or AGPL enters the application process at all.**
   `deny.toml` lists the ones that have come up by name, so a refusal is a
   decision on record rather than an omission.

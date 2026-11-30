@@ -217,10 +217,6 @@ took away and never put back:" >&2
     exit 1
 fi
 
-# The inspector that says which libraries a binary names for itself, and on
-# Windows the only way to ask at all. tools/runtime-probe.sh owns both.
-runtime_probe_require_inspector "$platform"
-
 # ---------------------------------------------------------------------------
 # No staged file may name a directory that no longer exists.
 # ---------------------------------------------------------------------------

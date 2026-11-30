@@ -25,9 +25,21 @@ There are no unaccounted-for dependencies. The CLI is 33 685 728 bytes and the
 viewer 45 485 152 bytes before staging. The staged bundle and OCCT licence
 texts contain seven files totalling 79 350 758 bytes; there is no `libTK*`
 file. The CLI rebuilt the plate fixture after both native build directories
-were hidden. Linux and Windows measurements belong to the combined runtime
-workflow on this change; this local macOS observation does not stand in for
-them.
+were hidden.
+
+The [three-platform runtime layout run](https://github.com/gesriot/ferrite-cad/actions/runs/46437413302)
+measured the release binaries and packages at commit `b881582d`:
+
+| Static OCCT closure and package | Linux | macOS | Windows |
+| --- | ---: | ---: | ---: |
+| Separate OCCT files in each closure | 0 | 0 | 0 |
+| PlaneGCS bytes in each closure | 913 032 | 636 080 | 503 296 |
+| Packaged runtime files | 5 | 7 | 5 |
+| Packaged runtime bytes | 129 848 676 | 79 293 798 | 67 619 801 |
+
+Each executable now carries its own copy of the toolkits. Compared with the
+historical dynamic layout below, the package is smaller on macOS and Windows and
+larger on Linux.
 
 The release carries `licenses/occt/LICENSE_LGPL_21.txt` and
 `licenses/occt/OCCT_LGPL_EXCEPTION.txt`. OCCT is a statically linked SBOM
