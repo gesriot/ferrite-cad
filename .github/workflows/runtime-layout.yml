@@ -125,7 +125,7 @@ jobs:
             planegcs_library: planegcs.dll
             # MinGW is on PATH on the runners, and CMake would otherwise pick
             # it over MSVC once Ninja is the generator.
-            cmake_extra: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+            cmake_extra: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
 
     defaults:
       run:
@@ -178,9 +178,8 @@ jobs:
           case '${{ matrix.name }}' in
             linux)
               sudo apt-get update
-              # X11 and GL headers because XCAF links the visualisation
-              # toolkits whether or not FerriteCAD opens an Open CASCADE
-              # viewer; patchelf because a relocatable ELF layout is a run path
+              # System graphics headers for XCAF/TKService, and patchelf
+              # because a relocatable ELF layout is a run path
               # this workflow has to set. No Eigen and no Boost: planegcs is
               # built against the source tools/planegcs/pin.env names, and a
               # header directory installed here would be a second answer to
@@ -267,7 +266,7 @@ jobs:
           # key: that cache carries records this workflow does not write, and
           # sharing the name would let one workflow hand the other an install
           # it considers incomplete.
-          key: occt-layout-${{ env.OCCT_COMMIT }}-${{ matrix.name }}-${{ runner.arch }}-v1
+          key: occt-layout-${{ env.OCCT_COMMIT }}-${{ matrix.name }}-${{ runner.arch }}-v3
 
       - name: Build pinned Open CASCADE
         if: steps.occt-cache.outputs.cache-hit != 'true'
@@ -289,32 +288,39 @@ jobs:
           # they are why the closure below has no FreeType and no TBB in it. A
           # measurement taken against a differently configured kernel would be
           # a measurement of some other product.
+          . tools/occt/static-toolkit-set.sh
           cmake -S occt -B occt-build -G Ninja ${{ matrix.cmake_extra }} \
             -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_LIBRARY_TYPE=Shared \
+            -DBUILD_LIBRARY_TYPE=Static \
+            -DBUILD_ADDITIONAL_TOOLKITS="$OCCT_STATIC_TOOLKITS" \
+            -DBUILD_MODULE_FoundationClasses=OFF -DBUILD_MODULE_ModelingData=OFF \
+            -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_Visualization=OFF \
+            -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF \
             -DBUILD_MODULE_Draw=OFF \
             -DUSE_TK=OFF -DUSE_TCL=OFF -DUSE_FREETYPE=OFF -DUSE_VTK=OFF \
+            -DUSE_XLIB=OFF \
             -DBUILD_DOC_Overview=OFF \
             -DCMAKE_INSTALL_PREFIX="$PWD/vendor/install"
 
-          # Read back rather than trusted: an unknown option is only a warning
-          # to CMake, and a static Open CASCADE would change the licence
-          # position of the whole product.
+          # Read back rather than trusting an option CMake could ignore.
           value="$(sed -n 's/^BUILD_LIBRARY_TYPE:[^=]*=//p' occt-build/CMakeCache.txt)"
-          if [ "$value" != "Shared" ]; then
+          if [ "$value" != "Static" ]; then
             echo "::error::Open CASCADE configured with BUILD_LIBRARY_TYPE=${value:-<unset>}"
             exit 1
           fi
 
           cmake --build occt-build --parallel
           cmake --install occt-build
+          mkdir -p vendor/install/share/ferritecad/licenses
+          cp occt/LICENSE_LGPL_21.txt occt/OCCT_LGPL_EXCEPTION.txt \
+            vendor/install/share/ferritecad/licenses/
 
       - name: Save the fresh Open CASCADE build
         if: steps.occt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: vendor/install
-          key: occt-layout-${{ env.OCCT_COMMIT }}-${{ matrix.name }}-${{ runner.arch }}-v1
+          key: occt-layout-${{ env.OCCT_COMMIT }}-${{ matrix.name }}-${{ runner.arch }}-v3
 
       - name: Say where Open CASCADE is
         id: occt
@@ -329,26 +335,15 @@ jobs:
           config_dir="$(cd "$(dirname "$config")" && pwd)"
 
           case '${{ matrix.name }}' in
-            windows) pattern='TKernel.dll' ;;
-            macos)   pattern='libTKernel*.dylib' ;;
-            *)       pattern='libTKernel.so*' ;;
+            windows) pattern='TKernel.lib' ;;
+            *)       pattern='libTKernel.a' ;;
           esac
           lib="$(find vendor/install -name "$pattern" -print -quit)"
           if [ -z "$lib" ]; then
-            echo "::error::no shared TKernel under vendor/install; this is not a shared build"
+            echo "::error::no static TKernel archive under vendor/install"
             exit 1
           fi
           lib_dir="$(cd "$(dirname "$lib")" && pwd)"
-
-          # The libraries and the CMake package can live in different places on
-          # Windows, where the DLLs are installed to bin/ and the import
-          # libraries to lib/. The closure is about the DLLs.
-          case '${{ matrix.name }}' in
-            windows)
-              dll="$(find vendor/install -name 'TKernel.dll' -print -quit)"
-              lib_dir="$(cd "$(dirname "$dll")" && pwd)"
-              ;;
-          esac
 
           {
             echo "config_dir=$config_dir"
@@ -381,41 +376,41 @@ jobs:
       - name: Require the planegcs delivery to carry its own native build inputs
         run: tools/check-planegcs-delivery.sh "$PWD/vendor/planegcs"
 
-      - name: Require both components to be replaceable shared libraries
+      - name: Require static OCCT and replaceable shared PlaneGCS
         run: |
           set -euo pipefail
           fail() { echo "::error::$1"; exit 1; }
           out="$PWD/vendor/planegcs"
           libs="${{ steps.occt.outputs.lib_dir }}"
 
-          # The licence position of this whole slice rests on both components
-          # being shared and replaceable. A static one would pass every timing
-          # and every exit code below and would be a different product.
-          # `file -L` everywhere a toolkit is named: the install is a chain of
-          # symlinks, and `file` on a link reports a link rather than what it
-          # points at, which would fail this check for the wrong reason.
+          # The two components deliberately have different linkage.
           case '${{ matrix.name }}' in
             linux)
               file -L "$out/${{ matrix.planegcs_library }}" | grep -q 'shared object' \
                 || fail 'planegcs is not a shared object'
-              file -L "$(find "$libs" -name 'libTKernel.so*' -print -quit)" \
-                | grep -q 'shared object' \
-                || fail 'Open CASCADE is not a shared object' ;;
+              file -L "$libs/libTKernel.a" | grep -q 'archive' \
+                || fail 'Open CASCADE is not a static archive' ;;
             macos)
               file -L "$out/${{ matrix.planegcs_library }}" \
                 | grep -q 'dynamically linked shared library' \
                 || fail 'planegcs is not a dynamic library'
-              file -L "$(find "$libs" -name 'libTKernel*.dylib' -print -quit)" \
-                | grep -q 'dynamically linked shared library' \
-                || fail 'Open CASCADE is not a dynamic library' ;;
+              file -L "$libs/libTKernel.a" | grep -q 'archive' \
+                || fail 'Open CASCADE is not a static archive' ;;
             windows)
               "$FCAD_MSVC_BIN/dumpbin.exe" //HEADERS \
                 "$(cygpath -w "$out/${{ matrix.planegcs_library }}")" \
                 | grep -q 'DLL' || fail 'planegcs is not a DLL'
-              "$FCAD_MSVC_BIN/dumpbin.exe" //HEADERS "$(cygpath -w "$libs/TKernel.dll")" \
-                | grep -q 'DLL' || fail 'Open CASCADE is not a DLL' ;;
+              "$FCAD_MSVC_BIN/dumpbin.exe" //HEADERS "$(cygpath -w "$libs/TKernel.lib")" \
+                | grep -q 'LIBRARY' || fail 'Open CASCADE is not a static library'
+              "$FCAD_MSVC_BIN/dumpbin.exe" //DIRECTIVES "$(cygpath -w "$libs/TKernel.lib")" \
+                > occt-msvc-directives.txt
+              grep -iq 'DEFAULTLIB:MSVCRT' occt-msvc-directives.txt \
+                || fail 'Open CASCADE does not request the /MD MSVC runtime'
+              if grep -iq 'DEFAULTLIB:LIBCMT' occt-msvc-directives.txt; then
+                fail 'Open CASCADE contains /MT objects alongside Rust /MD objects'
+              fi ;;
           esac
-          echo "both components are shared libraries a package could replace"
+          echo "OCCT is static and PlaneGCS remains a shared library"
 
       # ---------------------------------------------------------------------
       # The combined build. This is the first one there has ever been.
@@ -427,7 +422,6 @@ jobs:
           FERRITECAD_REQUIRE_PLANEGCS: '0'
           FERRITECAD_REQUIRE_GPU: '1'
           OpenCASCADE_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           source tools/occt/test-env.sh
@@ -447,7 +441,6 @@ jobs:
           FERRITECAD_REQUIRE_PLANEGCS: '1'
           FERRITECAD_REQUIRE_GPU: '1'
           OpenCASCADE_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           source tools/occt/test-env.sh
@@ -572,13 +565,12 @@ jobs:
           FERRITECAD_REQUIRE_OCCT: '1'
           FERRITECAD_REQUIRE_PLANEGCS: '1'
           OpenCASCADE_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           source tools/occt/test-env.sh
           source tools/check-fbx-complex.sh --artifacts
 
-      - name: Require the application to import both runtime component families
+      - name: Require PlaneGCS imports and no separate OCCT imports
         run: |
           set -euo pipefail
           viewer='${{ steps.build.outputs.viewer }}'
@@ -605,16 +597,17 @@ jobs:
           imports "$viewer" viewer-imports.txt
           grep -iq 'planegcs\.\(so\|dylib\|dll\)' viewer-imports.txt \
             || { echo "::error::the application does not import planegcs"; exit 1; }
-          grep -iqE 'libTK|TK[A-Za-z0-9]*\.dll' viewer-imports.txt \
-            || { echo "::error::the application does not import any Open CASCADE toolkit"; exit 1; }
+          if grep -iqE 'libTK|TK[A-Za-z0-9]*\.dll' viewer-imports.txt; then
+            echo "::error::the application imports a separate Open CASCADE toolkit"; exit 1
+          fi
 
           echo "== ferritecad"
           imports "$cli" cli-imports.txt
-          grep -iqE 'libTK|TK[A-Za-z0-9]*\.dll' cli-imports.txt \
-            || { echo "::error::the command line tool does not import Open CASCADE"; exit 1; }
+          if grep -iqE 'libTK|TK[A-Za-z0-9]*\.dll' cli-imports.txt; then
+            echo "::error::the command line tool imports a separate Open CASCADE toolkit"; exit 1
+          fi
 
-          echo "the application imports planegcs and Open CASCADE; the command line tool"
-          echo "imports Open CASCADE"
+          echo "the application imports PlaneGCS; neither executable imports OCCT toolkits"
 
       # ---------------------------------------------------------------------
       # The measurement.
@@ -629,7 +622,6 @@ jobs:
             binary="${pair#*:}"
             tools/runtime-closure.sh --platform '${{ matrix.name }}' --label "$label" \
               --binary "$binary" \
-              --search '${{ steps.occt.outputs.lib_dir }}' \
               --search "$PWD/vendor/planegcs" \
               --output "closure-${label}.txt"
           done
@@ -651,15 +643,12 @@ jobs:
             exit 1
           fi
 
-          # And that it is a measurement at all. A report with no Open CASCADE
-          # in it, or no planegcs, is one of the two proofs that already
-          # existed rather than the one this workflow is for.
+          # PlaneGCS stays dynamic; OCCT must be absent from the loader walk.
           grep -q '^dep viewer .* planegcs ' closure-viewer.txt \
             || { echo "::error::the application closure carries no planegcs"; exit 1; }
-          grep -q '^dep viewer .* occt ' closure-viewer.txt \
-            || { echo "::error::the application closure carries no Open CASCADE"; exit 1; }
-          grep -q '^dep cli .* occt ' closure-cli.txt \
-            || { echo "::error::the command line closure carries no Open CASCADE"; exit 1; }
+          if grep -q '^dep .* occt ' closure-viewer.txt closure-cli.txt; then
+            echo "::error::the closure carries a separate Open CASCADE toolkit"; exit 1
+          fi
 
           echo "--- what the two binaries need ---"
           grep -h '^total ' closure-*.txt
@@ -692,7 +681,7 @@ jobs:
 
           tools/stage-runtime-layout.sh --platform '${{ matrix.name }}' \
             --staging "$staging" \
-            --occt-lib-dir '${{ steps.occt.outputs.lib_dir }}' \
+            --occt-licence-dir "$PWD/vendor/install/share/ferritecad/licenses" \
             --planegcs-dir "$PWD/vendor/planegcs" \
             --product-version "$version" \
             --gui-executable "$gui" \
@@ -1065,7 +1054,7 @@ jobs:
           # Meaning, not sizes. The three platforms carry different libraries
           # under different names and cannot be diffed against each other; what
           # they must agree about is that the combined build happened, that
-          # both families are in the closure, that nothing unaccounted for is,
+          # PlaneGCS is in the closure and OCCT is not, that nothing unaccounted for is,
           # and that the package started with the build trees gone.
           {
             awk -v p='${{ matrix.name }}' '
@@ -1183,15 +1172,13 @@ jobs:
                 missing=$((missing + 1))
               fi
             }
-            # Both component families, on both product binaries. A summary
-            # missing one of these is one of the two proofs that already
-            # existed being reported as the new one.
+            # PlaneGCS is dynamic, while the extracted CLI proves static OCCT.
             require '^combined .* viewer-imports-planegcs=[1-9]' \
               'the application closure carries no planegcs'
-            require '^combined .* viewer-imports-occt=[1-9]' \
-              'the application closure carries no Open CASCADE'
-            require '^combined .* cli-imports-occt=[1-9]' \
-              'the command line closure carries no Open CASCADE'
+            require '^combined .* viewer-imports-occt=0$' \
+              'the application still imports an OCCT toolkit'
+            require '^combined .* cli-imports-occt=0$' \
+              'the command line tool still imports an OCCT toolkit'
             require '^combined .* unexpected=0' \
               'the closure holds libraries nobody has accounted for'
             # And that the package really ran with the build trees gone.
@@ -1209,8 +1196,10 @@ jobs:
               'the rebuild changed the document it was diagnosing'
             require '^staged staged viewer hidden-planegcs started=false' \
               'the staged application ran with planegcs taken away'
-            require '^staged staged cli hidden-occt-toolkit started=false' \
-              'the staged command line tool ran with a toolkit taken away'
+            require '^staged staged cli static-occt-rebuild=true' \
+              'the staged command line tool did not use embedded OCCT'
+            require '^staged layout separate-occt-toolkits=0' \
+              'the staged layout still carries separate OCCT libraries'
             require '^staged staged both restored=true' \
               'the package was never shown to work again after the libraries came back'
             if [ "$platform" = macos ]; then
@@ -1220,8 +1209,8 @@ jobs:
           done
           [ "$missing" -eq 0 ] || exit 1
 
-          echo "all three platforms performed the combined build, measured both component"
-          echo "families, found nothing unaccounted for, and started the staged layout with"
+          echo "all three platforms performed the combined build, measured static OCCT"
+          echo "and dynamic PlaneGCS, found nothing unaccounted for, and started the layout with"
           echo "the build trees taken away"
 
       - name: Download every host-independent inventory
@@ -1370,8 +1359,10 @@ jobs:
               'the rebuild changed the document it was diagnosing'
             require '^packaged package extracted viewer hidden-planegcs started=false' \
               'the extracted application ran with planegcs taken away'
-            require '^packaged package extracted cli hidden-occt-toolkit started=false' \
-              'the extracted command line tool ran with a toolkit taken away'
+            require '^packaged package extracted cli static-occt-rebuild=true' \
+              'the extracted command line tool did not use embedded OCCT'
+            require '^packaged package separate-occt-toolkits=0' \
+              'the package still carries separate OCCT libraries'
             require '^packaged package extracted both restored=true' \
               'the package was never shown to work again after the libraries came back'
             require '^packaged package unchanged-by-running=true' \

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+# Open CASCADE is statically linked into both product roots.
+occt	ferritecad
+occt	ferritecad-viewer

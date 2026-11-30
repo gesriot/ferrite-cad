@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # The runtime closure of a FerriteCAD release
 
-**Status:** the explicit dynamic OCCT link set has current local and
-three-platform measurements below. The historical baseline was measured by the
+**Status:** Open CASCADE now links statically into the product executables;
+PlaneGCS remains a separate shared library. The dynamic-link measurements
+below are historical. The historical baseline was measured by the
 [combined runtime layout](../.github/workflows/runtime-layout.yml) workflow in
 [run 32666664382](https://github.com/gesriot/ferrite-cad/actions/runs/32666664382).
 The table under [the historical closure](#what-the-closure-actually-holds)
@@ -14,7 +15,27 @@ Current macOS delivery policy is [Apple Silicon only](platform-support.md):
 staging and native bundle checks require exactly arm64 in every Mach-O image.
 This does not change the historical measurements.
 
-## Current explicit dynamic link set
+## Current static OCCT layout
+
+On a local Apple silicon release build from the pinned OCCT 8.0.1 sources,
+[`tools/runtime-closure.sh`](../tools/runtime-closure.sh) finds no separate
+OCCT toolkit in either product binary's loader graph. Each binary loads one
+PlaneGCS library (612 800 bytes at the build prefix), plus system libraries.
+There are no unaccounted-for dependencies. The CLI is 33 685 728 bytes and the
+viewer 45 485 152 bytes before staging. The staged bundle and OCCT licence
+texts contain seven files totalling 79 350 758 bytes; there is no `libTK*`
+file. The CLI rebuilt the plate fixture after both native build directories
+were hidden. Linux and Windows measurements belong to the combined runtime
+workflow on this change; this local macOS observation does not stand in for
+them.
+
+The release carries `licenses/occt/LICENSE_LGPL_21.txt` and
+`licenses/occt/OCCT_LGPL_EXCEPTION.txt`. OCCT is a statically linked SBOM
+component; PlaneGCS is still a replaceable runtime component. The
+LGPL-2.1 §6 relink materials are not yet included, as
+[ADR 0019](decisions/0019-static-occt.md) records.
+
+## Historical explicit dynamic link set
 
 On an Apple silicon Mac with pinned OCCT 8.0.1 and PlaneGCS, release binaries
 from the same source before and after the explicit bridge link set were walked
@@ -40,7 +61,7 @@ The [three-platform runtime layout run](https://github.com/gesriot/ferrite-cad/a
 measured the release binaries and started each extracted archive at commit
 `4ad664ab`. Its OCCT pin is the same, but runner compilers and installed
 library bytes differ from the local Mac measurement above. Each product binary
-had the following closure; `shipped` includes OCCT and PlaneGCS:
+had the following closure; `shipped` included OCCT and PlaneGCS:
 
 | Current CI closure, each binary | Linux | macOS | Windows |
 | --- | ---: | ---: | ---: |
@@ -68,9 +89,9 @@ document with OCCT, and the extracted viewer found PlaneGCS on each platform.
 Two proofs about running FerriteCAD already existed, and neither of them was
 this one.
 
-The [OCCT pin](build-occt.md) builds pinned Open CASCADE and exercises it, but
-every downstream executable it launches finds the kernel through a build tree
-loader environment: `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` or `PATH`.
+The [OCCT pin](build-occt.md) builds pinned Open CASCADE and exercises it.
+When this layout was first measured, downstream executables found the dynamic
+kernel through a build tree loader environment.
 
 The [planegcs pin](build-planegcs.md) builds the real `ferritecad-viewer`
 against planegcs and shows that the application imports it, finds it through the
@@ -202,10 +223,10 @@ as Open CASCADE and still counted against the licence obligations.
 
 ## Licence obligations the closure carries
 
-Both components stay shared and replaceable, which is what the licence position
-already rested on and what the workflow now checks against the artefacts rather
-than against the CMake flags. Nothing in the closure requires modifying LGPL
-source.
+This section records the historical dynamic delivery. The current OCCT
+toolkits are static inside both executables. Their LGPL-2.1 §6 relink materials
+are still outstanding, as [ADR 0019](decisions/0019-static-occt.md) records.
+PlaneGCS remains a replaceable shared library.
 
 Open CASCADE is LGPL 2.1 with the Open CASCADE exception, and
 `THIRD_PARTY_LICENSES.md` already makes shipping `LICENSE_LGPL_21.txt` and
@@ -234,10 +255,9 @@ into the runner's temporary directory and started by
 measurement staging directory. It carries no version, no archive, no signature
 anyone should rely on and no installer, and it is deleted with the runner.
 
-**Linux.** `bin/` for the executables and `lib/` for the libraries. The
-executables look through `$ORIGIN/../lib` and the shipped libraries look through
-`$ORIGIN`, so a toolkit finds its neighbours relative to itself rather than
-relative to whoever loaded it. `patchelf --set-rpath` replaces rather than
+**Linux.** `bin/` for the executables and `lib/` for PlaneGCS. The
+executables look through `$ORIGIN/../lib` and the shipped library looks through
+`$ORIGIN`. `patchelf --set-rpath` replaces rather than
 appends, so an absolute `RUNPATH` left by the build tree is gone rather than
 merely outvoted.
 
@@ -265,7 +285,7 @@ exists `codesign` reads the directory as a bundle and a signature sealing no
 resources stops verifying. Both files are delivered files with an owner, a
 digest in the package manifest and a place in the extracted archive.
 
-**Windows.** `bin/`, with the executables and the DLLs beside them, which is the
+**Windows.** `bin/`, with the executables and the PlaneGCS DLL beside them, which is the
 only layout the loader resolves without an environment variable. There is no run
 path on this platform. `planegcs.lib` is linker metadata and is not part of the
 runtime layout: it holds no planegcs implementation and must not be shipped as
@@ -289,20 +309,17 @@ a shape. No new viewer command was added to measure Open CASCADE; the existing
 `rebuild --cold` already crosses that boundary, and it writes nothing, which is
 checked.
 
-Finally it takes libraries away. The staged planegcs is hidden and the viewer
-must fail to start; a required Open CASCADE toolkit is hidden and the command
-line tool must fail to start; both are put back and both must pass again. A
-gate that only ever saw the broken state cannot tell a package that stopped
-working from one that never did.
+Finally it hides the staged planegcs and requires the viewer to fail to start.
+With PlaneGCS restored, both product binaries must pass again. The CLI also
+rebuilds a document while the OCCT build tree is absent; no separate OCCT
+toolkit exists in the layout to hide.
 
 ## What this does not give
 
-There is no packager, no archive, no installer, no signing or notarisation
-claim, and no release artifact. The staged directories live inside a runner's
-temporary space and are not a delivery. Nothing about constraints, schema,
-payload, evaluation, rebuild or sketch UI changed, and no fallback solver
-exists. 21A-2b2b is the packager, and it is meant to be written against these
-numbers rather than against a guess.
+The staging directory alone is not a release. The packager now archives and
+checks it, but there is no installer, distribution signing, notarisation or
+automatic update. Nothing about constraints, schema, payload, evaluation,
+rebuild or sketch UI changed, and no fallback solver exists.
 
 ## Build a local application package
 
@@ -338,7 +355,8 @@ done
 # Info.plist that says which of the two the desktop starts, and an ad-hoc
 # signature over the result.
 tools/stage-runtime-layout.sh --platform macos --staging "$staging" \
-  --occt-lib-dir "$PWD/vendor/install/lib" --planegcs-dir "$PWD/vendor/planegcs" \
+  --occt-licence-dir "$PWD/vendor/install/share/ferritecad/licenses" \
+  --planegcs-dir "$PWD/vendor/planegcs" \
   --product-version "$(jq -r .productVersion sbom/native/native-assets-inventory.json)" \
   --gui-executable ferritecad-viewer \
   --closure closure-viewer.txt --closure closure-cli.txt \

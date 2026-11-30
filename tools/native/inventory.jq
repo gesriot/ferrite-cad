@@ -3,7 +3,7 @@
 # Builds the native/assets inventory document.
 #
 # Every value here arrives from somewhere that already owned it: the two pin
-# files, the measured ownership maps, the measured loaded-by map, and the
+# files, the measured ownership and linkage maps, and the
 # product graph cargo's own resolver reports. This program decides the shape of
 # the document and nothing about its content.
 
@@ -19,6 +19,7 @@ def die($msg): ($msg | halt_error(1));
 | ($staged | rows | map({platform: .[0], owner: .[1], path: .[2]}))
                                                           as $stagedrows
 | ($loadedby | rows | map({owner: .[0], binary: .[1]}))    as $loadedrows
+| ($linkedinto | rows | map({owner: .[0], binary: .[1]})) as $linkedrows
 | ($roots  | rows
    | map({bin: .[0], package: .[1], version: .[2], ref: .[3]}))
                                                           as $rootrows
@@ -71,15 +72,18 @@ def die($msg): ($msg | halt_error(1));
   def loaded_by($owner):
     ([$loadedrows[] | select(.owner == $owner) | .binary] | unique | sort);
 
+  def linked_into($owner):
+    ([$linkedrows[] | select(.owner == $owner) | .binary] | unique | sort);
+
 # --- components ------------------------------------------------------------
 
   {
     id: ("native+occt@" + $occt_version),
     name: "Open CASCADE Technology",
     version: $occt_version,
-    role: "runtime-native",
-    stagedRuntimeFile: true,
-    targets: targets_staging("occt"),
+    role: "linked-native",
+    stagedRuntimeFile: false,
+    targets: $triples,
     source: {
       kind: "source-archive",
       tag: $occt_tag,
@@ -88,17 +92,8 @@ def die($msg): ($msg | halt_error(1));
       sha256: $occt_sha256,
       pin: "tools/occt/pin.env"
     },
-    stagedFilenames: staged_for("occt"),
-    loadedBy: loaded_by("occt"),
-    # Decided by measurement, not by what was easier to generate. Every staged
-    # toolkit comes from one commit, reports one OCC_VERSION_COMPLETE and is
-    # built by one CMake configure; not one of them carries a version, a digest
-    # or an upstream identity of its own, and which of them a platform stages
-    # is a property of that platform's linker rather than of the toolkit. So
-    # Open CASCADE is one component with a per-target file inventory, and the
-    # gate is on that inventory: every staged toolkit is named here, and every
-    # name here is a file the staging really produced.
-    fileModel: "one-component-with-file-inventory"
+    linkedInto: linked_into("occt"),
+    notAStagedRuntimeFile: "static toolkit code is linked into the product executables; no Open CASCADE toolkit is staged as a separate runtime file."
   } as $occt
 
 | {
@@ -222,7 +217,7 @@ def die($msg): ($msg | halt_error(1));
     formatVersion: ($format | tonumber),
     complete: false,
     isProductSbom: false,
-    statement: "This is a native and assets inventory, not a complete product SBOM. It describes the native runtime components a FerriteCAD release carries, the native inputs that only take part in a build, and the assets a product binary embeds. The Rust components are described by the CycloneDX fragments named in rustFragments, and nothing here merges the two.",
+    statement: "This is a native and assets inventory, not a complete product SBOM. It describes native components linked into product binaries or carried beside them, native inputs used only during builds, and assets embedded in product binaries. The Rust components are described by the CycloneDX fragments named in rustFragments, and nothing here merges the two.",
     pendingMerge: "rust-fragment-and-native-assets",
     productVersion: $product_versions[0],
 
@@ -238,7 +233,8 @@ def die($msg): ($msg | halt_error(1));
          version: .version,
          rustFragmentRef: .ref,
          stagedFilenames: staged_for($bin),
-         loads: ([$loadedrows[] | select(.binary == $bin) | .owner] | unique | sort)}]
+         loads: ([$loadedrows[] | select(.binary == $bin) | .owner] | unique | sort),
+         links: ([$linkedrows[] | select(.binary == $bin) | .owner] | unique | sort)}]
       | sort_by(.binary)),
 
     components: (([$occt, $planegcs, $import_library, $eigen, $boost] + $assets_out)
@@ -262,7 +258,7 @@ def die($msg): ($msg | halt_error(1));
            | sort_by(.path)),
          systemLibraries: {
            shipped: false,
-           rule: "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE and planegcs are matched by name before location, so a toolkit installed into a system directory is still this product's to carry.",
+           rule: "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; only planegcs is staged as a separate native runtime library.",
            enumerated: false,
            enumerationNote: "The set differs between runner images and is therefore evidence of one run rather than a property of the product. Each run of the combined runtime layout workflow uploads what it observed; this document commits the rule instead."
          }}]

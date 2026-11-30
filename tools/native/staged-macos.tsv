@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
 #
-# Which component owns which staged runtime file on macos.
+# Which component owns each staged runtime or licence file on macos.
 #
 # Measured, not derived. The file names come from the combined runtime layout
 # workflow, which builds the product against pinned Open CASCADE and pinned
-# planegcs, walks the loader graph of both product binaries and stages what it
-# found; tools/check-native-inventory.sh compares this list against a staging
+# planegcs, walks the loader graph of both product binaries, and stages its
+# runtime dependency and OCCT licence texts; tools/check-native-inventory.sh
+# compares this list against a staging
 # directory that workflow really produced, and against the independent class
 # runtime-closure.sh gave each library. A name here that staging does not
 # create, a staged file that is not here, and a file claimed twice are three
@@ -32,30 +33,6 @@ ferritecad	FerriteCAD.app/Contents/MacOS/ferritecad
 ferritecad-viewer	FerriteCAD.app/Contents/Info.plist
 ferritecad-viewer	FerriteCAD.app/Contents/MacOS/ferritecad-viewer
 ferritecad-viewer	FerriteCAD.app/Contents/_CodeSignature/CodeResources
-occt	FerriteCAD.app/Contents/Frameworks/libTKBO.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKBRep.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKBool.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKCAF.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKCDF.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKDE.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKDESTEP.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKFillet.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKG2d.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKG3d.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKGeomAlgo.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKGeomBase.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKHLR.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKLCAF.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKMath.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKMesh.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKOffset.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKPrim.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKService.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKShHealing.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKTopAlgo.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKV3d.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKVCAF.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKXCAF.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKXSBase.8.0.dylib
-occt	FerriteCAD.app/Contents/Frameworks/libTKernel.8.0.dylib
+occt	licenses/occt/LICENSE_LGPL_21.txt
+occt	licenses/occt/OCCT_LGPL_EXCEPTION.txt
 planegcs	FerriteCAD.app/Contents/Frameworks/libplanegcs.dylib

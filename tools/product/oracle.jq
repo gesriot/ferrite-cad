@@ -220,6 +220,20 @@ def reach($edges; $start):
              + $target
         else empty end)]
 
++ [$mine[] | select(.role == "linked-native") | . as $m
+   | ([$m.linkedInto[] | $ref_of_binary[.]] | sort) as $want
+   | ([$rootrefs[] | select(($graph[.] // []) | index($m.id))] | sort) as $have
+   | (if $want != $have
+      then "the linked component " + $m.id + " is in " + ($have | join(", "))
+           + " and the inventory says " + ($want | join(", "))
+      else empty end),
+     (if (propvals($byref[$m.id]; $p + "linked-into") | sort) != ($m.linkedInto | sort)
+      then "the linked-into properties of " + $m.id + " disagree with the inventory"
+      else empty end),
+     (if propval($byref[$m.id]; $p + "linkage") != "static"
+      then "the linked component " + $m.id + " lacks static linkage"
+      else empty end)]
+
 # --- embeddedIn and containedBy, kept apart --------------------------------
 
 + [$mine[] | select(.role == "embedded-asset") | . as $m
@@ -278,11 +292,12 @@ def reach($edges; $start):
 + ((reach($delivered; [$root])) as $fromroot
    | [$rootrefs[] | select(among($fromroot) | not)
       | "the product root does not reach the shipped binary " + .])
-+ [$mine[] | select(.role == "runtime-native") | . as $m
++ [$mine[] | select(.role == "runtime-native" or .role == "linked-native") | . as $m
    | [$inv.productRoots[]
       | . as $r
       | ((reach($delivered; [$r.rustFragmentRef])) | index($m.id)) as $reached
-      | (($m.loadedBy | index($r.binary)) != null) as $declared
+      | ((if $m.role == "linked-native" then $m.linkedInto else $m.loadedBy end
+          | index($r.binary)) != null) as $declared
       | if ($reached != null) != $declared
         then $r.binary + (if $declared then " does not reach " else " reaches " end) + $m.id
         else empty end]

@@ -131,8 +131,7 @@ fn build_bridge() -> Result<(), String> {
     let fingerprint = fingerprint_build(&source_dir, &determinants)?;
     println!("cargo::rustc-env=FERRITECAD_BRIDGE_BUILD=bridge {fingerprint} {target}");
 
-    // The shim is static and ends up inside the Rust binary; Open CASCADE
-    // stays dynamic behind it, which is where the licence policy applies.
+    // The shim and its pinned Open CASCADE toolkit closure enter the binary.
     println!("cargo::rustc-link-search=native={bridge_dir}");
     println!("cargo::rustc-link-lib=static=ferritecad_occt_bridge");
 
@@ -141,26 +140,32 @@ fn build_bridge() -> Result<(), String> {
         .get("occt_libraries")
         .ok_or("the bridge did not report which Open CASCADE toolkits it uses")?;
     for toolkit in toolkits.split(',').filter(|t| !t.trim().is_empty()) {
-        println!("cargo::rustc-link-lib=dylib={}", toolkit.trim());
+        println!("cargo::rustc-link-lib=static={}", toolkit.trim());
     }
 
-    // A static C++ library dragged into a Rust link needs the C++ runtime
+    // TKService's imported target names these Apple system dependencies.
+    if cfg!(target_os = "macos") {
+        println!("cargo::rustc-link-lib=dylib=objc");
+        println!("cargo::rustc-link-lib=framework=AppKit");
+        println!("cargo::rustc-link-lib=framework=IOKit");
+    } else if cfg!(target_os = "linux") {
+        // TKernel's CSF_dl and CSF_ThreadLibs in OCCT's EXTERNLIB.cmake.
+        println!("cargo::rustc-link-lib=dylib=dl");
+        println!("cargo::rustc-link-lib=dylib=pthread");
+    } else if cfg!(target_os = "windows") {
+        // TKernel, TKService and TKV3d's Windows EXTERNLIB.cmake entries.
+        for library in ["advapi32", "gdi32", "user32", "wsock32", "psapi", "winmm"] {
+            println!("cargo::rustc-link-lib=dylib={library}");
+        }
+    }
+
+    // Static C++ libraries dragged into a Rust link need the C++ runtime
     // named explicitly; rustc only assumes a C one. MSVC picks its runtime up
     // from the object files, so Windows needs nothing here.
     if cfg!(target_os = "macos") {
         println!("cargo::rustc-link-lib=dylib=c++");
     } else if cfg!(target_os = "linux") {
         println!("cargo::rustc-link-lib=dylib=stdc++");
-    }
-
-    // RPATH rather than an environment variable for this package's own
-    // executables: on macOS SIP can strip DYLD_* at protected-process
-    // boundaries. Cargo does not propagate this package-local link argument
-    // to downstream binaries; the pin workflow supplies the raw library path
-    // when it launches the unbundled CLI. Windows has no RPATH and searches
-    // PATH instead, which the pin workflow sets.
-    if cfg!(unix) {
-        println!("cargo::rustc-link-arg=-Wl,-rpath,{occt_dir}");
     }
 
     Ok(())

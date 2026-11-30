@@ -587,7 +587,6 @@ component_for_key() { # key
     printf '%s\n' "$id"
 }
 planegcs_owner="$(component_for_key planegcs)"
-occt_owner="$(component_for_key occt)"
 
 one_file_owned_by() { # owner description [executable-only]
     local owner="$1" what="$2" only="${3:-}" found
@@ -614,14 +613,11 @@ viewer="$root/$(one_file_owned_by "$viewer_root" 'shipped application' executabl
 cli="$root/$(one_file_owned_by "$cli_root" 'shipped command line tool' executable)"
 planegcs="$root/$(one_file_owned_by "$planegcs_owner" 'sketch solver library')"
 
-awk -F'\t' -v o="$occt_owner" '$1 == "runtime" && $6 == o { print $2 }' "$work/claimed" \
-    | LC_ALL=C sort > "$work/toolkit-paths"
-[ -s "$work/toolkit-paths" ] || package_die "the package carries no Open CASCADE toolkit"
-: > "$work/toolkits"
-while IFS= read -r toolkit; do
-    printf '%s\n' "$root/$toolkit" >> "$work/toolkits"
-done < "$work/toolkit-paths"
-fact "package toolkits=$(wc -l < "$work/toolkits" | tr -d ' ')"
+find "$root" -type f \( -name 'libTK*' -o -name 'TK*.dll' \) \
+    | LC_ALL=C sort > "$work/toolkits"
+[ ! -s "$work/toolkits" ] \
+    || package_die 'the package carries a separate Open CASCADE toolkit'
+fact "package separate-occt-toolkits=0"
 
 for binary in "$viewer" "$cli"; do
     [ -x "$binary" ] || package_die "$binary came out of the archive without its executable bit"
@@ -775,11 +771,7 @@ runtime_probe_hidden_must_stop "$work/hidden.txt" "$planegcs" \
     'the extracted application' "$viewer" --solver-info
 fact "package extracted viewer hidden-planegcs started=false"
 
-runtime_probe_choose_toolkit "$platform" "$cli" "$work/toolkits"
-echo "the Open CASCADE toolkit under test is $(basename "$runtime_probe_toolkit") (${runtime_probe_reach})"
-runtime_probe_hidden_must_stop "$work/hidden.txt" "$runtime_probe_toolkit" \
-    'the extracted command line tool' "$cli" rebuild "$work/document.fcad" --cold
-fact "package extracted cli hidden-occt-toolkit started=false reach=${runtime_probe_reach}"
+fact "package extracted cli static-occt-rebuild=true"
 
 # Restored, and passing again.
 set +e

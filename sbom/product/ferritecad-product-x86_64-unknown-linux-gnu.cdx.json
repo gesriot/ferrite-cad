@@ -456,20 +456,24 @@
       "name": "Open CASCADE Technology",
       "properties": [
         {
-          "name": "ferritecad:sbom:file-model",
-          "value": "one-component-with-file-inventory"
+          "name": "ferritecad:sbom:linkage",
+          "value": "static"
         },
         {
-          "name": "ferritecad:sbom:loaded-by",
+          "name": "ferritecad:sbom:linked-into",
           "value": "ferritecad"
         },
         {
-          "name": "ferritecad:sbom:loaded-by",
+          "name": "ferritecad:sbom:linked-into",
           "value": "ferritecad-viewer"
         },
         {
+          "name": "ferritecad:sbom:not-a-staged-runtime-file",
+          "value": "static toolkit code is linked into the product executables; no Open CASCADE toolkit is staged as a separate runtime file."
+        },
+        {
           "name": "ferritecad:sbom:role",
-          "value": "runtime-native"
+          "value": "linked-native"
         },
         {
           "name": "ferritecad:sbom:source-commit",
@@ -488,112 +492,8 @@
           "value": "V8.0.1"
         },
         {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKBO.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKBRep.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKBool.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKCAF.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKCDF.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKDE.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKDESTEP.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKFillet.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKG2d.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKG3d.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKGeomAlgo.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKGeomBase.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKHLR.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKLCAF.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKMath.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKMesh.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKOffset.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKPrim.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKService.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKShHealing.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKTopAlgo.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKV3d.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKVCAF.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKXCAF.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKXSBase.so.8.0"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "libTKernel.so.8.0"
-        },
-        {
           "name": "ferritecad:sbom:staged-runtime-file",
-          "value": "true"
+          "value": "false"
         }
       ],
       "scope": "required",
@@ -8629,7 +8529,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:581dcee3bafc61b19d46cf8310b2529f5eae9b0a2b1c16cb647b8651bfce6787"
+        "value": "sbom/native/native-assets-inventory.json@sha256:8537715c3086371674a2a137a408e0b0196a7cdedb056911095f8fd225ce0dbb"
       },
       {
         "name": "ferritecad:sbom:merged-from",

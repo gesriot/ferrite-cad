@@ -2,12 +2,12 @@
 
 **Status:** pinned and verified on Linux, Windows and macOS.
 
-FerriteCAD's engineering policy is to link Open CASCADE **dynamically and only
-dynamically**. OCCT is LGPL-2.1 with the Open CASCADE exception. LGPL-2.1 also
-describes compliance paths for other forms of linking, but FerriteCAD does not
-support those distribution and relinking obligations. Shared libraries with a
-documented replacement path are the one path this project builds and tests. See
-[`THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md).
+FerriteCAD links the pinned Open CASCADE build **statically** into each product
+executable. PlaneGCS remains a separate shared library. OCCT is LGPL-2.1 with
+the Open CASCADE exception; materials allowing third parties to relink a
+distributed binary under LGPL-2.1 §6 are not yet provided. See
+[`THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md) and
+[ADR 0019](decisions/0019-static-occt.md).
 
 ## Pinning the version
 
@@ -122,10 +122,9 @@ Its direct link set is explicit in
 of those targets is absent. The other toolkits in the discovered modules are
 not added to the direct link set.
 
-That does not make the Visualization module optional in the stock OCCT build.
-XCAF/DataExchange toolkits link to Visualization toolkits such as `TKService`,
-so they remain transitive build and run-time dependencies even though
-FerriteCAD never opens an OCCT viewer.
+The Visualization module is disabled, but XCAF/DataExchange still bring in
+`TKService` and `TKV3d` transitively. The toolkit closure has 26 archives;
+FerriteCAD never creates an OCCT viewer.
 
 Optional third-party dependencies (Tcl/Tk, FreeType, VTK, Qt, OpenGL samples)
 are all disabled.
@@ -133,27 +132,33 @@ are all disabled.
 ## Common CMake configuration
 
 ```sh
+. tools/occt/static-toolkit-set.sh
 cmake -S occt -B build \
   -DCMAKE_BUILD_TYPE=Release \
-  -DBUILD_LIBRARY_TYPE=Shared \
+  -DBUILD_LIBRARY_TYPE=Static \
+  -DBUILD_ADDITIONAL_TOOLKITS="$OCCT_STATIC_TOOLKITS" \
+  -DBUILD_MODULE_FoundationClasses=OFF -DBUILD_MODULE_ModelingData=OFF \
+  -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_Visualization=OFF \
+  -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF \
   -DBUILD_MODULE_Draw=OFF \
   -DUSE_TK=OFF -DUSE_TCL=OFF -DUSE_FREETYPE=OFF -DUSE_VTK=OFF \
+  -DUSE_XLIB=OFF \
   -DBUILD_DOC_Overview=OFF \
   -DCMAKE_INSTALL_PREFIX=../vendor/install
 cmake --build build --config Release --parallel
 cmake --install build --config Release
+mkdir -p ../vendor/install/share/ferritecad/licenses
+cp occt/LICENSE_LGPL_21.txt occt/OCCT_LGPL_EXCEPTION.txt \
+  ../vendor/install/share/ferritecad/licenses/
 ```
 
-Leave `ApplicationFramework` and `DataExchange` on (defaults) so XDE/STEPCAF
-works. Visualization toolkits are still built by a default OCCT tree because
-XCAF imports link against them; disable optional viewer backends with the
-`USE_*` flags above rather than assuming the whole module can be omitted on
-every platform.
+The additional set names the bridge's 15 direct toolkits. OCCT builds their
+required dependencies, including XDE, XCAF, `TKService` and `TKV3d`, while
+other module toolkits stay out of the install. The `USE_*` flags disable
+optional viewer and third-party backends.
 
-`BUILD_LIBRARY_TYPE=Shared` is not optional under FerriteCAD's distribution
-policy. A static build would require a different compliance, packaging and
-testing path that this project does not support; do not let one enter a release
-by way of a local experiment.
+`BUILD_LIBRARY_TYPE=Static` is the only supported OCCT build path. The bridge
+checks the imported toolkit target types and rejects a shared install.
 
 ## Per-platform notes
 
@@ -167,24 +172,17 @@ sudo apt install build-essential cmake ninja-build \
   libgl1-mesa-dev libglu1-mesa-dev
 ```
 
-The X11 and GL headers are not optional, despite FerriteCAD rendering through
-`wgpu` and never opening an OCCT viewer. XCAF links against the Visualization
-toolkits, so `TKService` is compiled whatever the `USE_*` flags say, and it
-includes `X11/Xlib.h`. Without these packages the build fails partway through
-with `fatal error: X11/Xlib.h: No such file or directory` – around fifteen
-minutes in, after 1700 other objects have compiled. macOS and Windows use their
-native windowing headers and need nothing extra.
+The pinned CI image installs these headers. XCAF still requires `TKService`
+even with the Visualization module disabled. `USE_XLIB=OFF` keeps the optional
+X11 backend out of this build; macOS and Windows use their native system
+headers.
 
-Libraries install to `vendor/install/lib` as `libTK*.so`. The raw install used
-by the pin workflow currently needs `LD_LIBRARY_PATH` for its smoke test:
-modern linkers emit non-transitive `RUNPATH`, while OCCT toolkits load other
-OCCT toolkits that the executable does not name directly.
-
-A distributed application must not depend on the user's environment. The
-packaging stage must give every shipped OCCT library an `$ORIGIN`-relative
-search path (or apply an equivalent, verified loader layout) and test the
-result from a clean environment. That release property is not established by
-the pin workflow alone.
+Static archives install to `vendor/install/lib` as `libTK*.a`. They enter the
+CLI and viewer during the Rust link; no OCCT library path is needed at run time.
+The link names `dl` and `pthread` from TKernel's external dependencies and
+`stdc++` for the C++ runtime.
+The packaging stage still tests the product from a clean environment with the
+build directories removed, since PlaneGCS remains dynamic.
 
 It is measured by the [combined runtime layout](../.github/workflows/runtime-layout.yml)
 workflow, which builds the real product against pinned Open CASCADE and pinned
@@ -205,33 +203,18 @@ Intel or multi-architecture values on macOS.
 brew install cmake ninja
 ```
 
-The macOS loader and distribution requirements still apply:
+The pinned OCCT archives are linked into the CLI and viewer; no `libTK*.dylib`
+or OCCT run path enters the application bundle. PlaneGCS still uses a
+bundle-relative run path. The delivered CLI, viewer and planegcs library each
+carry exactly one `arm64` slice. Staging and the native checks of staged and
+extracted bundles inspect every image with `lipo -archs`; Intel-only and
+universal images are refused.
 
-- The pinned 8.0.1 install already gives each `libTK*.dylib` an
-  `@rpath/libTK*.dylib` install name, as verified from the adapter executable
-  in pin run
-  [31273458848](https://github.com/gesriot/ferrite-cad/actions/runs/31273458848).
-  The app bundle must still provide `LC_RPATH=@executable_path/../Frameworks`,
-  place the libraries there, and verify the result from a clean environment.
-  A future OCCT package that
-  reintroduces absolute install names must be rewritten during packaging.
-  Both halves of that have now been done and run in
-  [runtime-layout.md](runtime-layout.md), which also records that editing the
-  load commands makes an ad-hoc re-signature necessary before an arm64 image
-  will start at all.
-- `ferritecad-occt` adds the raw install directory as an RPATH to its own test
-  executables, but Cargo does not propagate that package-local link argument
-  to downstream binaries. The pin workflow therefore sets
-  `DYLD_LIBRARY_PATH` while its process-level CLI gates launch the unbundled
-  debug executable. This only makes the pinned build tree runnable during the
-  test; it is not a substitute for the bundle-relative RPATH above.
-- The delivered CLI, viewer, OCCT and planegcs libraries each carry exactly
-  one `arm64` slice. Staging and the native checks of staged/extracted bundles
-  inspect every image with `lipo -archs`; Intel-only and universal images are
-  refused. `lipo` is used to inspect architecture, not to join release builds.
+`objc`, `AppKit` and `IOKit` come from the imported TKService interface;
+`libc++` supplies the C++ runtime.
 
-Public distribution still requires signing the nested executables and dynamic
-libraries and notarising the delivery. The current staging signature is ad hoc;
+Public distribution still requires signing the executables and dynamic
+PlaneGCS library and notarising the delivery. The current staging signature is ad hoc;
 it is not Developer ID signing or notarisation. Dropping Intel does not establish
 a minimum macOS version: that remains a separate compatibility measurement.
 
@@ -253,6 +236,7 @@ installed, and it is single-config, so `--config` disappears:
 :: from a developer prompt, or after calling vcvars64.bat
 cmake -S occt -B build -G Ninja ^
   -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL ^
   <flags above>
 cmake --build build --parallel
 cmake --install build
@@ -263,14 +247,18 @@ otherwise be picked ahead of MSVC once the generator no longer implies a
 compiler. This is not hypothetical: it happens on machines with MinGW installed
 and on the CI runners.
 
-`TK*.dll` files are placed beside the executable. The debug and release C
-runtimes cannot be mixed, so a debug FerriteCAD build needs a debug OCCT build.
+`TK*.lib` static archives are linked into the executable. OCCT and Rust must
+use the same MSVC C runtime selection (`/MD` for the current Rust toolchain);
+mixing `/MD` and `/MT` is unsupported. The debug and release C runtimes cannot
+be mixed, so a debug FerriteCAD build needs a compatible OCCT build. TKernel,
+TKService and TKV3d name `advapi32`, `gdi32`, `user32`, `wsock32`, `psapi` and
+`winmm`; the Rust link names those system libraries explicitly.
 
 ## Smoke test
 
 Before any Rust code touches OCCT, a plain C++ program must demonstrate that
 the library works and that our expectations of it hold. The implementation is
-[`tools/occt-smoke/`](../tools/occt-smoke/) (CMake + C++17, shared OCCT only);
+[`tools/occt-smoke/`](../tools/occt-smoke/) (CMake + C++17, static OCCT only);
 build and run instructions are in its README.
 
 1. build a box;
@@ -328,19 +316,19 @@ interrupted.
 `FirstShape()` and `LastShape()` return a `TopoDS_Face` for a prism, which is
 why the adapter reports the caps directly rather than exploring for them.
 
-## The shim is static; Open CASCADE is dynamic
+## The shim and Open CASCADE are static
 
 `crates/ferritecad-occt-bridge` builds as a **static** library and is linked
-into the Rust binary. The dynamic-linking policy is about Open CASCADE, which
-stays dynamic behind it; the shim is FerriteCAD's own MIT code and shipping it
-inside the executable raises no licence question.
+into the Rust binary. The pinned OCCT toolkit dependency closure is also
+linked statically. The shim is FerriteCAD's own MIT code; OCCT retains its own
+licence and the distribution obligations described above.
 
 Static was not the first choice, and the reasons it became one are worth
 keeping. A shared shim exports nothing on Windows without
 `__declspec(dllexport)`, so the Rust link failed with `LNK2019: unresolved
 external symbol fc_occt_*` on a build that had just compiled cleanly. Fixing
 that leaves a second problem: Windows has no RPATH, so the shim's own DLL then
-has to be findable at run time as well as Open CASCADE's. A static shim has
+has to be findable at run time. A static shim has
 neither problem on any platform.
 
 Two consequences for the Rust build script. It must name the Open CASCADE
@@ -350,9 +338,8 @@ static C++ library dragged into a Rust link needs the C++ runtime named
 explicitly – `c++` on macOS, `stdc++` on Linux – because rustc assumes only a C
 one; MSVC picks its runtime up from the object files.
 
-Dynamic linkage is verified in the pin workflow against the **test executable**,
-not the shim: the shim is inside it, and it is the executable that names Open
-CASCADE at run time.
+Static linkage is verified from the imported CMake target types and from the
+**test executable**: its import table must contain no separate OCCT toolkit.
 
 ## What a cached B-Rep does and does not restore
 
@@ -691,10 +678,10 @@ future IPC explicit rather than hiding them behind generated glue.
 
 ## Packaging
 
-The OCCT notice, the full LGPL-2.1 text and instructions for replacing the
-library must ship in every package. This is a release gate
-(implementation-plan.md, 11), and it is part of the project's chosen
-shared-library compliance path.
+The OCCT notice and full LGPL-2.1 text still ship in every package. Replacing
+OCCT now requires rebuilding FerriteCAD against the pinned source. Materials
+for relinking distributed binaries under LGPL-2.1 §6 are not yet provided;
+this is recorded in [`THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md).
 
 ## CI suites
 

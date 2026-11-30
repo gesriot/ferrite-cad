@@ -242,7 +242,7 @@ jobs:
             name: windows
             # MinGW is on PATH on the runners, and CMake would otherwise pick
             # it over MSVC once Ninja is the generator.
-            cmake_extra: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+            cmake_extra: -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
           - os: macos-latest
             name: macos
             cmake_extra: -DCMAKE_OSX_ARCHITECTURES=arm64
@@ -266,11 +266,8 @@ jobs:
           case '${{ matrix.name }}' in
             linux)
               sudo apt-get update
-              # X11 and GL headers are needed even though FerriteCAD renders
-              # through wgpu and never opens an OCCT viewer: XCAF links against
-              # the Visualization toolkits, so TKService is built regardless and
-              # it includes X11/Xlib.h. macOS and Windows use their native
-              # windowing headers and need nothing extra.
+              # Keep the system graphics development headers available to the
+              # XCAF/TKService build. The optional Xlib backend is disabled.
               sudo apt-get install -y --no-install-recommends \
                 ninja-build \
                 libx11-dev libxext-dev libxmu-dev libxi-dev \
@@ -328,9 +325,9 @@ jobs:
           path: vendor/install
           # Keyed on the commit rather than the tag: a moved tag must not
           # silently reuse the previous build. Architecture is independent of
-          # OS, and v3 means the cache includes build provenance and the licence
-          # report. Bump the schema when the OCCT configuration changes.
-          key: occt-${{ needs.resolve.outputs.commit }}-${{ matrix.name }}-${{ runner.arch }}-v3
+          # OS. v5 records the static minimal-toolkit configuration, build
+          # provenance and the licence texts. Bump it if that set changes.
+          key: occt-${{ needs.resolve.outputs.commit }}-${{ matrix.name }}-${{ runner.arch }}-v5
 
       - name: Fetch and verify the source archive
         if: steps.cache.outputs.cache-hit != 'true'
@@ -362,18 +359,22 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          # These flags mirror docs/build-occt.md exactly. If configuring fails,
-          # report it — do not reach for -DBUILD_LIBRARY_TYPE=Static, which
-          # would change the licence position of the whole product.
+          # These flags mirror docs/build-occt.md exactly.
+          . tools/occt/static-toolkit-set.sh
           cmake -S occt -B occt-build -G Ninja ${{ matrix.cmake_extra }} \
             -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_LIBRARY_TYPE=Shared \
+            -DBUILD_LIBRARY_TYPE=Static \
+            -DBUILD_ADDITIONAL_TOOLKITS="$OCCT_STATIC_TOOLKITS" \
+            -DBUILD_MODULE_FoundationClasses=OFF -DBUILD_MODULE_ModelingData=OFF \
+            -DBUILD_MODULE_ModelingAlgorithms=OFF -DBUILD_MODULE_Visualization=OFF \
+            -DBUILD_MODULE_ApplicationFramework=OFF -DBUILD_MODULE_DataExchange=OFF \
             -DBUILD_MODULE_Draw=OFF \
             -DUSE_TK=OFF -DUSE_TCL=OFF -DUSE_FREETYPE=OFF -DUSE_VTK=OFF \
+            -DUSE_XLIB=OFF \
             -DBUILD_DOC_Overview=OFF \
             -DCMAKE_INSTALL_PREFIX="$PWD/vendor/install"
 
-      - name: Assert the build is shared
+      - name: Assert the build is static
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
@@ -389,12 +390,12 @@ jobs:
           # BUILD_SHARED_LIBS. The produced binaries are checked separately
           # below, and that is the stronger evidence.
           value="$(sed -n 's/^BUILD_LIBRARY_TYPE:[^=]*=//p' occt-build/CMakeCache.txt)"
-          if [ "$value" != "Shared" ]; then
-            echo "::error::OCCT configured with BUILD_LIBRARY_TYPE=${value:-<unset>}, not Shared"
+          if [ "$value" != "Static" ]; then
+            echo "::error::OCCT configured with BUILD_LIBRARY_TYPE=${value:-<unset>}, not Static"
             grep -E '^BUILD_(LIBRARY_TYPE|SHARED_LIBS)' occt-build/CMakeCache.txt || true
             exit 1
           fi
-          echo "BUILD_LIBRARY_TYPE=Shared confirmed"
+          echo "BUILD_LIBRARY_TYPE=Static confirmed"
 
       - name: Build and install OCCT
         if: steps.cache.outputs.cache-hit != 'true'
@@ -420,13 +421,12 @@ jobs:
           echo "config_dir=$config_dir" >> "$GITHUB_OUTPUT"
 
           case '${{ matrix.name }}' in
-            windows) pattern='TKernel.dll' ;;
-            macos)   pattern='libTKernel*.dylib' ;;
-            *)       pattern='libTKernel.so*' ;;
+            windows) pattern='TKernel.lib' ;;
+            *)       pattern='libTKernel.a' ;;
           esac
           lib="$(find vendor/install -name "$pattern" -print -quit)"
           if [ -z "$lib" ]; then
-            echo "::error::no shared TKernel found; the install is not a shared build"
+            echo "::error::no static TKernel archive found; the install is not static"
             exit 1
           fi
           lib_dir="$(cd "$(dirname "$lib")" && pwd)"
@@ -434,6 +434,17 @@ jobs:
 
           echo "config: $config_dir"
           echo "libs:   $lib_dir"
+          if [ '${{ matrix.name }}' = windows ]; then
+            dumpbin //DIRECTIVES "$(cygpath -w "$lib")" > occt-msvc-directives.txt
+            grep -iq 'DEFAULTLIB:MSVCRT' occt-msvc-directives.txt || {
+              echo '::error::Open CASCADE does not request the /MD MSVC runtime'
+              exit 1
+            }
+            if grep -iq 'DEFAULTLIB:LIBCMT' occt-msvc-directives.txt; then
+              echo '::error::Open CASCADE contains /MT objects alongside Rust /MD objects'
+              exit 1
+            fi
+          fi
 
       - name: Record OCCT build provenance
         id: provenance
@@ -501,9 +512,8 @@ jobs:
           FCAD_CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          # THIRD_PARTY_LICENSES.md makes shipping the LGPL text and the OCCT
-          # exception a release gate. Record that they exist, so packaging is
-          # not the first time anyone looks for them.
+          # The release carries the LGPL text and OCCT exception alongside
+          # the statically linked toolkits.
           #
           # Keep the record inside vendor/install so a cache hit reports what
           # was present in the source tree that produced that cached build.
@@ -515,9 +525,10 @@ jobs:
           # shellcheck disable=SC2016
           if [ "$FCAD_CACHE_HIT" != 'true' ]; then
             : > "$report"
+            mkdir -p vendor/install/share/ferritecad/licenses
             for name in LICENSE_LGPL_21.txt OCCT_LGPL_EXCEPTION.txt; do
-              path="$(find occt vendor/install -name "$name" -print -quit 2>/dev/null || true)"
-              if [ -n "$path" ]; then
+              if [ -f "occt/$name" ]; then
+                cp "occt/$name" vendor/install/share/ferritecad/licenses/
                 printf -- '- `%s` present\n' "$name" >> "$report"
               else
                 printf -- '- `%s` NOT FOUND\n' "$name" >> "$report"
@@ -530,6 +541,12 @@ jobs:
             echo "::error::cached OCCT build has no licence report"
             exit 1
           fi
+          for name in LICENSE_LGPL_21.txt OCCT_LGPL_EXCEPTION.txt; do
+            [ -s "vendor/install/share/ferritecad/licenses/$name" ] || {
+              echo "::error::cached OCCT build lacks $name"
+              exit 1
+            }
+          done
           cp "$report" licences.md
           cat licences.md
           if grep -qF 'NOT FOUND' "$report"; then
@@ -547,53 +564,24 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/install
-          key: occt-${{ needs.resolve.outputs.commit }}-${{ matrix.name }}-${{ runner.arch }}-v3
+          key: occt-${{ needs.resolve.outputs.commit }}-${{ matrix.name }}-${{ runner.arch }}-v5
 
       - name: Build the smoke test
         env:
           FCAD_OCCT_CONFIG_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
-          # CMAKE_BUILD_RPATH bakes the OCCT location into the binary. On macOS
-          # that matters: SIP strips DYLD_LIBRARY_PATH when a protected shell
-          # spawns a process, so the environment-variable route is unreliable
-          # exactly where it looks like it should work.
+          # The imported OCCT targets carry the static toolkit dependencies.
           cmake -S tools/occt-smoke -B smoke-build -G Ninja ${{ matrix.cmake_extra }} \
             -DCMAKE_BUILD_TYPE=Release \
-            -DOpenCASCADE_DIR="$FCAD_OCCT_CONFIG_DIR" \
-            -DCMAKE_BUILD_RPATH="$FCAD_OCCT_LIB_DIR"
+            -DOpenCASCADE_DIR="$FCAD_OCCT_CONFIG_DIR"
           cmake --build smoke-build --parallel
 
       - name: Run the smoke test
         id: smoke
-        env:
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
-          # The binary is built with an RPATH pointing at the OCCT libraries,
-          # which is enough for what it links directly and not always enough
-          # for what those libraries link in turn.
-          case '${{ matrix.name }}' in
-            windows)
-              # RPATH does not exist on Windows; the loader searches PATH.
-              export PATH="$FCAD_OCCT_LIB_DIR:$PATH"
-              ;;
-            linux)
-              # Modern linkers emit RUNPATH rather than RPATH, and RUNPATH is
-              # not transitive: it resolves the binary's own dependencies but
-              # not theirs. OCCT toolkits pull each other in, so a library the
-              # smoke test never names directly — libTKDE, for one — goes
-              # unfound. LD_LIBRARY_PATH applies to the whole resolution.
-              export LD_LIBRARY_PATH="$FCAD_OCCT_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              ;;
-            macos)
-              # The CMAKE_BUILD_RPATH set above resolves OCCT's @rpath install
-              # names against this exact install tree. This proves the
-              # in-place build, not a relocatable app bundle; packaging must
-              # establish its own bundle-relative RPATHs separately.
-              ;;
-          esac
+          # No OCCT loader path is needed; the toolkits are in the executable.
 
           # Located rather than assumed, so the step does not silently depend on
           # the generator staying single-config.
@@ -626,7 +614,6 @@ jobs:
         id: adapter
         env:
           FCAD_OCCT_CONFIG_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           # This is the one place the adapter must exist. Everywhere else a
@@ -644,10 +631,6 @@ jobs:
 
           case '${{ matrix.name }}' in
             windows)
-              # No RPATH on Windows: the OCCT DLLs must be findable on PATH
-              # when the test binary runs. The bridge itself is static.
-              export PATH="$FCAD_OCCT_LIB_DIR:$PATH"
-
               # Git Bash prepends its own /usr/bin, which contains a GNU
               # `link.exe`. CMake is unaffected because it records the full
               # path to the compiler at configure time, but rustc invokes
@@ -664,31 +647,14 @@ jobs:
               fi
               echo "link.exe resolves to: $(command -v link || echo none)"
               ;;
-            linux)
-              # RUNPATH is not transitive, and the OCCT toolkits load each
-              # other; the same reasoning as the smoke test above.
-              export LD_LIBRARY_PATH="$FCAD_OCCT_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              ;;
-            macos)
-              # build.rs embeds this OCCT install directory as an RPATH in the
-              # ferritecad-occt package's own test executables. Cargo does not
-              # propagate that package-local link argument to a downstream
-              # binary such as the CLI, whose process-level tests launch it as
-              # a child. Supply the raw install tree to dyld for this in-place
-              # test. A shipped app must instead carry a bundle-relative
-              # LC_RPATH and its dylibs; this does not claim to test packaging.
-              export DYLD_LIBRARY_PATH="$FCAD_OCCT_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-              ;;
+            linux | macos) ;;
           esac
 
           # Build the tests first so the executable can be inspected before it
           # is run.
           #
-          # The licence position rests on Open CASCADE being linked
-          # dynamically, so it is checked against the artefact rather than
-          # assumed from the CMake flags. The artefact is the test executable,
-          # not the shim: the shim is static and lives inside it, and it is the
-          # executable that names Open CASCADE at run time.
+          # The static linkage is checked against the test executable rather
+          # than assumed from the CMake flags.
           #
           # Kept in this step so dependency inspection and test execution use
           # the same binary and the same step-local PATH. On Windows the
@@ -713,19 +679,22 @@ jobs:
 
           case '${{ matrix.name }}' in
             linux)
-              ldd "$binary" | grep -i 'libTK' \
-                || { echo "::error::the adapter names no Open CASCADE toolkit at run time"; exit 1; }
+              if ldd "$binary" | grep -i 'libTK'; then
+                echo "::error::the adapter still loads an OCCT toolkit separately"; exit 1
+              fi
               ;;
             macos)
-              otool -L "$binary" | grep -i 'libTK' \
-                || { echo "::error::the adapter names no Open CASCADE toolkit at run time"; exit 1; }
+              if otool -L "$binary" | grep -i 'libTK'; then
+                echo "::error::the adapter still loads an OCCT toolkit separately"; exit 1
+              fi
               ;;
             windows)
               # `//DEPENDENTS` rather than `/DEPENDENTS`: MSYS rewrites a
               # leading slash into a Windows path, and the doubled form is the
               # escape that survives it.
-              dumpbin //DEPENDENTS "$(cygpath -w "$binary")" | grep -i 'TK.*\.dll' \
-                || { echo "::error::the adapter names no Open CASCADE DLL at run time"; exit 1; }
+              if dumpbin //DEPENDENTS "$(cygpath -w "$binary")" | grep -i 'TK.*\.dll'; then
+                echo "::error::the adapter still loads an OCCT DLL separately"; exit 1
+              fi
               ;;
           esac
 
@@ -743,7 +712,6 @@ jobs:
           FERRITECAD_REQUIRE_PLANEGCS: '0'
           FERRITECAD_REQUIRE_GPU: '1'
           OpenCASCADE_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           source tools/occt/test-env.sh
@@ -757,7 +725,6 @@ jobs:
           FERRITECAD_REQUIRE_PLANEGCS: '1'
           FERRITECAD_REQUIRE_GPU: '1'
           OpenCASCADE_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           source tools/occt/test-env.sh
@@ -768,29 +735,12 @@ jobs:
       - name: Generate the STEP corpus and compare two runs
         env:
           FCAD_OCCT_CONFIG_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           cmake -S tools/build-step-corpus -B corpus-build -G Ninja ${{ matrix.cmake_extra }} \
             -DCMAKE_BUILD_TYPE=Release \
-            -DOpenCASCADE_DIR="$FCAD_OCCT_CONFIG_DIR" \
-            -DCMAKE_BUILD_RPATH="$FCAD_OCCT_LIB_DIR"
+            -DOpenCASCADE_DIR="$FCAD_OCCT_CONFIG_DIR"
           cmake --build corpus-build --parallel
-
-          # The same runtime setup the smoke test needs, and for the same
-          # reasons: RUNPATH is not transitive on Linux and does not exist on
-          # Windows. Written out again rather than assumed, because the last
-          # version of this step assumed and exited 127.
-          case '${{ matrix.name }}' in
-            windows)
-              export PATH="$FCAD_OCCT_LIB_DIR:$PATH"
-              ;;
-            linux)
-              export LD_LIBRARY_PATH="$FCAD_OCCT_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              ;;
-            macos)
-              ;;
-          esac
 
           binary="$(find corpus-build -type f \( -name 'step_corpus' -o -name 'step_corpus.exe' \) -print -quit)"
           if [ -z "$binary" ] || [ ! -x "$binary" ]; then
@@ -828,20 +778,12 @@ jobs:
       - name: Measure what the pinned kernel makes of the corpus
         env:
           FCAD_OCCT_CONFIG_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           cmake -S tools/step-diagnostic -B diagnostic-build -G Ninja ${{ matrix.cmake_extra }} \
             -DCMAKE_BUILD_TYPE=Release \
-            -DOpenCASCADE_DIR="$FCAD_OCCT_CONFIG_DIR" \
-            -DCMAKE_BUILD_RPATH="$FCAD_OCCT_LIB_DIR"
+            -DOpenCASCADE_DIR="$FCAD_OCCT_CONFIG_DIR"
           cmake --build diagnostic-build --parallel
-
-          case '${{ matrix.name }}' in
-            windows) export PATH="$FCAD_OCCT_LIB_DIR:$PATH" ;;
-            linux) export LD_LIBRARY_PATH="$FCAD_OCCT_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
-            macos) ;;
-          esac
 
           binary="$(find diagnostic-build -type f \( -name 'step_diagnostic' -o -name 'step_diagnostic.exe' \) -print -quit)"
           if [ -z "$binary" ] || [ ! -x "$binary" ]; then
@@ -872,20 +814,12 @@ jobs:
       - name: Ask whether a definition has an identity that comes from the file
         env:
           FCAD_OCCT_CONFIG_DIR: ${{ steps.occt.outputs.config_dir }}
-          FCAD_OCCT_LIB_DIR: ${{ steps.occt.outputs.lib_dir }}
         run: |
           set -euo pipefail
           cmake -S tools/step-key-probe -B key-probe-build -G Ninja ${{ matrix.cmake_extra }} \
             -DCMAKE_BUILD_TYPE=Release \
-            -DOpenCASCADE_DIR="$FCAD_OCCT_CONFIG_DIR" \
-            -DCMAKE_BUILD_RPATH="$FCAD_OCCT_LIB_DIR"
+            -DOpenCASCADE_DIR="$FCAD_OCCT_CONFIG_DIR"
           cmake --build key-probe-build --parallel
-
-          case '${{ matrix.name }}' in
-            windows) export PATH="$FCAD_OCCT_LIB_DIR:$PATH" ;;
-            linux) export LD_LIBRARY_PATH="$FCAD_OCCT_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
-            macos) ;;
-          esac
 
           binary="$(find key-probe-build -type f \( -name 'step_key_probe' -o -name 'step_key_probe.exe' \) -print -quit)"
           if [ -z "$binary" ] || [ ! -x "$binary" ]; then

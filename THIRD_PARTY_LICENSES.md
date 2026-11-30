@@ -6,10 +6,9 @@ who redistributes a build containing them.
 
 Two rules follow from those terms and are enforced rather than remembered:
 
-- **Copyleft libraries are linked dynamically, never compiled in.** The user
-  must be able to replace them with their own build, which a shared library
-  allows and a static one does not without further obligations this project
-  does not take on.
+- **PlaneGCS remains dynamically linked and replaceable.** Open CASCADE is
+  statically linked under [ADR 0019](docs/decisions/0019-static-occt.md), with
+  the relinking materials still outstanding as stated below.
 - **Nothing under the GPL or AGPL enters the application process at all.**
   `deny.toml` lists the ones that have come up by name, so a refusal is a
   decision on record rather than an omission.
@@ -18,16 +17,21 @@ Two rules follow from those terms and are enforced rather than remembered:
 
 - **Licence:** LGPL-2.1 with the Open CASCADE exception
 - **Used for:** the geometry kernel
-- **Linking:** dynamic. The adapter is a static shim of FerriteCAD's own MIT
-  code (`crates/ferritecad-occt-bridge`) that calls into OCCT's shared
-  libraries; no OCCT object code is linked into a FerriteCAD binary.
+- **Linking:** static. The adapter and the pinned OCCT toolkit closure are
+  linked into both FerriteCAD executables. No OCCT toolkit is staged beside
+  either executable.
 - **Version:** pinned to V8_0_1, commit
   `b8f597c677811d1f9f4d8a97f5ae2825c0353a42`, source archive SHA-256
   `dba62b81078dd43cec23feba89432be301582341001edad1b93342ad8bda35ea`
-- **Replacing it:** build OCCT from the pinned source (`docs/build-occt.md`)
-  and put the resulting shared libraries where the application finds them.
+- **Replacing it:** build OCCT from the pinned source (`docs/build-occt.md`),
+  then rebuild FerriteCAD against that OCCT build. Swapping a library beside
+  the executable is not a replacement path for static linkage.
 - **Notices:** OCCT's own `LICENSE_LGPL_21.txt` and `OCCT_LGPL_EXCEPTION.txt`
-  are recorded by the pin workflow and ship beside the libraries.
+  are recorded by the pin workflow and ship in the package.
+- **Outstanding distribution materials:** materials enabling third parties to
+  relink a distributed binary under LGPL-2.1 §6 are not yet provided. This
+  repository does not claim that its current binary package satisfies that
+  obligation.
 
 ## Bundled typefaces
 

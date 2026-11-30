@@ -213,14 +213,14 @@
       "version": "3.4.0"
     },
     {
-      "fileModel": "one-component-with-file-inventory",
       "id": "native+occt@8.0.1",
-      "loadedBy": [
+      "linkedInto": [
         "ferritecad",
         "ferritecad-viewer"
       ],
       "name": "Open CASCADE Technology",
-      "role": "runtime-native",
+      "notAStagedRuntimeFile": "static toolkit code is linked into the product executables; no Open CASCADE toolkit is staged as a separate runtime file.",
+      "role": "linked-native",
       "source": {
         "commit": "b8f597c677811d1f9f4d8a97f5ae2825c0353a42",
         "kind": "source-archive",
@@ -229,92 +229,7 @@
         "tag": "V8.0.1",
         "url": "https://github.com/Open-Cascade-SAS/OCCT/archive/b8f597c677811d1f9f4d8a97f5ae2825c0353a42.tar.gz"
       },
-      "stagedFilenames": {
-        "aarch64-apple-darwin": [
-          "libTKBO.8.0.dylib",
-          "libTKBRep.8.0.dylib",
-          "libTKBool.8.0.dylib",
-          "libTKCAF.8.0.dylib",
-          "libTKCDF.8.0.dylib",
-          "libTKDE.8.0.dylib",
-          "libTKDESTEP.8.0.dylib",
-          "libTKFillet.8.0.dylib",
-          "libTKG2d.8.0.dylib",
-          "libTKG3d.8.0.dylib",
-          "libTKGeomAlgo.8.0.dylib",
-          "libTKGeomBase.8.0.dylib",
-          "libTKHLR.8.0.dylib",
-          "libTKLCAF.8.0.dylib",
-          "libTKMath.8.0.dylib",
-          "libTKMesh.8.0.dylib",
-          "libTKOffset.8.0.dylib",
-          "libTKPrim.8.0.dylib",
-          "libTKService.8.0.dylib",
-          "libTKShHealing.8.0.dylib",
-          "libTKTopAlgo.8.0.dylib",
-          "libTKV3d.8.0.dylib",
-          "libTKVCAF.8.0.dylib",
-          "libTKXCAF.8.0.dylib",
-          "libTKXSBase.8.0.dylib",
-          "libTKernel.8.0.dylib"
-        ],
-        "x86_64-pc-windows-msvc": [
-          "TKBO.dll",
-          "TKBRep.dll",
-          "TKBool.dll",
-          "TKCAF.dll",
-          "TKCDF.dll",
-          "TKDE.dll",
-          "TKDESTEP.dll",
-          "TKFillet.dll",
-          "TKG2d.dll",
-          "TKG3d.dll",
-          "TKGeomAlgo.dll",
-          "TKGeomBase.dll",
-          "TKHLR.dll",
-          "TKLCAF.dll",
-          "TKMath.dll",
-          "TKMesh.dll",
-          "TKPrim.dll",
-          "TKService.dll",
-          "TKShHealing.dll",
-          "TKTopAlgo.dll",
-          "TKV3d.dll",
-          "TKVCAF.dll",
-          "TKXCAF.dll",
-          "TKXSBase.dll",
-          "TKernel.dll"
-        ],
-        "x86_64-unknown-linux-gnu": [
-          "libTKBO.so.8.0",
-          "libTKBRep.so.8.0",
-          "libTKBool.so.8.0",
-          "libTKCAF.so.8.0",
-          "libTKCDF.so.8.0",
-          "libTKDE.so.8.0",
-          "libTKDESTEP.so.8.0",
-          "libTKFillet.so.8.0",
-          "libTKG2d.so.8.0",
-          "libTKG3d.so.8.0",
-          "libTKGeomAlgo.so.8.0",
-          "libTKGeomBase.so.8.0",
-          "libTKHLR.so.8.0",
-          "libTKLCAF.so.8.0",
-          "libTKMath.so.8.0",
-          "libTKMesh.so.8.0",
-          "libTKOffset.so.8.0",
-          "libTKPrim.so.8.0",
-          "libTKService.so.8.0",
-          "libTKShHealing.so.8.0",
-          "libTKTopAlgo.so.8.0",
-          "libTKV3d.so.8.0",
-          "libTKVCAF.so.8.0",
-          "libTKXCAF.so.8.0",
-          "libTKXSBase.so.8.0",
-          "libTKernel.so.8.0"
-        ]
-      },
-      "stagedRuntimeFile": true,
+      "stagedRuntimeFile": false,
       "targets": [
         "aarch64-apple-darwin",
         "x86_64-pc-windows-msvc",
@@ -389,8 +304,10 @@
   "productRoots": [
     {
       "binary": "ferritecad",
+      "links": [
+        "occt"
+      ],
       "loads": [
-        "occt",
         "planegcs"
       ],
       "package": "ferritecad-cli",
@@ -410,8 +327,10 @@
     },
     {
       "binary": "ferritecad-viewer",
+      "links": [
+        "occt"
+      ],
       "loads": [
-        "occt",
         "planegcs"
       ],
       "package": "ferritecad-app",
@@ -453,7 +372,7 @@
       "target": "x86_64-unknown-linux-gnu"
     }
   ],
-  "statement": "This is a native and assets inventory, not a complete product SBOM. It describes the native runtime components a FerriteCAD release carries, the native inputs that only take part in a build, and the assets a product binary embeds. The Rust components are described by the CycloneDX fragments named in rustFragments, and nothing here merges the two.",
+  "statement": "This is a native and assets inventory, not a complete product SBOM. It describes native components linked into product binaries or carried beside them, native inputs used only during builds, and assets embedded in product binaries. The Rust components are described by the CycloneDX fragments named in rustFragments, and nothing here merges the two.",
   "targets": [
     {
       "layout": {
@@ -462,136 +381,6 @@
       },
       "platform": "macos",
       "stagedFiles": [
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKBO.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKBRep.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKBool.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKCAF.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKCDF.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKDE.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKDESTEP.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKFillet.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKG2d.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKG3d.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKGeomAlgo.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKGeomBase.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKHLR.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKLCAF.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKMath.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKMesh.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKOffset.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKPrim.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKService.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKShHealing.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKTopAlgo.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKV3d.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKVCAF.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKXCAF.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKXSBase.8.0.dylib"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "FerriteCAD.app/Contents/Frameworks/libTKernel.8.0.dylib"
-        },
         {
           "owner": "native+planegcs@1.0.1",
           "ownerKind": "component",
@@ -616,12 +405,22 @@
           "owner": "ferritecad-viewer",
           "ownerKind": "product-root",
           "path": "FerriteCAD.app/Contents/_CodeSignature/CodeResources"
+        },
+        {
+          "owner": "native+occt@8.0.1",
+          "ownerKind": "component",
+          "path": "licenses/occt/LICENSE_LGPL_21.txt"
+        },
+        {
+          "owner": "native+occt@8.0.1",
+          "ownerKind": "component",
+          "path": "licenses/occt/OCCT_LGPL_EXCEPTION.txt"
         }
       ],
       "systemLibraries": {
         "enumerated": false,
         "enumerationNote": "The set differs between runner images and is therefore evidence of one run rather than a property of the product. Each run of the combined runtime layout workflow uploads what it observed; this document commits the rule instead.",
-        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE and planegcs are matched by name before location, so a toolkit installed into a system directory is still this product's to carry.",
+        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; only planegcs is staged as a separate native runtime library.",
         "shipped": false
       },
       "triple": "aarch64-apple-darwin"
@@ -633,131 +432,6 @@
       },
       "platform": "windows",
       "stagedFiles": [
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKBO.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKBRep.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKBool.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKCAF.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKCDF.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKDE.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKDESTEP.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKFillet.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKG2d.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKG3d.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKGeomAlgo.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKGeomBase.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKHLR.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKLCAF.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKMath.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKMesh.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKPrim.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKService.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKShHealing.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKTopAlgo.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKV3d.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKVCAF.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKXCAF.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKXSBase.dll"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "bin/TKernel.dll"
-        },
         {
           "owner": "ferritecad-viewer",
           "ownerKind": "product-root",
@@ -772,12 +446,22 @@
           "owner": "native+planegcs@1.0.1",
           "ownerKind": "component",
           "path": "bin/planegcs.dll"
+        },
+        {
+          "owner": "native+occt@8.0.1",
+          "ownerKind": "component",
+          "path": "licenses/occt/LICENSE_LGPL_21.txt"
+        },
+        {
+          "owner": "native+occt@8.0.1",
+          "ownerKind": "component",
+          "path": "licenses/occt/OCCT_LGPL_EXCEPTION.txt"
         }
       ],
       "systemLibraries": {
         "enumerated": false,
         "enumerationNote": "The set differs between runner images and is therefore evidence of one run rather than a property of the product. Each run of the combined runtime layout workflow uploads what it observed; this document commits the rule instead.",
-        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE and planegcs are matched by name before location, so a toolkit installed into a system directory is still this product's to carry.",
+        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; only planegcs is staged as a separate native runtime library.",
         "shipped": false
       },
       "triple": "x86_64-pc-windows-msvc"
@@ -800,145 +484,25 @@
           "path": "bin/ferritecad-viewer"
         },
         {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKBO.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKBRep.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKBool.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKCAF.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKCDF.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKDE.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKDESTEP.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKFillet.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKG2d.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKG3d.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKGeomAlgo.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKGeomBase.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKHLR.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKLCAF.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKMath.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKMesh.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKOffset.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKPrim.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKService.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKShHealing.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKTopAlgo.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKV3d.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKVCAF.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKXCAF.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKXSBase.so.8.0"
-        },
-        {
-          "owner": "native+occt@8.0.1",
-          "ownerKind": "component",
-          "path": "lib/libTKernel.so.8.0"
-        },
-        {
           "owner": "native+planegcs@1.0.1",
           "ownerKind": "component",
           "path": "lib/libplanegcs.so"
+        },
+        {
+          "owner": "native+occt@8.0.1",
+          "ownerKind": "component",
+          "path": "licenses/occt/LICENSE_LGPL_21.txt"
+        },
+        {
+          "owner": "native+occt@8.0.1",
+          "ownerKind": "component",
+          "path": "licenses/occt/OCCT_LGPL_EXCEPTION.txt"
         }
       ],
       "systemLibraries": {
         "enumerated": false,
         "enumerationNote": "The set differs between runner images and is therefore evidence of one run rather than a property of the product. Each run of the combined runtime layout workflow uploads what it observed; this document commits the rule instead.",
-        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE and planegcs are matched by name before location, so a toolkit installed into a system directory is still this product's to carry.",
+        "rule": "A library the operating system ships is not part of the delivery and is never copied. tools/runtime-closure.sh decides this by where a name resolves - /lib, /lib64, /usr/lib, /usr/lib64, the program interpreter and the virtual DSO on Linux; /usr/lib and /System/Library on macOS, where the dyld shared cache means there is no file at all; System32, SysWOW64, WinSxS and the API set names the loader redirects on Windows. Open CASCADE is linked into each product executable; only planegcs is staged as a separate native runtime library.",
         "shipped": false
       },
       "triple": "x86_64-unknown-linux-gnu"
