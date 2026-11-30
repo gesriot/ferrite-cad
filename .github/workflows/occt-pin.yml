@@ -682,6 +682,11 @@ jobs:
               if ldd "$binary" | grep -i 'libTK'; then
                 echo "::error::the adapter still loads an OCCT toolkit separately"; exit 1
               fi
+              occt_out="$(jq -r 'select(.reason == "build-script-executed")
+                | select(.package_id | contains("/ferritecad-occt#")) | .out_dir' occt-test-build.jsonl)"
+              info="$occt_out/bridge-build/ferritecad-bridge-info-Release.txt"
+              toolkit_dir="$(sed -n 's/^occt_library_dir=//p' "$info")"
+              tools/occt/check-system-math.sh "$toolkit_dir" "$binary"
               ;;
             macos)
               if otool -L "$binary" | grep -i 'libTK'; then

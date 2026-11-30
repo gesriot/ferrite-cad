@@ -338,6 +338,13 @@ static C++ library dragged into a Rust link needs the C++ runtime named
 explicitly – `c++` on macOS, `stdc++` on Linux – because rustc assumes only a C
 one; MSVC picks its runtime up from the object files.
 
+On GNU/Linux the bridge build uses the target toolchain's `nm` and `objcopy`
+to bind the toolkit archives' math references to the default ABI versions
+exported by the target's `libm.so.6`. It prepares copies in the build directory
+and links them with `-lm`. This keeps OCCT calls such as `fmod` and `sqrt` in
+the system math library when the Rust executable also defines those symbols.
+The build sysroot supplies the required glibc symbol versions.
+
 Static linkage is verified from the imported CMake target types and from the
 **test executable**: its import table must contain no separate OCCT toolkit.
 

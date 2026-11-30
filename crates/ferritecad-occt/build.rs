@@ -64,6 +64,8 @@ fn build_bridge() -> Result<(), String> {
         return Err(format!("no bridge sources at {}", source_dir.display()));
     }
 
+    let gnu_libm = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu");
     // No -G: the platform default is whichever toolchain is installed, which
     // is the lesson the pin workflow paid for. Naming a Visual Studio release
     // here would break on the next one.
@@ -74,6 +76,9 @@ fn build_bridge() -> Result<(), String> {
         .arg("-B")
         .arg(&build_dir)
         .arg("-DCMAKE_BUILD_TYPE=Release");
+    if gnu_libm {
+        configure.arg("-DFCAD_GNU_LIBM=ON");
+    }
     if let Ok(occt) = env::var("OpenCASCADE_DIR") {
         configure.arg(format!("-DOpenCASCADE_DIR={occt}"));
     }
@@ -94,6 +99,15 @@ fn build_bridge() -> Result<(), String> {
     let occt_dir = info
         .get("occt_library_dir")
         .ok_or("the bridge did not report where Open CASCADE lives")?;
+
+    if gnu_libm {
+        let inputs = Path::new(occt_dir).join("inputs.txt");
+        let paths = std::fs::read_to_string(&inputs)
+            .map_err(|error| format!("could not read {}: {error}", inputs.display()))?;
+        for path in paths.lines() {
+            println!("cargo::rerun-if-changed={path}");
+        }
+    }
 
     // The cache key must change when the code or toolchain that produced a
     // cached result changes. `bridge 0.0.1` did not: the crate version moves
@@ -149,6 +163,9 @@ fn build_bridge() -> Result<(), String> {
         println!("cargo::rustc-link-lib=framework=AppKit");
         println!("cargo::rustc-link-lib=framework=IOKit");
     } else if cfg!(target_os = "linux") {
+        if gnu_libm {
+            println!("cargo::rustc-link-lib=dylib=m");
+        }
         // TKernel's CSF_dl and CSF_ThreadLibs in OCCT's EXTERNLIB.cmake.
         println!("cargo::rustc-link-lib=dylib=dl");
         println!("cargo::rustc-link-lib=dylib=pthread");

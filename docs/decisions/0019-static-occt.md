@@ -34,10 +34,11 @@ XDE and XCAF still depend on the Visualization toolkits `TKService` and
 `TKV3d` even when the Visualization module and optional viewer backends are
 disabled. On macOS, that closure also needs `objc`, `AppKit` and `IOKit` from
 the system. Linux CI has the X11 and GL development headers available, while
-`USE_XLIB=OFF` disables OCCT's X11 backend. The Linux link names `dl`,
-`pthread` and `stdc++`. Windows names `advapi32`, `gdi32`, `user32`,
-`wsock32`, `psapi` and `winmm` from the toolkit interfaces. OCCT's static
-MSVC archives use the same `/MD` runtime family as Rust.
+`USE_XLIB=OFF` disables OCCT's X11 backend. The GNU/Linux link names `dl`,
+`pthread`, `stdc++` and `m`. OCCT's math imports use glibc's symbol versions
+so the toolkit calls reach the system math library. Windows names `advapi32`,
+`gdi32`, `user32`, `wsock32`, `psapi` and `winmm` from the toolkit interfaces.
+OCCT's static MSVC archives use the same `/MD` runtime family as Rust.
 
 ## Consequences
 

@@ -122,6 +122,11 @@ target_link_libraries(ferritecad_occt_bridge PRIVATE ${_occt_static_link_libs})
 #
 # `occt_libraries` is the static dependency closure in linker order.
 string(REPLACE ";" "," _occt_libs_csv "${_occt_static_link_libs}")
+set(_rust_occt_library_dir "${OpenCASCADE_LIBRARY_DIR}")
+if(FCAD_GNU_LIBM)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/system-math.cmake")
+  occt_bind_system_math("${_occt_static_link_libs}" _rust_occt_library_dir)
+endif()
 file(GENERATE
   OUTPUT "${CMAKE_BINARY_DIR}/ferritecad-bridge-info-$<CONFIG>.txt"
-  CONTENT "occt_library_dir=${OpenCASCADE_LIBRARY_DIR}\nocct_version=${OpenCASCADE_VERSION}\nocct_libraries=${_occt_libs_csv}\nbridge_dir=$<TARGET_FILE_DIR:ferritecad_occt_bridge>\nconfiguration=$<CONFIG>\ngenerator=${CMAKE_GENERATOR}\ncxx_compiler_id=${CMAKE_CXX_COMPILER_ID}\ncxx_compiler_version=${CMAKE_CXX_COMPILER_VERSION}\ncxx_compiler_target=${CMAKE_CXX_COMPILER_TARGET}\ncxx_flags=${CMAKE_CXX_FLAGS}\ncxx_flags_release=${CMAKE_CXX_FLAGS_RELEASE}\n")
+  CONTENT "occt_library_dir=${_rust_occt_library_dir}\nocct_version=${OpenCASCADE_VERSION}\nocct_libraries=${_occt_libs_csv}\nbridge_dir=$<TARGET_FILE_DIR:ferritecad_occt_bridge>\nconfiguration=$<CONFIG>\ngenerator=${CMAKE_GENERATOR}\ncxx_compiler_id=${CMAKE_CXX_COMPILER_ID}\ncxx_compiler_version=${CMAKE_CXX_COMPILER_VERSION}\ncxx_compiler_target=${CMAKE_CXX_COMPILER_TARGET}\ncxx_flags=${CMAKE_CXX_FLAGS}\ncxx_flags_release=${CMAKE_CXX_FLAGS_RELEASE}\n")
