@@ -8,7 +8,7 @@
 //! outside it is refused by name, and a refusal leaves every file as it was.
 #![allow(clippy::panic)]
 use ferritecad_fixtures::archive::{
-    assert_measurement, assert_surfaces, bounds_diagonal, shape_was_restored,
+    assert_measurement, assert_surfaces, bounds_diagonal, restored_any,
 };
 #[path = "support/transaction.rs"]
 mod transaction;
@@ -560,7 +560,7 @@ fn measure_events(
     let (axis_origin, axis_direction) = kernel.cylinder_axis(face).expect("axis");
     let (faces, volume) = kernel.shape_stats(tip).expect("stats");
     let measured = Measured {
-        cached: cache.map(|_| shape_was_restored(&built, &cache_events, tip)),
+        cached: cache.map(|_| restored_any(&cache_events)),
         diagonal: bounds_diagonal(&mut kernel, tip),
         faces,
         volume,
@@ -4535,7 +4535,7 @@ mod sequential {
         }
         let (faces, volume) = kernel.shape_stats(tip).expect("stats");
         let two = Two {
-            cached: cache.map(|_| shape_was_restored(&built, &events, tip)),
+            cached: cache.map(|_| restored_any(&events)),
             diagonal: bounds_diagonal(&mut kernel, tip),
             faces,
             volume,

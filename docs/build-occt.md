@@ -379,9 +379,10 @@ as "this feature produced nothing".
 
 The library’s `rebuild_cached` restores the topology mapping alongside the B-Rep.
 Names, references, topology and rebuild statuses match a cold rebuild exactly. A miss
-with fresh inputs computes the cold result exactly. On a hit, geometric measurements
-agree within a relative archive tolerance of `1e-12`. Coordinates use the diagonal of
-the fresh model’s bounding box as their scale.
+with fresh inputs computes the cold result exactly. Once a feature is restored, geometric
+measurements of it and of every feature computed from it agree within a relative archive
+tolerance of `1e-12`. Coordinates use the diagonal of the fresh model’s bounding box as
+their scale.
 
 OCCT reconstructs locations with `gp_Trsf::SetValues`, which normalises the rotation
 matrix. Reading a 220° revolution changed its measured volume from 2691.9767487373606

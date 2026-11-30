@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use ferritecad_fixtures::archive::assert_magnitude;
+use ferritecad_fixtures::archive::{assert_magnitude, restored_any};
 #[path = "support/live_step.rs"]
 mod live_step;
 use ferritecad_document::{
@@ -218,9 +218,7 @@ fn graph_values_drive_geometry_and_only_changed_geometry_misses() -> Result<()> 
             assert_magnitude(
                 volume(&mut kernel, &cold)?,
                 volume(&mut kernel, &warm)?,
-                events
-                    .iter()
-                    .any(|e| e.feature == id && e.outcome == CacheOutcome::Hit),
+                restored_any(&events),
             );
             let keys = |s: &ferritecad_eval::RebuildResult| {
                 s.topology().features[&id]

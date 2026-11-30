@@ -3,7 +3,7 @@
 use ferritecad_document::*;
 use ferritecad_eval::{CacheOutcome, RebuildResult, rebuild_cached, rebuild_cold};
 use ferritecad_fixtures::archive::{
-    assert_magnitude, assert_measurement, bounds_diagonal, shape_was_restored,
+    assert_magnitude, assert_measurement, bounds_diagonal, restored_any,
 };
 use ferritecad_fixtures::datum_planes::{boss, circle, sweep_face};
 use ferritecad_kernel::{GeometryKernel, NamingInput, OperationContext, SubShapeKind};
@@ -94,9 +94,7 @@ fn warm(doc: &Document, kernel: &mut OcctKernel, cold: &RebuildResult, root: &st
             let actual = built.plane(*id);
             if let Some(plane) = fresh
                 && let Some(support) = supporting_feature(doc, *id)
-                && events
-                    .iter()
-                    .any(|e| e.feature == support && e.outcome == CacheOutcome::Hit)
+                && restored_any(&events)
             {
                 let other = actual.expect("restored datum");
                 let diagonal =
@@ -122,7 +120,7 @@ fn warm(doc: &Document, kernel: &mut OcctKernel, cold: &RebuildResult, root: &st
                 assert_magnitude(
                     kernel.shape_stats(a).expect("cold stats").1,
                     kernel.shape_stats(b).expect("warm stats").1,
-                    shape_was_restored(&built, &events, b),
+                    restored_any(&events),
                 );
             }
         }

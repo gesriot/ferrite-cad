@@ -2,7 +2,7 @@
 #![allow(clippy::panic)]
 use ferritecad_document::*;
 use ferritecad_eval::{CacheOutcome, RebuildResult, rebuild_cached, rebuild_cold};
-use ferritecad_fixtures::archive::assert_magnitude;
+use ferritecad_fixtures::archive::{assert_magnitude, restored_any};
 use ferritecad_fixtures::datum_planes::{circle, sweep_face};
 use ferritecad_kernel::{GeometryKernel, NamingInput, OperationContext};
 use ferritecad_occt::OcctKernel;
@@ -62,13 +62,7 @@ fn warm(doc: &Document, kernel: &mut OcctKernel, root: &std::path::Path, cold: &
                 .shape_stats(actual.shape(*id).expect("cache"))
                 .expect("volume")
                 .1;
-            assert_magnitude(
-                a,
-                b,
-                events
-                    .iter()
-                    .any(|e| e.feature == *id && e.outcome == CacheOutcome::Hit),
-            );
+            assert_magnitude(a, b, restored_any(&events));
         }
         actual.release_all(kernel);
     }

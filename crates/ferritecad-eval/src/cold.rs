@@ -6,8 +6,9 @@
 //! slowest path and the one that defines correctness. [`rebuild_cached`] may
 //! restore a feature's geometry and names from a sidecar instead of computing
 //! them. A rebuild with only misses computes the cold result exactly. Hits preserve
-//! names, references, topology and rebuild status exactly. Restored geometry agrees
-//! with the cold result within [`ferritecad_kernel::ARCHIVE_RELATIVE_TOLERANCE`].
+//! names, references, topology and rebuild status exactly. Restored geometry, and
+//! geometry computed from it, agrees with the cold result within
+//! [`ferritecad_kernel::ARCHIVE_RELATIVE_TOLERANCE`].
 //!
 //! The cold path's guarantee is structural rather than a promise: it has no
 //! parameter through which a cache could reach it.
@@ -308,7 +309,8 @@ pub fn rebuild_cold<K: GeometryKernel + ?Sized>(
 ///
 /// Reports the cache outcome of each feature. A miss on fresh inputs computes the cold result.
 /// On a hit, names, topology and other nongeometric results agree exactly with [`rebuild_cold`].
-/// Restored geometry agrees within [`ferritecad_kernel::ARCHIVE_RELATIVE_TOLERANCE`].
+/// Restored geometry, and geometry computed from it, agrees within
+/// [`ferritecad_kernel::ARCHIVE_RELATIVE_TOLERANCE`].
 /// An empty, stale or damaged entry falls back to computing the feature. A failure
 /// to store the result leaves the successful rebuild available to the caller.
 pub fn rebuild_cached<K: GeometryKernel + ?Sized>(

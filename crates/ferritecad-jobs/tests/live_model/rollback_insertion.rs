@@ -2,7 +2,7 @@
 use super::*;
 use ferritecad_document::{CacheStore, ObjectPayload};
 use ferritecad_eval::{RebuildResult, rebuild_cached, rebuild_cold};
-use ferritecad_fixtures::archive::assert_magnitude;
+use ferritecad_fixtures::archive::{assert_magnitude, restored_any};
 use ferritecad_kernel::GeometryKernel;
 use std::collections::BTreeMap;
 
@@ -28,10 +28,7 @@ fn same_results(
         let expected = reference.shape_stats(expected.shape(*id).expect("reference shape"))?;
         assert_eq!(actual.0, expected.0);
         if let Some(events) = cache {
-            let hit = events
-                .iter()
-                .any(|e| e.feature == *id && e.outcome == ferritecad_eval::CacheOutcome::Hit);
-            assert_magnitude(expected.1, actual.1, hit);
+            assert_magnitude(expected.1, actual.1, restored_any(events));
         } else {
             assert!(
                 (actual.1 - expected.1).abs() < 1e-8,

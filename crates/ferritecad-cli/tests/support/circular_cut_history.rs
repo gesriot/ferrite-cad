@@ -84,7 +84,7 @@ fn native_history_origins_floors_sql_and_old_sidecars() {
             assert_magnitude(
                 cold,
                 measure_history(&copy, &changed, Some(&expected)),
-                expected.last() == Some(&Hit),
+                expected.contains(&Hit),
             );
             assert_magnitude(
                 cold,

@@ -268,7 +268,7 @@ fn measure_history(path: &Path, cache: Option<&Path>) -> (Built, Vec<ferritecad_
     }
     let (faces, volume) = kernel.shape_stats(tip).expect("stats");
     let out = Built {
-        cached: cache.map(|_| shape_was_restored(&built, &events, tip)),
+        cached: cache.map(|_| restored_any(&events)),
         diagonal: bounds_diagonal(&mut kernel, tip),
         faces,
         volume,

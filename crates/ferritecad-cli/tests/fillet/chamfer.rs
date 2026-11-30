@@ -228,7 +228,7 @@ fn measure_c(path: &Path, cache: Option<&Path>) -> (Cham, Vec<ferritecad_eval::C
     let (plane_origin, normal, area) = kernel.face_plane(face).expect("plane");
     let (faces, volume) = kernel.shape_stats(tip).expect("stats");
     let measured = Cham {
-        cached: cache.map(|_| shape_was_restored(&built, &events, tip)),
+        cached: cache.map(|_| restored_any(&events)),
         diagonal: bounds_diagonal(&mut kernel, tip),
         faces,
         volume,

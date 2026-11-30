@@ -3,7 +3,9 @@
     clippy::panic,
     reason = "a mismatch reports both resolutions in the test failure"
 )]
-use ferritecad_fixtures::archive::{assert_magnitude, assert_measurement, bounds_diagonal};
+use ferritecad_fixtures::archive::{
+    assert_magnitude, assert_measurement, bounds_diagonal, restored_any,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferritecad_document::{Document, EditChange, Expression, ObjectPayload};
@@ -942,9 +944,7 @@ fn cold_operations_after_restored_predecessors_match_fully_cold_chains() {
             let (faces_a, volume_a) = kernel.shape_stats(a).expect("cold geometry");
             let (faces_b, volume_b) = kernel.shape_stats(b).expect("warm geometry");
             assert_eq!(faces_a, faces_b);
-            let hit = events
-                .iter()
-                .any(|e| e.feature == feature && e.outcome == ferritecad_eval::CacheOutcome::Hit);
+            let hit = restored_any(&events);
             assert_magnitude(volume_a, volume_b, hit);
             let diagonal = bounds_diagonal(&mut kernel, a);
             for direction in [

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use ferritecad_document::{Document, EditChange, FeatureAddition, KeepSelection, ObjectPayload};
-use ferritecad_fixtures::archive::assert_magnitude;
+use ferritecad_fixtures::archive::{assert_magnitude, restored_any};
 use ferritecad_kernel::{GeometryKernel, OperationContext, TessellationParams};
 use ferritecad_occt::OcctKernel;
 use ferritecad_topology::generative::Name;
@@ -76,10 +76,7 @@ fn compare_results(a: &Facts, b: &Facts, cache: Option<&[ferritecad_eval::CacheE
     );
     for (id, value) in &a.volumes {
         if let Some(events) = cache {
-            let hit = events
-                .iter()
-                .any(|e| e.feature == *id && e.outcome == ferritecad_eval::CacheOutcome::Hit);
-            assert_magnitude(*value, b.volumes[id], hit);
+            assert_magnitude(*value, b.volumes[id], restored_any(events));
         } else {
             assert!((value - b.volumes[id]).abs() <= 1e-8, "volume {id}");
         }

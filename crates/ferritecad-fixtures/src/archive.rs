@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
 //! Comparing native rebuild measurements with a cold reference.
 
-use ferritecad_eval::{CacheEvent, CacheOutcome, RebuildResult};
+use ferritecad_eval::{CacheEvent, CacheOutcome};
 use ferritecad_kernel::{GeometryKernel, ShapeHandle, archive_error_fraction};
 use ferritecad_types::Vec3;
 
-/// A Body can expose its tip's shape handle under a second object ID.
-pub fn shape_was_restored(
-    built: &RebuildResult,
-    events: &[CacheEvent],
-    shape: ShapeHandle,
-) -> bool {
-    events.iter().any(|event| {
-        event.outcome == CacheOutcome::Hit && built.shape(event.feature) == Some(shape)
-    })
+/// Whether a cached rebuild restored any feature from its archive.
+///
+/// A feature computed from restored geometry inherits its last-bit differences, so
+/// once anything is restored the whole rebuild compares at archive precision. A
+/// rebuild with only misses must still reproduce the cold result exactly.
+pub fn restored_any(events: &[CacheEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| event.outcome == CacheOutcome::Hit)
 }
 
 /// Compare a scalar at its physical scale. A rebuild using only misses must be exact.
