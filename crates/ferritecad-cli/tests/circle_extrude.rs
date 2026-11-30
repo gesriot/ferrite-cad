@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #![allow(clippy::panic)]
+use ferritecad_fixtures::archive::{assert_magnitude, assert_surfaces};
 #[path = "support/names.rs"]
 mod names;
 #[path = "support/transaction.rs"]
@@ -535,9 +536,17 @@ fn native_circle_extrude_process_analytic_geometry_and_delivery() {
     ] {
         let warm = analytic_with_cache(&out, Some((&cache, outcome)));
         assert_eq!(warm.faces, real.faces);
-        assert_eq!(warm.side, real.side);
+        assert_surfaces(
+            &real.side,
+            &warm.side,
+            outcome == ferritecad_eval::CacheOutcome::Hit,
+        );
         assert_eq!(warm.caps, real.caps);
-        assert!((warm.volume - real.volume).abs() < exact * 1e-6);
+        assert_magnitude(
+            real.volume,
+            warm.volume,
+            outcome == ferritecad_eval::CacheOutcome::Hit,
+        );
         assert_eq!(stored(&out).refs, first.refs);
     }
     std::fs::remove_file(cache).expect("private cache closed and removed");

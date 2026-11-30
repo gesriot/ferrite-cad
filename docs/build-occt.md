@@ -101,7 +101,8 @@ Build-cache reuse is optional. Cached installs carry the CMake version,
 configured compiler and original runner identity that produced them; a reused
 build reports that stored provenance rather than incorrectly attributing the
 binary to the current runner. The cache key also includes the resolved commit,
-platform and runner architecture.
+platform, runner architecture, image family (`ImageOS`), and CMake’s C++ compiler ID and
+version. Weekly image revisions do not invalidate a build made with the same compiler.
 
 ## Required OCCT modules
 
@@ -370,10 +371,20 @@ has no side faces and no caps. The bridge refuses those queries on a decoded
 shape rather than answering with an empty list, which a naming layer would read
 as "this feature produced nothing".
 
-That is why a warm-cache rebuild is not yet wired to the evaluator. Reusing a
-cached solid is only safe once the topology mapping is stored beside it and
-restored with it; until then a cache hit would produce correct geometry with no
-names, which is worse than a slower rebuild.
+The library’s `rebuild_cached` restores the topology mapping alongside the B-Rep.
+Names, references, topology and rebuild statuses match a cold rebuild exactly. A miss
+with fresh inputs computes the cold result exactly. Once a feature is restored, geometric
+measurements of it and of every feature computed from it agree within a relative archive
+tolerance of `1e-12`. Coordinates use the diagonal of the fresh model’s bounding box as
+their scale.
+
+OCCT reconstructs locations with `gp_Trsf::SetValues`, which normalises the rotation
+matrix. Reading a 220° revolution changed its measured volume from 2691.9767487373606
+to 2691.97674873736 mm³, one step in double precision. Plane axes can also change the
+sign of zero. The CLI and window use cold rebuilds when opening documents and do not
+consume these shape archives. Before exposing warm rebuilds to users, exports must be
+independent of cache state. That requires either an exact OCCT archive reader or a
+cold rebuild before export.
 
 The cache key includes a full BLAKE3-256 digest of the bridge's own sources,
 target and configured C++ toolchain, not the crate version. The code, compiler

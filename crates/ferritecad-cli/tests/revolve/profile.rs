@@ -15,6 +15,7 @@ use super::edit::{cells, check_cells, edit, edit_reply, saved, write_edit};
 use super::partial::{angle, axis_line, check_partial_mesh, measure_partial, pappus, request_v2};
 use super::*;
 use ferritecad_document::SketchVertex;
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_kernel::{CancelToken, ProgressSink};
 use std::sync::{
     Arc,
@@ -163,9 +164,10 @@ fn native_partial_profile_edits_measure_caps_names_cache_sql_and_exports() {
                 cold,
                 measure_partial(&edited, &b, degrees, full_b, Some(&[CacheOutcome::Miss]))
             );
-            assert_eq!(
+            assert_magnitude(
                 cold,
-                measure_partial(&edited, &b, degrees, full_b, Some(&[CacheOutcome::Hit]))
+                measure_partial(&edited, &b, degrees, full_b, Some(&[CacheOutcome::Hit])),
+                true,
             );
             let listed = cli()
                 .arg("print-topology")

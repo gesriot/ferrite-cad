@@ -48,7 +48,8 @@ pub use context::{CancelToken, OperationContext, ProgressSink};
 pub use handle::{FaceSurface, SessionId, ShapeHandle, SubShapeHandle, SubShapeKind};
 pub use identity::KernelIdentity;
 pub use kernel::{
-    GeometryKernel, boolean_cache_key, extrude_cache_key, revolve_cache_key, tessellation_cache_key,
+    ARCHIVE_RELATIVE_TOLERANCE, GeometryKernel, archive_error_fraction, boolean_cache_key,
+    extrude_cache_key, revolve_cache_key, tessellation_cache_key,
 };
 pub use profile::{
     FacePlane, PlanarPoint, Profile, ProfileLoop, ProfileRegion, ProfileSegment, SegmentGeometry,

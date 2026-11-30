@@ -1114,7 +1114,7 @@ fn native_directed_angle_cache_keys_follow_the_solved_profile() {
     for (path, expected) in [(&reflex, v_reflex), (&convex, v_convex)] {
         let (outcome, again) = volume(path);
         assert_eq!(outcome, CacheOutcome::Hit);
-        assert!((again - expected).abs() < 1e-9, "{again} vs {expected}");
+        ferritecad_fixtures::archive::assert_magnitude(expected, again, true);
         let independent = solved(path).area.abs() * 10.;
         assert!(
             (again - independent).abs() < independent * 1e-6,

@@ -9,6 +9,7 @@ use super::*;
 use ferritecad_document::{
     SketchConstraint, SketchConstraintRule, SketchPointRef, SketchPointSelector, SketchVertex,
 };
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_kernel::{CancelToken, ProgressSink};
 use std::collections::BTreeSet;
 use std::sync::{
@@ -358,7 +359,7 @@ fn native_revolve_profile_edits_keep_names_measure_cache_sql_and_exports() {
         let missed = measure(&out, &case.to, Some(&[CacheOutcome::Miss]));
         let hit = measure(&out, &case.to, Some(&[CacheOutcome::Hit]));
         assert_eq!(missed, cold);
-        assert_eq!(hit, cold);
+        assert_magnitude(cold, hit, true);
 
         let listed = cli()
             .arg("print-topology")

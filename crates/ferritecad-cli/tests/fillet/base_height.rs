@@ -170,7 +170,7 @@ fn native_the_height_of_a_chamfered_plate_changes_at_every_corner_in_three_order
                     && events.iter().all(|e| e.outcome == CacheOutcome::Miss),
                 "the new height must not hit the old plate: {events:?}"
             );
-            assert!((fresh.volume - cold_up.volume).abs() < 1e-9 * fresh.volume);
+            assert_eq!(fresh.volume, cold_up.volume);
             assert!((fresh.volume - was.volume).abs() > 1.0, "not the old plate");
             let (again, events) = measure_c(&taller, Some(&cache));
             assert!(

@@ -10,6 +10,27 @@ use crate::request::{
 };
 use crate::result::{ArchiveSlot, BrepBlob, Mesh, OperationResult};
 
+/// Relative precision of measurements after a shape archive round trip. OCCT calls
+/// `gp_Trsf::SetValues` when reading locations and can change signed zero in plane axes.
+/// In a 220-degree revolve the restored volume differed by one `f64` step.
+pub const ARCHIVE_RELATIVE_TOLERANCE: f64 = 1e-12;
+
+/// Returns the fraction of the archive tolerance consumed by a restored measurement.
+/// A value up to one is within tolerance. Use the absolute fresh value for areas and
+/// volumes, the fresh bounding-box diagonal for coordinates, and one for unit vectors.
+pub fn archive_error_fraction(fresh: f64, restored: f64, scale: f64) -> f64 {
+    if !fresh.is_finite() || !restored.is_finite() || !scale.is_finite() || scale < 0.0 {
+        return f64::INFINITY;
+    }
+    if fresh == restored {
+        return 0.0;
+    }
+    if scale == 0.0 {
+        return f64::INFINITY;
+    }
+    (restored - fresh).abs() / scale / ARCHIVE_RELATIVE_TOLERANCE
+}
+
 /// The operations FerriteCAD needs from a geometry kernel.
 ///
 /// A trait rather than a concrete type for one reason: the OCCT adapter cannot
@@ -271,7 +292,8 @@ pub trait GeometryKernel {
     /// Serialises a shape into an opaque cache blob.
     fn encode_shape(&mut self, shape: ShapeHandle) -> Result<BrepBlob>;
 
-    /// Restores a shape from a blob this same kernel build wrote.
+    /// Restores a shape from a blob this same kernel build wrote. Geometric measurements
+    /// agree with the original within [`ARCHIVE_RELATIVE_TOLERANCE`].
     ///
     /// Implementations must reject a blob carrying a different
     /// [`KernelIdentity`]. A blob is cache: refusing it costs a rebuild, while
@@ -636,5 +658,21 @@ mod tests {
 
         let mut kernel = MockKernel::new();
         assert!(build(&mut kernel, &request()).expect("the mock builds") > 0);
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::archive_error_fraction;
+
+    #[test]
+    fn archive_precision_accepts_the_revolve_round_trip_and_rejects_a_geometry_change() {
+        let fresh = 2691.9767487373606;
+        assert!(archive_error_fraction(fresh, 2691.97674873736, fresh) <= 1.0);
+        assert!(archive_error_fraction(fresh, fresh * (1.0 + 1e-9), fresh) > 1.0);
+        assert!(archive_error_fraction(0.0, 1e-12, 10.0) <= 1.0);
+        assert_eq!(archive_error_fraction(-0.0, 0.0, 0.0), 0.0);
+        assert!(archive_error_fraction(0.0, 1e-12, -0.0) > 1.0);
+        assert!(archive_error_fraction(f64::INFINITY, f64::INFINITY, 1.0) > 1.0);
     }
 }

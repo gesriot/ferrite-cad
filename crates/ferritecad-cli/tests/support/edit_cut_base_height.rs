@@ -2,6 +2,7 @@
 use super::*;
 use crate::live_step;
 use ferritecad_document::ExpressionSlot;
+use ferritecad_fixtures::archive::assert_magnitude;
 
 #[test]
 fn native_height_transaction_preserves_tools_references_and_cold_geometry() {
@@ -74,7 +75,7 @@ fn native_height_transaction_preserves_tools_references_and_cold_geometry() {
         let bounds = [[0., 0.], [SIZE[0], SIZE[1]]];
         let cold = super::measure_history_at(&output, &tools, bounds, height, None);
         for outcome in [CacheOutcome::Miss, CacheOutcome::Hit] {
-            assert_eq!(
+            assert_magnitude(
                 cold,
                 super::measure_history_at(
                     &output,
@@ -82,7 +83,8 @@ fn native_height_transaction_preserves_tools_references_and_cold_geometry() {
                     bounds,
                     height,
                     Some(&vec![outcome; n + 1]),
-                )
+                ),
+                outcome == CacheOutcome::Hit,
             );
         }
         let mesh = mesh(&output, &root.path().join("height.stl"));

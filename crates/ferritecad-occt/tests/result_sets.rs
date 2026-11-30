@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 use ferritecad_document::*;
 use ferritecad_eval::{CacheOutcome, RebuildResult, rebuild_cached, rebuild_cold};
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_fixtures::result_sets::{extrusion, plate, rectangle, slot};
 use ferritecad_kernel::{GeometryKernel, OperationContext, SubShapeKind};
 use ferritecad_occt::OcctKernel;
@@ -25,6 +26,18 @@ fn measure(
     solids: usize,
     volume: f64,
 ) {
+    let actual = measure_result(built, id, kernel, solids);
+    assert!(
+        (actual - volume).abs() < 1e-6 * volume.max(1.),
+        "{actual} != {volume}"
+    );
+}
+fn measure_result(
+    built: &RebuildResult,
+    id: ObjectId,
+    kernel: &mut OcctKernel,
+    solids: usize,
+) -> f64 {
     let shape = built.shape(id).expect("result");
     kernel
         .validate_solids(shape)
@@ -32,10 +45,6 @@ fn measure(
     assert!(kernel.is_valid(shape).expect("independent BRepCheck"));
     assert_eq!(kernel.solid_count(shape).expect("solid count"), solids);
     let actual = kernel.shape_stats(shape).expect("volume").1;
-    assert!(
-        (actual - volume).abs() < 1e-6 * volume.max(1.),
-        "{actual} != {volume}"
-    );
     let named = &built.topology().features[&id];
     assert_eq!(
         named.entities.len(),
@@ -45,6 +54,7 @@ fn measure(
             .adjacent_faces
             .len()
     );
+    actual
 }
 fn signature(
     built: &RebuildResult,
@@ -93,7 +103,8 @@ fn warm(doc: &Document, cold: &RebuildResult, kernel: &mut OcctKernel) {
             let shape = cold.shape(id).expect("cold shape");
             let count = kernel.solid_count(shape).expect("count");
             let volume = kernel.shape_stats(shape).expect("volume").1;
-            measure(&restored, id, kernel, count, volume);
+            let actual = measure_result(&restored, id, kernel, count);
+            assert_magnitude(volume, actual, attempt == 1);
         }
         restored.release_all(kernel);
     }

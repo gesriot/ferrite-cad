@@ -9,6 +9,7 @@
 // A test asserting the shape of a value has nowhere to return an error to.
 #![allow(clippy::panic)]
 
+use ferritecad_fixtures::archive::assert_magnitude;
 #[path = "../../ferritecad-fixtures/tests/support/naming.rs"]
 mod naming;
 
@@ -192,7 +193,7 @@ fn open_cascade_geometry_comes_back_without_being_recomputed() {
         restored_faces, faces,
         "the same solid, not merely a valid one"
     );
-    assert!((restored_volume - volume).abs() < 1e-9);
+    assert_magnitude(volume, restored_volume, true);
 
     // And it answers to the same names as a computed one.
     let names = &built.topology().features[&plate.extrude];

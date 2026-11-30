@@ -8,6 +8,7 @@
 
 #![allow(clippy::panic)]
 
+use ferritecad_fixtures::archive::assert_surfaces;
 #[path = "../../ferritecad-fixtures/tests/support/naming.rs"]
 mod naming;
 
@@ -270,7 +271,7 @@ fn native_a_revolution_survives_the_named_archive_face_by_face() {
         .iter()
         .map(|f| kernel.face_surface(*f).expect("surface"))
         .collect();
-    assert_eq!(surfaces, restored_surfaces, "each slot is its Line's face");
+    assert_surfaces(&surfaces, &restored_surfaces, true);
     kernel.release(result.shape);
     kernel.release(restored);
     assert_eq!(kernel.live_shape_count(), 0);

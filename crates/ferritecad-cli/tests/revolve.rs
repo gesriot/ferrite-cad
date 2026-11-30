@@ -4,6 +4,7 @@
 //! must turn into, the cache, reopen, an independent reading of the STL, and
 //! every refusal leaving storage untouched.
 #![allow(clippy::panic)]
+use ferritecad_fixtures::archive::assert_magnitude;
 #[path = "support/transaction.rs"]
 mod transaction;
 
@@ -718,7 +719,7 @@ fn native_revolve_geometry_names_cache_reopen_and_exports() {
         "{listed}"
     );
     assert_eq!(cold, measure(&path, &STEPPED, Some(&[Miss])));
-    assert_eq!(cold, measure(&path, &STEPPED, Some(&[Hit])));
+    assert_magnitude(cold, measure(&path, &STEPPED, Some(&[Hit])), true);
     let wider: Vec<[f64; 2]> = STEPPED
         .iter()
         .map(|[x, y]| [if *x == 10. { 11. } else { *x }, *y])
@@ -755,7 +756,7 @@ fn native_revolve_geometry_names_cache_reopen_and_exports() {
     }
     let grown = measure(&path, &wider, Some(&[Miss]));
     assert!(grown > cold, "{grown} > {cold}");
-    assert_eq!(grown, measure(&path, &wider, Some(&[Hit])));
+    assert_magnitude(grown, measure(&path, &wider, Some(&[Hit])), true);
     assert_eq!(grown, measure(&path, &wider, None));
 }
 

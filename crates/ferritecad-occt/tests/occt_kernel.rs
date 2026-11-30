@@ -9,6 +9,7 @@
 // A test asserting the shape of a value has nowhere to return an error to.
 #![allow(clippy::panic)]
 
+use ferritecad_fixtures::archive::assert_magnitude;
 #[path = "../../ferritecad-fixtures/tests/support/naming.rs"]
 mod naming;
 
@@ -397,12 +398,7 @@ fn a_blob_round_trips_inside_one_session() {
     let after = kernel.shape_stats(restored).expect("measures");
 
     assert_eq!(before.0, after.0, "face count survives the round trip");
-    assert!(
-        (before.1 - after.1).abs() < 1e-9,
-        "volume survives the round trip: {} vs {}",
-        before.1,
-        after.1
-    );
+    assert_magnitude(before.1, after.1, true);
 
     kernel.release(built.shape);
     kernel.release(restored);
@@ -433,7 +429,7 @@ fn a_blob_round_trips_into_a_different_session() {
     let after = reader.shape_stats(restored).expect("measures");
 
     assert_eq!(before.0, after.0);
-    assert!((before.1 - after.1).abs() < 1e-9);
+    assert_magnitude(before.1, after.1, true);
 
     reader.release(restored);
     assert_eq!(reader.live_shape_count(), 0);

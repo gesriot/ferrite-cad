@@ -317,6 +317,10 @@ jobs:
           rm -f vcvars-env.txt
           echo "MSVC environment exported to subsequent steps"
 
+      - name: Identify the OCCT build toolchain
+        id: occt-toolchain
+        run: cmake -S tools/occt/compiler -B occt-compiler -G Ninja ${{ matrix.cmake_extra }}
+
       - name: Restore a cached OCCT build
         id: cache
         if: ${{ (github.event_name != 'workflow_dispatch' || inputs.keep_build_cache) }}
@@ -325,9 +329,9 @@ jobs:
           path: vendor/install
           # Keyed on the commit rather than the tag: a moved tag must not
           # silently reuse the previous build. Architecture is independent of
-          # OS. v5 records the static minimal-toolkit configuration, build
-          # provenance and the licence texts. Bump it if that set changes.
-          key: occt-${{ needs.resolve.outputs.commit }}-${{ matrix.name }}-${{ runner.arch }}-v5
+          # OS. The runner image and compiler identify the toolchain that built
+          # the cached installation. Bump the schema when its configuration changes.
+          key: occt-${{ needs.resolve.outputs.commit }}-${{ matrix.name }}-${{ runner.arch }}-${{ steps.occt-toolchain.outputs.toolchain }}-static-v5
 
       - name: Fetch and verify the source archive
         if: steps.cache.outputs.cache-hit != 'true'
@@ -449,6 +453,7 @@ jobs:
       - name: Record OCCT build provenance
         id: provenance
         env:
+          FCAD_EXPECTED_COMPILER: ${{ steps.occt-toolchain.outputs.compiler }}
           FCAD_CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
           FCAD_RUNNER_LABEL: ${{ matrix.os }}
           FCAD_CURRENT_RUNNER_OS: ${{ runner.os }}
@@ -497,6 +502,11 @@ jobs:
           if [ -z "$cmake_version" ] || [ -z "$compiler" ] || [ -z "$runner" ]; then
             echo "::error::OCCT build provenance is incomplete"
             cat "$metadata"
+            exit 1
+          fi
+
+          if [[ "$compiler" != "$FCAD_EXPECTED_COMPILER ("* ]]; then
+            echo "::error::OCCT reports $compiler but the cache key names $FCAD_EXPECTED_COMPILER"
             exit 1
           fi
 
@@ -564,7 +574,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/install
-          key: occt-${{ needs.resolve.outputs.commit }}-${{ matrix.name }}-${{ runner.arch }}-v5
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: Build the smoke test
         env:
@@ -712,6 +722,7 @@ jobs:
           echo "FCAD_PLANEGCS_DIR=$directory" >> "$GITHUB_ENV"
 
       - name: Run the whole workspace with OCCT without the solver
+        id: no-solver
         env:
           FERRITECAD_REQUIRE_OCCT: '1'
           FERRITECAD_REQUIRE_PLANEGCS: '0'
@@ -721,10 +732,11 @@ jobs:
           set -euo pipefail
           source tools/occt/test-env.sh
           cargo build --workspace --all-targets
-          cargo test --workspace -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
+          cargo test --workspace --no-fail-fast -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
           python3 tools/occt/check-cli-recipes.py no-solver target/debug/ferritecad
 
       - name: Run the whole workspace with OCCT and PlaneGCS
+        if: ${{ !cancelled() && (success() || steps.no-solver.outcome == 'failure') }}
         env:
           FERRITECAD_REQUIRE_OCCT: '1'
           FERRITECAD_REQUIRE_PLANEGCS: '1'
@@ -734,7 +746,7 @@ jobs:
           set -euo pipefail
           source tools/occt/test-env.sh
           cargo build --workspace --all-targets --all-features
-          cargo test --workspace --all-features -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
+          cargo test --workspace --no-fail-fast --all-features -- --include-ignored --show-output --test-threads=1 2>&1 | tee "native-tests-$FERRITECAD_REQUIRE_PLANEGCS.log"
           python3 tools/occt/check-cli-recipes.py solver target/debug/ferritecad
 
       - name: Generate the STEP corpus and compare two runs

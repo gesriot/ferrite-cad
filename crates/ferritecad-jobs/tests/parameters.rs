@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+use ferritecad_fixtures::archive::{assert_magnitude, restored_any};
 #[path = "support/live_step.rs"]
 mod live_step;
 use ferritecad_document::{
@@ -184,7 +185,7 @@ fn graph_values_drive_geometry_and_only_changed_geometry_misses() -> Result<()> 
         let (warm, events) = rebuild_cached(&doc, &mut kernel, &mut cache, &context)?;
         assert!(cold.all_built() && warm.all_built(), "{:?}", warm.report());
         assert_eq!(events.len(), 5);
-        for event in events {
+        for event in &events {
             let hit = index >= 2 || (index == 1 && event.feature == independent);
             assert_eq!(
                 event.outcome,
@@ -214,7 +215,11 @@ fn graph_values_drive_geometry_and_only_changed_geometry_misses() -> Result<()> 
                     .shape_stats(s.shape(id).expect("built"))
                     .map(|stats| stats.1)
             };
-            assert!((volume(&mut kernel, &cold)? - volume(&mut kernel, &warm)?).abs() < 1e-6);
+            assert_magnitude(
+                volume(&mut kernel, &cold)?,
+                volume(&mut kernel, &warm)?,
+                restored_any(&events),
+            );
             let keys = |s: &ferritecad_eval::RebuildResult| {
                 s.topology().features[&id]
                     .bindings

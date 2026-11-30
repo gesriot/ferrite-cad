@@ -3,6 +3,9 @@
     clippy::panic,
     reason = "a mismatch reports both resolutions in the test failure"
 )]
+use ferritecad_fixtures::archive::{
+    assert_magnitude, assert_measurement, bounds_diagonal, restored_any,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferritecad_document::{Document, EditChange, Expression, ObjectPayload};
@@ -941,7 +944,9 @@ fn cold_operations_after_restored_predecessors_match_fully_cold_chains() {
             let (faces_a, volume_a) = kernel.shape_stats(a).expect("cold geometry");
             let (faces_b, volume_b) = kernel.shape_stats(b).expect("warm geometry");
             assert_eq!(faces_a, faces_b);
-            assert!((volume_a - volume_b).abs() <= 1e-9 * volume_a.abs().max(1.));
+            let hit = restored_any(&events);
+            assert_magnitude(volume_a, volume_b, hit);
+            let diagonal = bounds_diagonal(&mut kernel, a);
             for direction in [
                 ferritecad_types::Vec3::new(1., 0., 0.),
                 ferritecad_types::Vec3::new(0., 1., 0.),
@@ -950,7 +955,9 @@ fn cold_operations_after_restored_predecessors_match_fully_cold_chains() {
                 let direction = direction.expect("unit direction");
                 let x = kernel.projected_bounds(a, direction).expect("cold bounds");
                 let y = kernel.projected_bounds(b, direction).expect("warm bounds");
-                assert!(x.into_iter().zip(y).all(|(a, b)| (a - b).abs() < 1e-8));
+                for (fresh, actual) in x.into_iter().zip(y) {
+                    assert_measurement(fresh, actual, diagonal, hit);
+                }
             }
         }
         warm.release_all(&mut kernel);

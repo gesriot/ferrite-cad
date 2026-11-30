@@ -2,6 +2,7 @@
 use super::*;
 use ferritecad_document::{CacheStore, ObjectPayload};
 use ferritecad_eval::{RebuildResult, rebuild_cached, rebuild_cold};
+use ferritecad_fixtures::archive::{assert_magnitude, restored_any};
 use ferritecad_kernel::GeometryKernel;
 use std::collections::BTreeMap;
 
@@ -10,6 +11,7 @@ fn same_results(
     kernel: &mut OcctKernel,
     expected: &RebuildResult,
     reference: &mut OcctKernel,
+    cache: Option<&[ferritecad_eval::CacheEvent]>,
 ) -> Result<()> {
     assert!(actual.report().all_built());
     assert_eq!(actual.report(), expected.report());
@@ -25,10 +27,14 @@ fn same_results(
         let actual = kernel.shape_stats(actual.shape(*id).expect("actual shape"))?;
         let expected = reference.shape_stats(expected.shape(*id).expect("reference shape"))?;
         assert_eq!(actual.0, expected.0);
-        assert!(
-            (actual.1 - expected.1).abs() < 1e-8,
-            "{id}: {actual:?} versus {expected:?}"
-        );
+        if let Some(events) = cache {
+            assert_magnitude(expected.1, actual.1, restored_any(events));
+        } else {
+            assert!(
+                (actual.1 - expected.1).abs() < 1e-8,
+                "{id}: {actual:?} versus {expected:?}"
+            );
+        }
     }
     Ok(())
 }
@@ -135,6 +141,7 @@ fn native_inserted_fillet_preserves_later_chamfer_names_and_matches_append_refer
         &mut step.owner.evaluator.kernel.inner,
         &expected,
         &mut reference_kernel,
+        None,
     )?;
     let mut cache_kernel = OcctKernel::new()?;
     let mut cache = CacheStore::open(
@@ -144,8 +151,14 @@ fn native_inserted_fillet_preserves_later_chamfer_names_and_matches_append_refer
         cache_kernel.identity().version(),
     )?;
     for _ in 0..2 {
-        let (cached, _) = rebuild_cached(&candidate, &mut cache_kernel, &mut cache, &context)?;
-        same_results(&cached, &mut cache_kernel, &expected, &mut reference_kernel)?;
+        let (cached, events) = rebuild_cached(&candidate, &mut cache_kernel, &mut cache, &context)?;
+        same_results(
+            &cached,
+            &mut cache_kernel,
+            &expected,
+            &mut reference_kernel,
+            Some(&events),
+        )?;
         cached.release_all(&mut cache_kernel);
     }
     expected.release_all(&mut reference_kernel);

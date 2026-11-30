@@ -35,8 +35,11 @@ XDE and XCAF still depend on the Visualization toolkits `TKService` and
 disabled. On macOS, that closure also needs `objc`, `AppKit` and `IOKit` from
 the system. Linux CI has the X11 and GL development headers available, while
 `USE_XLIB=OFF` disables OCCT's X11 backend. The GNU/Linux link names `dl`,
-`pthread`, `stdc++` and `m`. OCCT's math imports use glibc's symbol versions
-so the toolkit calls reach the system math library. Windows names `advapi32`,
+`pthread`, `stdc++` and `m`. Binding OCCT's math imports to glibc's symbol
+versions keeps the kernel's numerical results tied to its C++ toolchain and
+the system libm. Rust's `compiler_builtins` can export weak math symbols.
+An update that adds another such symbol could otherwise silently change which
+implementation an existing toolkit call uses. Windows names `advapi32`,
 `gdi32`, `user32`, `wsock32`, `psapi` and `winmm` from the toolkit interfaces.
 OCCT's static MSVC archives use the same `/MD` runtime family as Rust.
 
