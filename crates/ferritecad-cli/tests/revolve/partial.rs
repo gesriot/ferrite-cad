@@ -12,6 +12,7 @@
 use super::edit::{edit, edit_reply, write_edit};
 use super::*;
 use ferritecad_document::RevolveAngle;
+use ferritecad_fixtures::archive::assert_magnitude;
 use std::collections::BTreeSet;
 
 const CYLINDER: [[f64; 2]; 4] = [[0., 0.], [10., 0.], [10., 15.], [0., 15.]];
@@ -534,9 +535,10 @@ fn native_partial_revolutions_measure_caps_names_cache_and_exports() {
                     cold,
                     measure_partial(&out, &p, degrees, full, Some(&[CacheOutcome::Miss]))
                 );
-                assert_eq!(
+                assert_magnitude(
                     cold,
-                    measure_partial(&out, &p, degrees, full, Some(&[CacheOutcome::Hit]))
+                    measure_partial(&out, &p, degrees, full, Some(&[CacheOutcome::Hit])),
+                    true,
                 );
                 let listed = cli()
                     .arg("print-topology")

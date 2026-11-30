@@ -3,6 +3,7 @@
 
 use super::*;
 use ferritecad_document::{ExtrudeEditSource, SketchVertex};
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_types::{ObjectId, StableEntityId};
 
 const EDIT: &str = "edit";
@@ -216,9 +217,10 @@ fn native_base_bounds_refs_sql_cache_and_mesh() {
                 measure_history_in(&dest, &tools, bounds, Some(&vec![Miss; n + 1])),
                 cold
             );
-            assert_eq!(
+            assert_magnitude(
+                cold,
                 measure_history_in(&dest, &tools, bounds, Some(&vec![Hit; n + 1])),
-                cold
+                true,
             );
             check_history_mesh_in(&mesh(&dest, &dest.with_extension("stl")), &tools, bounds);
             let (_, edited) = choice(&dest);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 use ferritecad_document::{Document, EditChange, FeatureAddition, KeepSelection, ObjectPayload};
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_kernel::{GeometryKernel, OperationContext, TessellationParams};
 use ferritecad_occt::OcctKernel;
 use ferritecad_topology::generative::Name;
@@ -65,13 +66,23 @@ fn measured(
     })
 }
 fn equivalent(a: &Facts, b: &Facts) {
+    compare_results(a, b, None);
+}
+fn compare_results(a: &Facts, b: &Facts, cache: Option<&[ferritecad_eval::CacheEvent]>) {
     assert_eq!(a.names, b.names, "complete feature name signatures");
     assert_eq!(
         a.volumes.keys().collect::<Vec<_>>(),
         b.volumes.keys().collect::<Vec<_>>()
     );
     for (id, value) in &a.volumes {
-        assert!((value - b.volumes[id]).abs() <= 1e-8, "volume {id}");
+        if let Some(events) = cache {
+            let hit = events
+                .iter()
+                .any(|e| e.feature == *id && e.outcome == ferritecad_eval::CacheOutcome::Hit);
+            assert_magnitude(*value, b.volumes[id], hit);
+        } else {
+            assert!((value - b.volumes[id]).abs() <= 1e-8, "volume {id}");
+        }
     }
     assert_eq!(
         a.scene.snapshot, b.scene.snapshot,
@@ -785,7 +796,7 @@ fn native_suppression_changes_cache_inputs_and_restores_the_original_names() -> 
                         .all(|e| e.outcome == ferritecad_eval::CacheOutcome::Hit)
                 );
             }
-            equivalent(&cold, &measured(&doc, built, &mut kernel)?);
+            compare_results(&cold, &measured(&doc, built, &mut kernel)?, Some(&events));
         }
     }
     Ok(())

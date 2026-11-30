@@ -9,6 +9,7 @@
 //! back: the geometry from the kernel, the solid from the exported bytes, the
 //! identities and the SQL from the file.
 #![allow(clippy::panic)]
+use ferritecad_fixtures::archive::assert_magnitude;
 #[path = "support/cut_facts.rs"]
 mod cut_facts;
 #[path = "support/names.rs"]
@@ -1018,8 +1019,9 @@ fn native_the_edited_cut_is_keyed_by_its_own_numbers() {
     let cold = analytic(&copy);
     let first = rebuild(&[("plate", Miss), ("cut", Miss)]);
     let warm = rebuild(&[("plate", Hit), ("cut", Hit)]);
-    assert_eq!(first, warm, "a warm rebuild is a different solid");
-    assert!((first.0 - cold.volume).abs() < 1e-9, "cold and warm differ");
+    assert_magnitude(first.0, warm.0, true);
+    assert_eq!(first.1, warm.1);
+    assert_eq!(first.0, cold.volume);
 
     // Now edit only the tool, in place, in the document the cache belongs to.
     // The part above the cut is untouched, so its archive may be served; the

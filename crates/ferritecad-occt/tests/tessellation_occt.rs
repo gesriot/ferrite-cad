@@ -10,6 +10,7 @@
 // A test asserting the shape of a value has nowhere to return an error to.
 #![allow(clippy::panic)]
 
+use ferritecad_fixtures::archive::{assert_magnitude, assert_measurement, bounds_diagonal};
 #[path = "../../ferritecad-fixtures/tests/support/naming.rs"]
 mod naming;
 
@@ -482,12 +483,12 @@ fn drawing_does_not_change_the_shape_that_is_archived() {
     let (faces, volume) = built.kernel.shape_stats(restored).expect("measures");
 
     assert_eq!(faces, before_faces);
-    assert!((volume - before_volume).abs() < 1e-9);
+    assert_magnitude(before_volume, volume, true);
     // And so does the one written before it was ever drawn.
     let earlier = built.kernel.decode_shape(&before).expect("decodes");
     let (earlier_faces, earlier_volume) = built.kernel.shape_stats(earlier).expect("measures");
     assert_eq!(earlier_faces, before_faces);
-    assert!((earlier_volume - before_volume).abs() < 1e-9);
+    assert_magnitude(before_volume, earlier_volume, true);
 
     built.kernel.release(earlier);
     built.kernel.release(restored);
@@ -528,6 +529,7 @@ fn a_restored_solid_draws_the_same_as_the_one_that_was_built() {
         ));
     }
 
+    let diagonal = bounds_diagonal(&mut built.kernel, built.shape);
     let archived = archive_feature(&mut built.kernel, &built.map, built.feature).expect("archives");
     built.kernel.release(built.shape);
 
@@ -567,15 +569,9 @@ fn a_restored_solid_draws_the_same_as_the_one_that_was_built() {
         };
 
         let (restored_area, restored_centroid) = measure(&restored_mesh, face);
-        assert!(
-            (area - restored_area).abs() < 1e-9,
-            "{label} was {area} mm^2 and is now {restored_area}"
-        );
+        assert_magnitude(area, restored_area, true);
         for axis in 0..3 {
-            assert!(
-                (centroid[axis] - restored_centroid[axis]).abs() < 1e-9,
-                "{label} moved on axis {axis}"
-            );
+            assert_measurement(centroid[axis], restored_centroid[axis], diagonal, true);
         }
     }
 

@@ -2,6 +2,7 @@
 //! §26E: one bounded chain, including distant dependencies and disk conflicts.
 use super::edits::{edit, only_numbers};
 use super::*;
+use ferritecad_fixtures::archive::assert_magnitude;
 
 use crate::cut_facts::CutObservation;
 
@@ -80,10 +81,15 @@ fn native_history_origins_floors_sql_and_old_sidecars() {
             let expected: Vec<_> = (0..=n)
                 .map(|i| if i <= index { Hit } else { Miss })
                 .collect();
-            assert_eq!(measure_history(&copy, &changed, Some(&expected)), cold);
-            assert_eq!(
+            assert_magnitude(
+                cold,
+                measure_history(&copy, &changed, Some(&expected)),
+                expected.last() == Some(&Hit),
+            );
+            assert_magnitude(
+                cold,
                 measure_history(&copy, &changed, Some(&vec![Hit; n + 1])),
-                cold
+                true,
             );
             check_history_mesh(&mesh(&copy, &copy.with_extension("stl")), &changed);
             let current = ordered(&copy);

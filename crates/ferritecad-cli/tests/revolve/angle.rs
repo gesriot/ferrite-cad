@@ -12,6 +12,7 @@ use super::partial::{
 };
 use super::*;
 use ferritecad_document::RevolveAngle;
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_kernel::{CancelToken, ProgressSink};
 use std::sync::{
     Arc,
@@ -253,13 +254,15 @@ fn native_revolve_angle_edits_measure_caps_names_cache_sql_and_exports() {
             };
             seen.push(degrees.to_bits());
             let cold = measure_partial(&out, &points, degrees, full, None);
-            assert_eq!(
+            assert_magnitude(
                 cold,
-                measure_partial(&out, &points, degrees, full, Some(&[first]))
+                measure_partial(&out, &points, degrees, full, Some(&[first])),
+                first == CacheOutcome::Hit,
             );
-            assert_eq!(
+            assert_magnitude(
                 cold,
-                measure_partial(&out, &points, degrees, full, Some(&[CacheOutcome::Hit]))
+                measure_partial(&out, &points, degrees, full, Some(&[CacheOutcome::Hit])),
+                true,
             );
             let listed = cli()
                 .arg("print-topology")

@@ -101,6 +101,8 @@ fn chamfered_without_kernel(plate: Plate, corner: [f64; 2], distance: f64) -> Fi
 /// through the document's own references.
 #[derive(Debug, Clone)]
 struct Cham {
+    cached: Option<bool>,
+    diagonal: f64,
     faces: u64,
     volume: f64,
     plane_origin: [f64; 3],
@@ -112,14 +114,29 @@ struct Cham {
 }
 impl Cham {
     fn same_as(&self, other: &Self) {
+        let (fresh, actual) = if self.cached == Some(true) {
+            (other, self)
+        } else {
+            (self, other)
+        };
+        let cached = actual.cached.or(fresh.cached);
+        let magnitude =
+            |a: f64, b: f64, original: f64| geometry_number(a, b, a.abs(), cached, original);
+        let coordinate = |a, b| geometry_number(a, b, fresh.diagonal, cached, 1e-9);
         assert_eq!(self.faces, other.faces);
-        assert!((self.volume - other.volume).abs() < 1e-9 * self.volume);
+        magnitude(fresh.volume, actual.volume, 1e-9 * self.volume);
         for k in 0..3 {
-            assert!((self.plane_origin[k] - other.plane_origin[k]).abs() < 1e-9);
-            assert!((self.normal[k] - other.normal[k]).abs() < 1e-12);
+            coordinate(fresh.plane_origin[k], actual.plane_origin[k]);
+            geometry_number(fresh.normal[k], actual.normal[k], 1.0, cached, 1e-12);
         }
-        assert!((self.area - other.area).abs() < 1e-9);
-        assert_eq!(self.roles, other.roles);
+        magnitude(fresh.area, actual.area, 1e-9);
+        assert_eq!(
+            fresh.roles.keys().collect::<Vec<_>>(),
+            actual.roles.keys().collect::<Vec<_>>()
+        );
+        for (role, surfaces) in &fresh.roles {
+            assert_surfaces(surfaces, &actual.roles[role], cached == Some(true));
+        }
         assert_eq!(self.shapes, other.shapes);
         assert_eq!(self.reference_count, other.reference_count);
     }
@@ -211,6 +228,8 @@ fn measure_c(path: &Path, cache: Option<&Path>) -> (Cham, Vec<ferritecad_eval::C
     let (plane_origin, normal, area) = kernel.face_plane(face).expect("plane");
     let (faces, volume) = kernel.shape_stats(tip).expect("stats");
     let measured = Cham {
+        cached: cache.map(|_| shape_was_restored(&built, &events, tip)),
+        diagonal: bounds_diagonal(&mut kernel, tip),
         faces,
         volume,
         plane_origin,

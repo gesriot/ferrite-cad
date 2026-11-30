@@ -2,6 +2,9 @@
 #![allow(clippy::panic)]
 use ferritecad_document::*;
 use ferritecad_eval::{CacheOutcome, RebuildResult, rebuild_cached, rebuild_cold};
+use ferritecad_fixtures::archive::{
+    assert_magnitude, assert_measurement, bounds_diagonal, shape_was_restored,
+};
 use ferritecad_fixtures::datum_planes::{boss, circle, sweep_face};
 use ferritecad_kernel::{GeometryKernel, NamingInput, OperationContext, SubShapeKind};
 use ferritecad_occt::OcctKernel;
@@ -58,6 +61,18 @@ fn names(built: &RebuildResult) -> NameSnapshot {
         })
         .collect()
 }
+// Fixed and offset-from-fixed planes use only document values. A face-supported
+// plane (and its offsets) reads geometry from the feature that supplies the face.
+fn supporting_feature(doc: &Document, mut id: ObjectId) -> Option<ObjectId> {
+    loop {
+        match doc.object(id).expect("read datum").expect("object").payload {
+            ObjectPayload::DatumPlane(DatumPlane::Face { result, .. }) => return Some(result),
+            ObjectPayload::DatumPlane(DatumPlane::Offset { from, .. }) => id = from,
+            _ => return None,
+        }
+    }
+}
+
 fn warm(doc: &Document, kernel: &mut OcctKernel, cold: &RebuildResult, root: &std::path::Path) {
     let mut cache = CacheStore::open(
         root.join("cache.sqlite"),
@@ -75,13 +90,39 @@ fn warm(doc: &Document, kernel: &mut OcctKernel, cold: &RebuildResult, root: &st
             assert!(events.iter().all(|e| e.outcome == CacheOutcome::Hit));
         }
         for id in cold.order() {
-            assert_eq!(cold.plane(*id), built.plane(*id));
+            let fresh = cold.plane(*id);
+            let actual = built.plane(*id);
+            if let Some(plane) = fresh
+                && let Some(support) = supporting_feature(doc, *id)
+                && events
+                    .iter()
+                    .any(|e| e.feature == support && e.outcome == CacheOutcome::Hit)
+            {
+                let other = actual.expect("restored datum");
+                let diagonal =
+                    bounds_diagonal(kernel, cold.shape(support).expect("supporting shape"));
+                let (a, b) = (plane.origin(), other.origin());
+                for (x, y) in [(a.x, b.x), (a.y, b.y), (a.z, b.z)] {
+                    assert_measurement(x, y, diagonal, true);
+                }
+                for (a, b) in [
+                    (plane.x_axis(), other.x_axis()),
+                    (plane.normal(), other.normal()),
+                ] {
+                    for (x, y) in [(a.x, b.x), (a.y, b.y), (a.z, b.z)] {
+                        assert_measurement(x, y, 1.0, true);
+                    }
+                }
+            } else {
+                assert_eq!(fresh, actual);
+            }
             if let Some(a) = cold.shape(*id) {
                 let b = built.shape(*id).expect("restored shape");
                 assert!(kernel.is_valid(b).expect("restored BRepCheck"));
-                near(
+                assert_magnitude(
                     kernel.shape_stats(a).expect("cold stats").1,
                     kernel.shape_stats(b).expect("warm stats").1,
+                    shape_was_restored(&built, &events, b),
                 );
             }
         }

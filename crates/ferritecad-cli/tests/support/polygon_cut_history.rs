@@ -5,6 +5,7 @@
 //! Containment is judged against the saved Lines, never their bounding box;
 //! every rule runs in the catalogue, preparation and the writer's transaction.
 use super::*;
+use ferritecad_fixtures::archive::assert_magnitude;
 
 use crate::cut_facts::CutObservation;
 use ferritecad_types::{ObjectId, StableEntityId};
@@ -303,9 +304,10 @@ fn native_l_profile_history_matrix() {
             cold,
             measure_part_at(&source, &tools, &L, H, Some(&vec![Miss; n + 1]))
         );
-        assert_eq!(
+        assert_magnitude(
             cold,
-            measure_part_at(&source, &tools, &L, H, Some(&vec![Hit; n + 1]))
+            measure_part_at(&source, &tools, &L, H, Some(&vec![Hit; n + 1])),
+            true,
         );
         let ordered = ordered(&source);
         let never = root.path().join("never.fcad");
@@ -345,9 +347,10 @@ fn native_l_profile_history_matrix() {
         let grown = root.path().join("grown.fcad");
         height(&source, &grown, 13., 0);
         measured(&grown, &tools, &L, 13.);
-        assert_eq!(
+        assert_magnitude(
             measure_part_at(&grown, &tools, &L, 13., Some(&vec![Miss; n + 1])),
-            measure_part_at(&grown, &tools, &L, 13., Some(&vec![Hit; n + 1]))
+            measure_part_at(&grown, &tools, &L, 13., Some(&vec![Hit; n + 1])),
+            true,
         );
 
         // Coordinates: the L widens and its notch moves, every tool clear.

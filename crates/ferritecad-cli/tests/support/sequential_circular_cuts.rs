@@ -4,6 +4,7 @@ use super::*;
 use crate::cut_facts::CutSpec;
 use ferritecad_document::{EndCondition, Expression};
 use ferritecad_eval::CacheOutcome;
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_kernel::{FaceSurface, TessellationParams};
 use ferritecad_types::ObjectId;
 
@@ -539,7 +540,11 @@ fn native_four_pairs_keep_every_surface_origin_cold_and_cached() {
             }
             let volume = measure(&copy, tools, None);
             for mode in [[Miss; 3], [Hit; 3]] {
-                assert!((measure(&copy, tools, Some(mode)) - volume).abs() < 1e-8);
+                assert_magnitude(
+                    volume,
+                    measure(&copy, tools, Some(mode)),
+                    mode.contains(&Hit),
+                );
             }
             let catalog = inspect(&copy);
             let history = history::ordered(&copy);

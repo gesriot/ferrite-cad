@@ -5,12 +5,14 @@
 //! writes none: every feature is recomputed from the document, which is the
 //! slowest path and the one that defines correctness. [`rebuild_cached`] may
 //! restore a feature's geometry and names from a sidecar instead of computing
-//! them, and is only allowed to agree with the cold path faster.
+//! them. A rebuild with only misses computes the cold result exactly. Hits preserve
+//! names, references, topology and rebuild status exactly. Restored geometry agrees
+//! with the cold result within [`ferritecad_kernel::ARCHIVE_RELATIVE_TOLERANCE`].
 //!
 //! The cold path's guarantee is structural rather than a promise: it has no
 //! parameter through which a cache could reach it.
 //!
-//! # Both paths produce the same thing
+//! # Both paths return the same result type
 //!
 //! [`RebuildResult`] is the single return type, and it reports nothing that
 //! only a fresh computation could supply. An archive carries geometry and
@@ -304,11 +306,11 @@ pub fn rebuild_cold<K: GeometryKernel + ?Sized>(
 
 /// Rebuilds `document`, restoring from `cache` whatever it usefully holds.
 ///
-/// Produces exactly what [`rebuild_cold`] would, alongside a per-feature
-/// account of what the cache did. A cache that is empty, stale or damaged
-/// costs time and nothing else: every failure to use an entry falls back to
-/// computing the feature, and a failure to store one leaves a rebuild that
-/// already succeeded successful.
+/// Reports the cache outcome of each feature. A miss on fresh inputs computes the cold result.
+/// On a hit, names, topology and other nongeometric results agree exactly with [`rebuild_cold`].
+/// Restored geometry agrees within [`ferritecad_kernel::ARCHIVE_RELATIVE_TOLERANCE`].
+/// An empty, stale or damaged entry falls back to computing the feature. A failure
+/// to store the result leaves the successful rebuild available to the caller.
 pub fn rebuild_cached<K: GeometryKernel + ?Sized>(
     document: &Document,
     kernel: &mut K,

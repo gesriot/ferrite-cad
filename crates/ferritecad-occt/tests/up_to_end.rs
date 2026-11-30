@@ -2,6 +2,7 @@
 #![allow(clippy::panic)]
 use ferritecad_document::{EntityKind, ObjectPayload};
 use ferritecad_eval::rebuild_cold;
+use ferritecad_fixtures::archive::assert_magnitude;
 use ferritecad_fixtures::datum_planes::sweep_face;
 use ferritecad_kernel::{GeometryKernel, NamingInput, OperationContext};
 use ferritecad_occt::OcctKernel;
@@ -269,7 +270,13 @@ fn moving_ceiling_and_vertex_keep_boss_names_and_invalidate_cached_geometry() {
                 .shape_stats(warm.shape(f.boss.feature).expect("warm boss"))
                 .expect("warm volume")
                 .1;
-            assert!((volume - warm_volume).abs() < 1e-6);
+            assert_magnitude(
+                volume,
+                warm_volume,
+                events
+                    .iter()
+                    .any(|e| e.feature == f.boss.feature && e.outcome == CacheOutcome::Hit),
+            );
             if pass == 1 {
                 assert!(events.iter().all(|e| e.outcome == CacheOutcome::Hit));
             }

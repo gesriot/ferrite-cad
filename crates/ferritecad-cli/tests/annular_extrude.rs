@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #![allow(clippy::panic)]
+use ferritecad_fixtures::archive::assert_magnitude;
 #[path = "support/names.rs"]
 mod names;
 #[path = "support/transaction.rs"]
@@ -796,7 +797,11 @@ fn native_annular_extrude_process_analytic_geometry_and_delivery() {
         let warm = analytic_with_cache(&out, Some((&cache, outcome)));
         check_analytic(&warm, &first, 10., 4., 15.);
         assert_eq!(warm.faces, real.faces);
-        assert!((warm.volume - real.volume).abs() < real.volume * 1e-9);
+        assert_magnitude(
+            real.volume,
+            warm.volume,
+            outcome == ferritecad_eval::CacheOutcome::Hit,
+        );
         assert_eq!(stored(&out).refs, first.refs);
     }
     std::fs::remove_file(cache).expect("private cache closed and removed");

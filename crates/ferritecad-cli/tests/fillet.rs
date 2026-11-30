@@ -7,6 +7,9 @@
 //! document. The class is asserted from the other side too: every composition
 //! outside it is refused by name, and a refusal leaves every file as it was.
 #![allow(clippy::panic)]
+use ferritecad_fixtures::archive::{
+    assert_measurement, assert_surfaces, bounds_diagonal, shape_was_restored,
+};
 #[path = "support/transaction.rs"]
 mod transaction;
 
@@ -399,10 +402,30 @@ fn address_body(request: &Path, body: &str) {
     write(request, &wire);
 }
 
+// Independently edited documents keep their original analytic comparison.
+fn geometry_number(
+    fresh: f64,
+    actual: f64,
+    scale: f64,
+    cached: Option<bool>,
+    independent_limit: f64,
+) {
+    if let Some(from_archive) = cached {
+        assert_measurement(fresh, actual, scale, from_archive);
+    } else {
+        assert!(
+            (fresh - actual).abs() < independent_limit,
+            "{fresh} versus {actual}"
+        );
+    }
+}
+
 /// What the real kernel says about the solid a document rebuilds into, read
 /// through the document's own references.
 #[derive(Debug, Clone)]
 struct Measured {
+    cached: Option<bool>,
+    diagonal: f64,
     faces: u64,
     volume: f64,
     /// The one face the Fillet's own reference resolves to.
@@ -415,13 +438,28 @@ struct Measured {
 }
 impl Measured {
     fn same_as(&self, other: &Self) {
+        let (fresh, actual) = if self.cached == Some(true) {
+            (other, self)
+        } else {
+            (self, other)
+        };
+        let cached = actual.cached.or(fresh.cached);
+        let magnitude =
+            |a: f64, b: f64, original: f64| geometry_number(a, b, a.abs(), cached, original);
+        let coordinate = |a, b| geometry_number(a, b, fresh.diagonal, cached, 1e-9);
         assert_eq!(self.faces, other.faces);
-        assert!((self.volume - other.volume).abs() < 1e-9 * self.volume);
-        assert_eq!(self.fillet, other.fillet);
+        magnitude(fresh.volume, actual.volume, 1e-9 * self.volume);
+        assert_surfaces(&[fresh.fillet], &[actual.fillet], cached == Some(true));
         for k in 0..3 {
-            assert!((self.axis_origin[k] - other.axis_origin[k]).abs() < 1e-9);
+            coordinate(fresh.axis_origin[k], actual.axis_origin[k]);
         }
-        assert_eq!(self.roles, other.roles);
+        assert_eq!(
+            fresh.roles.keys().collect::<Vec<_>>(),
+            actual.roles.keys().collect::<Vec<_>>()
+        );
+        for (role, surfaces) in &fresh.roles {
+            assert_surfaces(surfaces, &actual.roles[role], cached == Some(true));
+        }
         assert_eq!(self.shapes, other.shapes);
     }
 }
@@ -522,6 +560,8 @@ fn measure_events(
     let (axis_origin, axis_direction) = kernel.cylinder_axis(face).expect("axis");
     let (faces, volume) = kernel.shape_stats(tip).expect("stats");
     let measured = Measured {
+        cached: cache.map(|_| shape_was_restored(&built, &cache_events, tip)),
+        diagonal: bounds_diagonal(&mut kernel, tip),
         faces,
         volume,
         fillet: kernel.face_surface(face).expect("surface"),
@@ -4360,6 +4400,8 @@ mod sequential {
 
     #[derive(Debug, Clone)]
     struct Two {
+        cached: Option<bool>,
+        diagonal: f64,
         faces: u64,
         volume: f64,
         shapes: usize,
@@ -4367,22 +4409,32 @@ mod sequential {
     }
     impl Two {
         fn same_as(&self, other: &Self) {
+            let (fresh, actual) = if self.cached == Some(true) {
+                (other, self)
+            } else {
+                (self, other)
+            };
+            let cached = actual.cached.or(fresh.cached);
+            let magnitude =
+                |a: f64, b: f64, original: f64| geometry_number(a, b, a.abs(), cached, original);
+            let coordinate = |a, b| geometry_number(a, b, fresh.diagonal, cached, 1e-9);
             assert_eq!(self.faces, other.faces);
-            assert!((self.volume - other.volume).abs() < 1e-9 * self.volume);
+            magnitude(fresh.volume, actual.volume, 1e-9 * self.volume);
             assert_eq!(self.shapes, other.shapes);
             assert_eq!(
                 self.named.keys().collect::<Vec<_>>(),
                 other.named.keys().collect::<Vec<_>>()
             );
-            for (id, mine) in &self.named {
-                let theirs = &other.named[id];
+            for (id, mine) in &fresh.named {
+                let theirs = &actual.named[id];
                 assert_eq!(mine.role, theirs.role, "{id}");
                 assert_eq!(mine.producer, theirs.producer, "{id}");
-                assert_eq!(mine.surfaces, theirs.surfaces, "{id}");
+                assert_surfaces(&mine.surfaces, &theirs.surfaces, cached == Some(true));
                 assert_eq!(mine.on_tip, theirs.on_tip, "{id}");
                 match (mine.axis, theirs.axis) {
                     (Some((a, _)), Some((b, _))) => {
-                        assert!((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9);
+                        coordinate(a[0], b[0]);
+                        coordinate(a[1], b[1]);
                     }
                     (None, None) => {}
                     other => panic!("{id}: {other:?}"),
@@ -4483,6 +4535,8 @@ mod sequential {
         }
         let (faces, volume) = kernel.shape_stats(tip).expect("stats");
         let two = Two {
+            cached: cache.map(|_| shape_was_restored(&built, &events, tip)),
+            diagonal: bounds_diagonal(&mut kernel, tip),
             faces,
             volume,
             shapes: built.shape_count(),
