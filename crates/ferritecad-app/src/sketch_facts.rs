@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: MIT
+use ferritecad_document::ObjectPayload;
+use ferritecad_kernel::SketchPlane;
 use ferritecad_types::{ObjectId, Result};
+
+/// The accepted drawing, or the built datum frame for editing stored curves.
+pub(crate) enum SketchStart {
+    Built,
+    Stored(SketchPlane),
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Source {
@@ -30,6 +38,23 @@ impl std::ops::DerefMut for Source {
     }
 }
 impl Source {
+    pub(crate) fn sketch_start(&self, id: ObjectId) -> Option<SketchStart> {
+        if self.refusal.is_some() {
+            return None;
+        }
+        if self.built_sketches.contains(&id) {
+            return Some(SketchStart::Built);
+        }
+        let object = self.objects.iter().find(|object| object.id == id)?;
+        let ObjectPayload::Sketch(sketch) = &object.payload else {
+            return None;
+        };
+        self.datum_planes
+            .iter()
+            .find(|(plane, _)| *plane == sketch.plane)
+            .map(|(_, frame)| SketchStart::Stored(*frame))
+    }
+
     #[cfg(test)]
     pub(crate) fn read(document: &ferritecad_document::Document) -> Result<Self> {
         ferritecad_document::ExtrudeEditSource::read(document).map(Self::from)

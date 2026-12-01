@@ -30,12 +30,16 @@ impl Accepted {
         }
     }
 
+    pub(crate) fn matches_version(&self, version: DocumentVersion) -> bool {
+        self.version == Some(version)
+    }
+
     pub(crate) fn presentation(
         &self,
         source: &ExtrudeEditSource,
         id: ferritecad_types::ObjectId,
     ) -> Option<&SketchPresentation> {
-        (self.version == Some(source.version)).then_some(())?;
+        self.matches_version(source.version).then_some(())?;
         self.presentations.iter().find(|p| p.sketch() == id)
     }
 

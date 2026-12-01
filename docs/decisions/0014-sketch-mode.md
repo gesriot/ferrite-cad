@@ -14,19 +14,20 @@ Drafts remain in memory and are not crash recovery data.
 
 ## Entry and accepted facts
 
-Offer Edit sketch on a Sketch with a presentation in the accepted scene, and New
-sketch on a DatumPlane. The Model panel also offers New sketch under the same
-command availability answer. Existing editors and their recognizers remain intact.
+Offer Edit sketch on a built sketch and New sketch on a DatumPlane. An unbuilt sketch
+on a built datum plane opens at its stored coordinates with the evaluator's diagnosis.
+The Model panel also offers New sketch under the same command availability answer.
+Existing editors and their recognizers remain intact.
 New drawings choose a stored datum or an absent standard XY, XZ or YZ plane.
 The plane may change while the draft is empty. Reuse an exactly matching fixed
 plane; otherwise Finish creates the chosen standard plane before its sketch.
 
-An existing draft begins with the accepted presentation's identities, geometry,
+A built sketch opens with the accepted presentation's identities, geometry,
 construction flags and resolved plane. These are the solved coordinates the
 profile reader saw. Keep stored geometry separately for computing changes: an
 untouched curve's solved coordinates never become a saved coordinate edit. Carry
-resolved datum planes from the same rebuild to the scene; do not evaluate planes
-or solve constraints in the window.
+resolved datum planes from the same rebuild to the scene. The evaluator owns plane
+resolution and constraint solving.
 
 Entry and Look at sketch orient the camera along the plane normal with its Y axis
 up, retaining camera target and distance. Leaving the form keeps that camera.

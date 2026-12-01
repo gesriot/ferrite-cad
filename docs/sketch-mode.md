@@ -1,10 +1,17 @@
 # Draw a sketch in the viewport
 
-Choose **Edit sketch…** on a built sketch in the Model tree, or **New sketch…** on a
-plane. The **New sketch…** button above the tree also opens an empty drawing. For a
-new sketch, choose any document plane or an available XY, XZ or YZ plane. The plane
-can change while the draft is empty. Finish creates a missing standard plane with
-the sketch, using the smallest unused name `Sketch n`.
+Choose **Edit sketch…** on a sketch in the Model tree, or **New sketch…** on a
+plane. The **New sketch…** button above the tree also opens an empty drawing. For
+a new sketch, choose any document plane or an available XY, XZ or YZ plane. The
+plane can change while the draft is empty. Finish creates a missing standard plane
+with the sketch, using the smallest unused name `Sketch n`.
+
+If a sketch failed and its datum plane was built, **Edit sketch…** opens its stored
+curves and constraints and shows the solver's diagnosis. Select a conflicting
+constraint label and press **Delete**. The draft accepts the change when the
+remaining constraints can be solved. While the drawing cannot be solved, **Finish**
+shows the diagnosis and keeps the draft open at the same document version. Opening
+a document with saved sketch constraints currently requires a build with PlaneGCS.
 
 The camera looks along the sketch normal with its Y axis upwards. **Look at
 sketch** restores this view; orbit, pan and zoom work as usual. Drawing from an
@@ -107,8 +114,8 @@ Undo step. Finish predicts the rebuilt sketch from its saved coordinates. It wri
 coordinates only where needed to keep the shown drawing, including curves freed by
 removing a constraint. If it cannot reproduce the preview, it leaves the form open
 and shows `Finish would not keep the drawing as shown; the solver settles elsewhere.`
-Finishing an unchanged existing sketch closes the form without a version; finishing a
-new empty sketch creates it.
+Finishing an unchanged, solvable sketch closes the form without a version. Finishing
+a new empty sketch creates it.
 
 If the rebuild refuses a change, the form shows the full reason and keeps the
 draft and its Undo history. For example, removing a side from a profile used by a

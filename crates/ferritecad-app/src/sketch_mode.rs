@@ -16,7 +16,8 @@ pub(crate) use integration::{input_editable, sync};
 #[cfg(test)]
 pub(crate) mod tests;
 
-use crate::{sketch::accepted::Accepted, sketch_facts::Source};
+use crate::sketch::accepted::Accepted;
+use crate::sketch_facts::{SketchStart, Source};
 use draft::{Draft, Pending, Plane, Tool};
 use ferritecad_document::{DocumentVersion, ObjectPayload, Point2, SketchCurve};
 use ferritecad_jobs::EditRequest;
@@ -60,10 +61,10 @@ impl Editor {
         accepted: &Accepted,
         id: ObjectId,
     ) -> bool {
-        if self.active() || source.refusal.is_some() {
+        if self.active() || !accepted.matches_version(source.version) {
             return false;
         }
-        let Some(presentation) = accepted.presentation(source, id) else {
+        let Some(start) = source.sketch_start(id) else {
             return false;
         };
         let Some(object) = source.objects.iter().find(|o| o.id == id) else {
@@ -71,6 +72,35 @@ impl Editor {
         };
         let ObjectPayload::Sketch(stored) = &object.payload else {
             return false;
+        };
+        let (frame, curves, report, message) = match start {
+            SketchStart::Built => {
+                let Some(drawing) = accepted.presentation(source, id) else {
+                    return false;
+                };
+                let curves = drawing
+                    .curves()
+                    .iter()
+                    .map(|c| SketchCurve {
+                        id: c.id(),
+                        construction: c.is_construction(),
+                        geometry: c.geometry().clone(),
+                    })
+                    .collect();
+                let report = source
+                    .sketch_reports
+                    .iter()
+                    .find(|(key, _)| *key == id)
+                    .map(|(_, report)| report.clone());
+                (drawing.plane(), curves, report, String::new())
+            }
+            SketchStart::Stored(frame) => {
+                let (report, message) = match draft::solve_drawing(stored, id) {
+                    Ok(answer) => (answer.map(|(_, report)| report), String::new()),
+                    Err(reason) => (None, reason),
+                };
+                (frame, stored.curves.clone(), report, message)
+            }
         };
         let mut draft = Draft::new(
             object.name.clone().unwrap_or_else(|| "Sketch".into()),
@@ -82,30 +112,17 @@ impl Editor {
                     .find(|o| o.id == stored.plane)
                     .and_then(|o| o.name.clone())
                     .unwrap_or_else(|| "Datum plane".into()),
-                frame: Some(presentation.plane()),
+                frame: Some(frame),
                 addition: None,
             }],
             None,
         );
         draft.sketch = id;
-        draft.state.report = source
-            .sketch_reports
-            .iter()
-            .find(|(key, _)| *key == id)
-            .map(|(_, report)| report.clone());
+        draft.state.report = report;
+        draft.message = message;
         draft.state.constraints = stored.constraints.clone();
         draft.original = Some(stored.clone());
-        draft.open_curves(
-            presentation
-                .curves()
-                .iter()
-                .map(|c| SketchCurve {
-                    id: c.id(),
-                    construction: c.is_construction(),
-                    geometry: c.geometry().clone(),
-                })
-                .collect(),
-        );
+        draft.open_curves(curves);
         self.open(path, source.version, draft);
         true
     }
