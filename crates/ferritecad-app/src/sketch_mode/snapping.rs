@@ -91,6 +91,18 @@ mod tests {
     }
 
     #[test]
+    fn every_enabled_grid_step_rounds_to_positive_zero_from_below() {
+        for (grid, step) in [
+            (Snap::Tenth, 0.1),
+            (Snap::One, 1.),
+            (Snap::Five, 5.),
+            (Snap::Ten, 10.),
+        ] {
+            assert_eq!(grid.round(-step / 4.).to_bits(), 0, "{}", grid.label());
+        }
+    }
+
+    #[test]
     fn an_object_beats_a_guide_and_a_guide_keeps_the_exact_anchor_coordinate() {
         let plane = SketchPlane::world_xy();
         let mut camera = Camera::new();

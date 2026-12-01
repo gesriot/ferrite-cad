@@ -268,15 +268,7 @@ fn pointer(forms: &mut Forms, input: &mut ViewportInput, p: Point2) -> egui::Pos
         p,
     )
     .expect("screen");
-    let (mut x, mut y) = input.region().window((pixel[0] as f32, pixel[1] as f32));
-    // Aim at the positive side of the same zero node in physical pixel precision.
-    // A negative projection residue otherwise rounds to the distinct stored -0.0.
-    if p.x == 0. {
-        x = x.next_up();
-    }
-    if p.y == 0. {
-        y = y.next_down();
-    }
+    let (x, y) = input.region().window((pixel[0] as f32, pixel[1] as f32));
     event(
         forms,
         input,

@@ -1367,8 +1367,8 @@ pub(crate) mod tests {
     /// on, with every identity replaced by what it is linked to.
     ///
     /// Identities are not deleted: they are resolved. An object is named by
-    /// what the document calls it, a sketch segment by its place in the
-    /// profile, and every reference to either is rewritten the same way — so a
+    /// what the document calls it, and sketch segments and constraints by their
+    /// positions in the sketch. References are rewritten the same way — so a
     /// reference that pointed at the wrong segment, an edge that pointed at
     /// the wrong object, or a role attached to the wrong feature all change
     /// this value. Two graphs with their identity fields simply removed would
@@ -1429,10 +1429,17 @@ pub(crate) mod tests {
         };
 
         let mut segment_at = Vec::new();
+        let mut constraint_at = Vec::new();
         for object in &objects {
             if let ObjectPayload::Sketch(sketch) = &object.payload {
                 for (index, curve) in sketch.curves.iter().enumerate() {
                     segment_at.push((curve.id, format!("{}/segment {index}", name_of(object.id))));
+                }
+                for (index, constraint) in sketch.constraints.iter().enumerate() {
+                    constraint_at.push((
+                        constraint.id,
+                        format!("{}/constraint {index}", name_of(object.id)),
+                    ));
                 }
             }
         }
@@ -1536,6 +1543,9 @@ pub(crate) mod tests {
                 }
                 for (id, place) in &segment_at {
                     full = full.replace(&id.to_string(), &format!("segment:{place}"));
+                }
+                for (id, place) in &constraint_at {
+                    full = full.replace(&id.to_string(), &format!("constraint:{place}"));
                 }
                 full
             })

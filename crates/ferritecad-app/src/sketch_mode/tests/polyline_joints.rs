@@ -6,6 +6,7 @@ use super::*;
 use crate::sessions::tests::tabs::Drawn;
 use crate::sketch::drag_tests::sql_facts;
 use ferritecad_document::{Document, EndCondition, Expression, FeatureAddition, SolidOperation};
+use ferritecad_kernel::OperationContext;
 use ferritecad_ui::ModelEdit;
 
 fn joint(from: StableEntityId, to: StableEntityId) -> SketchConstraintRule {
@@ -29,12 +30,19 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
     ui.press(&mut w, "Line", false);
     let corners = [
         point(-9., -8.),
-        point(9., -8.),
-        point(9., 8.),
+        point(0., -8.),
+        point(0., 8.),
         point(-9., 8.),
     ];
     let bits = |p: Point2| [p.x.to_bits(), p.y.to_bits()];
-    for (n, p) in corners.into_iter().chain([corners[0]]).enumerate() {
+    let clicks = [
+        corners[0],
+        point(-0.25, -8.),
+        point(-0.25, 8.),
+        corners[3],
+        corners[0],
+    ];
+    for (n, p) in clicks.into_iter().enumerate() {
         click(&mut w, p, false);
         let d = draft(&w);
         assert_eq!(d.state.curves.len(), n, "{}", d.message);
@@ -135,7 +143,7 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
     assert_eq!(request.changes, expected);
     assert!(apply(&mut w, request));
     enter(&mut w, sketch, ModelEdit::Sketch);
-    click(&mut w, point(0., -8.), false);
+    click(&mut w, point(-4.5, -8.), false);
     ui.press(&mut w, "Delete", true);
     assert_eq!(
         draft(&w).removed_constraints().len(),
@@ -154,17 +162,34 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
     cli_edit(&f.path, &peer, before, &expected);
     let accepted = w.sessions.export_path().expect("published drawing");
     assert_eq!(sql_facts(&accepted), sql_facts(&peer));
-    let objects = |p| {
-        Document::open_read_only(p)
-            .expect("open")
-            .objects()
-            .expect("objects")
+    let document = Document::open_read_only(&accepted).expect("window document");
+    let other = Document::open_read_only(&peer).expect("CLI document");
+    let peer_version = ferritecad_document::DocumentVersion {
+        document_id: other.meta().document_id,
+        content: other.content_version().expect("CLI content version"),
     };
-    assert_eq!(objects(&accepted), objects(&peer));
     assert_eq!(
-        w.picture(&accepted).expect("cold window"),
-        w.picture(&peer).expect("cold CLI")
+        document.objects().expect("objects"),
+        other.objects().expect("CLI objects")
     );
+    assert_eq!(
+        document.dependencies().expect("links"),
+        other.dependencies().expect("CLI links")
+    );
+    let source = w.scene.edit_source.as_ref().expect("accepted catalogue");
+    let drawing = w
+        .scene
+        .sketches
+        .presentation(source, sketch)
+        .expect("accepted drawing");
+    for file in [document, other] {
+        let mut kernel = ferritecad_occt::OcctKernel::new().expect("native kernel");
+        let cold = ferritecad_eval::rebuild_cold(&file, &mut kernel, &OperationContext::default())
+            .expect("independent cold rebuild");
+        assert!(cold.report().all_built());
+        assert_eq!(cold.sketch_presentation(sketch), Some(drawing));
+        cold.release_all(&mut kernel);
+    }
     let body = EditChange::AddBody {
         object: f.body,
         name: Some("Body 1".into()),
@@ -182,7 +207,7 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
     };
     let solid = f.root.path().join("cli-solid.fcad");
     let rev = version(&w);
-    cli_edit(&peer, &solid, rev, std::slice::from_ref(&body));
+    cli_edit(&peer, &solid, peer_version, std::slice::from_ref(&body));
     assert!(apply(
         &mut w,
         EditRequest {
