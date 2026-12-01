@@ -640,6 +640,14 @@ if [ -z "$staging" ]; then
         while IFS=$'\t' read -r t path owner kind; do
             [ "$t" = "$triple" ] || continue
             case "$path" in
+                licenses/occt/LICENSE_LGPL_21.txt | licenses/occt/OCCT_LGPL_EXCEPTION.txt)
+                    case "$owner:$kind" in
+                        native+occt@*:component) ;;
+                        *) fail "$triple: $path must belong to the linked OCCT component" ;;
+                    esac
+                    continue ;;
+            esac
+            case "$path" in
                 "$bin_dir"/* | "$lib_dir"/*) ;;
                 *) grep -Fxq "$path" "$work/bundle-files.txt" \
                     || fail "$triple: $path is under neither $bin_dir nor $lib_dir and is not \
@@ -738,8 +746,20 @@ if [ -n "$staging" ]; then
             "$inventory" | native_strip_cr)"
 
         check
+        if awk '$1 == "dep" && $4 == "occt" { found = 1 } END { exit !found }' \
+                "${closures[@]}"; then
+            fail "$triple: Open CASCADE appears as a separate runtime library"
+        fi
+
+        check
         while IFS=$'\t' read -r path owner kind; do
             [ "$kind" = component ] || continue
+            case "$path" in
+                licenses/occt/LICENSE_LGPL_21.txt | licenses/occt/OCCT_LGPL_EXCEPTION.txt)
+                    [ "$owner" = "$occt_id" ] \
+                        || fail "$triple: $path is not owned by the pinned OCCT component"
+                    continue ;;
+            esac
             base="${path##*/}"
             class="$(awk -F'\t' -v b="$base" '$2 == b { print $1 }' "$work/classified.tsv" \
                 | LC_ALL=C sort -u)"
@@ -748,7 +768,6 @@ if [ -n "$staging" ]; then
                 continue
             fi
             case "$class" in
-                occt)     expect="$occt_id" ;;
                 planegcs) expect="$planegcs_id" ;;
                 system)
                     fail "$triple: $base is a system library and the delivery must not carry it"
@@ -771,25 +790,22 @@ if [ -n "$staging" ]; then
             fi
         done < "$work/classified.tsv"
 
-        # loaded-by, in both directions, against the same reports.
+        # PlaneGCS loaded-by, in both directions, against the same reports.
         check
         for pair in "viewer:ferritecad-viewer" "cli:ferritecad"; do
             label="${pair%%:*}"; binary="${pair#*:}"
-            for owner in occt planegcs; do
-                id="$occt_id"; [ "$owner" = occt ] || id="$planegcs_id"
-                declared="$(jq -r --arg i "$id" --arg b "$binary" \
-                    '(.components // [])[] | select(.id == $i) | .loadedBy | index($b) | tostring' \
-                    "$inventory" | native_strip_cr)"
-                measured=no
-                awk -v l="$label" -v c="$owner" '$1 == "dep" && $2 == l && $4 == c { found = 1 }
-                     END { exit found ? 0 : 1 }' "${closures[@]}" && measured=yes
-                if [ "$measured" = yes ] && [ "$declared" = null ]; then
-                    fail "$triple: the closure shows $binary loading $owner and the inventory does not say so"
-                fi
-                if [ "$measured" = no ] && [ "$declared" != null ]; then
-                    fail "$triple: the inventory says $binary loads $owner and the closure of $label does not"
-                fi
-            done
+            declared="$(jq -r --arg i "$planegcs_id" --arg b "$binary" \
+                '(.components // [])[] | select(.id == $i) | .loadedBy | index($b) | tostring' \
+                "$inventory" | native_strip_cr)"
+            measured=no
+            awk -v l="$label" '$1 == "dep" && $2 == l && $4 == "planegcs" { found = 1 }
+                 END { exit found ? 0 : 1 }' "${closures[@]}" && measured=yes
+            if [ "$measured" = yes ] && [ "$declared" = null ]; then
+                fail "$triple: the closure shows $binary loading planegcs and the inventory does not say so"
+            fi
+            if [ "$measured" = no ] && [ "$declared" != null ]; then
+                fail "$triple: the inventory says $binary loads planegcs and the closure of $label does not"
+            fi
         done
     fi
 

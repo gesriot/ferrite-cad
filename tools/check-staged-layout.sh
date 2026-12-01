@@ -199,10 +199,10 @@ case "$platform" in
 esac
 [ -f "$planegcs" ] || die "no staged planegcs at $planegcs"
 
-find "$staging/$expected_lib" -type f \( -name 'libTK*' -o -name 'TK*.dll' \) \
+find "$staging" -type f \( -name 'libTK*' -o -name 'TK*.dll' \) \
     | LC_ALL=C sort > "$work/toolkits"
-[ -s "$work/toolkits" ] || die 'the staged layout carries no Open CASCADE toolkit'
-fact "layout toolkits=$(wc -l < "$work/toolkits" | tr -d ' ')"
+[ ! -s "$work/toolkits" ] || die 'the staged layout carries a separate Open CASCADE toolkit'
+fact "layout separate-occt-toolkits=0"
 
 # A run that died between taking a library away and putting it back leaves a
 # layout that is not the one it claims to be, and every check below would be
@@ -216,10 +216,6 @@ took away and never put back:" >&2
     echo "Stage it again rather than running against the leftovers." >&2
     exit 1
 fi
-
-# The inspector that says which libraries a binary names for itself, and on
-# Windows the only way to ask at all. tools/runtime-probe.sh owns both.
-runtime_probe_require_inspector "$platform"
 
 # ---------------------------------------------------------------------------
 # No staged file may name a directory that no longer exists.
@@ -320,15 +316,9 @@ runtime_probe_hidden_must_stop "$work/hidden.txt" "$planegcs" 'the staged viewer
     "$viewer" --solver-info
 fact "staged viewer hidden-planegcs started=false"
 
-# Which toolkit to take away, and whether this platform still has a transitive
-# one to take. tools/runtime-probe.sh owns that choice so that this gate and
-# the one on the extracted archive cannot answer it differently.
-runtime_probe_choose_toolkit "$platform" "$cli" "$work/toolkits"
-echo "the Open CASCADE toolkit under test is $(basename "$runtime_probe_toolkit") (${runtime_probe_reach})"
-
-runtime_probe_hidden_must_stop "$work/hidden.txt" "$runtime_probe_toolkit" \
-    'the staged command line tool' "$cli" rebuild "$work/document.fcad" --cold
-fact "staged cli hidden-occt-toolkit started=false reach=${runtime_probe_reach}"
+# A successful cold rebuild after all build directories were removed, with no
+# toolkit beside the executable, proves the embedded kernel actually ran.
+fact "staged cli static-occt-rebuild=true"
 
 # ---------------------------------------------------------------------------
 # Restored, and passing again. A gate that only ever saw the broken state

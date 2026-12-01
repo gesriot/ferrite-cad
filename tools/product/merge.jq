@@ -109,6 +109,20 @@ $fragment[0] as $frag
         + [(.stagedFilenames[$target] // [])[] | prop($p + "staged-file"; .)])}
    | finish])                                               as $runtime
 
+# Static native code is part of each named executable, with no staged toolkit
+# file. Its source identity remains a distinct product component.
+| ([$mine[] | select(.role == "linked-native")
+   | {"bom-ref": .id,
+      type: "library",
+      name: .name,
+      version: .version,
+      scope: "required",
+      externalReferences: [source_reference],
+      properties: (common_properties + source_properties
+        + [prop($p + "linkage"; "static")]
+        + [.linkedInto[] | prop($p + "linked-into"; .)])}
+   | finish])                                               as $linked
+
 # An input that only ever takes part in a build. `build-input-of` says what
 # consumes it and `produced-by` says what emits it, and those are two different
 # questions: the Windows import library is produced by the planegcs build and
@@ -145,7 +159,7 @@ $fragment[0] as $frag
         + [.embeddedIn[] | prop($p + "embedded-in"; .)])}
    | finish])                                               as $assets
 
-| ($runtime + $inputs + $assets)                            as $added
+| ($runtime + $linked + $inputs + $assets)                  as $added
 
 # --- the edges the inventory's relationships mean ---------------------------
 #
@@ -156,6 +170,8 @@ $fragment[0] as $frag
 
 | ([$mine[] | select(.role == "runtime-native")
     | .id as $id | .loadedBy[] | {from: binary_ref(.), to: $id}]
+   + [$mine[] | select(.role == "linked-native")
+      | .id as $id | .linkedInto[] | {from: binary_ref(.), to: $id}]
    + [$mine[] | select(.role == "embedded-asset")
       | .id as $id
       | (.embeddedIn[] | {from: binary_ref(.), to: $id}),

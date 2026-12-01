@@ -71,7 +71,8 @@
           "version",
           "rustFragmentRef",
           "stagedFilenames",
-          "loads"
+          "loads",
+          "links"
         ],
         "properties": {
           "binary": { "type": "string", "minLength": 1 },
@@ -84,6 +85,11 @@
           },
           "stagedFilenames": { "$ref": "#/definitions/filenamesByTriple" },
           "loads": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "links": {
             "type": "array",
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 }
@@ -224,7 +230,7 @@
         },
         "name": { "type": "string", "minLength": 1 },
         "version": { "$ref": "#/definitions/version" },
-        "role": { "enum": ["runtime-native", "build-input", "embedded-asset"] },
+        "role": { "enum": ["runtime-native", "linked-native", "build-input", "embedded-asset"] },
         "targets": {
           "type": "array",
           "minItems": 1,
@@ -234,6 +240,30 @@
         "stagedRuntimeFile": { "type": "boolean" }
       },
       "allOf": [
+        {
+          "if": { "properties": { "role": { "const": "linked-native" } } },
+          "then": {
+            "additionalProperties": false,
+            "required": ["id", "name", "version", "role", "targets",
+                         "stagedRuntimeFile", "notAStagedRuntimeFile", "source", "linkedInto"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^native\\+" },
+              "name": { "type": "string", "minLength": 1 },
+              "version": { "$ref": "#/definitions/version" },
+              "role": { "const": "linked-native" },
+              "targets": { "type": "array" },
+              "stagedRuntimeFile": { "const": false },
+              "notAStagedRuntimeFile": { "type": "string", "minLength": 40 },
+              "source": { "$ref": "#/definitions/source" },
+              "linkedInto": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
         {
           "if": { "properties": { "role": { "const": "runtime-native" } } },
           "then": {

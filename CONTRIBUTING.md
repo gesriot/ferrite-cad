@@ -93,7 +93,7 @@ and `docs/build-planegcs.md`:
     export FCAD_PLANEGCS_DIR=<planegcs build>
     export FERRITECAD_REQUIRE_OCCT=1 FERRITECAD_REQUIRE_PLANEGCS=1
     # macOS only:
-    export DYLD_LIBRARY_PATH=<occt install>/lib:<planegcs build>
+    export DYLD_LIBRARY_PATH=<planegcs build>
     cargo test --workspace --all-features
 
 On the maintainer's Mac the two live under `vendor/install` and

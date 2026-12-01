@@ -1,6 +1,6 @@
 # OCCT smoke test
 
-Standalone C++17 program that proves a **dynamically** linked Open CASCADE
+Standalone C++17 program that proves a **statically** linked Open CASCADE
 Technology install works the way FerriteCAD expects, **before** any Rust code
 depends on it.
 
@@ -15,7 +15,7 @@ No dependencies other than OCCT and a C++17 toolchain.
 
 - CMake ≥ 3.16
 - C++17 compiler: GCC/Clang (Linux), MSVC 2022 (Windows), Apple Clang (macOS)
-- OCCT built and installed as **shared** libraries with at least:
+- OCCT built and installed as **static** libraries with at least:
   - `FoundationClasses`, `ModelingData`, `ModelingAlgorithms`
   - `DataExchange` (STEP + XDE)
   - `ApplicationFramework` (XCAF documents for `STEPCAFControl_*` / `XCAFDoc`)
@@ -24,8 +24,7 @@ No dependencies other than OCCT and a C++17 toolchain.
     never creates a viewer; if you build OCCT yourself you can still disable
     optional viewer backends (VTK/Qt/FreeType samples) per `docs/build-occt.md`.
 
-The CMake package must explicitly declare a shared OCCT build; on Unix each
-resolved toolkit is additionally checked to reject `.a` archives.
+The CMake imported targets must be static archives; a shared install is rejected.
 
 A recipe for building OCCT itself lives in [`docs/build-occt.md`](../../docs/build-occt.md).
 
@@ -59,9 +58,6 @@ cmake -S tools/occt-smoke -B build/occt-smoke \
 
 cmake --build build/occt-smoke --parallel
 
-# If RPATH was not enough for a non-standard prefix:
-# export LD_LIBRARY_PATH=/path/to/occt/install/lib:$LD_LIBRARY_PATH
-
 ./build/occt-smoke/occt_smoke fixtures/step/canonical/02-flat-assembly.step
 ```
 
@@ -75,9 +71,6 @@ cmake -S tools/occt-smoke -B build/occt-smoke \
   -DOpenCASCADE_DIR="$OpenCASCADE_DIR"
 
 cmake --build build/occt-smoke --parallel
-
-# If needed:
-# export DYLD_LIBRARY_PATH=/path/to/occt/install/lib:$DYLD_LIBRARY_PATH
 
 ./build/occt-smoke/occt_smoke fixtures/step/canonical/02-flat-assembly.step
 ```
@@ -96,9 +89,6 @@ cmake -S tools/occt-smoke -B build/occt-smoke `
 
 cmake --build build/occt-smoke --config Release --parallel
 
-# DLLs must be on PATH (or next to the .exe):
-$env:PATH = "C:\path\to\occt\install\win64\vc14\bin;" + $env:PATH
-
 .\build\occt-smoke\Release\occt_smoke.exe fixtures\step\canonical\02-flat-assembly.step
 ```
 
@@ -115,7 +105,7 @@ name and colour survive the round trip.
 
 ## Policy reminders
 
-- Link **only** shared OCCT (LGPL + Open CASCADE exception).
+- Link **only** static OCCT (LGPL + Open CASCADE exception).
 - Every algorithm call that accepts a tolerance or deflection passes an
   explicit value and prints it.
 - Exceptions (`Standard_Failure` and `std::exception`) are caught per step;

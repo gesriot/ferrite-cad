@@ -278,6 +278,7 @@ sort -u "$work/targets.tsv" -o "$work/targets.tsv"
 jq -n -S \
     --rawfile staged "$work/staged.tsv" \
     --rawfile loadedby tools/native/loaded-by.tsv \
+    --rawfile linkedinto tools/native/linked-into.tsv \
     --rawfile assets "$work/assets.tsv" \
     --rawfile roots "$work/roots.tsv" \
     --rawfile fragments "$work/fragments.tsv" \

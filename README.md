@@ -13,7 +13,7 @@ Use a **release** build to work with models. Debug builds are for tests and
 debugging: Open CASCADE is built separately in Release, but Rust rebuilding,
 scene preparation, meshing and the window run much more slowly in debug.
 
-Install the pinned Rust toolchain and build the shared native libraries first:
+Install the pinned Rust toolchain, then build static OCCT and shared PlaneGCS:
 [Open CASCADE](docs/build-occt.md) and [PlaneGCS](docs/build-planegcs.md).
 The commands below run from the repository root and use the macOS checkout
 locations `vendor/install` and `vendor/planegcs`; the build guides describe the
@@ -34,17 +34,17 @@ so it is always set for a build intended for use. PlaneGCS is off by default
 because it is LGPL; without it constrained sketches refuse to solve. See its
 [build and replacement instructions](docs/build-planegcs.md).
 
-Unpackaged binaries need the native libraries on the loader's search path. On
+Unpackaged binaries need PlaneGCS on the loader's search path. On
 macOS, set this in the same shell that launches the binaries:
 
 ```sh
-export DYLD_LIBRARY_PATH="$PWD/vendor/install/lib:$PWD/vendor/planegcs"
+export DYLD_LIBRARY_PATH="$PWD/vendor/planegcs"
 target/release/ferritecad-viewer
 target/release/ferritecad --help
 ```
 
 Close the window to return to the shell. Linux uses `LD_LIBRARY_PATH`; Windows
-needs the native DLL directories on `PATH`, as described in the build guides.
+needs the PlaneGCS DLL directory on `PATH`, as described in the build guides.
 For a movable application with its own libraries, follow the
 [application bundle and archive recipe](docs/runtime-layout.md#build-a-local-application-package).
 

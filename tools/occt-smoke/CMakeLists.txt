@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Standalone OCCT smoke test. Dynamic linkage only (LGPL).
+# Standalone smoke test against the pinned static OCCT build.
 cmake_minimum_required(VERSION 3.16)
 project(occt_smoke LANGUAGES CXX)
 
@@ -46,58 +46,16 @@ endif()
 if(NOT _occt_link_libs)
   message(FATAL_ERROR
     "No Open CASCADE libraries resolved. Check OpenCASCADE_DIR and that "
-    "DataExchange was built as shared libraries.")
+    "DataExchange was built as static libraries.")
 endif()
 
-# Refuse static Open CASCADE: FerriteCAD/LGPL policy requires shared libs only.
-# Accepting an absent variable would make this check cosmetic on exactly the
-# third-party packages we most need to audit.
-set(_occt_shared_build FALSE)
 if(DEFINED OpenCASCADE_BUILD_SHARED_LIBS AND OpenCASCADE_BUILD_SHARED_LIBS)
-  set(_occt_shared_build TRUE)
-elseif(DEFINED OpenCASCADE_BUILD_SHARED_LIBS)
   message(FATAL_ERROR
-    "Static Open CASCADE is forbidden (OpenCASCADE_BUILD_SHARED_LIBS=OFF). "
-    "Rebuild with -DBUILD_LIBRARY_TYPE=Shared.")
+    "Open CASCADE must be static. Rebuild with -DBUILD_LIBRARY_TYPE=Static.")
 endif()
-if(DEFINED OpenCASCADE_LIBRARY_TYPE)
-  string(TOUPPER "${OpenCASCADE_LIBRARY_TYPE}" _occt_lib_type)
-  if(_occt_lib_type STREQUAL "SHARED")
-    set(_occt_shared_build TRUE)
-  else()
-    message(FATAL_ERROR
-      "Open CASCADE must declare shared libraries, found "
-      "OpenCASCADE_LIBRARY_TYPE=${OpenCASCADE_LIBRARY_TYPE}. Rebuild OCCT with "
-      "-DBUILD_LIBRARY_TYPE=Shared and reinstall.")
-  endif()
-endif()
-if(NOT _occt_shared_build)
-  message(FATAL_ERROR
-    "Cannot verify that Open CASCADE is shared. Its CMake package must set "
-    "OpenCASCADE_BUILD_SHARED_LIBS=ON or OpenCASCADE_LIBRARY_TYPE=Shared.")
-endif()
-
-# Package component variables are toolkit names in some OCCT distributions.
-# On Unix, resolve every name and reject an archive explicitly as a second
-# line of defence against a misleading package variable.
-if(UNIX)
-  foreach(_occt_lib IN LISTS _occt_link_libs)
-    if(IS_ABSOLUTE "${_occt_lib}")
-      set(_occt_resolved_lib "${_occt_lib}")
-    else()
-      unset(_occt_resolved_lib CACHE)
-      find_library(_occt_resolved_lib NAMES "${_occt_lib}"
-        HINTS "${OpenCASCADE_LIBRARY_DIR}" NO_DEFAULT_PATH)
-    endif()
-    if(NOT _occt_resolved_lib)
-      message(FATAL_ERROR "Could not resolve OCCT toolkit ${_occt_lib} to verify linkage.")
-    endif()
-    if(_occt_resolved_lib MATCHES "\\.a$")
-      message(FATAL_ERROR
-        "Static OCCT archive resolved for ${_occt_lib}: ${_occt_resolved_lib}. "
-        "Rebuild OCCT with -DBUILD_LIBRARY_TYPE=Shared.")
-    endif()
-  endforeach()
+get_target_property(_kernel_type TKernel TYPE)
+if(NOT _kernel_type STREQUAL "STATIC_LIBRARY")
+  message(FATAL_ERROR "TKernel is ${_kernel_type}, not a static library.")
 endif()
 
 add_executable(occt_smoke src/main.cpp)
@@ -112,27 +70,8 @@ if(OpenCASCADE_LIBRARY_DIR)
   target_link_directories(occt_smoke PRIVATE ${OpenCASCADE_LIBRARY_DIR})
 endif()
 
-# Toolkit names resolve through OpenCASCADE_LIBRARY_DIR / IMPORTED targets
-# created by OpenCASCADE*Targets.cmake (shared .so/.dylib/.dll only).
+# Imported targets carry the static toolkit dependency graph.
 target_link_libraries(occt_smoke PRIVATE ${_occt_link_libs})
-
-# On Windows, OpenCASCADE_DLL_DIRECTORY may be set by the package config.
-if(WIN32 AND DEFINED OpenCASCADE_BINARY_DIR)
-  set_target_properties(occt_smoke PROPERTIES
-    VS_DEBUGGER_ENVIRONMENT "PATH=${OpenCASCADE_BINARY_DIR};$ENV{PATH}")
-endif()
-
-# RPATH so the binary finds shared OCCT next to a vendor install without
-# LD_LIBRARY_PATH / DYLD_LIBRARY_PATH.
-if(APPLE)
-  set_target_properties(occt_smoke PROPERTIES
-    BUILD_RPATH "@loader_path;@loader_path/../lib"
-    INSTALL_RPATH "@loader_path;@loader_path/../lib")
-elseif(UNIX)
-  set_target_properties(occt_smoke PROPERTIES
-    BUILD_RPATH "$ORIGIN;$ORIGIN/../lib"
-    INSTALL_RPATH "$ORIGIN;$ORIGIN/../lib")
-endif()
 
 install(TARGETS occt_smoke RUNTIME DESTINATION bin)
 # The synthetic corpus rather than a file of unrecorded origin. See

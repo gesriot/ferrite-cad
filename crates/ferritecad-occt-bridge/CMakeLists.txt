@@ -2,16 +2,13 @@
 #
 # The C++ side of the Open CASCADE adapter.
 #
-# Built as a static library that is linked into the Rust binary. The dynamic
-# linking policy is about Open CASCADE, not about this shim: the shim is
-# FerriteCAD's own MIT code, and OCCT stays dynamic behind it. See
-# docs/build-occt.md.
+# Built as a static library and linked into the Rust binary together with the
+# pinned static Open CASCADE toolkits. See docs/build-occt.md.
 #
 # Static was not the first choice. A shared shim needs __declspec(dllexport) on
 # Windows or it exports nothing and the Rust link fails with LNK2019, and then
 # its DLL has to be findable at run time on a platform with no RPATH. A static
-# shim has neither problem on any platform, and the only thing left to ship
-# beside the executable is Open CASCADE itself.
+# shim has neither problem on any platform.
 
 cmake_minimum_required(VERSION 3.16)
 # macOS product policy: one arm64 image, no Intel/universal delivery.
@@ -44,8 +41,8 @@ find_package(OpenCASCADE REQUIRED COMPONENTS
   DataExchange
 )
 
-# Link only the toolkits the bridge uses directly. Shared OCCT libraries retain
-# their own runtime dependencies, including those of STEP and XDE.
+# Link only the toolkits the bridge uses directly. The static link also needs
+# their transitive toolkit dependencies, including those of STEP and XDE.
 set(_occt_link_libs
   TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo
   TKPrim TKBO TKFillet TKOffset TKMesh
@@ -57,57 +54,50 @@ foreach(_occt_lib IN LISTS _occt_link_libs)
   endif()
 endforeach()
 
-# Refuse a static Open CASCADE. A static build changes the licensing,
-# packaging and testing path entirely, and must not enter a release by way of
-# a local experiment. An absent declaration is not accepted: that would make
-# the check cosmetic on exactly the third-party package that needs it most.
-set(_occt_shared_build FALSE)
+# The package declaration and imported target types must agree. On Windows a
+# .lib can be an import library, so its extension alone proves nothing.
 if(DEFINED OpenCASCADE_BUILD_SHARED_LIBS AND OpenCASCADE_BUILD_SHARED_LIBS)
-  set(_occt_shared_build TRUE)
-elseif(DEFINED OpenCASCADE_BUILD_SHARED_LIBS)
   message(FATAL_ERROR
-    "Static Open CASCADE is forbidden (OpenCASCADE_BUILD_SHARED_LIBS=OFF). "
-    "Rebuild with -DBUILD_LIBRARY_TYPE=Shared.")
+    "Open CASCADE declares shared libraries. Rebuild with "
+    "-DBUILD_LIBRARY_TYPE=Static and reinstall.")
 endif()
-if(DEFINED OpenCASCADE_LIBRARY_TYPE)
-  string(TOUPPER "${OpenCASCADE_LIBRARY_TYPE}" _occt_lib_type)
-  if(_occt_lib_type STREQUAL "SHARED")
-    set(_occt_shared_build TRUE)
-  else()
-    message(FATAL_ERROR
-      "Open CASCADE must declare shared libraries, found "
-      "OpenCASCADE_LIBRARY_TYPE=${OpenCASCADE_LIBRARY_TYPE}. Rebuild OCCT with "
-      "-DBUILD_LIBRARY_TYPE=Shared and reinstall.")
-  endif()
-endif()
-if(NOT _occt_shared_build)
+if(DEFINED OpenCASCADE_LIBRARY_TYPE AND
+   NOT OpenCASCADE_LIBRARY_TYPE STREQUAL "Static")
   message(FATAL_ERROR
-    "Cannot verify that Open CASCADE is shared. Its CMake package must set "
-    "OpenCASCADE_BUILD_SHARED_LIBS=ON or OpenCASCADE_LIBRARY_TYPE=Shared.")
+    "Open CASCADE declares ${OpenCASCADE_LIBRARY_TYPE}, not Static. "
+    "Rebuild with -DBUILD_LIBRARY_TYPE=Static.")
 endif()
 
-# On Unix, resolve the actual files too and reject an archive even if a package
-# variable claimed the build was shared.
-if(UNIX)
-  foreach(_occt_lib IN LISTS _occt_link_libs)
-    if(IS_ABSOLUTE "${_occt_lib}")
-      set(_occt_resolved_lib "${_occt_lib}")
-    else()
-      unset(_occt_resolved_lib CACHE)
-      find_library(_occt_resolved_lib NAMES "${_occt_lib}"
-        HINTS "${OpenCASCADE_LIBRARY_DIR}" NO_DEFAULT_PATH)
-    endif()
-    if(NOT _occt_resolved_lib)
-      message(FATAL_ERROR
-        "Could not resolve OCCT toolkit ${_occt_lib} to verify linkage.")
-    endif()
-    if(_occt_resolved_lib MATCHES "\\.a$")
-      message(FATAL_ERROR
-        "Static OCCT archive resolved for ${_occt_lib}: ${_occt_resolved_lib}. "
-        "Rebuild OCCT with -DBUILD_LIBRARY_TYPE=Shared.")
+# Imported target interfaces are the pinned OCCT build's own dependency map.
+# Postorder is reversed so an archive appears before the archives it needs.
+function(_collect_occt_toolkit toolkit)
+  get_property(_seen GLOBAL PROPERTY FCAD_OCCT_SEEN)
+  if(toolkit IN_LIST _seen)
+    return()
+  endif()
+  if(NOT TARGET "${toolkit}")
+    message(FATAL_ERROR "Required Open CASCADE toolkit ${toolkit} is unavailable.")
+  endif()
+  get_target_property(_type "${toolkit}" TYPE)
+  if(NOT _type STREQUAL "STATIC_LIBRARY")
+    message(FATAL_ERROR
+      "Open CASCADE toolkit ${toolkit} is ${_type}, not static. "
+      "Rebuild with -DBUILD_LIBRARY_TYPE=Static.")
+  endif()
+  set_property(GLOBAL APPEND PROPERTY FCAD_OCCT_SEEN "${toolkit}")
+  get_target_property(_deps "${toolkit}" INTERFACE_LINK_LIBRARIES)
+  foreach(_dep IN LISTS _deps)
+    if(TARGET "${_dep}" AND _dep MATCHES "^TK")
+      _collect_occt_toolkit("${_dep}")
     endif()
   endforeach()
-endif()
+  set_property(GLOBAL APPEND PROPERTY FCAD_OCCT_POSTORDER "${toolkit}")
+endfunction()
+foreach(_occt_lib IN LISTS _occt_link_libs)
+  _collect_occt_toolkit("${_occt_lib}")
+endforeach()
+get_property(_occt_static_link_libs GLOBAL PROPERTY FCAD_OCCT_POSTORDER)
+list(REVERSE _occt_static_link_libs)
 
 add_library(ferritecad_occt_bridge STATIC src/bridge.cpp)
 
@@ -122,7 +112,7 @@ else()
   message(FATAL_ERROR "Open CASCADE package reported no include directory.")
 endif()
 target_link_directories(ferritecad_occt_bridge PRIVATE ${OpenCASCADE_LIBRARY_DIR})
-target_link_libraries(ferritecad_occt_bridge PRIVATE ${_occt_link_libs})
+target_link_libraries(ferritecad_occt_bridge PRIVATE ${_occt_static_link_libs})
 
 # What the Rust build script needs and cannot discover for itself.
 #
@@ -130,9 +120,13 @@ target_link_libraries(ferritecad_occt_bridge PRIVATE ${_occt_link_libs})
 # these expressions once per configuration, and one file cannot hold two
 # answers.
 #
-# `occt_libraries` is the explicit toolkit list checked above, so the Rust side
-# links exactly the toolkits the bridge links.
-string(REPLACE ";" "," _occt_libs_csv "${_occt_link_libs}")
+# `occt_libraries` is the static dependency closure in linker order.
+string(REPLACE ";" "," _occt_libs_csv "${_occt_static_link_libs}")
+set(_rust_occt_library_dir "${OpenCASCADE_LIBRARY_DIR}")
+if(FCAD_GNU_LIBM)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/system-math.cmake")
+  occt_bind_system_math("${_occt_static_link_libs}" _rust_occt_library_dir)
+endif()
 file(GENERATE
   OUTPUT "${CMAKE_BINARY_DIR}/ferritecad-bridge-info-$<CONFIG>.txt"
-  CONTENT "occt_library_dir=${OpenCASCADE_LIBRARY_DIR}\nocct_version=${OpenCASCADE_VERSION}\nocct_libraries=${_occt_libs_csv}\nbridge_dir=$<TARGET_FILE_DIR:ferritecad_occt_bridge>\nconfiguration=$<CONFIG>\ngenerator=${CMAKE_GENERATOR}\ncxx_compiler_id=${CMAKE_CXX_COMPILER_ID}\ncxx_compiler_version=${CMAKE_CXX_COMPILER_VERSION}\ncxx_compiler_target=${CMAKE_CXX_COMPILER_TARGET}\ncxx_flags=${CMAKE_CXX_FLAGS}\ncxx_flags_release=${CMAKE_CXX_FLAGS_RELEASE}\n")
+  CONTENT "occt_library_dir=${_rust_occt_library_dir}\nocct_version=${OpenCASCADE_VERSION}\nocct_libraries=${_occt_libs_csv}\nbridge_dir=$<TARGET_FILE_DIR:ferritecad_occt_bridge>\nconfiguration=$<CONFIG>\ngenerator=${CMAKE_GENERATOR}\ncxx_compiler_id=${CMAKE_CXX_COMPILER_ID}\ncxx_compiler_version=${CMAKE_CXX_COMPILER_VERSION}\ncxx_compiler_target=${CMAKE_CXX_COMPILER_TARGET}\ncxx_flags=${CMAKE_CXX_FLAGS}\ncxx_flags_release=${CMAKE_CXX_FLAGS_RELEASE}\n")

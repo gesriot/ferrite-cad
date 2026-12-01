@@ -16,7 +16,5 @@
 # are two different failures.
 #
 # Two columns, tab separated: the owning component's key, and the binary.
-occt	ferritecad
-occt	ferritecad-viewer
 planegcs	ferritecad
 planegcs	ferritecad-viewer

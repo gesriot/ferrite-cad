@@ -10,7 +10,7 @@
 
 **Лицензирование собственного кода:** MIT.
 
-Все три платформы продуктовые и равноправные: падение macOS-задания в CI блокирует merge так же, как падение Windows или Linux. macOS поддерживается только на Apple Silicon: Rust target `aarch64-apple-darwin`, один Mach-O slice `arm64` у приложения и всех поставляемых библиотек. Intel macOS, Rosetta и universal-сборки в продуктовую матрицу не входят; объединение архитектур через `lipo` не требуется. Полная матрица записана в [platform-support.md](platform-support.md). Install name `@rpath` у `libTK*.dylib`, подпись вложенных Mach-O и нотаризация поставки описаны в [build-occt.md](build-occt.md); отказ от Intel не отменяет эти требования перед публичным релизом.
+Все три платформы продуктовые и равноправные: падение macOS-задания в CI блокирует merge так же, как падение Windows или Linux. macOS поддерживается только на Apple Silicon: Rust target `aarch64-apple-darwin`, один Mach-O slice `arm64` у приложения и всех поставляемых библиотек. Intel macOS, Rosetta и universal-сборки в продуктовую матрицу не входят; объединение архитектур через `lipo` не требуется. Полная матрица записана в [platform-support.md](platform-support.md). Подпись исполняемых файлов и библиотеки PlaneGCS и нотаризация поставки описаны в [build-occt.md](build-occt.md); отказ от Intel не отменяет эти требования перед публичным релизом.
 
 ## Цель
 

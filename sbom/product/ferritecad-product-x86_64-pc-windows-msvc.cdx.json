@@ -456,20 +456,24 @@
       "name": "Open CASCADE Technology",
       "properties": [
         {
-          "name": "ferritecad:sbom:file-model",
-          "value": "one-component-with-file-inventory"
+          "name": "ferritecad:sbom:linkage",
+          "value": "static"
         },
         {
-          "name": "ferritecad:sbom:loaded-by",
+          "name": "ferritecad:sbom:linked-into",
           "value": "ferritecad"
         },
         {
-          "name": "ferritecad:sbom:loaded-by",
+          "name": "ferritecad:sbom:linked-into",
           "value": "ferritecad-viewer"
         },
         {
+          "name": "ferritecad:sbom:not-a-staged-runtime-file",
+          "value": "static toolkit code is linked into the product executables; no Open CASCADE toolkit is staged as a separate runtime file."
+        },
+        {
           "name": "ferritecad:sbom:role",
-          "value": "runtime-native"
+          "value": "linked-native"
         },
         {
           "name": "ferritecad:sbom:source-commit",
@@ -488,108 +492,8 @@
           "value": "V8.0.1"
         },
         {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKBO.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKBRep.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKBool.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKCAF.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKCDF.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKDE.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKDESTEP.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKFillet.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKG2d.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKG3d.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKGeomAlgo.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKGeomBase.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKHLR.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKLCAF.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKMath.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKMesh.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKPrim.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKService.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKShHealing.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKTopAlgo.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKV3d.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKVCAF.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKXCAF.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKXSBase.dll"
-        },
-        {
-          "name": "ferritecad:sbom:staged-file",
-          "value": "TKernel.dll"
-        },
-        {
           "name": "ferritecad:sbom:staged-runtime-file",
-          "value": "true"
+          "value": "false"
         }
       ],
       "scope": "required",
@@ -7963,7 +7867,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:581dcee3bafc61b19d46cf8310b2529f5eae9b0a2b1c16cb647b8651bfce6787"
+        "value": "sbom/native/native-assets-inventory.json@sha256:8537715c3086371674a2a137a408e0b0196a7cdedb056911095f8fd225ce0dbb"
       },
       {
         "name": "ferritecad:sbom:merged-from",

@@ -3,7 +3,7 @@
 # Source this file so macOS keeps DYLD_* in the shell that starts cargo.
 set -euo pipefail
 
-libs="${FCAD_OCCT_LIB_DIR:-}:$PWD/vendor/planegcs"
+libs="$PWD/vendor/planegcs"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     export PATH="$libs:$PATH"

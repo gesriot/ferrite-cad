@@ -18,13 +18,12 @@
 #
 #   Linux    bin/<executables>, lib/<libraries>
 #            executables look through $ORIGIN/../lib
-#            shipped libraries look through $ORIGIN, so a toolkit finds its
-#            neighbours relative to itself rather than to whoever loaded it
+#            the shipped PlaneGCS library looks through $ORIGIN
 #
 #   macOS    <name>.app/Contents/MacOS, <name>.app/Contents/Frameworks
 #            LC_RPATH @executable_path/../Frameworks on the executables and
-#            @loader_path on the libraries; every shipped library's install
-#            name rewritten to @rpath/<file>
+#            @loader_path on the PlaneGCS library; its install name is
+#            rewritten to @rpath/<file>
 #            re-signed ad hoc, because editing load commands invalidates the
 #            signature and arm64 refuses to start an image whose signature does
 #            not match. That is a fact about running from a temporary
@@ -52,7 +51,7 @@
 #
 # Usage:
 #   tools/stage-runtime-layout.sh --platform linux|macos|windows \
-#       --staging DIR --occt-lib-dir DIR --planegcs-dir DIR \
+#       --staging DIR --occt-licence-dir DIR --planegcs-dir DIR \
 #       --product-version V --gui-executable NAME \
 #       --closure closure-viewer.txt [--closure closure-cli.txt]... \
 #       --executable path/to/ferritecad-viewer [--executable ...]...
@@ -69,8 +68,8 @@ set -euo pipefail
 
 platform=''
 staging=''
-occt_lib_dir=''
 planegcs_dir=''
+occt_licence_dir=''
 product_version=''
 gui_executable=''
 closures=()
@@ -85,8 +84,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --platform)      platform="${2:-}"; shift 2 ;;
         --staging)       staging="${2:-}"; shift 2 ;;
-        --occt-lib-dir)  occt_lib_dir="${2:-}"; shift 2 ;;
         --planegcs-dir)  planegcs_dir="${2:-}"; shift 2 ;;
+        --occt-licence-dir) occt_licence_dir="${2:-}"; shift 2 ;;
         --product-version) product_version="${2:-}"; shift 2 ;;
         --gui-executable)  gui_executable="${2:-}"; shift 2 ;;
         --closure)       closures+=("${2:-}"); shift 2 ;;
@@ -97,8 +96,8 @@ done
 
 [ -n "$platform" ] || die 'no --platform'
 [ -n "$staging" ] || die 'no --staging'
-[ -n "$occt_lib_dir" ] || die 'no --occt-lib-dir'
 [ -n "$planegcs_dir" ] || die 'no --planegcs-dir'
+[ -n "$occt_licence_dir" ] || die 'no --occt-licence-dir'
 [ -n "$product_version" ] || die 'no --product-version, so nothing in the bundle would say which release this is'
 [ -n "$gui_executable" ] || die 'no --gui-executable, so nothing would say which of the staged executables the desktop starts'
 [ "${#closures[@]}" -gt 0 ] || die 'no --closure report to stage from'
@@ -119,8 +118,8 @@ for executable in "${executables[@]}"; do
 done
 [ "$gui_staged" = yes ] \
     || die "--gui-executable $gui_executable is not one of the executables being staged"
-[ -d "$occt_lib_dir" ] || die "no such directory: $occt_lib_dir"
 [ -d "$planegcs_dir" ] || die "no such directory: $planegcs_dir"
+[ -d "$occt_licence_dir" ] || die "no such directory: $occt_licence_dir"
 
 for closure in "${closures[@]}"; do
     [ -f "$closure" ] || die "no such closure report: $closure"
@@ -149,10 +148,12 @@ if [ -s "$work/unexpected" ]; then
     exit 1
 fi
 
-awk '$4 == "occt" || $4 == "planegcs" { print $4 "\t" $5 }' "$work/deps" \
+awk '$4 == "planegcs" { print $4 "\t" $5 }' "$work/deps" \
     | LC_ALL=C sort -u > "$work/carry"
-[ -s "$work/carry" ] || die 'the closure names no Open CASCADE and no planegcs'
-grep -q '^occt' "$work/carry" || die 'the closure names no Open CASCADE toolkit'
+[ -s "$work/carry" ] || die 'the closure names no planegcs'
+if awk '$4 == "occt" { found = 1 } END { exit !found }' "$work/deps"; then
+    die 'the closure still loads Open CASCADE toolkits separately'
+fi
 grep -q '^planegcs' "$work/carry" || die 'the closure names no planegcs'
 
 # ---------------------------------------------------------------------------
@@ -179,6 +180,12 @@ for executable in "${executables[@]}"; do
     chmod u+w "$bin_dir/$(basename "$executable")"
 done
 
+mkdir -p "$staging/licenses/occt"
+for name in LICENSE_LGPL_21.txt OCCT_LGPL_EXCEPTION.txt; do
+    [ -s "$occt_licence_dir/$name" ] || die "no OCCT licence file $name"
+    cp "$occt_licence_dir/$name" "$staging/licenses/occt/$name"
+done
+
 # Copied under the name the closure said was referenced, with symlinks
 # followed. A shipped library has to answer to the name its dependents wrote
 # down — the soname on Linux, the install name on macOS — and a chain of links
@@ -186,7 +193,6 @@ done
 while IFS="$(printf '\t')" read -r class name; do
     [ -n "$name" ] || continue
     case "$class" in
-        occt)     source_dir="$occt_lib_dir" ;;
         planegcs) source_dir="$planegcs_dir" ;;
         *) die "no source directory for a $class library" ;;
     esac
