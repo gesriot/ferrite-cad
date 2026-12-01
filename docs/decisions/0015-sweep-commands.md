@@ -22,7 +22,9 @@ object forms. Its draft exists only in memory. Apply uses the owning session and
 Cancel drops the draft without a transaction or question.
 
 A sketch with an accepted drawing offers Edit sketch, Extrude and Revolve, in
-that order, before its older editors. A failed sketch offers none of these three.
+that order, before its older editors. A failed sketch offers neither sweep. On a
+built datum plane it offers Edit sketch to repair its stored drawing
+([ADR 0014](0014-sketch-mode.md)).
 A built drawing without a profile keeps both sweep commands visible but disabled.
 Their explanation names the sketch and repeats the complete profile failure from
 the accepted rebuild. The scene transports that presentation text alongside its
