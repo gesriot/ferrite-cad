@@ -5,7 +5,7 @@ use super::widgets::{Ui, text};
 use super::window::{apply, draft, enter, finish, open, version};
 use super::*;
 use crate::commands::actions;
-use crate::sessions::tests::tabs::Drawn;
+use crate::sessions::tests::tabs::{Drawn, Window};
 use crate::sketch::drag_tests::sql_facts;
 use ferritecad_document::{DatumPlane, Document, Expression};
 use ferritecad_kernel::OperationContext;
@@ -81,6 +81,34 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     f.doc
         .write_changes(&changes)
         .expect("save the broken sketch");
+    if !ferritecad_eval::solver_available() {
+        let mut w = Window::new(Drawn::Native, None);
+        let mut loads = crate::Loads::default();
+        let tab = w.sessions.tab();
+        let count = w.tabs.count();
+        let generation = Window::begin_load(&mut loads, &f.path);
+        let answer =
+            crate::sessions::open_for_view(w.private.path(), &f.path, &OperationContext::default());
+        assert!(!w.deliver_load(&mut loads, generation, answer, Ok(())));
+        let crate::Status::Failed { message, .. } = loads.status() else {
+            panic!("Open must report the missing solver");
+        };
+        assert_eq!(
+            message,
+            &format!(
+                "unsupported: sketch {sketch} carries 3 constraint(s) and this build did not \
+                 link planegcs, so FerriteCAD has no sketch solver; build it with \
+                 tools/build-planegcs.sh and point FCAD_PLANEGCS_DIR at the result"
+            )
+        );
+        assert_eq!(w.sessions.tab(), tab);
+        assert_eq!(w.tabs.count(), count);
+        assert!(w.scene.document.is_none() && w.scene.edit_source.is_none());
+        assert!(w.creates.sketch.viewport.draft.is_none());
+        let mut ui = Ui::new(&mut w);
+        assert!(!text(&ui.settle(&mut w)).iter().any(|s| s == "Edit sketch…"));
+        return;
+    }
     let saved = f.saved();
     let mut w = open(&f.path, Drawn::Native);
     let before = version(&w);
@@ -88,37 +116,29 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     let row = (sketch, None, None);
     assert_eq!(actions(source, row), [ModelEdit::Sketch]);
     assert!(w.scene.sketches.presentation(source, sketch).is_none());
-    let solver = ferritecad_eval::solver_available();
-    let diagnosis = if solver {
-        let words = |r| format!("Radius: curve {circle_id} has radius {r} mm");
-        let note = &source
-            .model_tree
-            .rows
-            .iter()
-            .find(|r| r.id == row)
-            .expect("sketch")
-            .note;
-        assert_eq!(
-            note,
-            &format!(
-                "Constraint conflict: {} ({three}); {} ({four})",
-                words(3),
-                words(4)
-            )
-        );
-        format!(
-            "constraint problem: this sketch's constraints cannot all hold at once; the solver \
-             cannot satisfy constraint {three}, constraint {four} together with the rest\n\
-             {three}: {}\n{four}: {}",
+    let words = |r| format!("Radius: curve {circle_id} has radius {r} mm");
+    let note = &source
+        .model_tree
+        .rows
+        .iter()
+        .find(|r| r.id == row)
+        .expect("sketch")
+        .note;
+    assert_eq!(
+        note,
+        &format!(
+            "Constraint conflict: {} ({three}); {} ({four})",
             words(3),
             words(4)
         )
-    } else {
-        format!(
-            "unsupported: this sketch carries 3 constraint(s) and {}",
-            ferritecad_sketch_solver::Unavailable::NotLinked
-        )
-    };
+    );
+    let diagnosis = format!(
+        "constraint problem: this sketch's constraints cannot all hold at once; the solver \
+         cannot satisfy constraint {three}, constraint {four} together with the rest\n\
+         {three}: {}\n{four}: {}",
+        words(3),
+        words(4)
+    );
     let calls = || draft::SOLVES.with(|n| n.get());
     let before_open = calls();
     enter(&mut w, sketch, ModelEdit::Sketch);
@@ -135,17 +155,15 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     let mut ui = Ui::new(&mut w);
     assert!(text(&ui.settle(&mut w)).contains(&diagnosis));
     assert_eq!(calls(), before_open + 1);
-    if solver {
-        click_label(&mut w, &mut ui, horizontal);
-        let state = draft(&w).state.clone();
-        let before_delete = calls();
-        ui.press(&mut w, "Delete", true);
-        let d = draft(&w);
-        assert_eq!(calls(), before_delete + 1);
-        assert_eq!(d.state, state);
-        assert!(d.undo.is_empty() && d.redo.is_empty());
-        assert_eq!(d.message, diagnosis);
-    }
+    click_label(&mut w, &mut ui, horizontal);
+    let state = draft(&w).state.clone();
+    let before_delete = calls();
+    ui.press(&mut w, "Delete", true);
+    let d = draft(&w);
+    assert_eq!(calls(), before_delete + 1);
+    assert_eq!(d.state, state);
+    assert!(d.undo.is_empty() && d.redo.is_empty());
+    assert_eq!(d.message, diagnosis);
     let path = w.sessions.export_path().expect("accepted path");
     let bytes = std::fs::read(&path).expect("accepted bytes");
     let before_finish = calls();
@@ -156,30 +174,18 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     assert_eq!(version(&w), before);
     assert_eq!(std::fs::read(path).expect("unchanged bytes"), bytes);
 
-    let removed: &[StableEntityId] = if solver {
-        &[four]
-    } else {
-        &[four, three, horizontal]
-    };
     let before_repair = calls();
-    for &id in removed {
-        click_label(&mut w, &mut ui, id);
-        ui.press(&mut w, "Delete", true);
-    }
+    click_label(&mut w, &mut ui, four);
+    ui.press(&mut w, "Delete", true);
     let d = draft(&w);
-    assert_eq!(calls(), before_repair + usize::from(solver));
-    assert_eq!(d.undo.len(), removed.len());
-    assert_eq!(d.state.report.is_some(), solver);
+    assert_eq!(calls(), before_repair + 1);
+    assert_eq!(d.undo.len(), 1);
+    assert!(d.state.report.is_some());
     assert!(d.message.is_empty());
-    let expected: Vec<_> = saved
-        .constraints
-        .iter()
-        .filter(|c| removed.contains(&c.id))
-        .map(|c| EditChange::RemoveConstraint {
-            sketch,
-            constraint: c.id,
-        })
-        .collect();
+    let expected = [EditChange::RemoveConstraint {
+        sketch,
+        constraint: four,
+    }];
     let request = finish(&mut w, &mut ui);
     assert_eq!(request.expected, before);
     assert_eq!(request.changes, expected);

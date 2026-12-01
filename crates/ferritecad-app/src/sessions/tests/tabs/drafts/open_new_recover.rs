@@ -13,7 +13,7 @@ use ferritecad_jobs::RecordId;
 
 impl Window {
     /// `App::read_document`: a reading of a file, numbered by the window's `Loads`.
-    pub(super) fn begin_load(loads: &mut Loads, path: &Path) -> LoadGeneration {
+    pub(crate) fn begin_load(loads: &mut Loads, path: &Path) -> LoadGeneration {
         Self::begin_watched_load(loads, path).0
     }
 
@@ -48,7 +48,7 @@ impl Window {
     /// The window's `Loaded` handler and `App::show` without the device: the
     /// worker's answer, accepted with its picture only when its generation is the
     /// one `loads` waits for. Whether a tab was added.
-    pub(super) fn deliver_load(
+    pub(crate) fn deliver_load(
         &mut self,
         loads: &mut Loads,
         generation: LoadGeneration,

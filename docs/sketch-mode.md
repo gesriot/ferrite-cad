@@ -10,8 +10,9 @@ If a sketch failed and its datum plane was built, **Edit sketch…** opens its s
 curves and constraints and shows the solver's diagnosis. Select a conflicting
 constraint label and press **Delete**. The draft accepts the change when the
 remaining constraints can be solved. While the drawing cannot be solved, **Finish**
-shows the diagnosis and keeps the draft open at the same document version. Opening
-a document with saved sketch constraints currently requires a build with PlaneGCS.
+shows the diagnosis and keeps the draft open at the same document version. Repair requires
+PlaneGCS because a build without the solver refuses to open a document with saved
+sketch constraints.
 
 The camera looks along the sketch normal with its Y axis upwards. **Look at
 sketch** restores this view; orbit, pan and zoom work as usual. Drawing from an
