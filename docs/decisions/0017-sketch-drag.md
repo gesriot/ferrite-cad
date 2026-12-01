@@ -21,7 +21,8 @@ drawing gestures. Middle and secondary button gestures retain their bindings.
 
 With no constraints, move only the named point to the snapped target. Two ends
 can share coordinates and still move independently. A Coincident constraint
-expresses the intent to keep them together.
+keeps them together. A polyline drawn with PlaneGCS already has this constraint
+at each joint, including the closing corner, so dragging either end moves both.
 
 With constraints, the evaluator exposes a sketch drag that takes the sketch,
 its object identity and a document point reference. It uses the same translation

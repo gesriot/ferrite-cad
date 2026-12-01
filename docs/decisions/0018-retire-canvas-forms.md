@@ -25,7 +25,7 @@ surviving commands.
 | Repair a failed sketch from its stored rows without a drawing | With PlaneGCS and a built datum plane, choose **Edit sketch…** on the sketch to open its stored drawing and repair its constraints. |
 | Type arbitrary unconstrained coordinates and radii | Use the grid for placement, Distance, Radius or Diameter for dimensions, and Fix for a point. |
 | Resize a saved circle by dragging its rim | Set a Radius or Diameter dimension. Without the solver these dimensions are unavailable; until rim dragging is implemented, change the radius through CLI `edit`. |
-| Drag both ends at a polyline corner as one vertex | Select both endpoints and make them Coincident to move them together. |
+| Drag both ends at a polyline corner as one vertex | Line joins the corner with Coincident when PlaneGCS is available. Drag either endpoint to move both. For separate lines, select both endpoints and add Coincident. |
 | Offset from a midpoint or intersection using a typed temporary length | Viewport guides start at the preceding vertex or the point at the press. |
 | Disable only snapping to objects | A nearby object takes priority over guides and grid. |
 | Type a new X/Y when fixing a point | Fix holds the point at its current position. |
@@ -46,8 +46,7 @@ surviving commands.
 ## Known gaps
 
 A build without PlaneGCS refuses to open documents containing sketch constraints.
-The remaining drawing interactions are Coincident constraints at the joins of lines
-drawn as a polyline and dragging a circle rim to change its radius.
+Dragging a circle rim to change its radius remains unavailable.
 
 [Viewport drawing](0014-sketch-mode.md), [sweep commands](0015-sweep-commands.md),
 [constraints](0016-sketch-constraints.md) and [dragging](0017-sketch-drag.md)

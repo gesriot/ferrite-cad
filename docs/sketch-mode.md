@@ -29,6 +29,9 @@ Turn a finished sketch into a body with [Extrude… and Revolve…](extrude-and-
 
 - **Line** starts a polyline. Each further click adds a side. Click its snapped
   start to close it, or its current endpoint to finish without another side.
+  With PlaneGCS, each side and its **Coincident** joints form one Undo step,
+  including the joint at the start when you close the polyline. Without PlaneGCS,
+  Line leaves the sides unconstrained so this build can reopen the document.
   Escape ends the polyline; a second Escape returns to Select.
 - **Circle** takes a centre and a point on its circumference. Escape cancels a
   pending circle. A zero radius adds nothing.
@@ -55,8 +58,9 @@ hover use distinct colours.
 
 In **Select**, drag a line end, circle centre or standalone point. A click still selects it.
 Dragging elsewhere orbits the view. Without constraints, only the handle you pressed moves,
-even if another curve has an endpoint at the same coordinates. To move a corner as one vertex,
-select both endpoints and make them **Coincident**. With constraints, the solver
+even if another curve has an endpoint at the same coordinates. Drag either end of a polyline
+corner drawn with PlaneGCS to move both. To join separate lines, select their endpoints and
+make them **Coincident**. With constraints, the solver
 moves the drawing to the reachable position closest to the pointer. A horizontal line with
 one fixed end lets its other end slide horizontally. A fixed point stays still. If a sample
 fails, the form shows the reason and keeps the last successful position. Dragging a constrained
@@ -71,7 +75,8 @@ standalone point has first priority. **Guides** can align a line to its last ver
 the position at the press. Choose **Orthogonal** for horizontal and vertical directions or
 **Polar 45°** to include diagonals. Away from an object or guide, **Grid** rounds both sketch
 coordinates to the selected step. With both controls off, a point away from objects uses the
-pointer's exact sketch coordinates. Snaps add no constraints. Closing the form clears both choices.
+pointer's exact sketch coordinates. Snapping to another curve or revisiting an intermediate corner
+adds no extra joint. Closing the form clears both choices.
 
 ## Constraints and dimensions
 
