@@ -81,8 +81,12 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
     }
     let id = key.0;
     let mut out = Vec::new();
-    if source.built_sketches.contains(&id) {
-        out.extend([ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve]);
+    match source.sketch_start(id) {
+        Some(crate::sketch_facts::SketchStart::Built) => {
+            out.extend([ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve]);
+        }
+        Some(crate::sketch_facts::SketchStart::Stored(_)) => out.push(ModelEdit::Sketch),
+        None => {}
     }
     if source
         .objects

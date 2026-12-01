@@ -103,7 +103,7 @@ pub(crate) fn click(w: &mut Window, at: Point2, shift: bool) {
 pub(crate) fn version(w: &Window) -> ferritecad_document::DocumentVersion {
     w.sessions.export_source().expect("version").version()
 }
-fn draft(w: &Window) -> &Draft {
+pub(super) fn draft(w: &Window) -> &Draft {
     w.creates.sketch.viewport.draft.as_ref().expect("draft")
 }
 pub(crate) fn finish(w: &mut Window, ui: &mut Ui) -> EditRequest {
@@ -749,7 +749,7 @@ fn saved_polygon_circle_and_annulus_offer_no_retired_editors_in_tree_menu_or_wor
 }
 
 #[test]
-fn catalogue_offers_mode_only_for_accepted_drawings_and_new_sketch_only_for_planes() {
+fn catalogue_offers_sketch_editing_on_a_built_plane_and_requires_the_accepted_version() {
     for curves in [
         vec![],
         vec![curve(SketchGeometry::Arc {
@@ -777,7 +777,7 @@ fn catalogue_offers_mode_only_for_accepted_drawings_and_new_sketch_only_for_plan
         let mut unbuilt = source.clone();
         unbuilt.built_sketches.clear();
         assert!(
-            !commands::actions(&unbuilt, (f.sketch, None, None))
+            commands::actions(&unbuilt, (f.sketch, None, None))
                 .contains(&ferritecad_ui::ModelEdit::Sketch)
         );
         let mut editor = Editor::default();
@@ -917,46 +917,4 @@ fn native_finish_of_new_empty_sketch_reuses_selected_plane_without_an_extra_datu
     );
     assert!(apply(&mut w, request));
     assert!(!w.creates.sketch.active());
-}
-
-#[test]
-fn native_failed_sketch_does_not_offer_or_open_the_viewport_editor() {
-    if !ferritecad_fixtures::native_dependencies(&[
-        (ferritecad_occt::is_available(), "OCCT"),
-        (ferritecad_sketch_solver::is_available(), "PlaneGCS"),
-    ]) {
-        return;
-    }
-    let circle = curve(SketchGeometry::Circle {
-        center: point(0., 0.),
-        radius: 3.,
-    });
-    let id = circle.id;
-    let mut f = fixtures::Drawing::new(vec![circle], false);
-    let changes: Vec<_> = [3., 4.]
-        .into_iter()
-        .map(|radius| EditChange::AddConstraint {
-            sketch: f.sketch,
-            constraint: SketchConstraint {
-                id: StableEntityId::new(),
-                rule: SketchConstraintRule::Radius {
-                    curve: id,
-                    radius: ferritecad_document::Expression::constant(radius).expect("radius"),
-                },
-            },
-        })
-        .collect();
-    f.doc
-        .write_changes(&changes)
-        .expect("stored conflicting constraints");
-    let w = open(&f.path, Drawn::Native);
-    let source = w.scene.edit_source.as_ref().expect("source");
-    assert!(!source.built_sketches.contains(&f.sketch));
-    assert!(w.scene.sketches.presentation(source, f.sketch).is_none());
-    assert!(
-        !commands::actions(source, (f.sketch, None, None))
-            .contains(&ferritecad_ui::ModelEdit::Sketch)
-    );
-    let mut editor = Editor::default();
-    assert!(!editor.begin_with(&f.path, source, &w.scene.sketches, f.sketch));
 }

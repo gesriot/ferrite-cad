@@ -46,14 +46,21 @@ fn gpu_mode_hides_only_its_saved_drawing_and_uploads_once_per_transition() -> Re
         &TessellationParams::default(),
         &OperationContext::default(),
     )?;
-    let source = Source::from(loaded.edit_source.expect("source"));
-    let mut accepted = Accepted::new(Some(source.version), loaded.sketch_presentations);
-    let snapshot = Arc::new(loaded.snapshot);
-    let mut prepared = renderer.prepare(Arc::clone(&snapshot))?;
-    renderer.replace_sketches(&mut prepared, &accepted.drawings_except(None)?)?;
+    let arrival = crate::prepare_load(
+        &ferritecad_ui::ViewportInput::new(),
+        &f.path,
+        Ok(loaded),
+        |snapshot, drawings| {
+            let prepared = renderer.prepare(snapshot)?;
+            renderer.prepare_sketches(prepared, drawings)
+        },
+    )?;
+    let source = arrival.edit_source.expect("accepted catalogue");
+    let mut accepted = arrival.sketches;
+    let mut prepared = arrival.prepared;
     let camera = camera(SketchPlane::world_xy(), Projection::Orthographic);
     let full = render(&mut renderer, &prepared, &camera);
-    let blank = renderer.prepare(Arc::clone(&snapshot))?;
+    let blank = renderer.prepare(Arc::clone(prepared.snapshot()))?;
     let blank = render(&mut renderer, &blank, &camera);
     assert_ne!(full.colour(), blank.colour());
     let uploads = renderer.sketch_uploads();

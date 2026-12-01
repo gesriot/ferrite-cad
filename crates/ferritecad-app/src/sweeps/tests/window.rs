@@ -813,7 +813,7 @@ fn apply_requires_idle_and_enabled_owner_permission() {
 }
 
 #[test]
-fn native_failed_sketch_has_no_drawing_or_sweep_commands() {
+fn native_failed_sketch_offers_drawing_repair_but_no_sweep_commands() {
     use ferritecad_document::{SketchConstraint, SketchConstraintRule};
     if !ferritecad_fixtures::native_dependencies(&[
         (ferritecad_occt::is_available(), "OCCT"),
@@ -855,7 +855,7 @@ fn native_failed_sketch_has_no_drawing_or_sweep_commands() {
                 ModelEdit::Sketch | ModelEdit::Extrude | ModelEdit::Revolve
             ))
             .collect::<Vec<_>>(),
-        vec![]
+        vec![ModelEdit::Sketch]
     );
     for kind in [Kind::Extrude, Kind::Revolve] {
         assert!(!w.creates.sketch.sweeps.begin_with(

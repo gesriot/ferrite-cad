@@ -104,7 +104,7 @@ pub(super) struct Draft {
     pub name: String,
     pub message: String,
     pub original: Option<Sketch>,
-    /// Construction flags and solved geometry shown when this draft opened.
+    /// Construction flags and geometry shown when this draft opened.
     opened_curves: BTreeMap<StableEntityId, (bool, SketchGeometry)>,
     pub planes: Vec<Plane>,
     pub plane: usize,
@@ -515,7 +515,7 @@ pub(super) fn dimension(
     }
 }
 
-fn solve_drawing(
+pub(super) fn solve_drawing(
     sketch: &Sketch,
     id: ObjectId,
 ) -> Result<Option<(Sketch, ferritecad_eval::SketchSolveReport)>, String> {

@@ -82,7 +82,8 @@ not highlight its geometry in reverse.
 
 A failed sketch's note and Sketch solves panel name conflicting constraints by
 rule, curves and UUID, using the facts already produced by evaluation. The document
-still opens, and dependent features retain their not-built status. Rollback and
+still opens, and dependent features retain their not-built status. On a built datum plane,
+**Edit sketch…** opens the stored drawing so its constraints can be repaired. Rollback and
 insertion use [ADR 0012](decisions/0012-history-rollback.md). Moving the marker
 retains the full evaluated history and changes the shown result. Cut, Fillet,
 Chamfer and KeepSolids insert after the marker, advancing it. The two rollback
