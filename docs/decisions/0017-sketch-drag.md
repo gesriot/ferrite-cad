@@ -19,6 +19,10 @@ drawing gestures. Middle and secondary button gestures retain their bindings.
 
 ## What moves
 
+Of the stored sketch rules, only Radius reads the radius of a circle. The
+Diameter control writes the same Radius rule. Point and segment rules can refer
+to the circle's centre. Changing only the radius leaves those coordinates intact.
+
 With no constraints, move only the named point to the snapped target. Two ends
 can share coordinates and still move independently. A Coincident constraint
 keeps them together. A polyline drawn with PlaneGCS already has this constraint
