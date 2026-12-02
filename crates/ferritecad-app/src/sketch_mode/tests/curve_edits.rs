@@ -358,11 +358,36 @@ impl Forms {
     }
 }
 
-/// Replay the literal polygon through free endpoint gestures, retaining saved order and IDs.
-/// Each endpoint is its own history step; no Coincident rule is silently introduced.
+fn polygon_joints(sketch: &Sketch) -> Vec<Option<[SketchPointRef; 2]>> {
+    let curves = &sketch.curves;
+    let mut joints = vec![None; curves.len()];
+    for constraint in &sketch.constraints {
+        let SketchConstraintRule::Coincident { a, b } = constraint.rule else {
+            panic!("polygon fixture has a constraint other than a corner joint");
+        };
+        let i = curves
+            .iter()
+            .position(|curve| curve.id == b.curve)
+            .expect("polygon fixture joint must name a saved side");
+        let previous = (i + curves.len() - 1) % curves.len();
+        assert_eq!(
+            [a, b],
+            [
+                SketchPointRef::new(curves[previous].id, SketchPointSelector::End),
+                SketchPointRef::new(curves[i].id, SketchPointSelector::Start),
+            ],
+            "polygon fixture joint must join the previous end to this start"
+        );
+        joints[i] = Some([a, b]);
+    }
+    joints
+}
+
+/// Replay the polygon with one gesture and history step for a joined corner,
+/// or one per endpoint for a free corner. Keep the saved side order and identities.
 pub(crate) fn polygon(path: &Path, points: &[[f64; 2]]) -> (Window, EditRequest, Vec<EditChange>) {
     let (sketch, saved) = stored(path);
-    assert!(saved.constraints.is_empty());
+    let joints = polygon_joints(&saved);
     assert_eq!(saved.curves.len(), points.len());
     let expected = saved
         .curves
@@ -418,7 +443,7 @@ pub(crate) fn polygon(path: &Path, points: &[[f64; 2]]) -> (Window, EditRequest,
         w.creates.sketch.viewport.snapping.guides,
         crate::sketch::guide::Mode::Off
     );
-    for (curve, p) in saved.curves.iter().zip(points) {
+    for ((curve, p), joint) in saved.curves.iter().zip(points).zip(joints) {
         let SketchGeometry::Line { start, .. } = curve.geometry else {
             panic!("line")
         };
@@ -426,7 +451,8 @@ pub(crate) fn polygon(path: &Path, points: &[[f64; 2]]) -> (Window, EditRequest,
         if start == target {
             continue;
         }
-        for _ in 0..2 {
+        let gestures = if joint.is_some() { 1 } else { 2 };
+        for _ in 0..gestures {
             let before = curves(&w.creates.sketch);
             let depth = state(&w.creates.sketch).expect("draft").1;
             press(&mut w, start);
@@ -441,6 +467,16 @@ pub(crate) fn polygon(path: &Path, points: &[[f64; 2]]) -> (Window, EditRequest,
             release(&mut w);
             let moved = curves(&w.creates.sketch);
             assert_ne!(moved, before);
+            if let Some(handles) = joint {
+                for handle in handles {
+                    let p = rules::position(&moved, handle).expect("saved joint endpoint");
+                    assert_eq!(
+                        [p.x.to_bits(), p.y.to_bits()],
+                        [target.x.to_bits(), target.y.to_bits()],
+                        "joined endpoint {handle} landed at {p:?}, expected {target:?}"
+                    );
+                }
+            }
             assert_eq!(state(&w.creates.sketch).expect("draft").1, depth + 1);
             ui.press(&mut w, "Undo", true);
             assert_eq!(curves(&w.creates.sketch), before);
