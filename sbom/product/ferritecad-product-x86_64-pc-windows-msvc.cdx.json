@@ -4011,7 +4011,7 @@
       "version": "0.6.1"
     },
     {
-      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.17",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19",
       "description": "A lightweight version of pin-project written with declarative macros. ",
       "externalReferences": [
         {
@@ -4022,7 +4022,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+          "content": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
         }
       ],
       "licenses": [
@@ -4037,10 +4037,10 @@
           "value": "registry+https://github.com/rust-lang/crates.io-index"
         }
       ],
-      "purl": "pkg:cargo/pin-project-lite@0.2.17",
+      "purl": "pkg:cargo/pin-project-lite@0.2.19",
       "scope": "required",
       "type": "library",
-      "version": "0.2.17"
+      "version": "0.2.19"
     },
     {
       "author": "Joshua Barretto <joshua.s.barretto@gmail.com>",
@@ -7342,7 +7342,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "registry+https://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.17"
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19"
     },
     {
       "dependsOn": [],
@@ -7534,7 +7534,7 @@
     },
     {
       "dependsOn": [
-        "registry+https://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.17",
+        "registry+https://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19",
         "registry+https://github.com/rust-lang/crates.io-index#tracing-core@0.1.36"
       ],
       "ref": "registry+https://github.com/rust-lang/crates.io-index#tracing@0.1.44"
@@ -7867,11 +7867,11 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:8537715c3086371674a2a137a408e0b0196a7cdedb056911095f8fd225ce0dbb"
+        "value": "sbom/native/native-assets-inventory.json@sha256:09e287f8faecd7abe3d1b17c726c3cfc7b06fb7c0edb0175243ae113ed4565d2"
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/rust/rust-fragment-x86_64-pc-windows-msvc.cdx.json@sha256:8599fbeb1cbb0204b354d80474d5ca16876429610e9527b222c4e3b1f81aa34a"
+        "value": "sbom/rust/rust-fragment-x86_64-pc-windows-msvc.cdx.json@sha256:fdb8468e5997c9f4b0459f0c97e1e516bc666e78f6ce8327998b6ac244f39e64"
       },
       {
         "name": "ferritecad:sbom:product-format",
