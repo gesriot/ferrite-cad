@@ -51,17 +51,18 @@ retains its existing routes.
 Select replaces the curve selection; Shift toggles membership and an empty click
 clears it. Line creates a polyline with identical adjoining f64 endpoints. A snap
 to its first point closes it; its current point or Escape ends it without adding
-a zero-length curve. With PlaneGCS, each new side after the first joins the previous
-end to its start with Coincident. Closing also joins the final end to the first
-start. The side and its joints form one solved draft step. A second Escape selects
-Select. Circle takes a centre and a radius point, refusing a zero radius. Point
+a zero-length curve. A second Escape selects Select. With PlaneGCS, each new side
+after the first joins the previous end to its start with Coincident. Closing also
+joins the final end to the first start. The side and its joints form one solved
+draft step. Circle takes a centre and a radius point, refusing a zero radius. Point
 takes one click. Existing Arcs can be selected, deleted and have construction
 toggled, but have no creation tool.
 
 Snap to the nearest projected line/arc end, circle/arc centre or Point within a
 pixel threshold. Targets include draft and accepted solved coordinates. Substitute
-the exact target coordinates. Snapping to other geometry creates no constraint. Grid and direction snaps,
-dimensions, constraint creation and dragging geometry belong to later work.
+the exact target coordinates. Snapping to other geometry creates no constraint.
+Grid and direction snaps, dimensions, constraint creation and dragging geometry
+belong to later work.
 
 ## Draft history and publication
 
