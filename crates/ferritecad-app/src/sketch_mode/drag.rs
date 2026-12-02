@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! A handle owns the primary press until release or cancellation. Only frames solve samples.
+//! A point or circle rim owns its press until release or cancellation.
 use super::{
     Editor, Selection,
     draft::{Draft, State, Tool, solve_message},
@@ -7,6 +7,7 @@ use super::{
 };
 use ferritecad_document::{Point2, Sketch, SketchGeometry, SketchPointRef, SketchPointSelector};
 use ferritecad_eval::SketchDrag;
+use ferritecad_types::StableEntityId;
 use ferritecad_ui::{PointerButton, ViewportEvent, ViewportInput};
 use ferritecad_viewport::Camera;
 
@@ -22,17 +23,32 @@ pub(super) struct Input {
     shift: bool,
 }
 
+#[derive(Copy, Clone, Debug)]
+enum Handle {
+    Point(SketchPointRef),
+    Rim(StableEntityId),
+}
+
+impl Handle {
+    fn selection(self) -> Selection {
+        match self {
+            Self::Point(point) => Selection::Point(point),
+            Self::Rim(circle) => Selection::Curve(circle),
+        }
+    }
+}
+
 #[derive(Debug)]
 enum Motion {
     Armed,
     Free,
     Constrained(Box<SketchDrag>),
-    Refused,
+    Stationary,
 }
 
 #[derive(Debug)]
 pub(super) struct Gesture {
-    handle: SketchPointRef,
+    handle: Handle,
     // The handle and its Coincident partners: they move together, so none is a snap target.
     carried: Vec<SketchPointRef>,
     anchor: Point2,
@@ -49,13 +65,29 @@ impl Gesture {
     }
 
     fn start(&mut self, draft: &mut Draft) {
+        let point = match self.handle {
+            Handle::Point(point) => point,
+            Handle::Rim(circle) => {
+                let held = draft
+                    .state
+                    .constraints
+                    .iter()
+                    .any(|c| c.rule.holds_radius_of(circle));
+                self.motion = if held {
+                    Motion::Stationary
+                } else {
+                    Motion::Free
+                };
+                return;
+            }
+        };
         if draft.state.constraints.is_empty() {
             self.motion = Motion::Free;
             return;
         }
         if !ferritecad_eval::solver_available() {
             draft.message = NO_SOLVER.into();
-            self.motion = Motion::Refused;
+            self.motion = Motion::Stationary;
             return;
         }
         #[cfg(test)]
@@ -65,11 +97,11 @@ impl Gesture {
             curves: draft.state.curves.clone(),
             constraints: draft.state.constraints.clone(),
         };
-        self.motion = match SketchDrag::begin(sketch, draft.sketch, self.handle) {
+        self.motion = match SketchDrag::begin(sketch, draft.sketch, point) {
             Ok(drag) => Motion::Constrained(Box::new(drag)),
             Err(e) => {
                 draft.message = solve_message(&e);
-                Motion::Refused
+                Motion::Stationary
             }
         };
     }
@@ -77,20 +109,31 @@ impl Gesture {
     fn sample(&mut self, draft: &mut Draft, target: Point2) {
         match &mut self.motion {
             Motion::Free => {
+                let (id, selector) = match self.handle {
+                    Handle::Point(point) => (point.curve, Some(point.at)),
+                    Handle::Rim(circle) => (circle, None),
+                };
                 let curve = draft
                     .state
                     .curves
                     .iter_mut()
-                    .find(|c| c.id == self.handle.curve)
+                    .find(|c| c.id == id)
                     .expect("the press owns a curve in the draft");
-                let coordinate = match (&mut curve.geometry, self.handle.at) {
-                    (SketchGeometry::Line { start, .. }, SketchPointSelector::Start) => start,
-                    (SketchGeometry::Line { end, .. }, SketchPointSelector::End) => end,
-                    (SketchGeometry::Circle { center, .. }, SketchPointSelector::Center) => center,
-                    (SketchGeometry::Point { at }, SketchPointSelector::At) => at,
-                    _ => unreachable!("only a selectable handle can own a drag"),
-                };
-                *coordinate = target;
+                use SketchGeometry as G;
+                use SketchPointSelector as S;
+                match (&mut curve.geometry, selector) {
+                    (G::Line { start, .. }, Some(S::Start)) => *start = target,
+                    (G::Line { end, .. }, Some(S::End)) => *end = target,
+                    (G::Circle { center, .. }, Some(S::Center)) => *center = target,
+                    (G::Point { at }, Some(S::At)) => *at = target,
+                    (G::Circle { radius, .. }, None) => {
+                        let next = (target.x - self.anchor.x).hypot(target.y - self.anchor.y);
+                        if next > 0.0 {
+                            *radius = next;
+                        }
+                    }
+                    _ => unreachable!("only a selectable point or circle rim can own a drag"),
+                }
                 draft.message.clear();
             }
             Motion::Constrained(drag) => {
@@ -104,7 +147,7 @@ impl Gesture {
                     Err(e) => draft.message = solve_message(&e),
                 }
             }
-            Motion::Armed | Motion::Refused => {}
+            Motion::Armed | Motion::Stationary => {}
         }
     }
 
@@ -117,7 +160,7 @@ impl Gesture {
             .any(|(a, b)| match &self.motion {
                 Motion::Free => a.geometry != b.geometry,
                 Motion::Constrained(_) => !super::prediction::agrees(&a.geometry, &b.geometry),
-                Motion::Armed | Motion::Refused => false,
+                Motion::Armed | Motion::Stationary => false,
             });
         if changed {
             draft.undo.push(self.before);
@@ -136,7 +179,7 @@ pub(super) fn cancel(gesture: &mut Option<Gesture>, draft: &mut Draft) {
 }
 
 impl Editor {
-    /// A sketch handle owns the primary press until release or cancellation.
+    /// A sketch point or circle rim owns the primary press until release or cancellation.
     pub(crate) fn gesturing(&self) -> bool {
         self.gesture
             .as_ref()
@@ -227,13 +270,29 @@ impl Editor {
                     shift,
                     &self.labels,
                 );
-                let Some(Selection::Point(handle)) = hit else {
-                    return false;
+                let (handle, anchor, carried) = match hit {
+                    Some(Selection::Point(point)) => (
+                        Handle::Point(point),
+                        rules::position(&draft.state.curves, point).expect("selected handle"),
+                        rules::coincident_with(&draft.state.constraints, point),
+                    ),
+                    Some(Selection::Curve(id)) => {
+                        let curve = draft
+                            .state
+                            .curves
+                            .iter()
+                            .find(|c| c.id == id)
+                            .expect("selected curve");
+                        let SketchGeometry::Circle { center, .. } = curve.geometry else {
+                            return false;
+                        };
+                        (Handle::Rim(id), center, Vec::new())
+                    }
+                    Some(Selection::Constraint(_)) | None => return false,
                 };
-                let anchor = rules::position(&draft.state.curves, handle).expect("selected handle");
                 self.gesture = Some(Gesture {
                     handle,
-                    carried: rules::coincident_with(&draft.state.constraints, handle),
+                    carried,
                     anchor,
                     press,
                     before: draft.state.clone(),
@@ -263,7 +322,7 @@ impl Editor {
                     return false;
                 };
                 if matches!(g.motion, Motion::Armed) && g.sample.is_none() {
-                    draft.select(Some(Selection::Point(g.handle)), shift);
+                    draft.select(Some(g.handle.selection()), shift);
                     self.gesture = None;
                 } else if g.sample.is_none() {
                     self.gesture.take().expect("active gesture").finish(draft);
@@ -300,9 +359,11 @@ impl Editor {
                     plane,
                     pixel,
                 );
-                let (target, snapped) =
-                    self.snapping
-                        .resolve(raw, object, Some(g.anchor), camera, plane);
+                let guide = match g.handle {
+                    Handle::Point(_) => Some(g.anchor),
+                    Handle::Rim(_) => None,
+                };
+                let (target, snapped) = self.snapping.resolve(raw, object, guide, camera, plane);
                 self.cursor = Some(target);
                 self.snapped = snapped.then_some(target);
                 self.status.clear();
@@ -347,7 +408,7 @@ mod tests {
             rule: SketchConstraintRule::Horizontal { a, b },
         });
         let mut g = Gesture {
-            handle: b,
+            handle: Handle::Point(b),
             carried: vec![b],
             anchor: point(10., 0.),
             press: (4., 4.),

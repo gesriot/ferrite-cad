@@ -24,7 +24,7 @@ surviving commands.
 | --- | --- |
 | Repair a failed sketch from its stored rows without a drawing | With PlaneGCS and a built datum plane, choose **Edit sketch…** on the sketch to open its stored drawing and repair its constraints. |
 | Type arbitrary unconstrained coordinates and radii | Use the grid for placement, Distance, Radius or Diameter for dimensions, and Fix for a point. |
-| Resize a saved circle by dragging its rim | Set a Radius or Diameter dimension. Without the solver these dimensions are unavailable; until rim dragging is implemented, change the radius through CLI `edit`. |
+| Resize a saved circle by dragging its rim | Drag the rim in Select with or without PlaneGCS. If a Radius or Diameter dimension holds the circle, edit its value. |
 | Drag both ends at a polyline corner as one vertex | Line joins the corner with Coincident when PlaneGCS is available. Drag either endpoint to move both. For separate lines, select both endpoints and add Coincident. |
 | Offset from a midpoint or intersection using a typed temporary length | Viewport guides start at the preceding vertex or the point at the press. |
 | Disable only snapping to objects | A nearby object takes priority over guides and grid. |
@@ -43,10 +43,7 @@ surviving commands.
 | A constraints form returned on another version hid that version's drawing | Sketch mode keeps a held draft visible, like other held forms keep their values; Finish is refused with the reason, and Cancel shows the accepted sketch |
 | Changing a sketch's stored rules in the window (a dimension value, or adding, removing or replacing a constraint) solved from the stored coordinates, as a CLI edit of the rules alone does | The window solves from the drawing it shows and saves that drawing (ADR 0016); a CLI edit of the rules alone still solves from the stored coordinates |
 
-## Known gaps
-
 A build without PlaneGCS refuses to open documents containing sketch constraints.
-Dragging a circle rim to change its radius remains unavailable.
 
 [Viewport drawing](0014-sketch-mode.md), [sweep commands](0015-sweep-commands.md),
 [constraints](0016-sketch-constraints.md) and [dragging](0017-sketch-drag.md)

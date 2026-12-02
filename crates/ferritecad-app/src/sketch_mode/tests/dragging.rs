@@ -7,6 +7,8 @@ use crate::sketch::{grid::Snap, guide::Mode};
 use ferritecad_document::{Expression, SketchConstraintRule as Rule, SketchPointSelector as S};
 use ferritecad_ui::{ModelEdit, PointerButton, ViewportEvent as E};
 
+mod rim;
+
 fn fixture(
     curves: Vec<SketchCurve>,
     rules: Vec<Rule>,
@@ -382,10 +384,16 @@ fn quit_waits_for_the_viewport_sketch_handle() {
 }
 
 #[test]
-fn empty_space_and_curve_bodies_keep_the_orbit_gesture() {
-    let (_f, mut w, _ui) = fixture(vec![line([-10., 0.], [10., 0.])], vec![], Drawn::Mock);
+fn empty_space_arcs_and_line_bodies_keep_the_orbit_gesture() {
+    let arc = curve(SketchGeometry::Arc {
+        center: point(0., 0.),
+        radius: 6.,
+        start_angle: 0.,
+        end_angle: std::f64::consts::PI,
+    });
+    let (_f, mut w, _ui) = fixture(vec![arc, line([-10., 0.], [10., 0.])], vec![], Drawn::Mock);
     let original = d(&w).state.clone();
-    for hit in [point(0., 0.), point(8., 8.)] {
+    for hit in [point(0., 6.), point(0., 0.), point(8., 8.)] {
         let before = *w.input.camera();
         press(&mut w, hit);
         assert!(!w.creates.sketch.viewport.gesturing());
