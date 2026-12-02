@@ -221,7 +221,7 @@ impl Editor {
             return;
         };
         let pending = match draft.pending {
-            Some(Pending::Line { first, last }) => vec![first, last],
+            Some(Pending::Line { first, last, .. }) => vec![first, last],
             Some(Pending::Circle(center)) => vec![center],
             None => Vec::new(),
         };

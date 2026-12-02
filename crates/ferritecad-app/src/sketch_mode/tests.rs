@@ -560,6 +560,7 @@ mod horizontal_finish;
 pub(crate) mod pinned_profiles;
 mod polygon_plates;
 pub(crate) mod polygon_rules;
+mod polyline_joints;
 pub(crate) mod revolved_profile;
 pub(crate) mod saved_angle;
 pub(crate) mod saved_markers;

@@ -3,7 +3,7 @@
 use super::rules::{Button, Selection};
 use ferritecad_document::{
     DatumPlane, EditChange, ObjectPayload, ObjectRecord, Point2, Sketch, SketchConstraint,
-    SketchCurve, SketchGeometry,
+    SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef, SketchPointSelector,
 };
 use ferritecad_kernel::SketchPlane;
 use ferritecad_types::{ObjectId, Point3, StableEntityId, Transform, Vec3};
@@ -84,8 +84,40 @@ impl Tool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct PolylineSides {
+    first: StableEntityId,
+    last: StableEntityId,
+}
+
+fn polyline_joints(
+    sides: Option<PolylineSides>,
+    new_side: StableEntityId,
+    closing: bool,
+) -> Vec<SketchConstraint> {
+    let Some(sides) = sides.filter(|_| ferritecad_eval::solver_available()) else {
+        return Vec::new();
+    };
+    let joint = |from, to| SketchConstraint {
+        id: StableEntityId::new(),
+        rule: SketchConstraintRule::Coincident {
+            a: SketchPointRef::new(from, SketchPointSelector::End),
+            b: SketchPointRef::new(to, SketchPointSelector::Start),
+        },
+    };
+    let mut joints = vec![joint(sides.last, new_side)];
+    if closing {
+        joints.push(joint(new_side, sides.first));
+    }
+    joints
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Pending {
-    Line { first: Point2, last: Point2 },
+    Line {
+        first: Point2,
+        last: Point2,
+        sides: Option<PolylineSides>,
+    },
     Circle(Point2),
 }
 
@@ -176,21 +208,39 @@ impl Draft {
             Tool::Select => {}
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
             Tool::Line => match self.pending {
-                Some(Pending::Line { first, last }) => {
+                Some(Pending::Line { first, last, sides }) => {
                     if point == last {
                         self.pending = None;
                         return;
                     }
-                    self.add(SketchGeometry::Line {
-                        start: last,
-                        end: point,
+                    let id = StableEntityId::new();
+                    let closing = point == first;
+                    let mut next = self.state.clone();
+                    next.curves.push(SketchCurve {
+                        id,
+                        construction: self.construction,
+                        geometry: SketchGeometry::Line {
+                            start: last,
+                            end: point,
+                        },
                     });
-                    self.pending = (point != first).then_some(Pending::Line { first, last: point });
+                    next.constraints.extend(polyline_joints(sides, id, closing));
+                    if self.accept(next, ferritecad_eval::solver_available()) && !closing {
+                        self.pending = Some(Pending::Line {
+                            first,
+                            last: point,
+                            sides: Some(PolylineSides {
+                                first: sides.map_or(id, |s| s.first),
+                                last: id,
+                            }),
+                        });
+                    }
                 }
                 Some(Pending::Circle(_)) | None => {
                     self.pending = Some(Pending::Line {
                         first: point,
                         last: point,
+                        sides: None,
                     });
                 }
             },
@@ -313,7 +363,7 @@ impl Draft {
         }
     }
 
-    fn accept(&mut self, mut next: State, solve: bool) {
+    fn accept(&mut self, mut next: State, solve: bool) -> bool {
         if solve {
             let sketch = Sketch {
                 plane: self.planes[self.plane].id,
@@ -332,7 +382,7 @@ impl Draft {
                 }
                 Err(msg) => {
                     self.message = msg;
-                    return;
+                    return false;
                 }
             }
         }
@@ -340,6 +390,7 @@ impl Draft {
         self.redo.clear();
         self.message.clear();
         self.pending = None;
+        true
     }
 
     pub fn constraint_counts(&self) -> (usize, usize, usize) {

@@ -461,7 +461,18 @@ fn a_line_uses_the_grid_then_its_latest_vertex_and_an_exact_object_snap() {
     };
     assert_eq!(start, end);
     assert_eq!(to, target);
-    assert!(d(&w).state.constraints.is_empty());
+    let rules: Vec<_> = d(&w).state.constraints.iter().map(|c| &c.rule).collect();
+    if ferritecad_eval::solver_available() {
+        assert_eq!(
+            rules,
+            [&Rule::Coincident {
+                a: SketchPointRef::new(curves[1].id, S::End),
+                b: SketchPointRef::new(curves[2].id, S::Start),
+            }]
+        );
+    } else {
+        assert!(rules.is_empty());
+    }
 }
 
 #[test]

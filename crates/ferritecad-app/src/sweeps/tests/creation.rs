@@ -218,6 +218,24 @@ pub(crate) fn independent_document(model: Model, dir: &Path) {
         Model::FullTurn(points) => polygon_curves(points),
         Model::Sector => polygon_curves(&BUSHING),
     };
+    let mut constraints = Vec::new();
+    if ferritecad_eval::solver_available()
+        && matches!(
+            model,
+            Model::Polygon(_) | Model::FullTurn(_) | Model::Sector
+        )
+    {
+        for (side, next) in curves.iter().zip(curves.iter().cycle().skip(1)) {
+            constraints.push(json!({
+                "id": StableEntityId::new(),
+                "rule": {
+                    "kind": "coincident",
+                    "a": {"curve": side["id"], "at": "end"},
+                    "b": {"curve": next["id"], "at": "start"}
+                }
+            }));
+        }
+    }
     let answer: Value = serde_json::from_slice(&cli(dir, &["create", "empty.fcad", "--json"]))
         .expect("create JSON");
     assert_eq!(answer["ok"], true);
@@ -231,7 +249,7 @@ pub(crate) fn independent_document(model: Model, dir: &Path) {
                 "kind":"fixed","placement":{"rows":[[1,0,0,0],[0,1,0,0],[0,0,1,0]]}
             }},
             {"kind":"add_sketch","object":sketch,"name":"Sketch 1","plane":plane,
-             "curves":curves,"constraints":[]}
+             "curves":curves,"constraints":constraints}
         ]),
     );
     let (name, feature) = match model {
