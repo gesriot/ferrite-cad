@@ -381,14 +381,15 @@ impl Selected<'_> {
 /// One row per definition, in the order the picture packs them. Two imported
 /// objects that draw the same definition contribute one row between them,
 /// because they contribute one definition between them.
-pub fn definitions_panel(
+pub fn definitions_panel<'a, 'b: 'a>(
     ui: &mut egui::Ui,
-    definitions: &[Selected<'_>],
+    definitions: impl IntoIterator<Item = &'a Selected<'b>, IntoIter: ExactSizeIterator>,
     chosen: Option<usize>,
     offers: &[RowVisibility],
 ) -> Rows {
     let mut rows = Rows::default();
-    if definitions.is_empty() {
+    let definitions = definitions.into_iter();
+    if definitions.len() == 0 {
         // A document with nothing in it says so. Offering an empty list with
         // no explanation would look like a list that failed to load.
         ui.label("No definitions");
@@ -398,7 +399,7 @@ pub fn definitions_panel(
     egui::ScrollArea::vertical()
         .max_height(140.0)
         .show(ui, |ui| {
-            for (row, definition) in definitions.iter().enumerate() {
+            for (row, definition) in definitions.enumerate() {
                 // Every definition, whether or not it is being drawn: a list
                 // that dropped what was hidden would be a list with no way
                 // back to it, and the hidden ones are exactly what a person

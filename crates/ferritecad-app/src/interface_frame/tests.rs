@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: MIT
+#![allow(clippy::panic)]
+use std::cell::Cell;
+
+thread_local! {
+    static ROWS: Cell<usize> = const { Cell::new(0) };
+}
+
+pub(crate) fn count_row() {
+    ROWS.set(ROWS.get() + 1);
+}
+
+use super::*;
+use crate::sessions::tests::tabs::{Drawn, Window};
+use ferritecad_bench::corpus::{LongFamily, frame_bodies, generate_long};
+use ferritecad_document::{EditChange, ExpressionSlot};
+use ferritecad_types::ObjectId;
+use serde_json::{Value, json};
+use std::sync::mpsc;
+use std::time::Duration;
+
+thread_local! {
+    static REVEAL: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
+/// Position the outer Actions scroll area during setup, before sampling its nested widgets.
+pub(crate) fn reveal(ui: &egui::Ui, section: &'static str) {
+    if REVEAL.get() == Some(section) {
+        ui.scroll_to_cursor_animation(Some(egui::Align::Min), egui::style::ScrollAnimation::none());
+    }
+}
+
+struct WindowFrame {
+    window: Window,
+    snapshot: Arc<RenderSnapshot>,
+    ctx: egui::Context,
+    viewport_ready: bool,
+    frame_number: u64,
+}
+
+fn install(
+    w: &mut Window,
+    path: &Path,
+    scene: LoadedScene,
+    bind: sessions::Bind,
+) -> Arc<RenderSnapshot> {
+    let mut snapshot = None;
+    present(
+        &mut w.scene,
+        &mut w.input,
+        &mut w.sessions,
+        &mut w.tabs,
+        &mut w.checkpoint_name,
+        tabs::Forms {
+            edits: &mut w.edits,
+            editor: &mut w.creates.sketch,
+        },
+        path,
+        Ok(scene),
+        bind,
+        |picture, _| {
+            snapshot = Some(picture);
+            Ok(())
+        },
+    )
+    .expect("publish scene and version together");
+    snapshot.expect("accepted CPU snapshot")
+}
+
+struct Sample {
+    phases: [Duration; 3],
+    rows: usize,
+    shapes: usize,
+    vertices: usize,
+    pointed: Option<usize>,
+    clicked: Option<usize>,
+    targets: Vec<egui::Pos2>,
+}
+
+impl Sample {
+    fn report(&self) -> Value {
+        let [prepare, layout, tessellate] = self.phases.map(|d| d.as_nanos() as u64);
+        json!({
+            "prepare_ns": prepare, "layout_ns": layout, "tessellate_ns": tessellate,
+            "total_ns": prepare + layout + tessellate, "rows": self.rows,
+            "shapes": self.shapes, "vertices": self.vertices,
+        })
+    }
+}
+
+impl WindowFrame {
+    fn open(path: &Path) -> Self {
+        let native =
+            ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]);
+        let mut w = Window::new(if native { Drawn::Native } else { Drawn::Mock }, None);
+        let (scene, tab) = if native {
+            sessions::open_for_view(w.private.path(), path, &OperationContext::default())
+                .expect("open with the window's OCCT loader")
+        } else {
+            let session = ferritecad_jobs::DocumentSession::open_in(
+                w.private.path(),
+                path,
+                Default::default(),
+            )
+            .expect("open document");
+            let (scene, tab, _) =
+                sessions::test_open::observed(session).expect("open on mock kernel");
+            (scene, tab)
+        };
+        let path = tab.current().path().to_owned();
+        w.input.resize(2560, 1600);
+        let snapshot = install(&mut w, &path, scene, sessions::Bind::Open(Box::new(tab)));
+        Self {
+            window: w,
+            snapshot,
+            ctx: egui::Context::default(),
+            viewport_ready: false,
+            frame_number: 0,
+        }
+    }
+
+    fn change_height(&mut self, feature: ObjectId, height: f64) {
+        let w = &mut self.window;
+        let version = w
+            .sessions
+            .export_source()
+            .expect("current version")
+            .version();
+        let change = EditChange::constant(feature, ExpressionSlot::ExtrudeDistance, height)
+            .expect("valid distance");
+        let (tx, rx) = mpsc::channel();
+        let address = w
+            .sessions
+            .apply(version, vec![change], move |_, reply| {
+                tx.send(reply).expect("edit receiver");
+            })
+            .expect("start edit");
+        let answer = w
+            .sessions
+            .finish_apply(address, rx.recv().expect("edit reply"));
+        let sessions::Edited::Show(path) = answer else {
+            panic!("height edit: {answer:?} {}", w.sessions.status);
+        };
+        let (tx, rx) = mpsc::channel();
+        w.sessions.draw_staged(address, move |result| {
+            tx.send(result).expect("scene receiver");
+        });
+        let loaded = rx.recv().expect("scene reply").expect("rebuilt scene");
+        self.snapshot = install(w, &path, loaded, sessions::Bind::Staged);
+        assert!(w.sessions.finish_scene(address, Ok(())));
+        let current = w
+            .sessions
+            .export_source()
+            .expect("published version")
+            .version();
+        assert_ne!(current, version);
+        assert_eq!(
+            w.scene.edit_source.as_ref().expect("shown facts").version,
+            current
+        );
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>, locate: Option<&str>) -> Sample {
+        let w = &mut self.window;
+        let tab = w.sessions.tab();
+        let available = commands::availability(
+            &w.creates,
+            &w.edits,
+            &w.sessions,
+            &w.tabs,
+            &Loads::default(),
+            &exports::Exports::default(),
+            &w.input,
+            false,
+        );
+        let tab_rows = w.tabs.labels(&w.sessions);
+        let labels: Vec<_> = tab_rows
+            .iter()
+            .map(|(tab, name, dirty, active)| ferritecad_ui::TabLabel {
+                key: tab.key(),
+                name,
+                dirty: *dirty,
+                active: *active,
+            })
+            .collect();
+        let dirty = w.sessions.dirty();
+        let (form, sketch) = w.creates.forms();
+        let sections = Sections {
+            dialog_failure: None,
+            sketch,
+            creating: false,
+            edits: &mut w.edits,
+            stl_form: None,
+            can_edit: true,
+            height: ferritecad_ui::HeightState {
+                running: false,
+                can_cancel: false,
+                apply: true,
+                copy: !dirty,
+                unsaved: dirty,
+            },
+            held_back: dirty,
+            document_outcome: &w.sessions.status,
+            export: None,
+            replacing: None,
+            form,
+            open_over_new: None,
+            closing_form: false,
+            close_form: None,
+            quit_new: None,
+            created: None,
+            reopen: Default::default(),
+            recovery: Default::default(),
+            checkpoints: None,
+            tabs: ferritecad_ui::TabStrip {
+                tabs: &labels,
+                available: Ok(()),
+            },
+            forms_scope: tab.key(),
+            model: Some((tab.key(), w.tabs.model_navigation(tab))),
+            model_available: available,
+            model_confirmation: None,
+            model_menu: &mut None,
+        };
+        let activity = Activity {
+            line: "Ready",
+            can_open: true,
+            dirty,
+            ..Default::default()
+        };
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280., 800.),
+            )),
+            time: Some(self.frame_number as f64 / 60.),
+            events,
+            ..Default::default()
+        };
+        raw.viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .expect("root viewport")
+            .native_pixels_per_point = Some(2.);
+        self.frame_number += 1;
+        let ctx = &self.ctx;
+        let snapshot = &self.snapshot;
+        ROWS.set(0);
+        let start = Instant::now();
+        let (mut sample, answers) = prepare(&w.scene, snapshot, |scene| {
+            let prep = start.elapsed();
+            let begin = Instant::now();
+            let (output, answers, placement) = layout(
+                ctx,
+                raw,
+                workspace::View {
+                    activity,
+                    sections,
+                    scene,
+                },
+                Viewport {
+                    size: (2560, 1600),
+                    input: &mut w.input,
+                    ready: &mut self.viewport_ready,
+                    visibility: &w.scene.visibility,
+                    snapshot,
+                },
+            );
+            placement.expect("layout");
+            let layout_time = begin.elapsed();
+            let shapes = output.shapes.len();
+            let targets = locate
+                .map(|label| text_positions(&output, label))
+                .unwrap_or_default();
+            let begin = Instant::now();
+            let primitives = ctx.tessellate(output.shapes, ctx.pixels_per_point());
+            let tessellation = begin.elapsed();
+            let vertices = primitives
+                .iter()
+                .map(|p| match &p.primitive {
+                    egui::epaint::Primitive::Mesh(m) => m.vertices.len(),
+                    egui::epaint::Primitive::Callback(_) => 0,
+                })
+                .sum();
+            (
+                Sample {
+                    phases: [prep, layout_time, tessellation],
+                    rows: ROWS.get(),
+                    shapes,
+                    vertices,
+                    pointed: answers.pointed_row,
+                    clicked: answers.chosen.definition,
+                    targets,
+                },
+                answers,
+            )
+        });
+        if let Some(row) = answers.chosen.definition {
+            select_definition_row(&mut w.scene.selection, snapshot, &mut w.input, row);
+            assert_eq!(w.scene.chosen(snapshot).map(|(i, _)| i), Some(row));
+        }
+        let hovered = answers
+            .pointed_row
+            .and_then(|row| snapshot.pick_of(row))
+            .map_or(Hovered::Nothing, Hovered::Definition);
+        hover(&mut w.scene.hovered, snapshot, hovered);
+        assert_eq!(ctx.pixels_per_point(), 2.);
+        assert!(sample.rows >= w.scene.catalogue.len() && sample.shapes > 0 && sample.vertices > 0);
+        sample.targets.retain(|p| p.x > answers.central.right());
+        sample.targets.sort_by(|a, b| a.y.total_cmp(&b.y));
+        sample
+    }
+
+    fn expose(&mut self, section: &'static str, label: &str) -> Vec<egui::Pos2> {
+        REVEAL.set(Some(section));
+        self.frame(vec![], None);
+        REVEAL.set(None);
+        for _ in 0..24 {
+            self.frame(vec![], None);
+        }
+        let positions = self.frame(vec![], Some(label)).targets;
+        assert!(
+            !positions.is_empty(),
+            "expected visible {label} in {section}"
+        );
+        positions
+    }
+}
+
+/// Use visible text clipped to the real widget, including the inner scroll area.
+fn text_positions(output: &egui::FullOutput, label: &str) -> Vec<egui::Pos2> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let egui::Shape::Text(text) = &shape.shape else {
+                return None;
+            };
+            if !text.galley.text().starts_with(label) {
+                return None;
+            }
+            let visible = text.visual_bounding_rect().intersect(shape.clip_rect);
+            (visible.width() > 3. && visible.height() > 9.).then(|| visible.center())
+        })
+        .collect()
+}
+
+fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    }
+}
+
+fn scenarios(
+    path: &Path,
+    feature: Option<ObjectId>,
+    samples: usize,
+    constrained: bool,
+    mut record: impl FnMut(&str, usize, Sample),
+) {
+    let mut frame = WindowFrame::open(path);
+    let source = frame
+        .window
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("accepted scene");
+    let slots = &source.expression_slots;
+    let form_feature = slots
+        .iter()
+        .find(|s| s.slot == ExpressionSlot::ExtrudeDistance && s.refusal.is_none())
+        .expect("editable extrusion")
+        .object;
+    let feature = feature.unwrap_or(form_feature);
+    if constrained {
+        assert_eq!(
+            frame.window.scene.sketch_solves.len(),
+            frame.window.scene.catalogue.len()
+        );
+    }
+    for _ in 0..5 {
+        frame.frame(vec![], None);
+    }
+    // Warm each interaction, including the click and the first frame of an edited revision.
+    let warmup = 3;
+    let mut collect = |name, i: usize, sample| {
+        if i >= warmup {
+            record(name, i - warmup, sample);
+        }
+    };
+    for i in 0..samples + warmup {
+        collect("redraw", i, frame.frame(vec![], None));
+    }
+    let positions = frame.expose("definitions", "Plate · ");
+    for i in 0..samples + warmup {
+        let mut at = positions[i % positions.len()];
+        at.x += (i % 3) as f32;
+        let sample = frame.frame(vec![egui::Event::PointerMoved(at)], None);
+        assert!(
+            sample.pointed.is_some(),
+            "pointer at {at:?} is on a definition; visible labels {positions:?}"
+        );
+        collect("hover", i, sample);
+    }
+    let at = positions[0];
+    let mut paged_rows = std::collections::BTreeSet::new();
+    for i in 0..samples + warmup {
+        let direction = if i % 8 < 4 { -1. } else { 1. };
+        let events = vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Page,
+                phase: egui::TouchPhase::Move,
+                delta: egui::vec2(0., direction),
+                modifiers: Default::default(),
+            },
+        ];
+        let sample = frame.frame(events, None);
+        paged_rows.extend(sample.pointed);
+        collect("page", i, sample);
+    }
+    if frame.window.scene.catalogue.len() >= 100 {
+        assert!(
+            paged_rows.len() > 1,
+            "paging moves definitions under the pointer"
+        );
+    }
+    frame.expose("definitions", "Plate · ");
+    for i in 0..samples + warmup {
+        let positions = frame.frame(vec![], Some("Plate · ")).targets;
+        let at = positions[i % positions.len()];
+        let pointed = frame
+            .frame(vec![egui::Event::PointerMoved(at)], None)
+            .pointed;
+        assert!(
+            pointed.is_some(),
+            "locate the definition before pressing at {at:?}"
+        );
+        frame.frame(vec![button(at, true)], None);
+        let sample = frame.frame(vec![button(at, false)], None);
+        assert_eq!(
+            sample.clicked, pointed,
+            "release selects the indicated definition"
+        );
+        collect("select", i, sample);
+    }
+    for i in 0..samples + warmup {
+        frame.change_height(feature, if i % 2 == 0 { 7. } else { 8. });
+        collect("revision", i, frame.frame(vec![], None));
+    }
+    let w = &mut frame.window;
+    assert!(w.edits.begin_selected(
+        w.scene.document.as_deref().expect("open file"),
+        w.scene.edit_source.as_ref().expect("current facts"),
+        form_feature
+    ));
+    let at = frame.expose("extrusion", "Choose the existing extrusion to change:")[0];
+    for i in 0..samples + warmup {
+        let point = egui::pos2(at.x + (i % 3) as f32, at.y);
+        collect(
+            "form",
+            i,
+            frame.frame(vec![egui::Event::PointerMoved(point)], None),
+        );
+    }
+}
+
+#[test]
+fn six_interface_frames_on_three_bodies() {
+    let dir = tempfile::tempdir().expect("fixture directory");
+    let path = frame_bodies(dir.path(), 3, false).expect("three plates");
+    let mut names = Vec::new();
+    scenarios(&path, None, 1, false, |name, _, s| {
+        assert!(s.rows >= 3);
+        let row = s.report();
+        for key in [
+            "prepare_ns",
+            "layout_ns",
+            "tessellate_ns",
+            "total_ns",
+            "rows",
+            "shapes",
+            "vertices",
+        ] {
+            assert!(row[key].as_u64().is_some(), "missing {key}");
+        }
+        names.push(name.to_owned());
+    });
+    assert_eq!(
+        names,
+        ["redraw", "hover", "page", "select", "revision", "form"]
+    );
+}
+
+#[test]
+#[ignore = "release frame measurements on generated native documents"]
+fn measure_interface_frames() {
+    use std::io::Write;
+    let Some(output) = std::env::var_os("FCAD_UI_FRAME_OUTPUT") else {
+        return;
+    };
+    assert!(!cfg!(debug_assertions), "measure the release binary");
+    assert!(
+        ferritecad_occt::is_available(),
+        "release measurements require OCCT"
+    );
+    let case = std::env::var("FCAD_UI_FRAME_CASE").expect("measurement case");
+    let dir = tempfile::tempdir().expect("measurement directory");
+    let constrained = case == "bodies_1000_constrained";
+    if constrained {
+        assert!(
+            ferritecad_sketch_solver::is_available(),
+            "constrained measurement requires PlaneGCS"
+        );
+    }
+    let (path, feature) = match case.as_str() {
+        "rework_1000" => {
+            let long = generate_long(dir.path(), LongFamily::Rework, 1000).expect("long history");
+            (long.path, long.features.last().copied())
+        }
+        "bodies_100" | "bodies_300" | "bodies_1000" | "bodies_1000_constrained" => {
+            let n = case
+                .split('_')
+                .nth(1)
+                .expect("count")
+                .parse()
+                .expect("number");
+            (
+                frame_bodies(dir.path(), n, constrained).expect("independent plates"),
+                None,
+            )
+        }
+        _ => panic!("unknown measurement case {case}"),
+    };
+    let mut file = std::fs::File::create_new(output).expect("fresh measurement file");
+    // Each trial opens the same document in a fresh owner and interface context.
+    for trial in 1..=3 {
+        scenarios(
+            &path,
+            feature,
+            50,
+            constrained,
+            |scenario, index, sample| {
+                let mut line = sample.report();
+                line["case"] = json!(case);
+                line["trial"] = json!(trial);
+                line["scenario"] = json!(scenario);
+                line["frame"] = json!(index);
+                writeln!(file, "{line}").expect("write frame");
+            },
+        );
+    }
+}

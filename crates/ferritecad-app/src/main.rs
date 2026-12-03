@@ -40,6 +40,7 @@ mod edge_selection;
 mod exports;
 mod feature_facts;
 mod fillets;
+mod interface_frame;
 mod journal;
 mod keep_solids;
 mod last_tabs;
@@ -5974,179 +5975,123 @@ impl Live {
             scene.hovered = Hovered::Nothing;
         }
 
-        // What each definition is, and what the document calls the chosen
-        // face if one is chosen, in the words a panel is allowed to use. Owned
-        // because `Selected` borrows them and they must outlive the frame.
-        let words = words_of(
-            &scene.selection,
-            &scene.catalogue,
-            scene.prepared.snapshot(),
-        );
-        let face_names: Vec<ferritecad_ui::TopologyName<'_>> =
-            words.faces.iter().map(topology_name).collect();
-        let edge_names: Vec<ferritecad_ui::TopologyName<'_>> =
-            words.edges.iter().map(topology_name).collect();
-        let vertex_names: Vec<ferritecad_ui::TopologyName<'_>> =
-            words.vertices.iter().map(topology_name).collect();
-        // One answer for both sides of the choice: the row a list marks and
-        // the facts an inspector shows come from the same resolution.
-        let (definitions, chosen_row) = scene.view(&words.identities, scene.prepared.snapshot());
-        // What each row can offer about whether it is drawn, and which rows
-        // are not being drawn: one answer, read from the same visibility the
-        // renderer reads, so a row marked hidden and a definition missing from
-        // the picture cannot be two different sets.
-        let offers = rows_visibility(&scene.visibility, scene.prepared.snapshot());
-        // What the solve of each constrained sketch of this document found
-        // out, in the words a panel may use. Built from what the load carried
-        // and from nothing else: no solver is asked, and the document is not
-        // opened again.
-        let solve_words = solve_words_of(&scene.sketch_solves);
-        let repeated: Vec<Vec<ferritecad_ui::RedundantExplanation<'_>>> =
-            solve_words.iter().map(SolveWords::repeated).collect();
-        let solves = solved_sketches(&solve_words, &repeated);
-        let described = inspected(
-            &scene.selection,
-            &scene.catalogue,
-            &words.identities,
-            &face_names,
-            &edge_names,
-            &vertex_names,
-            scene.prepared.snapshot(),
-        );
+        let snapshot = scene.prepared.snapshot();
+        interface_frame::prepare(scene, snapshot, |panel_scene| {
+            let Some(frame) = surface.begin(renderer)? else {
+                // No area, nobody watching, or the compositor was busy. Leave
+                // egui input queued for the next drawable frame.
+                return Ok((
+                    Chosen::default(),
+                    ferritecad_ui::ReplaceChoice::default(),
+                    NewChoice::default(),
+                    None,
+                    false,
+                ));
+            };
+            let surface_size = frame.size();
 
-        let Some(frame) = surface.begin(renderer)? else {
-            // No area, nobody watching, or the compositor was busy. Leave
-            // egui input queued for the next drawable frame.
-            return Ok((
-                Chosen::default(),
-                ferritecad_ui::ReplaceChoice::default(),
-                NewChoice::default(),
-                None,
-                false,
-            ));
-        };
-        let surface_size = frame.size();
-
-        // Laid out first, because what the panels leave is where the model
-        // goes. Only the arithmetic happens here: the interface is painted
-        // after the model, below.
-        let raw_input = egui_state.take_egui_input(window);
-        let mut view = workspace::View {
-            activity,
-            sections,
-            scene: workspace::Scene {
-                document: scene.document.as_deref(),
-                edit_source: scene.edit_source.as_ref(),
-                definitions: &definitions,
-                chosen_row,
-                offers: &offers,
-                described,
-                solves: &solves,
-            },
-        };
-        let mut answers = workspace::Answers::default();
-        let mut placement = Ok(());
-        let mut output = egui.run_ui(raw_input, |ui| {
-            // The panels return what was asked for and apply nothing. What a
-            // request means to the camera is the reducer's, and having one
-            // place for that is what stops a button and a keystroke drifting
-            // apart.
-            answers = workspace::compose(ui, &mut view);
-            let region =
-                workspace::region_of(answers.central, ui.ctx().pixels_per_point(), surface_size);
-            placement = workspace::place_view(
-                input,
-                region,
-                scene.visibility.bounds(scene.prepared.snapshot()),
-                viewport_ready,
+            // Laid out first, because what the panels leave is where the model
+            // goes. Only the arithmetic happens here: the interface is painted
+            // after the model, below.
+            let raw_input = egui_state.take_egui_input(window);
+            let (mut output, answers, placement) = interface_frame::layout(
+                egui,
+                raw_input,
+                workspace::View {
+                    activity,
+                    sections,
+                    scene: panel_scene,
+                },
+                interface_frame::Viewport {
+                    size: surface_size,
+                    input,
+                    ready: viewport_ready,
+                    visibility: &scene.visibility,
+                    snapshot,
+                },
             );
-            if placement.is_ok() {
-                view.sections
-                    .sketch
-                    .viewport
-                    .paint(ui.ctx(), input.camera(), region);
-            }
-        });
+            // The one rectangle of the window the model is drawn into and pointed
+            // at in. Handed to the reducer, which sizes the camera from it and
+            // forgets whatever was asked about the old one, and then to the
+            // renderer, so that the camera, the viewport and the pick frame all
+            // have the size the layout left.
+            placement?;
+            let region = input.region();
+            let frame = frame.draw_scene(
+                &scene.prepared,
+                input.camera(),
+                scene.selection.marked(),
+                scene.hovered,
+                &scene.visibility,
+                region,
+            )?;
 
-        // The one rectangle of the window the model is drawn into and pointed
-        // at in. Handed to the reducer, which sizes the camera from it and
-        // forgets whatever was asked about the old one, and then to the
-        // renderer, so that the camera, the viewport and the pick frame all
-        // have the size the layout left.
-        placement?;
-        let region = input.region();
-        let frame = frame.draw_scene(
-            &scene.prepared,
-            input.camera(),
-            scene.selection.marked(),
-            scene.hovered,
-            &scene.visibility,
-            region,
-        )?;
+            let workspace::Answers {
+                chosen,
+                replace,
+                asked,
+                pointed_row,
+                ..
+            } = answers;
+            // Asked after the pass, when egui knows the areas it just laid out.
+            // `EventResponse::consumed` deliberately means something narrower for
+            // CursorMoved and is false for an idle pointer over a toolbar.
+            let interface_has_pointer = egui.egui_wants_pointer_input();
+            egui_state.handle_platform_output(window, output.platform_output);
 
-        let workspace::Answers {
-            chosen,
-            replace,
-            asked,
-            pointed_row,
-            ..
-        } = answers;
-        // Only a successful model pass reaches platform output and tessellation.
-        // `EventResponse::consumed` deliberately means something narrower for
-        // CursorMoved and is false for an idle pointer over a toolbar.
-        let interface_has_pointer = egui.egui_wants_pointer_input();
-        egui_state.handle_platform_output(window, output.platform_output);
-
-        let (width, height) = frame.size();
-        let descriptor = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [width, height],
-            pixels_per_point: egui.pixels_per_point(),
-        };
-        let primitives = egui.tessellate(output.shapes, egui.pixels_per_point());
-        let mut textures = std::mem::take(&mut output.textures_delta);
-        upload_textures(&mut textures, |id, delta| {
-            egui_renderer.update_texture(frame.device(), frame.queue(), id, delta);
-        });
-
-        let mut encoder = frame
-            .device()
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ferritecad interface"),
+            let (width, height) = frame.size();
+            let descriptor = egui_wgpu::ScreenDescriptor {
+                size_in_pixels: [width, height],
+                pixels_per_point: egui.pixels_per_point(),
+            };
+            // The submitted model pass can run on the GPU while egui tessellates.
+            let primitives = egui.tessellate(output.shapes, egui.pixels_per_point());
+            let mut textures = std::mem::take(&mut output.textures_delta);
+            upload_textures(&mut textures, |id, delta| {
+                egui_renderer.update_texture(frame.device(), frame.queue(), id, delta);
             });
-        egui_renderer.update_buffers(
-            frame.device(),
-            frame.queue(),
-            &mut encoder,
-            &primitives,
-            &descriptor,
-        );
-        {
-            let mut pass = encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("ferritecad interface pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: frame.view(),
-                        depth_slice: None,
-                        resolve_target: None,
-                        // Load, never clear: the model is already in there.
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                })
-                .forget_lifetime();
-            egui_renderer.render(&mut pass, &primitives, &descriptor);
-        }
-        frame.queue().submit(Some(encoder.finish()));
 
-        free_textures(&mut textures, |id| egui_renderer.free_texture(id));
-        frame.present();
-        Ok((chosen, replace, asked, pointed_row, interface_has_pointer))
+            let mut encoder =
+                frame
+                    .device()
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("ferritecad interface"),
+                    });
+            egui_renderer.update_buffers(
+                frame.device(),
+                frame.queue(),
+                &mut encoder,
+                &primitives,
+                &descriptor,
+            );
+            {
+                let mut pass = encoder
+                    .begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("ferritecad interface pass"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: frame.view(),
+                            depth_slice: None,
+                            resolve_target: None,
+                            // Load, never clear: the model is already in there.
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    })
+                    .forget_lifetime();
+                egui_renderer.render(&mut pass, &primitives, &descriptor);
+            }
+            frame.queue().submit(Some(encoder.finish()));
+
+            free_textures(&mut textures, |id| egui_renderer.free_texture(id));
+            frame.present();
+            Ok((chosen, replace, asked, pointed_row, interface_has_pointer))
+        })
     }
 }
 
