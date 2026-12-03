@@ -6015,8 +6015,8 @@ impl Live {
         );
 
         let Some(frame) = surface.begin(renderer)? else {
-            // No area, nobody watching, or the compositor was busy. None of
-            // those is an error.
+            // No area, nobody watching, or the compositor was busy. Leave
+            // egui input queued for the next drawable frame.
             return Ok((
                 Chosen::default(),
                 ferritecad_ui::ReplaceChoice::default(),
@@ -6091,7 +6091,7 @@ impl Live {
             pointed_row,
             ..
         } = answers;
-        // Asked after the pass, when egui knows the areas it just laid out.
+        // Only a successful model pass reaches platform output and tessellation.
         // `EventResponse::consumed` deliberately means something narrower for
         // CursorMoved and is false for an idle pointer over a toolbar.
         let interface_has_pointer = egui.egui_wants_pointer_input();
