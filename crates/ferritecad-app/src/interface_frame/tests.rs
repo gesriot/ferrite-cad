@@ -249,7 +249,7 @@ impl WindowFrame {
         let (mut sample, answers) = prepare(&w.scene, snapshot, |scene| {
             let prep = start.elapsed();
             let begin = Instant::now();
-            let (output, answers, placement) = layout(
+            let (mut output, answers, placement) = layout(
                 ctx,
                 raw,
                 workspace::View {
@@ -274,6 +274,8 @@ impl WindowFrame {
             let begin = Instant::now();
             let primitives = ctx.tessellate(output.shapes, ctx.pixels_per_point());
             let tessellation = begin.elapsed();
+            // This CPU-only frame has no texture uploader.
+            output.textures_delta.clear();
             let vertices = primitives
                 .iter()
                 .map(|p| match &p.primitive {
