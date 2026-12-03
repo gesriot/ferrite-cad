@@ -184,7 +184,7 @@ python3 tools/watch-viewer-memory.py --log "$ROOT/watch.jsonl" --limit-mib 1536 
 2. Open B. Select B's sketch and **Edit sketch…**. Set the grid to **0.1 mm** and guides to
    **Off**; drag the centre to `(-3.5, 4.3)`. With PlaneGCS, select the circle, add
    **Radius**, set **Value** to `8`, then select and delete that dimension. Without
-   PlaneGCS keep the saved radius `10.5`; rim dragging is not available yet. Leave the draft unfinished.
+   PlaneGCS keep the saved radius `10.5`. Leave the draft unfinished.
 3. Press × on hidden A. It is shown first, then the form question names A.
    **Back to form**: exact ` 26x ` returns. × again → **Discard form and continue
    Close** → **Cancel** on the unsaved-model question: exact ` 26x ` returns, A

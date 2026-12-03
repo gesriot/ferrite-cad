@@ -162,7 +162,7 @@ empty `recovery/`; it refuses a root inside a checkout and makes no window outpu
 5. Select B's sketch and **Edit sketch…**. Set the grid to **0.1 mm** and guides to
    **Off**; drag the centre to `(-3.5, 4.3)`. With PlaneGCS, select the circle, add
    **Radius**, set **Value** to `8`, then select and delete that dimension. Without
-   PlaneGCS keep the saved radius `10.5`; rim dragging is not available yet. Press **Finish**; tab `*b.fcad`.
+   PlaneGCS keep the saved radius `10.5`. Press **Finish**; tab `*b.fcad`.
 6. Press the `*a.fcad` tab: the 20 mm plate appears. **Edit extrusion…** → 26 →
    **Apply**; close. **Undo** (20), **Redo** (26). **Restore** on `A 12` (12 mm plate),
    **Undo** (26 again). **Export STL…** → `$ROOT/a-unsaved.stl`; **Export FBX…** →

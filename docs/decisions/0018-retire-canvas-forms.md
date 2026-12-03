@@ -43,6 +43,8 @@ surviving commands.
 | A constraints form returned on another version hid that version's drawing | Sketch mode keeps a held draft visible, like other held forms keep their values; Finish is refused with the reason, and Cancel shows the accepted sketch |
 | Changing a sketch's stored rules in the window (a dimension value, or adding, removing or replacing a constraint) solved from the stored coordinates, as a CLI edit of the rules alone does | The window solves from the drawing it shows and saves that drawing (ADR 0016); a CLI edit of the rules alone still solves from the stored coordinates |
 
+## Known gaps
+
 A build without PlaneGCS refuses to open documents containing sketch constraints.
 
 [Viewport drawing](0014-sketch-mode.md), [sweep commands](0015-sweep-commands.md),

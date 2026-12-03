@@ -62,14 +62,14 @@ A target at the centre keeps the last radius. If a Radius or Diameter dimension 
 edit the dimension to resize it. A click on the rim still selects the circle.
 
 Drag a line end, circle centre or standalone point to move it. A point handle takes priority
-over a rim. Dragging a line body, arc or empty space orbits the view. Without constraints,
-only the handle you pressed moves, even if another curve has an endpoint at the same coordinates.
-Drag either end of a polyline corner drawn with PlaneGCS to move both. To join separate lines, select their endpoints and
-make them **Coincident**. For a constrained point, the solver moves the drawing to the
-reachable position closest to the pointer. A horizontal line with
-one fixed end lets its other end slide horizontally. A fixed point stays still. If a sample
-fails, the form shows the reason and keeps the last successful position. Dragging a constrained
-sketch requires a build with the sketch solver.
+over a rim. Dragging a line body, arc or empty space orbits the view. Without constraints, only
+the handle you pressed moves, even if another curve has an endpoint at the same coordinates.
+Drag either end of a polyline corner drawn with PlaneGCS to move both. To join separate lines,
+select their endpoints and make them **Coincident**. For a constrained point, the solver moves
+the drawing to the reachable position closest to the pointer. A horizontal line with one fixed
+end lets its other end slide horizontally. A fixed point stays still. If a sample fails, the
+form shows the reason and keeps the last successful position. Dragging a constrained sketch
+requires a build with the sketch solver.
 
 Release to record one Undo step. Escape or loss of window focus restores the drawing at the
 press. Returning to the starting drawing leaves the history intact. Finish saves the displayed

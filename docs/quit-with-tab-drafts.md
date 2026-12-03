@@ -50,7 +50,7 @@ python3 tools/watch-viewer-memory.py --log "$ROOT/watch.jsonl" --limit-mib 1536 
    including both spaces. Open B. Select B's sketch and **Edit sketch…**. Set the grid to **0.1 mm** and guides to
    **Off**; drag the centre to `(-3.5, 4.3)`. With PlaneGCS, select the circle, add
    **Radius**, set **Value** to `8`, then select and delete that dimension. Without
-   PlaneGCS keep the saved radius `10.5`; rim dragging is not available yet.
+   PlaneGCS keep the saved radius `10.5`.
    Use its draft Undo/Redo and leave it unfinished. New → Empty → Create
    makes C an Untitled tab while retaining B's form.
 2. Show A; Cmd+Q. The question names A and the unapplied values. **Discard form

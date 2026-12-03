@@ -8,10 +8,8 @@ baseline cold rebuild, проверка refs, повторная проверк�
 подготовленный payload: центр и радиус одной сохранённой аналитической
 окружности, созданной [§25J](circle-sketch-extrude.md).
 
-The window uses **Edit sketch…**, endpoint or center dragging on a grid, and
-**Finish**. Radius and Diameter need PlaneGCS; delete a temporary dimension before
-Finish to retain only its geometry. Without PlaneGCS, the viewport can move a circle
-center but cannot resize its rim yet. Use CLI `edit` for that radius change.
+The window uses **Edit sketch…**, endpoint, center or rim dragging on a grid, and
+**Finish**. Dragging a rim changes the radius with or without PlaneGCS.
 See [sketch mode](sketch-mode.md).
 
 CLI:

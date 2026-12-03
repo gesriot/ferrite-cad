@@ -76,11 +76,11 @@ For a drawing click or drag sample, take the first available target in this orde
    constraints keep with it, because they move with the pointer.
 2. Project onto the held guide. Line uses its current segment start as the
    anchor. A point drag uses the point's position at press time. Circle, Point
-   and circle rim drags have no guide anchor. Share the canvas's guide acquisition, including
-   aperture, minimum reach, competition and retention. Measure screen points
-   per millimetre at the anchor with the projection used to draw the curves.
-   A horizontal guide preserves the anchor's Y exactly and a vertical guide
-   preserves its X. Draw the held direction through the anchor.
+   and circle rim drags have no guide anchor. Share the canvas's guide
+   acquisition, including aperture, minimum reach, competition and retention.
+   Measure screen points per millimetre at the anchor with the projection used to
+   draw the curves. A horizontal guide preserves the anchor's Y exactly and a
+   vertical guide preserves its X. Draw the held direction through the anchor.
 3. Round the sketch-plane coordinates to the selected grid step with the
    canvas's shared rounding rule. Round halves away from zero. For tenths of
    a millimetre, multiply by ten, round, then divide by ten.
