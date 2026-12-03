@@ -125,7 +125,7 @@ policy in ADR 0002.
 | `parking_lot_core` | 0.9.12 | `2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `peniko` | 0.6.1 | `839c8299360d2e998bdb106dc0a6cd71dcc5f4df51df1b620361bf50e283cca6` | `Apache-2.0 OR MIT` | `MIT` | text below |
 | `percent-encoding` | 2.3.2 | `9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220` | `MIT OR Apache-2.0` | `MIT` | text below |
-| `pin-project-lite` | 0.2.17 | `a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd` | `Apache-2.0 OR MIT` | `MIT` | text below |
+| `pin-project-lite` | 0.2.19 | `f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe` | `Apache-2.0 OR MIT` | `MIT` | text below |
 | `pkg-config` | 0.3.33 | `19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `polling` | 3.11.0 | `5d0e4f59085d47d8241c88ead0f274e8a0cb551f3625263c05eb8dd897c34218` | `Apache-2.0 OR MIT` | `MIT` | text below |
 | `pollster` | 0.4.0 | `2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3` | `Apache-2.0 OR MIT` | `MIT` | text below |
@@ -2226,7 +2226,7 @@ Applies to:
 - `linux-raw-sys` 0.12.1
 - `linux-raw-sys` 0.4.15
 - `once_cell` 1.21.4
-- `pin-project-lite` 0.2.17
+- `pin-project-lite` 0.2.19
 - `polling` 3.11.0
 - `proc-macro2` 1.0.107
 - `quote` 1.0.47

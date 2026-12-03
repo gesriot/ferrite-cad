@@ -119,7 +119,7 @@ policy in ADR 0002.
 | `parking_lot` | 0.12.5 | `93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `parking_lot_core` | 0.9.12 | `2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `peniko` | 0.6.1 | `839c8299360d2e998bdb106dc0a6cd71dcc5f4df51df1b620361bf50e283cca6` | `Apache-2.0 OR MIT` | `MIT` | text below |
-| `pin-project-lite` | 0.2.17 | `a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd` | `Apache-2.0 OR MIT` | `MIT` | text below |
+| `pin-project-lite` | 0.2.19 | `f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe` | `Apache-2.0 OR MIT` | `MIT` | text below |
 | `pkg-config` | 0.3.33 | `19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `pollster` | 0.4.0 | `2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3` | `Apache-2.0 OR MIT` | `MIT` | text below |
 | `polycool` | 0.4.0 | `50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6` | `MIT OR Apache-2.0` | `MIT` | text below |
@@ -2118,7 +2118,7 @@ Applies to:
 - `itoa` 1.0.18
 - `khronos-egl` 6.0.0
 - `once_cell` 1.21.4
-- `pin-project-lite` 0.2.17
+- `pin-project-lite` 0.2.19
 - `proc-macro2` 1.0.107
 - `quote` 1.0.47
 - `rustc-hash` 1.1.0
