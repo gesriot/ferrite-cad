@@ -35,63 +35,7 @@ pub fn generate(root: &Path, smoke: bool) -> Result<Vec<Case>> {
     let mut cases = Vec::new();
     for (name, bodies, cuts) in sizes {
         let path = root.join(format!("{name}.fcad"));
-        let mut output = Document::create(&path)?;
-        for index in 0..bodies {
-            let seed = root.join(format!("seed-{index}.fcad"));
-            ferritecad_fixtures::write_plate(&seed)?;
-            let mut document = Document::open(&seed)?;
-            let body = body_of(&document)?;
-            for cut in 0..cuts {
-                let tool = ferritecad_fixtures::feature_changes::circular_tool(
-                    &document,
-                    body,
-                    [6.0 + (cut % 4) as f64 * 12.0, 5.0 + (cut / 4) as f64 * 8.0],
-                    1.0,
-                    EndCondition::ThroughAll,
-                )?;
-                document.write_changes(&tool.changes)?;
-            }
-            let objects = document.objects()?;
-            let dependencies = document.dependencies()?;
-            output.write(|writer| {
-                for mut object in objects {
-                    if let ObjectPayload::Sketch(sketch) = &mut object.payload {
-                        let dx = (index % 10) as f64 * 70.0;
-                        let dy = (index / 10) as f64 * 50.0;
-                        let offset = |p: &mut Point2| {
-                            p.x += dx;
-                            p.y += dy;
-                        };
-                        for curve in &mut sketch.curves {
-                            match &mut curve.geometry {
-                                SketchGeometry::Line { start, end } => {
-                                    offset(start);
-                                    offset(end);
-                                }
-                                SketchGeometry::Circle { center, .. } => offset(center),
-                                _ => unreachable!("corpus uses lines and circles"),
-                            }
-                        }
-                    }
-                    writer.put_object(
-                        object.id,
-                        object.parent,
-                        index as i64 * 100 + object.ordinal,
-                        object.name.as_deref(),
-                        &object.payload,
-                    )?;
-                }
-                for dependency in dependencies {
-                    writer.add_dependency(dependency)?;
-                }
-
-                Ok(())
-            })?;
-            document.close()?;
-            std::fs::remove_file(&seed)
-                .map_err(|e| ferritecad_types::CadError::io("removing corpus seed", e))?;
-        }
-        output.close()?;
+        write_bodies(root, &path, bodies, cuts, false)?;
         cases.push(describe(name, path, bodies)?);
     }
     if !smoke {
@@ -239,6 +183,93 @@ pub fn generate(root: &Path, smoke: bool) -> Result<Vec<Case>> {
     }
     Ok(cases)
 }
+
+/// Generate independent extruded plates for an interface frame measurement.
+/// Constrained plates each have one horizontal edge for the solve-report panel.
+pub fn frame_bodies(root: &Path, count: usize, constrained: bool) -> Result<PathBuf> {
+    let suffix = if constrained { "_constrained" } else { "" };
+    let path = root.join(format!("bodies_{count}{suffix}.fcad"));
+    write_bodies(root, &path, count, 0, constrained)?;
+    Ok(path)
+}
+
+fn write_bodies(
+    root: &Path,
+    path: &Path,
+    bodies: usize,
+    cuts: usize,
+    constrained: bool,
+) -> Result<()> {
+    let mut output = Document::create(path)?;
+    for index in 0..bodies {
+        let seed = root.join(format!("seed-{index}.fcad"));
+        ferritecad_fixtures::write_plate(&seed)?;
+        let mut document = Document::open(&seed)?;
+        let body = body_of(&document)?;
+        for cut in 0..cuts {
+            let tool = ferritecad_fixtures::feature_changes::circular_tool(
+                &document,
+                body,
+                [6.0 + (cut % 4) as f64 * 12.0, 5.0 + (cut / 4) as f64 * 8.0],
+                1.0,
+                EndCondition::ThroughAll,
+            )?;
+            document.write_changes(&tool.changes)?;
+        }
+        let objects = document.objects()?;
+        let dependencies = document.dependencies()?;
+        output.write(|writer| {
+            for mut object in objects {
+                if let ObjectPayload::Sketch(sketch) = &mut object.payload {
+                    let dx = (index % 10) as f64 * 70.0;
+                    let dy = (index / 10) as f64 * 50.0;
+                    let offset = |p: &mut Point2| {
+                        p.x += dx;
+                        p.y += dy;
+                    };
+                    if constrained {
+                        let line = sketch.curves[0].id;
+                        sketch.constraints.push(SketchConstraint {
+                            id: ferritecad_types::StableEntityId::new(),
+                            rule: SketchConstraintRule::Horizontal {
+                                a: SketchPointRef::new(line, SketchPointSelector::Start),
+                                b: SketchPointRef::new(line, SketchPointSelector::End),
+                            },
+                        });
+                    }
+                    for curve in &mut sketch.curves {
+                        match &mut curve.geometry {
+                            SketchGeometry::Line { start, end } => {
+                                offset(start);
+                                offset(end);
+                            }
+                            SketchGeometry::Circle { center, .. } => offset(center),
+                            _ => unreachable!("corpus uses lines and circles"),
+                        }
+                    }
+                }
+                writer.put_object(
+                    object.id,
+                    object.parent,
+                    index as i64 * 100 + object.ordinal,
+                    object.name.as_deref(),
+                    &object.payload,
+                )?;
+            }
+            for dependency in dependencies {
+                writer.add_dependency(dependency)?;
+            }
+
+            Ok(())
+        })?;
+        document.close()?;
+        std::fs::remove_file(&seed)
+            .map_err(|e| ferritecad_types::CadError::io("removing corpus seed", e))?;
+    }
+    output.close()?;
+    Ok(())
+}
+
 fn body_of(document: &Document) -> Result<ObjectId> {
     Ok(document
         .objects()?

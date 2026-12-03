@@ -439,6 +439,8 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             .edit_source
             .map(|source| source.unavailable_reason())
             .unwrap_or(Some("Open a document to edit an extrusion."));
+        #[cfg(test)]
+        crate::interface_frame::tests::reveal(ui, "extrusion");
         answers.chosen.edit = in_tab_scope(ui, "tab-height", forms_scope, |ui| {
             sections
                 .edits
@@ -462,6 +464,11 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         // Every definition in the picture, whether or not any of it is on
         // screen: a part hidden behind another, too small to hit or out of
         // shot is reachable here and nowhere else.
+        #[cfg(test)]
+        crate::interface_frame::tests::reveal(ui, "definitions");
+        // The list lays out every row it is given, clipped ones included.
+        #[cfg(test)]
+        crate::interface_frame::tests::count_rows(scene.definitions.len());
         let rows =
             ferritecad_ui::definitions_panel(ui, scene.definitions, scene.chosen_row, scene.offers);
         answers.chosen.definition = rows.pressed;
