@@ -77,7 +77,7 @@ planegcs = ["ferritecad-jobs/planegcs", "ferritecad-sketch-solver/planegcs"]
 # end-to-end gate needs to click a face the document actually names.
 #
 [dev-dependencies]
-ferritecad-bench = { path = "../ferritecad-bench" }
+ferritecad-bench.workspace = true
 ferritecad-topology.workspace = true
 ferritecad-fixtures.workspace = true
 rusqlite = { version = "0.41", default-features = false, features = ["cache", "bundled"] }

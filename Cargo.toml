@@ -31,6 +31,7 @@ repository = "https://github.com/ferrite-cad/ferrite-cad"
 authors = ["FerriteCAD contributors"]
 
 [workspace.dependencies]
+ferritecad-bench = { path = "crates/ferritecad-bench", version = "0.0.1" }
 ferritecad-types = { path = "crates/ferritecad-types", version = "0.0.1" }
 ferritecad-document = { path = "crates/ferritecad-document", version = "0.0.1" }
 ferritecad-eval = { path = "crates/ferritecad-eval", version = "0.0.1" }

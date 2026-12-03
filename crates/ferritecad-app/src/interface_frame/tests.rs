@@ -12,7 +12,7 @@ pub(crate) fn count_row() {
 
 use super::*;
 use crate::sessions::tests::tabs::{Drawn, Window};
-use ferritecad_bench::corpus::{LongFamily, frame_bodies, generate_long};
+use ferritecad_bench::corpus::frame_bodies;
 use ferritecad_document::{EditChange, ExpressionSlot};
 use ferritecad_types::ObjectId;
 use serde_json::{Value, json};
@@ -494,14 +494,15 @@ fn six_interface_frames_on_three_bodies() {
     );
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 #[ignore = "release frame measurements on generated native documents"]
 fn measure_interface_frames() {
+    use ferritecad_bench::corpus::{LongFamily, generate_long};
     use std::io::Write;
     let Some(output) = std::env::var_os("FCAD_UI_FRAME_OUTPUT") else {
         return;
     };
-    assert!(!cfg!(debug_assertions), "measure the release binary");
     assert!(
         ferritecad_occt::is_available(),
         "release measurements require OCCT"
