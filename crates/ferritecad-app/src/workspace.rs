@@ -466,11 +466,11 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         // shot is reachable here and nowhere else.
         #[cfg(test)]
         crate::interface_frame::tests::reveal(ui, "definitions");
-        let definitions = scene.definitions.iter();
+        // The list lays out every row it is given, clipped ones included.
         #[cfg(test)]
-        let definitions = definitions.inspect(|_| crate::interface_frame::tests::count_row());
+        crate::interface_frame::tests::count_rows(scene.definitions.len());
         let rows =
-            ferritecad_ui::definitions_panel(ui, definitions, scene.chosen_row, scene.offers);
+            ferritecad_ui::definitions_panel(ui, scene.definitions, scene.chosen_row, scene.offers);
         answers.chosen.definition = rows.pressed;
         answers.chosen.row_visibility = rows.visibility;
         answers.pointed_row = rows.hovered;

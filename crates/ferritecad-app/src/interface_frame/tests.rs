@@ -6,8 +6,8 @@ thread_local! {
     static ROWS: Cell<usize> = const { Cell::new(0) };
 }
 
-pub(crate) fn count_row() {
-    ROWS.set(ROWS.get() + 1);
+pub(crate) fn count_rows(rows: usize) {
+    ROWS.set(ROWS.get() + rows);
 }
 
 use super::*;

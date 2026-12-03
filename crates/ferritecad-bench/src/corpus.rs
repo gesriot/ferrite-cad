@@ -183,6 +183,7 @@ pub fn generate(root: &Path, smoke: bool) -> Result<Vec<Case>> {
     }
     Ok(cases)
 }
+
 /// Generate independent extruded plates for an interface frame measurement.
 /// Constrained plates each have one horizontal edge for the solve-report panel.
 pub fn frame_bodies(root: &Path, count: usize, constrained: bool) -> Result<PathBuf> {
