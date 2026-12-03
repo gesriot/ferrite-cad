@@ -56,22 +56,27 @@ hover use distinct colours.
 
 ## Dragging and snapping
 
-In **Select**, drag a line end, circle centre or standalone point. A click still selects it.
-Dragging elsewhere orbits the view. Without constraints, only the handle you pressed moves,
-even if another curve has an endpoint at the same coordinates. Drag either end of a polyline
-corner drawn with PlaneGCS to move both. To join separate lines, select their endpoints and
-make them **Coincident**. With constraints, the solver
-moves the drawing to the reachable position closest to the pointer. A horizontal line with
-one fixed end lets its other end slide horizontally. A fixed point stays still. If a sample
-fails, the form shows the reason and keeps the last successful position. Dragging a constrained
-sketch requires a build with the sketch solver.
+In **Select**, drag a circle rim to resize it with or without PlaneGCS. The centre stays
+in place. The radius follows the distance to the target, snapping to nearby objects or the grid.
+A target at the centre keeps the last radius. If a Radius or Diameter dimension holds the circle,
+edit the dimension to resize it. A click on the rim still selects the circle.
+
+Drag a line end, circle centre or standalone point to move it. A point handle takes priority
+over a rim. Dragging a line body, arc or empty space orbits the view. Without constraints, only
+the handle you pressed moves, even if another curve has an endpoint at the same coordinates.
+Drag either end of a polyline corner drawn with PlaneGCS to move both. To join separate lines,
+select their endpoints and make them **Coincident**. For a constrained point, the solver moves
+the drawing to the reachable position closest to the pointer. A horizontal line with one fixed
+end lets its other end slide horizontally. A fixed point stays still. If a sample fails, the
+form shows the reason and keeps the last successful position. Dragging a constrained sketch
+requires a build with the sketch solver.
 
 Release to record one Undo step. Escape or loss of window focus restores the drawing at the
 press. Returning to the starting drawing leaves the history intact. Finish saves the displayed
 drawing using the same prediction as other sketch edits.
 
 The snap marker shows the coordinate used for drawing or dragging. A nearby endpoint, centre or
-standalone point has first priority. **Guides** can align a line to its last vertex or a drag to
+standalone point has first priority. **Guides** can align a line to its last vertex or a point drag to
 the position at the press. Choose **Orthogonal** for horizontal and vertical directions or
 **Polar 45°** to include diagonals. Away from an object or guide, **Grid** rounds both sketch
 coordinates to the selected step. With both controls off, a point away from objects uses the
@@ -99,9 +104,6 @@ The selected marker or dimension is highlighted like a selected curve.
 Finish saves the drawing as shown after a constraint is added, removed, replaced or given a
 new value. On a sketch with free degrees of freedom, a CLI edit that changes only the rules
 solves from the stored coordinates and can produce a different shape.
-
-To change a radius without retaining a dimension, set **Radius**, then delete the
-dimension before **Finish**; this requires the sketch solver.
 
 Each rule change solves the draft immediately. The panel reports remaining degrees of
 freedom and redundant rules. If the solver refuses, the message and any conflicting

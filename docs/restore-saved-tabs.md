@@ -472,7 +472,7 @@ Second launch (no document named):
 8. Press `b.fcad`. Select B's sketch and **Edit sketch…**. Set the grid to **0.1 mm** and guides to
    **Off**; drag the centre to `(-3.5, 4.3)`. With PlaneGCS, select the circle, add
    **Radius**, set **Value** to `8`, then select and delete that dimension. Without
-   PlaneGCS keep the saved radius `10.5`; rim dragging is not available yet. Press **Finish** (`*b.fcad`).
+   PlaneGCS keep the saved radius `10.5`. Press **Finish** (`*b.fcad`).
 9. **Export STL…** → `$ROOT/b-unsaved.stl`; **Export FBX…** → `$ROOT/b-unsaved.fbx`.
    **Save** (`Cmd+S`).
 10. Quit (`Cmd+Q`) with `b.fcad` shown: nothing is asked; check the owned PID is gone.

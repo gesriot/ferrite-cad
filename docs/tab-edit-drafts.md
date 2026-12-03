@@ -256,7 +256,7 @@ empty `recovery/`; it refuses a root inside a checkout and makes no window outpu
    Select B's sketch and **Edit sketch…**. Set the grid to **0.1 mm** and guides to
    **Off**; drag the centre to `(-3.5, 4.3)`. With PlaneGCS, select the circle, add
    **Radius**, set **Value** to `8`, then select and delete that dimension. Without
-   PlaneGCS keep the saved radius `10.5`; rim dragging is not available yet. Do not Finish.
+   PlaneGCS keep the saved radius `10.5`. Do not Finish.
 4. Press `a.fcad`: the form shows `2..6` exactly. Replace it with `26` → **Apply**.
 5. Select A's sketch and **Edit sketch…**. With grid **0.1 mm**, guides **Off**,
    move each endpoint at X `80` to X `90`, preserving its Y. Do not Finish.

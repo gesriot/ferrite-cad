@@ -43,10 +43,10 @@ Other drawings and bodies remain. Paint the draft, selection, hover, rubber curv
 and snap marker over the viewport in screen space, using the same curve projection
 for painting and hit testing. Construction curves are thinner and paler.
 
-Keep ViewportInput's click and drag distinction. Drags still orbit, pan and zoom.
-In the form, consume clicks for its tool, suppress entity hover and context menus,
-and route Delete, Backspace and history keys to the draft. Outside it, input
-retains its existing routes.
+Keep ViewportInput's click and drag distinction. Camera gestures still orbit, pan
+and zoom. In the form, consume clicks for its tool, suppress entity hover and
+context menus, and route Delete, Backspace and history keys to the draft. Outside
+it, input retains its existing routes.
 
 Select replaces the curve selection; Shift toggles membership and an empty click
 clears it. Line creates a polyline with identical adjoining f64 endpoints. A snap
@@ -61,8 +61,9 @@ toggled, but have no creation tool.
 Snap to the nearest projected line/arc end, circle/arc centre or Point within a
 pixel threshold. Targets include draft and accepted solved coordinates. Substitute
 the exact target coordinates. Snapping to other geometry creates no constraint.
-Grid and direction snaps, dimensions, constraint creation and dragging geometry
-belong to later work.
+See [ADR 0016](0016-sketch-constraints.md) for dimensions and constraints and
+[ADR 0017](0017-sketch-drag.md) for dragging points or rims and snapping to
+guides or the grid.
 
 ## Draft history and publication
 

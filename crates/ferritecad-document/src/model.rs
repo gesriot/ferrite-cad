@@ -491,7 +491,7 @@ impl SketchConstraintRule {
     /// The one enumeration. Validation checks these, and the evaluator's
     /// translation into solver terms resolves these, so a constraint cannot be
     /// checked against one set of references and solved against another.
-    /// Adding a family means adding an arm here and nowhere else.
+    /// Each new family must declare its point references here.
     pub fn points(&self) -> Vec<SketchPointRef> {
         match *self {
             Self::Radius { .. } => Vec::new(),
@@ -505,6 +505,27 @@ impl SketchConstraintRule {
             | Self::Parallel { a, b }
             | Self::DirectedAngle { a, b, .. }
             | Self::Collinear { a, b } => vec![a.from, a.to, b.from, b.to],
+        }
+    }
+
+    /// Whether this rule holds the named circle's radius.
+    ///
+    /// Radius reads the circle's own scalar. Point and segment rules can refer
+    /// only to its centre, whose coordinates are independent of that scalar.
+    /// Every new rule family must decide whether it constrains the radius here.
+    pub fn holds_radius_of(&self, circle: StableEntityId) -> bool {
+        match *self {
+            Self::Radius { curve, .. } => curve == circle,
+            Self::Coincident { .. }
+            | Self::Fixed { .. }
+            | Self::Distance { .. }
+            | Self::Horizontal { .. }
+            | Self::Vertical { .. }
+            | Self::EqualLength { .. }
+            | Self::Perpendicular { .. }
+            | Self::Parallel { .. }
+            | Self::DirectedAngle { .. }
+            | Self::Collinear { .. } => false,
         }
     }
 
@@ -1699,6 +1720,64 @@ mod tests {
         assert_ne!(quarter, revolve.cache_key(tolerance));
         revolve.axis = RevolveAxis::Line(StableEntityId::new());
         assert_ne!(quarter, revolve.cache_key(tolerance));
+    }
+
+    #[test]
+    fn only_a_radius_rule_holds_the_radius_of_its_own_circle() {
+        use SketchConstraintRule as Rule;
+
+        let circle = StableEntityId::new();
+        let a = SketchPointRef::new(circle, SketchPointSelector::Center);
+        let b = SketchPointRef::new(StableEntityId::new(), SketchPointSelector::At);
+        let c = SketchPointRef::new(StableEntityId::new(), SketchPointSelector::At);
+        let first = SketchSegmentRef::new(a, b);
+        let second = SketchSegmentRef::new(a, c);
+        let value = || Expression::constant(1.).expect("finite dimension");
+        let radius = Rule::Radius {
+            curve: circle,
+            radius: value(),
+        };
+        assert!(radius.holds_radius_of(circle));
+        assert!(!radius.holds_radius_of(StableEntityId::new()));
+
+        for rule in [
+            Rule::Coincident { a, b },
+            Rule::Fixed {
+                point: a,
+                x: value(),
+                y: value(),
+            },
+            Rule::Distance {
+                a,
+                b,
+                distance: value(),
+            },
+            Rule::Horizontal { a, b },
+            Rule::Vertical { a, b },
+            Rule::EqualLength {
+                a: first,
+                b: second,
+            },
+            Rule::Perpendicular {
+                a: first,
+                b: second,
+            },
+            Rule::Parallel {
+                a: first,
+                b: second,
+            },
+            Rule::DirectedAngle {
+                a: first,
+                b: second,
+                angle: value(),
+            },
+            Rule::Collinear {
+                a: first,
+                b: second,
+            },
+        ] {
+            assert!(!rule.holds_radius_of(circle), "{rule:?}");
+        }
     }
 
     #[test]

@@ -7,24 +7,32 @@ annulus and constraint forms; their replacements use the viewport sketch draft.
 
 ## Who owns the gesture
 
-In Select, use the existing point-selection hit test at the primary press position.
-A line end, circle centre or standalone point captures the press. One decision at
-press time gives either the sketch or the view ownership of the gesture. Moving
-beyond the viewport's click threshold starts a drag and preserves the selection.
+In Select, use the selection hit test at the primary press position. A line end,
+circle centre, standalone point or circle rim captures the press. A point handle
+has priority over the rim. This decision gives either the sketch or the view
+ownership until release or cancellation. Moving beyond the viewport's click
+threshold starts a drag and preserves the selection.
 Releasing within the threshold performs the usual selection click.
 
-A press on a curve body, circle rim, arc, constraint label or empty space keeps
+A press on a line body, arc, constraint label or empty space keeps
 the existing click and orbit behaviour. Line, Circle and Point keep their
 drawing gestures. Middle and secondary button gestures retain their bindings.
 
 ## What moves
+
+Of the stored sketch rules, only Radius reads the radius of a circle. The
+Diameter control writes the same Radius rule. Point and segment rules can refer
+to the circle's centre. Changing only the radius leaves those coordinates intact.
+A rim drag therefore needs no solver session. Measure from the centre at the
+press to the snapped target. Ignore a zero radius. A Radius rule on this circle
+keeps the rim still and releasing it records no draft step.
 
 With no constraints, move only the named point to the snapped target. Two ends
 can share coordinates and still move independently. A Coincident constraint
 keeps them together. A polyline drawn with PlaneGCS already has this constraint
 at each joint, including the closing corner, so dragging either end moves both.
 
-With constraints, the evaluator exposes a sketch drag that takes the sketch,
+For a constrained point, the evaluator exposes a sketch drag that takes the sketch,
 its object identity and a document point reference. It uses the same translation
 of points, curves, constraints, solutions and refusals as the ordinary sketch
 solve. Start one solver gesture when the pointer first crosses the click
@@ -67,12 +75,12 @@ For a drawing click or drag sample, take the first available target in this orde
    During a drag, exclude the grabbed point and every point that Coincident
    constraints keep with it, because they move with the pointer.
 2. Project onto the held guide. Line uses its current segment start as the
-   anchor. A drag uses the point's position at press time. Circle and Point
-   have no guide anchor. Share the canvas's guide acquisition, including
-   aperture, minimum reach, competition and retention. Measure screen points
-   per millimetre at the anchor with the projection used to draw the curves.
-   A horizontal guide preserves the anchor's Y exactly and a vertical guide
-   preserves its X. Draw the held direction through the anchor.
+   anchor. A point drag uses the point's position at press time. Circle, Point
+   and circle rim drags have no guide anchor. Share the canvas's guide
+   acquisition, including aperture, minimum reach, competition and retention.
+   Measure screen points per millimetre at the anchor with the projection used to
+   draw the curves. A horizontal guide preserves the anchor's Y exactly and a
+   vertical guide preserves its X. Draw the held direction through the anchor.
 3. Round the sketch-plane coordinates to the selected grid step with the
    canvas's shared rounding rule. Round halves away from zero. For tenths of
    a millimetre, multiply by ten, round, then divide by ten.
