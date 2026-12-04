@@ -1092,19 +1092,119 @@ pub fn sketch_solves_panel(
     // sketch that was solved has to be reachable.
     egui::ScrollArea::vertical()
         .id_salt("ferritecad sketch solves")
-        .show(ui, |ui| {
-            for (index, sketch) in sketches.iter().enumerate() {
-                egui::Grid::new(("ferritecad sketch solve", index))
-                    .num_columns(2)
-                    .show(ui, |ui| {
-                        for (label, value) in sketch.rows() {
-                            ui.label(label);
-                            ui.add(egui::Label::new(value).truncate());
-                            ui.end_row();
-                        }
-                    });
+        .show_viewport(ui, |ui, viewport| {
+            let mut layout = crate::scroll_rows::ScrollRows::new(ui, viewport);
+            use egui::emath::GuiRounding as _;
+            let font = egui::FontSelection::Default.resolve(ui.style());
+            let line = ui
+                .fonts_mut(|fonts| fonts.row_height(&font))
+                .round_to_pixels(ui.pixels_per_point());
+            let row_height = line.max(ui.spacing().interact_size.y);
+            for sketch in sketches {
+                let report = ReportLayout::measure(ui, sketch, row_height);
+                #[cfg(test)]
+                crate::scroll_rows::tests::report_size(report.size);
+                if layout.place(ui, report.size, false, 1) {
+                    report.show(ui);
+                } else {
+                    layout.apply_width(ui);
+                }
             }
+            layout.finish(ui);
         });
+}
+
+// The report measures and displays the same galleys. A value can use only what is left
+// after the label column and the gap. Widths are local to this frame.
+struct ReportLayout {
+    cells: Vec<[std::sync::Arc<egui::Galley>; 2]>,
+    size: egui::Vec2,
+    labels: f32,
+    height: f32,
+}
+
+impl ReportLayout {
+    fn measure(ui: &egui::Ui, sketch: &SolvedSketch<'_>, height: f32) -> Self {
+        use egui::emath::GuiRounding as _;
+        let gap = ui.spacing().item_spacing;
+        let min_width = ui.spacing().interact_size.x;
+        let measure = |text: &str, mode, width| {
+            let mut job = egui::text::LayoutJob::simple(
+                text.to_owned(),
+                egui::FontSelection::Default.resolve(ui.style()),
+                egui::Color32::PLACEHOLDER,
+                width,
+            );
+            if mode == egui::TextWrapMode::Truncate {
+                job.wrap.max_rows = 1;
+                job.wrap.break_anywhere = true;
+            }
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        };
+        let mut labels = min_width;
+        let rows: Vec<_> = sketch
+            .rows()
+            .into_iter()
+            .map(|(label, value)| {
+                let label = measure(label, egui::TextWrapMode::Extend, f32::INFINITY);
+                labels = labels.max(label.size().x.round_ui());
+                (label, value)
+            })
+            .collect();
+        let available = (ui.available_width() - labels - gap.x).max(0.);
+        let mut values: f32 = 0.;
+        let cells: Vec<_> = rows
+            .into_iter()
+            .map(|(label, value)| {
+                let value = measure(&value, egui::TextWrapMode::Truncate, available.max(values));
+                values = values.max(value.size().x.round_ui()).max(min_width);
+                [label, value]
+            })
+            .collect();
+        let size = egui::vec2(
+            labels + gap.x + values,
+            cells.len() as f32 * (height + gap.y) - gap.y,
+        );
+        Self {
+            cells,
+            size,
+            labels,
+            height,
+        }
+    }
+
+    fn show(self, ui: &mut egui::Ui) {
+        use egui::emath::GuiRounding as _;
+        ui.scope(|ui| {
+            let start = ui.cursor().left_top();
+            let gap = ui.spacing().item_spacing;
+            let second = self.labels + gap.x;
+            for (index, cells) in self.cells.into_iter().enumerate() {
+                let top = start + egui::vec2(0., index as f32 * (self.height + gap.y));
+                let row = egui::Rect::from_min_size(top, egui::vec2(self.size.x, self.height));
+                if ui.visuals().striped && index % 2 == 1 {
+                    ui.painter().rect_filled(
+                        row.expand2(egui::vec2(2., gap.y * 0.5)),
+                        2.,
+                        ui.visuals().faint_bg_color,
+                    );
+                }
+                for (cell, x) in cells.into_iter().zip([0., second]) {
+                    let frame = row.translate(egui::vec2(x, 0.)).round_ui();
+                    let rect = egui::Align2::LEFT_CENTER
+                        .align_size_within_rect(cell.size(), frame)
+                        .round_ui();
+                    let _response = ui.place(rect, egui::Label::new(cell));
+                    #[cfg(test)]
+                    crate::scroll_rows::tests::report_cell(_response.rect);
+                }
+            }
+            let block = egui::Rect::from_min_size(start, self.size);
+            ui.expand_to_include_rect(block);
+            #[cfg(test)]
+            crate::scroll_rows::tests::report_block(block);
+        });
+    }
 }
 
 /// What the window is doing, as far as the toolbar needs to know.

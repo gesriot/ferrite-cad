@@ -19,6 +19,10 @@ struct Widget {
 struct Trace {
     widgets: Vec<Widget>,
     group_widgets: usize,
+    blocks: Vec<Rect>,
+    sizes: Vec<Vec2>,
+    cells: Vec<(usize, Rect)>,
+    scroll_x: f32,
     content: Option<Rect>,
     visible: Option<Rangef>,
     heading: Option<(f32, f32)>,
@@ -48,6 +52,30 @@ pub(crate) fn heading(ui: &Ui, height: f32) {
     TRACE.with_borrow_mut(|trace| {
         if let Some(trace) = trace {
             trace.heading = Some((ui.cursor().top(), height));
+        }
+    });
+}
+
+pub(crate) fn report_block(rect: Rect) {
+    TRACE.with_borrow_mut(|t| {
+        if let Some(t) = t {
+            t.blocks.push(rect);
+        }
+    });
+}
+
+pub(crate) fn report_size(size: Vec2) {
+    TRACE.with_borrow_mut(|t| {
+        if let Some(t) = t {
+            t.sizes.push(size);
+        }
+    });
+}
+
+pub(crate) fn report_cell(rect: Rect) {
+    TRACE.with_borrow_mut(|t| {
+        if let Some(t) = t {
+            t.cells.push((t.sizes.len(), rect));
         }
     });
 }
@@ -690,6 +718,228 @@ fn choice_pages_preserve_button_identity_refusal_wrapping_and_the_following_grou
                 mouse(center, egui::PointerButton::Primary, false),
             );
             assert_eq!(action.clicked, Some(index));
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct PaintedLabel {
+    text: String,
+    rect: Rect,
+    glyphs: Vec<(char, Pos2)>,
+}
+
+fn solve_page(
+    ctx: &Context,
+    sketches: &[crate::SolvedSketch<'_>],
+    width: f32,
+    y: f32,
+    virtualized: bool,
+) -> (Vec<PaintedLabel>, Trace) {
+    solve_page_input(ctx, sketches, width, y, virtualized, vec![])
+}
+
+fn solve_page_input(
+    ctx: &Context,
+    sketches: &[crate::SolvedSketch<'_>],
+    width: f32,
+    y: f32,
+    virtualized: bool,
+    events: Vec<Event>,
+) -> (Vec<PaintedLabel>, Trace) {
+    let (out, trace) = traced(|| {
+        let mut raw = input(events);
+        raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 220.)));
+        headless_frame(ctx, raw, |ui| {
+            let panel_width = ui.available_width();
+            let area = egui::ScrollArea::both()
+                .id_salt("ferritecad actions scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_max_width(panel_width);
+                    let salt = "ferritecad sketch solves";
+                    scroll(ui, salt, Some(y));
+                    if virtualized {
+                        crate::sketch_solves_panel(ui, sketches, &[]);
+                    } else {
+                        ui.label("Sketch solves");
+                        egui::ScrollArea::vertical().id_salt(salt).show_viewport(
+                            ui,
+                            |ui, viewport| {
+                                for (index, sketch) in sketches.iter().enumerate() {
+                                    let response =
+                                        egui::Grid::new(("ferritecad sketch solve", index))
+                                            .num_columns(2)
+                                            .show(ui, |ui| {
+                                                report_size(Vec2::ZERO);
+                                                for (label, value) in sketch.rows() {
+                                                    report_cell(ui.label(label).rect);
+                                                    report_cell(
+                                                        ui.add(egui::Label::new(value).truncate())
+                                                            .rect,
+                                                    );
+                                                    ui.end_row();
+                                                }
+                                            });
+                                    let rect = response.response.rect;
+                                    report_block(rect);
+                                }
+                                extent(ui.min_rect(), viewport.y_range());
+                            },
+                        );
+                    }
+                });
+            TRACE.with_borrow_mut(|t| t.as_mut().expect("trace").scroll_x = area.state.offset.x);
+        })
+    });
+    let text = out
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let egui::Shape::Text(text) = &shape.shape else {
+                return None;
+            };
+            let rect = Rect::from_min_size(text.pos, text.galley.size());
+            shape.clip_rect.intersects(rect).then(|| PaintedLabel {
+                text: text.galley.text().to_owned(),
+                rect,
+                glyphs: text
+                    .galley
+                    .rows
+                    .iter()
+                    .flat_map(|row| {
+                        let origin = text.pos + row.pos.to_vec2();
+                        row.glyphs
+                            .iter()
+                            .map(move |glyph| (glyph.chr, origin + glyph.pos.to_vec2()))
+                    })
+                    .collect(),
+            })
+        })
+        .collect();
+    (text, trace)
+}
+
+#[test]
+fn sketch_report_pages_keep_the_original_columns_rows_and_glyph_positions() {
+    let reasons = [
+        crate::RedundantExplanation {
+            identifier: "one repeated constraint",
+            says: "First repetition",
+        },
+        crate::RedundantExplanation {
+            identifier: "second redundant constraint",
+            says: "Second repetition",
+        },
+    ];
+    let names: Vec<_> = (0..18)
+        .map(|n| format!("Sketch {n} on a separate work plane\nwith a second line"))
+        .collect();
+    let sketches: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| crate::SolvedSketch {
+            name: Some(name),
+            object: "0195d292-2e10-72db-b286-cd1e197a929a",
+            degrees_of_freedom: i,
+            redundant: &reasons[..i % 3],
+        })
+        .collect();
+    for (width, scale) in [(230., 1.), (450., 1.), (230., 2.), (450., 2.)] {
+        let original = Context::default();
+        let clipped = Context::default();
+        for context in [&original, &clipped] {
+            context.set_pixels_per_point(scale);
+            headless_frame(context, input(vec![]), |_| {});
+            if scale == 2. {
+                context.global_style_mut(|style| {
+                    style.spacing.item_spacing = vec2(7.5, 4.25);
+                    style.spacing.interact_size.y = 14.;
+                    style.override_font_id = Some(egui::FontId::proportional(17.));
+                });
+            }
+        }
+        for _ in 0..3 {
+            solve_page(&original, &sketches, width, 0., false);
+        }
+        let (_, base) = solve_page(&original, &sketches, width, 0., false);
+        let bottom = base.content.unwrap().height() - 180.;
+        for y in [0., bottom * 0.5, bottom] {
+            for _ in 0..2 {
+                solve_page(&original, &sketches, width, y, false);
+                solve_page(&clipped, &sketches, width, y, true);
+            }
+            let (expected, all) = solve_page(&original, &sketches, width, y, false);
+            let (actual, visible) = solve_page(&clipped, &sketches, width, y, true);
+            let extent = visible.content.expect("clipped report extent");
+            assert_eq!(
+                extent,
+                all.content.expect("original report extent"),
+                "at {width}, {y}"
+            );
+            assert!((1..=4).contains(&visible.blocks.len()));
+            assert_eq!(
+                visible.sizes,
+                all.blocks.iter().map(Rect::size).collect::<Vec<_>>()
+            );
+            for &(block, _) in &visible.cells {
+                assert!(visible.blocks.contains(&all.blocks[block - 1]));
+            }
+            let expected_cells = all
+                .cells
+                .iter()
+                .copied()
+                .filter(|(block, _)| visible.blocks.contains(&all.blocks[block - 1]))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                visible.cells, expected_cells,
+                "cell rectangles at {width}, {y}"
+            );
+            assert_eq!(actual, expected, "visible grid cells at {width}, {y}");
+        }
+    }
+}
+
+#[test]
+fn shrinking_sketch_reports_uses_the_cold_narrow_layout_for_every_block() {
+    let names: Vec<_> = (0..18)
+        .map(|i| format!("Long sketch report name {i} on a distant work plane"))
+        .collect();
+    let sketches: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| crate::SolvedSketch {
+            name: Some(name),
+            object: "0195d292-2e10-72db-b286-cd1e197a929a",
+            degrees_of_freedom: i,
+            redundant: &[],
+        })
+        .collect();
+    let narrow = Context::default();
+    let resized = Context::default();
+    for _ in 0..3 {
+        solve_page(&narrow, &sketches, 230., 0., true);
+        solve_page(&resized, &sketches, 450., 0., true);
+    }
+    for y in [0., 800., 1650.] {
+        for frame in 0..4 {
+            let mut events = vec![Event::PointerMoved(pos2(100., 120.))];
+            if frame == 2 {
+                events.push(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    phase: egui::TouchPhase::Move,
+                    delta: vec2(-100., 0.),
+                    modifiers: Default::default(),
+                });
+            }
+            let (a, cold) = solve_page_input(&narrow, &sketches, 230., y, true, events.clone());
+            let (b, shrunk) = solve_page_input(&resized, &sketches, 230., y, true, events);
+            assert_eq!(shrunk.sizes.len(), sketches.len());
+            assert_eq!(shrunk.sizes, cold.sizes);
+            assert_eq!(shrunk.content, cold.content);
+            assert_eq!(shrunk.scroll_x, cold.scroll_x);
+            assert_eq!(shrunk.cells, cold.cells);
+            assert_eq!(a, b);
         }
     }
 }
