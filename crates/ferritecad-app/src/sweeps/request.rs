@@ -199,6 +199,8 @@ impl Draft {
         if self.full_turn {
             return Ok(RevolveExtent::FullTurn);
         }
+        // The saved-angle editor parses degrees, creates a constant, then
+        // asks the same persisted partial-angle invariant.
         let angle = Expression::constant(crate::sketch::number(&self.angle)?.to_radians())?;
         RevolveAngle::new(angle.value())?;
         Ok(RevolveExtent::Partial { angle })

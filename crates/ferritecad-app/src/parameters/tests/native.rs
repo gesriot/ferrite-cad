@@ -588,10 +588,12 @@ fn native_distance_set_in_parameters_survives_the_sweep_form_and_keeps_its_depen
     );
     assert!(window::apply(&mut w, change));
     let source = w.scene.edit_source.as_ref().expect("new facts");
-    assert!(
-        matches!(&source.objects.iter().find(|o|o.id==f.feature).expect("feature").payload,
-        ObjectPayload::Extrude(e) if e.end_condition==end)
-    );
+    let saved = source
+        .objects
+        .iter()
+        .find(|o| o.id == f.feature)
+        .expect("feature");
+    assert!(matches!(&saved.payload, ObjectPayload::Extrude(e) if e.end_condition == end));
     let uses = source
         .parameter_consumers
         .as_ref()

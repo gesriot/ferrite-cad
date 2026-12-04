@@ -22,8 +22,8 @@ selection are read-only. A root sweep shows New body. Later sweeps offer Add,
 Cut and Intersect. Extrude opens at the stored end and direction. A saved face
 or vertex end can be kept, left and selected again with its original reference
 and offset. Revolve opens on its stored sketch axis or line of the accepted
-drawing. Full turn is explicit. Partial and expression-driven angles use the
-angle control.
+drawing. Full turn is explicit. Partial and ByAngle extents, with a literal or
+a formula, use the angle control.
 
 A literal distance is displayed in millimetres and a literal angle in degrees,
 using the existing numeric editors' formatting. A formula shows its exact source
