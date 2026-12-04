@@ -5,6 +5,7 @@
 [ADR 0018](0018-retire-canvas-forms.md) retires the separate sketch creation form,
 and the saved vertex, circle, annulus and constraint forms.
 The window creates sketches in the viewport and applies a sweep to the accepted sketch.
+[ADR 0020](0020-edit-saved-sweeps.md) uses the same form to edit a saved Extrude or Revolve.
 
 ## Problem
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Saved sweep intent and its single transaction, independent of widgets.
 use ferritecad_document::{
-    EditChange, EndCondition, Expression, FeatureAddition, ObjectRecord, RevolveAngle, RevolveAxis,
-    RevolveExtent, SketchGeometry, SolidOperation,
+    EditChange, EndCondition, Expression, FeatureAddition, ObjectPayload, ObjectRecord,
+    RevolveAngle, RevolveAxis, RevolveExtent, SketchGeometry, SolidOperation,
 };
 use ferritecad_scene::SketchPresentation;
 use ferritecad_types::{CadError, ObjectId, Result};
@@ -27,6 +27,8 @@ pub(super) enum End {
     Symmetric,
     ThroughAll,
     UpToNext,
+    SavedFace,
+    SavedVertex,
 }
 impl End {
     pub fn label(self) -> &'static str {
@@ -35,12 +37,51 @@ impl End {
             Self::Symmetric => "Symmetric",
             Self::ThroughAll => "Through all",
             Self::UpToNext => "Up to next",
+            Self::SavedFace => "Up to face (saved)",
+            Self::SavedVertex => "Up to vertex (saved)",
         }
     }
 }
 
+/// The immutable sweep fields against which editable text and choices are compared.
+#[derive(Debug)]
+pub(super) struct Saved {
+    id: ObjectId,
+    pub operation: SolidOperation,
+    pub regions: usize,
+    expression: Option<Expression>,
+    is_formula: bool,
+    number: String,
+    fields: Fields,
+}
+
+#[derive(Debug)]
+enum Fields {
+    Extrude { end: End, reversed: bool },
+    Revolve { axis: RevolveAxis, full: bool },
+}
+
+impl Saved {
+    pub fn formula(&self) -> Option<&str> {
+        self.expression
+            .as_ref()
+            .filter(|_| self.is_formula)
+            .map(|e| e.source.as_str())
+    }
+
+    pub fn referenced_end(&self) -> Option<End> {
+        match self.fields {
+            Fields::Extrude {
+                end: end @ (End::SavedFace | End::SavedVertex),
+                ..
+            } => Some(end),
+            _ => None,
+        }
+    }
+}
 #[derive(Debug)]
 pub(super) struct Draft {
+    pub saved: Option<Box<Saved>>,
     pub kind: Kind,
     pub sketch: ObjectId,
     pub operation: SolidOperation,
@@ -55,6 +96,7 @@ pub(super) struct Draft {
 impl Draft {
     pub fn new(kind: Kind, sketch: ObjectId, body: Option<ObjectId>) -> Self {
         Self {
+            saved: None,
             kind,
             sketch,
             operation: SolidOperation::NewBody,
@@ -68,46 +110,165 @@ impl Draft {
         }
     }
 
+    pub fn edit(object: &ObjectRecord, body: Option<ObjectId>) -> Option<Self> {
+        let (mut draft, fields, operation, regions, value) = match &object.payload {
+            ObjectPayload::Extrude(e) => {
+                let mut draft = Self::new(Kind::Extrude, e.profile, body);
+                let (end, value) = match &e.end_condition {
+                    EndCondition::Blind { distance } => (End::Blind, Some(distance)),
+                    EndCondition::Symmetric { distance } => (End::Symmetric, Some(distance)),
+                    EndCondition::ThroughAll => (End::ThroughAll, None),
+                    EndCondition::UpToNext => (End::UpToNext, None),
+                    EndCondition::UpToFace { .. } => (End::SavedFace, None),
+                    EndCondition::UpToVertex { .. } => (End::SavedVertex, None),
+                    _ => return None,
+                };
+                draft.end = end;
+                draft.reversed = e.reversed;
+                if let Some(distance) = value {
+                    draft.distance = distance.value().to_string();
+                }
+                let fields = Fields::Extrude {
+                    end,
+                    reversed: e.reversed,
+                };
+                (draft, fields, e.operation, e.regions.len(), value)
+            }
+            ObjectPayload::Revolve(r) => {
+                let mut draft = Self::new(Kind::Revolve, r.profile, body);
+                draft.axis = r.axis;
+                let value = match &r.extent {
+                    RevolveExtent::FullTurn => None,
+                    RevolveExtent::Partial { angle } | RevolveExtent::ByAngle { angle } => {
+                        Some(angle)
+                    }
+                    _ => return None,
+                };
+                draft.full_turn = value.is_none();
+                if let Some(angle) = value {
+                    draft.angle = ferritecad_types::display_degrees(angle.value()).to_string();
+                }
+                let fields = Fields::Revolve {
+                    axis: r.axis,
+                    full: draft.full_turn,
+                };
+                (draft, fields, r.operation, r.regions.len(), value)
+            }
+            _ => return None,
+        };
+        draft.operation = operation;
+        draft.saved = Some(Box::new(Saved {
+            id: object.id,
+            fields,
+            operation,
+            regions,
+            number: match draft.kind {
+                Kind::Extrude => draft.distance.clone(),
+                Kind::Revolve => draft.angle.clone(),
+            },
+            is_formula: value.is_some_and(|e| e.numeric_form_refusal().is_some()),
+            expression: value.cloned(),
+        }));
+        Some(draft)
+    }
+
+    fn end_condition(&self, retained: Option<&Expression>) -> Result<EndCondition> {
+        let distance = || match retained {
+            Some(value) => Ok(value.clone()),
+            None => Expression::constant(
+                self.distance
+                    .trim()
+                    .parse()
+                    .map_err(|_| CadError::input("enter a finite distance in mm"))?,
+            ),
+        };
+        Ok(match self.end {
+            End::Blind => EndCondition::Blind {
+                distance: distance()?,
+            },
+            End::Symmetric => EndCondition::Symmetric {
+                distance: distance()?,
+            },
+            End::ThroughAll => EndCondition::ThroughAll,
+            End::UpToNext => EndCondition::UpToNext,
+            End::SavedFace | End::SavedVertex => unreachable!("saved end stays in the document"),
+        })
+    }
+
+    fn extent(&self) -> Result<RevolveExtent> {
+        if self.full_turn {
+            return Ok(RevolveExtent::FullTurn);
+        }
+        // The saved-angle editor parses degrees, creates a constant, then
+        // asks the same persisted partial-angle invariant.
+        let angle = Expression::constant(crate::sketch::number(&self.angle)?.to_radians())?;
+        RevolveAngle::new(angle.value())?;
+        Ok(RevolveExtent::Partial { angle })
+    }
+
+    fn edit_changes(&self, saved: &Saved) -> Result<Vec<EditChange>> {
+        let mut changes = Vec::new();
+        let object = saved.id;
+        if self.operation != saved.operation {
+            changes.push(EditChange::SetOperation {
+                object,
+                operation: self.operation,
+            });
+        }
+        match &saved.fields {
+            Fields::Extrude { end, reversed } => {
+                let distance_changed = matches!(self.end, End::Blind | End::Symmetric)
+                    && self.distance != saved.number;
+                if self.end != *end || distance_changed {
+                    let retained = saved.expression.as_ref().filter(|_| !distance_changed);
+                    changes.push(EditChange::SetEndCondition {
+                        object,
+                        end_condition: self.end_condition(retained)?,
+                    });
+                }
+                if self.reversed != *reversed {
+                    changes.push(EditChange::SetReversed {
+                        object,
+                        reversed: self.reversed,
+                    });
+                }
+            }
+            Fields::Revolve { axis, full } => {
+                if self.axis != *axis {
+                    changes.push(EditChange::SetRevolveAxis {
+                        object,
+                        axis: self.axis,
+                    });
+                }
+                if self.full_turn != *full || (!self.full_turn && self.angle != saved.number) {
+                    changes.push(EditChange::SetRevolveExtent {
+                        object,
+                        extent: self.extent()?,
+                    });
+                }
+            }
+        }
+        Ok(changes)
+    }
+
     pub fn changes(&self, objects: &[ObjectRecord]) -> Result<Vec<EditChange>> {
+        if let Some(saved) = &self.saved {
+            return self.edit_changes(saved);
+        }
         let feature = match self.kind {
             Kind::Extrude => FeatureAddition::Extrude {
                 profile: self.sketch,
                 regions: Vec::new(),
                 operation: self.operation,
                 reversed: self.reversed,
-                end_condition: match self.end {
-                    End::Blind | End::Symmetric => {
-                        let mm = self
-                            .distance
-                            .trim()
-                            .parse::<f64>()
-                            .map_err(|_| CadError::input("enter a finite distance in mm"))?;
-                        let distance = Expression::constant(mm)?;
-                        match self.end {
-                            End::Blind => EndCondition::Blind { distance },
-                            End::Symmetric => EndCondition::Symmetric { distance },
-                            End::ThroughAll | End::UpToNext => unreachable!("distance end"),
-                        }
-                    }
-                    End::ThroughAll => EndCondition::ThroughAll,
-                    End::UpToNext => EndCondition::UpToNext,
-                },
+                end_condition: self.end_condition(None)?,
             },
             Kind::Revolve => FeatureAddition::Revolve {
                 profile: self.sketch,
                 regions: Vec::new(),
                 operation: self.operation,
                 axis: self.axis,
-                extent: if self.full_turn {
-                    RevolveExtent::FullTurn
-                } else {
-                    // The saved-angle editor parses degrees, creates a constant, then
-                    // asks the same persisted partial-angle invariant.
-                    let angle =
-                        Expression::constant(crate::sketch::number(&self.angle)?.to_radians())?;
-                    RevolveAngle::new(angle.value())?;
-                    RevolveExtent::Partial { angle }
-                },
+                extent: self.extent()?,
             },
         };
         let name = Some(crate::object_names::next(objects, self.kind.label()));

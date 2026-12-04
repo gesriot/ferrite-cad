@@ -52,3 +52,21 @@ the accepted version nor the file. Correct the fields and apply again, or choose
 **Cancel** to discard the draft without an edit. Switching tabs keeps the draft;
 closing its tab or quitting asks about the unfinished form. Save writes accepted
 changes to the document file. There is no preview while the form is open.
+
+## Editing a saved feature
+
+Select a feature in the tree and choose **Edit Extrude…** or **Edit Revolve…**.
+This also works for a failed sweep or a round cut. If the profile sketch has no
+accepted drawing, repair it with **Edit sketch…** first.
+
+The form shows the saved profile, body and number of selected regions. A body's
+first feature keeps **New body**. A later feature can switch between **Add**,
+**Cut** and **Intersect**. Extrude opens at the saved end and direction. A saved
+face or vertex end has its own entry in the list. Selecting it again keeps the
+original reference and any offset. Revolve opens on its saved axis and extent.
+
+Distances and angles with formulas show their exact expression. Edit the text
+in **Parameters**. Switching between Blind and Symmetric retains the distance
+expression. Leaving a numeric field as displayed preserves the stored value,
+including angles originally entered in radians. **Apply** becomes available
+when a field changes and sends the changes as one document Undo step.

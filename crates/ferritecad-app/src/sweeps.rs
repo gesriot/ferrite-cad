@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
-//! Create a sweep through the ordinary tab-owned saved-object form.
+//! Create or edit a sweep through the ordinary tab-owned saved-object form.
 mod request;
 use crate::{sketch::accepted::Accepted, sketch_facts::Source};
-use ferritecad_document::{DocumentVersion, ObjectRecord, RevolveAxis, SolidOperation};
+use ferritecad_document::{
+    DocumentVersion, ObjectPayload, ObjectRecord, RevolveAxis, SolidOperation,
+};
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::ObjectId;
 pub(crate) use request::Kind;
@@ -23,6 +25,27 @@ pub(crate) fn available(source: &Source, object: &ObjectRecord) -> Result<(), St
     }
 }
 
+/// The catalogue's drawing identities come from the same accepted scene as its forms.
+pub(crate) fn edit_available(source: &Source, object: &ObjectRecord) -> Result<(), String> {
+    let sketch = match &object.payload {
+        ObjectPayload::Extrude(e) => e.profile,
+        ObjectPayload::Revolve(r) => r.profile,
+        _ => return Err("This editor is unavailable for the selected object.".into()),
+    };
+    if source.built_sketches.contains(&sketch) {
+        return Ok(());
+    }
+    let profile = source
+        .objects
+        .iter()
+        .find(|o| o.id == sketch)
+        .ok_or("The profile is no longer in the document.")?;
+    Err(format!(
+        "Repair {} with Edit sketch first: it has no accepted drawing.",
+        object_label(profile)
+    ))
+}
+
 #[derive(Debug)]
 struct Body {
     id: ObjectId,
@@ -35,6 +58,7 @@ struct Form {
     version: DocumentVersion,
     objects: Vec<ObjectRecord>,
     heading: String,
+    links: Option<(String, String)>,
     axes: Vec<(RevolveAxis, String)>,
     bodies: Vec<Body>,
     draft: Draft,
@@ -96,6 +120,7 @@ impl Editor {
         self.form = Some(Form {
             path: path.to_owned(),
             version: source.version,
+            links: None,
             heading: format!(
                 "{} {}",
                 kind.label(),
@@ -110,35 +135,94 @@ impl Editor {
         true
     }
 
+    pub(crate) fn begin_edit(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        accepted: &Accepted,
+        row: ferritecad_ui::ModelKey,
+    ) -> bool {
+        if self.active() || source.refusal.is_some() {
+            return false;
+        }
+        let find = |id| source.objects.iter().find(|o| o.id == id);
+        let Some(object) = find(row.0) else {
+            return false;
+        };
+        let Some(draft) = Draft::edit(object, row.1) else {
+            return false;
+        };
+        let Some(presentation) = accepted.presentation(source, draft.sketch) else {
+            return false;
+        };
+        let Some(profile) = find(draft.sketch) else {
+            return false;
+        };
+        let body = row
+            .1
+            .and_then(find)
+            .map(object_label)
+            .unwrap_or_else(|| "None".into());
+        self.form = Some(Form {
+            path: path.to_owned(),
+            version: source.version,
+            objects: Vec::new(),
+            heading: format!("Edit {}", object_label(object)),
+            links: Some((
+                format!("Profile: {}", object_label(profile)),
+                format!("Body: {body}"),
+            )),
+            axes: request::axes(presentation),
+            bodies: Vec::new(),
+            draft,
+            problem: String::new(),
+        });
+        true
+    }
+
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
         let Some(form) = &mut self.form else { return };
         ui.heading(&form.heading);
-        let mut apply = false;
+        let mut requested = None;
         let mut cancel = false;
         ui.add_enabled_ui(!running, |ui| {
             let draft = &mut form.draft;
-            ui.label("Operation");
-            ui.horizontal_wrapped(|ui| {
-                for (operation, label) in [
-                    (SolidOperation::NewBody, "New body"),
-                    (SolidOperation::Add, "Add"),
-                    (SolidOperation::Cut, "Cut"),
-                    (SolidOperation::Intersect, "Intersect"),
-                ] {
-                    let enabled = operation == SolidOperation::NewBody || !form.bodies.is_empty();
-                    if ui
-                        .add_enabled(
-                            enabled,
-                            egui::Button::new(label).selected(draft.operation == operation),
-                        )
-                        .on_disabled_hover_text("The document has no body to change.")
-                        .clicked()
-                    {
-                        draft.operation = operation;
+            if let Some((profile, body)) = &form.links {
+                ui.label(profile);
+                ui.label(body);
+            }
+            let saved = draft.saved.as_deref();
+            if saved.is_some_and(|s| s.operation == SolidOperation::NewBody) {
+                ui.label("Operation: New body");
+            } else {
+                ui.label("Operation");
+                ui.horizontal_wrapped(|ui| {
+                    for (operation, label) in [
+                        (SolidOperation::NewBody, "New body"),
+                        (SolidOperation::Add, "Add"),
+                        (SolidOperation::Cut, "Cut"),
+                        (SolidOperation::Intersect, "Intersect"),
+                    ] {
+                        if saved.is_some() && operation == SolidOperation::NewBody {
+                            continue;
+                        }
+                        let enabled = saved.is_some()
+                            || operation == SolidOperation::NewBody
+                            || !form.bodies.is_empty();
+                        if ui
+                            .add_enabled(
+                                enabled,
+                                egui::Button::new(label).selected(draft.operation == operation),
+                            )
+                            .on_disabled_hover_text("The document has no body to change.")
+                            .clicked()
+                        {
+                            draft.operation = operation;
+                        }
                     }
-                }
-            });
-            if draft.operation != SolidOperation::NewBody {
+                });
+            }
+            if saved.is_none() && draft.operation != SolidOperation::NewBody {
                 ui.label("Body");
                 let label = form
                     .bodies
@@ -164,16 +248,29 @@ impl Editor {
                         .selected_text(draft.end.label())
                         .show_ui(ui, |ui| {
                             for end in [End::Blind, End::Symmetric, End::ThroughAll, End::UpToNext]
+                                .into_iter()
+                                .chain(saved.and_then(|s| s.referenced_end()))
                             {
                                 ui.selectable_value(&mut draft.end, end, end.label());
                             }
                         });
                     if matches!(draft.end, End::Blind | End::Symmetric) {
-                        ui.label("Distance (mm)");
-                        ui.text_edit_singleline(&mut draft.distance);
+                        if let Some(formula) = saved.and_then(request::Saved::formula) {
+                            ui.label(format!(
+                                "Distance is the expression '{formula}'; change it in Parameters."
+                            ));
+                        } else {
+                            ui.label("Distance (mm)");
+                            ui.text_edit_singleline(&mut draft.distance);
+                        }
                         if draft.end == End::Symmetric {
                             ui.label("Distance on each side of the sketch.");
                         }
+                    }
+                    if matches!(draft.end, End::SavedFace | End::SavedVertex) {
+                        ui.label(
+                            "This end is kept as saved; the form cannot choose a face or vertex.",
+                        );
                     }
                     ui.checkbox(&mut draft.reversed, "Reversed");
                 }
@@ -198,22 +295,47 @@ impl Editor {
                         ui.selectable_value(&mut draft.full_turn, false, "Angle (°)");
                     });
                     if !draft.full_turn {
-                        ui.text_edit_singleline(&mut draft.angle);
+                        if let Some(formula) = saved.and_then(request::Saved::formula) {
+                            ui.label(format!(
+                                "Angle is the expression '{formula}'; change it in Parameters."
+                            ));
+                        } else {
+                            ui.text_edit_singleline(&mut draft.angle);
+                        }
                     }
                 }
             }
-            ui.label("All closed regions of the sketch are used.");
+            match saved.map_or(0, |s| s.regions) {
+                0 => {
+                    ui.label("All closed regions of the sketch are used.");
+                }
+                count => {
+                    let noun = if count == 1 { "region" } else { "regions" };
+                    ui.label(format!("The saved choice of {count} {noun} is kept."));
+                }
+            }
+            let changes = saved.map(|_| draft.changes(&form.objects));
+            let unchanged = matches!(&changes, Some(Ok(changes)) if changes.is_empty());
+            if unchanged {
+                ui.label(format!(
+                    "The form matches the saved {}: there is nothing to apply.",
+                    draft.kind.label()
+                ));
+            }
             ui.horizontal(|ui| {
-                apply = ui
-                    .add_enabled(self.can_apply, egui::Button::new("Apply"))
-                    .clicked();
+                if ui
+                    .add_enabled(self.can_apply && !unchanged, egui::Button::new("Apply"))
+                    .clicked()
+                {
+                    requested = Some(changes.unwrap_or_else(|| draft.changes(&form.objects)));
+                }
                 cancel = ui.button("Cancel").clicked();
             });
         });
         ui.label(&form.problem);
         ui.label(outcome);
-        if apply {
-            match form.draft.changes(&form.objects) {
+        if let Some(changes) = requested {
+            match changes {
                 Ok(changes) => {
                     form.problem.clear();
                     self.pending = Some(EditRequest {

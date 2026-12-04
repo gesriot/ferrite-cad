@@ -509,13 +509,26 @@ fn native_add_at_rollback_names_and_uses_the_shown_predecessor() {
 
 #[test]
 fn sweep_form_uses_the_existing_command_tab_close_and_quit_lifecycle() {
-    let f = Drawing::new(rectangle(), false);
+    sweep_lifecycle(false);
+}
+
+#[test]
+fn saved_sweep_uses_the_same_tab_close_quit_and_command_guard() {
+    sweep_lifecycle(true);
+}
+
+fn sweep_lifecycle(editing: bool) {
+    let f = Drawing::new(rectangle(), editing);
     let other = Drawing::new(vec![], false);
     let mut w = open(&f.path, Drawn::Mock);
     let tab = w.sessions.tab();
-    enter(&mut w, f.sketch, ModelEdit::Extrude);
+    if editing {
+        enter(&mut w, f.feature, ModelEdit::EditExtrude);
+    } else {
+        enter(&mut w, f.sketch, ModelEdit::Extrude);
+    }
     let mut ui = Ui::new(&mut w);
-    ui.type_value(&mut w, "10", "42");
+    ui.type_value(&mut w, if editing { "3" } else { "10" }, "42");
     assert_eq!(
         w.creates
             .sketch
@@ -867,3 +880,6 @@ fn native_failed_sketch_offers_drawing_repair_but_no_sweep_commands() {
         ));
     }
 }
+
+#[path = "saved_window.rs"]
+mod saved_window;

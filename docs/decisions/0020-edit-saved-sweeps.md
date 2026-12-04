@@ -1,0 +1,55 @@
+# 20. Edit a saved Extrude or Revolve in the sweep form
+
+**Status:** accepted.
+
+## Problem
+
+A saved sweep may fail because its end, axis or operation no longer produces a
+solid. The accepted drawing and the saved feature still describe the work to
+repair. A numeric editor alone cannot change those choices.
+
+## Decisions
+
+The sweep form from [ADR 0015](0015-sweep-commands.md) has one draft and one set
+of widgets. Its subject is either a new sweep of a sketch or a saved feature.
+Edit Extrude and Edit Revolve appear first on their respective feature rows,
+including failed features and round cuts. Both require the profile sketch's
+drawing from the accepted scene. Without it the command names the sketch to
+repair first.
+
+The edit form names its feature, profile and Body. The profile, Body and region
+selection are read-only. A root sweep shows New body. Later sweeps offer Add,
+Cut and Intersect. Extrude opens at the stored end and direction. A saved face
+or vertex end can be kept, left and selected again with its original reference
+and offset. Revolve opens on its stored sketch axis or line of the accepted
+drawing. Full turn is explicit. Partial and ByAngle extents, with a literal or
+a formula, use the angle control.
+
+A literal distance is displayed in millimetres and a literal angle in degrees,
+using the existing numeric editors' formatting. A formula shows its exact source
+and directs the user to Parameters. Switching between Blind and Symmetric keeps
+the expression. The initial text for a newly needed distance or angle is 10 mm
+or 90 degrees. Compare editable text with the text shown at opening. An untouched
+field retains the stored expression, including its radians and extent variant.
+
+Apply sends one versioned transaction through the owning session. It includes
+only changed fields, in the order operation, end condition, direction, axis and
+extent. Returning to the saved choices disables Apply. An accepted version closes
+the form and adds one Undo step. A refusal keeps the draft and displays its full
+reason. Cancel drops the draft. The form follows the existing tab, Close and Quit
+rules for saved objects. The viewport shows the accepted version throughout.
+
+## Alternatives considered
+
+- A separate edit form would duplicate the controls and their ownership rules.
+- Inline formula editing would duplicate the Parameters form's expression editor.
+- Changing a root operation or moving a feature between bodies would also change
+  its predecessor and body membership.
+- Comparing parsed numbers would round-trip an untouched radian angle through
+  degrees, which can change its stored bits.
+
+## Consequences
+
+The existing height and Revolve angle editors remain available for numeric slots
+until their removal in a subsequent change. The kernel continues to decide whether
+the requested geometry can be built.

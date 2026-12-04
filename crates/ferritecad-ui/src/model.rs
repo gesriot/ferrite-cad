@@ -27,6 +27,10 @@ pub enum ModelEdit {
     Extrude,
     /// Create a revolution from the accepted sketch profile.
     Revolve,
+    /// Edit the fields of a saved extrusion, including a cut.
+    EditExtrude,
+    /// Edit the fields of a saved revolution.
+    EditRevolve,
     /// Start a drawing on the selected datum plane.
     NewSketch,
     Height,
@@ -44,6 +48,8 @@ impl ModelEdit {
             Self::Sketch => "Edit sketch…",
             Self::Extrude => "Extrude…",
             Self::Revolve => "Revolve…",
+            Self::EditExtrude => "Edit Extrude…",
+            Self::EditRevolve => "Edit Revolve…",
             Self::NewSketch => "New sketch…",
             Self::Height => "Edit height…",
             Self::Cut => "Edit Cut…",
