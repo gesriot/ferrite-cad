@@ -83,6 +83,17 @@ fn input(events: Vec<Event>) -> egui::RawInput {
     }
 }
 
+fn headless_frame(
+    ctx: &Context,
+    input: egui::RawInput,
+    draw: impl FnMut(&mut Ui),
+) -> egui::FullOutput {
+    let mut output = ctx.run_ui(input, draw);
+    // These CPU-only tests consume the layout without a renderer to upload its font atlas.
+    output.textures_delta.clear();
+    output
+}
+
 const TAB: u64 = 7;
 
 fn tree_frame(
@@ -94,7 +105,7 @@ fn tree_frame(
 ) -> (Option<ModelAction<()>>, Trace, egui::FullOutput) {
     let mut action = None;
     let (out, trace) = traced(|| {
-        ctx.run_ui(input(events), |ui| {
+        headless_frame(ctx, input(events), |ui| {
             ui.set_max_width(230.);
             scroll(ui, ("model-rows", TAB), y);
             action = model_panel(ui, TAB, rows, nav, |_| {
@@ -378,7 +389,7 @@ fn virtual_definitions_keep_offscreen_width_height_and_pointer_responses() {
     let frame = |chosen, y, events| {
         let mut reply = Default::default();
         let (_, trace) = traced(|| {
-            ctx.run_ui(input(events), |ui| {
+            headless_frame(&ctx, input(events), |ui| {
                 ui.set_max_width(230.);
                 scroll(ui, "scroll_area", y);
                 reply = definitions_panel(ui, &definitions, chosen, &offers);
@@ -516,7 +527,7 @@ fn horizontal_wheel_reaches_the_same_offset_for_a_visible_or_offscreen_selection
                 }
                 let mut raw = input(events);
                 raw.time = Some(i as f64 / 60.);
-                let _ = ctx.run_ui(raw, |ui| {
+                let _ = headless_frame(&ctx, raw, |ui| {
                     egui::Panel::left("list").exact_size(230.).show(ui, |ui| {
                         let available = ui.available_width();
                         let area =
