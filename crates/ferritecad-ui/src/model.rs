@@ -104,6 +104,8 @@ pub fn model_panel<C: Copy>(
             let mut objects = false;
             for row in rows {
                 if row.parent.is_none() && row.kind != "body" && !objects {
+                    // The separator spans the available width, including earlier clipped rows.
+                    layout.apply_width(ui);
                     let heading = "Objects and references";
                     let galley = egui::WidgetText::from(heading).into_galley(
                         ui,
@@ -115,7 +117,12 @@ pub fn model_panel<C: Copy>(
                         .style()
                         .separator_style(&Default::default(), Default::default());
                     let height = separator.spacing + ui.spacing().item_spacing.y + galley.size().y;
-                    if layout.place(ui, egui::vec2(galley.size().x, height), false, 2) {
+                    let width = if ui.is_sizing_pass() {
+                        galley.size().x
+                    } else {
+                        galley.size().x.max(ui.available_width())
+                    };
+                    if layout.place(ui, egui::vec2(width, height), false, 2) {
                         #[cfg(test)]
                         crate::scroll_rows::tests::heading(ui, height);
                         ui.separator();

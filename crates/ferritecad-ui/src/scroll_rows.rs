@@ -64,8 +64,12 @@ impl ScrollRows {
         }
     }
 
-    pub(crate) fn finish(self, ui: &mut Ui) {
+    pub(crate) fn apply_width(&self, ui: &mut Ui) {
         ui.expand_to_include_x(self.left + self.width);
+    }
+
+    pub(crate) fn finish(self, ui: &mut Ui) {
+        self.apply_width(ui);
         ui.expand_to_include_y(self.y - self.gap);
         #[cfg(test)]
         tests::extent(ui.min_rect(), self.visible);

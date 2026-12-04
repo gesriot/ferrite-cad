@@ -541,3 +541,26 @@ fn horizontal_wheel_reaches_the_same_offset_for_a_visible_or_offscreen_selection
         assert_eq!(widths[0], widths[1]);
     }
 }
+
+#[test]
+fn clipping_the_section_header_keeps_the_width_of_its_separator() {
+    let data = Tree::new();
+    let mut rows = data.rows();
+    for row in &mut rows {
+        row.kind = "plane";
+        row.name = "XY";
+        row.parent = None;
+        row.depth = 0;
+        row.solid_count = None;
+    }
+    let ctx = Context::default();
+    let mut nav = ModelNavigation::default();
+    let (_, top, _) = tree_frame(&ctx, &rows, &mut nav, Some(0.), vec![]);
+    let (_, middle, _) = tree_frame(&ctx, &rows, &mut nav, Some(8000.), vec![]);
+    assert!(top.heading.is_some());
+    assert!(middle.heading.is_none());
+    assert_eq!(
+        middle.content.expect("scrolled list").size(),
+        top.content.expect("full separator").size()
+    );
+}
