@@ -19,6 +19,7 @@ struct Widget {
 struct Trace {
     widgets: Vec<Widget>,
     group_widgets: usize,
+    measured_rows: usize,
     blocks: Vec<Rect>,
     sizes: Vec<Vec2>,
     cells: Vec<(usize, Rect)>,
@@ -52,6 +53,14 @@ pub(crate) fn heading(ui: &Ui, height: f32) {
     TRACE.with_borrow_mut(|trace| {
         if let Some(trace) = trace {
             trace.heading = Some((ui.cursor().top(), height));
+        }
+    });
+}
+
+pub(crate) fn measured_tree(rows: usize) {
+    TRACE.with_borrow_mut(|trace| {
+        if let Some(trace) = trace {
+            trace.measured_rows += rows;
         }
     });
 }
@@ -221,6 +230,43 @@ fn mouse(pos: Pos2, button: egui::PointerButton, pressed: bool) -> Vec<Event> {
             modifiers: Default::default(),
         },
     ]
+}
+
+#[test]
+fn tree_row_sizes_follow_content_and_scale_while_collapse_reuses_them() {
+    let ctx = Context::default();
+    let mut tree = Tree::new();
+    let mut nav = ModelNavigation::default();
+    let frame = |tree: &Tree, nav: &mut ModelNavigation| {
+        tree_frame(&ctx, &tree.rows(), nav, Some(0.), vec![]).1
+    };
+    frame(&tree, &mut nav);
+    let old = frame(&tree, &mut nav);
+    assert_eq!(old.measured_rows, 0);
+    tree.names[900].push_str(" plus a longer assembly reference on the same row");
+    let renamed = frame(&tree, &mut nav);
+    assert_eq!(renamed.measured_rows, tree.names.len());
+    let width = |trace: &Trace| trace.content.expect("tree extent").width();
+    assert!(width(&renamed) > width(&old));
+
+    nav.collapsed.insert(tree.rows()[880].key);
+    let collapsed = frame(&tree, &mut nav);
+    assert_eq!(collapsed.measured_rows, 0);
+    assert!(width(&collapsed) < width(&old));
+    nav.collapsed.clear();
+    let reopened = frame(&tree, &mut nav);
+    assert_eq!(reopened.measured_rows, 0);
+    assert_eq!(width(&reopened), width(&renamed));
+
+    ctx.set_pixels_per_point(2.);
+    let scaled = frame(&tree, &mut nav);
+    assert_eq!(scaled.measured_rows, tree.names.len());
+    assert_eq!(frame(&tree, &mut nav).measured_rows, 0);
+
+    ctx.global_style_mut(|style| style.override_font_id = Some(egui::FontId::proportional(24.)));
+    let changed_font = frame(&tree, &mut nav);
+    assert_eq!(changed_font.measured_rows, tree.names.len());
+    assert!(width(&changed_font) > width(&scaled));
 }
 
 #[test]
@@ -622,6 +668,16 @@ struct ChoicePage {
 }
 
 fn choice_page(ctx: &Context, virtualized: bool, y: f32, events: Vec<Event>) -> ChoicePage {
+    choice_page_width(ctx, virtualized, y, events, 147.)
+}
+
+fn choice_page_width(
+    ctx: &Context,
+    virtualized: bool,
+    y: f32,
+    events: Vec<Event>,
+    width: f32,
+) -> ChoicePage {
     let mut page = ChoicePage {
         ids: vec![],
         content: Vec2::ZERO,
@@ -631,7 +687,7 @@ fn choice_page(ctx: &Context, virtualized: bool, y: f32, events: Vec<Event>) -> 
     };
     headless_frame(ctx, input(events), |ui| {
         page.ids.clear();
-        ui.set_max_width(147.);
+        ui.set_max_width(width);
         let area = egui::ScrollArea::vertical()
             .max_height(180.)
             .vertical_scroll_offset(y)
@@ -667,6 +723,25 @@ fn choice_page(ctx: &Context, virtualized: bool, y: f32, events: Vec<Event>) -> 
         page.content = area.content_size;
     });
     page
+}
+
+#[test]
+fn a_narrower_choice_list_rewraps_its_buttons_and_refusals_immediately() {
+    let ctx = Context::default();
+    let original = Context::default();
+    for _ in 0..2 {
+        choice_page_width(&ctx, true, 0., vec![], 350.);
+        choice_page_width(&original, false, 0., vec![], 147.);
+    }
+    let wide = choice_page_width(&ctx, true, 0., vec![], 350.);
+    let narrow = choice_page_width(&ctx, true, 0., vec![], 147.);
+    let expected = choice_page_width(&original, false, 0., vec![], 147.);
+    assert!(narrow.content.y > wide.content.y);
+    assert_eq!(narrow.content, expected.content);
+    assert_eq!(
+        narrow.after.expect("following group").rect,
+        expected.after.expect("original group").rect
+    );
 }
 
 #[test]
@@ -863,7 +938,7 @@ fn sketch_report_pages_keep_the_original_columns_rows_and_glyph_positions() {
             solve_page(&original, &sketches, width, 0., false);
         }
         let (_, base) = solve_page(&original, &sketches, width, 0., false);
-        let bottom = base.content.unwrap().height() - 180.;
+        let bottom = base.content.expect("original report extent").height() - 180.;
         for y in [0., bottom * 0.5, bottom] {
             for _ in 0..2 {
                 solve_page(&original, &sketches, width, y, false);
@@ -921,6 +996,17 @@ fn shrinking_sketch_reports_uses_the_cold_narrow_layout_for_every_block() {
         solve_page(&narrow, &sketches, 230., 0., true);
         solve_page(&resized, &sketches, 450., 0., true);
     }
+    let (_, wide) = solve_page(&resized, &sketches, 450., 0., true);
+    let (_, fresh) = solve_page(&narrow, &sketches, 230., 0., true);
+    assert!(
+        wide.content.expect("wide extent").width() > fresh.content.expect("narrow extent").width()
+    );
+    assert!(
+        wide.sizes
+            .iter()
+            .zip(&fresh.sizes)
+            .all(|(before, after)| before.x > after.x)
+    );
     for y in [0., 800., 1650.] {
         for frame in 0..4 {
             let mut events = vec![Event::PointerMoved(pos2(100., 120.))];

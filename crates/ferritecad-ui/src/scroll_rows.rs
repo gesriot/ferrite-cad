@@ -50,6 +50,13 @@ impl ScrollRows {
         }
     }
 
+    pub(crate) fn hash_button_metrics(&self, key: &mut impl std::hash::Hasher) {
+        use std::hash::Hash as _;
+        self.font.hash(key);
+        self.padding.x.to_bits().hash(key);
+        self.padding.y.to_bits().hash(key);
+    }
+
     /// Size of a button in a horizontal, unwrapped row.
     pub fn button_size(&self, ui: &Ui, text: &str) -> Vec2 {
         self.text_button_size(ui, text, Some(TextWrapMode::Extend), f32::INFINITY)

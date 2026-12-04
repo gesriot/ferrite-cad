@@ -4,6 +4,8 @@
 use crate::scroll_rows::ScrollRows;
 use ferritecad_types::ObjectId;
 use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 const INDENT: f32 = 12.0;
 const DISCLOSURE_WIDTH: f32 = 18.0;
@@ -77,6 +79,110 @@ impl ModelRow<'_> {
         let prefix = if self.key.1.is_some() { "Ref: " } else { "" };
         format!("{prefix}{} · {}", self.name, self.kind)
     }
+
+    fn solids_label(&self) -> Option<String> {
+        self.solid_count.map(|count| {
+            let noun = if count == 1 { "solid" } else { "solids" };
+            format!("{count} {noun}")
+        })
+    }
+
+    fn size(&self, ui: &egui::Ui, layout: &ScrollRows, has_children: bool) -> egui::Vec2 {
+        let mut size = layout.button_size(ui, &self.label());
+        size.x += self.depth as f32 * INDENT;
+        if has_children {
+            size.x += DISCLOSURE_WIDTH + ui.spacing().item_spacing.x;
+        }
+        if let Some(solids) = self.solids_label() {
+            let galley = egui::WidgetText::from(egui::RichText::new(solids).small()).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Body,
+            );
+            size.x += ui.spacing().item_spacing.x + galley.size().x;
+            size.y = size.y.max(galley.size().y);
+        }
+        size
+    }
+}
+
+struct RowSizes {
+    fingerprint: u64,
+    fonts: egui::FontDefinitions,
+    sizes: Vec<egui::Vec2>,
+}
+
+fn row_fingerprint(
+    ui: &egui::Ui,
+    layout: &ScrollRows,
+    rows: &[ModelRow<'_>],
+    parents: &HashSet<ModelKey>,
+) -> u64 {
+    let mut key = DefaultHasher::new();
+    layout.hash_button_metrics(&mut key);
+    egui::FontSelection::Default
+        .resolve(ui.style())
+        .hash(&mut key);
+    egui::TextStyle::Small.resolve(ui.style()).hash(&mut key);
+    ui.fonts(|fonts| {
+        fonts.options().font_hinting.hash(&mut key);
+        fonts.options().subpixel_binning.hash(&mut key);
+    });
+    for metric in [
+        ui.pixels_per_point(),
+        ui.spacing().interact_size.x,
+        ui.spacing().interact_size.y,
+        ui.spacing().item_spacing.x,
+        ui.spacing().item_spacing.y,
+        ui.spacing().extra_text_line_spacing,
+    ] {
+        metric.to_bits().hash(&mut key);
+    }
+    for row in rows {
+        (
+            row.name,
+            row.kind,
+            row.key.1.is_some(),
+            row.depth,
+            parents.contains(&row.key),
+            row.solid_count,
+        )
+            .hash(&mut key);
+    }
+    key.finish()
+}
+
+fn row_sizes(
+    ui: &egui::Ui,
+    tab: u64,
+    layout: &ScrollRows,
+    rows: &[ModelRow<'_>],
+    parents: &HashSet<ModelKey>,
+) -> Arc<RowSizes> {
+    let id = ui.id().with(("model row sizes", tab));
+    let fingerprint = row_fingerprint(ui, layout, rows, parents);
+    if let Some(saved) = ui.data(|data| data.get_temp::<Arc<RowSizes>>(id))
+        && saved.fingerprint == fingerprint
+        && ui.fonts(|fonts| fonts.definitions() == &saved.fonts)
+    {
+        return saved;
+    }
+    // Measure collapsed descendants too. Opening or closing a branch changes only which
+    // of these dimensions participate in the scroll extent.
+    let sizes = rows
+        .iter()
+        .map(|row| row.size(ui, layout, parents.contains(&row.key)))
+        .collect();
+    let saved = Arc::new(RowSizes {
+        fingerprint,
+        fonts: ui.fonts(|fonts| fonts.definitions().clone()),
+        sizes,
+    });
+    ui.data_mut(|data| data.insert_temp(id, Arc::clone(&saved)));
+    #[cfg(test)]
+    crate::scroll_rows::tests::measured_tree(rows.len());
+    saved
 }
 
 /// Pure navigation plus an explicitly addressed request. `commands_for` supplies the
@@ -101,8 +207,9 @@ pub fn model_panel<C: Copy>(
         .max_height((ui.available_height() * 0.60).clamp(80., 360.))
         .show_viewport(ui, |ui, viewport| {
             let mut layout = ScrollRows::new(ui, viewport);
+            let dimensions = row_sizes(ui, tab, &layout, rows, &parents);
             let mut objects = false;
-            for row in rows {
+            for (row, &size) in rows.iter().zip(&dimensions.sizes) {
                 if row.parent.is_none() && row.kind != "body" && !objects {
                     // The separator spans the available width, including earlier clipped rows.
                     layout.apply_width(ui);
@@ -137,29 +244,8 @@ pub fn model_panel<C: Copy>(
                     hidden.insert(row.key);
                     continue;
                 }
-                let label = row.label();
-                let mut size = layout.button_size(ui, &label);
                 let indent = row.depth as f32 * INDENT;
                 let has_children = parents.contains(&row.key);
-                size.x += indent;
-                if has_children {
-                    size.x += DISCLOSURE_WIDTH + ui.spacing().item_spacing.x;
-                }
-                let solids = row.solid_count.map(|count| {
-                    let noun = if count == 1 { "solid" } else { "solids" };
-                    format!("{count} {noun}")
-                });
-                if let Some(solids) = &solids {
-                    let galley = egui::WidgetText::from(egui::RichText::new(solids).small())
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Extend),
-                            f32::INFINITY,
-                            egui::TextStyle::Body,
-                        );
-                    size.x += ui.spacing().item_spacing.x + galley.size().x;
-                    size.y = size.y.max(galley.size().y);
-                }
                 if !layout.place(ui, size, navigation.selected == Some(row.key), 1) {
                     continue;
                 }
@@ -195,7 +281,7 @@ pub fn model_panel<C: Copy>(
                             }
                         }
                         let response = ui
-                            .selectable_label(navigation.selected == Some(row.key), label)
+                            .selectable_label(navigation.selected == Some(row.key), row.label())
                             .on_hover_text(format!("{}\n{}", row.note, row.key.0));
                         if response.clicked() {
                             navigation.selected = Some(row.key);
@@ -214,7 +300,7 @@ pub fn model_panel<C: Copy>(
                                 ui.close();
                             }
                         });
-                        if let Some(solids) = solids {
+                        if let Some(solids) = row.solids_label() {
                             ui.small(solids);
                         }
                         #[cfg(test)]
