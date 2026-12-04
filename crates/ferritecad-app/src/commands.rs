@@ -81,26 +81,24 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
     }
     let id = key.0;
     let mut out = Vec::new();
+    match source
+        .objects
+        .iter()
+        .find(|o| o.id == id)
+        .and_then(|o| o.payload.kind())
+    {
+        Some(ObjectKind::Extrude) => out.push(ModelEdit::EditExtrude),
+        Some(ObjectKind::Revolve) => out.push(ModelEdit::EditRevolve),
+        Some(ObjectKind::Parameter) => out.push(ModelEdit::Parameters),
+        Some(ObjectKind::DatumPlane) => out.push(ModelEdit::NewSketch),
+        _ => {}
+    }
     match source.sketch_start(id) {
         Some(crate::sketch_facts::SketchStart::Built) => {
             out.extend([ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve]);
         }
         Some(crate::sketch_facts::SketchStart::Stored(_)) => out.push(ModelEdit::Sketch),
         None => {}
-    }
-    if source
-        .objects
-        .iter()
-        .any(|o| o.id == id && o.payload.kind() == Some(ObjectKind::DatumPlane))
-    {
-        out.push(ModelEdit::NewSketch);
-    }
-    if source
-        .objects
-        .iter()
-        .any(|o| o.id == id && o.payload.kind() == Some(ObjectKind::Parameter))
-    {
-        out.push(ModelEdit::Parameters);
     }
     if source
         .cut_features
@@ -165,6 +163,10 @@ fn open_editor(
             id,
             crate::sweeps::Kind::Revolve,
         ),
+        ModelEdit::EditExtrude | ModelEdit::EditRevolve => creates
+            .sketch
+            .sweeps
+            .begin_edit(path, source, accepted, asked.row),
         ModelEdit::NewSketch => creates.sketch.viewport.begin_new(path, source, Some(id)),
         ModelEdit::Parameters => creates.sketch.parameters.begin(source),
         ModelEdit::Height => edits.begin_selected(path, source, id),
@@ -418,6 +420,9 @@ impl Command {
             Self::Edit(edit) => {
                 if matches!(edit, ModelEdit::Extrude | ModelEdit::Revolve) {
                     crate::sweeps::available(source, object)?;
+                }
+                if matches!(edit, ModelEdit::EditExtrude | ModelEdit::EditRevolve) {
+                    crate::sweeps::edit_available(source, object)?;
                 }
                 if !actions(source, key).contains(&edit) {
                     return Err("This editor is unavailable for the selected object.".into());

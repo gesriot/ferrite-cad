@@ -535,3 +535,70 @@ fn native_failed_parameter_consumers_show_exact_tree_statuses_and_repair_through
         vec![]
     );
 }
+
+#[test]
+fn native_distance_set_in_parameters_survives_the_sweep_form_and_keeps_its_dependency() {
+    if !native() {
+        return;
+    }
+    let f = fixture();
+    let mut doc = Document::open(&f.path).expect("document");
+    doc.write_changes(&[EditChange::RenameParameter {
+        object: f.stock,
+        name: "width".into(),
+    }])
+    .expect("rename parameter");
+    doc.close().expect("finish writing");
+    let mut w = open(&f, Drawn::Native);
+    select(&mut w, f.feature);
+    let mut params = widgets::Ui::new(&mut w);
+    params.type_field(&mut w, "13 mm", "width * 2");
+    let asked = params
+        .press(&mut w, "Apply value", true)
+        .parameter
+        .expect("Apply value");
+    assert!(apply(&mut w, asked));
+    params.press(&mut w, "Close", true);
+    use crate::sketch_mode::tests::{
+        widgets::{Ui, text},
+        window,
+    };
+    window::enter(&mut w, f.feature, ferritecad_ui::ModelEdit::EditExtrude);
+    let mut ui = Ui::new(&mut w);
+    let labels = text(&ui.settle(&mut w));
+    assert!(
+        labels
+            .iter()
+            .any(|s| s == "Distance is the expression 'width * 2'; change it in Parameters.")
+    );
+    assert!(!labels.iter().any(|s| s == "Distance (mm)"));
+    ui.press(&mut w, "Blind", true);
+    ui.press(&mut w, "Symmetric", true);
+    ui.press(&mut w, "Apply", true);
+    let change = w.creates.sketch.sweeps.take_request().expect("changed end");
+    let end = EndCondition::Symmetric {
+        distance: Expression::new("width * 2", 20.).expect("expression"),
+    };
+    assert_eq!(
+        change.changes,
+        [EditChange::SetEndCondition {
+            object: f.feature,
+            end_condition: end.clone()
+        }]
+    );
+    assert!(window::apply(&mut w, change));
+    let source = w.scene.edit_source.as_ref().expect("new facts");
+    assert!(
+        matches!(&source.objects.iter().find(|o|o.id==f.feature).expect("feature").payload,
+        ObjectPayload::Extrude(e) if e.end_condition==end)
+    );
+    let uses = source
+        .parameter_consumers
+        .as_ref()
+        .expect("saved parameter edges")
+        .iter()
+        .filter(|c| c.object == f.feature)
+        .map(|c| (c.parameter, c.slot))
+        .collect::<Vec<_>>();
+    assert_eq!(uses, [(f.stock, Some(ExpressionSlot::ExtrudeDistance))]);
+}

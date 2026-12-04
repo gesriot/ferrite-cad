@@ -326,3 +326,5 @@ fn unnamed_sketch_refusal_uses_the_same_object_label_and_preserves_every_reason_
         Err("sketch 'Unnamed' gives no profile: invalid input: the complete profile reason".into())
     );
 }
+
+mod editing;
