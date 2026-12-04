@@ -274,23 +274,22 @@ impl Editor {
         let (Some(path), Some(source)) = (path, source) else {
             return;
         };
+        let rows = ferritecad_ui::ScrollRows::clipped(ui);
         for choice in &source.chamfer_bodies {
             let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
             // §30K: the Add form adds into the open document, so it may be opened
             // with unsaved changes whenever the session is idle.
-            let response = ui.add_enabled(
-                (can_begin || self.can_begin_distance) && refusal.is_none(),
-                egui::Button::new(format!(
+            if rows.choice(
+                ui,
+                format!(
                     "Chamfer edge of {} — {}…",
                     choice.name.as_deref().unwrap_or("Unnamed body"),
                     choice.body
-                )),
-            );
-            if response.clicked() {
+                ),
+                can_begin || self.can_begin_distance,
+                refusal.map(String::as_str),
+            ) {
                 self.begin(path, source, choice.body);
-            }
-            if let Some(reason) = refusal {
-                response.on_hover_text(reason);
             }
         }
         for choice in source
@@ -299,20 +298,18 @@ impl Editor {
             .filter(|s| s.slot == ferritecad_document::ExpressionSlot::ChamferDistance)
         {
             let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-            let response = ui.add_enabled(
-                (can_begin || self.can_begin_distance) && refusal.is_none(),
-                egui::Button::new(format!(
+            if rows.choice(
+                ui,
+                format!(
                     "Edit Chamfer distance {} — {} (d{} mm)…",
                     choice.name.as_deref().unwrap_or("Unnamed chamfer"),
                     choice.object,
                     choice.expression.value()
-                )),
-            );
-            if response.clicked() {
+                ),
+                can_begin || self.can_begin_distance,
+                refusal.map(String::as_str),
+            ) {
                 self.begin_distance(path, source, choice.object);
-            }
-            if let Some(reason) = refusal {
-                response.on_hover_text(reason);
             }
         }
     }

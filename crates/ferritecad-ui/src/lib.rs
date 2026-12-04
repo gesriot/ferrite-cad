@@ -75,3 +75,4 @@ pub use model::{
     ModelAction, ModelCommand, ModelEdit, ModelKey, ModelNavigation, ModelRow, model_commands,
     model_panel,
 };
+pub use scroll_rows::ScrollRows;

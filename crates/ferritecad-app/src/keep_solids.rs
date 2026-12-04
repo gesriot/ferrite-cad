@@ -100,15 +100,29 @@ impl Commands {
             ui.small(
                 "A piece without an unambiguous face witness cannot be selected individually.",
             );
+            let kept: std::collections::HashSet<_> = source
+                .objects
+                .iter()
+                .filter_map(|object| {
+                    matches!(object.payload, ObjectPayload::KeepSolids(_)).then_some(object.id)
+                })
+                .collect();
+            let mut notes = std::collections::HashMap::new();
+            for row in &source.model_tree.rows {
+                notes.entry(row.id.0).or_insert(row.note.as_str());
+            }
+            let rows = ferritecad_ui::ScrollRows::clipped(ui);
+            let keep = rows.button_size(ui, "Keep selected piece");
+            let all = rows.button_size(ui, "All");
+            let gap = ui.spacing().item_spacing;
+            let buttons = egui::vec2(keep.x + gap.x + all.x, keep.y.max(all.y));
             for object in &source.objects {
                 let (target, label) = match &object.payload {
                     ObjectPayload::Body(body) => {
                         let Some(shown) = body.shown_feature() else {
                             continue;
                         };
-                        if source.objects.iter().any(|o| {
-                            o.id == shown && matches!(o.payload, ObjectPayload::KeepSolids(_))
-                        }) {
+                        if kept.contains(&shown) {
                             continue;
                         }
                         (Target::Body(object.id), "Body")
@@ -116,14 +130,28 @@ impl Commands {
                     ObjectPayload::KeepSolids(_) => (Target::Feature(object.id), "KeepSolids"),
                     _ => continue,
                 };
+                let title = format!(
+                    "{label} {} — {}",
+                    object.name.as_deref().unwrap_or("Unnamed"),
+                    object.id
+                );
+                let mut size = ferritecad_ui::ScrollRows::label_size(ui, title.as_str());
+                let note = notes.get(&object.id).copied();
+                if let Some(note) = note {
+                    let small = ferritecad_ui::ScrollRows::label_size(
+                        ui,
+                        egui::RichText::new(note).small(),
+                    );
+                    size = egui::vec2(size.x.max(small.x), size.y + gap.y + small.y);
+                }
+                size = egui::vec2(size.x.max(buttons.x), size.y + gap.y + buttons.y);
+                if !rows.group_row(ui, size) {
+                    continue;
+                }
                 ui.push_id(object.id, |ui| {
-                    ui.label(format!(
-                        "{label} {} — {}",
-                        object.name.as_deref().unwrap_or("Unnamed"),
-                        object.id
-                    ));
-                    if let Some(row) = source.model_tree.rows.iter().find(|r| r.id.0 == object.id) {
-                        ui.small(&row.note);
+                    ui.label(title);
+                    if let Some(note) = note {
+                        ui.small(note);
                     }
                     ui.add_enabled_ui(self.ready && source.refusal.is_none(), |ui| {
                         ui.horizontal(|ui| {

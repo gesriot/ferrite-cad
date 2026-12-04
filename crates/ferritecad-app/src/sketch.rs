@@ -229,25 +229,24 @@ impl Editor {
             return;
         }
         if let (Some(path), Some(source)) = (path, source) {
+            let rows = ferritecad_ui::ScrollRows::clipped(ui);
             for choice in source
                 .expression_slots
                 .iter()
                 .filter(|s| s.slot == ferritecad_document::ExpressionSlot::RevolveAngle)
             {
                 let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-                let response = ui.add_enabled(
-                    (can_begin || self.can_begin_angle) && refusal.is_none(),
-                    egui::Button::new(format!(
+                if rows.choice(
+                    ui,
+                    format!(
                         "Edit Revolve angle {} — {}…",
                         choice.name.as_deref().unwrap_or("Unnamed"),
                         choice.object
-                    )),
-                );
-                if response.clicked() {
+                    ),
+                    can_begin || self.can_begin_angle,
+                    refusal.map(String::as_str),
+                ) {
                     self.begin_angle_edit(path, source, choice.object);
-                }
-                if let Some(reason) = refusal {
-                    response.on_hover_text(reason);
                 }
             }
         }

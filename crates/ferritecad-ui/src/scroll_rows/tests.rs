@@ -18,6 +18,12 @@ struct Widget {
 #[derive(Default)]
 struct Trace {
     widgets: Vec<Widget>,
+    group_widgets: usize,
+    measured_rows: usize,
+    blocks: Vec<Rect>,
+    sizes: Vec<Vec2>,
+    cells: Vec<(usize, Rect)>,
+    scroll_x: f32,
     content: Option<Rect>,
     visible: Option<Rangef>,
     heading: Option<(f32, f32)>,
@@ -47,6 +53,46 @@ pub(crate) fn heading(ui: &Ui, height: f32) {
     TRACE.with_borrow_mut(|trace| {
         if let Some(trace) = trace {
             trace.heading = Some((ui.cursor().top(), height));
+        }
+    });
+}
+
+pub(crate) fn measured_tree(rows: usize) {
+    TRACE.with_borrow_mut(|trace| {
+        if let Some(trace) = trace {
+            trace.measured_rows += rows;
+        }
+    });
+}
+
+pub(crate) fn report_block(rect: Rect) {
+    TRACE.with_borrow_mut(|t| {
+        if let Some(t) = t {
+            t.blocks.push(rect);
+        }
+    });
+}
+
+pub(crate) fn report_size(size: Vec2) {
+    TRACE.with_borrow_mut(|t| {
+        if let Some(t) = t {
+            t.sizes.push(size);
+        }
+    });
+}
+
+pub(crate) fn report_cell(rect: Rect) {
+    TRACE.with_borrow_mut(|t| {
+        if let Some(t) = t {
+            t.cells.push((t.sizes.len(), rect));
+        }
+    });
+}
+
+pub(crate) fn group_widget() {
+    TRACE.with_borrow_mut(|trace| {
+        if let Some(trace) = trace {
+            trace.group_widgets += 1;
         }
     });
 }
@@ -184,6 +230,55 @@ fn mouse(pos: Pos2, button: egui::PointerButton, pressed: bool) -> Vec<Event> {
             modifiers: Default::default(),
         },
     ]
+}
+
+#[test]
+fn tree_row_sizes_follow_content_and_scale_while_collapse_reuses_them() {
+    let ctx = Context::default();
+    let mut tree = Tree::new();
+    let mut nav = ModelNavigation::default();
+    let frame = |tree: &Tree, nav: &mut ModelNavigation| {
+        tree_frame(&ctx, &tree.rows(), nav, Some(0.), vec![]).1
+    };
+    frame(&tree, &mut nav);
+    let old = frame(&tree, &mut nav);
+    assert_eq!(old.measured_rows, 0);
+    tree.names[900].push_str(" plus a longer assembly reference on the same row");
+    let renamed = frame(&tree, &mut nav);
+    assert_eq!(renamed.measured_rows, tree.names.len());
+    let width = |trace: &Trace| trace.content.expect("tree extent").width();
+    assert!(width(&renamed) > width(&old));
+
+    nav.collapsed.insert(tree.rows()[880].key);
+    let collapsed = frame(&tree, &mut nav);
+    assert_eq!(collapsed.measured_rows, 0);
+    assert!(width(&collapsed) < width(&old));
+    nav.collapsed.clear();
+    let reopened = frame(&tree, &mut nav);
+    assert_eq!(reopened.measured_rows, 0);
+    assert_eq!(width(&reopened), width(&renamed));
+
+    ctx.set_pixels_per_point(2.);
+    let scaled = frame(&tree, &mut nav);
+    assert_eq!(scaled.measured_rows, tree.names.len());
+    assert_eq!(frame(&tree, &mut nav).measured_rows, 0);
+
+    ctx.global_style_mut(|style| style.override_font_id = Some(egui::FontId::proportional(24.)));
+    let changed_font = frame(&tree, &mut nav);
+    assert_eq!(changed_font.measured_rows, tree.names.len());
+    assert!(width(&changed_font) > width(&scaled));
+    assert_eq!(frame(&tree, &mut nav).measured_rows, 0);
+
+    // Same font id and family list, different font data behind the first name.
+    let mut fonts = egui::FontDefinitions::default();
+    let first = fonts.families[&egui::FontFamily::Proportional][0].clone();
+    let hack = std::sync::Arc::clone(&fonts.font_data["Hack"]);
+    fonts.font_data.insert(first, hack);
+    ctx.set_fonts(fonts);
+    let monospace = frame(&tree, &mut nav);
+    assert_eq!(monospace.measured_rows, tree.names.len());
+    assert_ne!(width(&monospace), width(&changed_font));
+    assert_eq!(frame(&tree, &mut nav).measured_rows, 0);
 }
 
 #[test]
@@ -574,4 +669,375 @@ fn clipping_the_section_header_keeps_the_width_of_its_separator() {
         middle.content.expect("scrolled list").size(),
         top.content.expect("full separator").size()
     );
+}
+
+struct ChoicePage {
+    ids: Vec<Id>,
+    content: Vec2,
+    clip: Rect,
+    after: Option<Response>,
+    clicked: Option<usize>,
+}
+
+fn choice_page(ctx: &Context, virtualized: bool, y: f32, events: Vec<Event>) -> ChoicePage {
+    choice_page_width(ctx, virtualized, y, events, 147.)
+}
+
+fn choice_page_width(
+    ctx: &Context,
+    virtualized: bool,
+    y: f32,
+    events: Vec<Event>,
+    width: f32,
+) -> ChoicePage {
+    let mut page = ChoicePage {
+        ids: vec![],
+        content: Vec2::ZERO,
+        clip: Rect::NOTHING,
+        after: None,
+        clicked: None,
+    };
+    headless_frame(ctx, input(events), |ui| {
+        page.ids.clear();
+        ui.set_max_width(width);
+        let area = egui::ScrollArea::vertical()
+            .max_height(180.)
+            .vertical_scroll_offset(y)
+            .show(ui, |ui| {
+                page.clip = ui.clip_rect();
+                let rows = ScrollRows::clipped(ui);
+                for index in 0_usize..80 {
+                    page.ids.push(ui.next_auto_id());
+                    let label = format!("Cut circle into body number {index}…");
+                    let enabled = !index.is_multiple_of(5);
+                    let refused = index.is_multiple_of(3);
+                    let reason = "The same explanation wraps below its button in a narrow panel.";
+                    let clicked = if virtualized {
+                        rows.choice(ui, label, enabled, refused.then_some(reason))
+                    } else {
+                        let response =
+                            ui.add_enabled(enabled && !refused, egui::Button::new(label));
+                        response.clicked()
+                    };
+                    if clicked {
+                        page.clicked = Some(index);
+                    }
+                    if refused {
+                        if virtualized {
+                            rows.label(ui, reason);
+                        } else {
+                            ui.label(reason);
+                        }
+                    }
+                }
+                page.after = Some(ui.button("Next group"));
+            });
+        page.content = area.content_size;
+    });
+    page
+}
+
+#[test]
+fn a_narrower_choice_list_rewraps_its_buttons_and_refusals_immediately() {
+    let ctx = Context::default();
+    let original = Context::default();
+    for _ in 0..2 {
+        choice_page_width(&ctx, true, 0., vec![], 350.);
+        choice_page_width(&original, false, 0., vec![], 147.);
+    }
+    let wide = choice_page_width(&ctx, true, 0., vec![], 350.);
+    let narrow = choice_page_width(&ctx, true, 0., vec![], 147.);
+    let expected = choice_page_width(&original, false, 0., vec![], 147.);
+    assert!(narrow.content.y > wide.content.y);
+    assert_eq!(narrow.content, expected.content);
+    assert_eq!(
+        narrow.after.expect("following group").rect,
+        expected.after.expect("original group").rect
+    );
+}
+
+#[test]
+fn choice_pages_preserve_button_identity_refusal_wrapping_and_the_following_group() {
+    let height = choice_page(&Context::default(), false, 0., vec![])
+        .content
+        .y;
+    for y in [0., height * 0.5, height - 180.] {
+        let original = Context::default();
+        let clipped = Context::default();
+        for _ in 0..2 {
+            choice_page(&original, false, y, vec![]);
+            choice_page(&clipped, true, y, vec![]);
+        }
+        let expected = choice_page(&original, false, y, vec![]);
+        let (actual, trace) = traced(|| choice_page(&clipped, true, y, vec![]));
+        assert!((1..=12).contains(&trace.group_widgets));
+        assert_eq!(expected.ids, actual.ids);
+        assert_eq!(expected.content, actual.content);
+        let next = expected.after.expect("button following the list");
+        let after = actual.after.expect("button following the clipped list");
+        assert_eq!((next.id, next.rect), (after.id, after.rect));
+        let mut visible = Vec::new();
+        for (index, id) in actual.ids.iter().enumerate() {
+            let reference = original.read_response(*id).expect("original choice");
+            if let Some(row) = clipped.read_response(*id) {
+                assert_eq!(row.rect, reference.rect);
+                assert_eq!(row.enabled(), reference.enabled());
+                if row.enabled() && actual.clip.contains(row.rect.center()) {
+                    visible.push((index, row.rect.center()));
+                }
+            } else {
+                assert!(!actual.clip.intersects(reference.rect));
+            }
+        }
+        assert!((1..=12).contains(&visible.len()), "{y} {visible:?}");
+        let (index, center) = visible[0];
+        for (ctx, virtualized) in [(&original, false), (&clipped, true)] {
+            choice_page(
+                ctx,
+                virtualized,
+                y,
+                mouse(center, egui::PointerButton::Primary, true),
+            );
+            let action = choice_page(
+                ctx,
+                virtualized,
+                y,
+                mouse(center, egui::PointerButton::Primary, false),
+            );
+            assert_eq!(action.clicked, Some(index));
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct PaintedLabel {
+    text: String,
+    rect: Rect,
+    glyphs: Vec<(char, Pos2)>,
+}
+
+fn solve_page(
+    ctx: &Context,
+    sketches: &[crate::SolvedSketch<'_>],
+    width: f32,
+    y: f32,
+    virtualized: bool,
+) -> (Vec<PaintedLabel>, Trace) {
+    solve_page_input(ctx, sketches, width, y, virtualized, vec![])
+}
+
+fn solve_page_input(
+    ctx: &Context,
+    sketches: &[crate::SolvedSketch<'_>],
+    width: f32,
+    y: f32,
+    virtualized: bool,
+    events: Vec<Event>,
+) -> (Vec<PaintedLabel>, Trace) {
+    let (out, trace) = traced(|| {
+        let mut raw = input(events);
+        raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 220.)));
+        headless_frame(ctx, raw, |ui| {
+            let panel_width = ui.available_width();
+            let area = egui::ScrollArea::both()
+                .id_salt("ferritecad actions scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_max_width(panel_width);
+                    let salt = "ferritecad sketch solves";
+                    scroll(ui, salt, Some(y));
+                    if virtualized {
+                        crate::sketch_solves_panel(ui, sketches, &[]);
+                    } else {
+                        ui.label("Sketch solves");
+                        egui::ScrollArea::vertical().id_salt(salt).show_viewport(
+                            ui,
+                            |ui, viewport| {
+                                for (index, sketch) in sketches.iter().enumerate() {
+                                    let response =
+                                        egui::Grid::new(("ferritecad sketch solve", index))
+                                            .num_columns(2)
+                                            .show(ui, |ui| {
+                                                report_size(Vec2::ZERO);
+                                                for (label, value) in sketch.rows() {
+                                                    report_cell(ui.label(label).rect);
+                                                    report_cell(
+                                                        ui.add(egui::Label::new(value).truncate())
+                                                            .rect,
+                                                    );
+                                                    ui.end_row();
+                                                }
+                                            });
+                                    let rect = response.response.rect;
+                                    report_block(rect);
+                                }
+                                extent(ui.min_rect(), viewport.y_range());
+                            },
+                        );
+                    }
+                });
+            TRACE.with_borrow_mut(|t| t.as_mut().expect("trace").scroll_x = area.state.offset.x);
+        })
+    });
+    let text = out
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let egui::Shape::Text(text) = &shape.shape else {
+                return None;
+            };
+            let rect = Rect::from_min_size(text.pos, text.galley.size());
+            shape.clip_rect.intersects(rect).then(|| PaintedLabel {
+                text: text.galley.text().to_owned(),
+                rect,
+                glyphs: text
+                    .galley
+                    .rows
+                    .iter()
+                    .flat_map(|row| {
+                        let origin = text.pos + row.pos.to_vec2();
+                        row.glyphs
+                            .iter()
+                            .map(move |glyph| (glyph.chr, origin + glyph.pos.to_vec2()))
+                    })
+                    .collect(),
+            })
+        })
+        .collect();
+    (text, trace)
+}
+
+#[test]
+fn sketch_report_pages_keep_the_original_columns_rows_and_glyph_positions() {
+    let reasons = [
+        crate::RedundantExplanation {
+            identifier: "one repeated constraint",
+            says: "First repetition",
+        },
+        crate::RedundantExplanation {
+            identifier: "second redundant constraint",
+            says: "Second repetition",
+        },
+    ];
+    let names: Vec<_> = (0..18)
+        .map(|n| format!("Sketch {n} on a separate work plane\nwith a second line"))
+        .collect();
+    let sketches: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| crate::SolvedSketch {
+            name: Some(name),
+            object: "0195d292-2e10-72db-b286-cd1e197a929a",
+            degrees_of_freedom: i,
+            redundant: &reasons[..i % 3],
+        })
+        .collect();
+    for (width, scale) in [(230., 1.), (450., 1.), (230., 2.), (450., 2.)] {
+        let original = Context::default();
+        let clipped = Context::default();
+        for context in [&original, &clipped] {
+            context.set_pixels_per_point(scale);
+            headless_frame(context, input(vec![]), |_| {});
+            if scale == 2. {
+                context.global_style_mut(|style| {
+                    style.spacing.item_spacing = vec2(7.5, 4.25);
+                    style.spacing.interact_size.y = 14.;
+                    style.override_font_id = Some(egui::FontId::proportional(17.));
+                });
+            }
+        }
+        for _ in 0..3 {
+            solve_page(&original, &sketches, width, 0., false);
+        }
+        let (_, base) = solve_page(&original, &sketches, width, 0., false);
+        let bottom = base.content.expect("original report extent").height() - 180.;
+        for y in [0., bottom * 0.5, bottom] {
+            for _ in 0..2 {
+                solve_page(&original, &sketches, width, y, false);
+                solve_page(&clipped, &sketches, width, y, true);
+            }
+            let (expected, all) = solve_page(&original, &sketches, width, y, false);
+            let (actual, visible) = solve_page(&clipped, &sketches, width, y, true);
+            let extent = visible.content.expect("clipped report extent");
+            assert_eq!(
+                extent,
+                all.content.expect("original report extent"),
+                "at {width}, {y}"
+            );
+            assert!((1..=4).contains(&visible.blocks.len()));
+            assert_eq!(
+                visible.sizes,
+                all.blocks.iter().map(Rect::size).collect::<Vec<_>>()
+            );
+            for &(block, _) in &visible.cells {
+                assert!(visible.blocks.contains(&all.blocks[block - 1]));
+            }
+            let expected_cells = all
+                .cells
+                .iter()
+                .copied()
+                .filter(|(block, _)| visible.blocks.contains(&all.blocks[block - 1]))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                visible.cells, expected_cells,
+                "cell rectangles at {width}, {y}"
+            );
+            assert_eq!(actual, expected, "visible grid cells at {width}, {y}");
+        }
+    }
+}
+
+#[test]
+fn shrinking_sketch_reports_uses_the_cold_narrow_layout_for_every_block() {
+    let names: Vec<_> = (0..18)
+        .map(|i| format!("Long sketch report name {i} on a distant work plane"))
+        .collect();
+    let sketches: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| crate::SolvedSketch {
+            name: Some(name),
+            object: "0195d292-2e10-72db-b286-cd1e197a929a",
+            degrees_of_freedom: i,
+            redundant: &[],
+        })
+        .collect();
+    let narrow = Context::default();
+    let resized = Context::default();
+    for _ in 0..3 {
+        solve_page(&narrow, &sketches, 230., 0., true);
+        solve_page(&resized, &sketches, 450., 0., true);
+    }
+    let (_, wide) = solve_page(&resized, &sketches, 450., 0., true);
+    let (_, fresh) = solve_page(&narrow, &sketches, 230., 0., true);
+    assert!(
+        wide.content.expect("wide extent").width() > fresh.content.expect("narrow extent").width()
+    );
+    assert!(
+        wide.sizes
+            .iter()
+            .zip(&fresh.sizes)
+            .all(|(before, after)| before.x > after.x)
+    );
+    for y in [0., 800., 1650.] {
+        for frame in 0..4 {
+            let mut events = vec![Event::PointerMoved(pos2(100., 120.))];
+            if frame == 2 {
+                events.push(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    phase: egui::TouchPhase::Move,
+                    delta: vec2(-100., 0.),
+                    modifiers: Default::default(),
+                });
+            }
+            let (a, cold) = solve_page_input(&narrow, &sketches, 230., y, true, events.clone());
+            let (b, shrunk) = solve_page_input(&resized, &sketches, 230., y, true, events);
+            assert_eq!(shrunk.sizes.len(), sketches.len());
+            assert_eq!(shrunk.sizes, cold.sizes);
+            assert_eq!(shrunk.content, cold.content);
+            assert_eq!(shrunk.scroll_x, cold.scroll_x);
+            assert_eq!(shrunk.cells, cold.cells);
+            assert_eq!(a, b);
+        }
+    }
 }
