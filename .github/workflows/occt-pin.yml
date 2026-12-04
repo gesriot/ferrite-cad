@@ -116,6 +116,13 @@ permissions:
 env:
   OCCT_REPO: https://github.com/Open-Cascade-SAS/OCCT
 
+# A new push replaces the earlier run for the same branch or pull request, as
+# in the other workflows. A dispatch measures a chosen tag and can take hours,
+# so each one gets its own group and no later push or dispatch cancels it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Resolves the tag once so all three platforms provably build the same bytes.
   # Letting each runner download independently would mean three unverified
