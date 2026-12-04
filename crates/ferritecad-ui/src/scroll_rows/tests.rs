@@ -63,7 +63,7 @@ pub(crate) fn extent(content: Rect, viewport: Rangef) {
 fn traced<T>(frame: impl FnOnce() -> T) -> (T, Trace) {
     TRACE.replace(Some(Trace::default()));
     let result = frame();
-    (result, TRACE.take().unwrap())
+    (result, TRACE.take().expect("started panel trace"))
 }
 
 fn scroll(ui: &Ui, salt: impl egui::AsIdSalt, y: Option<f32>) {
@@ -184,7 +184,7 @@ fn virtual_tree_keeps_row_sizes_extent_identity_and_disclosure() {
     let frame = |nav: &mut ModelNavigation, y, events| tree_frame(&ctx, &rows, nav, y, events).1;
     let top = frame(&mut nav, Some(0.), vec![]);
     let gap = ctx.global_style().spacing.item_spacing.y;
-    let content = top.content.unwrap();
+    let content = top.content.expect("measured list content");
     let heights: Vec<_> = top.widgets[..10].iter().map(|w| w.row.height()).collect();
     let mut offsets = Vec::new();
     let mut sum = 0.;
@@ -193,8 +193,11 @@ fn virtual_tree_keeps_row_sizes_extent_identity_and_disclosure() {
         sum += heights[i % 10] + gap;
     }
     let middle = frame(&mut nav, Some(offsets[500]), vec![]);
-    let (heading_y, heading_h) = middle.heading.unwrap();
-    assert_eq!(heading_y - middle.content.unwrap().top(), offsets[500]);
+    let (heading_y, heading_h) = middle.heading.expect("visible section heading");
+    assert_eq!(
+        heading_y - middle.content.expect("measured list content").top(),
+        offsets[500]
+    );
     for offset in &mut offsets[500..] {
         *offset += heading_h + gap;
     }
@@ -202,14 +205,22 @@ fn virtual_tree_keeps_row_sizes_extent_identity_and_disclosure() {
     assert_eq!(content.height(), height);
     nav.selected = Some(rows[900].key);
     let near_wide = frame(&mut nav, Some(offsets[895]), vec![]);
-    let wide = near_wide.widgets.iter().find(|w| w.selected).unwrap();
+    let wide = near_wide
+        .widgets
+        .iter()
+        .find(|w| w.selected)
+        .expect("selected widget");
     assert_eq!(content.width(), wide.row.width());
     assert!(wide.button.left() > wide.row.left());
-    let bottom = frame(&mut nav, Some(height - top.visible.unwrap().span()), vec![]);
+    let bottom = frame(
+        &mut nav,
+        Some(height - top.visible.expect("list viewport").span()),
+        vec![],
+    );
     let selected_id = wide.id;
     for trace in [&top, &middle, &near_wide, &bottom] {
-        let content = trace.content.unwrap();
-        let view = trace.visible.unwrap();
+        let content = trace.content.expect("measured list content");
+        let view = trace.visible.expect("list viewport");
         let actually_visible = offsets
             .iter()
             .enumerate()
@@ -221,7 +232,10 @@ fn virtual_tree_keeps_row_sizes_extent_identity_and_disclosure() {
         // At most one extra widget: the selected row may be clipped.
         assert!((actually_visible..=actually_visible + 1).contains(&trace.widgets.len()));
         for w in &trace.widgets {
-            let i = rows.iter().position(|r| tree_label(r) == w.label).unwrap();
+            let i = rows
+                .iter()
+                .position(|r| tree_label(r) == w.label)
+                .expect("known tree row");
             assert_eq!(w.row.top() - content.top(), offsets[i]);
             if w.selected {
                 assert_eq!(w.id, selected_id);
@@ -233,7 +247,7 @@ fn virtual_tree_keeps_row_sizes_extent_identity_and_disclosure() {
     let index = rows
         .iter()
         .position(|r| tree_label(r) == target.label)
-        .unwrap();
+        .expect("fixture row in the measured list");
     frame(
         &mut nav,
         Some(offsets[500]),
@@ -251,7 +265,7 @@ fn virtual_tree_keeps_row_sizes_extent_identity_and_disclosure() {
         .widgets
         .iter()
         .find(|w| w.label == tree_label(&rows[880]))
-        .unwrap();
+        .expect("fixture row in the measured list");
     let toggle = pos2(parent.row.left() + 2., parent.row.center().y);
     frame(
         &mut nav,
@@ -264,7 +278,7 @@ fn virtual_tree_keeps_row_sizes_extent_identity_and_disclosure() {
         mouse(toggle, egui::PointerButton::Primary, false),
     );
     assert!(nav.collapsed.contains(&rows[880].key));
-    let closed_rect = closed.content.unwrap();
+    let closed_rect = closed.content.expect("measured list content");
     assert_eq!(closed_rect.width(), top.widgets[9].row.width());
     assert!(closed_rect.width() < content.width());
     assert_eq!(height - closed_rect.height(), offsets[901] - offsets[881]);
@@ -293,9 +307,13 @@ fn scrolling_the_context_row_offscreen_keeps_its_command_address() {
     }
     assert_eq!(nav.selected, Some(rows[5].key));
     let (_, scrolled, out) = tree_frame(&ctx, &rows, &mut nav, Some(8000.), vec![]);
-    let selected = scrolled.widgets.iter().find(|r| r.selected).unwrap();
+    let selected = scrolled
+        .widgets
+        .iter()
+        .find(|r| r.selected)
+        .expect("selected widget");
     assert_eq!(selected.id, row.id);
-    assert!(selected.row.bottom() < scrolled.visible.unwrap().min);
+    assert!(selected.row.bottom() < scrolled.visible.expect("list viewport").min);
     assert!(egui::Popup::is_any_open(&ctx));
     // The context menu paints above the panel's action button with the same label.
     let command = out
@@ -333,4 +351,193 @@ fn scrolling_the_context_row_offscreen_keeps_its_command_address() {
         })
     );
     assert!(!egui::Popup::is_any_open(&ctx));
+}
+
+#[test]
+fn virtual_definitions_keep_offscreen_width_height_and_pointer_responses() {
+    use crate::{RowVisibility, Selected, definitions_panel};
+    use ferritecad_viewport::PickId;
+
+    let ctx = Context::default();
+    let data = Tree::new();
+    let definitions: Vec<_> = data
+        .names
+        .iter()
+        .map(|name| Selected::Body {
+            name: Some(name),
+            object: "body-id",
+        })
+        .collect();
+    let offers: Vec<_> = (0..1000)
+        .map(|i| match i % 3 {
+            0 => RowVisibility::Neither,
+            1 => RowVisibility::Hide(PickId::NOTHING),
+            _ => RowVisibility::Show(PickId::NOTHING),
+        })
+        .collect();
+    let frame = |chosen, y, events| {
+        let mut reply = Default::default();
+        let (_, trace) = traced(|| {
+            ctx.run_ui(input(events), |ui| {
+                ui.set_max_width(230.);
+                scroll(ui, "scroll_area", y);
+                reply = definitions_panel(ui, &definitions, chosen, &offers);
+            })
+        });
+        (reply, trace)
+    };
+    // Measure one natural widget of each height, including trailing and adjacent newlines.
+    let (_, top) = frame(Some(4), Some(0.), vec![]);
+    let gap = ctx.global_style().spacing.item_spacing.y;
+    let ordinary = top.widgets[0].row.height();
+    let height_of = |i: usize| match i % 10 {
+        1..=4 => top.widgets[i % 10].row.height(),
+        _ => ordinary,
+    };
+    let mut offsets = Vec::new();
+    let mut sum = 0.;
+    for i in 0..1000 {
+        offsets.push(sum);
+        sum += height_of(i) + gap;
+    }
+    assert_eq!(
+        top.content.expect("measured list content").height(),
+        sum - gap
+    );
+    let (_, wide) = frame(Some(900), Some(offsets[900]), vec![]);
+    let wide = wide
+        .widgets
+        .iter()
+        .find(|w| w.selected)
+        .expect("selected widget");
+    assert_eq!(
+        top.content.expect("measured list content").width(),
+        wide.row.width()
+    );
+
+    for at in [0, 507, 995] {
+        let y = offsets[at].min(sum - gap - top.visible.expect("list viewport").span());
+        let (_, trace) = frame(Some(900), Some(y), vec![]);
+        let content = trace.content.expect("measured list content");
+        let view = trace.visible.expect("list viewport");
+        assert_eq!(
+            content.size(),
+            top.content.expect("measured list content").size()
+        );
+        let visible = offsets
+            .iter()
+            .enumerate()
+            .filter(|(i, top)| {
+                let top = content.top() + **top;
+                view.intersects(Rangef::new(top, top + height_of(*i)))
+            })
+            .count();
+        // The selected definition is the only permitted extra row.
+        assert!((visible..=visible + 1).contains(&trace.widgets.len()));
+        for w in &trace.widgets {
+            let i = definitions
+                .iter()
+                .position(|d| d.summary() == w.label)
+                .expect("fixture row in the measured list");
+            assert_eq!(w.row.top() - content.top(), offsets[i]);
+            assert_eq!(w.selected, i == 900);
+            assert_eq!(w.button.left() == w.row.left(), i % 3 == 0);
+            if w.selected {
+                assert_eq!(w.id, wide.id);
+            }
+        }
+        let target = trace
+            .widgets
+            .iter()
+            .find(|w| {
+                w.row.top() >= view.min
+                    && w.row.bottom() <= view.max
+                    && !w.selected
+                    && definitions
+                        .iter()
+                        .position(|d| d.summary() == w.label)
+                        .expect("known definition")
+                        % 3
+                        == 1
+            })
+            .expect("fixture row in the measured list");
+        let index = definitions
+            .iter()
+            .position(|d| d.summary() == target.label)
+            .expect("fixture row in the measured list");
+        let pos = target.button.center();
+        assert_eq!(
+            frame(None, None, vec![Event::PointerMoved(pos)]).0.hovered,
+            Some(index)
+        );
+        frame(None, None, mouse(pos, egui::PointerButton::Primary, true));
+        assert_eq!(
+            frame(None, None, mouse(pos, egui::PointerButton::Primary, false))
+                .0
+                .pressed,
+            Some(index)
+        );
+    }
+}
+
+#[test]
+fn horizontal_wheel_reaches_the_same_offset_for_a_visible_or_offscreen_selection() {
+    use crate::{Selected, definitions_panel};
+    let data = Tree::new();
+    let rows = data.rows();
+    let definitions: Vec<_> = data
+        .names
+        .iter()
+        .map(|name| Selected::Body {
+            name: Some(name),
+            object: "body-id",
+        })
+        .collect();
+    for tree in [true, false] {
+        let mut widths = Vec::new();
+        for selected in [0, 900] {
+            let ctx = Context::default();
+            let mut nav = ModelNavigation {
+                selected: Some(rows[selected].key),
+                ..Default::default()
+            };
+            let mut width = 0.;
+            let mut offset = 0.;
+            for i in 0..55 {
+                let pos = pos2(100., 120.);
+                let mut events = vec![Event::PointerMoved(pos)];
+                if i == 10 {
+                    events.push(Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        phase: egui::TouchPhase::Move,
+                        delta: vec2(-100., 0.),
+                        modifiers: Default::default(),
+                    });
+                }
+                let mut raw = input(events);
+                raw.time = Some(i as f64 / 60.);
+                let _ = ctx.run_ui(raw, |ui| {
+                    egui::Panel::left("list").exact_size(230.).show(ui, |ui| {
+                        let available = ui.available_width();
+                        let area =
+                            egui::ScrollArea::both()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.set_max_width(available);
+                                    if tree {
+                                        model_panel::<()>(ui, TAB, &rows, &mut nav, |_| vec![]);
+                                    } else {
+                                        definitions_panel(ui, &definitions, Some(selected), &[]);
+                                    }
+                                });
+                        width = area.content_size.x;
+                        offset = area.state.offset.x;
+                    });
+                });
+            }
+            widths.push(width);
+            assert!((offset - 100.).abs() < 0.01, "offset was {offset}");
+        }
+        assert_eq!(widths[0], widths[1]);
+    }
 }

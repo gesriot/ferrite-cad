@@ -397,7 +397,12 @@ pub fn definitions_panel(
 
     egui::ScrollArea::vertical()
         .max_height(140.0)
-        .show(ui, |ui| {
+        .show_viewport(ui, |ui, viewport| {
+            let mut layout = crate::scroll_rows::ScrollRows::new(ui, viewport);
+            let control_width =
+                |label| layout.button_size(ui, label).x + ui.spacing().item_spacing.x;
+            let hide_width = control_width("Hide");
+            let show_width = control_width("Show");
             for (row, definition) in definitions.iter().enumerate() {
                 // Every definition, whether or not it is being drawn: a list
                 // that dropped what was hidden would be a list with no way
@@ -410,6 +415,15 @@ pub fn definitions_panel(
                 } else {
                     definition.summary()
                 };
+                let mut size = layout.button_size(ui, &summary);
+                size.x += match offer {
+                    RowVisibility::Neither => 0.0,
+                    RowVisibility::Hide(_) => hide_width,
+                    RowVisibility::Show(_) => show_width,
+                };
+                if !layout.place(ui, size, chosen == Some(row), 1) {
+                    continue;
+                }
                 // Beside the name, a row says what can be done about whether
                 // it is drawn. Which of the two that is was decided by the
                 // caller, the only thing that knows what the picture draws;
@@ -426,10 +440,19 @@ pub fn definitions_panel(
                         // A hidden row's is disabled: greyed rather than
                         // missing, so a person can see that the row is there
                         // and that pressing it is not the way back.
-                        ui.add_enabled(
+                        let response = ui.add_enabled(
                             !is_hidden,
                             egui::Button::selectable(chosen == Some(row), summary),
-                        )
+                        );
+                        #[cfg(test)]
+                        crate::scroll_rows::tests::widget(
+                            ui,
+                            size,
+                            &response,
+                            definition.summary(),
+                            chosen == Some(row),
+                        );
+                        response
                     })
                     .inner;
                 // A hidden row reports neither, and the rule is written here
@@ -449,6 +472,7 @@ pub fn definitions_panel(
                     rows.hovered = Some(row);
                 }
             }
+            layout.finish(ui);
         });
     rows
 }
