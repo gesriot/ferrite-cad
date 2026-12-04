@@ -109,8 +109,21 @@ impl ModelRow<'_> {
 
 struct RowSizes {
     fingerprint: u64,
+    // Holding the font data keeps its addresses from being reused by different fonts.
     fonts: egui::FontDefinitions,
     sizes: Vec<egui::Vec2>,
+}
+
+// Compare font data by address: comparing the bytes of the default fonts took about 40 µs
+// in every frame.
+fn same_fonts(current: &egui::FontDefinitions, saved: &egui::FontDefinitions) -> bool {
+    current.families == saved.families
+        && current.font_data.len() == saved.font_data.len()
+        && current.font_data.iter().zip(&saved.font_data).all(
+            |((name, data), (saved_name, saved_data))| {
+                name == saved_name && Arc::ptr_eq(data, saved_data)
+            },
+        )
 }
 
 fn row_fingerprint(
@@ -164,7 +177,7 @@ fn row_sizes(
     let fingerprint = row_fingerprint(ui, layout, rows, parents);
     if let Some(saved) = ui.data(|data| data.get_temp::<Arc<RowSizes>>(id))
         && saved.fingerprint == fingerprint
-        && ui.fonts(|fonts| fonts.definitions() == &saved.fonts)
+        && ui.fonts(|fonts| same_fonts(fonts.definitions(), &saved.fonts))
     {
         return saved;
     }

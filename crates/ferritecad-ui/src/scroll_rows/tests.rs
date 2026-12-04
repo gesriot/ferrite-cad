@@ -267,6 +267,18 @@ fn tree_row_sizes_follow_content_and_scale_while_collapse_reuses_them() {
     let changed_font = frame(&tree, &mut nav);
     assert_eq!(changed_font.measured_rows, tree.names.len());
     assert!(width(&changed_font) > width(&scaled));
+    assert_eq!(frame(&tree, &mut nav).measured_rows, 0);
+
+    // Same font id and family list, different font data behind the first name.
+    let mut fonts = egui::FontDefinitions::default();
+    let first = fonts.families[&egui::FontFamily::Proportional][0].clone();
+    let hack = std::sync::Arc::clone(&fonts.font_data["Hack"]);
+    fonts.font_data.insert(first, hack);
+    ctx.set_fonts(fonts);
+    let monospace = frame(&tree, &mut nav);
+    assert_eq!(monospace.measured_rows, tree.names.len());
+    assert_ne!(width(&monospace), width(&changed_font));
+    assert_eq!(frame(&tree, &mut nav).measured_rows, 0);
 }
 
 #[test]
