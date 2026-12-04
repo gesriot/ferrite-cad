@@ -210,23 +210,22 @@ impl Editor {
         let (Some(path), Some(source)) = (path, source) else {
             return;
         };
+        let rows = ferritecad_ui::ScrollRows::clipped(ui);
         for choice in &source.fillet_bodies {
             let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
             // §30J: the Add form adds into the open document, so it may be opened
             // with unsaved changes whenever the session is idle.
-            let response = ui.add_enabled(
-                (can_begin || self.can_begin_radius) && refusal.is_none(),
-                egui::Button::new(format!(
+            if rows.choice(
+                ui,
+                format!(
                     "Fillet edge of {} — {}…",
                     choice.name.as_deref().unwrap_or("Unnamed body"),
                     choice.body
-                )),
-            );
-            if response.clicked() {
+                ),
+                can_begin || self.can_begin_radius,
+                refusal.map(String::as_str),
+            ) {
                 self.begin(path, source, choice.body);
-            }
-            if let Some(reason) = refusal {
-                response.on_hover_text(reason);
             }
         }
         // §28B: one per saved Fillet, with the shared domain reason on the
@@ -237,20 +236,18 @@ impl Editor {
             .filter(|s| s.slot == ferritecad_document::ExpressionSlot::FilletRadius)
         {
             let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-            let response = ui.add_enabled(
-                (can_begin || self.can_begin_radius) && refusal.is_none(),
-                egui::Button::new(format!(
+            if rows.choice(
+                ui,
+                format!(
                     "Edit Fillet radius {} — {} (r{} mm)…",
                     choice.name.as_deref().unwrap_or("Unnamed fillet"),
                     choice.object,
                     choice.expression.value()
-                )),
-            );
-            if response.clicked() {
+                ),
+                can_begin || self.can_begin_radius,
+                refusal.map(String::as_str),
+            ) {
                 self.begin_radius(path, source, choice.object);
-            }
-            if let Some(reason) = refusal {
-                response.on_hover_text(reason);
             }
         }
     }

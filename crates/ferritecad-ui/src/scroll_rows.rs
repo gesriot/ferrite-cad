@@ -6,7 +6,9 @@ use egui::{FontId, Rect, TextWrapMode, Ui, Vec2, WidgetText, emath::GuiRounding 
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub(crate) struct ScrollRows {
+/// Positions rows in their original widget order and retains the extent of skipped rows.
+#[derive(Debug)]
+pub struct ScrollRows {
     y: f32,
     visible: egui::Rangef,
     gap: f32,
@@ -18,6 +20,19 @@ pub(crate) struct ScrollRows {
 
 impl ScrollRows {
     pub(crate) fn new(ui: &Ui, viewport: Rect) -> Self {
+        let top = ui.cursor().top();
+        Self::with_range(
+            ui,
+            egui::Rangef::new(top + viewport.top(), top + viewport.bottom()),
+        )
+    }
+
+    /// Start a group within the current clip, including any enclosing scroll areas.
+    pub fn clipped(ui: &Ui) -> Self {
+        Self::with_range(ui, ui.clip_rect().y_range())
+    }
+
+    fn with_range(ui: &Ui, visible: egui::Rangef) -> Self {
         let style = ui
             .style()
             .button_style(&Default::default(), Default::default());
@@ -26,7 +41,7 @@ impl ScrollRows {
         let top = ui.cursor().top();
         Self {
             y: top,
-            visible: egui::Rangef::new(top + viewport.top(), top + viewport.bottom()),
+            visible,
             gap: ui.spacing().item_spacing.y,
             font,
             padding,
@@ -35,15 +50,63 @@ impl ScrollRows {
         }
     }
 
-    pub(crate) fn button_size(&self, ui: &Ui, text: &str) -> Vec2 {
-        let galley = WidgetText::from(text).into_galley(
-            ui,
-            Some(TextWrapMode::Extend),
-            f32::INFINITY,
-            self.font.clone(),
-        );
+    /// Size of a button in a horizontal, unwrapped row.
+    pub fn button_size(&self, ui: &Ui, text: &str) -> Vec2 {
+        self.text_button_size(ui, text, Some(TextWrapMode::Extend), f32::INFINITY)
+    }
+
+    fn text_button_size(
+        &self,
+        ui: &Ui,
+        text: &str,
+        wrap: Option<TextWrapMode>,
+        available: f32,
+    ) -> Vec2 {
+        let galley = WidgetText::from(text).into_galley(ui, wrap, available, self.font.clone());
         let size = galley.size() + self.padding;
         egui::vec2(size.x, size.y.max(ui.spacing().interact_size.y)).round_ui()
+    }
+
+    /// Size of a label with the current font, wrap policy and available width.
+    pub fn label_size(ui: &Ui, text: impl Into<WidgetText>) -> Vec2 {
+        text.into()
+            .into_galley(ui, None, ui.available_width(), egui::FontSelection::Default)
+            .size()
+    }
+
+    /// Draw a choice at its original position, including its original hover explanation.
+    pub fn choice(&self, ui: &mut Ui, label: String, enabled: bool, refusal: Option<&str>) -> bool {
+        let available = (ui.available_width() - self.padding.x).max(0.0);
+        let size = self.text_button_size(ui, &label, None, available);
+        if !self.group_row(ui, size) {
+            return false;
+        }
+        let response = ui.add_enabled(enabled && refusal.is_none(), egui::Button::new(label));
+        let clicked = response.clicked();
+        if let Some(reason) = refusal {
+            response.on_hover_text(reason);
+        }
+        clicked
+    }
+
+    /// A refusal below a choice occupies a full text row even when the button is clipped.
+    pub fn label(&self, ui: &mut Ui, text: &str) {
+        if self.group_row(ui, Self::label_size(ui, text)) {
+            ui.label(text);
+        }
+    }
+
+    /// Reserve a clipped widget in a group that shares its UI with the next section.
+    /// Advancing over the same rectangle preserves its one auto ID and the exact trailing gap.
+    pub fn group_row(&self, ui: &mut Ui, size: Vec2) -> bool {
+        let rect = Rect::from_min_size(ui.cursor().left_top(), size);
+        if self.visible.intersects(rect.y_range()) {
+            #[cfg(test)]
+            tests::group_widget();
+            return true;
+        }
+        ui.advance_cursor_after_rect(rect);
+        false
     }
 
     /// Preserve the positions and egui IDs of subsequent rows even when this one is skipped.

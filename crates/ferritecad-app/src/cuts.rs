@@ -280,23 +280,22 @@ impl Editor {
             .id_salt("cut-choices")
             .max_height(190.)
             .show(ui, |ui| {
+                let rows = ferritecad_ui::ScrollRows::clipped(ui);
                 for choice in &source.cut_bodies {
                     let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
                     // §30I: the Add form adds into the open document, so it may be
                     // opened with unsaved changes when the session is idle.
-                    let response = ui.add_enabled(
-                        (can_begin || self.can_begin_edit) && refusal.is_none(),
-                        egui::Button::new(format!(
+                    if rows.choice(
+                        ui,
+                        format!(
                             "Cut circle into {} — {}…",
                             choice.name.as_deref().unwrap_or("Unnamed body"),
                             choice.body
-                        )),
-                    );
-                    if response.clicked() {
+                        ),
+                        can_begin || self.can_begin_edit,
+                        refusal.map(String::as_str),
+                    ) {
                         self.begin(path, source, choice.body);
-                    }
-                    if let Some(reason) = refusal {
-                        response.on_hover_text(reason);
                     }
                 }
                 // And one per cut already in a history, with the reason on the features
@@ -304,22 +303,20 @@ impl Editor {
                 // extrusion that started the body, whose distance `edit with extrude_distance` owns.
                 for choice in &source.cut_features {
                     let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-                    let response = ui.add_enabled(
-                        (can_begin || self.can_begin_edit) && refusal.is_none(),
-                        egui::Button::new(format!(
+                    if rows.choice(
+                        ui,
+                        format!(
                             "Edit cut {} — {}…",
                             choice.name.as_deref().unwrap_or("Unnamed cut"),
                             choice.feature
-                        )),
-                    );
-                    if response.clicked() {
+                        ),
+                        can_begin || self.can_begin_edit,
+                        refusal.map(String::as_str),
+                    ) {
                         self.begin_edit(path, source, choice.feature);
                     }
                     if let Some(reason) = &choice.refusal {
-                        ui.label(reason);
-                    }
-                    if let Some(reason) = refusal {
-                        response.on_hover_text(reason);
+                        rows.label(ui, reason);
                     }
                 }
             });

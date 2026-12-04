@@ -18,6 +18,7 @@ struct Widget {
 #[derive(Default)]
 struct Trace {
     widgets: Vec<Widget>,
+    group_widgets: usize,
     content: Option<Rect>,
     visible: Option<Rangef>,
     heading: Option<(f32, f32)>,
@@ -47,6 +48,14 @@ pub(crate) fn heading(ui: &Ui, height: f32) {
     TRACE.with_borrow_mut(|trace| {
         if let Some(trace) = trace {
             trace.heading = Some((ui.cursor().top(), height));
+        }
+    });
+}
+
+pub(crate) fn group_widget() {
+    TRACE.with_borrow_mut(|trace| {
+        if let Some(trace) = trace {
+            trace.group_widgets += 1;
         }
     });
 }
@@ -574,4 +583,113 @@ fn clipping_the_section_header_keeps_the_width_of_its_separator() {
         middle.content.expect("scrolled list").size(),
         top.content.expect("full separator").size()
     );
+}
+
+struct ChoicePage {
+    ids: Vec<Id>,
+    content: Vec2,
+    clip: Rect,
+    after: Option<Response>,
+    clicked: Option<usize>,
+}
+
+fn choice_page(ctx: &Context, virtualized: bool, y: f32, events: Vec<Event>) -> ChoicePage {
+    let mut page = ChoicePage {
+        ids: vec![],
+        content: Vec2::ZERO,
+        clip: Rect::NOTHING,
+        after: None,
+        clicked: None,
+    };
+    headless_frame(ctx, input(events), |ui| {
+        page.ids.clear();
+        ui.set_max_width(147.);
+        let area = egui::ScrollArea::vertical()
+            .max_height(180.)
+            .vertical_scroll_offset(y)
+            .show(ui, |ui| {
+                page.clip = ui.clip_rect();
+                let rows = ScrollRows::clipped(ui);
+                for index in 0_usize..80 {
+                    page.ids.push(ui.next_auto_id());
+                    let label = format!("Cut circle into body number {index}…");
+                    let enabled = !index.is_multiple_of(5);
+                    let refused = index.is_multiple_of(3);
+                    let reason = "The same explanation wraps below its button in a narrow panel.";
+                    let clicked = if virtualized {
+                        rows.choice(ui, label, enabled, refused.then_some(reason))
+                    } else {
+                        let response =
+                            ui.add_enabled(enabled && !refused, egui::Button::new(label));
+                        response.clicked()
+                    };
+                    if clicked {
+                        page.clicked = Some(index);
+                    }
+                    if refused {
+                        if virtualized {
+                            rows.label(ui, reason);
+                        } else {
+                            ui.label(reason);
+                        }
+                    }
+                }
+                page.after = Some(ui.button("Next group"));
+            });
+        page.content = area.content_size;
+    });
+    page
+}
+
+#[test]
+fn choice_pages_preserve_button_identity_refusal_wrapping_and_the_following_group() {
+    let height = choice_page(&Context::default(), false, 0., vec![])
+        .content
+        .y;
+    for y in [0., height * 0.5, height - 180.] {
+        let original = Context::default();
+        let clipped = Context::default();
+        for _ in 0..2 {
+            choice_page(&original, false, y, vec![]);
+            choice_page(&clipped, true, y, vec![]);
+        }
+        let expected = choice_page(&original, false, y, vec![]);
+        let (actual, trace) = traced(|| choice_page(&clipped, true, y, vec![]));
+        assert!((1..=12).contains(&trace.group_widgets));
+        assert_eq!(expected.ids, actual.ids);
+        assert_eq!(expected.content, actual.content);
+        let next = expected.after.expect("button following the list");
+        let after = actual.after.expect("button following the clipped list");
+        assert_eq!((next.id, next.rect), (after.id, after.rect));
+        let mut visible = Vec::new();
+        for (index, id) in actual.ids.iter().enumerate() {
+            let reference = original.read_response(*id).expect("original choice");
+            if let Some(row) = clipped.read_response(*id) {
+                assert_eq!(row.rect, reference.rect);
+                assert_eq!(row.enabled(), reference.enabled());
+                if row.enabled() && actual.clip.contains(row.rect.center()) {
+                    visible.push((index, row.rect.center()));
+                }
+            } else {
+                assert!(!actual.clip.intersects(reference.rect));
+            }
+        }
+        assert!((1..=12).contains(&visible.len()), "{y} {visible:?}");
+        let (index, center) = visible[0];
+        for (ctx, virtualized) in [(&original, false), (&clipped, true)] {
+            choice_page(
+                ctx,
+                virtualized,
+                y,
+                mouse(center, egui::PointerButton::Primary, true),
+            );
+            let action = choice_page(
+                ctx,
+                virtualized,
+                y,
+                mouse(center, egui::PointerButton::Primary, false),
+            );
+            assert_eq!(action.clicked, Some(index));
+        }
+    }
 }
