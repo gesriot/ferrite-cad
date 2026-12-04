@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Navigation is separate from viewport selection and changes no model.
 
+use crate::scroll_rows::ScrollRows;
 use ferritecad_types::ObjectId;
 use std::collections::HashSet;
+
+const INDENT: f32 = 12.0;
+const DISCLOSURE_WIDTH: f32 = 18.0;
 
 pub type ModelKey = (ObjectId, Option<ObjectId>, Option<ObjectId>);
 
@@ -68,6 +72,13 @@ pub struct ModelRow<'a> {
     pub solid_count: Option<u32>,
 }
 
+impl ModelRow<'_> {
+    fn label(&self) -> String {
+        let prefix = if self.key.1.is_some() { "Ref: " } else { "" };
+        format!("{prefix}{} · {}", self.name, self.kind)
+    }
+}
+
 /// Pure navigation plus an explicitly addressed request. `commands_for` supplies the
 /// accepted catalogue's supported actions for the currently selected UUID.
 pub fn model_panel<C: Copy>(
@@ -88,12 +99,28 @@ pub fn model_panel<C: Copy>(
     egui::ScrollArea::vertical()
         .id_salt(("model-rows", tab))
         .max_height((ui.available_height() * 0.60).clamp(80., 360.))
-        .show(ui, |ui| {
+        .show_viewport(ui, |ui, viewport| {
+            let mut layout = ScrollRows::new(ui, viewport);
             let mut objects = false;
             for row in rows {
                 if row.parent.is_none() && row.kind != "body" && !objects {
-                    ui.separator();
-                    ui.label("Objects and references");
+                    let heading = "Objects and references";
+                    let galley = egui::WidgetText::from(heading).into_galley(
+                        ui,
+                        None,
+                        ui.available_width(),
+                        egui::TextStyle::Body,
+                    );
+                    let separator = ui
+                        .style()
+                        .separator_style(&Default::default(), Default::default());
+                    let height = separator.spacing + ui.spacing().item_spacing.y + galley.size().y;
+                    if layout.place(ui, egui::vec2(galley.size().x, height), false, 2) {
+                        #[cfg(test)]
+                        crate::scroll_rows::tests::heading(ui, height);
+                        ui.separator();
+                        ui.label(heading);
+                    }
                     objects = true;
                 }
                 if row
@@ -103,15 +130,41 @@ pub fn model_panel<C: Copy>(
                     hidden.insert(row.key);
                     continue;
                 }
+                let label = row.label();
+                let mut size = layout.button_size(ui, &label);
+                let indent = row.depth as f32 * INDENT;
+                let has_children = parents.contains(&row.key);
+                size.x += indent;
+                if has_children {
+                    size.x += DISCLOSURE_WIDTH + ui.spacing().item_spacing.x;
+                }
+                let solids = row.solid_count.map(|count| {
+                    let noun = if count == 1 { "solid" } else { "solids" };
+                    format!("{count} {noun}")
+                });
+                if let Some(solids) = &solids {
+                    let galley = egui::WidgetText::from(egui::RichText::new(solids).small())
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::TextStyle::Body,
+                        );
+                    size.x += ui.spacing().item_spacing.x + galley.size().x;
+                    size.y = size.y.max(galley.size().y);
+                }
+                if !layout.place(ui, size, navigation.selected == Some(row.key), 1) {
+                    continue;
+                }
                 ui.push_id((tab, row.key), |ui| {
                     ui.horizontal(|ui| {
-                        ui.add_space(row.depth as f32 * 12.);
-                        if parents.contains(&row.key) {
+                        ui.add_space(indent);
+                        if has_children {
                             let collapsed = navigation.collapsed.contains(&row.key);
                             // Paint the disclosure arrow: these Unicode glyphs are
                             // not present in every bundled font.
                             let (_, toggle) = ui.allocate_exact_size(
-                                egui::vec2(18., ui.spacing().interact_size.y),
+                                egui::vec2(DISCLOSURE_WIDTH, ui.spacing().interact_size.y),
                                 egui::Sense::click(),
                             );
                             toggle.widget_info(|| {
@@ -135,15 +188,7 @@ pub fn model_panel<C: Copy>(
                             }
                         }
                         let response = ui
-                            .selectable_label(
-                                navigation.selected == Some(row.key),
-                                format!(
-                                    "{}{} · {}",
-                                    if row.key.1.is_some() { "Ref: " } else { "" },
-                                    row.name,
-                                    row.kind
-                                ),
-                            )
+                            .selectable_label(navigation.selected == Some(row.key), label)
                             .on_hover_text(format!("{}\n{}", row.note, row.key.0));
                         if response.clicked() {
                             navigation.selected = Some(row.key);
@@ -162,13 +207,21 @@ pub fn model_panel<C: Copy>(
                                 ui.close();
                             }
                         });
-                        if let Some(count) = row.solid_count {
-                            let noun = if count == 1 { "solid" } else { "solids" };
-                            ui.small(format!("{count} {noun}"));
+                        if let Some(solids) = solids {
+                            ui.small(solids);
                         }
+                        #[cfg(test)]
+                        crate::scroll_rows::tests::widget(
+                            ui,
+                            size,
+                            &response,
+                            row.label(),
+                            navigation.selected == Some(row.key),
+                        );
                     });
                 });
             }
+            layout.finish(ui);
         });
     let row = rows.iter().find(|r| Some(r.key) == navigation.selected)?;
     ui.separator();
