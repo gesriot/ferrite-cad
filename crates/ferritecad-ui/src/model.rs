@@ -83,6 +83,7 @@ pub fn model_panel<C: Copy>(
         return None;
     }
     let mut asked = None;
+    let parents: HashSet<_> = rows.iter().filter_map(|row| row.parent).collect();
     let mut hidden = HashSet::new();
     egui::ScrollArea::vertical()
         .id_salt(("model-rows", tab))
@@ -105,7 +106,7 @@ pub fn model_panel<C: Copy>(
                 ui.push_id((tab, row.key), |ui| {
                     ui.horizontal(|ui| {
                         ui.add_space(row.depth as f32 * 12.);
-                        if rows.iter().any(|r| r.parent == Some(row.key)) {
+                        if parents.contains(&row.key) {
                             let collapsed = navigation.collapsed.contains(&row.key);
                             // Paint the disclosure arrow: these Unicode glyphs are
                             // not present in every bundled font.
