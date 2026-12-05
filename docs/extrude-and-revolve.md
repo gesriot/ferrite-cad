@@ -57,7 +57,9 @@ changes to the document file. There is no preview while the form is open.
 
 Select a feature in the tree and choose **Edit Extrude…** or **Edit Revolve…**.
 This also works for a failed sweep or a round cut. If the profile sketch has no
-accepted drawing, repair it with **Edit sketch…** first.
+accepted drawing, repair it with **Edit sketch…** first. To change the distance
+or angle before repair, select the feature, open **Parameters…**, enter a value
+with its unit in Values (such as `8 mm` or `90 deg`) and press **Apply value**.
 
 The form shows the saved profile, body and number of selected regions. A body's
 first feature keeps **New body**. A later feature can switch between **Add**,

@@ -50,9 +50,8 @@ rules for saved objects. The viewport shows the accepted version throughout.
 
 ## Consequences
 
-The existing height and Revolve angle editors remain available for numeric slots
-until their removal in a subsequent change. The kernel continues to decide whether
-the requested geometry can be built.
+[Retirement](#retirement) describes the routes for changing a saved distance or
+angle. The kernel decides whether the requested geometry can be built.
 
 ## Retirement
 
@@ -67,6 +66,7 @@ model tree and choose **Edit Extrude…** or **Edit Revolve…**.
 | Confirm an angle draft and undo or redo its local values | Apply each edit for one document Undo step. |
 | Choose from all extrusion distances or partial Revolve angles in Actions | Select the feature in the tree and open its sweep form. |
 | Read `invalid input: Enter a distance in mm.` for unparseable input | The sweep form reports `invalid input: enter a finite distance in mm`. |
+| Change a feature’s distance or angle while its profile sketch has no accepted drawing | Select the feature, open **Parameters…**, enter the value and its unit in Values (such as `8 mm` or `90 deg`) and press **Apply value**. **Edit Extrude…** and **Edit Revolve…** become available after the sketch is repaired. |
 
 The copy worker continues to serve Cut, Fillet, Chamfer, Fillet radius and
 Chamfer distance. **Edit Cut…** retains its existing behaviour. This retirement
