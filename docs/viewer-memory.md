@@ -2,10 +2,9 @@
 
 ## Run the measurements on Apple Silicon
 
-Install the pinned static Open CASCADE and PlaneGCS in the usual vendor directories.
-In a fresh directory per run, measure any subset of the cases below. The script builds the
-ignored release test with process-wide counters and runs each case on Metal under the
-1536 MiB watchdog. Start at memory pressure 1 and close other viewer processes first.
+Install pinned static OCCT and PlaneGCS in the vendor directories. Use a fresh output directory,
+start at memory pressure 1 and close other viewers. Each case runs in release on Metal under the
+1536 MiB watchdog.
 
 ```sh
 tools/measure-viewer-memory.sh /private/tmp/viewer-measure-1 \
@@ -34,8 +33,20 @@ exceeds 0.05 MiB/iteration. Otherwise a complete run is a plateau. An abort is i
 
 ## Apple M4, 16 GiB, macOS 27.2.1
 
-The long series uses 200 imports, 200 viewport iterations and 2,000 iterations for each
-other case. Final results are pending.
+Measured on `31279b09` using one release binary.
+
+| Case | Iterations | Peak MiB | Footprint slope ± SE | Lower bound | Live heap slope | Empty → closed | Guard peak MiB / pressure / exit | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| open-close | 2000 | 180.31 | +0.00510 ± 8.632e-05 | +0.00493 | +0.00428 | E → E | 161.58 / 1 / 0 | plateau |
+| tabs | 2000 | 168.42 | +9.18e-06 ± 5.849e-05 | -0.00011 | -2.36e-06 | E → E | 140.53 / 1 / 0 | plateau |
+| history | 2000 | 272.30 | +0.00062 ± 0.001241 | -0.00187 | -9.96e-06 | E → E | 271.94 / 1 / 0 | plateau |
+| step | 200 | 691.94 | -0.24079 ± 0.04102 | -0.32282 | +0.00306 | E → E | 691.97 / 1 / 0 | plateau |
+| viewport | 200 | 202.84 | +0.00017 ± 0.002742 | -0.00531 | +4.72e-07 | E → E | 240.59 / 1 / 0 | plateau |
+| sketch | 2000 | 141.36 | +0.00047 ± 1.558e-06 | +0.00047 | +0.00037 | E → E | 138.03 / 1 / 0 | plateau |
+| exports | 2000 | 145.74 | +0.00047 ± 3.512e-05 | +0.00040 | +0 | E → E | 136.09 / 1 / 0 | plateau |
+| corpus | 2000 | 543.63 | -0.00423 ± 0.0004989 | -0.00523 | +0.00106 | E → E | 529.20 / 1 / 0 | plateau |
+
+Slopes and SE are in MiB/iteration. E = 0 shapes / 1 egui texture / 4 buffers / 1 target texture / 0 sessions / 0 files / 0 private bytes.
 
 ## STEP reader lifetime and earlier 50-import series
 
