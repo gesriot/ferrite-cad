@@ -100,5 +100,50 @@ pub(super) fn layout(
     (output, answers, placement)
 }
 
+/// Paint the interface over the submitted model pass, then retire its textures.
+pub(super) fn paint(
+    egui_renderer: &mut egui_wgpu::Renderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    view: &wgpu::TextureView,
+    descriptor: &egui_wgpu::ScreenDescriptor,
+    primitives: &[egui::ClippedPrimitive],
+    textures: &mut egui::TexturesDelta,
+) {
+    upload_textures(textures, |id, delta| {
+        egui_renderer.update_texture(device, queue, id, delta);
+    });
+
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("ferritecad interface"),
+    });
+    egui_renderer.update_buffers(device, queue, &mut encoder, primitives, descriptor);
+    {
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ferritecad interface pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    // Load, never clear: the model is already in there.
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            })
+            .forget_lifetime();
+        egui_renderer.render(&mut pass, primitives, descriptor);
+    }
+    queue.submit(Some(encoder.finish()));
+
+    free_textures(textures, |id| egui_renderer.free_texture(id));
+}
+
 #[cfg(test)]
 pub(crate) mod tests;

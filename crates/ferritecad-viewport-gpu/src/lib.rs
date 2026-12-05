@@ -66,6 +66,8 @@
 //! condition on a headless machine rather than a defect. Callers are expected
 //! to skip; nothing in the shipped product depends on a GPU being present.
 
+#[cfg(fcad_memory_stress)]
+pub mod memory;
 mod renderer;
 mod surface;
 

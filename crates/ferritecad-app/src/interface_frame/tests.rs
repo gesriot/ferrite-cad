@@ -2,6 +2,9 @@
 #![allow(clippy::panic)]
 use std::cell::Cell;
 
+#[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+pub(crate) mod stress;
+
 thread_local! {
     static ROWS: Cell<usize> = const { Cell::new(0) };
 }
@@ -45,21 +48,10 @@ fn install(
     bind: sessions::Bind,
 ) -> Arc<RenderSnapshot> {
     let mut snapshot = None;
-    present(
-        &mut w.scene,
-        &mut w.input,
-        &mut w.sessions,
-        &mut w.tabs,
-        &mut w.checkpoint_name,
-        &mut w.creates.sketch,
-        path,
-        Ok(scene),
-        bind,
-        |picture, _| {
-            snapshot = Some(picture);
-            Ok(())
-        },
-    )
+    w.present_with(path, Ok(scene), bind, |picture, _| {
+        snapshot = Some(picture);
+        Ok(())
+    })
     .expect("publish scene and version together");
     snapshot.expect("accepted CPU snapshot")
 }
@@ -125,10 +117,15 @@ impl WindowFrame {
             .version();
         let change = EditChange::constant(feature, ExpressionSlot::ExtrudeDistance, height)
             .expect("valid distance");
+        self.publish(version, vec![change]);
+    }
+
+    fn publish(&mut self, version: ferritecad_document::DocumentVersion, changes: Vec<EditChange>) {
+        let w = &mut self.window;
         let (tx, rx) = mpsc::channel();
         let address = w
             .sessions
-            .apply(version, vec![change], move |_, reply| {
+            .apply(version, changes, move |_, reply| {
                 tx.send(reply).expect("edit receiver");
             })
             .expect("start edit");
@@ -159,6 +156,30 @@ impl WindowFrame {
 
     fn frame(&mut self, events: Vec<egui::Event>, locate: Option<&str>) -> Sample {
         let w = &mut self.window;
+        #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+        let size = w.gpu.as_ref().map_or((2560, 1600), |gpu| gpu.size);
+        #[cfg(not(all(fcad_memory_stress, target_os = "macos", not(debug_assertions))))]
+        let size = (2560, 1600);
+        #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+        if let Some(gpu) = &mut w.gpu {
+            let apply = numeric::can_apply(
+                &w.creates,
+                &Loads::default(),
+                &exports::Exports::default(),
+                &w.edits,
+                &w.sessions,
+            );
+            w.creates.sketch.sweeps.set_apply(apply);
+            self.snapshot = Arc::clone(gpu.picture.snapshot());
+            sketch_mode::sync(
+                &mut gpu.renderer,
+                &mut gpu.picture,
+                &mut w.scene.sketches,
+                &w.creates.sketch.viewport,
+            )
+            .expect("synchronise sketch drawing");
+            w.creates.sketch.viewport.look(&mut w.input);
+        }
         let tab = w.sessions.tab();
         let available = commands::availability(
             &w.creates,
@@ -221,7 +242,7 @@ impl WindowFrame {
         let mut raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(1280., 800.),
+                egui::vec2(size.0 as f32 / 2., size.1 as f32 / 2.),
             )),
             time: Some(self.frame_number as f64 / 60.),
             events,
@@ -248,7 +269,7 @@ impl WindowFrame {
                     scene,
                 },
                 Viewport {
-                    size: (2560, 1600),
+                    size,
                     input: &mut w.input,
                     ready: &mut self.viewport_ready,
                     visibility: &w.scene.visibility,
@@ -257,6 +278,10 @@ impl WindowFrame {
             );
             placement.expect("layout");
             let layout_time = begin.elapsed();
+            #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+            if let Some(gpu) = &mut w.gpu {
+                gpu.model(&w.input, &w.scene);
+            }
             let shapes = output.shapes.len();
             let targets = locate
                 .map(|label| text_positions(&output, label))
@@ -264,7 +289,14 @@ impl WindowFrame {
             let begin = Instant::now();
             let primitives = ctx.tessellate(output.shapes, ctx.pixels_per_point());
             let tessellation = begin.elapsed();
-            // This CPU-only frame has no texture uploader.
+            #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+            if let Some(gpu) = &mut w.gpu {
+                gpu.interface(
+                    ctx.pixels_per_point(),
+                    &primitives,
+                    &mut output.textures_delta,
+                );
+            }
             output.textures_delta.clear();
             let vertices = primitives
                 .iter()

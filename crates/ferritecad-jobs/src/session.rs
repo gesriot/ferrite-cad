@@ -257,6 +257,8 @@ pub const STALE_STEP: &str =
 /// The open document. See the module documentation.
 #[derive(Debug)]
 pub struct DocumentSession {
+    #[cfg(fcad_memory_stress)]
+    _lifetime: SessionLifetime,
     /// Which session this is, for whoever keeps something on its behalf (§30M:
     /// its crash copy). Not the document's id: two sessions can hold one document.
     id: ObjectId,
@@ -288,7 +290,35 @@ pub enum StepCommit {
     NoChange,
 }
 
+#[cfg(fcad_memory_stress)]
+static LIVE_SESSIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(fcad_memory_stress)]
+#[derive(Debug)]
+struct SessionLifetime;
+
+#[cfg(fcad_memory_stress)]
+impl SessionLifetime {
+    fn new() -> Self {
+        LIVE_SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self
+    }
+}
+
+#[cfg(fcad_memory_stress)]
+impl Drop for SessionLifetime {
+    fn drop(&mut self) {
+        LIVE_SESSIONS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 impl DocumentSession {
+    /// All live document sessions, including those temporarily owned by workers.
+    #[cfg(fcad_memory_stress)]
+    pub fn live_count() -> usize {
+        LIVE_SESSIONS.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Opens `source` read-only into a new session in the system temporary
     /// directory. The file is read once; the model the window shows is read from
     /// the session's own copy of it, so what is shown and what is saved are one
@@ -323,6 +353,8 @@ impl DocumentSession {
         }
         Ok(Self {
             id: ObjectId::new(),
+            #[cfg(fcad_memory_stress)]
+            _lifetime: SessionLifetime::new(),
             directory,
             logical: Some(logical),
             saved: Some(Checkpoint { disk, model }),
@@ -354,6 +386,8 @@ impl DocumentSession {
         let snapshot = Snapshot::adopt(first, Arc::clone(&directory))?;
         Ok(Self {
             id: ObjectId::new(),
+            #[cfg(fcad_memory_stress)]
+            _lifetime: SessionLifetime::new(),
             directory,
             logical: None,
             saved: None,

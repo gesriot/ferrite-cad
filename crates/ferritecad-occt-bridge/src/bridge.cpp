@@ -10,11 +10,15 @@
 
 #include "ferritecad_occt.h"
 #include "step_identity.hpp"
+#include "step_document.hpp"
 #include "next_boundary.hpp"
 
 #include <XSControl_WorkSession.hxx>
 
 #include <algorithm>
+#ifdef FCAD_MEMORY_STRESS
+#include <atomic>
+#endif
 #include <stdexcept>
 #include <cmath>
 #include <cstddef>
@@ -71,6 +75,9 @@
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <algorithm>
+#ifdef FCAD_MEMORY_STRESS
+#include <atomic>
+#endif
 #include <cstdio>
 #include <functional>
 #include <fstream>
@@ -138,8 +145,22 @@ static_assert(offsetof(FcOcctSegment, end_angle) == 72, "FcOcctSegment.end_angle
 
 namespace {
 
+#ifdef FCAD_MEMORY_STRESS
+// Sample between operations, after local records have left scope. The surviving
+// records then correspond to the handle tables of all sessions, including workers.
+std::atomic<size_t> live_records{0};
+struct ShapeLifetime {
+  ShapeLifetime() { live_records.fetch_add(1, std::memory_order_relaxed); }
+  ShapeLifetime(const ShapeLifetime &) : ShapeLifetime() {}
+  ~ShapeLifetime() { live_records.fetch_sub(1, std::memory_order_relaxed); }
+};
+#endif
+
 /// A shape the session owns, with the sub-shapes the caller may name.
 struct ShapeRecord {
+#ifdef FCAD_MEMORY_STRESS
+  ShapeLifetime lifetime;
+#endif
   std::vector<uint64_t> naming_history;
   TopTools_IndexedMapOfShape sub_shape_ids;
   std::vector<uint64_t> naming_topology;
@@ -2114,30 +2135,11 @@ bool well_formed(const TopoDS_Shape &shape) {
   return analyzer.IsValid() == Standard_True;
 }
 
-FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
-                                 size_t length, uint8_t *out_buffer,
-                                 size_t capacity, size_t *out_length,
-                                 FcOcctError *out_error) noexcept {
+static FcOcctStatus read_step_document(
+    const Handle(TDocStd_Document)& doc, FcOcctSession *session, const uint8_t *bytes,
+    size_t length, uint8_t *out_buffer, size_t capacity, size_t *out_length,
+    FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
-    if (session == nullptr || bytes == nullptr || out_length == nullptr ||
-        (capacity > 0 && out_buffer == nullptr)) {
-      write_error(out_error, "fc_occt_import_step was given a null argument");
-      return FC_OCCT_INVALID_INPUT;
-    }
-    if (length == 0) {
-      write_error(out_error, "an empty buffer is not a STEP file");
-      return FC_OCCT_INVALID_INPUT;
-    }
-
-    // The parallel import suite aborted the process on macOS in the pin run,
-    // while Linux and Windows completed. Each import touched both the XDE
-    // application/document layer and the global messenger, so the observation
-    // does not isolate which global caused the abort. Serialise the whole
-    // operation at the narrowest common boundary: callers get a safe contract
-    // without this comment pretending the evidence distinguishes the cause.
-    static std::mutex import_lock;
-    const std::lock_guard<std::mutex> serialise(import_lock);
-
     // The first call of the two-call protocol only measures, and measuring
     // must not change anything. Registering a shape per definition on the
     // sizing pass would leak one whole scene per import — which is exactly
@@ -2167,10 +2169,6 @@ FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
     // one. Nothing here touches the filesystem.
     std::istringstream source(std::string(reinterpret_cast<const char *>(bytes), length),
                               std::ios::in | std::ios::binary);
-
-    Handle(TDocStd_Application) app = new TDocStd_Application();
-    Handle(TDocStd_Document) doc;
-    app->NewDocument("BinXCAF", doc);
 
     STEPCAFControl_Reader reader;
     reader.SetNameMode(Standard_True);
@@ -2481,6 +2479,56 @@ FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
     encoded.insert(encoded.end(), instance_bytes.begin(), instance_bytes.end());
     return finish(true);
   });
+}
+
+} // extern "C"
+
+FcOcctStatus ferritecad::import_step(
+    Handle(TDocStd_Application) *observed, FcOcctSession *session, const uint8_t *bytes,
+    size_t length, uint8_t *out_buffer, size_t capacity, size_t *out_length,
+    FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (session == nullptr || bytes == nullptr || out_length == nullptr ||
+        (capacity > 0 && out_buffer == nullptr)) {
+      write_error(out_error, "fc_occt_import_step was given a null argument");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    if (length == 0) {
+      write_error(out_error, "an empty buffer is not a STEP file");
+      return FC_OCCT_INVALID_INPUT;
+    }
+
+    // The parallel import suite aborted the process on macOS in the pin run,
+    // while Linux and Windows completed. Each import touched both the XDE
+    // application/document layer and the global messenger, so the observation
+    // does not isolate which global caused the abort. Serialise the whole
+    // operation at the narrowest common boundary: callers get a safe contract
+    // without this comment pretending the evidence distinguishes the cause.
+    static std::mutex import_lock;
+    const std::lock_guard<std::mutex> serialise(import_lock);
+
+    Handle(TDocStd_Application) app = new TDocStd_Application();
+    Handle(TDocStd_Document) doc;
+    app->NewDocument("BinXCAF", doc);
+    // NewDocument registers the document and the document retains its application.
+    // The reader converts every exception to a status before releasing that pair.
+    const auto result = read_step_document(doc, session, bytes, length, out_buffer,
+                                           capacity, out_length, out_error);
+    app->Close(doc);
+    if (observed != nullptr) {
+      *observed = app;
+    }
+    return result;
+  });
+}
+
+extern "C" {
+FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
+                                 size_t length, uint8_t *out_buffer,
+                                 size_t capacity, size_t *out_length,
+                                 FcOcctError *out_error) noexcept {
+  return ferritecad::import_step(nullptr, session, bytes, length, out_buffer,
+                                 capacity, out_length, out_error);
 }
 
 // Collect history while the single builder for the complete edge set is alive.
@@ -3567,6 +3615,12 @@ void fc_occt_release_shape(FcOcctSession *session, uint64_t shape) noexcept {
     session->shapes.erase(shape);
   }
 }
+
+#ifdef FCAD_MEMORY_STRESS
+size_t fc_occt_process_shape_count() noexcept {
+  return live_records.load(std::memory_order_relaxed);
+}
+#endif
 
 size_t fc_occt_live_shape_count(const FcOcctSession *session) noexcept {
   return session == nullptr ? 0 : session->shapes.size();

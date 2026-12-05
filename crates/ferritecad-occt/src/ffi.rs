@@ -500,6 +500,8 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
     fn fc_occt_release_shape(session: *mut RawSession, shape: u64);
+    #[cfg(fcad_memory_stress)]
+    fn fc_occt_process_shape_count() -> usize;
     fn fc_occt_live_shape_count(session: *const RawSession) -> usize;
 }
 
@@ -2964,5 +2966,59 @@ mod tests {
         }
         session.release(shape);
         assert_eq!(session.live_shape_count(), 0);
+    }
+}
+
+/// Number of live bridge shape records across all native sessions.
+#[cfg(fcad_memory_stress)]
+pub fn process_shape_count() -> usize {
+    // SAFETY: the function only reads the bridge's process-wide atomic count.
+    unsafe { fc_occt_process_shape_count() }
+}
+
+#[cfg(test)]
+#[test]
+fn step_sizing_and_reading_release_the_transient_document_even_on_refusal() {
+    unsafe extern "C" {
+        fn fc_test_open_documents_after_step(
+            session: *mut RawSession,
+            bytes: *const u8,
+            length: usize,
+            buffer: *mut u8,
+            capacity: usize,
+            written: *mut usize,
+        ) -> i32;
+    }
+    let session = Session::new().expect("native kernel");
+    let valid = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/step/canonical/01-single-part.step"),
+    )
+    .expect("canonical STEP fixture");
+    let rejected = b"not a STEP file";
+    for bytes in [valid.as_slice(), rejected.as_slice()] {
+        let call = |buffer: &mut [u8]| {
+            let mut written = 0;
+            // SAFETY: both slices and the session live throughout the call; only the
+            // advertised capacity is writable. The size query passes a zero-length slice.
+            let remaining = unsafe {
+                fc_test_open_documents_after_step(
+                    session.raw,
+                    bytes.as_ptr(),
+                    bytes.len(),
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                    &mut written,
+                )
+            };
+            assert_eq!(
+                remaining, 0,
+                "the STEP reader left a document in its application"
+            );
+            written
+        };
+        let size = call(&mut []);
+        assert!(size > 0);
+        assert_eq!(call(&mut vec![0; size]), size);
     }
 }

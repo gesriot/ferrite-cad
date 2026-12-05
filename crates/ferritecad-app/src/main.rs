@@ -5857,49 +5857,15 @@ impl Live {
             };
             // The submitted model pass can run on the GPU while egui tessellates.
             let primitives = egui.tessellate(output.shapes, egui.pixels_per_point());
-            let mut textures = std::mem::take(&mut output.textures_delta);
-            upload_textures(&mut textures, |id, delta| {
-                egui_renderer.update_texture(frame.device(), frame.queue(), id, delta);
-            });
-
-            let mut encoder =
-                frame
-                    .device()
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("ferritecad interface"),
-                    });
-            egui_renderer.update_buffers(
+            interface_frame::paint(
+                egui_renderer,
                 frame.device(),
                 frame.queue(),
-                &mut encoder,
-                &primitives,
+                frame.view(),
                 &descriptor,
+                &primitives,
+                &mut output.textures_delta,
             );
-            {
-                let mut pass = encoder
-                    .begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("ferritecad interface pass"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: frame.view(),
-                            depth_slice: None,
-                            resolve_target: None,
-                            // Load, never clear: the model is already in there.
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Load,
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    })
-                    .forget_lifetime();
-                egui_renderer.render(&mut pass, &primitives, &descriptor);
-            }
-            frame.queue().submit(Some(encoder.finish()));
-
-            free_textures(&mut textures, |id| egui_renderer.free_texture(id));
             frame.present();
             Ok((chosen, replace, asked, pointed_row, interface_has_pointer))
         })

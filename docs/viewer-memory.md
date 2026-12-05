@@ -1,30 +1,68 @@
 # Viewer memory stress measurements
 
-## Driver entry on macOS
+## Run the measurements on Apple Silicon
 
-On Apple Silicon at `d24fc86c`, two release tests passed under the 1536 MiB
-watchdog with static Open CASCADE, PlaneGCS and a required Metal device.
-`interface_frame::tests::six_interface_frames_on_three_bodies` exercised tabs,
-forms and egui layout. `tests::twenty_frames_of_one_document_read_nothing_and_upload_nothing`
-drew a solved sketch and model twenty times on the device.
+Install the pinned static Open CASCADE and PlaneGCS in the usual vendor directories.
+In a fresh directory per run, measure any subset of the cases below. The script builds the
+ignored release test with process-wide counters and runs each case on Metal under the
+1536 MiB watchdog. Start at memory pressure 1 and close other viewer processes first.
 
-A third, temporary ignored test ran the viewer's event-loop constructor followed
-by `App::new(event_loop.create_proxy(), None)`. With `--test-threads=1`, winit
-0.30.13 stopped at the constructor with this message:
-
-```text
-on macOS, `EventLoop` must be created on the main thread!
+```sh
+tools/measure-viewer-memory.sh /private/tmp/viewer-measure-1 \
+  open-close tabs history step viewport sketch exports corpus
 ```
 
-The test process exited with code 101 before creating `App`. A separate check
-of `pthread_main_np()` inside a serial test returned zero. All three watchdog
-logs recorded pressure 1 and `aborted=false`.
+Each process keeps one device and one egui renderer. The window owners publish real scenes
+and upload keyed meshes and drawings. The model pass precedes tessellation and the shared
+egui upload, render, submit and free sequence. An autorelease pool drains after each
+iteration, as it would in the native event loop. Each sample follows GPU completion.
 
-`WindowFrame` currently clears the egui texture deltas after tessellation. The
-window creates its device for a winit surface and submits both the model and
-egui passes. Adding offscreen rendering to `WindowFrame` could measure the
-shared owners and GPU work. Measuring the full `App` lifecycle, including
-surface presentation, calls for a test entry point that owns the main thread.
+Read `CASE.jsonl` for the process footprint in bytes, OCCT shape records, egui textures,
+renderer-owned buffers and textures, document sessions and their private file counts and
+bytes. The empty and closed samples include the offscreen target and the font atlas.
+`CASE-guard.jsonl` samples the running process independently, including transient peaks.
+Use least squares on the second half of the iteration samples, excluding setup, close and
+the separate Undo and Redo phases. Growth means a slope above 0.05 MiB/iteration or an
+owner count that fails to return to the empty baseline. A watchdog abort is a partial run.
+Run `python3 tools/summarize-viewer-memory.py /private/tmp/viewer-measure-1/step.jsonl`
+for a machine-readable summary, including the separate Undo and Redo counts.
 
-The nine long scenarios await the choice of driver. The cause of the September
-memory incident remains open.
+## STEP reader lifetime
+
+A repeated complex assembly import retained temporary XDE documents after the tab closed.
+The bridge called `TDocStd_Application::NewDocument` on each sizing and filling pass.
+An open document retains its application, whose directory in turn retains the document.
+The bridge now closes that document after reading it, including STEP refusals. Import
+results retain their session-owned shapes. In a headless probe, three size/fill pairs left six XDE documents before closing was added
+and zero afterwards. The headless native test inspects the actual
+application directory after the size and fill calls on both valid and rejected input.
+
+## Reproduce native window and dialog checks
+
+Build the ordinary release viewer with the native paths above, source
+`tools/occt/test-env.sh` and run `cargo build --release -p ferritecad-app --all-features`.
+Start each case separately, with a fresh log path:
+
+```sh
+python3 tools/watch-viewer-memory.py --log /private/tmp/native-case.jsonl \
+  --limit-mib 1536 --seconds 3600 -- /bin/bash -c \
+  'source tools/occt/test-env.sh && exec target/release/ferritecad-viewer'
+```
+
+Use the PID in `native-case.pid`. Before the first interaction and after the last, while
+the window is still open, capture `vmmap --summary PID`, `heap PID` and `leaks PID` to
+separate files. Note the iteration and time, then quit normally. For allocation stacks,
+repeat with `MallocStackLogging=1` on the viewer and run `malloc_history PID ADDRESS`.
+
+- **Native viewport.** Open a plate, resize the actual window back and forth, zoom, pan,
+  orbit and hover over a face. Repeat 200 times over several minutes.
+- **Cancel.** At a fixed window size, click **Open…**, verify the system panel appeared
+  and press Escape. Verify that it closed and that the active tab stayed the same.
+  Repeat 200 times.
+- **Open and close.** Click **Open…**, use Cmd+Shift+G to enter the absolute path to a plate,
+  press Return to confirm the path and open the file. Verify its tab appeared, then click
+  the close button on that tab. Verify the empty window. Repeat 100 times.
+
+System Events denied access to the live window on the measurement machine (error -1719).
+The three native interaction series remain open. The September memory incident has no
+recorded input or allocation trace that connects it to the STEP reader.
