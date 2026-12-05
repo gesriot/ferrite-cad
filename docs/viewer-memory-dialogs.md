@@ -1,5 +1,7 @@
 # Viewer: память и отказы системных диалогов (§23D)
 
+Статус длительных замеров и проверка запуска на macOS описаны в [Viewer memory stress measurements](viewer-memory.md).
+
 База: `49c9ea4fe852060695334190e92c277a5681ff64`, merge PR #25.
 Ветка: `viewer-memory-dialogs`. Изменения оставлены без commit/staging.
 
