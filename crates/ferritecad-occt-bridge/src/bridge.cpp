@@ -75,9 +75,6 @@
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <algorithm>
-#ifdef FCAD_MEMORY_STRESS
-#include <atomic>
-#endif
 #include <cstdio>
 #include <functional>
 #include <fstream>

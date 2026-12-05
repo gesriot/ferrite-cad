@@ -6,7 +6,7 @@ use ferritecad_viewport::SketchDrawing;
 use ferritecad_viewport_gpu::{PreparedSnapshot, Renderer, memory};
 use std::io::Write;
 
-mod platform;
+use crate::macos_quit::measurement as platform;
 mod scenarios;
 
 thread_local! {
@@ -215,11 +215,20 @@ fn record(
 ) {
     let (buffers, textures) = memory::live_resources();
     let (files, bytes) = files(frame.window.private.path());
-    let sample = json!({"case":case,"phase":phase,"iteration":i,"elapsed_s":start.elapsed().as_secs_f64(),
-        "phys_footprint":platform::footprint(),"occt_shapes":ferritecad_occt::process_shape_count(),
-        "egui_textures":frame.ctx.tex_manager().read().num_allocated(),
-        "buffers":buffers,"textures":textures,"sessions":ferritecad_jobs::DocumentSession::live_count(),
-        "files":files,"file_bytes":bytes});
+    let sample = json!({
+        "case": case,
+        "phase": phase,
+        "iteration": i,
+        "elapsed_s": start.elapsed().as_secs_f64(),
+        "phys_footprint": platform::footprint(),
+        "occt_shapes": ferritecad_occt::process_shape_count(),
+        "egui_textures": frame.ctx.tex_manager().read().num_allocated(),
+        "buffers": buffers,
+        "textures": textures,
+        "sessions": ferritecad_jobs::DocumentSession::live_count(),
+        "files": files,
+        "file_bytes": bytes,
+    });
     writeln!(out, "{sample}").expect("append measurement");
 }
 

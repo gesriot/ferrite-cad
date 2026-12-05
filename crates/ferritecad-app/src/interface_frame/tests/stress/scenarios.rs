@@ -121,6 +121,11 @@ impl WindowFrame {
         self.window.input.resize(size.0, size.1);
         self.frame(vec![], None);
         let w = &mut self.window;
+        if i % 10 == 1 {
+            w.input
+                .frame(self.snapshot.bounds().expect("plate bounds"))
+                .expect("fit the plate before the next group of gestures");
+        }
         let region = w.input.region();
         let (cx, cy) = (region.width() / 2, region.height() / 2);
         let (x, y) = region.window((cx as f32, cy as f32));
@@ -149,13 +154,22 @@ impl WindowFrame {
                 &w.scene.visibility,
             )
             .expect("entity readback");
-        let hit = pick.hit_at(cx, cy);
-        assert_ne!(hit.face(), FacePickId::NOTHING, "pointer on a face");
-        hover(
-            &mut w.scene.hovered,
-            gpu.picture.snapshot(),
-            hovered_at(hit),
+        let pixels = (0..pick.height())
+            .step_by(8)
+            .flat_map(|y| (0..pick.width()).step_by(8).map(move |x| (x, y)));
+        let (x, y) = std::iter::once((cx, cy))
+            .chain(pixels)
+            .find(|&(x, y)| matches!(hovered_at(pick.hit_at(x, y)), Hovered::Face(_)))
+            .expect("the rendered plate has a visible face");
+        let (wx, wy) = region.window((x as f32, y as f32));
+        w.input.handle(E::PointerMoved { x: wx, y: wy }, false);
+        assert_eq!(
+            hover_request(None, false, w.input.take_hover()),
+            HoverRequest::Pixel(x as f32, y as f32)
         );
+        let answer = hovered_at(pick.hit_at(x, y));
+        assert!(matches!(answer, Hovered::Face(_)));
+        hover(&mut w.scene.hovered, gpu.picture.snapshot(), answer);
         drop(pick);
         self.frame(vec![], None);
         std::thread::sleep(Duration::from_millis(600));
