@@ -62,6 +62,8 @@ fn wait<T>(rx: &mpsc::Receiver<T>) -> T {
 
 /// The parts of the window an arrival touches, as `App` holds them.
 pub(crate) struct Window {
+    #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+    pub(crate) gpu: Option<crate::interface_frame::tests::stress::Gpu>,
     pub(crate) scene: crate::LiveScene<()>,
     pub(crate) input: ViewportInput,
     pub(crate) sessions: Sessions,
@@ -86,6 +88,8 @@ impl Window {
         let mut input = ViewportInput::new();
         input.resize(800, 600);
         Self {
+            #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+            gpu: None,
             scene: crate::LiveScene::new(
                 None,
                 (),
@@ -115,6 +119,28 @@ impl Window {
         bind: Bind,
         upload: Result<()>,
     ) -> Result<()> {
+        self.present_with(document, loaded, bind, |_, _| upload)
+    }
+
+    pub(crate) fn present_with(
+        &mut self,
+        document: &Path,
+        loaded: Result<LoadedScene>,
+        bind: Bind,
+        upload: impl FnOnce(
+            Arc<ferritecad_viewport::RenderSnapshot>,
+            &[ferritecad_viewport::SketchDrawing],
+        ) -> Result<()>,
+    ) -> Result<()> {
+        #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+        let (loaded, keys) = {
+            let mut loaded = loaded;
+            let keys = loaded
+                .as_mut()
+                .map(|s| std::mem::take(&mut s.mesh_keys))
+                .unwrap_or_default();
+            (loaded, keys)
+        };
         crate::present(
             &mut self.scene,
             &mut self.input,
@@ -125,7 +151,13 @@ impl Window {
             document,
             loaded,
             bind,
-            |_, _| upload,
+            |picture, drawings| {
+                #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+                if let Some(gpu) = &mut self.gpu {
+                    gpu.upload(Arc::clone(&picture), drawings, &keys)?;
+                }
+                upload(picture, drawings)
+            },
         )
     }
 
@@ -354,7 +386,15 @@ impl Window {
             &mut self.tabs,
             &mut self.checkpoint_name,
             tab,
-            |_| Ok(()),
+            |picture| {
+                #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+                if let Some(gpu) = &mut self.gpu {
+                    gpu.upload(picture, &[], &[])?;
+                }
+                #[cfg(not(all(fcad_memory_stress, target_os = "macos", not(debug_assertions))))]
+                drop(picture);
+                Ok(())
+            },
         )
     }
 

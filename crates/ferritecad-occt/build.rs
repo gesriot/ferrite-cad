@@ -76,6 +76,11 @@ fn build_bridge() -> Result<(), String> {
         .arg("-B")
         .arg(&build_dir)
         .arg("-DCMAKE_BUILD_TYPE=Release");
+    configure.arg(if env::var_os("CARGO_CFG_FCAD_MEMORY_STRESS").is_some() {
+        "-DFCAD_MEMORY_STRESS=ON"
+    } else {
+        "-DFCAD_MEMORY_STRESS=OFF"
+    });
     if gnu_libm {
         configure.arg("-DFCAD_GNU_LIBM=ON");
     }

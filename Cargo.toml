@@ -50,6 +50,7 @@ ferritecad-viewport-gpu = { path = "crates/ferritecad-viewport-gpu", version = "
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fcad_memory_stress)'] }
 missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]

@@ -92,3 +92,113 @@ unsafe extern "C" fn should_terminate(
     // unsaved data; a live loop makes the guarded decision through its own exit.
     0
 }
+
+/// Native diagnostics for the offscreen Metal test on its libtest thread.
+#[cfg(all(test, fcad_memory_stress, not(debug_assertions)))]
+pub(crate) mod measurement {
+    use std::ffi::{c_int, c_void};
+    use std::ptr::NonNull;
+
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+
+    unsafe extern "C" {
+        static mach_task_self_: u32;
+        fn task_info(task: u32, flavor: c_int, out: *mut c_int, words: *mut u32) -> c_int;
+        fn malloc_zone_statistics(zone: *mut c_void, stats: *mut MallocStatistics);
+    }
+
+    // <mach/task_info.h>, the complete TASK_VM_INFO revision 3 prefix. Size/peak
+    // pairs and footprint/compressed pairs are consecutive 64-bit SDK fields.
+    #[repr(C)]
+    #[derive(Default)]
+    struct TaskVmInfo {
+        virtual_size: u64,
+        region_count: c_int,
+        page_size: c_int,
+        resident: [u64; 2],
+        device: [u64; 2],
+        internal: [u64; 2],
+        external: [u64; 2],
+        reusable: [u64; 2],
+        purgeable_volatile: [u64; 3],
+        compressed: [u64; 3],
+        phys_footprint: u64,
+        address_range: [u64; 2],
+        ledger_footprint_peak: i64,
+        ledger_purgeable_nonvolatile: [i64; 2],
+        ledger_purgeable_volatile: [i64; 2],
+        ledger_network: [i64; 4],
+        ledger_media: [i64; 4],
+        ledger_graphics_footprint: [i64; 2],
+        ledger_graphics_nofootprint: [i64; 2],
+        ledger_neural: [i64; 4],
+    }
+
+    // <malloc/malloc.h>, malloc_statistics_t on Apple Silicon.
+    #[repr(C)]
+    #[derive(Default)]
+    pub(crate) struct MallocStatistics {
+        pub(crate) blocks_in_use: u32,
+        pub(crate) size_in_use: usize,
+        max_size_in_use: usize,
+        pub(crate) size_allocated: usize,
+    }
+
+    pub(crate) struct ProcessMemory {
+        pub(crate) footprint: u64,
+        pub(crate) graphics: i64,
+        pub(crate) internal: u64,
+        pub(crate) compressed: u64,
+        pub(crate) reusable: u64,
+        pub(crate) purgeable_nonvolatile: i64,
+        pub(crate) malloc: MallocStatistics,
+    }
+
+    pub(crate) fn process_memory() -> ProcessMemory {
+        const TASK_VM_INFO: c_int = 22;
+        const WORDS: u32 = (size_of::<TaskVmInfo>() / size_of::<c_int>()) as u32;
+        let mut words = WORDS;
+        let mut vm = TaskVmInfo::default();
+        let mut malloc = MallocStatistics::default();
+        // SAFETY: the self port is valid for this process. The buffer has room for
+        // exactly the requested revision in Mach words. A null zone sums all zones.
+        unsafe {
+            let rc = task_info(
+                mach_task_self_,
+                TASK_VM_INFO,
+                (&raw mut vm).cast(),
+                &mut words,
+            );
+            assert_eq!(rc, 0, "task_info(TASK_VM_INFO) returned {rc}");
+            assert_eq!(words, WORDS, "missing graphics ledgers in TASK_VM_INFO");
+            malloc_zone_statistics(std::ptr::null_mut(), &mut malloc);
+        }
+        ProcessMemory {
+            footprint: vm.phys_footprint,
+            graphics: vm.ledger_graphics_footprint.iter().sum(),
+            internal: vm.internal[0],
+            compressed: vm.compressed[0],
+            reusable: vm.reusable[0],
+            purgeable_nonvolatile: vm.ledger_purgeable_nonvolatile.iter().sum(),
+            malloc,
+        }
+    }
+
+    pub(crate) fn pooled<T>(iteration: impl FnOnce() -> T) -> T {
+        struct Pool(NonNull<c_void>);
+        impl Drop for Pool {
+            fn drop(&mut self) {
+                // SAFETY: this is the innermost pool pushed by this thread.
+                unsafe { objc_autoreleasePoolPop(self.0.as_ptr()) }
+            }
+        }
+        // SAFETY: the guard pops this token on the creating thread, also during unwind.
+        let _pool =
+            Pool(NonNull::new(unsafe { objc_autoreleasePoolPush() }).expect("autorelease pool"));
+        iteration()
+    }
+}
