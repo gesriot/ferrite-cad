@@ -120,16 +120,16 @@ fn every_saved_end_opens_at_its_value_and_returning_to_it_keeps_the_exact_end() 
 }
 
 #[test]
-fn retyped_distance_is_a_change_and_all_extrude_fields_follow_transaction_order() {
+fn a_changed_distance_and_all_extrude_fields_follow_transaction_order() {
     let feature = extrude(EndCondition::Blind {
         distance: number(4.),
     });
     let mut d = draft(&feature);
-    d.distance = "4.0".into();
+    d.distance = "4.5".into();
     let end = EditChange::SetEndCondition {
         object: feature.id,
         end_condition: EndCondition::Blind {
-            distance: number(4.),
+            distance: number(4.5),
         },
     };
     assert_eq!(
@@ -261,6 +261,79 @@ fn changed_axis_precedes_extent_and_a_saved_angle_can_switch_to_full() {
         [EditChange::SetRevolveExtent {
             object: feature.id,
             extent: RevolveExtent::FullTurn
+        }]
+    );
+}
+
+#[test]
+fn equivalent_angles_keep_the_saved_extent_and_a_different_angle_replaces_it() {
+    let radians = 137.5_f64.to_radians();
+    for extent in [
+        RevolveExtent::ByAngle {
+            angle: Expression::new("137.5 deg", radians).expect("angle"),
+        },
+        RevolveExtent::Partial {
+            angle: number(radians),
+        },
+    ] {
+        let feature = revolve(RevolveAxis::SketchY, extent);
+        let mut d = draft(&feature);
+        d.angle = "137.500".into();
+        assert_eq!(d.changes(&[]).expect("same angle"), []);
+        d.angle = "137.6".into();
+        assert_eq!(
+            d.changes(&[]).expect("changed angle"),
+            [EditChange::SetRevolveExtent {
+                object: feature.id,
+                extent: RevolveExtent::Partial {
+                    angle: number(137.6_f64.to_radians())
+                },
+            }]
+        );
+    }
+}
+
+#[test]
+fn equivalent_distances_keep_the_literal_when_switching_between_blind_and_symmetric() {
+    let distance = Expression::new("8 mm", 8.).expect("length");
+    let blind = EndCondition::Blind {
+        distance: distance.clone(),
+    };
+    let symmetric = EndCondition::Symmetric { distance };
+    for (initial, next, expected) in [
+        (blind.clone(), End::Symmetric, symmetric.clone()),
+        (symmetric, End::Blind, blind),
+    ] {
+        let feature = extrude(initial);
+        let mut d = draft(&feature);
+        d.distance = "8.0".into();
+        assert_eq!(d.changes(&[]).expect("same length"), []);
+        d.end = next;
+        assert_eq!(
+            d.changes(&[]).expect("only end changed"),
+            [EditChange::SetEndCondition {
+                object: feature.id,
+                end_condition: expected,
+            }]
+        );
+    }
+}
+
+#[test]
+fn one_bit_of_distance_is_an_edit() {
+    let feature = extrude(EndCondition::Blind {
+        distance: number(8.),
+    });
+    let mut d = draft(&feature);
+    let next = 8_f64.next_up();
+    d.distance = next.to_string();
+    assert_eq!(
+        d.changes(&[]).expect("adjacent length"),
+        [EditChange::SetEndCondition {
+            object: feature.id,
+            end_condition: EndCondition::Blind {
+                distance: number(next)
+            },
         }]
     );
 }

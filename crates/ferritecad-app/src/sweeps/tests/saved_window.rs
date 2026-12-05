@@ -604,3 +604,61 @@ fn invalid_saved_sweep_numbers_show_the_full_refusal_after_apply_and_keep_the_dr
         assert_eq!(std::fs::read(&path).expect("original bytes"), original);
     }
 }
+
+#[test]
+fn native_retyping_the_same_by_angle_value_disables_apply_and_keeps_the_file() {
+    if !native() {
+        return;
+    }
+    let root = tempfile::tempdir().expect("directory");
+    let sector = root.path().join("sector.fcad");
+    let radial = [[2.75, -3.25], [7.5, -3.25], [7.5, 9.5], [2.75, 9.5]];
+    let id = crate::feature_tests::write_sector(&sector, &radial, 137.5);
+    let mut seed = open(&sector, Drawn::Native);
+    let change = EditRequest {
+        source: sector,
+        expected: version(&seed),
+        changes: vec![EditChange::SetExpressionText {
+            object: id,
+            slot: ferritecad_document::ExpressionSlot::RevolveAngle,
+            source: "137.5 deg".into(),
+        }],
+        destination: Default::default(),
+    };
+    assert!(apply(&mut seed, change));
+    let saved = root.path().join("saved.fcad");
+    std::fs::copy(seed.sessions.export_path().expect("accepted file"), &saved).expect("save");
+    drop(seed);
+    let mut w = open(&saved, Drawn::Native);
+    let feature = objects(&w)
+        .into_iter()
+        .find(|o| o.id == id)
+        .expect("sector");
+    let ObjectPayload::Revolve(r) = feature.payload else {
+        panic!("Revolve")
+    };
+    assert_eq!(
+        r.extent,
+        RevolveExtent::ByAngle {
+            angle: Expression::new("137.5 deg", 137.5_f64.to_radians()).expect("literal"),
+        }
+    );
+    let before = version(&w);
+    let original = std::fs::read(&saved).expect("original bytes");
+    let working = w.sessions.export_path().expect("working file");
+    let accepted = std::fs::read(&working).expect("working bytes");
+    enter(&mut w, id, ModelEdit::EditRevolve);
+    let mut ui = Ui::new(&mut w);
+    ui.type_value(&mut w, "137.5", "137.500");
+    let labels = text(&ui.settle(&mut w));
+    assert!(labels.iter().any(|s| s == "137.500"));
+    let matches = "The form matches the saved Revolve: there is nothing to apply.";
+    assert!(labels.iter().any(|s| s == matches));
+    ui.press(&mut w, "Apply", true);
+    assert!(w.creates.sketch.sweeps.take_request().is_none());
+    assert!(w.creates.sketch.sweeps.active());
+    assert_eq!(version(&w), before);
+    assert!(!w.sessions.can_undo());
+    assert_eq!(std::fs::read(working).expect("working bytes"), accepted);
+    assert_eq!(std::fs::read(saved).expect("original bytes"), original);
+}

@@ -25,12 +25,15 @@ and offset. Revolve opens on its stored sketch axis or line of the accepted
 drawing. Full turn is explicit. Partial and ByAngle extents, with a literal or
 a formula, use the angle control.
 
-A literal distance is displayed in millimetres and a literal angle in degrees,
-using the existing numeric editors' formatting. A formula shows its exact source
-and directs the user to Parameters. Switching between Blind and Symmetric keeps
-the expression. The initial text for a newly needed distance or angle is 10 mm
-or 90 degrees. Compare editable text with the text shown at opening. An untouched
-field retains the stored expression, including its radians and extent variant.
+The form displays a literal distance in millimetres and a literal angle in degrees.
+A formula shows its exact source and directs the user to Parameters. Switching
+between Blind and Symmetric keeps the expression. A newly needed distance starts
+at 10 mm and a newly needed angle at 90 degrees. Compare text with the text shown
+at opening first. An untouched field retains the stored expression and extent
+variant without converting the value. Retyped text also keeps them when its
+millimetres or converted radians match the stored value bit for bit. For example,
+typing 137.500 for a saved literal of 137.5 degrees leaves the expression and
+version intact.
 
 Apply sends one versioned transaction through the owning session. It includes
 only changed fields, in the order operation, end condition, direction, axis and
