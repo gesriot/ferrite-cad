@@ -67,6 +67,7 @@ model tree and choose **Edit Extrude…** or **Edit Revolve…**.
 | Choose from all extrusion distances or partial Revolve angles in Actions | Select the feature in the tree and open its sweep form. |
 | Read `invalid input: Enter a distance in mm.` for unparseable input | The sweep form reports `invalid input: enter a finite distance in mm`. |
 | Change a feature’s distance or angle while its profile sketch has no accepted drawing | Select the feature, open **Parameters…**, enter the value and its unit in Values (such as `8 mm` or `90 deg`) and press **Apply value**. **Edit Extrude…** and **Edit Revolve…** become available after the sketch is repaired. |
+| Read the reason for a nonpositive distance or a full turn in the partial-angle field while typing, with Apply disabled | Press **Apply** to see the full reason. The form keeps the typed value and the document keeps its version. |
 
 The copy worker continues to serve Cut, Fillet, Chamfer, Fillet radius and
 Chamfer distance. **Edit Cut…** retains its existing behaviour. This retirement

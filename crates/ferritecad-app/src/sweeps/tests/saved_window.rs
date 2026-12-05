@@ -536,3 +536,71 @@ fn an_open_sketch_editor_holds_the_saved_sweep_command() {
         Err("Apply or Cancel the open form before opening another editor.".into())
     );
 }
+
+#[test]
+fn invalid_saved_sweep_numbers_show_the_full_refusal_after_apply_and_keep_the_draft() {
+    use ferritecad_document::ExpressionSlot;
+    let (root, plate, reading) = crate::fillets::tests::plate();
+    let distance = ferritecad_fixtures::expression_slot(&reading, ExpressionSlot::ExtrudeDistance);
+    let sector = root.path().join("sector.fcad");
+    let radial = [[2.75, -3.25], [7.5, -3.25], [7.5, 9.5], [2.75, 9.5]];
+    let turn = crate::feature_tests::write_sector(&sector, &radial, 137.5);
+    let distance_reason =
+        "Could not apply the change: invalid input: extrude distance must be positive, found -3";
+    let angle_reason = "invalid input: the revolve angle is a full turn, which has no end faces: \
+                        state a full turn instead of a partial angle";
+    for (path, id, edit, old, typed, reason) in [
+        (
+            plate,
+            distance.object,
+            ModelEdit::EditExtrude,
+            distance.expression.value().to_string(),
+            "-3",
+            distance_reason,
+        ),
+        (
+            sector,
+            turn,
+            ModelEdit::EditRevolve,
+            "137.5".into(),
+            "360",
+            angle_reason,
+        ),
+    ] {
+        let original = std::fs::read(&path).expect("original bytes");
+        let mut w = open(&path, Drawn::Mock);
+        let before = version(&w);
+        let working = w.sessions.export_path().expect("accepted file");
+        let accepted = std::fs::read(&working).expect("accepted bytes");
+        enter(&mut w, id, edit);
+        let mut ui = Ui::new(&mut w);
+        ui.type_value(&mut w, &old, typed);
+        let labels = text(&ui.settle(&mut w));
+        assert!(labels.iter().any(|s| s == typed));
+        assert!(!labels.iter().any(|s| s == reason));
+        ui.press(&mut w, "Apply", true);
+        let request = w.creates.sketch.sweeps.take_request();
+        if edit == ModelEdit::EditExtrude {
+            let request = request.expect("submitted distance");
+            assert_eq!(
+                request.changes,
+                [EditChange::SetEndCondition {
+                    object: id,
+                    end_condition: blind(-3.),
+                }]
+            );
+            assert!(!apply(&mut w, request));
+            assert_eq!(w.sessions.status, reason);
+        } else {
+            assert!(request.is_none());
+        }
+        let labels = text(&ui.settle(&mut w));
+        assert!(labels.iter().any(|s| s == reason), "{labels:?}");
+        assert!(labels.iter().any(|s| s == typed));
+        assert!(w.creates.sketch.sweeps.active());
+        assert_eq!(version(&w), before);
+        assert!(!w.sessions.can_undo());
+        assert_eq!(std::fs::read(&working).expect("accepted bytes"), accepted);
+        assert_eq!(std::fs::read(&path).expect("original bytes"), original);
+    }
+}
