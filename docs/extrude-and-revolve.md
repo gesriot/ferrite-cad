@@ -69,6 +69,7 @@ original reference and any offset. Revolve opens on its saved axis and extent.
 
 Distances and angles with formulas show their exact expression. Edit the text
 in **Parameters**. Switching between Blind and Symmetric retains the distance
-expression. Leaving a numeric field as displayed preserves the stored value,
-including angles originally entered in radians. **Apply** becomes available
-when a field changes and sends the changes as one document Undo step.
+expression. Leaving a number as displayed or typing a number that converts to
+the exact stored value preserves its expression. This also preserves angles
+originally entered in radians. **Apply** sends changed fields in one document
+Undo step. To keep an edited copy, choose **Save As…** after applying.

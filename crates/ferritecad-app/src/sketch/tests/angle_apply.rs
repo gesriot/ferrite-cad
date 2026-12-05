@@ -2,7 +2,7 @@
 //! §30E: actual angle widgets using the window's production availability predicate.
 use super::*;
 use crate::sketch_facts::Source as ExtrudeEditSource;
-use crate::{Loads, can_apply_angle, creates, edits, exports, sessions};
+use crate::{Loads, creates, edits, exports, numeric, sessions};
 
 pub(crate) const RADIAL: [[f64; 2]; 4] = [[2.75, -3.25], [7.5, -3.25], [7.5, 9.5], [2.75, 9.5]];
 
@@ -36,17 +36,17 @@ impl Window {
         }
     }
     fn ready(&self) -> bool {
-        can_apply_angle(
-            &self.creates,
-            &self.loads,
-            &self.exports,
-            &self.edits,
-            &self.sessions,
-        )
+        self.creates.sketch.sweeps.active()
+            && numeric::can_apply(
+                &self.creates,
+                &self.loads,
+                &self.exports,
+                &self.edits,
+                &self.sessions,
+            )
     }
     fn tell(&mut self) {
-        self.creates.sketch.set_angle_apply(self.ready());
-        self.creates.sketch.set_session(true, self.sessions.dirty());
+        self.creates.sketch.sweeps.set_apply(self.ready());
     }
     fn form(&mut self) -> &mut Editor {
         &mut self.creates.sketch
@@ -59,28 +59,53 @@ pub(super) fn fixture() -> (tempfile::TempDir, PathBuf, ExtrudeEditSource) {
     let reading = crate::sketch_facts::read(&path).expect("reading");
     (root, path, reading)
 }
-fn settle(ctx: &egui::Context, e: &mut Editor) {
-    for _ in 0..3 {
-        frame(ctx, e, vec![]);
+pub(crate) fn begin(
+    form: &mut Editor,
+    path: &Path,
+    reading: &ExtrudeEditSource,
+    id: ferritecad_types::ObjectId,
+) -> bool {
+    if form.active() {
+        return false;
     }
-}
-fn type_angle(ctx: &egui::Context, e: &mut Editor, value: &str) {
-    let out = frame(ctx, e, vec![]);
-    let column = out
-        .shapes
+    let picture = crate::sessions::tests::tabs::mock_scene(path);
+    let scene = crate::prepare_load(&crate::ViewportInput::new(), path, picture, |_, _| Ok(()))
+        .expect("accepted picture");
+    let source = scene.edit_source.as_ref().expect("reading");
+    assert_eq!(reading.version, source.version);
+    let row = source
+        .model_tree
+        .rows
         .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == "Angle" => {
-                Some(t.visual_bounding_rect().right())
-            }
-            _ => None,
-        })
-        .expect("angle row");
-    replace_box_on_row(ctx, e, &out, column, "Angle", value);
+        .find(|row| row.id.0 == id)
+        .expect("row");
+    form.sweeps
+        .begin_edit(path, source, &scene.sketches, row.id)
 }
-fn press(ctx: &egui::Context, e: &mut Editor, label: &str) {
-    let out = frame(ctx, e, vec![]);
-    click(ctx, e, text_at(&out, label));
+
+fn feature(reading: &ExtrudeEditSource) -> ferritecad_types::ObjectId {
+    ferritecad_fixtures::expression_slot(reading, ferritecad_document::ExpressionSlot::RevolveAngle)
+        .object
+}
+
+fn type_angle(ctx: &egui::Context, e: &mut Editor, value: &str) {
+    let from = crate::sweeps::tests::angle_text(&e.sweeps).to_owned();
+    replace_one_in_form(ctx, e, &from, value);
+}
+
+pub(crate) fn radians(request: &EditRequest) -> f64 {
+    let [change] = request.changes.as_slice() else {
+        panic!("one angle edit")
+    };
+    if let ferritecad_document::EditChange::SetRevolveExtent {
+        extent: ferritecad_document::RevolveExtent::Partial { angle },
+        ..
+    } = change
+    {
+        angle.value()
+    } else {
+        change.expression().expect("angle expression").value()
+    }
 }
 /// Used by native gates too: never substitute a manually enabled Apply flag.
 pub(crate) fn typed_angle(
@@ -90,68 +115,40 @@ pub(crate) fn typed_angle(
     value: &str,
 ) -> (Editor, EditRequest) {
     let mut creates = creates::Creates::default();
-    assert!(
-        creates.sketch.begin_angle_edit(
-            path,
-            reading,
-            ferritecad_fixtures::expression_slot(
-                reading,
-                ferritecad_document::ExpressionSlot::RevolveAngle
-            )
-            .object
-        )
-    );
-    let ready = can_apply_angle(
-        &creates,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        sessions,
-    );
+    assert!(begin(&mut creates.sketch, path, reading, feature(reading)));
+    let ready = creates.sketch.sweeps.active()
+        && numeric::can_apply(
+            &creates,
+            &Loads::default(),
+            &exports::Exports::default(),
+            &edits::Edits::default(),
+            sessions,
+        );
     assert!(ready, "the form's own Apply must be available in idle");
-    creates.sketch.set_angle_apply(ready);
-    creates.sketch.set_session(true, sessions.dirty());
+    creates.sketch.sweeps.set_apply(ready);
     let ctx = egui::Context::default();
-    settle(&ctx, &mut creates.sketch);
     type_angle(&ctx, &mut creates.sketch, value);
-    press(&ctx, &mut creates.sketch, "Apply angle");
+    press_with(&ctx, &mut creates.sketch, "Apply");
     let request = creates
         .sketch
-        .take_apply_angle_request()
+        .sweeps
+        .take_request()
         .expect("changed angle Apply asked");
     (creates.sketch, request)
 }
 #[test]
-fn angle_apply_uses_current_fields_and_confirmation_is_only_draft_history() {
+fn angle_apply_uses_current_fields_and_an_equivalent_value_is_inert() {
     let (_root, path, reading) = fixture();
     let mut w = Window::open(&path);
     assert!(!w.ready());
-    assert!(
-        w.form().begin_angle_edit(
-            &path,
-            &reading,
-            ferritecad_fixtures::expression_slot(
-                &reading,
-                ferritecad_document::ExpressionSlot::RevolveAngle
-            )
-            .object
-        )
-    );
+    assert!(begin(w.form(), &path, &reading, feature(&reading)));
     assert!(w.ready(), "own form blocks Apply");
     w.tell();
     let ctx = egui::Context::default();
-    settle(&ctx, w.form());
     type_angle(&ctx, w.form(), "212.25");
-    press(&ctx, w.form(), "Apply angle");
-    let r = w.form().take_apply_angle_request().expect("Apply");
-    assert_eq!(
-        r.changes[0]
-            .expression()
-            .expect("numeric form contains an expression change")
-            .value()
-            .to_degrees(),
-        212.25
-    );
+    press_with(&ctx, w.form(), "Apply");
+    let r = w.form().sweeps.take_request().expect("Apply");
+    assert_eq!(radians(&r).to_degrees(), 212.25);
     assert_eq!(r.expected, reading.version);
     assert_eq!(
         r.changes[0].object(),
@@ -161,40 +158,22 @@ fn angle_apply_uses_current_fields_and_confirmation_is_only_draft_history() {
         )
         .object
     );
-    assert!(w.form().angle.angle_undo.is_empty());
-    assert!(w.form().editing_saved_angle());
-    let out = frame(&ctx, w.form(), vec![]);
-    assert!(!painted(&out, "Apply angle change"));
-    press(&ctx, w.form(), "Confirm draft numbers");
-    assert!(w.form().take_apply_angle_request().is_none());
-    assert_eq!(w.form().angle.angle_undo, ["137.5"]);
-    press(&ctx, w.form(), "Undo draft");
-    assert_eq!(w.form().angle.angle_edit, "137.5");
-    press(&ctx, w.form(), "Apply angle");
-    assert!(w.form().take_apply_angle_request().is_none());
-    assert_eq!(w.form().angle.angle_redo, ["212.25"]);
+    assert!(w.form().sweeps.active());
     type_angle(&ctx, w.form(), "137.500");
-    assert!(painted(&frame(&ctx, w.form(), vec![]), "nothing to apply"));
-    press(&ctx, w.form(), "Apply angle");
-    assert!(w.form().take_apply_angle_request().is_none());
-    assert_eq!(w.form().angle.angle_redo.len(), 1);
-    press(&ctx, w.form(), "Redo draft");
-    assert_eq!(w.form().angle.angle_edit, "212.25");
+    assert!(painted(
+        &frame(&ctx, w.form(), vec![]),
+        "The form matches the saved Revolve: there is nothing to apply."
+    ));
+    press_with(&ctx, w.form(), "Apply");
+    assert!(w.form().sweeps.take_request().is_none());
     type_angle(&ctx, w.form(), "198.125");
-    press(&ctx, w.form(), "Apply angle");
+    press_with(&ctx, w.form(), "Apply");
     assert_eq!(
-        w.form()
-            .take_apply_angle_request()
-            .expect("unconfirmed fields")
-            .changes[0]
-            .expression()
-            .expect("expression")
-            .value()
-            .to_degrees(),
+        radians(&w.form().sweeps.take_request().expect("current fields")).to_degrees(),
         198.125
     );
     assert!(
-        crate::form_open(&w.edits, &w.creates.sketch),
+        w.creates.sketch.active(),
         "document Undo waits for the form"
     );
 }
@@ -202,24 +181,13 @@ fn angle_apply_uses_current_fields_and_confirmation_is_only_draft_history() {
 fn angle_apply_busy_guards_first_prove_a_changed_request_is_available() {
     let (_root, path, reading) = fixture();
     let mut w = Window::open(&path);
-    assert!(
-        w.form().begin_angle_edit(
-            &path,
-            &reading,
-            ferritecad_fixtures::expression_slot(
-                &reading,
-                ferritecad_document::ExpressionSlot::RevolveAngle
-            )
-            .object
-        )
-    );
+    assert!(begin(w.form(), &path, &reading, feature(&reading)));
     w.tell();
     let ctx = egui::Context::default();
-    settle(&ctx, w.form());
     type_angle(&ctx, w.form(), "212.25");
-    press(&ctx, w.form(), "Apply angle");
+    press_with(&ctx, w.form(), "Apply");
     assert!(
-        w.form().take_apply_angle_request().is_some(),
+        w.form().sweeps.take_request().is_some(),
         "idle changed request must work before testing guards"
     );
     w.loads
@@ -231,8 +199,8 @@ fn angle_apply_busy_guards_first_prove_a_changed_request_is_available() {
         .expect("load");
     assert!(!w.ready());
     w.tell();
-    press(&ctx, w.form(), "Apply angle");
-    assert!(w.form().take_apply_angle_request().is_none());
+    press_with(&ctx, w.form(), "Apply");
+    assert!(w.form().sweeps.take_request().is_none());
     w.loads.stop_all();
     w.loads = Loads::default();
     assert!(w.ready());
@@ -242,8 +210,8 @@ fn angle_apply_busy_guards_first_prove_a_changed_request_is_available() {
         .expect("busy");
     assert!(!w.ready());
     w.tell();
-    press(&ctx, w.form(), "Apply angle");
-    assert!(w.form().take_apply_angle_request().is_none());
+    press_with(&ctx, w.form(), "Apply");
+    assert!(w.form().sweeps.take_request().is_none());
     w.sessions.cancel();
     w.sessions
         .finish_apply(busy_generation, Err(CadError::Cancelled));
@@ -259,8 +227,8 @@ fn angle_apply_busy_guards_first_prove_a_changed_request_is_available() {
     .expect("export");
     assert!(!w.ready());
     w.tell();
-    press(&ctx, w.form(), "Apply angle");
-    assert!(w.form().take_apply_angle_request().is_none());
+    press_with(&ctx, w.form(), "Apply");
+    assert!(w.form().sweeps.take_request().is_none());
     w.exports.stop_all();
     w.exports = exports::Exports::default();
     assert!(w.ready());
@@ -296,26 +264,16 @@ fn angle_apply_busy_guards_first_prove_a_changed_request_is_available() {
     )
     .expect("plate");
     let plate_reading = crate::sketch_facts::read(&plate).expect("plate");
-    assert!(w.edits.begin(&plate, &plate_reading));
+    edits::tests::start_copy(&mut w.edits, &plate, &plate_reading);
     assert!(!w.ready());
-    w.edits = edits::Edits::default();
+    w.edits.stop_all();
     w.form().dismiss();
     assert!(creates::open_form(&mut w.creates, &mut input));
-    assert!(
-        w.form().begin_angle_edit(
-            &path,
-            &reading,
-            ferritecad_fixtures::expression_slot(
-                &reading,
-                ferritecad_document::ExpressionSlot::RevolveAngle
-            )
-            .object
-        )
-    );
+    assert!(begin(w.form(), &path, &reading, feature(&reading)));
     assert!(!w.ready(), "another New form");
 }
 #[test]
-fn angle_apply_requires_its_own_form_and_session_and_supported_kind() {
+fn angle_apply_requires_its_own_form_and_session_and_accepts_full_turn() {
     let (_root, path, reading) = fixture();
     let mut w = Window::open(&path);
     assert!(!w.ready());
@@ -323,22 +281,12 @@ fn angle_apply_requires_its_own_form_and_session_and_supported_kind() {
     assert!(w.form().begin_test_drawing(&path, &reading, sketch));
     assert!(!w.ready());
     w.form().dismiss();
-    assert!(
-        w.form().begin_angle_edit(
-            &path,
-            &reading,
-            ferritecad_fixtures::expression_slot(
-                &reading,
-                ferritecad_document::ExpressionSlot::RevolveAngle
-            )
-            .object
-        )
-    );
+    assert!(begin(w.form(), &path, &reading, feature(&reading)));
     w.sessions = sessions::Sessions::default();
     assert!(!w.ready());
     w.form().dismiss();
     assert!(!w.ready());
-    assert!(!w.form().begin_angle_edit(&path, &reading, sketch));
+    assert!(!begin(w.form(), &path, &reading, sketch));
     let mut d = ferritecad_document::Document::open(&path).expect("open");
     let id = ferritecad_fixtures::expression_slot(
         &reading,
@@ -363,37 +311,53 @@ fn angle_apply_requires_its_own_form_and_session_and_supported_kind() {
     d.close().expect("close");
     let full = crate::sketch_facts::read(&path).expect("full");
     assert!(
-        !w.form().begin_angle_edit(&path, &full, id),
-        "full turn has no editable partial angle"
+        begin(w.form(), &path, &full, id),
+        "full turn opens the sweep editor"
     );
 }
 #[test]
 fn angle_range_refusal_status_and_accepted_scene_dismissal_are_visible() {
     let (_root, path, reading) = fixture();
     let mut w = Window::open(&path);
-    assert!(
-        w.form().begin_angle_edit(
-            &path,
-            &reading,
-            ferritecad_fixtures::expression_slot(
-                &reading,
-                ferritecad_document::ExpressionSlot::RevolveAngle
-            )
-            .object
-        )
-    );
+    assert!(begin(w.form(), &path, &reading, feature(&reading)));
     w.tell();
     let ctx = egui::Context::default();
-    settle(&ctx, w.form());
-    for value in ["360", "0", "-90", "359.991", "0.009", "NaN", "abc"] {
+    let nonpositive = "invalid input: the revolve angle is not positive: a partial revolve turns \
+                       right-handed about +Y, and a mirrored sweep is not supported";
+    for (value, reason) in [
+        (
+            "360",
+            "invalid input: the revolve angle is a full turn, which has no end faces: \
+                 state a full turn instead of a partial angle",
+        ),
+        ("0", nonpositive),
+        ("-90", nonpositive),
+        (
+            "359.991",
+            "invalid input: the revolve angle is within the minimum sector of a full \
+                     turn: a partial revolve stops short of that, and a full turn is stated as \
+                     one",
+        ),
+        (
+            "0.009",
+            "invalid input: the revolve angle is below the minimum: the sector would \
+                   be too thin to keep every face",
+        ),
+        (
+            "NaN",
+            "invalid input: model values must be finite, found NaN",
+        ),
+        ("abc", r#"invalid input: Not a number: "abc""#),
+    ] {
         type_angle(&ctx, w.form(), value);
-        assert!(w.form().angle_edit_request().is_err(), "{value}");
-        assert_eq!(
-            w.form().angle.angle_edit,
-            value,
-            "refusal keeps typed draft"
+        press_with(&ctx, w.form(), "Apply");
+        let labels = crate::sketch_mode::tests::widgets::text(&frame(&ctx, w.form(), vec![]));
+        assert!(
+            labels.iter().any(|text| text == reason),
+            "{value}: {labels:?}"
         );
-        assert!(w.form().take_apply_angle_request().is_none());
+        assert_eq!(crate::sweeps::tests::angle_text(&w.form().sweeps), value);
+        assert!(w.form().sweeps.take_request().is_none());
     }
     let status = "Could not apply the change: the document changed after this form was opened";
     let mut out = ctx.run_ui(
@@ -408,12 +372,12 @@ fn angle_range_refusal_status_and_accepted_scene_dismissal_are_visible() {
     );
     out.textures_delta.clear();
     assert!(painted(&out, status));
-    let at = text_at(&out, &format!("Document: {status}"));
+    let at = text_at(&out, status);
     let clip = out
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == "Edit saved Revolve angle" => {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Edit Revolve") => {
                 Some(s.clip_rect)
             }
             _ => None,
@@ -422,28 +386,18 @@ fn angle_range_refusal_status_and_accepted_scene_dismissal_are_visible() {
     assert!(clip.contains(at), "status outside the form");
     w.form().finish_session_change();
     assert!(!w.form().active());
-    assert!(
-        w.form().begin_angle_edit(
-            &path,
-            &reading,
-            ferritecad_fixtures::expression_slot(
-                &reading,
-                ferritecad_document::ExpressionSlot::RevolveAngle
-            )
-            .object
-        )
-    );
-    settle(&ctx, w.form());
+    assert!(begin(w.form(), &path, &reading, feature(&reading)));
+    w.tell();
     type_angle(&ctx, w.form(), "212.25");
-    press(&ctx, w.form(), "Apply angle");
+    press_with(&ctx, w.form(), "Apply");
     assert!(
-        w.form().take_apply_angle_request().is_some(),
-        "dismiss retains frame availability"
+        w.form().sweeps.take_request().is_some(),
+        "the owner updates availability after dismissal"
     );
 }
 
 #[test]
-fn angle_form_opens_dirty_and_withholds_only_the_copy_workflow() {
+fn saved_angle_can_be_edited_in_a_dirty_document() {
     let (_root, path, reading) = fixture();
     let mut w = Window::open(&path);
     // Kernel-free accepted model change, through the real session step. The
@@ -482,47 +436,17 @@ fn angle_form_opens_dirty_and_withholds_only_the_copy_workflow() {
     let reading = crate::sketch_facts::read(&current).expect("reading");
     w.tell();
     let ctx = egui::Context::default();
-    // The old copy-only entry gate is shut; the session entry must still open.
-    click_saved_action(
-        &ctx,
-        w.form(),
-        &current,
-        &reading,
-        &format!("Edit Revolve angle Changed name — {id}…"),
-    );
+    assert!(begin(w.form(), &current, &reading, id));
     assert!(
-        w.form().editing_saved_angle(),
-        "dirty document must offer angle editing"
+        w.ready(),
+        "dirty document permits editing the saved feature"
     );
-    assert!(w.ready());
     w.tell();
-    settle(&ctx, w.form());
     type_angle(&ctx, w.form(), "212.25");
-    press(&ctx, w.form(), "Confirm draft numbers");
-    let out = frame(&ctx, w.form(), vec![]);
-    assert!(painted(&out, "unsaved changes"));
-    press(&ctx, w.form(), "Save edited Revolve copy…");
-    assert!(w.form().take_angle_edit_request().is_none());
-    press(&ctx, w.form(), "Apply angle");
-    assert!(w.form().take_apply_angle_request().is_some());
-    // A new clean session with the same form keeps the previous copy workflow.
-    let mut clean = Window::open(&path);
-    let reading = crate::sketch_facts::read(&path).expect("reading");
-    assert!(clean.form().begin_angle_edit(&path, &reading, id));
-    clean.tell();
-    let ctx = egui::Context::default();
-    settle(&ctx, clean.form());
-    type_angle(&ctx, clean.form(), "212.25");
-    press(&ctx, clean.form(), "Confirm draft numbers");
-    press(&ctx, clean.form(), "Save edited Revolve copy…");
-    assert!(clean.form().take_angle_edit_request().is_some());
+    press_with(&ctx, w.form(), "Apply");
+    assert!(w.form().sweeps.take_request().is_some());
 }
 
-pub(crate) fn draft_state(e: &Editor) -> (bool, String, Vec<String>, Vec<String>) {
-    (
-        e.editing_saved_angle(),
-        e.angle.angle_edit.clone(),
-        e.angle.angle_undo.clone(),
-        e.angle.angle_redo.clone(),
-    )
+pub(crate) fn draft_state(e: &Editor) -> String {
+    crate::sweeps::tests::angle_text(&e.sweeps).to_owned()
 }

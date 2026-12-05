@@ -37,7 +37,7 @@ impl Window {
             &mut self.creates,
             &mut self.tabs,
             &mut self.sessions,
-            &mut self.edits,
+            &self.edits,
             &mut self.input,
             restores,
         )
@@ -158,13 +158,13 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
         Some(RecoveryStatus::Written { .. })
     ));
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "2..6");
+    w.open_extrude_form();
+    w.type_distance(feature, "2..6");
     let a_is_as_left = |w: &Window| {
         assert_eq!(w.sessions.tab(), a, "A stays shown");
         assert!(w.sessions.dirty() && w.sessions.can_undo());
         assert_eq!(height_in(&w.sessions), 14.0);
-        assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")), "A's form");
+        assert_eq!(w.distance_draft(), Some((feature, "2..6")), "A's form");
         assert!(!w.tabs.has_aside() && w.tabs.count() == 1);
     };
     a_is_as_left(&w);
@@ -173,7 +173,7 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     assert!(w.begin_new());
     w.fill_new("77x", " 33.0 ", "");
     let typed = w.typed_new();
-    assert!(w.tabs.has_aside() && w.edits.typed().is_none());
+    assert!(w.tabs.has_aside() && w.distance_draft().is_none());
     // Open is offered; every other way out of New stays held.
     assert!(can_open_here(&w, &restores) && !w.can_leave());
     assert!(!crate::may_leave_tab(
@@ -209,7 +209,7 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     w.creates.keep_new(&mut w.input);
     assert!(w.creates.asking().is_none() && loads.current.is_none());
     assert_eq!(w.typed_new(), typed, "values are kept literally");
-    assert!(w.tabs.has_aside() && w.edits.typed().is_none());
+    assert!(w.tabs.has_aside() && w.distance_draft().is_none());
     // And a stale Discard (no question) throws nothing away.
     assert_eq!(w.discard_new(&restores), None);
     assert_eq!(w.typed_new(), typed);
@@ -269,7 +269,7 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     assert_ne!(b, a);
     assert!(w.tabs.has_draft(a) && w.hidden(a).dirty() && w.hidden(a).can_undo());
     assert_eq!(height_in(w.hidden(a)), 14.0);
-    assert!(w.edits.typed().is_none() && !w.sessions.dirty());
+    assert!(w.distance_draft().is_none() && !w.sessions.dirty());
     assert!(w.typed_new().is_none() && !w.creates.making_new());
     // Back in A: the literal text is there, and so is the crash copy.
     w.switch(a);
@@ -286,7 +286,7 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
 
 fn a_is_as_left_after_return(w: &Window, a: TabId, feature: ObjectId) {
     assert_eq!(w.sessions.tab(), a);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
+    assert_eq!(w.distance_draft(), Some((feature, "2..6")));
     assert!(w.sessions.takes_form_apply() && w.sessions.dirty() && w.sessions.can_undo());
     assert_eq!(height_in(&w.sessions), 14.0);
 }
@@ -380,8 +380,8 @@ fn a_creation_under_way_is_abandoned_and_its_late_answer_changes_nothing() {
         let a = w.sessions.tab();
         w.apply(14.0);
         let feature = w.feature();
-        w.open_height_form();
-        w.edits.type_height(feature, "2..6");
+        w.open_extrude_form();
+        w.type_distance(feature, "2..6");
 
         assert!(w.begin_new());
         w.fill_new("50", " 30 ", "7");
@@ -461,7 +461,7 @@ fn a_creation_under_way_is_abandoned_and_its_late_answer_changes_nothing() {
         assert_eq!(w.sessions.tab(), a);
         assert_eq!(w.tabs.count(), 1);
         assert_eq!(scratch_entries(scratch.path()), 0, "{timing}: scratch left");
-        assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
+        assert_eq!(w.distance_draft(), Some((feature, "2..6")));
         assert!(w.sessions.dirty() && w.sessions.can_undo());
         assert_eq!(height_in(&w.sessions), 14.0);
 
@@ -496,8 +496,8 @@ fn a_creation_that_becomes_a_tab_first_is_never_discarded() {
     let a = w.sessions.tab();
     w.apply(14.0);
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "2..6");
+    w.open_extrude_form();
+    w.type_distance(feature, "2..6");
 
     assert!(w.begin_new());
     w.fill_new("50", "30", "7");
@@ -608,8 +608,8 @@ fn a_full_window_is_checked_before_anything_is_asked_or_discarded() {
     let last = w.sessions.tab();
     let last_file = user.path().join(format!("more-{}.fcad", MAX_TABS - 1));
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, " 33.0 ");
+    w.open_extrude_form();
+    w.type_distance(feature, " 33.0 ");
 
     assert!(w.begin_new());
     w.fill_new("77x", "", "-");
@@ -640,13 +640,13 @@ fn a_full_window_is_checked_before_anything_is_asked_or_discarded() {
     assert_eq!(w.choose_file(&restores, &first), None);
     assert!(w.creates.asking().is_some());
     assert_eq!(w.discard_new(&restores).as_deref(), Some(&*first));
-    assert!(w.typed_new().is_none() && w.edits.typed() == Some((Some(feature), " 33.0 ")));
+    assert!(w.typed_new().is_none() && w.distance_draft() == Some((feature, " 33.0 ")));
     assert_eq!(w.read_file(&mut loads, &first), None, "it shows a tab");
     assert_eq!(w.sessions.tab(), first_tab);
     assert_eq!(w.tabs.count(), MAX_TABS, "no ninth tab");
     assert!(w.tabs.has_draft(last), "the left tab keeps its form");
     w.switch(last);
-    assert_eq!(w.edits.typed(), Some((Some(feature), " 33.0 ")));
+    assert_eq!(w.distance_draft(), Some((feature, " 33.0 ")));
     loads.stop_all();
 }
 
@@ -733,16 +733,18 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
     let request = {
         let current = w.sessions.export_path().expect("shown");
         let reading = crate::sketch_facts::read(&current).expect("reading");
-        assert!(copying.begin(&current, &reading));
         let feature = ferritecad_fixtures::expression_slot(
             &reading,
             ferritecad_document::ExpressionSlot::ExtrudeDistance,
         )
         .object;
-        copying.type_height(feature, "20");
-        copying
-            .request(user.path().join("copy-out.fcad"))
-            .expect("a copy request")
+        crate::edits::tests::copy_request(
+            &current,
+            &reading,
+            feature,
+            20.0,
+            &user.path().join("copy-out.fcad"),
+        )
     };
     copying.start(request, |_, _, _| std::thread::spawn(|| {}));
     assert!(
@@ -802,8 +804,8 @@ fn stub_open_over_a_running_new_is_refused_at_the_picture_and_new_stays_gone() {
     let context = OperationContext::default();
     w.open(&a_file);
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "2..6");
+    w.open_extrude_form();
+    w.type_distance(feature, "2..6");
 
     assert!(w.begin_new());
     w.fill_new("50", "30", "7");
@@ -848,7 +850,7 @@ fn stub_open_over_a_running_new_is_refused_at_the_picture_and_new_stays_gone() {
     assert_eq!(w.creates.status(), &CreateStatus::Stopped, "not Failed");
     assert!(!w.deliver_load(&mut loads, reading, read, Ok(())));
     assert_eq!(w.tabs.count(), 1);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
+    assert_eq!(w.distance_draft(), Some((feature, "2..6")));
     assert!(!w.creates.making_new() && w.typed_new().is_none());
     loads.stop_all();
     w.creates.stop_all();
@@ -877,8 +879,8 @@ fn mixed_open_over_a_running_new_with_occt_and_no_solver() {
     w.open(&a_file);
     let a = w.sessions.tab();
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "18");
+    w.open_extrude_form();
+    w.type_distance(feature, "18");
     assert!(w.begin_new());
     w.fill_new("50", "30", "7");
     let content = w.answer_new(NewChoice::Create).expect("a plate");
@@ -896,8 +898,8 @@ fn mixed_open_over_a_running_new_with_occt_and_no_solver() {
     assert!(w.deliver_load(&mut loads, reading, read, Ok(())));
     assert!(!w.scene.catalogue.is_empty(), "drawn by Open CASCADE");
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "18")));
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature, "18")));
+    assert!(w.apply_extrude_form());
     assert_eq!(height_in(&w.sessions), 18.0);
     loads.stop_all();
     w.creates.stop_all();
@@ -918,7 +920,7 @@ fn open_over_new_recipe_on_owners(root: &Path) {
     let (mut loads, restores) = (Loads::default(), Restores::default());
     let context = OperationContext::default();
     let scratch = tempfile::tempdir().expect("scratch");
-    // 1: A; both 80 made 90 and applied: A is unsaved. 2: its height form, `2..6`.
+    // 1: A; both 80 made 90 and applied: A is unsaved. 2: its Extrude form, `2..6`.
     w.open(&root.join("a.fcad"));
     let a = w.sessions.tab();
     let current = w.sessions.export_path().expect("A");
@@ -934,8 +936,8 @@ fn open_over_new_recipe_on_owners(root: &Path) {
     w.apply_vertices_form();
     assert!(w.sessions.dirty() && !w.creates.sketch.saved_object_open());
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "2..6");
+    w.open_extrude_form();
+    w.type_distance(feature, "2..6");
     // 3: New, making a 50 x 30 x 7 plate; its candidate is made and held.
     assert!(w.begin_new());
     w.fill_new("50", "30", "7");
@@ -966,12 +968,12 @@ fn open_over_new_recipe_on_owners(root: &Path) {
     let read = open_for_view(w.private.path(), &b_file, &context);
     assert!(w.deliver_load(&mut loads, reading, read, Ok(())));
     assert_eq!(w.tabs.count(), 2, "A and B; no Untitled document");
-    assert!(w.edits.typed().is_none() && !w.creates.making_new());
+    assert!(w.distance_draft().is_none() && !w.creates.making_new());
     // 7: A: `2..6` as typed; 26; Apply. 8: unsaved exports; Save.
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
-    w.edits.type_height(feature, "26");
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature, "2..6")));
+    w.type_distance(feature, "26");
+    assert!(w.apply_extrude_form());
     let alias = w.sessions.suggestion().expect("alias");
     export_bytes(
         &w.sessions.export_path().expect("A"),

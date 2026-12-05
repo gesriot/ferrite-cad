@@ -33,11 +33,9 @@ pub enum ModelEdit {
     EditRevolve,
     /// Start a drawing on the selected datum plane.
     NewSketch,
-    Height,
     Cut,
     Fillet,
     Chamfer,
-    RevolveAngle,
     /// Edit parameter names and expression text in the document's Parameters form.
     Parameters,
 }
@@ -51,11 +49,9 @@ impl ModelEdit {
             Self::EditExtrude => "Edit Extrude…",
             Self::EditRevolve => "Edit Revolve…",
             Self::NewSketch => "New sketch…",
-            Self::Height => "Edit height…",
             Self::Cut => "Edit Cut…",
             Self::Fillet => "Edit Fillet radius…",
             Self::Chamfer => "Edit Chamfer distance…",
-            Self::RevolveAngle => "Edit Revolve angle…",
             Self::Parameters => "Edit…",
         }
     }

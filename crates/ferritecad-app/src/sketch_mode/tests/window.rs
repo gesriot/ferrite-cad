@@ -40,7 +40,7 @@ pub(crate) fn enter(w: &mut Window, id: ObjectId, edit: ferritecad_ui::ModelEdit
         source,
         &w.scene.sketches,
         &mut w.creates,
-        &mut w.edits,
+        &w.edits,
         &w.sessions,
         &w.tabs,
         &crate::Loads::default(),
@@ -638,45 +638,29 @@ fn mode_uses_existing_availability_tab_parking_close_and_quit_questions() {
     );
     let id = w
         .tabs
-        .ask_form_close(
-            &w.sessions,
-            &mut crate::tabs::Forms {
-                edits: &mut w.edits,
-                editor: &mut w.creates.sketch,
-            },
-        )
+        .ask_form_close(&w.sessions, &mut w.creates.sketch)
         .expect("question");
     assert_eq!(
         w.tabs.form_close_question(&w.sessions).expect("address").0,
         id
     );
     assert!(!w.creates.sketch.active());
-    assert!(w.tabs.cancel_form_close(
-        &mut w.sessions,
-        id,
-        &mut crate::tabs::Forms {
-            edits: &mut w.edits,
-            editor: &mut w.creates.sketch,
-        }
-    ));
+    assert!(
+        w.tabs
+            .cancel_form_close(&mut w.sessions, id, &mut w.creates.sketch)
+    );
     assert_eq!(draft(&w).state, state);
     w.tabs.begin_quit();
     let id = w
         .tabs
-        .ask_quit_form(
-            &w.sessions,
-            &mut crate::tabs::Forms {
-                edits: &mut w.edits,
-                editor: &mut w.creates.sketch,
-            },
-        )
+        .ask_quit_form(&w.sessions, &mut w.creates.sketch)
         .expect("quit question");
     assert_eq!(
         w.tabs.quit_form_question(&w.sessions).expect("question").0,
         id
     );
     assert!(w.tabs.back_quit_form(&w.sessions, id));
-    crate::restore_window_quit(&mut w.tabs, &mut w.sessions, &mut w.edits, &mut w.creates);
+    crate::restore_window_quit(&mut w.tabs, &mut w.sessions, &mut w.creates);
     assert_eq!(draft(&w).state, state);
     assert_eq!(draft(&w).undo, history);
 }

@@ -156,15 +156,15 @@ fn two_forms(w: &mut Window, root: &Path) -> (TabId, TabId, ObjectId, ObjectId) 
     w.open(&a_file);
     let a = w.sessions.tab();
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let af = w.feature();
-    w.edits.type_height(af, " 26x ");
+    w.type_distance(af, " 26x ");
     w.open(&b_file);
     let b = w.sessions.tab();
     w.apply(22.);
-    w.open_height_form();
+    w.open_extrude_form();
     let bf = w.feature();
-    w.edits.type_height(bf, " Bx ");
+    w.type_distance(bf, " Bx ");
     w.round(a);
     (a, b, af, bf)
 }
@@ -249,8 +249,8 @@ fn late_cancel_after_save_or_deferred_discard_returns_new_above_b_and_both_tab_f
         let tab_count = w.tabs.count();
         w.hold_quit_new();
         assert_eq!(
-            w.edits.typed(),
-            Some((Some(af), " 26x ")),
+            w.distance_draft(),
+            Some((af, " 26x ")),
             "underlying A form lost before question"
         );
         w.confirm_quit();
@@ -289,9 +289,9 @@ fn late_cancel_after_save_or_deferred_discard_returns_new_above_b_and_both_tab_f
         let n = w.sessions.tab();
         assert_eq!(w.tabs.count(), tab_count + 1);
         w.round(b);
-        assert_eq!(w.edits.typed(), Some((Some(bf), " Bx ")));
+        assert_eq!(w.distance_draft(), Some((bf, " Bx ")));
         w.round(a);
-        assert_eq!(w.edits.typed(), Some((Some(af), " 26x ")));
+        assert_eq!(w.distance_draft(), Some((af, " 26x ")));
         w.round(n);
         assert!(w.begin_quit());
         assert!(w.tabs.quit_new_question().is_none());
@@ -364,9 +364,9 @@ fn save_refusals_dialog_cancel_save_as_and_external_conflict_return_whole_new() 
         let mut w = Window::new(Drawn::Mock, None);
         w.open(&file);
         w.apply(18.);
-        w.open_height_form();
+        w.open_extrude_form();
         let af = w.feature();
-        w.edits.type_height(af, " a literal ");
+        w.type_distance(af, " a literal ");
         assert!(w.begin_new());
         w.literal_new(NewContent::SamplePlate);
         w.hold_quit_new();
@@ -408,7 +408,7 @@ fn save_refusals_dialog_cancel_save_as_and_external_conflict_return_whole_new() 
         w.assert_literal_new(NewContent::SamplePlate);
         assert!(w.sessions.dirty() && w.tabs.has_aside());
         w.answer_new(NewChoice::Cancel);
-        assert_eq!(w.edits.typed(), Some((Some(af), " a literal ")));
+        assert_eq!(w.distance_draft(), Some((af, " a literal ")));
     }
     // Save As of an accepted Untitled is separate from the uncreated window New.
     let root = tempfile::tempdir().expect("root");
@@ -480,9 +480,9 @@ fn scene_switch_refusals_and_first_last_tabs_error_return_all_owners_second_erro
         assert_eq!(w.sessions.tab(), a);
         w.assert_literal_new(NewContent::SamplePlate);
         w.answer_new(NewChoice::Cancel);
-        assert_eq!(w.edits.typed(), Some((Some(af), " 26x ")));
+        assert_eq!(w.distance_draft(), Some((af, " 26x ")));
         w.round(b);
-        assert_eq!(w.edits.typed(), Some((Some(bf), " Bx ")));
+        assert_eq!(w.distance_draft(), Some((bf, " Bx ")));
     }
     let root = tempfile::tempdir().expect("root");
     let folder = Folder::at(&root.path().join("tabs")).expect("folder");
@@ -502,9 +502,9 @@ fn scene_switch_refusals_and_first_last_tabs_error_return_all_owners_second_erro
     w.assert_literal_new(NewContent::SamplePlate);
     assert!(w.tabs.has_aside() && w.tabs.has_draft(a));
     w.answer_new(NewChoice::Cancel);
-    assert_eq!(w.edits.typed(), Some((Some(bf), " Bx ")));
+    assert_eq!(w.distance_draft(), Some((bf, " Bx ")));
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(af), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((af, " 26x ")));
     assert!(w.begin_new());
     w.literal_new(NewContent::Empty);
     w.hold_quit_new();
@@ -735,9 +735,9 @@ fn stub_real_creation_refusal_returns_idle_new_and_underlying_form() {
     plate(&file, 12.);
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&file);
-    w.open_height_form();
+    w.open_extrude_form();
     let af = w.feature();
-    w.edits.type_height(af, " a literal ");
+    w.type_distance(af, " a literal ");
     assert!(w.begin_new());
     w.literal_new(NewContent::SamplePlate);
     let (tx, rx) = mpsc::channel();
@@ -766,7 +766,7 @@ fn stub_real_creation_refusal_returns_idle_new_and_underlying_form() {
     w.stop_quit();
     w.assert_literal_new(NewContent::SamplePlate);
     w.answer_new(NewChoice::Cancel);
-    assert_eq!(w.edits.typed(), Some((Some(af), " a literal ")));
+    assert_eq!(w.distance_draft(), Some((af, " a literal ")));
 }
 
 #[test]
@@ -776,8 +776,8 @@ fn idle_new_transition_checks_foreground_and_gestures_before_taking_any_form() {
     plate(&file, 12.);
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&file);
-    w.open_height_form();
-    w.edits.type_height(w.feature(), " underneath New ");
+    w.open_extrude_form();
+    w.type_distance(w.feature(), " underneath New ");
     assert!(w.begin_new());
     w.literal_new(NewContent::SamplePlate);
     assert!(w.begin_quit());
@@ -785,7 +785,7 @@ fn idle_new_transition_checks_foreground_and_gestures_before_taking_any_form() {
     w.restore_after_quit();
     w.assert_literal_new(NewContent::SamplePlate);
     assert!(
-        w.tabs.has_aside() && !w.edits.form_open(),
+        w.tabs.has_aside() && !w.creates.sketch.sweeps.active(),
         "late callback restored a tab form over live New"
     );
     let g = w
@@ -825,6 +825,9 @@ fn idle_new_transition_checks_foreground_and_gestures_before_taking_any_form() {
     assert!(!w.begin_quit());
     w.creates.keep_new(&mut w.input);
     w.answer_new(NewChoice::Cancel);
+    assert_eq!(w.distance_draft(), Some((w.feature(), " underneath New ")));
+    crate::sketch::tests::press(&mut w.creates.sketch, "Cancel");
+    assert!(!w.creates.sketch.active());
     let source = w.sessions.export_path().expect("saved model");
     let reading = crate::sketch_facts::read(&source).expect("model");
     let sketch = crate::sketch_mode::tests::curve_edits::sketch_id(&reading);
@@ -864,7 +867,7 @@ fn new_contour_over_saved_sketch_returns_both_editors_with_functional_history() 
     let saved = crate::sketch::tests::sketch_draft(&w.creates.sketch).expect("saved Sketch");
     w.open(&b_file);
     let b = w.sessions.tab();
-    w.open_height_form();
+    w.open_extrude_form();
     w.round(a);
     open_empty_form(&mut w);
     w.hold_quit_new();
@@ -1101,9 +1104,9 @@ fn native_new_recipe(root: &Path) {
     w.open(&root.join("a.fcad"));
     let a = w.sessions.tab();
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let af = w.feature();
-    w.edits.type_height(af, " 26x ");
+    w.type_distance(af, " 26x ");
     w.open(&root.join("b.fcad"));
     let b = w.sessions.tab();
     w.apply(22.);
@@ -1145,10 +1148,10 @@ fn native_new_recipe(root: &Path) {
             .published
     );
     let new_ids = super::super::super::checkpoints::ids_and_refs(&root.join("n-created.fcad"));
-    w.open_height_form();
+    w.open_extrude_form();
     let nf = w.feature();
-    w.edits.type_height(nf, "7");
-    assert!(w.apply_height_form());
+    w.type_distance(nf, "7");
+    assert!(w.apply_extrude_form());
     export_bytes(
         &w.sessions.export_path().expect("New"),
         &w.sessions.suggestion().expect("alias"),
@@ -1172,21 +1175,21 @@ fn native_new_recipe(root: &Path) {
     assert_eq!(format!("{:?}", w.creates.sketch), b_form);
     w.round(a);
     assert_eq!(
-        w.edits.typed(),
-        Some((Some(af), " 26x ")),
+        w.distance_draft(),
+        Some((af, " 26x ")),
         "underlying A form lost"
     );
     assert!(!w.sessions.dirty());
-    w.edits.type_height(af, "26");
-    assert!(w.apply_height_form());
+    w.type_distance(af, "26");
+    assert!(w.apply_extrude_form());
     export_bytes(
         &w.sessions.export_path().expect("A"),
         &w.sessions.suggestion().expect("alias"),
         root,
         "a-unsaved",
     );
-    w.open_height_form();
-    w.edits.type_height(af, " 99x ");
+    w.open_extrude_form();
+    w.type_distance(af, " 99x ");
     let private = w.private.path().to_path_buf();
     assert!(w.begin_quit());
     assert!(w.tabs.quit_new_question().is_none());
@@ -1236,9 +1239,9 @@ fn mixed_returned_new_creates_with_occt_without_solver_and_keeps_both_forms() {
     let mut w = Window::new(Drawn::Native, None);
     w.open(&file);
     let a = w.sessions.tab();
-    w.open_height_form();
+    w.open_extrude_form();
     let af = w.feature();
-    w.edits.type_height(af, " a literal ");
+    w.type_distance(af, " a literal ");
     assert!(w.begin_new());
     w.literal_new(NewContent::SamplePlate);
     w.hold_quit_new();
@@ -1247,7 +1250,7 @@ fn mixed_returned_new_creates_with_occt_without_solver_and_keeps_both_forms() {
     w.create_returned_form(NewContent::SamplePlate);
     assert!(!w.scene.catalogue.is_empty(), "OCCT picture never executed");
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(af), " a literal ")));
+    assert_eq!(w.distance_draft(), Some((af, " a literal ")));
 }
 
 #[test]

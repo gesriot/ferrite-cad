@@ -1,6 +1,7 @@
 # 18. Retire the 2D canvas forms
 
 **Status:** implemented. The creation, saved-curve and constraint canvas forms have been retired.
+[ADR 0020](0020-edit-saved-sweeps.md#retirement) retires the separate saved Revolve angle editor.
 
 ## Decision
 

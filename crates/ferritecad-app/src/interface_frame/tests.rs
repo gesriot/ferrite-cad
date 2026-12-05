@@ -51,10 +51,7 @@ fn install(
         &mut w.sessions,
         &mut w.tabs,
         &mut w.checkpoint_name,
-        tabs::Forms {
-            edits: &mut w.edits,
-            editor: &mut w.creates.sketch,
-        },
+        &mut w.creates.sketch,
         path,
         Ok(scene),
         bind,
@@ -192,13 +189,6 @@ impl WindowFrame {
             edits: &mut w.edits,
             stl_form: None,
             can_edit: true,
-            height: ferritecad_ui::HeightState {
-                running: false,
-                can_cancel: false,
-                apply: true,
-                copy: !dirty,
-                unsaved: dirty,
-            },
             held_back: dirty,
             document_outcome: &w.sessions.status,
             export: None,
@@ -340,8 +330,10 @@ fn text_positions(output: &egui::FullOutput, label: &str) -> Vec<egui::Pos2> {
             if !text.galley.text().starts_with(label) {
                 return None;
             }
-            let visible = text.visual_bounding_rect().intersect(shape.clip_rect);
-            (visible.width() > 3. && visible.height() > 9.).then(|| visible.center())
+            let bounds = text.visual_bounding_rect();
+            let visible = bounds.intersect(shape.clip_rect);
+            let readable = visible.height() > 9. || shape.clip_rect.contains_rect(bounds);
+            (visible.width() > 3. && readable).then(|| visible.center())
         })
         .collect()
 }
@@ -453,12 +445,32 @@ fn scenarios(
         collect("revision", i, frame.frame(vec![], None));
     }
     let w = &mut frame.window;
-    assert!(w.edits.begin_selected(
+    let source = w.scene.edit_source.as_ref().expect("current facts");
+    let row = source
+        .model_tree
+        .rows
+        .iter()
+        .find(|row| row.id.0 == form_feature)
+        .expect("extrusion row");
+    assert!(w.creates.sketch.sweeps.begin_edit(
         w.scene.document.as_deref().expect("open file"),
-        w.scene.edit_source.as_ref().expect("current facts"),
-        form_feature
+        source,
+        &w.scene.sketches,
+        row.id,
     ));
-    let at = frame.expose("extrusion", "Choose the existing extrusion to change:")[0];
+    let value = source
+        .expression_slot(form_feature, ExpressionSlot::ExtrudeDistance)
+        .expect("saved distance")
+        .expression
+        .value()
+        .to_string();
+    let label = frame.expose("sweep distance", "Distance (mm)")[0];
+    let at = frame
+        .frame(vec![], Some(&value))
+        .targets
+        .into_iter()
+        .find(|p| p.y > label.y)
+        .expect("visible distance below its label");
     for i in 0..samples + warmup {
         let point = egui::pos2(at.x + (i % 3) as f32, at.y);
         collect(

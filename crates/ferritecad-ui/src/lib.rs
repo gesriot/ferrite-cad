@@ -16,11 +16,9 @@
 //! event to them. What is added here is only the translation: which gesture
 //! calls which operation, and with what.
 
-mod edit;
 mod input;
 mod panels;
 
-pub use edit::{EditChoice, EditExtrudeForm, ExtrusionRow, HeightState, edit_extrude_panel};
 pub use input::{Hover, PointerButton, ViewportEvent, ViewportInput};
 pub use panels::{
     Activity, CANCEL_EXPORT, CREATE_DOCUMENT, Chosen, ConflictedSketch, ConflictingRule,

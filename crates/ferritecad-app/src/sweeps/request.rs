@@ -213,8 +213,7 @@ impl Draft {
         if self.full_turn {
             return Ok(RevolveExtent::FullTurn);
         }
-        // The saved-angle editor parses degrees, creates a constant, then
-        // asks the same persisted partial-angle invariant.
+        // Validate the converted radians against the document’s partial-angle bounds.
         let angle = Expression::constant(crate::sketch::number(&self.angle)?.to_radians())?;
         RevolveAngle::new(angle.value())?;
         Ok(RevolveExtent::Partial { angle })
@@ -345,4 +344,18 @@ pub(super) fn axes(presentation: &SketchPresentation) -> Vec<(RevolveAxis, Strin
         }
     }
     axes
+}
+
+#[cfg(test)]
+impl super::Editor {
+    /// The selected saved extrusion and its field exactly as left in the tab.
+    pub(crate) fn distance_draft(&self) -> Option<(ObjectId, &str)> {
+        let draft = &self.form.as_ref()?.draft;
+        (draft.kind == Kind::Extrude).then_some((draft.saved.as_ref()?.id, &draft.distance))
+    }
+
+    pub(crate) fn type_distance(&mut self, id: ObjectId, text: &str) {
+        assert_eq!(self.distance_draft().map(|(object, _)| object), Some(id));
+        text.clone_into(&mut self.form.as_mut().expect("extrusion form").draft.distance);
+    }
 }

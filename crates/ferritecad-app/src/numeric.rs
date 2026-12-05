@@ -13,8 +13,6 @@ pub(crate) enum Form {
     Cut,
     Fillet,
     Chamfer,
-    Height,
-    Angle,
     Radius,
     Distance,
 }
@@ -37,29 +35,6 @@ pub(crate) fn can_apply(
         && sessions.takes_form_apply()
 }
 
-/// An open sketch or sweep can submit while the Height editor is closed.
-/// Finish, sweep Apply and both request handlers check this guard.
-pub(crate) fn can_submit_sketch_or_sweep(
-    creates: &Creates,
-    loads: &Loads,
-    exports: &Exports,
-    edits: &edits::Edits,
-    sessions: &sessions::Sessions,
-) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && !edits.busy()
-}
-
-/// Both the Height button and its handler allow the open Height editor to submit.
-pub(crate) fn can_apply_height(
-    creates: &Creates,
-    loads: &Loads,
-    exports: &Exports,
-    edits: &edits::Edits,
-    sessions: &sessions::Sessions,
-) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && !creates.sketch.active()
-}
-
 /// Both Keep solids actions and their handler wait for any open editor to close.
 pub(crate) fn can_keep_solids(
     creates: &Creates,
@@ -68,20 +43,7 @@ pub(crate) fn can_keep_solids(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && !creates.sketch.active() && !edits.busy()
-}
-
-/// Shared by the saved Revolve angle form's Apply button and its request handler.
-pub(crate) fn can_apply_angle(
-    creates: &Creates,
-    loads: &Loads,
-    exports: &Exports,
-    edits: &edits::Edits,
-    sessions: &sessions::Sessions,
-) -> bool {
-    can_apply(creates, loads, exports, edits, sessions)
-        && creates.can_apply_angle()
-        && !edits.busy()
+    can_apply(creates, loads, exports, edits, sessions) && !creates.sketch.active()
 }
 
 /// Shared by the saved Cut form's Apply button and its request handler.
@@ -92,7 +54,7 @@ pub(crate) fn can_apply_cut(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_apply_cut() && !edits.busy()
+    can_apply(creates, loads, exports, edits, sessions) && creates.can_apply_cut()
 }
 
 /// Shared by the Cut creation form's Add button and its request handler.
@@ -103,7 +65,7 @@ pub(crate) fn can_add_cut(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_add_cut() && !edits.busy()
+    can_apply(creates, loads, exports, edits, sessions) && creates.can_add_cut()
 }
 
 /// Shared by the saved Fillet radius form's Apply button and its request handler.
@@ -114,9 +76,7 @@ pub(crate) fn can_apply_fillet_radius(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions)
-        && creates.can_apply_fillet_radius()
-        && !edits.busy()
+    can_apply(creates, loads, exports, edits, sessions) && creates.can_apply_fillet_radius()
 }
 
 /// Shared by the Fillet creation form's Add button and its request handler.
@@ -127,7 +87,7 @@ pub(crate) fn can_add_fillet(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_add_fillet() && !edits.busy()
+    can_apply(creates, loads, exports, edits, sessions) && creates.can_add_fillet()
 }
 
 /// Shared by the saved Chamfer distance form's Apply button and its request handler.
@@ -138,9 +98,7 @@ pub(crate) fn can_apply_chamfer_distance(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions)
-        && creates.can_apply_chamfer_distance()
-        && !edits.busy()
+    can_apply(creates, loads, exports, edits, sessions) && creates.can_apply_chamfer_distance()
 }
 
 /// Shared by the Chamfer creation form's Add button and its request handler.
@@ -151,9 +109,7 @@ pub(crate) fn can_add_chamfer(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions)
-        && creates.can_add_chamfer()
-        && !edits.busy()
+    can_apply(creates, loads, exports, edits, sessions) && creates.can_add_chamfer()
 }
 
 impl App {
@@ -228,8 +184,6 @@ impl App {
             Form::Cut => "cut.fcad",
             Form::Fillet => "fillet.fcad",
             Form::Chamfer => "chamfer.fcad",
-            Form::Height => "edited.fcad",
-            Form::Angle => "edited-revolve.fcad",
             Form::Radius => "edited-fillet.fcad",
             Form::Distance => "edited-chamfer.fcad",
         };
@@ -265,8 +219,6 @@ impl App {
                             Form::Cut => AppEvent::SketchEdited { generation, result },
                             Form::Fillet => AppEvent::SketchEdited { generation, result },
                             Form::Chamfer => AppEvent::SketchEdited { generation, result },
-                            Form::Height => AppEvent::Edited { generation, result },
-                            Form::Angle => AppEvent::RevolveAngleEdited { generation, result },
                             Form::Radius => AppEvent::FilletRadiusEdited { generation, result },
                             Form::Distance => {
                                 AppEvent::ChamferDistanceEdited { generation, result }

@@ -351,12 +351,7 @@ pub(crate) fn move_coordinate(ctx: &egui::Context, forms: &mut Forms, from: &str
     }
 }
 
-impl Forms {
-    pub(crate) fn set_test_session(&mut self, begin: bool, apply: bool, unsaved: bool) {
-        self.set_session(begin, unsaved);
-        self.viewport.set_apply(apply);
-    }
-}
+impl Forms {}
 
 fn polygon_joints(sketch: &Sketch) -> Vec<Option<[SketchPointRef; 2]>> {
     let curves = &sketch.curves;

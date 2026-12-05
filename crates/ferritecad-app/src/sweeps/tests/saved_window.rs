@@ -83,10 +83,7 @@ fn native_created_extrude_reopens_at_blind_ten_and_one_undo_restores_it() {
     let feature = feature_id(&added);
     assert!(apply(&mut w, added));
     let before = version(&w);
-    assert_eq!(
-        editors(&w, feature),
-        [ModelEdit::EditExtrude, ModelEdit::Height]
-    );
+    assert_eq!(editors(&w, feature), [ModelEdit::EditExtrude]);
     enter(&mut w, feature, ModelEdit::EditExtrude);
     let labels = text(&ui.settle(&mut w));
     for label in [
@@ -241,10 +238,7 @@ fn native_saved_revolve_turn_and_axis_are_editable_and_saved_line_reopens() {
         }]
     );
     assert!(apply(&mut w, change));
-    assert_eq!(
-        editors(&w, feature),
-        [ModelEdit::EditRevolve, ModelEdit::RevolveAngle]
-    );
+    assert_eq!(editors(&w, feature), [ModelEdit::EditRevolve]);
     enter(&mut w, feature, ModelEdit::EditRevolve);
     let label = "Line 5: (0, -5) → (0, 10) mm";
     choose(&mut ui, &mut w, "Sketch Y", label);

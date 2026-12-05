@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! §30U: the same tab/session/form owners as the window, without a window.
 use super::*;
-use crate::tabs::{FormCloseId, Forms};
+use crate::tabs::FormCloseId;
 
 impl Window {
     pub(crate) fn ask_form_close(&mut self) -> FormCloseId {
@@ -10,7 +10,7 @@ impl Window {
             &mut self.tabs,
             &self.sessions,
             &mut self.creates,
-            &mut self.edits,
+            &self.edits,
             &Loads::default(),
             &Exports::default(),
             &self.input,
@@ -18,14 +18,8 @@ impl Window {
         .expect("shown form")
     }
     pub(crate) fn back_from_form_close(&mut self, id: FormCloseId) -> bool {
-        self.tabs.cancel_form_close(
-            &mut self.sessions,
-            id,
-            &mut Forms {
-                edits: &mut self.edits,
-                editor: &mut self.creates.sketch,
-            },
-        )
+        self.tabs
+            .cancel_form_close(&mut self.sessions, id, &mut self.creates.sketch)
     }
     pub(super) fn confirm_form_close(&mut self, id: FormCloseId) {
         assert!(self.tabs.confirm_form_close(&self.sessions, id));
@@ -87,9 +81,9 @@ fn same_document_tabs_keep_literal_forms_and_history_until_their_own_close_succe
     let b = w.sessions.tab();
     assert_eq!(document_id(&a_file), document_id(&b_file));
     assert_ne!(a, b);
-    w.open_height_form();
+    w.open_extrude_form();
     let feature = w.feature();
-    w.edits.type_height(feature, " 2..6 ");
+    w.type_distance(feature, " 2..6 ");
     let b_base = w.sessions.export_source().expect("base");
     let b_private = w
         .sessions
@@ -105,7 +99,7 @@ fn same_document_tabs_keep_literal_forms_and_history_until_their_own_close_succe
             .contains("b.fcad")
     );
     assert!(w.back_from_form_close(id));
-    assert_eq!(w.edits.typed(), Some((Some(feature), " 2..6 ")));
+    assert_eq!(w.distance_draft(), Some((feature, " 2..6 ")));
     assert!(Arc::ptr_eq(
         &b_base,
         &w.sessions.export_source().expect("base")
@@ -151,7 +145,7 @@ fn same_document_tabs_keep_literal_forms_and_history_until_their_own_close_succe
         .is_err()
     );
     assert!(w.back_from_form_close(id));
-    assert_eq!(w.edits.typed(), Some((Some(feature), " 2..6 ")));
+    assert_eq!(w.distance_draft(), Some((feature, " 2..6 ")));
     let id = w.ask_form_close();
     w.confirm_form_close(id);
     w.decide_form_close(id);
@@ -183,13 +177,13 @@ fn cancelled_close_and_refused_saves_return_the_original_form_and_accepted_model
     w.open(&a_file);
     let a = w.sessions.tab();
     w.apply(18.0);
-    w.open_height_form();
+    w.open_extrude_form();
     let feature = w.feature();
-    w.edits.type_height(feature, " 26x ");
+    w.type_distance(feature, " 26x ");
     w.open(&b_file);
     let b = w.sessions.tab();
-    w.open_height_form();
-    w.edits.type_height(feature, " b ");
+    w.open_extrude_form();
+    w.type_distance(feature, " b ");
     w.round(a);
     let base = w.sessions.export_source().expect("base");
     let files = private_count(&w.sessions);
@@ -198,7 +192,7 @@ fn cancelled_close_and_refused_saves_return_the_original_form_and_accepted_model
         w.confirm_form_close(id);
         assert_eq!(w.sessions.replacing(choice), Replace::Stay);
         assert!(w.back_from_form_close(id));
-        assert_eq!(w.edits.typed(), Some((Some(feature), " 26x ")));
+        assert_eq!(w.distance_draft(), Some((feature, " 26x ")));
     }
     // Save As Cancel means no SavePlan or session operation starts.
     let id = w.ask_form_close();
@@ -226,7 +220,7 @@ fn cancelled_close_and_refused_saves_return_the_original_form_and_accepted_model
         let report = w.save_for_form_close(id, target);
         assert!(!report.published && report.continuation.is_none());
         assert!(w.back_from_form_close(id));
-        assert_eq!(w.edits.typed(), Some((Some(feature), " 26x ")));
+        assert_eq!(w.distance_draft(), Some((feature, " 26x ")));
     }
     // A Save cancelled before publication answers through the real save worker.
     let id = w.ask_form_close();
@@ -247,7 +241,7 @@ fn cancelled_close_and_refused_saves_return_the_original_form_and_accepted_model
     let report = w.sessions.finish_save(address, wait(&rx)).expect("answer");
     assert!(!report.published && report.continuation.is_none());
     assert!(w.back_from_form_close(id));
-    assert_eq!(w.edits.typed(), Some((Some(feature), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((feature, " 26x ")));
     assert!(!root.path().join("cancelled.fcad").exists());
     // External file replacement is a real Save conflict, never a model overwrite.
     let external = root.path().join("external.fcad");
@@ -261,22 +255,22 @@ fn cancelled_close_and_refused_saves_return_the_original_form_and_accepted_model
     assert_eq!(height_of(&a_file), 31.0);
     assert_eq!(height_in(&w.sessions), 18.0);
     assert!(w.sessions.dirty() && Arc::ptr_eq(&base, &w.sessions.export_source().expect("base")));
-    assert_eq!(w.edits.typed(), Some((Some(feature), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((feature, " 26x ")));
     assert_eq!(private_count(&w.sessions), files);
     w.round(b);
-    assert_eq!(w.edits.typed(), Some((Some(feature), " b ")));
+    assert_eq!(w.distance_draft(), Some((feature, " b ")));
     w.round(a);
     // Save-and-Close of an untitled model uses no-clobber Save As, accepted model only.
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
     w.create(ferritecad_jobs::NewDocument::SamplePlate(PlateSize {
         width: 80.,
         depth: 40.,
         height: 18.,
     }))
     .expect("Untitled");
-    w.open_height_form();
+    w.open_extrude_form();
     let feature = w.feature();
-    w.edits.type_height(feature, " 99x ");
+    w.type_distance(feature, " 99x ");
     let id = w.ask_form_close();
     w.confirm_form_close(id);
     assert_eq!(
@@ -292,9 +286,9 @@ fn cancelled_close_and_refused_saves_return_the_original_form_and_accepted_model
     w.close(id.tab()).expect("closed");
     assert_eq!(w.tabs.count(), 2);
     w.round(a);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, "still unapplied");
+    w.type_distance(f, "still unapplied");
     let id = w.ask_form_close();
     w.confirm_form_close(id);
     assert_eq!(
@@ -305,7 +299,7 @@ fn cancelled_close_and_refused_saves_return_the_original_form_and_accepted_model
     w.close(a).expect("explicit model Discard");
     assert_eq!(w.tabs.count(), 1);
     w.round(b);
-    assert_eq!(w.edits.typed(), Some((Some(f), " b ")));
+    assert_eq!(w.distance_draft(), Some((f, " b ")));
 }
 
 #[test]
@@ -317,12 +311,12 @@ fn close_decisions_are_once_only_and_address_the_tab_attempt_and_snapshot() {
     w.open(&file);
     let a = w.sessions.tab();
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let feature = w.feature();
-    w.edits.type_height(feature, "- ");
+    w.type_distance(feature, "- ");
     let old = w.ask_form_close();
     assert!(w.back_from_form_close(old));
-    w.edits.type_height(feature, " 2..6 ");
+    w.type_distance(feature, " 2..6 ");
     let new = w.ask_form_close();
     assert_ne!(old, new);
     assert!(!w.tabs.confirm_form_close(&w.sessions, old));
@@ -367,7 +361,7 @@ fn close_decisions_are_once_only_and_address_the_tab_attempt_and_snapshot() {
     assert_eq!(w.sessions.tab(), a);
     assert!(!w.tabs.decide_form_close(&w.sessions, new));
     assert!(w.back_from_form_close(new));
-    assert_eq!(w.edits.typed(), Some((Some(feature), " 2..6 ")));
+    assert_eq!(w.distance_draft(), Some((feature, " 2..6 ")));
     assert!(
         !w.sessions.takes_form_apply(),
         "restored original form must be held on newer base"
@@ -407,15 +401,23 @@ pub(super) fn form_families(quit: bool) {
     ] {
         let reading = crate::sketch_facts::read(path).expect("reading");
         let mut w = Window::new(Drawn::Mock, None);
-        w.sessions.adopt(
-            crate::sessions::test_open::open_in(w.private.path(), path, HistoryLimits::default())
+        if kind == "height" {
+            w.open(path);
+        } else {
+            w.sessions.adopt(
+                crate::sessions::test_open::open_in(
+                    w.private.path(),
+                    path,
+                    HistoryLimits::default(),
+                )
                 .expect("session"),
-        );
+            );
+        }
         match kind {
             "height" => {
-                w.open_height_form();
+                w.open_extrude_form();
                 let f = w.feature();
-                w.edits.type_height(f, " 1e999x ");
+                w.type_distance(f, " 1e999x ");
             }
             "vertices" => {
                 w.creates.sketch = crate::sketch::tests::typed_apply(
@@ -523,44 +525,26 @@ pub(super) fn form_families(quit: bool) {
             _ => unreachable!(),
         }
         let editor = format!("{:?}", w.creates.sketch);
-        let height = w.edits.typed().map(|(id, text)| (id, text.to_owned()));
+        let height = w.distance_draft().map(|(id, text)| (id, text.to_owned()));
         if quit {
             w.tabs.begin_quit();
             let id = w
                 .tabs
-                .ask_quit_form(
-                    &w.sessions,
-                    &mut Forms {
-                        edits: &mut w.edits,
-                        editor: &mut w.creates.sketch,
-                    },
-                )
+                .ask_quit_form(&w.sessions, &mut w.creates.sketch)
                 .expect("form");
             assert!(w.tabs.confirm_quit_form(&w.sessions, id));
-            assert!(
-                !w.creates.sketch.active() && !w.edits.form_open(),
-                "{kind} not parked"
-            );
+            assert!(!w.creates.sketch.active(), "{kind} not parked");
             w.tabs.abort_quit();
-            w.tabs.bring_back(
-                &mut w.sessions,
-                &mut Forms {
-                    edits: &mut w.edits,
-                    editor: &mut w.creates.sketch,
-                },
-            );
+            w.tabs.bring_back(&mut w.sessions, &mut w.creates.sketch);
         } else {
             let id = w.ask_form_close();
-            assert!(
-                !w.creates.sketch.active() && !w.edits.form_open(),
-                "{kind} not parked"
-            );
+            assert!(!w.creates.sketch.active(), "{kind} not parked");
             w.confirm_form_close(id);
             assert!(w.back_from_form_close(id));
         }
         assert_eq!(format!("{:?}", w.creates.sketch), editor, "{kind}");
         assert_eq!(
-            w.edits.typed().map(|(id, text)| (id, text.to_owned())),
+            w.distance_draft().map(|(id, text)| (id, text.to_owned())),
             height,
             "{kind}"
         );
@@ -605,9 +589,8 @@ pub(super) fn form_frame(
                 );
                 return;
             }
-            crate::in_tab_scope(ui, "tab-height", w.sessions.tab().key(), |ui| {
-                w.edits
-                    .draw_with(ui, false, None, ferritecad_ui::HeightState::default());
+            crate::in_tab_scope(ui, "tab-forms", w.sessions.tab().key(), |ui| {
+                w.creates.sketch.draw(ui, false, &w.sessions.status);
             });
         },
     );
@@ -657,17 +640,17 @@ fn real_close_buttons_name_unapplied_values_and_parked_fields_cannot_take_typing
     plate(&file, 12.);
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&file);
-    w.open_height_form();
+    w.open_extrude_form();
     let ctx = egui::Context::default();
     let feature = w.feature();
-    w.edits.type_height(feature, "12");
+    w.type_distance(feature, "12");
     for _ in 0..3 {
         form_frame(&mut w, &ctx, vec![]);
     }
     let out = form_frame(&mut w, &ctx, vec![]).0;
     click_form(&mut w, &ctx, centre(&out, "12"));
     form_frame(&mut w, &ctx, vec![egui::Event::Text("x ".into())]);
-    let original = w.edits.typed().expect("typed").1.to_owned();
+    let original = w.distance_draft().expect("typed").1.to_owned();
     assert_ne!(original, "12");
     let id = w.ask_form_close();
     for _ in 0..3 {
@@ -696,8 +679,8 @@ fn real_close_buttons_name_unapplied_values_and_parked_fields_cannot_take_typing
     form_frame(&mut w, &ctx, vec![]);
     form_frame(&mut w, &ctx, vec![egui::Event::Text("777".into())]);
     assert_eq!(
-        w.edits.typed(),
-        Some((Some(feature), original.as_str())),
+        w.distance_draft(),
+        Some((feature, original.as_str())),
         "focus from question edited the returned field"
     );
     let id = w.ask_form_close();
@@ -716,7 +699,7 @@ fn real_close_buttons_name_unapplied_values_and_parked_fields_cannot_take_typing
     w.confirm_form_close(id);
     assert!(w.tabs.form_close_question(&w.sessions).is_none());
     assert!(w.back_from_form_close(id));
-    assert_eq!(w.edits.typed(), Some((Some(feature), original.as_str())));
+    assert_eq!(w.distance_draft(), Some((feature, original.as_str())));
 }
 
 #[test]
@@ -729,12 +712,12 @@ fn a_refused_hidden_close_upload_keeps_both_forms() {
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&a);
     let tab = w.sessions.tab();
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " a x ");
+    w.type_distance(f, " a x ");
     w.open(&b);
-    w.open_height_form();
-    w.edits.type_height(f, " b x ");
+    w.open_extrude_form();
+    w.type_distance(f, " b x ");
     let probe = test_open::probe(w.tabs.hidden_sessions(tab).expect("hidden"));
     let (shapes, calls) = {
         let probe = probe.lock().expect("probe");
@@ -749,10 +732,10 @@ fn a_refused_hidden_close_upload_keeps_both_forms() {
         )
         .expect("answer");
     assert!(outcome.is_err() && after.is_none());
-    assert_eq!(w.edits.typed(), Some((Some(f), " b x ")));
+    assert_eq!(w.distance_draft(), Some((f, " b x ")));
     assert_eq!(probe.lock().expect("probe").live, shapes);
     w.round(tab);
-    assert_eq!(w.edits.typed(), Some((Some(f), " a x ")));
+    assert_eq!(w.distance_draft(), Some((f, " a x ")));
     let final_state = probe.lock().expect("probe");
     assert_eq!(final_state.live, shapes);
     assert_eq!(
@@ -774,9 +757,9 @@ fn mixed_close_with_occt_and_no_solver_keeps_the_form_on_cancel() {
     let mut w = Window::new(Drawn::Native, None);
     w.open(&file);
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " 26x ");
+    w.type_distance(f, " 26x ");
     let id = w.ask_form_close();
     w.confirm_form_close(id);
     assert_eq!(
@@ -784,7 +767,7 @@ fn mixed_close_with_occt_and_no_solver_keeps_the_form_on_cancel() {
         Replace::Stay
     );
     assert!(w.back_from_form_close(id));
-    assert_eq!(w.edits.typed(), Some((Some(f), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((f, " 26x ")));
     assert_eq!(height_in(&w.sessions), 18.);
 }
 
@@ -794,9 +777,9 @@ fn close_recipe(root: &Path) {
     w.open(&root.join("a.fcad"));
     let a = w.sessions.tab();
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " 26x ");
+    w.type_distance(f, " 26x ");
     w.open(&root.join("b.fcad"));
     let b = w.sessions.tab();
     let source = w.sessions.export_path().expect("B");
@@ -819,9 +802,9 @@ fn close_recipe(root: &Path) {
         Replace::Stay
     );
     assert!(w.back_from_form_close(id));
-    assert_eq!(w.edits.typed(), Some((Some(f), " 26x ")));
-    w.edits.type_height(f, "26");
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((f, " 26x ")));
+    w.type_distance(f, "26");
+    assert!(w.apply_extrude_form());
     let alias = w.sessions.suggestion().expect("alias");
     export_bytes(
         &w.sessions.export_path().expect("A"),
@@ -830,8 +813,8 @@ fn close_recipe(root: &Path) {
         "a-unsaved",
     );
     // Another unfinished form proves Save reads only the accepted 26 mm model.
-    w.open_height_form();
-    w.edits.type_height(f, " 99x ");
+    w.open_extrude_form();
+    w.type_distance(f, " 99x ");
     let private = w
         .sessions
         .private_directory()
@@ -980,9 +963,9 @@ fn close_request_preserves_foreground_work_and_gesture_holds() {
     plate(&file, 12.);
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&file);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " a x ");
+    w.type_distance(f, " a x ");
     let mut loads = Loads::default();
     let mut exports = Exports::default();
     let request = |w: &mut Window, loads: &Loads, exports: &Exports| {
@@ -990,7 +973,7 @@ fn close_request_preserves_foreground_work_and_gesture_holds() {
             &mut w.tabs,
             &w.sessions,
             &mut w.creates,
-            &mut w.edits,
+            &w.edits,
             loads,
             exports,
             &w.input,
@@ -998,7 +981,7 @@ fn close_request_preserves_foreground_work_and_gesture_holds() {
     };
     let kept = |w: &Window| {
         assert!(!w.tabs.closing_form());
-        assert_eq!(w.edits.typed(), Some((Some(f), " a x ")));
+        assert_eq!(w.distance_draft(), Some((f, " a x ")));
     };
     let g = w
         .sessions
@@ -1052,23 +1035,17 @@ fn close_request_preserves_foreground_work_and_gesture_holds() {
     assert!(request(&mut w, &loads, &exports).is_none());
     kept(&w);
     exports = Exports::default();
-    assert!(crate::creates::open_form(&mut w.creates, &mut w.input));
+    assert!(w.begin_new());
+    assert!(w.tabs.has_aside());
     assert!(request(&mut w, &loads, &exports).is_none());
+    w.answer_new(ferritecad_ui::NewChoice::Cancel);
     kept(&w);
-    w.creates = crate::creates::Creates::default();
     let source = w.sessions.export_path().expect("source");
     let reading = crate::sketch_facts::read(&source).expect("reading");
-    w.edits.type_height(f, "20");
-    let copy = w
-        .edits
-        .request(root.path().join("copy.fcad"))
-        .expect("copy");
-    w.edits.start(copy, |_, _, _| std::thread::spawn(|| {}));
+    crate::edits::tests::start_copy(&mut w.edits, &source, &reading);
     assert!(request(&mut w, &loads, &exports).is_none());
-    assert!(!w.tabs.closing_form());
+    kept(&w);
     w.edits.stop_all();
-    w.open_height_form();
-    w.edits.type_height(f, " a x ");
     w.input
         .handle(ViewportEvent::PointerMoved { x: 10., y: 10. }, false);
     w.input
@@ -1076,30 +1053,37 @@ fn close_request_preserves_foreground_work_and_gesture_holds() {
     assert!(request(&mut w, &loads, &exports).is_none());
     kept(&w);
     w.input.handle(ViewportEvent::GestureCancelled, false);
-    // A circle-centre handle in sketch mode holds Close as a line endpoint does.
-    assert!(crate::sketch::analytic_tests::begin_saved_circle(
-        &mut w.creates.sketch,
-        root.path()
-    ));
+    let draft_tab = w.sessions.tab();
+    let round = root.path().join("round.fcad");
+    crate::feature_tests::write_round(&round, [12.5, -7.25], &[10.5], 15.25, false);
+    w.open(&round);
+    assert!(w.tabs.has_draft(draft_tab));
+    let id = crate::sketch_mode::tests::curve_edits::sketch_id(
+        w.scene.edit_source.as_ref().expect("shown circle"),
+    );
+    crate::sketch_mode::tests::window::enter(&mut w, id, ferritecad_ui::ModelEdit::Sketch);
     let (ctx, at) = crate::sketch::analytic_tests::hold_handle(&mut w.creates.sketch);
     assert!(request(&mut w, &loads, &exports).is_none());
-    kept(&w);
+    assert!(w.tabs.has_draft(draft_tab));
     crate::sketch::analytic_tests::release_handle(&ctx, &mut w.creates.sketch, at);
     // A viewport pan also holds Close.
     crate::sketch::navigation_tests::hold_camera(&mut w.input);
     assert!(request(&mut w, &loads, &exports).is_none());
-    kept(&w);
+    assert!(w.tabs.has_draft(draft_tab));
     crate::sketch::navigation_tests::release_camera(&mut w.input);
-    w.creates.sketch.dismiss();
-    assert!(w.creates.sketch.begin_test_drawing(
-        &source,
-        &reading,
-        crate::sketch_mode::tests::curve_edits::sketch_id(&reading)
-    ));
+    let other = root.path().join("second.fcad");
+    plate(&other, 10.);
+    w.open(&other);
+    let id = crate::sketch_mode::tests::curve_edits::sketch_id(
+        w.scene.edit_source.as_ref().expect("shown plate"),
+    );
+    crate::sketch_mode::tests::window::enter(&mut w, id, ferritecad_ui::ModelEdit::Sketch);
     let (ctx, at) = crate::sketch::drag_tests::hold_vertex(&mut w.creates.sketch);
     assert!(request(&mut w, &loads, &exports).is_none());
-    kept(&w);
+    assert!(w.tabs.has_draft(draft_tab));
     crate::sketch::drag_tests::release_vertex(&ctx, &mut w.creates.sketch, at);
+    w.switch(draft_tab);
+    kept(&w);
     assert!(
         request(&mut w, &loads, &exports).is_some(),
         "idle forms should be offered Close"

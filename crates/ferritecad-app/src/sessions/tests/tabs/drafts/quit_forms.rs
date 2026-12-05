@@ -3,18 +3,12 @@
 use super::*;
 use crate::last_tabs::{Folder, LastTabs};
 use crate::restores::Restores;
-use crate::tabs::{Forms, QuitId};
+use crate::tabs::QuitId;
 
 impl Window {
     pub(crate) fn park_quit_form(&mut self) -> QuitId {
         self.tabs
-            .ask_quit_form(
-                &self.sessions,
-                &mut Forms {
-                    edits: &mut self.edits,
-                    editor: &mut self.creates.sketch,
-                },
-            )
+            .ask_quit_form(&self.sessions, &mut self.creates.sketch)
             .expect("Quit form")
     }
     pub(super) fn confirm_quit(&mut self) -> QuitId {
@@ -23,12 +17,7 @@ impl Window {
         id
     }
     pub(super) fn restore_after_quit(&mut self) {
-        crate::restore_window_quit(
-            &mut self.tabs,
-            &mut self.sessions,
-            &mut self.edits,
-            &mut self.creates,
-        );
+        crate::restore_window_quit(&mut self.tabs, &mut self.sessions, &mut self.creates);
     }
     pub(crate) fn stop_quit(&mut self) {
         self.tabs.abort_quit();
@@ -134,9 +123,9 @@ fn late_cancel_returns_all_forms_and_published_save_then_final_quit_cleans_up() 
     w.open(&a_file);
     let a = w.sessions.tab();
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " 26x ");
+    w.type_distance(f, " 26x ");
     let a_base = w.sessions.export_source().expect("A base");
     let a_files = private_count(&w.sessions);
     w.open(&b_file);
@@ -174,8 +163,8 @@ fn late_cancel_returns_all_forms_and_published_save_then_final_quit_cleans_up() 
     assert_eq!(folder.read().expect("list"), Some(old));
     w.round(a);
     assert_eq!(
-        w.edits.typed(),
-        Some((Some(f), " 26x ")),
+        w.distance_draft(),
+        Some((f, " 26x ")),
         "early confirmed A form destroyed"
     );
     assert!(!w.sessions.dirty());
@@ -230,9 +219,9 @@ fn deferred_discard_and_refused_saves_keep_forms_and_models() {
     w.open(&a_file);
     let a = w.sessions.tab();
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " 26x ");
+    w.type_distance(f, " 26x ");
     w.open(&b_file);
     let b = w.sessions.tab();
     w.apply(22.);
@@ -250,7 +239,7 @@ fn deferred_discard_and_refused_saves_keep_forms_and_models() {
     assert!(w.sessions.dirty());
     assert_eq!(height_in(&w.sessions), 18.);
     assert_eq!(std::fs::read(&a_file).expect("A"), original);
-    assert_eq!(w.edits.typed(), Some((Some(f), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((f, " 26x ")));
     for (target, cancelled) in [
         (SaveTarget::As(b_file.clone()), false),
         (
@@ -262,7 +251,7 @@ fn deferred_discard_and_refused_saves_keep_forms_and_models() {
         assert!(w.begin_quit());
         w.confirm_quit();
         assert!(!w.save_quit(target, cancelled).published);
-        assert_eq!(w.edits.typed(), Some((Some(f), " 26x ")));
+        assert_eq!(w.distance_draft(), Some((f, " 26x ")));
         assert_eq!(height_in(&w.sessions), 18.);
         assert!(w.sessions.dirty());
     }
@@ -281,7 +270,7 @@ fn deferred_discard_and_refused_saves_keep_forms_and_models() {
             .is_none()
     );
     w.stop_quit();
-    assert_eq!(w.edits.typed(), Some((Some(f), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((f, " 26x ")));
     let external = root.path().join("external.fcad");
     plate(&external, 31.);
     std::fs::copy(&external, &a_file).expect("external change");
@@ -290,18 +279,18 @@ fn deferred_discard_and_refused_saves_keep_forms_and_models() {
     assert!(!w.save_quit(SaveTarget::InPlace, false).published);
     assert_eq!(height_of(&a_file), 31.);
     assert_eq!(height_in(&w.sessions), 18.);
-    assert_eq!(w.edits.typed(), Some((Some(f), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((f, " 26x ")));
     // Untitled accepted plate has a saved-object form too; first Save writes only 18.
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
     w.create(ferritecad_jobs::NewDocument::SamplePlate(PlateSize {
         width: 80.,
         depth: 40.,
         height: 18.,
     }))
     .expect("Untitled");
-    w.open_height_form();
+    w.open_extrude_form();
     let u = w.feature();
-    w.edits.type_height(u, " 99x ");
+    w.type_distance(u, " 99x ");
     assert!(w.begin_quit());
     w.confirm_quit();
     w.tabs
@@ -319,19 +308,19 @@ fn deferred_discard_and_refused_saves_keep_forms_and_models() {
     );
     w.stop_quit();
     assert!(w.sessions.untitled() && w.sessions.dirty());
-    assert_eq!(w.edits.typed(), Some((Some(u), " 99x ")));
+    assert_eq!(w.distance_draft(), Some((u, " 99x ")));
     assert!(w.begin_quit());
     w.confirm_quit();
     assert!(!w.save_quit(SaveTarget::As(b_file), false).published);
     assert!(w.sessions.untitled());
-    assert_eq!(w.edits.typed(), Some((Some(u), " 99x ")));
+    assert_eq!(w.distance_draft(), Some((u, " 99x ")));
     assert!(w.begin_quit());
     w.confirm_quit();
     let file = root.path().join("untitled.fcad");
     assert!(w.save_quit(SaveTarget::As(file.clone()), false).published);
     w.stop_quit();
     assert_eq!(height_of(&file), 18.);
-    assert_eq!(w.edits.typed(), Some((Some(u), " 99x ")));
+    assert_eq!(w.distance_draft(), Some((u, " 99x ")));
     assert!(!w.sessions.dirty());
 }
 
@@ -343,9 +332,9 @@ fn form_and_model_answers_address_attempt_tab_and_snapshot_once() {
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&file);
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " - x ");
+    w.type_distance(f, " - x ");
     assert!(w.begin_quit());
     let old = w.park_quit_form();
     assert!(
@@ -397,12 +386,12 @@ fn form_and_model_answers_address_attempt_tab_and_snapshot_once() {
         "new snapshot used old authority"
     );
     w.stop_quit();
-    assert_eq!(w.edits.typed(), Some((Some(f), " - x ")));
+    assert_eq!(w.distance_draft(), Some((f, " - x ")));
     assert!(
         !w.sessions.takes_form_apply(),
         "stale original draft was rebuilt"
     );
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
     w.sessions.release_stale_draft();
     assert!(w.begin_quit());
     let id = w.tabs.ask_quit_model(&w.sessions).expect("new model");
@@ -428,14 +417,14 @@ fn switch_and_first_last_tabs_refusal_return_previously_confirmed_forms() {
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&a_file);
     let a = w.sessions.tab();
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " a x ");
+    w.type_distance(f, " a x ");
     w.open(&b_file);
     let b = w.sessions.tab();
-    w.open_height_form();
+    w.open_extrude_form();
     let bf = w.feature();
-    w.edits.type_height(bf, " b x ");
+    w.type_distance(bf, " b x ");
     w.round(a);
     assert!(w.begin_quit());
     w.confirm_quit();
@@ -447,7 +436,7 @@ fn switch_and_first_last_tabs_refusal_return_previously_confirmed_forms() {
     assert!(outcome.is_err() && after.is_none());
     w.restore_after_quit();
     assert!(!w.tabs.quitting());
-    assert_eq!(w.edits.typed(), Some((Some(f), " a x ")));
+    assert_eq!(w.distance_draft(), Some((f, " a x ")));
     // A cancelled switch and its late answer also return the early form.
     assert!(w.begin_quit());
     w.confirm_quit();
@@ -457,7 +446,7 @@ fn switch_and_first_last_tabs_refusal_return_previously_confirmed_forms() {
     w.sessions.cancel();
     assert!(w.deliver_switch(g, wait(&rx), Ok(())).is_none());
     w.restore_after_quit();
-    assert_eq!(w.edits.typed(), Some((Some(f), " a x ")));
+    assert_eq!(w.distance_draft(), Some((f, " a x ")));
     let folder = Folder::at(&root.path().join("tabs")).expect("folder");
     folder.publish(&LastTabs::default()).expect("prior");
     std::fs::remove_file(folder.descriptor()).expect("remove test descriptor");
@@ -469,11 +458,11 @@ fn switch_and_first_last_tabs_refusal_return_previously_confirmed_forms() {
         crate::QuitEnd::Stay(_)
     ));
     assert_eq!(w.tabs.count(), 2);
-    assert_eq!(w.edits.typed(), Some((Some(bf), " b x ")));
+    assert_eq!(w.distance_draft(), Some((bf, " b x ")));
     w.round(a);
     assert_eq!(
-        w.edits.typed(),
-        Some((Some(f), " a x ")),
+        w.distance_draft(),
+        Some((f, " a x ")),
         "first LastTabs refusal destroyed early form"
     );
     assert!(w.begin_quit());
@@ -488,9 +477,9 @@ fn real_quit_widgets_name_loss_back_and_repeat_preserve_literal_form() {
     plate(&file, 12.);
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&file);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " 2..6 ");
+    w.type_distance(f, " 2..6 ");
     let ctx = egui::Context::default();
     assert!(w.begin_quit());
     let id = w.park_quit_form();
@@ -520,7 +509,7 @@ fn real_quit_widgets_name_loss_back_and_repeat_preserve_literal_form() {
     );
     assert!(w.tabs.back_quit_form(&w.sessions, id));
     w.restore_after_quit();
-    assert_eq!(w.edits.typed(), Some((Some(f), " 2..6 ")));
+    assert_eq!(w.distance_draft(), Some((f, " 2..6 ")));
     assert!(w.begin_quit());
     let next = w.park_quit_form();
     assert!(!w.tabs.back_quit_form(&w.sessions, id));
@@ -537,7 +526,7 @@ fn real_quit_widgets_name_loss_back_and_repeat_preserve_literal_form() {
     );
     form_frame(&mut w, &ctx, vec![egui::Event::Text("999".into())]);
     w.stop_quit();
-    assert_eq!(w.edits.typed(), Some((Some(f), " 2..6 ")));
+    assert_eq!(w.distance_draft(), Some((f, " 2..6 ")));
 }
 
 #[test]
@@ -547,7 +536,7 @@ fn quit_keeps_foreground_new_export_and_gesture_holds() {
     plate(&file, 12.);
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&file);
-    w.open_height_form();
+    w.open_extrude_form();
     assert!(w.begin_quit());
     w.stop_quit();
     w.input
@@ -615,20 +604,18 @@ fn quit_keeps_foreground_new_export_and_gesture_holds() {
         &w.edits,
         &w.input
     ));
-    assert!(crate::creates::open_form(&mut w.creates, &mut w.input));
+    assert!(w.begin_new());
+    assert!(w.tabs.has_aside());
     assert!(w.begin_quit());
     w.stop_quit();
-    w.creates = crate::creates::Creates::default();
+    w.answer_new(ferritecad_ui::NewChoice::Cancel);
+    assert!(w.distance_draft().is_some());
     let source = w.sessions.export_path().expect("source");
     let reading = crate::sketch_facts::read(&source).expect("reading");
-    w.edits.type_height(w.feature(), "20");
-    let copy = w
-        .edits
-        .request(root.path().join("copy.fcad"))
-        .expect("copy");
-    w.edits.start(copy, |_, _, _| std::thread::spawn(|| {}));
+    crate::edits::tests::start_copy(&mut w.edits, &source, &reading);
     assert!(!w.begin_quit());
     w.edits.stop_all();
+    w.creates.sketch.dismiss();
     assert!(w.creates.sketch.begin_test_drawing(
         &source,
         &reading,
@@ -662,14 +649,14 @@ fn a_refused_quit_switch_upload_keeps_both_original_forms() {
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&a_file);
     let a = w.sessions.tab();
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " a ");
+    w.type_distance(f, " a ");
     w.open(&b_file);
     let b = w.sessions.tab();
-    w.open_height_form();
+    w.open_extrude_form();
     let bf = w.feature();
-    w.edits.type_height(bf, " b ");
+    w.type_distance(bf, " b ");
     w.round(a);
     assert!(w.begin_quit());
     w.confirm_quit();
@@ -689,10 +676,10 @@ fn a_refused_quit_switch_upload_keeps_both_original_forms() {
         .expect("answer");
     assert!(outcome.is_err() && after.is_none());
     w.restore_after_quit();
-    assert_eq!(w.edits.typed(), Some((Some(f), " a ")));
+    assert_eq!(w.distance_draft(), Some((f, " a ")));
     assert_eq!(probe.lock().expect("probe").live, shapes);
     w.round(b);
-    assert_eq!(w.edits.typed(), Some((Some(bf), " b ")));
+    assert_eq!(w.distance_draft(), Some((bf, " b ")));
     let final_state = probe.lock().expect("probe");
     assert_eq!(final_state.live, shapes);
     assert_eq!(
@@ -715,9 +702,9 @@ fn native_cancelled_quit_returns_form_for_apply_export_save_and_final_quit() {
     w.open(&root.path().join("a.fcad"));
     let a = w.sessions.tab();
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " 26x ");
+    w.type_distance(f, " 26x ");
     w.open(&root.path().join("b.fcad"));
     let b = w.sessions.tab();
     let source = w.sessions.export_path().expect("B");
@@ -750,10 +737,10 @@ fn native_cancelled_quit_returns_form_for_apply_export_save_and_final_quit() {
     w.round(b);
     assert_eq!(format!("{:?}", w.creates.sketch), b_form);
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(f), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((f, " 26x ")));
     assert!(!w.sessions.dirty());
-    w.edits.type_height(f, "26");
-    assert!(w.apply_height_form());
+    w.type_distance(f, "26");
+    assert!(w.apply_extrude_form());
     let alias = w.sessions.suggestion().expect("alias");
     export_bytes(
         &w.sessions.export_path().expect("A"),
@@ -761,8 +748,8 @@ fn native_cancelled_quit_returns_form_for_apply_export_save_and_final_quit() {
         root.path(),
         "a-unsaved",
     );
-    w.open_height_form();
-    w.edits.type_height(f, " 99x ");
+    w.open_extrude_form();
+    w.type_distance(f, " 99x ");
     let private = w
         .sessions
         .private_directory()
@@ -807,9 +794,9 @@ fn mixed_quit_with_occt_without_solver_returns_form_on_cancel() {
     let mut w = Window::new(Drawn::Native, None);
     w.open(&file);
     w.apply(18.);
-    w.open_height_form();
+    w.open_extrude_form();
     let f = w.feature();
-    w.edits.type_height(f, " 26x ");
+    w.type_distance(f, " 26x ");
     assert!(w.begin_quit());
     w.confirm_quit();
     w.tabs.ask_quit_model(&w.sessions).expect("model");
@@ -818,7 +805,7 @@ fn mixed_quit_with_occt_without_solver_returns_form_on_cancel() {
         Replace::Stay
     );
     w.stop_quit();
-    assert_eq!(w.edits.typed(), Some((Some(f), " 26x ")));
+    assert_eq!(w.distance_draft(), Some((f, " 26x ")));
     assert_eq!(height_in(&w.sessions), 18.);
 }
 

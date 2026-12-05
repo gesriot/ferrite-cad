@@ -92,7 +92,7 @@ fn a_held_sketch_keeps_its_lines_and_selection_until_cancel() {
     assert!(w.creates.sketch.viewport.active());
     assert_eq!(curve_edits::curves(&w.creates.sketch), retained);
     assert_eq!(strokes(&mut w), [false, true, false, false]);
-    assert!(!crate::numeric::can_submit_sketch_or_sweep(
+    assert!(!crate::numeric::can_apply(
         &w.creates,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),

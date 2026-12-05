@@ -112,7 +112,7 @@ fn launch(window: &mut Window, command: Command) -> Result<Launch, String> {
         window.scene.edit_source.as_ref().expect("source"),
         &window.scene.sketches,
         &mut window.creates,
-        &mut window.edits,
+        &window.edits,
         &window.sessions,
         &window.tabs,
         &crate::Loads::default(),
@@ -789,27 +789,23 @@ fn parameters_park_with_their_tab_and_keep_the_existing_close_undo_checkpoint_gu
         &mut w.tabs,
         &w.sessions,
         &mut w.creates,
-        &mut w.edits,
+        &w.edits,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
         &w.input,
     )
     .expect("existing Close question");
     assert!(w.tabs.closing_form());
-    assert!(w.tabs.cancel_form_close(
-        &mut w.sessions,
-        close,
-        &mut crate::tabs::Forms {
-            edits: &mut w.edits,
-            editor: &mut w.creates.sketch,
-        }
-    ));
+    assert!(
+        w.tabs
+            .cancel_form_close(&mut w.sessions, close, &mut w.creates.sketch)
+    );
     assert_eq!(format!("{:?}", w.creates.sketch.parameters), state);
     let close = crate::ask_form_close(
         &mut w.tabs,
         &w.sessions,
         &mut w.creates,
-        &mut w.edits,
+        &w.edits,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
         &w.input,

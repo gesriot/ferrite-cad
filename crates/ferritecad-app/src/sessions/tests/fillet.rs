@@ -872,7 +872,7 @@ fn native_vertex_form_moves_a_filleted_side_and_keeps_refusals_atomic() {
         let path = session.export_path().expect("accepted");
         let reading = crate::sketch_facts::read(&path).expect("reading");
         let mut form = crate::sketch::Editor::default();
-        form.set_test_session(true, true, false);
+        form.viewport.set_apply(true);
         assert!(form.begin_test_drawing(&path, &reading, fillet.profile));
         let ctx = egui::Context::default();
         let to = if whole_side { "-4" } else { "30" };
@@ -925,7 +925,7 @@ fn native_vertex_form_moves_a_filleted_side_and_keeps_refusals_atomic() {
     let mut session = Sessions::default();
     session.adopt(crate::sessions::test_open::open(&plain).expect("plain"));
     let mut form = crate::sketch::Editor::default();
-    form.set_test_session(true, true, false);
+    form.viewport.set_apply(true);
     assert!(form.begin_test_drawing(&plain, &reading, sketch));
     let ctx = egui::Context::default();
     crate::sketch::tests::replace_one_in_form(&ctx, &mut form, "33", "31");

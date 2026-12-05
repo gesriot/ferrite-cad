@@ -279,16 +279,6 @@ impl Creates {
         self.held_new = None;
     }
 
-    /// The angle form is the caller of its own Apply, not an operation blocking it.
-    pub(crate) fn can_apply_angle(&self) -> bool {
-        !self.running()
-            && self.form.is_none()
-            && self.sketch.editing_saved_angle()
-            && !self.sketch.cuts.active()
-            && !self.sketch.fillets.active()
-            && !self.sketch.chamfers.active()
-    }
-
     /// The existing Cut form may Apply itself; every other form excludes it.
     pub(crate) fn can_apply_cut(&self) -> bool {
         !self.running() && self.form.is_none() && self.sketch.only_editing_cut()

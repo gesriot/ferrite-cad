@@ -38,7 +38,7 @@ fn open_action(w: &mut Window, asked: ModelAction) -> bool {
             &reading,
             &w.scene.sketches,
             &mut w.creates,
-            &mut w.edits,
+            &w.edits,
             &w.sessions,
             &w.tabs,
             &Loads::default(),
@@ -142,7 +142,7 @@ fn accepted_snapshot_tab_identity_stale_actions_and_form_history_are_preserved()
     crate::cuts::tests::enter_field(&ctx, &mut w.creates.sketch.cuts, "Radius (mm):", "1.625");
     crate::cuts::tests::click(&ctx, &mut w.creates.sketch.cuts, "Confirm draft numbers");
     let before = crate::cuts::tests::session_apply::draft_state(&w.creates.sketch);
-    let other = choose(&mut w, saved.base_feature, ModelEdit::Height);
+    let other = choose(&mut w, saved.base_feature, ModelEdit::EditExtrude);
     assert!(
         availability(
             &w.creates,
@@ -229,7 +229,7 @@ fn accepted_snapshot_tab_identity_stale_actions_and_form_history_are_preserved()
         "tree must follow the accepted snapshot, never the old file"
     );
     let current_tab = w.sessions.tab();
-    choose(&mut w, accepted_id, ModelEdit::Height);
+    choose(&mut w, accepted_id, ModelEdit::EditExtrude);
     w.apply(17.25);
     w.step(true);
     w.step(false);
@@ -262,18 +262,18 @@ fn navigation_open_uses_one_foreground_gesture_and_new_refusal() {
     let mut w = Window::new(Drawn::Mock, None);
     w.open(&path);
     let feature = w.feature();
-    let asked = choose(&mut w, feature, ModelEdit::Height);
+    let asked = choose(&mut w, feature, ModelEdit::EditExtrude);
     let g = w
         .sessions
         .begin_apply(|_, _, _| std::thread::spawn(|| {}))
         .expect("operation");
     assert!(!open_action(&mut w, asked));
-    assert!(!w.edits.form_open());
+    assert!(!w.creates.sketch.sweeps.active());
     w.sessions.finish_apply(g, Err(CadError::Cancelled));
     w.input
         .handle(ViewportEvent::PointerPressed(PointerButton::Primary), false);
     assert!(!open_action(&mut w, asked));
-    assert!(!w.edits.form_open());
+    assert!(!w.creates.sketch.sweeps.active());
     w.input.forget_pending();
     let mut loads = Loads::default();
     Window::begin_load(&mut loads, &path);
@@ -295,7 +295,7 @@ fn navigation_open_uses_one_foreground_gesture_and_new_refusal() {
     assert!(!open_action(&mut w, asked));
     w.answer_new(ferritecad_ui::NewChoice::Cancel);
     assert!(open_action(&mut w, asked));
-    assert_eq!(w.edits.typed(), Some((Some(feature), "12")));
+    assert_eq!(w.distance_draft(), Some((feature, "12")));
 }
 
 fn widget_frame(
@@ -607,7 +607,7 @@ fn native_fillet_chamfer_revolve_and_sketch_open_their_distinct_existing_routes(
             .object,
             ModelEdit::Chamfer,
         ),
-        (&rp, revolve, ModelEdit::RevolveAngle),
+        (&rp, revolve, ModelEdit::EditRevolve),
         (
             &rp,
             crate::sketch_mode::tests::curve_edits::sketch_id(&rs),

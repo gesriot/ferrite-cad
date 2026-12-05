@@ -262,7 +262,7 @@ fn distance_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
                 .expect("export");
             }
             3 => {
-                assert!(ed.begin(&path, &reading));
+                crate::edits::tests::start_copy(&mut ed, &path, &reading);
             }
             4 => {
                 // An existing Fillet's form beside this one: not its own form.

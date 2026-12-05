@@ -55,7 +55,7 @@ pub(crate) fn availability(
         return Err("Delete or Cancel the pending deletion before another command.");
     }
     let parameters = creates.sketch.parameters.active();
-    if edits.form_open() || (creates.sketch.saved_object_open() && !parameters) {
+    if creates.sketch.saved_object_open() && !parameters {
         return Err("Apply or Cancel the open form before opening another editor.");
     }
     let operation = if !crate::can_leave_tab(creates, loads, exports, edits, sessions, input)
@@ -109,20 +109,12 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
     }
     for (slot, action) in [
         (
-            ferritecad_document::ExpressionSlot::ExtrudeDistance,
-            ModelEdit::Height,
-        ),
-        (
             ferritecad_document::ExpressionSlot::FilletRadius,
             ModelEdit::Fillet,
         ),
         (
             ferritecad_document::ExpressionSlot::ChamferDistance,
             ModelEdit::Chamfer,
-        ),
-        (
-            ferritecad_document::ExpressionSlot::RevolveAngle,
-            ModelEdit::RevolveAngle,
         ),
     ] {
         if source
@@ -140,7 +132,6 @@ fn open_editor(
     source: &ExtrudeEditSource,
     accepted: &Accepted,
     creates: &mut Creates,
-    edits: &mut Edits,
     path: &std::path::Path,
 ) -> bool {
     let id = asked.row.0;
@@ -169,11 +160,9 @@ fn open_editor(
             .begin_edit(path, source, accepted, asked.row),
         ModelEdit::NewSketch => creates.sketch.viewport.begin_new(path, source, Some(id)),
         ModelEdit::Parameters => creates.sketch.parameters.begin(source),
-        ModelEdit::Height => edits.begin_selected(path, source, id),
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),
         ModelEdit::Fillet => creates.sketch.fillets.begin_radius(path, source, id),
         ModelEdit::Chamfer => creates.sketch.chamfers.begin_distance(path, source, id),
-        ModelEdit::RevolveAngle => creates.sketch.begin_angle_edit(path, source, id),
     }
 }
 
@@ -620,7 +609,7 @@ pub(crate) fn launch(
     source: &ExtrudeEditSource,
     accepted: &Accepted,
     creates: &mut Creates,
-    edits: &mut Edits,
+    edits: &Edits,
     sessions: &Sessions,
     tabs: &Tabs,
     loads: &Loads,
@@ -644,7 +633,6 @@ pub(crate) fn launch(
             source,
             accepted,
             creates,
-            edits,
             sessions.export_source().expect("checked document").path(),
         ))),
         Command::DeleteWithDependents => {
@@ -747,7 +735,7 @@ impl crate::App {
             source,
             &live.scene.sketches,
             &mut self.creates,
-            &mut self.edits,
+            &self.edits,
             &self.sessions,
             &self.tabs,
             &self.loads,

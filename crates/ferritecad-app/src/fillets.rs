@@ -845,7 +845,7 @@ pub(crate) mod tests {
 
     /// §28B: the plate of [`plate`], with a §28A Fillet on its (33, 3.25)
     /// corner written by the shipped preparation and writer, and no kernel.
-    /// §28C's height form tests use it too.
+    /// The shared copy-worker tests use it too.
     /// A radius edit mints nothing: the worker's copy and the command line's
     /// are the same cells but for the stamp, and the exports the same bytes.
     pub(crate) fn same_radius_publication(path: &Path, ui: &Path, peer: &Path) {
@@ -975,7 +975,19 @@ pub(crate) mod tests {
             "publication goes to the ordinary async Open"
         );
         assert!(!editor.active());
+        editor.draft_load_finished(&path, false);
+        assert!(
+            !editor.active(),
+            "an unrelated load cannot restore the draft"
+        );
         editor.draft_load_finished(&ui, false);
+        let restored = editor
+            .fillets
+            .radius
+            .as_ref()
+            .expect("restored radius draft");
+        assert_eq!(restored.typed, "1.1875");
+        assert_eq!(restored.applied.as_deref(), Some("1.1875"));
         assert!(editor.fillets.active(), "a refused Open restores the draft");
         editor.draft_published(&ui);
         editor.draft_load_finished(&ui, true);

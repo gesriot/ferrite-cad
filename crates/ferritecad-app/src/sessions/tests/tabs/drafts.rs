@@ -24,11 +24,18 @@ mod quit_new;
 mod tree_commands;
 
 impl Window {
-    /// `App::begin_edit`: the height form on the shown tab's accepted version.
-    pub(in crate::sessions::tests::tabs) fn open_height_form(&mut self) {
-        let current = self.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        assert!(self.edits.begin(&current, &reading));
+    pub(super) fn distance_draft(&self) -> Option<(ObjectId, &str)> {
+        self.creates.sketch.sweeps.distance_draft()
+    }
+
+    pub(super) fn type_distance(&mut self, id: ObjectId, text: &str) {
+        self.creates.sketch.sweeps.type_distance(id, text);
+    }
+
+    /// Open the selected extrusion in the shown tab's accepted scene.
+    pub(in crate::sessions::tests::tabs) fn open_extrude_form(&mut self) {
+        let id = self.feature();
+        crate::sketch_mode::tests::window::enter(self, id, ferritecad_ui::ModelEdit::EditExtrude);
     }
 
     /// The window's `can_leave_tab`, for this window with nothing else running.
@@ -43,31 +50,25 @@ impl Window {
         )
     }
 
-    /// `App::apply_height` and the answers it leads to: the shown tab's form,
-    /// through the height form's availability, the edit worker on the mock
-    /// kernel, the picture and the arrival; an accepted version ends the form, as
-    /// the window's `SceneStaged` handler does. `false` when nothing started.
-    fn apply_height_form(&mut self) -> bool {
-        let offer = crate::height_state(
-            &self.edits,
-            &self.sessions,
+    /// Submit the tab's visible sweep through its normal Apply gate and session.
+    fn apply_extrude_form(&mut self) -> bool {
+        let available = crate::numeric::can_apply(
             &self.creates,
             &Loads::default(),
             &Exports::default(),
+            &self.edits,
+            &self.sessions,
         );
-        if !offer.apply {
-            return false;
-        }
-        let Some(request) = self.edits.apply_request() else {
+        self.creates.sketch.sweeps.set_apply(available);
+        crate::sketch::tests::press(&mut self.creates.sketch, "Apply");
+        let Some(request) = self.creates.sketch.sweeps.take_request() else {
             return false;
         };
         self.accept(request);
         true
     }
 
-    /// One session step started by a form, accepted with its picture; then, as
-    /// the window's `SceneStaged` handler does, the height form ends (the other
-    /// forms ended in `present`).
+    /// Accept the session version and its picture through the window's arrival path.
     fn accept(&mut self, request: ferritecad_jobs::EditRequest) {
         let (tx, rx) = mpsc::channel();
         let generation = self
@@ -80,21 +81,14 @@ impl Window {
             panic!("the edit was not shown: {}", self.sessions.status);
         };
         self.show_staged(generation, path);
-        self.edits.cancel();
     }
 
     /// What the window's frame tells the open forms, from its own predicates.
     fn tell_forms(&mut self) {
         let (loads, exports) = (Loads::default(), Exports::default());
-        let sketch = crate::numeric::can_submit_sketch_or_sweep(
-            &self.creates,
-            &loads,
-            &exports,
-            &self.edits,
-            &self.sessions,
-        );
-        let unsaved = self.sessions.dirty();
-        self.creates.sketch.set_test_session(true, sketch, unsaved);
+        let sketch =
+            crate::numeric::can_apply(&self.creates, &loads, &exports, &self.edits, &self.sessions);
+        self.creates.sketch.viewport.set_apply(sketch);
     }
 
     /// Finish the shown sketch draft through the existing session apply route.
@@ -152,24 +146,24 @@ fn height_drafts_of_two_copies_stay_literal_and_apply_only_to_their_own_tab() {
     let b = w.sessions.tab();
     w.round(a);
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "-");
+    w.open_extrude_form();
+    w.type_distance(feature, "-");
     let files = (private_count(&w.sessions), private_count(w.hidden(b)));
     w.round(b);
-    assert_eq!(w.edits.typed(), None, "A's form came along to B");
+    assert_eq!(w.distance_draft(), None, "A's form came along to B");
     assert!(w.tabs.has_draft(a));
     assert_eq!(w.feature(), feature, "copies name the same extrusion");
-    w.open_height_form();
-    w.edits.type_height(feature, "33.0");
+    w.open_extrude_form();
+    w.type_distance(feature, "33.0");
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "-")));
+    assert_eq!(w.distance_draft(), Some((feature, "-")));
     assert!(w.tabs.has_draft(b) && !w.tabs.has_draft(a));
     for typed in ["", "1e999x", " 33.0 ", "-0", "-"] {
-        w.edits.type_height(feature, typed);
+        w.type_distance(feature, typed);
         w.round(b);
-        assert_eq!(w.edits.typed(), Some((Some(feature), "33.0")), "B kept");
+        assert_eq!(w.distance_draft(), Some((feature, "33.0")), "B kept");
         w.round(a);
-        assert_eq!(w.edits.typed(), Some((Some(feature), typed)), "A literal");
+        assert_eq!(w.distance_draft(), Some((feature, typed)), "A literal");
     }
     // Nothing was accepted: clean, no version made, no file written.
     assert!(!w.sessions.dirty() && !w.hidden(b).dirty());
@@ -177,22 +171,22 @@ fn height_drafts_of_two_copies_stay_literal_and_apply_only_to_their_own_tab() {
         (private_count(&w.sessions), private_count(w.hidden(b))),
         files
     );
-    assert!(!w.apply_height_form(), "an invalid draft is not a request");
+    assert!(!w.apply_extrude_form(), "an invalid draft is not a request");
     assert_eq!(height_in(&w.sessions), 12.0);
 
     // Apply after returning: A's own draft, into A only.
-    w.edits.type_height(feature, "27.5");
-    assert!(w.apply_height_form());
+    w.type_distance(feature, "27.5");
+    assert!(w.apply_extrude_form());
     assert_eq!(height_in(&w.sessions), 27.5);
     assert!(w.sessions.dirty());
-    assert_eq!(w.edits.typed(), None, "an accepted Apply ends the form");
+    assert_eq!(w.distance_draft(), None, "an accepted Apply ends the form");
     assert!(!w.hidden(b).dirty(), "B is not touched by A's Apply");
     assert_eq!(height_in(w.hidden(b)), 12.0);
     assert!(w.tabs.has_draft(b), "B's form waits in B");
     w.round(b);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "33.0")));
+    assert_eq!(w.distance_draft(), Some((feature, "33.0")));
     assert!(!w.sessions.dirty(), "a restored draft is not a change");
-    assert!(w.apply_height_form());
+    assert!(w.apply_extrude_form());
     assert_eq!(height_in(&w.sessions), 33.0);
 
     // Save writes the accepted model, never typed text, and only its own file.
@@ -200,16 +194,16 @@ fn height_drafts_of_two_copies_stay_literal_and_apply_only_to_their_own_tab() {
     assert_eq!(height_of(&b_file), 33.0);
     assert_eq!(std::fs::read(&a_file).expect("a"), originals.0);
     w.round(a);
-    w.open_height_form();
-    w.edits.type_height(feature, "40");
+    w.open_extrude_form();
+    w.type_distance(feature, "40");
     assert!(
         w.save(SaveTarget::InPlace).published,
         "Save works with a form"
     );
     assert_eq!(height_of(&a_file), 27.5, "Save wrote the accepted model");
     assert_eq!(
-        w.edits.typed(),
-        Some((Some(feature), "40")),
+        w.distance_draft(),
+        Some((feature, "40")),
         "and kept the form"
     );
     assert_ne!(std::fs::read(&b_file).expect("b"), originals.1);
@@ -362,15 +356,15 @@ fn running_work_holds_the_window_and_failed_or_foreign_answers_keep_both_drafts(
     w.open(&b_file);
     let b = w.sessions.tab();
     let feature_b = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature_b, "b-draft");
+    w.open_extrude_form();
+    w.type_distance(feature_b, "b-draft");
     w.round(a);
     let feature_a = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature_a, "a-draft");
+    w.open_extrude_form();
+    w.type_distance(feature_a, "a-draft");
     let kept = |w: &Window| {
         assert_eq!(w.sessions.tab(), a, "A stays shown");
-        assert_eq!(w.edits.typed(), Some((Some(feature_a), "a-draft")));
+        assert_eq!(w.distance_draft(), Some((feature_a, "a-draft")));
         assert!(w.tabs.has_draft(b));
         assert!(!w.sessions.busy());
     };
@@ -389,11 +383,13 @@ fn running_work_holds_the_window_and_failed_or_foreign_answers_keep_both_drafts(
     let request = {
         let current = w.sessions.export_path().expect("A");
         let reading = crate::sketch_facts::read(&current).expect("reading");
-        assert!(copying.begin(&current, &reading));
-        copying.type_height(feature_a, "20");
-        copying
-            .request(user.path().join("copy-out.fcad"))
-            .expect("a copy request")
+        crate::edits::tests::copy_request(
+            &current,
+            &reading,
+            feature_a,
+            20.0,
+            &user.path().join("copy-out.fcad"),
+        )
     };
     copying.start(request, |_, _, _| std::thread::spawn(|| {}));
     assert!(!leave(&w.creates, &copying, &w), "a copy worker holds it");
@@ -479,12 +475,12 @@ fn running_work_holds_the_window_and_failed_or_foreign_answers_keep_both_drafts(
     let (current, rx) = w.begin_switch(b, None);
     let current_scene = wait(&rx);
     assert!(w.deliver_switch(stale, stale_scene, Ok(())).is_none());
-    assert_eq!(w.edits.typed(), Some((Some(feature_a), "a-draft")));
+    assert_eq!(w.distance_draft(), Some((feature_a, "a-draft")));
     w.deliver_switch(current, current_scene, Ok(()))
         .expect("awaited")
         .0
         .expect("shown");
-    assert_eq!(w.edits.typed(), Some((Some(feature_b), "b-draft")));
+    assert_eq!(w.distance_draft(), Some((feature_b, "b-draft")));
     assert!(w.tabs.has_draft(a));
 
     // A late Apply answer addressed to A, with the generation B's own operation
@@ -517,7 +513,7 @@ fn running_work_holds_the_window_and_failed_or_foreign_answers_keep_both_drafts(
         Edited::Ignore
     );
     assert!(w.sessions.busy(), "B's slot is its own Apply's");
-    assert_eq!(w.edits.typed(), Some((Some(feature_b), "b-draft")));
+    assert_eq!(w.distance_draft(), Some((feature_b, "b-draft")));
     let Edited::Show(path) = w.sessions.finish_apply(own, answer) else {
         panic!("B's own answer: {}", w.sessions.status);
     };
@@ -526,7 +522,7 @@ fn running_work_holds_the_window_and_failed_or_foreign_answers_keep_both_drafts(
     assert!(w.tabs.has_draft(a), "A's draft is A's");
     assert!(!w.hidden(a).dirty());
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature_a), "a-draft")));
+    assert_eq!(w.distance_draft(), Some((feature_a, "a-draft")));
 }
 
 /// Closing and Quit never lose an open form, even over a clean model: the tab
@@ -543,9 +539,9 @@ fn close_and_quit_keep_an_open_form_even_over_a_clean_model() {
     w.open(&a_file);
     let a = w.sessions.tab();
     let a_private = w.sessions.private_directory().expect("A").to_path_buf();
-    w.open_height_form();
+    w.open_extrude_form();
     let feature = w.feature();
-    w.edits.type_height(feature, "21");
+    w.type_distance(feature, "21");
     w.open(&b_file);
     let b = w.sessions.tab();
     let form = |w: &Window| crate::form_open(&w.edits, &w.creates.sketch);
@@ -568,7 +564,7 @@ fn close_and_quit_keep_an_open_form_even_over_a_clean_model() {
         Some(CloseStep::Form)
     );
     assert_eq!(w.tabs.count(), 2, "nothing closed");
-    assert_eq!(w.edits.typed(), Some((Some(feature), "21")));
+    assert_eq!(w.distance_draft(), Some((feature, "21")));
 
     // Quit over clean tabs: the shown form refuses it; a hidden one stops the
     // pass once its tab is shown. Nothing is closed and nothing is applied.
@@ -598,7 +594,7 @@ fn close_and_quit_keep_an_open_form_even_over_a_clean_model() {
     assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Form);
     w.tabs.abort_quit();
     assert_eq!(w.tabs.count(), 2);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "21")));
+    assert_eq!(w.distance_draft(), Some((feature, "21")));
     assert_eq!(height_in(&w.sessions), 12.0, "nothing was applied");
 
     // An unsaved tab answered Discard does not end the pass before a clean tab
@@ -613,7 +609,7 @@ fn close_and_quit_keep_an_open_form_even_over_a_clean_model() {
 
     // The form done (Cancel), A closes, and takes only its own files with it.
     w.round(a);
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
     assert_eq!(
         w.tabs.close_step(&w.sessions, a, form(&w)),
         Some(CloseStep::Now)
@@ -637,8 +633,8 @@ fn a_draft_made_on_another_version_comes_back_held_and_is_never_applied() {
     w.open(&a_file);
     let a = w.sessions.tab();
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "27.5");
+    w.open_extrude_form();
+    w.type_distance(feature, "27.5");
     w.open(&b_file);
 
     // Behind the window's back: A's session accepts another version.
@@ -674,21 +670,21 @@ fn a_draft_made_on_another_version_comes_back_held_and_is_never_applied() {
         "{}",
         w.sessions.status
     );
-    assert_eq!(w.edits.typed(), Some((Some(feature), "27.5")), "kept");
+    assert_eq!(w.distance_draft(), Some((feature, "27.5")), "kept");
     assert!(!w.sessions.takes_form_apply());
-    assert!(!w.apply_height_form(), "no Apply is offered or started");
+    assert!(!w.apply_extrude_form(), "no Apply is offered or started");
     assert_eq!(height_in(&w.sessions), 20.0);
     // Cancel ends it; the window's frame then releases the hold.
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
     assert!(!crate::form_open(&w.edits, &w.creates.sketch));
     w.sessions.release_stale_draft();
-    w.open_height_form();
-    w.edits.type_height(feature, "22");
-    assert!(w.apply_height_form());
+    w.open_extrude_form();
+    w.type_distance(feature, "22");
+    assert!(w.apply_extrude_form());
     assert_eq!(height_in(&w.sessions), 22.0);
 }
 
-/// Two tabs' height forms have the same controls. Drawn the way the window draws
+/// Two tabs' saved Extrude forms have the same controls. Drawn the way the window draws
 /// them (`in_tab_scope` with the shown tab's key), keyboard focus in A's field
 /// does not carry typing into B's field when B is shown.
 #[test]
@@ -699,15 +695,17 @@ fn the_same_control_in_two_tabs_shares_no_focus_or_text() {
         ferritecad_document::ExpressionSlot::ExtrudeDistance,
     )
     .object;
-    let mut a = crate::edits::Edits::default();
-    let mut b = crate::edits::Edits::default();
-    for edits in [&mut a, &mut b] {
-        assert!(edits.begin(&path, &reading));
-        edits.type_height(feature, "12");
-    }
+    let open = || {
+        let mut w = Window::new(Drawn::Mock, None);
+        w.open(&path);
+        w.open_extrude_form();
+        w.type_distance(feature, "12");
+        w.creates.sketch
+    };
+    let (mut a, mut b) = (open(), open());
     let (tab_a, tab_b) = (TabId::default(), TabId::default());
     let ctx = egui::Context::default();
-    let frame = |edits: &mut crate::edits::Edits, tab: TabId, events: Vec<egui::Event>| {
+    let frame = |editor: &mut crate::sketch::Editor, tab: TabId, events: Vec<egui::Event>| {
         let mut out = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -718,9 +716,7 @@ fn the_same_control_in_two_tabs_shares_no_focus_or_text() {
                 ..Default::default()
             },
             |ui| {
-                crate::in_tab_scope(ui, "tab-height", tab.key(), |ui| {
-                    edits.draw_with(ui, false, None, ferritecad_ui::HeightState::default())
-                });
+                crate::in_tab_scope(ui, "tab-forms", tab.key(), |ui| editor.draw(ui, false, ""));
             },
         );
         out.textures_delta.clear();
@@ -753,14 +749,18 @@ fn the_same_control_in_two_tabs_shares_no_focus_or_text() {
         );
     }
     frame(&mut a, tab_a, vec![egui::Event::Text("5".into())]);
-    let typed_a = a.typed().expect("A").1.to_owned();
+    let typed_a = a.sweeps.distance_draft().expect("A").1.to_owned();
     assert_ne!(typed_a, "12", "A's field took the keyboard");
     // B is shown: its form, drawn where A's was, receives the next keys.
     frame(&mut b, tab_b, vec![]);
     frame(&mut b, tab_b, vec![egui::Event::Text("9".into())]);
     frame(&mut b, tab_b, vec![egui::Event::Text("9".into())]);
-    assert_eq!(b.typed(), Some((Some(feature), "12")), "B's text changed");
-    assert_eq!(a.typed().expect("A").1, typed_a);
+    assert_eq!(
+        b.sweeps.distance_draft(),
+        Some((feature, "12")),
+        "B's text changed"
+    );
+    assert_eq!(a.sweeps.distance_draft().expect("A").1, typed_a);
 }
 
 /// The sketch form of two copies keeps each tab's dragged vertices and its own
@@ -988,11 +988,12 @@ fn a_refused_switch_upload_keeps_both_drafts() {
     w.open(&a_file);
     let a = w.sessions.tab();
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "a");
+    w.open_extrude_form();
+    w.type_distance(feature, "a");
     w.open(&b_file);
-    w.open_height_form();
-    w.edits.type_height(feature, "b");
+    w.open_extrude_form();
+    let other = w.feature();
+    w.type_distance(other, "b");
     let probe = test_open::probe(w.tabs.hidden_sessions(a).expect("hidden"));
     let (shapes, calls) = {
         let probe = probe.lock().expect("probe");
@@ -1005,11 +1006,11 @@ fn a_refused_switch_upload_keeps_both_drafts() {
         .deliver_switch(generation, Ok(picture), Err(refused))
         .expect("awaited");
     assert!(outcome.is_err());
-    assert_eq!(w.edits.typed(), Some((Some(feature), "b")));
+    assert_eq!(w.distance_draft(), Some((other, "b")));
     assert!(w.tabs.has_draft(a) && !w.sessions.busy());
     assert_eq!(probe.lock().expect("probe").live, shapes);
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "a")));
+    assert_eq!(w.distance_draft(), Some((feature, "a")));
     let final_state = probe.lock().expect("probe");
     assert_eq!(final_state.live, shapes);
     assert_eq!(
@@ -1036,20 +1037,20 @@ fn mixed_drafts_switch_and_apply_with_occt_and_no_solver() {
     w.open(&a_file);
     let a = w.sessions.tab();
     let feature_a = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature_a, "18");
+    w.open_extrude_form();
+    w.type_distance(feature_a, "18");
     w.open(&b_file);
     let b = w.sessions.tab();
     let feature_b = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature_b, "19");
+    w.open_extrude_form();
+    w.type_distance(feature_b, "19");
     w.round(a);
     assert!(!w.scene.catalogue.is_empty(), "A is drawn by Open CASCADE");
-    assert_eq!(w.edits.typed(), Some((Some(feature_a), "18")));
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature_a, "18")));
+    assert!(w.apply_extrude_form());
     w.round(b);
-    assert_eq!(w.edits.typed(), Some((Some(feature_b), "19")));
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature_b, "19")));
+    assert!(w.apply_extrude_form());
     assert_eq!(height_in(&w.sessions), 19.0);
     assert_eq!(height_in(w.hidden(a)), 18.0);
 }
@@ -1095,8 +1096,8 @@ fn native_drafts_of_two_models_apply_after_returning_and_save_like_the_command_l
     w.open(&b_file);
     let b = w.sessions.tab();
     w.round(a);
-    w.open_height_form();
-    w.edits.type_height(feature, "9.5x");
+    w.open_extrude_form();
+    w.type_distance(feature, "9.5x");
     w.round(b);
     let current = w.sessions.export_path().expect("B");
     let reading = crate::sketch_facts::read(&current).expect("B");
@@ -1109,10 +1110,10 @@ fn native_drafts_of_two_models_apply_after_returning_and_save_like_the_command_l
     );
     w.creates.sketch = editor;
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "9.5x")), "literal");
-    assert!(!w.apply_height_form(), "the invalid string is not applied");
-    w.edits.type_height(feature, "9.5");
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature, "9.5x")), "literal");
+    assert!(!w.apply_extrude_form(), "the invalid string is not applied");
+    w.type_distance(feature, "9.5");
+    assert!(w.apply_extrude_form());
     assert_eq!(height_in(&w.sessions), 9.5);
     let current = w.sessions.export_path().expect("A");
     let reading = crate::sketch_facts::read(&current).expect("A");
@@ -1458,7 +1459,7 @@ fn compare_drafts_with_controls(root: &Path) {
             std::fs::write(r.join("a.fcad"), file(r, "b.fcad")).expect("w");
         },
     );
-    // The height form left open at Quit (30) must never reach the file.
+    // The Extrude form left open at Quit (30) must never reach the file.
     control(
         "open form applied",
         "a.fcad is not the command line's model",
@@ -1550,11 +1551,11 @@ fn native_tab_drafts_scenario_on_session_files_passes_the_comparator_and_its_con
     let a = w.sessions.tab();
     assert_eq!(w.open(&b_file), Opening::Load);
     let b = w.sessions.tab();
-    // 2: A's height form: `2..6`, not applied.
+    // 2: A's Extrude form: `2..6`, not applied.
     w.round(a);
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "2..6");
+    w.open_extrude_form();
+    w.type_distance(feature, "2..6");
     // 3: B's circle draft: centre −3.5, 4.3, temporary Radius with a solver, not finished.
     w.round(b);
     let current = w.sessions.export_path().expect("B");
@@ -1569,9 +1570,9 @@ fn native_tab_drafts_scenario_on_session_files_passes_the_comparator_and_its_con
     w.creates.sketch = editor;
     // 4: A shows `2..6` as typed; 26; Apply.
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
-    w.edits.type_height(feature, "26");
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature, "2..6")));
+    w.type_distance(feature, "26");
+    assert!(w.apply_extrude_form());
     // 5: A's vertices: both `80` made `90`, not applied.
     let current = w.sessions.export_path().expect("A");
     let reading = crate::sketch_facts::read(&current).expect("A");
@@ -1598,9 +1599,9 @@ fn native_tab_drafts_scenario_on_session_files_passes_the_comparator_and_its_con
         root,
         "a-unsaved",
     );
-    // 8: A's height form: 30, left open.
-    w.open_height_form();
-    w.edits.type_height(feature, "30");
+    // 8: A's Extrude form: 30, left open.
+    w.open_extrude_form();
+    w.type_distance(feature, "30");
     // 9: B: unsaved exports.
     w.round(b);
     let alias = w.sessions.suggestion().expect("alias");
@@ -1632,7 +1633,7 @@ fn native_tab_drafts_scenario_on_session_files_passes_the_comparator_and_its_con
     w.tabs.abort_quit();
     assert_eq!(w.tabs.order(), [a, b]);
     // 11: Cancel A's form; Quit: A asked → Save; the window ends.
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
     assert!(quit(&mut w));
     assert_eq!(w.tabs.quit_step(&w.sessions, form(&w)), QuitStep::Ask);
     assert!(w.save(SaveTarget::InPlace).published);

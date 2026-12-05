@@ -61,7 +61,6 @@ impl Window {
                 self.creates
                     .sketch
                     .draft_load_finished(&shown, outcome.is_ok());
-                self.edits.draft_load_finished(&shown, outcome.is_ok());
                 outcome
             }
             (true, Err(error)) => Err(error),
@@ -168,19 +167,11 @@ impl Window {
         assert_eq!(after, Some(After::Quit));
     }
 
-    /// The height form of the shown tab, opened and typed into, not applied.
+    /// Leave the selected extrusion's distance exactly as typed, without Apply.
     fn type_height(&mut self, text: &str) {
-        let current = self.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        assert!(self.edits.begin(&current, &reading));
-        self.edits.type_height(
-            ferritecad_fixtures::expression_slot(
-                &reading,
-                ferritecad_document::ExpressionSlot::ExtrudeDistance,
-            )
-            .object,
-            text,
-        );
+        self.open_extrude_form();
+        let feature = self.feature();
+        self.creates.sketch.sweeps.type_distance(feature, text);
     }
 }
 
@@ -255,7 +246,7 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
     w.show_for_quit(b);
     assert_eq!(w.tabs.quit_step(&w.sessions, true), QuitStep::Form);
     w.tabs.abort_quit();
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
     assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
     assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
     unchanged("a Quit given up at a form, the form since closed");
@@ -292,7 +283,7 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
     w.tabs.abort_quit();
     assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
     unchanged("an open form");
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
 
     // A hidden tab's form: the pass shows it and stops there, closing nothing.
     w.switch(b);
@@ -313,7 +304,7 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
     assert_eq!(w.end_quit(&mut restores), QuitEnd::NotEnded);
     unchanged("a hidden tab's form");
     assert_eq!(w.tabs.order(), [a, b, u1, u2]);
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
 
     // Cancel at a tab: the pass stops; a late end of the window publishes nothing.
     w.switch(a);
@@ -345,7 +336,6 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
     assert!(crate::open_new(
         &mut w.tabs,
         &mut w.sessions,
-        &mut w.edits,
         &mut w.creates,
         &mut w.input,
         |creates, input| crate::ask_new(creates, &Loads::default(), &Exports::default(), input),
@@ -368,9 +358,9 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
         ferritecad_ui::CloseFormChoice::Back
     ));
     crate::creates::answer_form(&mut w.creates, &mut w.input, NewChoice::Cancel);
-    crate::end_new(&mut w.tabs, &mut w.sessions, &mut w.edits, &mut w.creates);
+    crate::end_new(&mut w.tabs, &mut w.sessions, &mut w.creates);
     assert!(!w.tabs.has_aside());
-    w.edits.cancel();
+    w.creates.sketch.dismiss();
 
     // The pass to its end, from U2: Discard U2 (Untitled), Discard A (named, its
     // file as saved), Save As U1 during the pass. B is clean.
@@ -657,7 +647,7 @@ fn reopen_restores_saved_files_beside_open_tabs_in_order_and_shows_the_last_show
     // X kept its form and its unsaved change through all of it.
     assert!(w.tabs.has_draft(x));
     w.switch(x);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
+    assert_eq!(w.distance_draft(), Some((feature, "2..6")));
     assert!(w.sessions.dirty());
     assert_eq!(height_in(&w.sessions), 11.0);
 
@@ -691,7 +681,7 @@ fn reopen_restores_saved_files_beside_open_tabs_in_order_and_shows_the_last_show
 
     // X's draft is still X's; nothing wrote a file or the list.
     w.switch(x);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
+    assert_eq!(w.distance_draft(), Some((feature, "2..6")));
     assert_eq!(inputs.map(|f| bytes(f)), originals);
     assert_eq!(bytes(&folder.descriptor()), kept);
     // Not now hides the offer and its account; it opens and removes nothing.
@@ -887,7 +877,7 @@ fn stub_reopen_is_refused_at_the_picture_and_keeps_the_open_tab() {
     assert_eq!(w.reopen(&mut restores, |_| Ok(())), None);
     assert_eq!(w.tabs.order(), [x]);
     assert_eq!(w.sessions.tab(), x);
-    assert!(w.edits.typed().is_some(), "the form stayed");
+    assert!(w.distance_draft().is_some(), "the form stayed");
     let outcomes = restores.outcomes();
     assert!(
         matches!(&outcomes[0], Some(Outcome::Failed(_))),
