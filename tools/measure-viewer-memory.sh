@@ -30,8 +30,10 @@ PY
 )
 for scenario in "$@"; do
   export FCAD_MEMORY_STRESS_CASE="$scenario" FCAD_MEMORY_STRESS_OUTPUT="$out/$scenario.jsonl"
+  seconds=3600
+  if [[ $scenario == step ]]; then seconds=7200; fi
   python3 tools/watch-viewer-memory.py --log "$out/$scenario-guard.jsonl" --limit-mib 1536 \
-    --seconds 3600 -- /bin/bash -c 'source tools/occt/test-env.sh && exec "$@"' guarded \
+    --seconds "$seconds" -- /bin/bash -c 'source tools/occt/test-env.sh && exec "$@"' guarded \
     "$binary" --ignored --exact interface_frame::tests::stress::measure_viewer_memory \
     --nocapture --test-threads=1
   python3 - "$FCAD_MEMORY_STRESS_OUTPUT" <<'PYEND'

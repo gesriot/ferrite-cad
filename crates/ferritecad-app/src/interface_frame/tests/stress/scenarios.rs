@@ -202,7 +202,7 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
     match case {
         "open-close" => {
             plate_with_features(&file).expect("plate with Cut and Fillet");
-            log.cycles(f, 200, |f, _| {
+            log.cycles(f, 2000, |f, _| {
                 f.open_native(&file);
                 f.frame(vec![], None);
                 assert!(!f.window.scene.catalogue.is_empty());
@@ -218,12 +218,12 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             }
             let tabs = f.window.tabs.order().to_vec();
             assert_eq!(tabs.len(), 8);
-            log.cycles(f, 200, |f, i| {
+            log.cycles(f, 2000, |f, i| {
                 f.window.switch(tabs[(i - 1) % tabs.len()]);
                 f.frame(vec![], None);
             });
         }
-        "step" => log.cycles(f, 50, |f, _| {
+        "step" => log.cycles(f, 200, |f, _| {
             step_file(&file);
             f.open_native(&file);
             f.frame(vec![], None);
@@ -234,7 +234,7 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             ferritecad_fixtures::write_plate(&file).expect("plate");
             f.open_native(&file);
             let feature = f.extrusions()[0];
-            log.cycles(f, 200, |f, i| {
+            log.cycles(f, 2000, |f, i| {
                 f.distance(feature, 11 + i % 2);
                 f.frame(vec![], None);
             });
@@ -272,7 +272,7 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
                 .expect("frame sketch");
             window::enter(&mut f.window, drawing.sketch, ModelEdit::Sketch);
             f.frame(vec![], None);
-            log.cycles(f, 200, |f, i| {
+            log.cycles(f, 2000, |f, i| {
                 dragging::measured_drag(&mut f.window, end, if i % 2 == 0 { 8. } else { 15. });
                 f.frame(vec![], None);
             });
@@ -283,7 +283,7 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             let body = body(&Document::open(&file).expect("document")).expect("body");
             let stl = dir.join("plate.stl");
             let fbx = dir.join("plate.fbx");
-            log.cycles(f, 200, |f, _| {
+            log.cycles(f, 2000, |f, _| {
                 let lease = f.window.sessions.export_source().expect("accepted source");
                 let intent = exports::StlIntent {
                     document: lease.path().into(),
@@ -314,7 +314,7 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             let ids = f.extrusions();
             assert_eq!(ids.len(), 1000);
             let version = window::version(&f.window);
-            log.cycles(f, 200, |f, i| {
+            log.cycles(f, 2000, |f, i| {
                 f.sweep(ids[(i * 97) % ids.len()]);
                 let cancel = f.widget("sweep actions", "Cancel");
                 f.click(cancel);

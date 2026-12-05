@@ -215,12 +215,25 @@ fn record(
 ) {
     let (buffers, textures) = memory::live_resources();
     let (files, bytes) = files(frame.window.private.path());
+    let memory = platform::process_memory();
     let sample = json!({
         "case": case,
         "phase": phase,
         "iteration": i,
         "elapsed_s": start.elapsed().as_secs_f64(),
-        "phys_footprint": platform::footprint(),
+        "phys_footprint": memory.footprint,
+        "ledger": {
+            "graphics": memory.graphics,
+            "internal": memory.internal,
+            "compressed": memory.compressed,
+            "reusable": memory.reusable,
+            "purgeable_nonvolatile": memory.purgeable_nonvolatile,
+        },
+        "malloc": {
+            "size_in_use": memory.malloc.size_in_use,
+            "blocks_in_use": memory.malloc.blocks_in_use,
+            "size_allocated": memory.malloc.size_allocated,
+        },
         "occt_shapes": ferritecad_occt::process_shape_count(),
         "egui_textures": frame.ctx.tex_manager().read().num_allocated(),
         "buffers": buffers,

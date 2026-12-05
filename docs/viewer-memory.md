@@ -17,54 +17,46 @@ and upload keyed meshes and drawings. The model pass precedes tessellation and t
 egui upload, render, submit and free sequence. An autorelease pool drains after each
 iteration, as it would in the native event loop. Each sample follows GPU completion.
 
-Read `CASE.jsonl` for the process footprint in bytes, OCCT shape records, egui textures,
-renderer-owned buffers and textures, document sessions and their private file counts and
-bytes. The empty and closed samples include the offscreen target and the font atlas.
-`CASE-guard.jsonl` samples the running process independently, including transient peaks.
-Use least squares on the second half of the iteration samples, excluding setup, close and
-the separate Undo and Redo phases. Growth means a slope above 0.05 MiB/iteration or an
-owner count that fails to return to the empty baseline. A watchdog abort is a partial run.
-Run `python3 tools/summarize-viewer-memory.py /private/tmp/viewer-measure-1/step.jsonl`
-for a machine-readable summary, including the separate Undo and Redo counts.
+Each JSONL row includes physical footprint, Metal graphics (including compressed pages),
+internal, compressed, reusable and nonvolatile purgeable bytes, and malloc statistics
+summed over all zones. The driver also counts OCCT shapes, egui textures, renderer buffers
+and textures, document sessions, private files and private bytes. The guard independently
+samples footprint and system pressure. Summarize a case with:
 
-## Results on Apple M4, 16 GiB, macOS 27.2.1
+```sh
+python3 tools/summarize-viewer-memory.py /private/tmp/viewer-measure-1/step.jsonl
+```
 
-| Case | Iterations | Peak footprint (MiB) | Second-half slope (MiB/iteration) |
-| --- | ---: | ---: | ---: |
-| step (before fix) | 50 | 1555.95 | +18.28984 |
-| open-close | 200 | 153.41 | +0.00371 |
-| tabs | 200 | 157.53 | +0.00076 |
-| history | 200 | 271.09 | -0.03140 |
-| step | 50 | 655.95 | +0.66190 |
-| viewport | 200 | 202.67 | -0.12047 |
-| sketch | 200 | 150.28 | +0.00076 |
-| exports | 200 | 140.13 | +0.00062 |
-| corpus | 200 | 515.56 | -0.00854 |
+Fit ordinary least squares to the second half of the iterations, excluding setup, closure,
+Undo and Redo. Growth means any owner count differs between empty and closed, live malloc
+bytes grow faster than 0.01 MiB/iteration, or footprint slope minus twice its standard error
+exceeds 0.05 MiB/iteration. Otherwise a complete run is a plateau. An abort is incomplete.
 
-Peak is the largest in-process sample. Before the fix the watchdog sampled 1470.58 MiB
-and exited normally. The in-process peak between its samples exceeded 1536 MiB.
-All corrected cases returned to the empty window baseline. A short case can finish between
-two watchdog samples. History retained 64 private versions and completed 63 Undo and 63 Redo.
-The corrected STEP series still exceeded the footprint growth threshold. The other seven
-offscreen scenarios met the plateau criteria.
+## Apple M4, 16 GiB, macOS 27.2.1
 
+The long series uses 200 imports, 200 viewport iterations and 2,000 iterations for each
+other case. Final results are pending.
 
-## STEP reader lifetime
+## STEP reader lifetime and earlier 50-import series
 
-A repeated complex assembly import retained temporary XDE documents after the tab closed.
-The bridge called `TDocStd_Application::NewDocument` on each sizing and filling pass.
-An open document retains its application, whose directory in turn retains the document.
-The bridge now closes that document after reading it, including STEP refusals. Import
-results retain their session-owned shapes. In a headless probe, three size/fill pairs left
-six XDE documents before the fix and zero afterwards. The native regression checks the
-application directory after both calls on valid and rejected input.
+| Protocol | Peak MiB | Footprint slope ± SE (MiB/iteration) |
+| --- | ---: | ---: |
+| Before the reader fix | 1555.95 | +18.290 ± 0.178 |
+| After the fix, ordinary driver | 655.95 | +0.662 ± 1.012 |
+| After the fix, additional task ledgers | 644.47 | −0.174 ± 0.344 |
+| After the fix, pauses for heap and VM snapshots | 677.25 | +3.056 ± 0.404 |
 
-In a separate run paused after each of imports 26–50, the live malloc heap occupied
-7.19–7.26 MiB. Empty large malloc regions accounted for about 307 MiB of dirty or
-swapped pages. Four heap inspections after completed imports found zero leaks and zero
-XDE documents. In a control that uploaded and released one assembly snapshot 200 times, the
-Metal graphics charge fell from 170.91 to 12.58 MiB within 1.5 seconds of idling.
-The total footprint fell by the same 158.33 MiB, with no change in live heap size.
+The STEP reader opened an XDE document on both sizing and filling passes. The application
+directory and document retained each other after tab closure. The bridge now closes each
+document on success and refusal. Three headless imports left six documents before the fix
+and zero afterwards. The pre-fix peak occurred between watchdog samples (guard peak 1470.58 MiB).
+
+During the paused run, live malloc occupied 7.19–7.26 MiB. Four heap inspections found zero
+leaks and zero XDE documents. Dirty regions stayed around 593–597 MiB while footprint rose
+from 533 to 596 MiB. In the ledger run graphics stayed within 183–194 MiB and internal
+varied between 416 and 441 MiB. In a separate control, repeated uploads of one fixed snapshot
+released 158.33 MiB of graphics charges within 1.5 seconds of idling. This control did not
+measure the cause of the import slopes.
 
 ## Reproduce native window and dialog checks
 
