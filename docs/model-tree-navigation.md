@@ -240,7 +240,7 @@ No CUA query was made after Quit.
 
 The window demonstrated Body collapse/expand, exact early-Cut selection,
 Confirm/Undo/Redo of radius 1.375 -> 1.625, refusal to replace its open form with
-a saved Extrude editor, independent navigation of a same-UUID copy tab and retained
+a height editor, independent navigation of a same-UUID copy tab and retained
 Cut draft on return. Apply retained the selected UUID; actual unsaved STL/FBX,
 Undo STL, Redo and Save came from the window. Fillet radius 2.375, Chamfer
 distance 2.375, Revolve angle 210 and both distinct Sketch editors opened from

@@ -13,9 +13,9 @@
 //! accepted active session. A hidden tab has no picture: showing it builds one on
 //! a worker, and the tab becomes active in the same statement that shows it.
 //!
-//! §30P: a hidden tab keeps its saved-object editors as a [`Draft`]. Their
-//! values move into it, without copying or re-reading, in the
-//! statement that hides the tab, and given back in the one that shows it again.
+//! §30P: a hidden tab keeps its saved-object editors as a [`Draft`]. Their values
+//! move into it, never copied or re-read, in the statement that hides the tab, and
+//! come back in the one that shows it again.
 //!
 //! §30Q: New is opened over the shown tab without closing its forms: they are set
 //! aside as that tab's draft (the same [`Draft`], the same move) while New uses the
