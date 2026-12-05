@@ -5219,8 +5219,7 @@ impl App {
         );
     }
 
-    /// Opens the file a copy workflow has just published (Save new file… of an
-    /// edit form): its form went with the publication, so none is open now.
+    /// Opens a newly published copy after its form has closed.
     fn open(&mut self, path: PathBuf) {
         if self.creates.busy() || self.edits.running() {
             return;
