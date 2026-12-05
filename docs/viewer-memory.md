@@ -33,7 +33,7 @@ exceeds 0.05 MiB/iteration. Otherwise a complete run is a plateau. An abort is i
 
 ## Apple M4, 16 GiB, macOS 27.2.1
 
-Measured on `31279b09` using one release binary.
+Measured on `31279b09` using one release binary. Slopes and SE are in MiB/iteration. E = 0 shapes / 1 egui texture / 4 buffers / 1 target texture / 0 sessions / 0 files / 0 private bytes.
 
 | Case | Iterations | Peak MiB | Footprint slope ± SE | Lower bound | Live heap slope | Empty → closed | Guard peak MiB / pressure / exit | Result |
 | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
@@ -45,8 +45,6 @@ Measured on `31279b09` using one release binary.
 | sketch | 2000 | 141.36 | +0.00047 ± 1.558e-06 | +0.00047 | +0.00037 | E → E | 138.03 / 1 / 0 | plateau |
 | exports | 2000 | 145.74 | +0.00047 ± 3.512e-05 | +0.00040 | +0 | E → E | 136.09 / 1 / 0 | plateau |
 | corpus | 2000 | 543.63 | -0.00423 ± 0.0004989 | -0.00523 | +0.00106 | E → E | 529.20 / 1 / 0 | plateau |
-
-Slopes and SE are in MiB/iteration. E = 0 shapes / 1 egui texture / 4 buffers / 1 target texture / 0 sessions / 0 files / 0 private bytes.
 
 ## STEP reader lifetime and earlier 50-import series
 
@@ -97,4 +95,6 @@ repeat with `MallocStackLogging=1` on the viewer and run `malloc_history PID ADD
 
 System Events denied access to the live window on the measurement machine (error -1719).
 The three native interaction series remain open. The September memory incident has no
-recorded input or allocation trace that connects it to the STEP reader.
+recorded input or allocation trace that connects it to the STEP reader. Below the threshold,
+live malloc still rose linearly by about 4.4 KiB per open-close cycle (3.89 MiB empty, 12.72 MiB
+closed after 2000) and 0.4 KiB per sketch drag; the owners of both have not been identified.
