@@ -127,13 +127,6 @@ pub(in crate::sessions::tests::tabs) fn frame(
             active: *active,
         })
         .collect();
-    let height = crate::height_state(
-        &w.edits,
-        &w.sessions,
-        &w.creates,
-        &Loads::default(),
-        &Exports::default(),
-    );
     let model_available = crate::commands::availability(
         &w.creates,
         &w.edits,
@@ -163,7 +156,6 @@ pub(in crate::sessions::tests::tabs) fn frame(
         edits: &mut w.edits,
         stl_form: None,
         can_edit: true,
-        height,
         held_back: content.loud,
         document_outcome: &outcome,
         export: None,
@@ -194,7 +186,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
         activity: busy_activity(&line, &outcome, content.loud),
         sections,
         scene: Scene {
-            document: None,
+            document: w.scene.document.as_deref(),
             edit_source: w.scene.edit_source.as_ref(),
             definitions: &definitions,
             chosen_row: None,
@@ -255,6 +247,72 @@ fn texts(out: &egui::FullOutput, label: &str) -> Vec<egui::Rect> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn actions_on_a_document_with_both_sweeps_offer_no_separate_numeric_editor() {
+    use crate::curve_fixtures::{Drawing, put, rectangle};
+    use ferritecad_document::{
+        Body, Expression, ObjectPayload, Revolve, RevolveAxis, RevolveExtent, SolidOperation,
+    };
+    let mut f = Drawing::new(rectangle(), true);
+    let turn = ObjectId::new();
+    put(
+        &mut f.doc,
+        turn,
+        "Sector",
+        ObjectPayload::Revolve(Revolve {
+            profile: f.sketch,
+            regions: vec![],
+            axis: RevolveAxis::SketchY,
+            extent: RevolveExtent::Partial {
+                angle: Expression::constant(1.).expect("radians"),
+            },
+            operation: SolidOperation::NewBody,
+            previous: None,
+        }),
+    );
+    put(
+        &mut f.doc,
+        ObjectId::new(),
+        "Turned body",
+        ObjectPayload::Body(Body {
+            tip_feature: Some(turn),
+            rollback: None,
+        }),
+    );
+    let mut w = Window::new(Drawn::Mock, None);
+    w.open(&f.path);
+    let facts = w.scene.edit_source.as_ref().expect("accepted model");
+    for (id, slot) in [
+        (
+            f.feature,
+            ferritecad_document::ExpressionSlot::ExtrudeDistance,
+        ),
+        (turn, ferritecad_document::ExpressionSlot::RevolveAngle),
+    ] {
+        assert!(
+            facts
+                .expression_slot(id, slot)
+                .expect("editable slot")
+                .refusal
+                .is_none()
+        );
+    }
+    let ctx = egui::Context::default();
+    let out = settle(&mut w, &ctx, (1280., 1400.), 1., QUIET).out;
+    let labels = crate::sketch_mode::tests::widgets::text(&out);
+    assert!(
+        labels.iter().any(|label| label == "Parameters…"),
+        "{labels:?}"
+    );
+    let retired: Vec<_> = labels
+        .iter()
+        .filter(|label| {
+            label.as_str() == "Edit extrusion…" || label.starts_with("Edit Revolve angle ")
+        })
+        .collect();
+    assert_eq!(retired, Vec::<&String>::new());
 }
 
 fn pointer(at: egui::Pos2, down: Option<bool>) -> Vec<egui::Event> {
@@ -800,45 +858,20 @@ fn a_question_that_must_be_answered_first_leaves_the_layout_and_the_viewport_alo
 fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
     let mut w = Window::new(Drawn::Mock, None);
     let (_root, _paths) = open_plates(&mut w, &[12.0]);
-    w.open_height_form();
+    w.open_extrude_form();
     let ctx = egui::Context::default();
     let laid = settle(&mut w, &ctx, SCREEN, 1.0, QUIET);
 
-    // The extrusion, chosen by a real press on its row (the first thing drawn
-    // after the form's instruction).
-    let after = {
-        let mut seen = false;
-        laid.out
-            .shapes
-            .iter()
-            .find_map(|clipped| match &clipped.shape {
-                egui::epaint::Shape::Text(t) if seen => {
-                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
-                }
-                egui::epaint::Shape::Text(t)
-                    if t.galley.text() == "Choose the existing extrusion to change:" =>
-                {
-                    seen = true;
-                    None
-                }
-                _ => None,
-            })
-    }
-    .expect("the form lists its extrusion");
-    for step in [None, Some(true), Some(false)] {
-        let _ = frame(&mut w, &ctx, SCREEN, 1.0, pointer(after, step), QUIET);
-    }
-    let (feature, before) = {
-        let (feature, text) = w.edits.typed().expect("the height form is open");
-        (feature, text.to_owned())
-    };
-    assert!(feature.is_some(), "the extrusion was chosen");
-    let laid = settle(&mut w, &ctx, SCREEN, 1.0, QUIET);
-
-    // Into the "New distance" field, by a real press, and a real keystroke.
-    let label = texts(&laid.out, "New distance");
+    let (feature, value) = w.distance_draft().expect("edit form");
+    let before = value.to_owned();
+    assert_eq!(feature, w.feature(), "the selected extrusion");
+    let label = texts(&laid.out, "Distance (mm)");
     assert_eq!(label.len(), 1, "one distance field");
-    let field = label[0].right_center() + egui::vec2(40.0, 0.0);
+    let field = texts(&laid.out, &before)
+        .into_iter()
+        .find(|rect| rect.top() >= label[0].bottom())
+        .expect("distance in the text field")
+        .center();
     for step in [None, Some(true), Some(false)] {
         let _ = frame(&mut w, &ctx, SCREEN, 1.0, pointer(field, step), QUIET);
     }
@@ -853,7 +886,7 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
     let focused = ctx
         .memory(|memory| memory.focused())
         .expect("the field has focus");
-    let typed = w.edits.typed().expect("open").1.to_owned();
+    let typed = w.distance_draft().expect("open").1.to_owned();
     assert_ne!(typed, before, "the keystroke reached the field");
 
     // Groups above the editors appear (what the last New and the last dialog
@@ -877,6 +910,6 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
             Some(focused),
             "the field lost its identity when a group above it changed"
         );
-        assert_eq!(w.edits.typed().expect("open").1, typed);
+        assert_eq!(w.distance_draft().expect("open").1, typed);
     }
 }

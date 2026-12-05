@@ -470,11 +470,11 @@ STL и FBX после сопоставления identity, а CLI/UI FBX одн�
 JSON семи команд — §24D/§24D-1/§24F/§24G/§24I/§24J. Stdin/batch, произвольный редактор и STEP из UI остаются недоступны.
 
 
-## §24C: edit-extrude и Edit extrusion
+## §24C: edit-extrude и Edit Extrude
 
 | Операция | UI | CLI | Владелец |
 | --- | --- | --- | --- |
-| Изменить расстояние существующего constant Blind Extrude в новой копии той же модели | `Edit extrusion…` → явный UUID/имя, текущие mm → новое значение → `Save new file…` → обычный Open | `edit-extrude <source.fcad> --feature <uuid> --distance-mm <n> -o <new.fcad> [--expect-version <hash>] [--json]` | `ferritecad-jobs::edit_extrude_copy`; SQLite snapshot/version — document; геометрия — общий evaluator |
+| Изменить расстояние существующего constant Blind Extrude в новой копии той же модели | Выбрать фичу в дереве → **Edit Extrude…** → новое расстояние в мм → **Apply** → **Save As…** | `edit-extrude <source.fcad> --feature <uuid> --distance-mm <n> -o <new.fcad> [--expect-version <hash>] [--json]` | `ferritecad-jobs::edit_extrude_copy`; SQLite snapshot/version — document; геометрия — общий evaluator |
 
 В JSON v1 UUID берётся из `result.features[].feature_id`, версия — `result.content_version`.
 Текстовый `inspect` также печатает UUID в строке `feature.extrude` и `content version`.

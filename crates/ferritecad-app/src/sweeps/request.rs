@@ -62,6 +62,20 @@ enum Fields {
 }
 
 impl Saved {
+    fn matches_number(&self, text: &str, kind: Kind) -> bool {
+        if text == self.number {
+            return true;
+        }
+        let (Some(saved), Ok(value)) = (&self.expression, text.trim().parse::<f64>()) else {
+            return false;
+        };
+        let value = match kind {
+            Kind::Extrude => value,
+            Kind::Revolve => value.to_radians(),
+        };
+        value.to_bits() == saved.value().to_bits()
+    }
+
     pub fn formula(&self) -> Option<&str> {
         self.expression
             .as_ref()
@@ -199,8 +213,7 @@ impl Draft {
         if self.full_turn {
             return Ok(RevolveExtent::FullTurn);
         }
-        // The saved-angle editor parses degrees, creates a constant, then
-        // asks the same persisted partial-angle invariant.
+        // Validate the converted radians against the document’s partial-angle bounds.
         let angle = Expression::constant(crate::sketch::number(&self.angle)?.to_radians())?;
         RevolveAngle::new(angle.value())?;
         Ok(RevolveExtent::Partial { angle })
@@ -218,7 +231,7 @@ impl Draft {
         match &saved.fields {
             Fields::Extrude { end, reversed } => {
                 let distance_changed = matches!(self.end, End::Blind | End::Symmetric)
-                    && self.distance != saved.number;
+                    && !saved.matches_number(&self.distance, self.kind);
                 if self.end != *end || distance_changed {
                     let retained = saved.expression.as_ref().filter(|_| !distance_changed);
                     changes.push(EditChange::SetEndCondition {
@@ -240,7 +253,9 @@ impl Draft {
                         axis: self.axis,
                     });
                 }
-                if self.full_turn != *full || (!self.full_turn && self.angle != saved.number) {
+                if self.full_turn != *full
+                    || (!self.full_turn && !saved.matches_number(&self.angle, self.kind))
+                {
                     changes.push(EditChange::SetRevolveExtent {
                         object,
                         extent: self.extent()?,
@@ -329,4 +344,18 @@ pub(super) fn axes(presentation: &SketchPresentation) -> Vec<(RevolveAxis, Strin
         }
     }
     axes
+}
+
+#[cfg(test)]
+impl super::Editor {
+    /// The selected saved extrusion and its field exactly as left in the tab.
+    pub(crate) fn distance_draft(&self) -> Option<(ObjectId, &str)> {
+        let draft = &self.form.as_ref()?.draft;
+        (draft.kind == Kind::Extrude).then_some((draft.saved.as_ref()?.id, &draft.distance))
+    }
+
+    pub(crate) fn type_distance(&mut self, id: ObjectId, text: &str) {
+        assert_eq!(self.distance_draft().map(|(object, _)| object), Some(id));
+        text.clone_into(&mut self.form.as_mut().expect("extrusion form").draft.distance);
+    }
 }

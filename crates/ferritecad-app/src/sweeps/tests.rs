@@ -9,6 +9,10 @@ use ferritecad_types::StableEntityId;
 
 pub(crate) mod window;
 
+pub(crate) fn angle_text(editor: &Editor) -> &str {
+    &editor.form.as_ref().expect("open sweep").draft.angle
+}
+
 fn feature(change: &EditChange) -> &FeatureAddition {
     match change {
         EditChange::AddBody { feature, .. } | EditChange::AddFeature { feature, .. } => feature,

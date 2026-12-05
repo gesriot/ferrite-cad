@@ -34,7 +34,7 @@ names TabId, a never-reused scene acceptance epoch and row identity; the handler
 also checks the current pinned snapshot's DocumentVersion against the catalogue.
 Stale/foreign actions do nothing. Supported actions come from the same existing
 typed edit catalogues.
-Sketch geometry and constraints and Extrude height/Revolve angle remain distinct.
+Select a sketch to edit its geometry or constraints. Select an Extrude or Revolve to edit its sweep.
 The handler and widget use one availability result: finish/cancel an open form first,
 except that Parameters permits both deletion commands on a parameter row through all
 catalogue surfaces; foreground work, New, dialogs and gestures retain their exclusions.
@@ -193,7 +193,7 @@ python3 tools/watch-viewer-memory.py --log "$ROOT/watch.jsonl" --limit-mib 1536 
    the UUIDs and construction order with `facts.json`'s existing inspect/dump-graph
    output. Select the first Cut, expand UUID, explicitly **Edit Cut…**: its radius
    is 1.375. Type 1.625, **Confirm draft numbers**, use the form's Undo/Redo.
-   Select the base Extrude: **Edit height…** is unavailable with the open-form
+   Select the base Extrude: **Edit Extrude…** is unavailable with the open-form
    reason; the Cut's typed numbers and history remain. Re-select the Cut.
 2. **Open…** `work/copy.fcad`. It has the same DocumentId and object UUIDs but an
    independent selection/expansion. Return to cuts: the original Cut form remains
@@ -201,10 +201,11 @@ python3 tools/watch-viewer-memory.py --log "$ROOT/watch.jsonl" --limit-mib 1536 
    selected and the form closed. Export `unsaved.stl` and `unsaved.fbx` in ROOT
    before Save. Document **Undo**, export `undo.stl`; **Redo**, then **Save**.
 3. Open `work/fillets.fcad`, then `work/chamfer.fcad`, then `work/revolve.fcad`, in
-   that order. Select the stored Fillet/Chamfer/Revolve and explicitly open their
-   radius/distance/angle editor; verify the stored values, then Cancel. Select the
-   Revolve's Sketch reference: vertices and constraints are distinct actions;
-   open each in turn and Cancel. Simple selection must change no geometry pick.
+   that order. Select the Fillet and open its radius editor, select the Chamfer
+   and open its distance editor, then select the Revolve and choose **Edit Revolve…**.
+   Check the stored value and cancel each form. Select the Revolve's Sketch
+   reference: vertices and constraints are distinct actions; open each in turn
+   and Cancel. Simple selection must change no geometry pick.
    Existing definitions, Frame/Hide/Isolate and topology inspector remain reachable.
 4. Return to cuts and **Quit** normally. Open inserts after the active tab, so
    LastTabs is `cuts, fillets, chamfer, revolve, copy`, with cuts shown.

@@ -269,7 +269,7 @@ fn revolve_widgets(partial: bool, line_axis: bool) {
     let f = Drawing::new(curves, false);
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, f.sketch, ModelEdit::Revolve);
-    assert!(crate::numeric::can_submit_sketch_or_sweep(
+    assert!(crate::numeric::can_apply(
         &w.creates,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
@@ -590,36 +590,20 @@ fn sweep_lifecycle(editing: bool) {
     );
     let id = w
         .tabs
-        .ask_form_close(
-            &w.sessions,
-            &mut crate::tabs::Forms {
-                edits: &mut w.edits,
-                editor: &mut w.creates.sketch,
-            },
-        )
+        .ask_form_close(&w.sessions, &mut w.creates.sketch)
         .expect("fixture operation");
     assert!(!w.creates.sketch.active());
-    assert!(w.tabs.cancel_form_close(
-        &mut w.sessions,
-        id,
-        &mut crate::tabs::Forms {
-            edits: &mut w.edits,
-            editor: &mut w.creates.sketch
-        }
-    ));
+    assert!(
+        w.tabs
+            .cancel_form_close(&mut w.sessions, id, &mut w.creates.sketch)
+    );
     w.tabs.begin_quit();
     let id = w
         .tabs
-        .ask_quit_form(
-            &w.sessions,
-            &mut crate::tabs::Forms {
-                edits: &mut w.edits,
-                editor: &mut w.creates.sketch,
-            },
-        )
+        .ask_quit_form(&w.sessions, &mut w.creates.sketch)
         .expect("fixture operation");
     assert!(w.tabs.back_quit_form(&w.sessions, id));
-    crate::restore_window_quit(&mut w.tabs, &mut w.sessions, &mut w.edits, &mut w.creates);
+    crate::restore_window_quit(&mut w.tabs, &mut w.sessions, &mut w.creates);
     assert_eq!(
         w.creates
             .sketch
@@ -768,7 +752,7 @@ fn apply_requires_idle_and_enabled_owner_permission() {
     let f = Drawing::new(rectangle(), false);
     let mut w = open(&f.path, Drawn::Mock);
     enter(&mut w, f.sketch, ModelEdit::Extrude);
-    assert!(crate::numeric::can_submit_sketch_or_sweep(
+    assert!(crate::numeric::can_apply(
         &w.creates,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),

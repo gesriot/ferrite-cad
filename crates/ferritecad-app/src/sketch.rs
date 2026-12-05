@@ -9,7 +9,6 @@ pub(crate) mod dimension;
 pub(crate) mod grid;
 pub(crate) mod guide;
 pub(crate) mod ink;
-mod revolve_angle;
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
@@ -30,76 +29,35 @@ pub(crate) struct Editor {
     /// reason: they add to a Body's history (or change its one number) and read
     /// their own catalogue.
     pub(crate) chamfers: crate::chamfers::Editor,
-    /// Permission to open the saved angle form on the current session.
-    can_begin_angle: bool,
-    /// Unsaved changes withhold the retained numeric form's copy action.
-    unsaved: bool,
-    /// The saved partial-turn angle form and its local history.
-    angle: revolve_angle::Draft,
     /// Publication is complete, but its picture has not yet been accepted.
     /// Keep one recovery draft without preventing the ordinary async Open.
     published_draft: Option<(PathBuf, Box<Editor>)>,
 }
 
-/// How many confirmed angle checkpoints the numeric form keeps.
-const DRAFT_HISTORY: usize = 128;
-
-fn push_bounded<T>(stack: &mut Vec<T>, value: T) {
-    if stack.len() == DRAFT_HISTORY {
-        stack.remove(0);
-    }
-    stack.push(value);
-}
-
 impl Editor {
     pub(crate) fn only_editing_cut(&self) -> bool {
-        self.cuts.editing_saved()
-            && self.angle.editing_angle.is_none()
-            && !self.fillets.active()
-            && !self.chamfers.active()
+        self.cuts.editing_saved() && !self.fillets.active() && !self.chamfers.active()
     }
     /// §30I: the Add form of a Cut is the only form open.
     pub(crate) fn only_adding_cut(&self) -> bool {
-        self.cuts.adding()
-            && self.angle.editing_angle.is_none()
-            && !self.fillets.active()
-            && !self.chamfers.active()
+        self.cuts.adding() && !self.fillets.active() && !self.chamfers.active()
     }
     /// §30J: the Add form of a Fillet is the only form open.
     pub(crate) fn only_adding_fillet(&self) -> bool {
-        self.fillets.adding()
-            && self.angle.editing_angle.is_none()
-            && !self.cuts.active()
-            && !self.chamfers.active()
+        self.fillets.adding() && !self.cuts.active() && !self.chamfers.active()
     }
     pub(crate) fn only_editing_fillet_radius(&self) -> bool {
-        self.fillets.editing_radius()
-            && self.angle.editing_angle.is_none()
-            && !self.cuts.active()
-            && !self.chamfers.active()
+        self.fillets.editing_radius() && !self.cuts.active() && !self.chamfers.active()
     }
     /// §30K: the Add form of a Chamfer is the only form open.
     pub(crate) fn only_adding_chamfer(&self) -> bool {
-        self.chamfers.adding()
-            && self.angle.editing_angle.is_none()
-            && !self.cuts.active()
-            && !self.fillets.active()
+        self.chamfers.adding() && !self.cuts.active() && !self.fillets.active()
     }
     pub(crate) fn only_editing_chamfer_distance(&self) -> bool {
-        self.chamfers.editing_distance()
-            && self.angle.editing_angle.is_none()
-            && !self.cuts.active()
-            && !self.fillets.active()
-    }
-    fn outcome_line(ui: &mut egui::Ui, outcome: &str) {
-        if !outcome.is_empty() {
-            ui.separator();
-            ui.label(format!("Document: {outcome}"));
-        }
+        self.chamfers.editing_distance() && !self.cuts.active() && !self.fillets.active()
     }
     pub(crate) fn active(&self) -> bool {
-        self.angle.editing_angle.is_some()
-            || self.cuts.active()
+        self.cuts.active()
             || self.fillets.active()
             || self.chamfers.active()
             || self.parameters.active()
@@ -110,8 +68,6 @@ impl Editor {
         // What the window said about the session is not the draft's: it is said
         // again every frame, but a draft that is replaced must not forget it for
         // the frame in between.
-        let (begin, unsaved) = (self.can_begin_angle, self.unsaved);
-        let angle = self.angle.can_apply_angle;
         let cuts = self.cuts.session();
         let cuts_add = self.cuts.add_session();
         let fillets = self.fillets.session();
@@ -119,9 +75,6 @@ impl Editor {
         let chamfers = self.chamfers.session();
         let chamfers_add = self.chamfers.add_session();
         *self = Self::default();
-        self.can_begin_angle = begin;
-        self.angle.can_apply_angle = angle;
-        self.unsaved = unsaved;
         self.cuts.set_session(cuts.0, cuts.1, cuts.2);
         self.cuts.set_add(cuts_add);
         self.fillets.set_session(fillets.0, fillets.1, fillets.2);
@@ -129,12 +82,6 @@ impl Editor {
         self.chamfers
             .set_session(chamfers.0, chamfers.1, chamfers.2);
         self.chamfers.set_add(chamfers_add);
-    }
-    /// What the window tells the form each frame: whether Apply is possible and
-    /// whether unsaved changes withhold the copy workflow.
-    pub(crate) fn set_session(&mut self, can_begin: bool, unsaved: bool) {
-        self.can_begin_angle = can_begin;
-        self.unsaved = unsaved;
     }
     /// Saved-object forms describe the picture that was replaced and end here.
     /// Parameters reads each accepted version and keeps its unsubmitted text.
@@ -146,8 +93,7 @@ impl Editor {
     /// A form about a saved object of the open document is open: what a hidden
     /// tab keeps (§30P).
     pub(crate) fn saved_object_open(&self) -> bool {
-        self.angle.editing_angle.is_some()
-            || self.cuts.active()
+        self.cuts.active()
             || self.fillets.active()
             || self.chamfers.active()
             || self.parameters.active()
@@ -209,47 +155,11 @@ impl Editor {
             .id_salt("saved-sketch-actions")
             .max_height(180.)
             .show(ui, |ui| {
-                self.draw_choice_rows(ui, can_begin, path, source);
+                self.cuts.choices(ui, can_begin, path, source);
+                self.fillets.choices(ui, can_begin, path, source);
+                self.keep_solids.draw(ui, path, source);
+                self.chamfers.choices(ui, can_begin, path, source);
             });
-    }
-    fn draw_choice_rows(
-        &mut self,
-        ui: &mut egui::Ui,
-        can_begin: bool,
-        path: Option<&Path>,
-        source: Option<&ExtrudeEditSource>,
-    ) {
-        if !self.active() {
-            self.cuts.choices(ui, can_begin, path, source);
-            self.fillets.choices(ui, can_begin, path, source);
-            self.keep_solids.draw(ui, path, source);
-            self.chamfers.choices(ui, can_begin, path, source);
-        }
-        if self.active() {
-            return;
-        }
-        if let (Some(path), Some(source)) = (path, source) {
-            let rows = ferritecad_ui::ScrollRows::clipped(ui);
-            for choice in source
-                .expression_slots
-                .iter()
-                .filter(|s| s.slot == ferritecad_document::ExpressionSlot::RevolveAngle)
-            {
-                let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-                if rows.choice(
-                    ui,
-                    format!(
-                        "Edit Revolve angle {} — {}…",
-                        choice.name.as_deref().unwrap_or("Unnamed"),
-                        choice.object
-                    ),
-                    can_begin || self.can_begin_angle,
-                    refusal.map(String::as_str),
-                ) {
-                    self.begin_angle_edit(path, source, choice.object);
-                }
-            }
-        }
     }
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
         if self.sweeps.active() {
@@ -273,36 +183,11 @@ impl Editor {
         if self.chamfers.active() {
             self.chamfers.set_outcome(outcome);
             self.chamfers.draw(ui, running);
-            return;
         }
-        // Parameters is drawn with the current accepted source by the workspace.
-        if !self.active() || self.parameters.active() {
-            return;
-        }
-        crate::form_window(ui, "Edit saved Revolve angle")
-            .resizable(false)
-            .default_width(540.)
-            .show(ui.ctx(), |ui| self.draw_angle_draft(ui, running, outcome));
     }
 }
 
 pub(crate) fn finish_edit(
-    editor: &mut Editor,
-    edits: &mut crate::edits::Edits,
-    generation: u64,
-    result: Result<ferritecad_jobs::EditedDocument>,
-) -> Option<PathBuf> {
-    if edits.accepts(generation)
-        && let Ok(saved) = &result
-    {
-        editor.draft_published(&saved.destination);
-    }
-    edits.finish(generation, result)
-}
-
-/// Finish one Revolve angle edit at the application boundary (§27E), through
-/// the same publication and accepted-picture recovery as the other numeric forms.
-pub(crate) fn finish_angle_edit(
     editor: &mut Editor,
     edits: &mut crate::edits::Edits,
     generation: u64,
@@ -345,7 +230,7 @@ pub(crate) mod tests {
         let mut a = Editor::default();
         let mut b = Editor::default();
         for editor in [&mut a, &mut b] {
-            assert!(editor.begin_angle_edit(&path, &reading, id));
+            assert!(angle_apply::begin(editor, &path, &reading, id));
         }
         let ctx = egui::Context::default();
         let frame = |editor: &mut Editor, tab, events| {
@@ -386,20 +271,21 @@ pub(crate) mod tests {
             );
         }
         frame(&mut a, 1, vec![egui::Event::Text("5".into())]);
-        let typed_a = a.angle.angle_edit.clone();
+        let typed_a = angle_apply::draft_state(&a);
         assert_ne!(typed_a, "137.5", "A received keyboard input");
         frame(&mut b, 2, vec![]);
         frame(&mut b, 2, vec![egui::Event::Text("9".into())]);
         frame(&mut b, 2, vec![egui::Event::Text("9".into())]);
         assert_eq!(
-            b.angle.angle_edit, "137.5",
+            angle_apply::draft_state(&b),
+            "137.5",
             "A's focus edited B's floating form"
         );
-        assert_eq!(a.angle.angle_edit, typed_a);
+        assert_eq!(angle_apply::draft_state(&a), typed_a);
     }
 
     /// Move the matching sketch corner with real pointer input, or replace the
-    /// retained angle form's field through its text widget.
+    /// saved sweep's field through its text widget.
     pub(crate) fn replace_one_in_form(ctx: &egui::Context, e: &mut Editor, from: &str, to: &str) {
         if e.viewport.active() {
             crate::sketch_mode::tests::curve_edits::one_coordinate(e, from, to);
@@ -508,8 +394,7 @@ pub(crate) mod tests {
         let id = crate::sketch_mode::tests::curve_edits::sketch_id(&reading);
         assert!(creates.sketch.begin_test_drawing(&path, &reading, id));
         assert!(creates.busy(), "New and Open still wait for this form");
-        let ready =
-            numeric::can_submit_sketch_or_sweep(&creates, &loads, &exports, &edits, &sessions);
+        let ready = numeric::can_apply(&creates, &loads, &exports, &edits, &sessions);
         creates.sketch.viewport.set_apply(ready);
         let ctx = egui::Context::default();
         replace_in_form(&ctx, &mut creates.sketch, "33", "41.3");
@@ -525,7 +410,7 @@ pub(crate) mod tests {
                 .iter()
                 .any(|v| { v.start_mm == [41.3, 15.5] })
         );
-        assert!(numeric::can_submit_sketch_or_sweep(
+        assert!(numeric::can_apply(
             &creates, &loads, &exports, &edits, &sessions
         ));
         loads
@@ -535,7 +420,7 @@ pub(crate) mod tests {
                 |_, _| std::thread::spawn(|| {}),
             )
             .expect("load");
-        assert!(!numeric::can_submit_sketch_or_sweep(
+        assert!(!numeric::can_apply(
             &creates, &loads, &exports, &edits, &sessions
         ));
         loads.stop_all();
@@ -543,49 +428,12 @@ pub(crate) mod tests {
         sessions
             .begin_apply(|_, _, _| std::thread::spawn(|| {}))
             .expect("operation");
-        assert!(!numeric::can_submit_sketch_or_sweep(
+        assert!(!numeric::can_apply(
             &creates, &loads, &exports, &edits, &sessions
         ));
         sessions.stop_all();
         creates.sketch.dismiss();
         assert!(!creates.sketch.viewport.active());
-    }
-
-    #[test]
-    fn with_unsaved_changes_the_copy_workflow_is_withheld_but_apply_is_not() {
-        let (root, path, reading) = angle_apply::fixture();
-        let id = ferritecad_fixtures::expression_slot(
-            &reading,
-            ferritecad_document::ExpressionSlot::RevolveAngle,
-        )
-        .object;
-        let ctx = egui::Context::default();
-        let mut e = Editor::default();
-        e.set_session(true, true);
-        e.set_angle_apply(true);
-        assert!(e.begin_angle_edit(&path, &reading, id));
-        frame(&ctx, &mut e, vec![]);
-        replace_field(&ctx, &mut e, "137.5", "41.25");
-        let out = frame(&ctx, &mut e, vec![]);
-        assert!(
-            out.shapes.iter().any(|c| matches!(
-                &c.shape,
-                egui::Shape::Text(t) if t.galley.text().contains("unsaved changes")
-            )),
-            "the withheld copy workflow was not explained"
-        );
-        click(&ctx, &mut e, text_at(&out, "Save edited Revolve copy…"));
-        assert!(
-            e.take_angle_edit_request().is_none(),
-            "the copy workflow was reachable with unsaved changes"
-        );
-        let out = frame(&ctx, &mut e, vec![]);
-        click(&ctx, &mut e, text_at(&out, "Apply angle"));
-        assert!(
-            e.take_apply_angle_request().is_some(),
-            "Apply works while dirty"
-        );
-        drop(root);
     }
 
     #[test]
@@ -597,11 +445,11 @@ pub(crate) mod tests {
         )
         .object;
         let mut e = Editor::default();
-        assert!(e.begin_angle_edit(&path, &reading, id));
+        assert!(angle_apply::begin(&mut e, &path, &reading, id));
         assert!(e.active());
         e.finish_session_change();
         assert!(!e.active(), "a form about the replaced version survived");
-        assert!(e.take_apply_angle_request().is_none());
+        assert!(e.sweeps.take_request().is_none());
         let mut creates = crate::creates::Creates::default();
         let mut input = ferritecad_ui::ViewportInput::new();
         assert!(crate::ask_new(
@@ -614,6 +462,22 @@ pub(crate) mod tests {
         creates.sketch.finish_session_change();
         assert_eq!(creates.form().expect("New is still open").width, "32.50");
         drop(root);
+    }
+
+    pub(crate) fn form_labels(e: &mut Editor) -> Vec<String> {
+        let ctx = egui::Context::default();
+        frame(&ctx, e, vec![]);
+        frame(&ctx, e, vec![])
+            .shapes
+            .into_iter()
+            .filter_map(|shape| {
+                if let egui::Shape::Text(text) = shape.shape {
+                    Some(text.galley.text().to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     pub(super) fn frame(
@@ -636,9 +500,7 @@ pub(crate) mod tests {
         let reading = crate::sketch_facts::read(&current).expect("read");
         let id = crate::sketch_mode::tests::curve_edits::sketch_id(&reading);
         assert!(w.creates.sketch.begin_test_drawing(&current, &reading, id));
-        w.creates
-            .sketch
-            .set_test_session(true, true, w.sessions.dirty());
+        w.creates.sketch.viewport.set_apply(true);
         let out = frame(&egui::Context::default(), &mut w.creates.sketch, vec![]);
         assert!(!painted(&out, "Create sketch + Extrude…"));
         w.input
@@ -652,7 +514,7 @@ pub(crate) mod tests {
         assert!(w.creates.form().is_some());
         assert!(!w.creates.running(), "opening New does not start creation");
         assert!(w.answer_new(NewChoice::Cancel).is_none());
-        assert!(w.sessions.dirty() && w.creates.sketch.unsaved);
+        assert!(w.sessions.dirty());
         assert!(w.creates.sketch.viewport.take_request().is_none());
     }
     pub(super) fn frame_running(
@@ -733,34 +595,6 @@ pub(crate) mod tests {
         );
     }
     /// Clicks into the box on `label`'s row and replaces what it holds.
-    fn replace_box_on_row(
-        ctx: &egui::Context,
-        e: &mut Editor,
-        out: &egui::FullOutput,
-        column: f32,
-        label: &str,
-        value: &str,
-    ) {
-        let row = text_at(out, label).y;
-        click(ctx, e, egui::pos2(column + 40., row));
-        frame(
-            ctx,
-            e,
-            vec![
-                egui::Event::Key {
-                    key: egui::Key::A,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: egui::Modifiers::COMMAND,
-                },
-                egui::Event::Text(value.into()),
-            ],
-        );
-    }
-
-    /// A real source document with one saved analytic circle, and the accepted
-    /// reading of it that a form is allowed to take its facts from.
     fn saved_circle(root: &Path) -> (PathBuf, crate::sketch_facts::Source) {
         use crate::creates::tests::ferritecad;
         let source = root.join("original.fcad");
@@ -943,69 +777,9 @@ pub(crate) mod tests {
 
     /// Scrolls the saved-object actions until `label` is fully visible, then
     /// clicks it through real pointer input.
-    pub(super) fn click_saved_action(
-        ctx: &egui::Context,
-        e: &mut Editor,
-        path: &Path,
-        source: &ExtrudeEditSource,
-        label: &str,
-    ) {
-        let mut at = None;
-        for step in 0..40 {
-            let events = if step == 0 {
-                Vec::new()
-            } else {
-                vec![
-                    egui::Event::PointerMoved(egui::pos2(400., 200.)),
-                    egui::Event::MouseWheel {
-                        unit: egui::MouseWheelUnit::Point,
-                        phase: egui::TouchPhase::Move,
-                        delta: egui::vec2(0., -60.),
-                        modifiers: Default::default(),
-                    },
-                ]
-            };
-            let mut out = document_frame(ctx, e, path, source, events);
-            for _ in 0..10 {
-                out = document_frame(ctx, e, path, source, vec![]);
-            }
-            at = out.shapes.iter().find_map(|s| match &s.shape {
-                egui::Shape::Text(t)
-                    if t.galley.text() == label
-                        && s.clip_rect.contains_rect(t.visual_bounding_rect()) =>
-                {
-                    Some(t.visual_bounding_rect().center())
-                }
-                _ => None,
-            });
-            if at.is_some() {
-                break;
-            }
-        }
-        let at = at.unwrap_or_else(|| panic!("{label} must be reachable"));
-        document_frame(ctx, e, path, source, vec![egui::Event::PointerMoved(at)]);
-        for pressed in [true, false] {
-            document_frame(
-                ctx,
-                e,
-                path,
-                source,
-                vec![egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Default::default(),
-                }],
-            );
-        }
-    }
-
-    /// §27E through the real widgets: a saved sector's angle opens from its
-    /// own action while its Sketch stays refused, a full turn is refused in
-    /// the form, Apply/Undo/Redo move through the bounded history, and the
-    /// shared worker and the peer CLI publish the same copy.
+    /// An independently issued CLI edit and the shared copy worker publish the same sector.
     #[test]
-    fn native_revolve_angle_edit_widgets_worker_and_cli_publish_one_copy() {
+    fn native_revolve_angle_copy_worker_and_cli_publish_identical_models() {
         use crate::creates::tests::{ferritecad, read_semantics};
         use ferritecad_document::{Document, ObjectPayload, RevolveExtent};
         use ferritecad_kernel::OperationContext;
@@ -1074,91 +848,19 @@ pub(crate) mod tests {
                         if angle.value().to_degrees()==137.5)
         )));
 
-        let mut e = Editor::default();
-        let ctx = egui::Context::default();
-        click_saved_action(
-            &ctx,
-            &mut e,
-            &source,
-            &reading,
-            &format!("Edit Revolve angle Revolve1 — {feature}…"),
-        );
-        assert!(
-            e.angle.editing_angle.is_some(),
-            "the row opened the angle form"
-        );
-        for _ in 0..3 {
-            frame(&ctx, &mut e, vec![]);
-        }
-        let out = frame(&ctx, &mut e, vec![]);
-        let texts: Vec<String> = out
-            .shapes
-            .iter()
-            .filter_map(|c| match &c.shape {
-                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
-                _ => None,
-            })
-            .collect();
-        for wanted in [
-            "Edit saved Revolve angle",
-            "Saved partial Revolve · angle only · right-handed about the sketch +Y axis",
-            "Saved angle 137.5°",
-            "137.5",
-            "° (0.01–359.99, a full turn is not an angle)",
-        ] {
-            assert!(texts.iter().any(|t| t == wanted), "{wanted} in {texts:?}");
-        }
-        assert!(e.angle.angle_undo.is_empty() && e.angle.angle_redo.is_empty());
-
-        // A full turn is refused by the one angle policy, in the form.
-        replace_field(&ctx, &mut e, "137.5", "360");
-        let refusal = e.angle_edit_request().expect_err("full turn").to_string();
-        assert!(refusal.contains("state a full turn"), "{refusal}");
-        let out = frame(&ctx, &mut e, vec![]);
-        assert!(out.shapes.iter().any(|c| matches!(&c.shape,
-            egui::Shape::Text(t) if t.galley.text().contains("state a full turn"))));
-        assert!(
-            !out.shapes.iter().any(|c| matches!(&c.shape,
-            egui::Shape::Text(t) if t.galley.text() == "Save edited Revolve copy…")),
-            "no Save for a refused angle"
-        );
-        for bad in ["0", "-90", "359.995", "400", "NaN", "inf", "ninety"] {
-            e.angle.angle_edit = bad.into();
-            assert!(e.angle_edit_request().is_err(), "{bad} accepted");
-        }
-        e.angle.angle_edit = "360".into();
-
-        // Through 180°, applied, undone and redone through the real buttons.
-        replace_field(&ctx, &mut e, "360", "220");
-        let out = frame(&ctx, &mut e, vec![]);
-        click(&ctx, &mut e, text_at(&out, "Confirm draft numbers"));
-        assert_eq!(e.angle.angle_applied.as_deref(), Some("220"));
-        assert_eq!(e.angle.angle_undo, ["137.5"]);
-        let out = frame(&ctx, &mut e, vec![]);
-        click(&ctx, &mut e, text_at(&out, "Undo draft"));
-        assert_eq!(e.angle.angle_edit, "137.5");
-        let out = frame(&ctx, &mut e, vec![]);
-        click(&ctx, &mut e, text_at(&out, "Redo draft"));
-        assert_eq!(e.angle.angle_edit, "220");
-        // Applying the same number again adds no checkpoint.
-        e.apply_angle().expect("same angle");
-        assert_eq!(e.angle.angle_undo, ["137.5"]);
-        assert!(e.angle.angle_redo.is_empty());
-
-        let out = frame(&ctx, &mut e, vec![]);
-        click(&ctx, &mut e, text_at(&out, "Save edited Revolve copy…"));
-        let request = e.take_angle_edit_request().expect("submit");
-        assert_eq!(request.changes[0].object(), feature);
-        assert_eq!(
-            request.changes[0]
-                .expression()
-                .expect("numeric form contains an expression change")
-                .value(),
-            220.0_f64.to_radians()
-        );
-        assert_eq!(request.expected, reading.version);
-        let kept = (e.angle.angle_edit.clone(), e.angle.angle_undo.clone());
-
+        let request = EditRequest {
+            source: source.clone(),
+            destination: PathBuf::new(),
+            expected: reading.version,
+            changes: vec![
+                ferritecad_document::EditChange::constant(
+                    feature,
+                    ferritecad_document::ExpressionSlot::RevolveAngle,
+                    220.0_f64.to_radians(),
+                )
+                .expect("angle"),
+            ],
+        };
         let mut edits = crate::edits::Edits::default();
         for occupied in [true, false] {
             let mut request = request.clone();
@@ -1188,44 +890,21 @@ pub(crate) mod tests {
                 "a running job takes no second request"
             );
             assert!(
-                finish_angle_edit(
-                    &mut e,
-                    &mut edits,
-                    generation + 1,
-                    Err(CadError::input("stale response"))
-                )
-                .is_none(),
+                edits
+                    .finish(generation + 1, Err(CadError::input("stale response")))
+                    .is_none(),
                 "a reply for another request changes nothing"
             );
-            assert_eq!(
-                (e.angle.angle_edit.clone(), e.angle.angle_undo.clone()),
-                kept
-            );
             let (g, result) = rx.recv().expect("completed");
-            let path = finish_angle_edit(&mut e, &mut edits, g, result);
+            let path = edits.finish(g, result);
             if occupied {
                 assert!(path.is_none(), "a taken destination publishes nothing");
-                assert!(e.angle.editing_angle.is_some(), "and keeps the draft");
                 assert_eq!(
                     std::fs::read(root.path().join("occupied.fcad")).expect("sentinel"),
                     b"keep"
                 );
             } else {
-                let path = path.expect("published");
-                assert!(!e.active(), "published draft must not block async Open");
-                e.draft_load_finished(Path::new("another.fcad"), false);
-                assert!(!e.active(), "an unrelated load failure cannot restore it");
-                e.draft_load_finished(&path, false);
-                assert!(e.active(), "a failed Open restores the edited draft");
-                assert_eq!(
-                    (e.angle.angle_edit.clone(), e.angle.angle_undo.clone()),
-                    kept
-                );
-                assert_eq!(e.angle.angle_undo.len(), 1, "history survives failed Open");
-                e.draft_published(&path);
-                e.draft_load_finished(&path, true);
-                assert!(!e.active());
-                assert!(e.published_draft.is_none());
+                assert_eq!(path.expect("published"), root.path().join("ui.fcad"));
             }
         }
 
@@ -1556,39 +1235,6 @@ pub(crate) mod tests {
         );
     }
 
-    fn document_frame(
-        ctx: &egui::Context,
-        e: &mut Editor,
-        path: &Path,
-        source: &ExtrudeEditSource,
-        events: Vec<egui::Event>,
-    ) -> egui::FullOutput {
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(988., 768.),
-                )),
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                ferritecad_ui::toolbar(
-                    ui,
-                    ferritecad_ui::Activity {
-                        can_open: true,
-                        can_export: true,
-                        ..Default::default()
-                    },
-                );
-                e.draw_choices(ui, true, Some(path), Some(source));
-                e.draw(ui, false, "");
-                crate::edits::Edits::default().draw(ui, true, source.unavailable_reason());
-            },
-        );
-        out.textures_delta.clear();
-        out
-    }
     #[test]
     fn native_saved_sketch_draft_and_cli_preserve_same_model() {
         saved_sketch_and_cli(false);
@@ -1800,7 +1446,7 @@ pub(crate) mod tests {
     /// §28J, native: the widgets' request through the app's worker and the
     /// same edit through the shipped `edit` publish one document
     /// under two Fillets: every SQL cell equal with no identifier mapped, and
-    /// byte-identical STL and FBX. Copy failure recovery is covered by the retained angle form.
+    /// byte-identical STL and FBX. The Fillet radius test covers recovery after a failed Open.
     #[test]
     fn native_two_fillet_base_sketch_worker_and_cli_publish_the_same_part() {
         use crate::creates::tests::ferritecad;
@@ -1851,7 +1497,7 @@ pub(crate) mod tests {
     /// §28D, native: the widgets' request through the app's worker and the
     /// same edit through the shipped `edit` publish one document:
     /// every SQL cell equal with no identifier mapped (nothing is minted), and
-    /// byte-identical STL and FBX. Copy failure recovery is covered by the retained angle form.
+    /// byte-identical STL and FBX. The Fillet radius test covers recovery after a failed Open.
     #[test]
     fn native_fillet_base_sketch_widgets_worker_and_cli_publish_the_same_part() {
         use crate::creates::tests::ferritecad;
@@ -1939,7 +1585,7 @@ pub(crate) mod tests {
     /// §29C, native: the widgets' request through the app's worker and the same
     /// edit through the shipped `edit` publish one document: every
     /// SQL cell equal with no identifier mapped, and byte-identical STL and FBX.
-    /// Copy failure recovery is covered by the retained angle form.
+    /// Copy failure recovery is covered by the saved Fillet radius form.
     #[test]
     fn native_chamfer_base_sketch_widgets_worker_and_cli_publish_the_same_part() {
         use crate::creates::tests::ferritecad;

@@ -37,7 +37,7 @@ impl Ui {
             &w.input,
             self.confirmation.is_some(),
         );
-        let apply = crate::numeric::can_submit_sketch_or_sweep(
+        let apply = crate::numeric::can_apply(
             &w.creates,
             &crate::Loads::default(),
             &crate::exports::Exports::default(),
@@ -59,13 +59,6 @@ impl Ui {
                 edits: &mut w.edits,
                 stl_form: None,
                 can_edit: false,
-                height: ferritecad_ui::HeightState {
-                    running: false,
-                    can_cancel: false,
-                    apply: false,
-                    copy: false,
-                    unsaved: false,
-                },
                 held_back: false,
                 document_outcome: &w.sessions.status,
                 export: None,

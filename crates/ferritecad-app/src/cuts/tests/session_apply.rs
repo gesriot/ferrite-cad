@@ -271,7 +271,7 @@ fn cut_apply_busy_guard_proves_idle_request_then_excludes_other_work_and_forms()
                 .expect("export");
             }
             3 => {
-                assert!(ed.begin(&path, &reading));
+                crate::edits::tests::start_copy(&mut ed, &path, &reading);
             }
             _ => {
                 let form = std::mem::take(&mut c.sketch);

@@ -260,6 +260,8 @@ impl Editor {
                                 "Distance is the expression '{formula}'; change it in Parameters."
                             ));
                         } else {
+                            #[cfg(test)]
+                            crate::interface_frame::tests::reveal(ui, "sweep distance");
                             ui.label("Distance (mm)");
                             ui.text_edit_singleline(&mut draft.distance);
                         }

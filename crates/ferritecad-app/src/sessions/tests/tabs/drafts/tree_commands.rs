@@ -5,7 +5,7 @@ use ferritecad_document::{DocumentVersion, EditChange};
 use ferritecad_types::StableEntityId;
 
 #[test]
-fn an_open_height_form_blocks_both_parameter_deletion_routes_without_losing_its_draft() {
+fn an_open_extrude_form_blocks_both_parameter_deletion_routes_without_losing_its_draft() {
     let (_root, path, _) = crate::cuts::tests::session_apply::fixture(0);
     let parameter = ObjectId::new();
     let mut document = Document::open(&path).expect("fixture");
@@ -20,7 +20,7 @@ fn an_open_height_form_blocks_both_parameter_deletion_routes_without_losing_its_
     document.close().expect("close");
     let original = std::fs::read(&path).expect("source bytes");
     let mut w = Window::new(Drawn::Mock, None);
-    super::model_tree::open_facts(&mut w, &path);
+    w.open(&path);
     let source = w.scene.edit_source.as_ref().expect("accepted facts");
     let snapshot = w.sessions.export_source().expect("accepted snapshot");
     let row = source
@@ -34,10 +34,21 @@ fn an_open_height_form_blocks_both_parameter_deletion_routes_without_losing_its_
     let reason = "Apply or Cancel the open form before opening another editor.";
     for open in [false, true, false] {
         if open {
-            assert!(w.edits.begin_selected(snapshot.path(), source, height));
-            w.edits.type_height(height, "17.");
+            let selected = source
+                .model_tree
+                .rows
+                .iter()
+                .find(|r| r.id.0 == height)
+                .expect("extrusion");
+            assert!(w.creates.sketch.sweeps.begin_edit(
+                snapshot.path(),
+                source,
+                &w.scene.sketches,
+                selected.id,
+            ));
+            w.creates.sketch.sweeps.type_distance(height, "17.");
         } else {
-            w.edits.cancel();
+            w.creates.sketch.dismiss();
         }
         let navigation = w.tabs.model_navigation(w.sessions.tab());
         navigation.selected = Some(row);
@@ -76,7 +87,7 @@ fn an_open_height_form_blocks_both_parameter_deletion_routes_without_losing_its_
                 source,
                 &w.scene.sketches,
                 &mut w.creates,
-                &mut w.edits,
+                &w.edits,
                 &w.sessions,
                 &w.tabs,
                 &Loads::default(),
@@ -86,7 +97,7 @@ fn an_open_height_form_blocks_both_parameter_deletion_routes_without_losing_its_
             );
             if open {
                 assert!(matches!(result, Err(ref error) if error == reason));
-                assert_eq!(w.edits.typed(), Some((Some(height), "17.")));
+                assert_eq!(w.distance_draft(), Some((height, "17.")));
             } else {
                 assert!(matches!(
                     (command, result),
@@ -143,7 +154,7 @@ fn a_tree_command_rejects_each_stale_address_before_submitting_an_edit() {
             &reading,
             &w.scene.sketches,
             &mut w.creates,
-            &mut w.edits,
+            &w.edits,
             &w.sessions,
             &w.tabs,
             &Loads::default(),
@@ -321,7 +332,7 @@ fn ask(w: &mut Window, object: ObjectId, command: Command) -> Launch {
         source,
         &w.scene.sketches,
         &mut w.creates,
-        &mut w.edits,
+        &w.edits,
         &w.sessions,
         &w.tabs,
         &Loads::default(),
@@ -497,7 +508,7 @@ fn native_picked_face_context_suppresses_the_same_feature_as_the_tree() {
         facts,
         &w.scene.sketches,
         &mut w.creates,
-        &mut w.edits,
+        &w.edits,
         &w.sessions,
         &w.tabs,
         &Loads::default(),

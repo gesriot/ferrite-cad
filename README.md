@@ -78,6 +78,7 @@ including tests that exercise them, use the memory watchdog described in
 
 See [sketch tools and draft history](docs/sketch-mode.md) and
 [Extrude and Revolve](docs/extrude-and-revolve.md) for the controls and refusals.
+To change a saved feature, select it in the model tree and choose **Edit Extrude…** or **Edit Revolve…**.
 
 ## First steps on the command line
 

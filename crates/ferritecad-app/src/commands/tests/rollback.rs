@@ -188,7 +188,7 @@ fn command(window: &mut Window, object: ObjectId, command: Command, surface: u8)
         source,
         &window.scene.sketches,
         &mut window.creates,
-        &mut window.edits,
+        &window.edits,
         &window.sessions,
         &window.tabs,
         &Loads::default(),

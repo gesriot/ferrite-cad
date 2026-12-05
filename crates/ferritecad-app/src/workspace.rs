@@ -407,7 +407,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         if sections.held_back {
             ui.label(
                 "Copy workflows require a saved document with no unsaved changes. \
-                 Height, a saved partial Revolve angle, existing Cut parameters, Fillet radii \
+                 Saved sweeps, existing Cut parameters, Fillet radii \
                  and Chamfer distances can still be changed with Apply, and a new Cut, Fillet or \
                  Chamfer added with Add cut, Add fillet or Add chamfer.",
             );
@@ -434,18 +434,17 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 sections.document_outcome,
             );
         });
-        ui.separator();
-        let unavailable = scene
-            .edit_source
-            .map(|source| source.unavailable_reason())
-            .unwrap_or(Some("Open a document to edit an extrusion."));
-        #[cfg(test)]
-        crate::interface_frame::tests::reveal(ui, "extrusion");
-        answers.chosen.edit = in_tab_scope(ui, "tab-height", forms_scope, |ui| {
-            sections
-                .edits
-                .draw_with(ui, sections.can_edit, unavailable, sections.height)
-        });
+        if sections.edits.running() {
+            answers.chosen.cancel_edit = ui
+                .add_enabled(
+                    sections.edits.can_cancel(),
+                    egui::Button::new("Cancel edit"),
+                )
+                .clicked();
+        }
+        if !sections.edits.status.is_empty() {
+            ui.label(&sections.edits.status);
+        }
     });
 
     // What is in the picture and what is chosen in it.
@@ -503,13 +502,6 @@ pub(crate) fn quiet_layout(
         edits: &mut edits,
         stl_form: None,
         can_edit: false,
-        height: ferritecad_ui::HeightState {
-            running: false,
-            can_cancel: false,
-            apply: false,
-            copy: false,
-            unsaved: false,
-        },
         held_back: false,
         document_outcome: "",
         export: None,

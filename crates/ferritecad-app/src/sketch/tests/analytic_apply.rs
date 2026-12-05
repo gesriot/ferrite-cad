@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Saved round drawings use the same Finish gate as the window's handler.
-//! Copy-specific guards stay on the surviving Revolve angle form.
+//! The shared copy worker also holds Finish until its reply is processed.
 
 use super::*;
 use crate::feature_tests::write_round;
@@ -40,7 +40,7 @@ impl Window {
     }
     fn ready(&self) -> bool {
         self.creates.sketch.viewport.active()
-            && numeric::can_submit_sketch_or_sweep(
+            && numeric::can_apply(
                 &self.creates,
                 &self.loads,
                 &self.exports,
@@ -164,10 +164,9 @@ fn nothing_else_running_or_open_lets_the_command_start() {
     w.begin(&path, &source);
     assert!(w.creates.busy());
     assert!(w.ready());
-    assert!(w.edits.begin(&path, &source));
-    assert!(w.edits.form_open() && !w.edits.running());
-    assert!(!w.ready(), "the height form being open must block Finish");
-    w.edits.cancel();
+    let g = edits::tests::start_copy(&mut w.edits, &path, &source);
+    assert!(!w.ready(), "an in-flight copy blocks Finish");
+    w.edits.finish(g, Err(CadError::Cancelled));
     assert!(w.ready());
     w.form().dismiss();
     assert!(!w.ready());
@@ -176,64 +175,6 @@ fn nothing_else_running_or_open_lets_the_command_start() {
     w.begin(&path, &source);
     w.sessions = sessions::Sessions::default();
     assert!(!w.ready(), "no session, no Finish");
-}
-
-#[test]
-fn the_stored_numbers_offer_no_apply_and_a_draft_round_trip_keeps_its_redo() {
-    // A literal field and its no-op Apply belong to the surviving angle form.
-    // Finish of an unchanged drawing instead closes that drawing by design.
-    let (_root, path, source) = angle_apply::fixture();
-    let id = ferritecad_fixtures::expression_slot(
-        &source,
-        ferritecad_document::ExpressionSlot::RevolveAngle,
-    )
-    .object;
-    let mut e = Editor::default();
-    e.set_session(true, false);
-    e.set_angle_apply(true);
-    assert!(e.begin_angle_edit(&path, &source, id));
-    let ctx = egui::Context::default();
-    frame(&ctx, &mut e, vec![]);
-    let original = e.angle.angle_edit.clone();
-    press_with(&ctx, &mut e, "Apply angle");
-    assert!(e.take_apply_angle_request().is_none());
-    replace_one_in_form(&ctx, &mut e, &original, "212.25");
-    press_with(&ctx, &mut e, "Confirm draft numbers");
-    press_with(&ctx, &mut e, "Undo draft");
-    assert_eq!(e.angle.angle_edit, original);
-    let redo = e.angle.angle_redo.clone();
-    assert_eq!(redo.len(), 1);
-    press_with(&ctx, &mut e, "Apply angle");
-    assert!(e.take_apply_angle_request().is_none());
-    assert_eq!(e.angle.angle_redo, redo);
-    replace_one_in_form(&ctx, &mut e, &original, "137.50");
-    press_with(&ctx, &mut e, "Apply angle");
-    assert!(e.take_apply_angle_request().is_none());
-}
-
-#[test]
-fn with_unsaved_changes_save_copy_is_withheld_with_words_and_apply_is_not() {
-    let (_root, path, source) = angle_apply::fixture();
-    let id = ferritecad_fixtures::expression_slot(
-        &source,
-        ferritecad_document::ExpressionSlot::RevolveAngle,
-    )
-    .object;
-    let mut e = Editor::default();
-    e.set_session(true, true);
-    e.set_angle_apply(true);
-    assert!(e.begin_angle_edit(&path, &source, id));
-    let ctx = egui::Context::default();
-    replace_one_in_form(&ctx, &mut e, "137.5", "212.25");
-    assert!(painted(&frame(&ctx, &mut e, vec![]), "unsaved changes"));
-    press_with(&ctx, &mut e, "Save edited Revolve copy…");
-    assert!(e.take_angle_edit_request().is_none());
-    press_with(&ctx, &mut e, "Apply angle");
-    assert!(e.take_apply_angle_request().is_some());
-    e.set_session(true, false);
-    press_with(&ctx, &mut e, "Confirm draft numbers");
-    press_with(&ctx, &mut e, "Save edited Revolve copy…");
-    assert!(e.take_angle_edit_request().is_some());
 }
 
 #[test]
@@ -293,7 +234,7 @@ fn the_forms_open_on_a_document_with_unsaved_changes_only_when_the_window_says_s
                 source,
                 &w.scene.sketches,
                 &mut w.creates,
-                &mut w.edits,
+                &w.edits,
                 &w.sessions,
                 &w.tabs,
                 &Loads::default(),

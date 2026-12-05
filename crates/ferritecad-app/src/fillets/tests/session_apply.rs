@@ -126,6 +126,7 @@ pub(crate) fn visible_outcome(e: &mut crate::sketch::Editor, outcome: &str) {
 #[test]
 fn radius_current_text_confirmation_noop_clean_copy_and_add_exclusion() {
     let (_root, path, reading) = fixture(1);
+    let original = std::fs::read(&path).expect("original");
     let s = opened(&path);
     let chosen = selected(&reading, 0);
     let (form, r) = typed_radius(&path, &reading, &s, chosen.feature, "3.12500");
@@ -154,6 +155,20 @@ fn radius_current_text_confirmation_noop_clean_copy_and_add_exclusion() {
             .value(),
         3.125
     );
+    let mut dialogs = crate::dialogs::Dialogs::default();
+    let mut input = crate::ViewportInput::new();
+    assert_eq!(
+        dialogs.receive(
+            crate::dialogs::Action::Edit,
+            crate::dialogs::Outcome::Cancelled,
+            &mut input,
+            s.private_directory()
+        ),
+        None,
+    );
+    assert!(e.editing_radius());
+    assert_eq!(e.radius.as_ref().expect("draft").typed, "3.12500");
+    assert_eq!(std::fs::read(&path).expect("same source"), original);
     enter(&ctx, e, "New radius (mm):", "2.375000");
     click(&ctx, e, "Apply radius");
     assert!(e.take_apply_request().is_none());
@@ -217,7 +232,7 @@ fn radius_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
                 .expect("export");
             }
             3 => {
-                assert!(ed.begin(&path, &reading));
+                crate::edits::tests::start_copy(&mut ed, &path, &reading);
             }
             _ => {
                 let form = std::mem::take(&mut c.sketch);
@@ -349,6 +364,16 @@ fn radius_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
     click(&ctx, e, "Save radius copy…");
     assert!(e.take_radius_request().is_none());
     assert!(painted(&frame(&ctx, e, false), "unsaved changes"));
+    click(&ctx, e, "Apply radius");
+    let request = e
+        .take_apply_request()
+        .expect("dirty document permits Apply");
+    assert_eq!(request.expected, reading.version);
+    assert_eq!(request.changes[0].object(), chosen.feature);
+    assert_eq!(
+        request.changes[0].expression().expect("radius").value(),
+        3.125
+    );
     e.set_outcome("Could not apply the change: shared Line UUID bound");
     assert!(painted(&frame(&ctx, e, false), "shared Line UUID bound"));
     assert_eq!(e.radius.as_ref().expect("draft").typed, "3.125");

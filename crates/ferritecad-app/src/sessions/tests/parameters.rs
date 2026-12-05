@@ -36,7 +36,19 @@ fn native_open_draws_and_saves_a_parameter_driven_extrusion() {
         slot.refusal.as_deref(),
         Some("This value is an expression; edit its text in Parameters → Values.")
     );
-    assert!(!crate::edits::Edits::default().begin_selected(&f.file, &reading, f.feature));
+    let mut editor = crate::sketch::Editor::default();
+    assert!(crate::sketch::tests::angle_apply::begin(
+        &mut editor,
+        &f.file,
+        &reading,
+        f.feature
+    ));
+    let labels = crate::sketch::tests::form_labels(&mut editor);
+    let expected = format!(
+        "Distance is the expression '{}'; change it in Parameters.",
+        slot.expression.source
+    );
+    assert!(labels.contains(&expected));
     let snapshot = Arc::new(scene.snapshot);
     let bounds = snapshot.bounds().expect("visible body");
     assert!((bounds.1[2] - 23.).abs() < 1e-5);

@@ -39,11 +39,7 @@ fn peer(source: &Path, r: &EditRequest, root: &Path, out: &Path) {
         &file,
         format!(
             r#"{{"request_version":1,"angle_deg":{}}}"#,
-            r.changes[0]
-                .expression()
-                .expect("numeric form contains an expression change")
-                .value()
-                .to_degrees()
+            crate::sketch::tests::angle_apply::radians(r).to_degrees()
         ),
     )
     .expect("request");
@@ -51,11 +47,7 @@ fn peer(source: &Path, r: &EditRequest, root: &Path, out: &Path) {
         let request = crate::edits::tests::expression_request(
             &r.changes[0].object().to_string(),
             "revolve_angle",
-            &r.changes[0]
-                .expression()
-                .expect("numeric form contains an expression change")
-                .value()
-                .to_string(),
+            &crate::sketch::tests::angle_apply::radians(r).to_string(),
             "rad",
         );
         cli(&[

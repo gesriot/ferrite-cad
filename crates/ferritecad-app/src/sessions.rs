@@ -3089,7 +3089,7 @@ pub(crate) mod tests {
 
         // The form accepts the payload and the session rebuild refuses the Chamfer.
         let mut form = crate::sketch::Editor::default();
-        form.set_test_session(true, true, true);
+        form.viewport.set_apply(true);
         assert!(form.begin_test_drawing(&accepted, &reading, sketch));
         let ctx = egui::Context::default();
         crate::sketch::tests::replace_in_form(&ctx, &mut form, "33", "-4.4");
@@ -3127,7 +3127,7 @@ pub(crate) mod tests {
             let (root, constrained, _) = constrained_chamfer_plate();
             let reading = crate::sketch_facts::read(&constrained).expect("reading");
             let mut form = crate::sketch::Editor::default();
-            form.set_test_session(true, true, false);
+            form.viewport.set_apply(true);
             let editable = form.begin_test_drawing(
                 &constrained,
                 &reading,
@@ -3252,7 +3252,7 @@ pub(crate) mod tests {
         assert_eq!(
             reading.unavailable_reason(),
             None,
-            "the height editor accepts it"
+            "the accepted edit catalogue has no refusal"
         );
         let feature = ferritecad_fixtures::expression_slot(
             &reading,

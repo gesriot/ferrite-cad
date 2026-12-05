@@ -1,24 +1,12 @@
 // SPDX-License-Identifier: MIT
-//! The window's one edit, including the form and its owned worker.
+//! The window's worker for saving an edited copy of the open document.
 
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
-use crate::sketch_facts::Source as ExtrudeEditSource;
 use ferritecad_jobs::{EditRequest, EditedDocument, edit_copy};
 use ferritecad_kernel::{CancelToken, OperationContext};
 use ferritecad_types::{CadError, ErrorKind, Result};
-use ferritecad_ui::{EditChoice, EditExtrudeForm, ExtrusionRow};
-
-/// The height form as typed: what the window keeps of it while its tab is hidden
-/// (§30P). Opaque outside this module.
-#[derive(Debug)]
-pub(crate) struct Form {
-    source: PathBuf,
-    reading: ExtrudeEditSource,
-    shown: EditExtrudeForm,
-}
-
 #[derive(Debug)]
 struct Running {
     generation: u64,
@@ -28,9 +16,6 @@ struct Running {
 
 #[derive(Debug, Default)]
 pub(crate) struct Edits {
-    form: Option<Form>,
-    retained_form: Option<Form>,
-    published_form: Option<(PathBuf, Form)>,
     running: Option<Running>,
     issued: u64,
     pub(crate) status: String,
@@ -46,212 +31,15 @@ impl Edits {
         self.running.is_some()
     }
 
-    pub(crate) fn busy(&self) -> bool {
-        self.form.is_some() || self.running.is_some()
-    }
-
-    /// §30P: the height form is open (idle or not; a copy worker is `running`).
-    pub(crate) fn form_open(&self) -> bool {
-        self.form.is_some()
-    }
-
-    /// §30P: the open form leaves with the tab being hidden, exactly as typed.
-    /// A copy worker and what it keeps for its own load never leave the window.
-    pub(crate) fn take_form(&mut self) -> Option<Form> {
-        self.form.take()
-    }
-
-    /// §30P: the form of the tab being shown comes back as it was left.
-    pub(crate) fn restore_form(&mut self, form: Option<Form>) {
-        self.form = form;
-    }
-
-    /// The open form's chosen extrusion and its height exactly as typed.
-    #[cfg(test)]
-    pub(crate) fn typed(&self) -> Option<(Option<ferritecad_types::ObjectId>, &str)> {
-        self.form
+    pub(crate) fn can_cancel(&self) -> bool {
+        self.running
             .as_ref()
-            .map(|form| (form.shown.selected, form.shown.distance.as_str()))
-    }
-
-    /// Types into the open form what its widgets would leave there.
-    #[cfg(test)]
-    pub(crate) fn type_height(&mut self, feature: ferritecad_types::ObjectId, typed: &str) {
-        let form = self.form.as_mut().expect("an open height form");
-        form.shown.selected = Some(feature);
-        typed.clone_into(&mut form.shown.distance);
-    }
-
-    pub(crate) fn begin(&mut self, source: &Path, reading: &ExtrudeEditSource) -> bool {
-        if self.busy() || reading.unavailable_reason().is_some() {
-            return false;
-        }
-        self.form = Some(Form {
-            source: source.to_path_buf(),
-            reading: reading.clone(),
-            shown: EditExtrudeForm {
-                features: reading
-                    .expression_slots
-                    .iter()
-                    .filter(|s| s.slot == ferritecad_document::ExpressionSlot::ExtrudeDistance)
-                    .map(|s| ExtrusionRow {
-                        feature: s.object,
-                        label: format!(
-                            "{} — {} — {} mm",
-                            s.name.as_deref().unwrap_or("Extrusion"),
-                            s.object,
-                            s.expression.value()
-                        ),
-                        distance_mm: Some(s.expression.value()),
-                        refusal: s.refusal.clone(),
-                        context: None,
-                    })
-                    .collect(),
-                selected: None,
-                distance: String::new(),
-                refusal: None,
-            },
-        });
-        true
-    }
-
-    /// The selected tree UUID opens the same height form on its stored value.
-    pub(crate) fn begin_selected(
-        &mut self,
-        path: &Path,
-        reading: &ExtrudeEditSource,
-        id: ferritecad_types::ObjectId,
-    ) -> bool {
-        let Some(distance) = reading
-            .expression_slot(id, ferritecad_document::ExpressionSlot::ExtrudeDistance)
-            .filter(|s| s.refusal.is_none())
-            .map(|f| f.expression.value())
-        else {
-            return false;
-        };
-        if !self.begin(path, reading) {
-            return false;
-        }
-        let form = self.form.as_mut().expect("begun form");
-        form.shown.selected = Some(id);
-        form.shown.distance = distance.to_string();
-        true
-    }
-
-    #[cfg(test)]
-    pub(crate) fn draw(
-        &mut self,
-        ui: &mut egui::Ui,
-        can_begin: bool,
-        unavailable: Option<&str>,
-    ) -> EditChoice {
-        self.draw_with(
-            ui,
-            can_begin,
-            unavailable,
-            ferritecad_ui::HeightState::default(),
-        )
-    }
-
-    pub(crate) fn draw_with(
-        &mut self,
-        ui: &mut egui::Ui,
-        can_begin: bool,
-        unavailable: Option<&str>,
-        offer: ferritecad_ui::HeightState,
-    ) -> EditChoice {
-        // The legacy copy entry needs a clean document; the session Apply entry
-        // does not. Neither may open another form over an edit already in progress.
-        let can_begin = (can_begin || offer.apply) && !self.busy();
-        if let Some(form) = &mut self.form {
-            Self::validate_form(form);
-        }
-        ferritecad_ui::edit_extrude_panel(
-            ui,
-            can_begin,
-            unavailable,
-            self.form.as_mut().map(|f| &mut f.shown),
-            &self.status,
-            ferritecad_ui::HeightState {
-                running: self.running.is_some(),
-                can_cancel: self
-                    .running
-                    .as_ref()
-                    .is_some_and(|r| !r.cancel.is_cancelled()),
-                ..offer
-            },
-        )
-    }
-
-    /// What Apply asks the session for: the chosen extrusion and its validated new
-    /// height. `None` (and the reason on the form) when the draft is not a request.
-    /// The draft is not consumed: a failed Apply leaves it as it was typed.
-    pub(crate) fn apply_request(&mut self) -> Option<EditRequest> {
-        self.request(PathBuf::new())
+            .is_some_and(|job| !job.cancel.is_cancelled())
     }
 
     pub(crate) fn cancel(&mut self) {
-        self.form = None;
-        self.retained_form = None;
-        self.published_form = None;
         if let Some(running) = &self.running {
             running.cancel.cancel();
-        }
-    }
-
-    fn validate_form(form: &mut Form) -> Option<f64> {
-        let feature = form.shown.selected?;
-        let result = (|| {
-            let distance_mm = form
-                .shown
-                .distance
-                .trim()
-                .parse::<f64>()
-                .map_err(|_| CadError::input("Enter a distance in mm."))?;
-            let selected = form
-                .reading
-                .expression_slot(
-                    feature,
-                    ferritecad_document::ExpressionSlot::ExtrudeDistance,
-                )
-                .ok_or_else(|| {
-                    CadError::input("selected extrusion is not in the accepted catalogue")
-                })?;
-            if selected.refusal.is_some() {
-                return Err(CadError::unsupported("selected extrusion is unavailable"));
-            }
-            selected.validate(distance_mm)?;
-            Ok(distance_mm)
-        })();
-        form.shown.refusal = result.as_ref().err().map(ToString::to_string);
-        result.ok()
-    }
-
-    pub(crate) fn request(&mut self, destination: PathBuf) -> Option<EditRequest> {
-        let form = self.form.as_mut()?;
-        let distance_mm = Self::validate_form(form)?;
-        Some(EditRequest {
-            source: form.source.clone(),
-            expected: form.reading.version,
-
-            changes: vec![
-                ferritecad_document::EditChange::constant(
-                    form.shown.selected?,
-                    ferritecad_document::ExpressionSlot::ExtrudeDistance,
-                    distance_mm,
-                )
-                .expect("validated expression"),
-            ],
-            destination,
-        })
-    }
-
-    /// Called by the same current-load commit path as the other edit drafts.
-    pub(crate) fn draft_load_finished(&mut self, path: &Path, accepted: bool) {
-        if accepted {
-            self.published_form = None;
-        } else if self.published_form.as_ref().is_some_and(|(p, _)| p == path) {
-            self.form = self.published_form.take().map(|(_, f)| f);
         }
     }
 
@@ -284,7 +72,6 @@ impl Edits {
             cancel,
             worker,
         });
-        self.retained_form = self.form.take();
         Some(generation)
     }
 
@@ -305,12 +92,8 @@ impl Edits {
         }
         let running = self.running.take().expect("matching running edit");
         let _ = running.worker.join();
-        if result.is_err() {
-            self.form = self.retained_form.take();
-        }
         match result {
             Ok(saved) => {
-                self.published_form = self.retained_form.take().map(|form| (saved.clone(), form));
                 self.status = format!("Saved edited model: {}", saved.display());
                 if !running.cancel.is_cancelled() {
                     return Some(saved);
@@ -377,6 +160,7 @@ fn spawn_job<T: Send + 'static>(
 #[allow(clippy::panic)]
 pub(crate) mod tests {
     use super::*;
+    use crate::sketch_facts::Source as ExtrudeEditSource;
     use ferritecad_document::{Document, EndCondition, ObjectPayload};
     use ferritecad_kernel::{GeometryKernel, ProgressSink};
     use std::ffi::OsStr;
@@ -452,6 +236,46 @@ pub(crate) mod tests {
         )
         .expect("ordinary native load")
     }
+    pub(crate) fn copy_request(
+        source: &Path,
+        reading: &ExtrudeEditSource,
+        feature: ferritecad_types::ObjectId,
+        value: f64,
+        destination: &Path,
+    ) -> EditRequest {
+        EditRequest {
+            source: source.to_owned(),
+            expected: reading.version,
+            changes: vec![
+                ferritecad_document::EditChange::constant(
+                    feature,
+                    ferritecad_document::ExpressionSlot::ExtrudeDistance,
+                    value,
+                )
+                .expect("distance"),
+            ],
+            destination: destination.to_owned(),
+        }
+    }
+
+    /// Hold the shared copy worker until the owner processes its reply.
+    pub(crate) fn start_copy(edits: &mut Edits, source: &Path, reading: &ExtrudeEditSource) -> u64 {
+        let feature = ferritecad_fixtures::expression_slot(
+            reading,
+            ferritecad_document::ExpressionSlot::ExtrudeDistance,
+        )
+        .object;
+        let request = copy_request(
+            source,
+            reading,
+            feature,
+            20.0,
+            &source.with_extension("copy.fcad"),
+        );
+        edits
+            .start(request, |_, _, _| std::thread::spawn(|| {}))
+            .expect("start copy")
+    }
     fn ui_edit(
         source: &Path,
         reading: &ExtrudeEditSource,
@@ -459,14 +283,7 @@ pub(crate) mod tests {
         destination: &Path,
     ) -> (Edits, PathBuf) {
         let mut edits = Edits::default();
-        assert!(edits.begin(source, reading));
-        let form = &mut edits.form.as_mut().expect("form").shown;
-        assert_eq!(form.selected, None, "selection must be explicit");
-        form.selected = Some(feature);
-        form.distance = "27".into();
-        let request = edits
-            .request(destination.to_path_buf())
-            .expect("form parsed");
+        let request = copy_request(source, reading, feature, 27.0, destination);
         let (send, receive) = mpsc::channel();
         edits
             .start(request, move |request, generation, cancel| {
@@ -795,9 +612,13 @@ pub(crate) mod tests {
                 "source has changed"
             };
             if trigger {
-                let mut edits = Edits::default();
                 assert!(
-                    !edits.begin(&source, &reading),
+                    !crate::sketch::tests::angle_apply::begin(
+                        &mut Default::default(),
+                        &source,
+                        &reading,
+                        feature,
+                    ),
                     "UI must refuse before Save"
                 );
                 assert!(
@@ -896,7 +717,12 @@ pub(crate) mod tests {
                 .expect("extension");
             let before = std::fs::read(&source).expect("source bytes");
             let reading = opened(&source).edit_source.expect("readable model").into();
-            assert!(!Edits::default().begin(&source, &reading));
+            assert!(!crate::sketch::tests::angle_apply::begin(
+                &mut Default::default(),
+                &source,
+                &reading,
+                feature,
+            ));
             let reason = reading.unavailable_reason().expect("named refusal");
             assert!(
                 reason.contains("extension") && reason.contains("foreign-key action"),
@@ -952,12 +778,8 @@ pub(crate) mod tests {
             let reading: crate::sketch_facts::Source =
                 opened(&source).edit_source.expect("reading").into();
             let mut edits = Edits::default();
-            edits.begin(&source, &reading);
-            let form = &mut edits.form.as_mut().expect("form").shown;
-            form.selected = Some(feature);
-            form.distance = "27".into();
             let destination = root.path().join("cancel.fcad");
-            let request = edits.request(destination.clone()).expect("request");
+            let request = copy_request(&source, &reading, feature, 27.0, &destination);
             let (send, recv) = mpsc::channel();
             let (ready, reached) = mpsc::channel();
             let (release, resume) = mpsc::channel();
@@ -986,7 +808,7 @@ pub(crate) mod tests {
                     .is_none()
             );
             assert_eq!(edits.status, status);
-            assert!(edits.busy());
+            assert!(edits.running());
             edits.cancel();
             release.send(()).expect("release");
             let (generation, result) = recv.recv().expect("outcome");
@@ -994,7 +816,7 @@ pub(crate) mod tests {
             assert_eq!(destination.exists(), late);
             assert_eq!(edits.status.starts_with("Saved edited model:"), late);
             edits.stop_all();
-            assert!(!edits.busy());
+            assert!(!edits.running());
             assert!(std::fs::read_dir(root.path()).expect("files").all(|e| {
                 !e.expect("entry")
                     .file_name()
@@ -1066,33 +888,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn cancelling_the_form_and_a_closed_save_dialog_do_no_work() {
-        if !native() {
-            return;
-        }
-        let root = tempfile::tempdir().expect("directory");
-        let (source, feature) = make(root.path(), ["80", "50", "12"]);
-        let before = std::fs::read(&source).expect("bytes");
-        let reading: crate::sketch_facts::Source =
-            opened(&source).edit_source.expect("reading").into();
-        let mut edits = Edits::default();
-        assert!(edits.begin(&source, &reading));
-        assert!(!edits.begin(&source, &reading));
-        let form = &mut edits.form.as_mut().expect("form").shown;
-        form.selected = Some(feature);
-        form.distance = "not a number".into();
-        assert!(edits.request(root.path().join("bad.fcad")).is_none());
-        edits.form.as_mut().expect("form").shown.distance = "27".into();
-        // The system dialog may return None after parsing. No start occurs.
-        assert!(edits.request(PathBuf::new()).is_some());
-        assert!(edits.running.is_none());
-        assert!(edits.form.is_some());
-        edits.cancel();
-        assert!(!edits.busy());
-        assert_eq!(before, std::fs::read(&source).expect("same source"));
-        assert_eq!(std::fs::read_dir(root.path()).expect("files").count(), 1);
-    }
-    #[test]
     fn shutdown_cancels_and_joins_the_edit_worker_before_it_can_publish() {
         if !native() {
             return;
@@ -1149,284 +944,5 @@ pub(crate) mod tests {
         ));
         assert!(edits.running.is_none());
         assert_eq!(std::fs::read_dir(root.path()).expect("files").count(), 1);
-    }
-    fn height_frame(
-        ctx: &egui::Context,
-        edits: &mut Edits,
-        path: &Path,
-        reading: &ExtrudeEditSource,
-        events: Vec<egui::Event>,
-    ) -> egui::FullOutput {
-        height_frame_with(
-            ctx,
-            edits,
-            path,
-            reading,
-            events,
-            ferritecad_ui::HeightState::default(),
-        )
-    }
-    fn height_frame_with(
-        ctx: &egui::Context,
-        edits: &mut Edits,
-        path: &Path,
-        reading: &ExtrudeEditSource,
-        events: Vec<egui::Event>,
-        offer: ferritecad_ui::HeightState,
-    ) -> egui::FullOutput {
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(988., 768.),
-                )),
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                ferritecad_ui::toolbar(
-                    ui,
-                    ferritecad_ui::Activity {
-                        can_open: false,
-                        can_export: false,
-                        ..Default::default()
-                    },
-                );
-                crate::sketch::Editor::default().draw_choices(ui, false, Some(path), Some(reading));
-                edits.draw_with(ui, false, None, offer);
-            },
-        );
-        out.textures_delta.clear();
-        out
-    }
-    fn height_click(
-        ctx: &egui::Context,
-        edits: &mut Edits,
-        path: &Path,
-        reading: &ExtrudeEditSource,
-        label: &str,
-    ) {
-        let out = height_frame(ctx, edits, path, reading, vec![]);
-        let at = out
-            .shapes
-            .iter()
-            .find_map(|s| match &s.shape {
-                egui::Shape::Text(t)
-                    if t.galley.text() == label
-                        && s.clip_rect.contains_rect(t.visual_bounding_rect()) =>
-                {
-                    Some(t.visual_bounding_rect().center())
-                }
-                _ => None,
-            })
-            .expect("visible height control in full viewport");
-        for pressed in [true, false] {
-            height_frame(
-                ctx,
-                edits,
-                path,
-                reading,
-                vec![
-                    egui::Event::PointerMoved(at),
-                    egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: Default::default(),
-                    },
-                ],
-            );
-        }
-    }
-
-    /// §28C: types a new height into the selected row's field.
-    fn type_height(
-        ctx: &egui::Context,
-        e: &mut Edits,
-        path: &Path,
-        reading: &ExtrudeEditSource,
-        shown: &str,
-        typed: &str,
-    ) {
-        height_click(ctx, e, path, reading, shown);
-        height_frame(
-            ctx,
-            e,
-            path,
-            reading,
-            vec![
-                egui::Event::Key {
-                    key: egui::Key::A,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: egui::Modifiers {
-                        command: true,
-                        ..Default::default()
-                    },
-                },
-                egui::Event::Text(typed.into()),
-            ],
-        );
-    }
-
-    fn painted(out: &egui::FullOutput, text: &str) -> bool {
-        out.shapes
-            .iter()
-            .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains(text)))
-    }
-
-    /// §30A: the same form offers Apply on the open document and the copy workflow
-    /// only while nothing is unsaved; a draft that is not a request says why and is
-    /// kept, and Apply never asks for a file.
-    #[test]
-    fn the_height_form_offers_apply_and_withholds_the_copy_workflow_while_dirty() {
-        let (_root, path, reading) = crate::fillets::tests::plate();
-        let feature = ferritecad_fixtures::expression_slot(
-            &reading,
-            ferritecad_document::ExpressionSlot::ExtrudeDistance,
-        )
-        .object;
-        let mut e = Edits::default();
-        assert!(e.begin(&path, &reading));
-        let ctx = egui::Context::default();
-        let open = ferritecad_ui::HeightState {
-            apply: true,
-            copy: true,
-            ..Default::default()
-        };
-        let dirty = ferritecad_ui::HeightState {
-            apply: true,
-            copy: false,
-            unsaved: true,
-            ..Default::default()
-        };
-        let frame = |e: &mut Edits, events, offer| {
-            height_frame_with(&ctx, e, &path, &reading, events, offer)
-        };
-        for _ in 0..3 {
-            frame(&mut e, vec![], open);
-        }
-        let label = e.form.as_ref().expect("form").shown.features[0]
-            .label
-            .clone();
-        let press = |e: &mut Edits, label: &str, offer: ferritecad_ui::HeightState| {
-            let out = frame(e, vec![], offer);
-            let at = out
-                .shapes
-                .iter()
-                .find_map(|s| match &s.shape {
-                    egui::Shape::Text(t) if t.galley.text() == label => {
-                        Some(t.visual_bounding_rect().center())
-                    }
-                    _ => None,
-                })
-                .unwrap_or_else(|| panic!("not painted: {label}"));
-            let mut asked = ferritecad_ui::EditChoice::Waiting;
-            for pressed in [true, false] {
-                let mut out = ctx.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(988., 768.),
-                        )),
-                        events: vec![
-                            egui::Event::PointerMoved(at),
-                            egui::Event::PointerButton {
-                                pos: at,
-                                button: egui::PointerButton::Primary,
-                                pressed,
-                                modifiers: egui::Modifiers::default(),
-                            },
-                        ],
-                        ..Default::default()
-                    },
-                    |ui| {
-                        ferritecad_ui::toolbar(ui, ferritecad_ui::Activity::default());
-                        crate::sketch::Editor::default().draw_choices(
-                            ui,
-                            false,
-                            Some(&path),
-                            Some(&reading),
-                        );
-                        let choice = e.draw_with(ui, false, None, offer);
-                        if choice != ferritecad_ui::EditChoice::Waiting {
-                            asked = choice;
-                        }
-                    },
-                );
-                out.textures_delta.clear();
-            }
-            asked
-        };
-        // Choose the extrusion; type a height.
-        height_click(&ctx, &mut e, &path, &reading, &label);
-        let current = ferritecad_fixtures::expression_slot(
-            &reading,
-            ferritecad_document::ExpressionSlot::ExtrudeDistance,
-        )
-        .expression
-        .value()
-        .to_string();
-        type_height(&ctx, &mut e, &path, &reading, &current, "27.5");
-
-        // Apply is its own choice, and asks for no destination.
-        assert_eq!(
-            press(&mut e, "Apply", open),
-            ferritecad_ui::EditChoice::Apply
-        );
-        let request = e.apply_request().expect("Apply request");
-        assert_eq!(request.expected, reading.version);
-        assert_eq!(
-            request.changes,
-            vec![
-                ferritecad_document::EditChange::constant(
-                    feature,
-                    ferritecad_document::ExpressionSlot::ExtrudeDistance,
-                    27.5
-                )
-                .expect("height")
-            ]
-        );
-        assert!(
-            e.form.is_some(),
-            "Apply leaves the draft for the caller to close"
-        );
-        // With unsaved changes the copy workflow is not offered, and says why.
-        let out = frame(&mut e, vec![], dirty);
-        assert!(painted(
-            &out,
-            "unavailable while the document has unsaved changes"
-        ));
-        // Off for another reason, the words do not claim unsaved changes.
-        let busy = ferritecad_ui::HeightState {
-            unsaved: false,
-            ..dirty
-        };
-        let out = frame(&mut e, vec![], busy);
-        assert!(painted(&out, "another operation is running"));
-        assert!(!painted(&out, "unsaved changes"));
-        assert_ne!(
-            press(&mut e, "Save new file…", dirty),
-            ferritecad_ui::EditChoice::Save,
-            "the copy workflow was reachable with unsaved changes"
-        );
-        // Not offered Apply at all: pressing it reports nothing.
-        let none = ferritecad_ui::HeightState {
-            apply: false,
-            copy: true,
-            ..Default::default()
-        };
-        assert_ne!(
-            press(&mut e, "Apply", none),
-            ferritecad_ui::EditChoice::Apply
-        );
-
-        // A draft that is not a request is refused with its reason and kept.
-        type_height(&ctx, &mut e, &path, &reading, "27.5", "-3");
-        assert!(e.apply_request().is_none());
-        let shown = e.form.as_ref().expect("form").shown.refusal.clone();
-        assert!(shown.is_some(), "the form says why");
-        assert_eq!(e.form.as_ref().expect("form").shown.distance, "-3");
     }
 }

@@ -82,7 +82,7 @@ impl Window {
         self.creates
             .sketch
             .draft_load_finished(document, outcome.is_ok());
-        self.edits.draft_load_finished(document, outcome.is_ok());
+
         outcome
     }
 
@@ -95,7 +95,6 @@ impl Window {
         crate::open_new(
             &mut self.tabs,
             &mut self.sessions,
-            &mut self.edits,
             &mut self.creates,
             &mut self.input,
             |creates, input| crate::ask_new(creates, &Loads::default(), &Exports::default(), input),
@@ -104,12 +103,7 @@ impl Window {
 
     /// The end of a frame in which New may have closed (`App::end_new`).
     fn end_new(&mut self) {
-        crate::end_new(
-            &mut self.tabs,
-            &mut self.sessions,
-            &mut self.edits,
-            &mut self.creates,
-        );
+        crate::end_new(&mut self.tabs, &mut self.sessions, &mut self.creates);
     }
 
     /// The New form answered (`creates::answer_form` and what follows it).
@@ -309,11 +303,11 @@ fn open_over_unfinished_forms_keeps_them_with_their_tab_through_every_answer() {
     let a = w.sessions.tab();
     w.apply(14.0);
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "2..6");
+    w.open_extrude_form();
+    w.type_distance(feature, "2..6");
     let a_shown = |w: &Window| {
         assert_eq!(w.sessions.tab(), a, "A stays shown");
-        assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")), "literal");
+        assert_eq!(w.distance_draft(), Some((feature, "2..6")), "literal");
         assert!(w.sessions.dirty() && w.sessions.can_undo());
         assert_eq!(height_in(&w.sessions), 14.0);
     };
@@ -371,7 +365,7 @@ fn open_over_unfinished_forms_keeps_them_with_their_tab_through_every_answer() {
     assert!(w.deliver_load(&mut loads, reading, w.read(&copy), Ok(())));
     let c = w.sessions.tab();
     assert_ne!(c, a);
-    assert_eq!(w.edits.typed(), None, "A's form came along");
+    assert_eq!(w.distance_draft(), None, "A's form came along");
     assert!(!w.creates.sketch.active() && !w.sessions.dirty());
     assert!(w.tabs.has_draft(a) && w.hidden(a).dirty() && w.hidden(a).can_undo());
     assert_eq!(height_in(w.hidden(a)), 14.0);
@@ -422,8 +416,8 @@ fn open_over_unfinished_forms_keeps_them_with_their_tab_through_every_answer() {
     assert_eq!(w.tabs.count(), MAX_TABS);
     let last = w.sessions.tab();
     let last_feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(last_feature, " 33.0 ");
+    w.open_extrude_form();
+    w.type_distance(last_feature, " 33.0 ");
     let ninth = user.path().join("ninth.fcad");
     plate(&ninth, 9.0);
     assert!(matches!(
@@ -433,7 +427,7 @@ fn open_over_unfinished_forms_keeps_them_with_their_tab_through_every_answer() {
     let reading = Window::begin_load(&mut loads, &ninth);
     assert!(!w.deliver_load(&mut loads, reading, w.read(&ninth), Ok(())));
     assert_eq!(w.tabs.count(), MAX_TABS);
-    assert_eq!(w.edits.typed(), Some((Some(last_feature), " 33.0 ")));
+    assert_eq!(w.distance_draft(), Some((last_feature, " 33.0 ")));
     assert_eq!(w.tabs.opening(&w.sessions, &alias), Opening::Show(a));
     w.switch(a);
     a_shown(&w);
@@ -453,9 +447,9 @@ fn open_over_unfinished_forms_keeps_them_with_their_tab_through_every_answer() {
 
     // Back in A: the literal text is no request; 26 is applied to A only.
     w.switch(a);
-    assert!(!w.apply_height_form());
-    w.edits.type_height(feature, "26");
-    assert!(w.apply_height_form());
+    assert!(!w.apply_extrude_form());
+    w.type_distance(feature, "26");
+    assert!(w.apply_extrude_form());
     assert_eq!(height_in(&w.sessions), 26.0);
     assert_eq!(height_in(w.hidden(c)), 12.0);
     assert_eq!(height_in(w.hidden(b)), 16.0);
@@ -499,7 +493,7 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     };
     let set_aside = |w: &Window| {
         assert!(w.tabs.has_aside());
-        assert!(!w.creates.sketch.saved_object_open() && !w.edits.form_open());
+        assert!(!w.creates.sketch.saved_object_open());
         assert_eq!(w.tabs.count(), 1);
     };
 
@@ -688,7 +682,7 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     );
     // Finish is offered again through the same predicate as its button.
     w.tell_forms();
-    assert!(crate::numeric::can_submit_sketch_or_sweep(
+    assert!(crate::numeric::can_apply(
         &w.creates,
         &Loads::default(),
         &Exports::default(),
@@ -706,8 +700,8 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     }
     assert_eq!(w.tabs.count(), MAX_TABS);
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "x7");
+    w.open_extrude_form();
+    w.type_distance(feature, "x7");
     assert!(w.begin_new());
     w.creates.form().expect("New").content = NewContent::Empty;
     let content = w.answer_new(NewChoice::Create).expect("Empty");
@@ -726,7 +720,7 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     assert_eq!(w.tabs.count(), MAX_TABS);
     assert!(w.tabs.has_aside() && w.creates.form().is_some());
     assert!(w.answer_new(NewChoice::Cancel).is_none());
-    assert_eq!(w.edits.typed(), Some((Some(feature), "x7")));
+    assert_eq!(w.distance_draft(), Some((feature, "x7")));
     assert!(!w.tabs.has_aside());
     assert_eq!(contents(&[&a_file]), originals, "only Save writes a file");
 }
@@ -948,10 +942,10 @@ fn stub_open_new_and_recover_beside_a_form_are_refused_at_the_picture_and_keep_i
     let mut recoveries = Recoveries::new(Ok(store.clone()));
     w.open(&a_file);
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "2..6");
+    w.open_extrude_form();
+    w.type_distance(feature, "2..6");
     let kept = |w: &Window| {
-        assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
+        assert_eq!(w.distance_draft(), Some((feature, "2..6")));
         assert_eq!(w.tabs.count(), 1);
         assert!(!w.sessions.busy() && !w.tabs.has_aside());
     };
@@ -980,7 +974,7 @@ fn stub_open_new_and_recover_beside_a_form_are_refused_at_the_picture_and_keep_i
 }
 
 /// Open CASCADE without the solver: Open, New and Recover drawn by the production
-/// workers beside each tab's height form; each form applied after returning.
+/// workers beside each tab's Extrude form; each form applied after returning.
 #[test]
 fn mixed_open_new_and_recover_beside_forms_with_occt_and_no_solver() {
     if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")])
@@ -1005,15 +999,15 @@ fn mixed_open_new_and_recover_beside_forms_with_occt_and_no_solver() {
     w.open(&a_file);
     let a = w.sessions.tab();
     let feature_a = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature_a, "18");
+    w.open_extrude_form();
+    w.type_distance(feature_a, "18");
     let reading = Window::begin_load(&mut loads, &b_file);
     let read = open_for_view(w.private.path(), &b_file, &context);
     assert!(w.deliver_load(&mut loads, reading, read, Ok(())));
     let b = w.sessions.tab();
     let feature_b = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature_b, "19");
+    w.open_extrude_form();
+    w.type_distance(feature_b, "19");
     assert!(w.begin_new());
     let content = w.answer_new(NewChoice::Create).expect("Empty");
     let candidate = produce(&mut w, content).expect("drawn by Open CASCADE");
@@ -1025,11 +1019,11 @@ fn mixed_open_new_and_recover_beside_forms_with_occt_and_no_solver() {
     assert!(!w.scene.catalogue.is_empty(), "drawn by Open CASCADE");
     assert_eq!(height_in(&w.sessions), 21.5);
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature_a), "18")));
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature_a, "18")));
+    assert!(w.apply_extrude_form());
     w.round(b);
-    assert_eq!(w.edits.typed(), Some((Some(feature_b), "19")));
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature_b, "19")));
+    assert!(w.apply_extrude_form());
     assert_eq!(height_in(&w.sessions), 19.0);
     assert_eq!(height_in(w.hidden(a)), 18.0);
     loads.stop_all();
@@ -1080,12 +1074,12 @@ fn recipe_on_owners(root: &Path) {
     let mut recoveries = Recoveries::new(Ok(store.clone()));
     recoveries.listed(store.list());
     let context = OperationContext::default();
-    // 1: A; 2: its height form, `2..6`, not applied.
+    // 1: A; 2: its Extrude form, `2..6`, not applied.
     w.open(&root.join("a.fcad"));
     let a = w.sessions.tab();
     let feature = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature, "2..6");
+    w.open_extrude_form();
+    w.type_distance(feature, "2..6");
     // 3: Open B beside it: a new tab with no form.
     assert!(crate::may_leave_tab(
         &w.creates,
@@ -1097,12 +1091,12 @@ fn recipe_on_owners(root: &Path) {
     let reading = Window::begin_load(&mut loads, &b_file);
     let read = open_for_view(w.private.path(), &b_file, &context);
     assert!(w.deliver_load(&mut loads, reading, read, Ok(())));
-    assert_eq!(w.edits.typed(), None);
+    assert_eq!(w.distance_draft(), None);
     // 4: A: `2..6` as typed; 26; Apply.
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature), "2..6")));
-    w.edits.type_height(feature, "26");
-    assert!(w.apply_height_form());
+    assert_eq!(w.distance_draft(), Some((feature, "2..6")));
+    w.type_distance(feature, "26");
+    assert!(w.apply_extrude_form());
     // 5: A's vertices: both `80` made `90`, not applied.
     let current = w.sessions.export_path().expect("A");
     let reading = crate::sketch_facts::read(&current).expect("A");
@@ -1453,16 +1447,16 @@ fn recover_waiting_for_a_reader_obeys_cancel_late_answers_and_quit_beside_forms_
     w.open(&a_file);
     let a = w.sessions.tab();
     let feature_a = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature_a, "18");
+    w.open_extrude_form();
+    w.type_distance(feature_a, "18");
     w.open(&b_file);
     let b = w.sessions.tab();
     let feature_b = w.feature();
-    w.open_height_form();
-    w.edits.type_height(feature_b, "19");
+    w.open_extrude_form();
+    w.type_distance(feature_b, "19");
     let kept = |w: &Window| {
         assert_eq!(w.sessions.tab(), b);
-        assert_eq!(w.edits.typed(), Some((Some(feature_b), "19")));
+        assert_eq!(w.distance_draft(), Some((feature_b, "19")));
         assert_eq!(w.tabs.count(), 2);
         assert!(!w.sessions.busy(), "no foreground slot is held");
         assert_eq!(recoverable(&store), [c], "listed beside a reader, whole");
@@ -1518,9 +1512,9 @@ fn recover_waiting_for_a_reader_obeys_cancel_late_answers_and_quit_beside_forms_
     assert_eq!(height_in(&w.sessions), 21.5);
     assert!(recoverable(&store).is_empty(), "the copy is the new tab's");
     w.round(a);
-    assert_eq!(w.edits.typed(), Some((Some(feature_a), "18")));
+    assert_eq!(w.distance_draft(), Some((feature_a, "18")));
     w.round(b);
-    assert_eq!(w.edits.typed(), Some((Some(feature_b), "19")));
+    assert_eq!(w.distance_draft(), Some((feature_b, "19")));
 
     // A refused one (the record is held by an owner now): nothing opens, the form
     // stays, the holder is untouched.
@@ -1532,7 +1526,7 @@ fn recover_waiting_for_a_reader_obeys_cancel_late_answers_and_quit_beside_forms_
         .expect("held, not waited for");
     assert!(answer.is_err());
     assert!(!w.deliver_recovery(&mut recoveries, refused, answer, Ok(())));
-    assert_eq!(w.edits.typed(), Some((Some(feature_b), "19")));
+    assert_eq!(w.distance_draft(), Some((feature_b, "19")));
     assert!(!w.sessions.busy());
     drop(holder);
     assert_eq!(recoverable(&store), [d]);

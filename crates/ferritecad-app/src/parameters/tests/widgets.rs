@@ -39,13 +39,6 @@ impl Ui {
                 edits: &mut w.edits,
                 stl_form: None,
                 can_edit: false,
-                height: ferritecad_ui::HeightState {
-                    running: false,
-                    can_cancel: false,
-                    apply: false,
-                    copy: false,
-                    unsaved: false,
-                },
                 held_back: false,
                 document_outcome: &w.sessions.status,
                 export: None,

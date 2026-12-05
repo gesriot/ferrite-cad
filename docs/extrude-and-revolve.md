@@ -57,7 +57,9 @@ changes to the document file. There is no preview while the form is open.
 
 Select a feature in the tree and choose **Edit Extrude…** or **Edit Revolve…**.
 This also works for a failed sweep or a round cut. If the profile sketch has no
-accepted drawing, repair it with **Edit sketch…** first.
+accepted drawing, repair it with **Edit sketch…** first. To change the distance
+or angle before repair, select the feature, open **Parameters…**, enter a value
+with its unit in Values (such as `8 mm` or `90 deg`) and press **Apply value**.
 
 The form shows the saved profile, body and number of selected regions. A body's
 first feature keeps **New body**. A later feature can switch between **Add**,
@@ -67,6 +69,7 @@ original reference and any offset. Revolve opens on its saved axis and extent.
 
 Distances and angles with formulas show their exact expression. Edit the text
 in **Parameters**. Switching between Blind and Symmetric retains the distance
-expression. Leaving a numeric field as displayed preserves the stored value,
-including angles originally entered in radians. **Apply** becomes available
-when a field changes and sends the changes as one document Undo step.
+expression. Leaving a number as displayed or typing a number that converts to
+the exact stored value preserves its expression. This also preserves angles
+originally entered in radians. **Apply** sends changed fields in one document
+Undo step. To keep an edited copy, choose **Save As…** after applying.

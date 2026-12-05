@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::creates::Creates;
-use crate::edits::Edits;
 use crate::sessions::Sessions;
 use crate::tabs::Tabs;
 use ferritecad_jobs::HistoryLimits;
@@ -78,39 +77,32 @@ fn new_opened_over_a_floating_form_shares_no_focus_or_text_with_it() {
     let key = sessions.tab().key();
     let current = sessions.export_path().expect("shown");
     let reading = crate::sketch_facts::read(&current).expect("reading");
-    let (mut tabs, mut edits, mut creates) =
-        (Tabs::new(None), Edits::default(), Creates::default());
+    let (mut tabs, mut creates) = (Tabs::new(None), Creates::default());
     let mut input = ViewportInput::new();
-    assert!(
-        creates.sketch.begin_angle_edit(
-            &current,
+    assert!(angle_apply::begin(
+        &mut creates.sketch,
+        &current,
+        &reading,
+        ferritecad_fixtures::expression_slot(
             &reading,
-            ferritecad_fixtures::expression_slot(
-                &reading,
-                ferritecad_document::ExpressionSlot::RevolveAngle
-            )
-            .object
+            ferritecad_document::ExpressionSlot::RevolveAngle
         )
-    );
+        .object
+    ));
     let ctx = egui::Context::default();
 
-    // A's floating angle form takes the keyboard.
+    // A's saved Revolve form takes the keyboard.
     window_frame(&ctx, key, &mut creates, vec![]);
     let (out, _) = window_frame(&ctx, key, &mut creates, vec![]);
     press_at(&ctx, key, &mut creates, text_at(&out, "137.5"));
     typed(&ctx, key, &mut creates, "5");
-    let a_typed = creates.sketch.angle.angle_edit.clone();
+    let a_typed = angle_apply::draft_state(&creates.sketch);
     assert_ne!(a_typed, "137.5", "A's field took the keyboard");
-    let a_history = (
-        creates.sketch.angle.angle_undo.clone(),
-        creates.sketch.angle.angle_redo.clone(),
-    );
     let (out, _) = window_frame(&ctx, key, &mut creates, vec![]);
     assert!(!painted(&out, "Create sketch + Extrude…"));
     assert!(crate::open_new(
         &mut tabs,
         &mut sessions,
-        &mut edits,
         &mut creates,
         &mut input,
         |creates, input| crate::ask_new(
@@ -140,21 +132,15 @@ fn new_opened_over_a_floating_form_shares_no_focus_or_text_with_it() {
     let choice = press_at(&ctx, key, &mut creates, text_at(&out, "Cancel"));
     assert_eq!(choice, NewChoice::Cancel);
     crate::creates::answer_form(&mut creates, &mut input, choice);
-    crate::end_new(&mut tabs, &mut sessions, &mut edits, &mut creates);
+    crate::end_new(&mut tabs, &mut sessions, &mut creates);
     assert!(creates.form().is_none() && !tabs.has_aside());
     for _ in 0..2 {
         window_frame(&ctx, key, &mut creates, vec![]);
     }
     typed(&ctx, key, &mut creates, "4");
     assert_eq!(
-        creates.sketch.angle.angle_edit, a_typed,
+        angle_apply::draft_state(&creates.sketch),
+        a_typed,
         "New's focus typed into A"
-    );
-    assert_eq!(
-        (
-            creates.sketch.angle.angle_undo.clone(),
-            creates.sketch.angle.angle_redo.clone()
-        ),
-        a_history
     );
 }

@@ -604,3 +604,143 @@ fn native_distance_set_in_parameters_survives_the_sweep_form_and_keeps_its_depen
         .collect::<Vec<_>>();
     assert_eq!(uses, [(f.stock, Some(ExpressionSlot::ExtrudeDistance))]);
 }
+
+#[test]
+fn native_values_change_a_sweep_number_while_its_sketch_has_no_drawing() {
+    use crate::curve_fixtures::{Drawing, curve, point};
+    use ferritecad_document::{
+        RevolveAxis, RevolveExtent, SketchConstraint, SketchConstraintRule, SketchGeometry,
+    };
+    use ferritecad_types::StableEntityId;
+    use ferritecad_ui::ModelEdit;
+
+    if !ferritecad_fixtures::native_dependencies(&[
+        (ferritecad_occt::is_available(), "OCCT"),
+        (ferritecad_sketch_solver::is_available(), "PlaneGCS"),
+    ]) {
+        return;
+    }
+    for (command, slot, field, text, value) in [
+        (
+            ModelEdit::EditExtrude,
+            ExpressionSlot::ExtrudeDistance,
+            "Extrude distance",
+            "8 mm",
+            8.,
+        ),
+        (
+            ModelEdit::EditRevolve,
+            ExpressionSlot::RevolveAngle,
+            "Revolve angle",
+            "90 deg",
+            std::f64::consts::FRAC_PI_2,
+        ),
+    ] {
+        let circle = curve(SketchGeometry::Circle {
+            center: point(10., 0.),
+            radius: 3.,
+        });
+        let id = circle.id;
+        let mut f = Drawing::new(vec![circle], false);
+        let literal = |n| Expression::constant(n).expect("finite fixture value");
+        let feature = if command == ModelEdit::EditExtrude {
+            FeatureAddition::Extrude {
+                profile: f.sketch,
+                regions: vec![],
+                operation: SolidOperation::NewBody,
+                end_condition: EndCondition::Blind {
+                    distance: literal(3.),
+                },
+                reversed: false,
+            }
+        } else {
+            FeatureAddition::Revolve {
+                profile: f.sketch,
+                regions: vec![],
+                operation: SolidOperation::NewBody,
+                axis: RevolveAxis::SketchY,
+                extent: RevolveExtent::Partial { angle: literal(1.) },
+            }
+        };
+        let mut changes = vec![EditChange::AddBody {
+            object: f.body,
+            name: Some("Part".into()),
+            feature_object: f.feature,
+            feature_name: Some("Sweep".into()),
+            feature,
+        }];
+        for radius in [3., 4.] {
+            changes.push(EditChange::AddConstraint {
+                sketch: f.sketch,
+                constraint: SketchConstraint {
+                    id: StableEntityId::new(),
+                    rule: SketchConstraintRule::Radius {
+                        curve: id,
+                        radius: literal(radius),
+                    },
+                },
+            });
+        }
+        f.doc
+            .write_changes(&changes)
+            .expect("save conflicting constraints");
+        let bytes = std::fs::read(&f.path).expect("source");
+        let mut w = crate::sketch_mode::tests::window::open(&f.path, Drawn::Native);
+        let facts = w.scene.edit_source.as_ref().expect("accepted scene");
+        let before = facts.version;
+        assert!(w.scene.sketches.presentation(facts, f.sketch).is_none());
+        let row = facts
+            .model_tree
+            .rows
+            .iter()
+            .find(|row| row.id.0 == f.feature)
+            .expect("sweep row")
+            .id;
+        let offer = commands::offers(facts, row, Ok(Access::Idle))
+            .into_iter()
+            .find(|offer| offer.command == Command::Edit(command))
+            .expect("sweep command");
+        assert_eq!(
+            offer.available,
+            Err(
+                "Repair sketch 'Drawing' with Edit sketch first: it has no accepted drawing."
+                    .into()
+            )
+        );
+        commands::select_row(facts, w.tabs.model_navigation(w.sessions.tab()), row);
+        let mut ui = widgets::Ui::new(&mut w);
+        ui.press(&mut w, "Parameters…", false);
+        assert!(w.creates.sketch.parameters.active());
+        ui.type_field(&mut w, field, text);
+        let asked = ui
+            .press(&mut w, "Apply value", true)
+            .parameter
+            .expect("Values request");
+        assert_eq!(
+            asked.change,
+            EditChange::SetExpressionText {
+                object: f.feature,
+                slot,
+                source: text.into(),
+            }
+        );
+        assert!(apply(&mut w, asked));
+        let facts = w.scene.edit_source.as_ref().expect("accepted edit");
+        assert!(w.scene.sketches.presentation(facts, f.sketch).is_none());
+        assert_eq!(
+            facts
+                .expression_slot(f.feature, slot)
+                .expect("slot")
+                .expression
+                .value(),
+            value
+        );
+        assert_ne!(facts.version, before);
+        w.step(true);
+        assert_eq!(
+            w.scene.edit_source.as_ref().expect("restored").version,
+            before
+        );
+        assert_eq!(std::fs::read(&f.path).expect("source"), bytes);
+    }
+}

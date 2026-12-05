@@ -121,10 +121,7 @@ impl Window {
             &mut self.sessions,
             &mut self.tabs,
             &mut self.checkpoint_name,
-            crate::tabs::Forms {
-                edits: &mut self.edits,
-                editor: &mut self.creates.sketch,
-            },
+            &mut self.creates.sketch,
             document,
             loaded,
             bind,
@@ -1854,7 +1851,7 @@ fn quit_waits_for_open_forms_and_foreground_work_even_when_tabs_are_clean() {
     let file = user.path().join("clean.fcad");
     plate(&file, 12.0);
     let original = std::fs::read(&file).expect("source");
-    for held in ["new", "load", "session", "switch"] {
+    for held in ["new", "edit", "load", "session", "switch"] {
         let mut w = Window::new(Drawn::Mock, None);
         w.open(&file);
         let tab = w.sessions.tab();
@@ -1867,7 +1864,7 @@ fn quit_waits_for_open_forms_and_foreground_work_even_when_tabs_are_clean() {
             "new" => assert!(crate::creates::open_form(&mut creates, &mut w.input)),
             "edit" => {
                 let reading = crate::sketch_facts::read(&current).expect("facts");
-                assert!(edits.begin(&current, &reading));
+                crate::edits::tests::start_copy(&mut edits, &current, &reading);
             }
             "load" => {
                 loads.open(

@@ -13,10 +13,9 @@
 //! accepted active session. A hidden tab has no picture: showing it builds one on
 //! a worker, and the tab becomes active in the same statement that shows it.
 //!
-//! §30P: so are the shown tab's edit forms — the window's `Edits` height form and
-//! its `sketch::Editor` with every other saved-object form. A hidden tab keeps
-//! them as a [`Draft`]: the same values, moved, never copied or re-read, in the
-//! statement that hides the tab, and given back in the one that shows it again.
+//! §30P: a hidden tab keeps its saved-object editors as a [`Draft`]. Their values
+//! move into it, never copied or re-read, in the statement that hides the tab, and
+//! come back in the one that shows it again.
 //!
 //! §30Q: New is opened over the shown tab without closing its forms: they are set
 //! aside as that tab's draft (the same [`Draft`], the same move) while New uses the
@@ -33,7 +32,6 @@ use ferritecad_kernel::CancelToken;
 use ferritecad_types::{CadError, Result};
 use ferritecad_ui::ViewportInput;
 
-use crate::edits::{Edits, Form};
 use crate::last_tabs::LastTabs;
 use crate::sessions::{Bind, Sessions};
 use crate::sketch::Editor;
@@ -93,7 +91,6 @@ struct Hidden {
 /// picked ids, pending removals and additions, each form's own Undo and Redo.
 /// Only idle forms: a worker never leaves the window, and nothing here runs.
 pub(crate) struct Draft {
-    height: Option<Form>,
     editor: Box<Editor>,
     /// The accepted version the forms describe: the tab's current one when it was
     /// hidden. Its identity, not its content: two copies of one file, or one
@@ -101,26 +98,18 @@ pub(crate) struct Draft {
     base: Arc<Snapshot>,
 }
 
-/// §30P: the shown tab's forms as the window holds them, lent to the statements
-/// that hide and show a tab.
-pub(crate) struct Forms<'a> {
-    pub(crate) edits: &'a mut Edits,
-    pub(crate) editor: &'a mut Editor,
-}
-
-impl Forms<'_> {
+impl Editor {
     /// Takes the open forms of the tab `of` is the controller of, leaving none
     /// shown. `None` (and nothing taken) when no form about its document is open.
     fn park(&mut self, of: &Sessions) -> Option<Draft> {
         // Hover and snap markers describe the current pointer, not a hidden tab.
-        self.editor.viewport.clear_pointer();
-        if !(self.edits.form_open() || self.editor.saved_object_open()) {
+        self.viewport.clear_pointer();
+        if !self.saved_object_open() {
             return None;
         }
         let base = of.export_source()?;
         Some(Draft {
-            height: self.edits.take_form(),
-            editor: Box::new(std::mem::take(self.editor)),
+            editor: Box::new(std::mem::take(self)),
             base,
         })
     }
@@ -129,19 +118,14 @@ impl Forms<'_> {
     /// version than `to`'s current one comes back held: readable, cancellable,
     /// never applied (`Sessions::hold_stale_draft`).
     fn restore(&mut self, draft: Draft, to: &mut Sessions) {
-        let Draft {
-            height,
-            editor,
-            base,
-        } = draft;
+        let Draft { editor, base } = draft;
         if !to
             .export_source()
             .is_some_and(|current| Arc::ptr_eq(&current, &base))
         {
             to.hold_stale_draft();
         }
-        self.edits.restore_form(height);
-        *self.editor = *editor;
+        *self = *editor;
     }
 }
 
@@ -481,7 +465,7 @@ impl Tabs {
         bind: Bind,
         camera: &ViewportInput,
         checkpoint_name: &mut String,
-        forms: &mut Forms<'_>,
+        forms: &mut Editor,
     ) -> Result<()> {
         if self.closing_form() || (self.quitting() && !matches!(bind, Bind::Switch(_))) {
             return Err(CadError::input(
@@ -505,7 +489,7 @@ impl Tabs {
         session: crate::sessions::OpenTab,
         camera: &ViewportInput,
         checkpoint_name: &mut String,
-        forms: &mut Forms<'_>,
+        forms: &mut Editor,
     ) -> Result<()> {
         self.room().map_err(CadError::input)?;
         if let Some(path) = session.logical_path()
@@ -550,7 +534,7 @@ impl Tabs {
 
     /// The forms that go with tab `left` as it is hidden: the ones New set aside
     /// for it (§30Q), or else the ones the window shows.
-    fn leaving(&mut self, left: &Sessions, forms: &mut Forms<'_>) -> Option<Draft> {
+    fn leaving(&mut self, left: &Sessions, forms: &mut Editor) -> Option<Draft> {
         match self.aside.take() {
             Some((tab, draft)) if tab == left.tab() => Some(draft),
             aside => {
@@ -565,7 +549,7 @@ impl Tabs {
     /// New is opening over the shown tab: its open forms are set aside as its
     /// draft — moved, exactly as left, as a switch would — so New starts on empty
     /// forms and nothing typed for New reaches them. Nothing when none is open.
-    pub(crate) fn set_aside(&mut self, active: &Sessions, forms: &mut Forms<'_>) {
+    pub(crate) fn set_aside(&mut self, active: &Sessions, forms: &mut Editor) {
         if self.closing_form() || self.quitting() || self.aside.is_some() || !active.has_session() {
             return;
         }
@@ -577,8 +561,8 @@ impl Tabs {
     /// New ended without a new tab (Cancel, or nothing it made was shown): the
     /// forms set aside come back to the shown tab as they were left. Never over a
     /// form the window shows: then they stay aside.
-    pub(crate) fn bring_back(&mut self, active: &mut Sessions, forms: &mut Forms<'_>) {
-        if forms.edits.form_open() || forms.editor.active() {
+    pub(crate) fn bring_back(&mut self, active: &mut Sessions, forms: &mut Editor) {
+        if forms.active() {
             return;
         }
         if let Some((_, draft)) = self
@@ -729,7 +713,7 @@ impl Tabs {
         generation: u64,
         camera: &ViewportInput,
         checkpoint_name: &mut String,
-        forms: &mut Forms<'_>,
+        forms: &mut Editor,
     ) -> Result<()> {
         let target = self
             .switch
@@ -853,7 +837,7 @@ impl Tabs {
     pub(crate) fn ask_form_close(
         &mut self,
         active: &Sessions,
-        forms: &mut Forms<'_>,
+        forms: &mut Editor,
     ) -> Option<FormCloseId> {
         if self.closing_form()
             || self.quitting()
@@ -942,12 +926,11 @@ impl Tabs {
         &mut self,
         active: &mut Sessions,
         id: FormCloseId,
-        forms: &mut Forms<'_>,
+        forms: &mut Editor,
     ) -> bool {
         if active.busy()
             || active.tab() != id.tab
-            || forms.edits.form_open()
-            || forms.editor.active()
+            || forms.active()
             || !self.form_close.as_ref().is_some_and(|close| close.id == id)
         {
             return false;
@@ -1121,7 +1104,7 @@ impl Tabs {
     pub(crate) fn ask_quit_form(
         &mut self,
         active: &Sessions,
-        forms: &mut Forms<'_>,
+        forms: &mut Editor,
     ) -> Option<QuitId> {
         if active.busy()
             || self.aside.is_some()
