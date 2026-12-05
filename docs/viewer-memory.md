@@ -27,15 +27,44 @@ owner count that fails to return to the empty baseline. A watchdog abort is a pa
 Run `python3 tools/summarize-viewer-memory.py /private/tmp/viewer-measure-1/step.jsonl`
 for a machine-readable summary, including the separate Undo and Redo counts.
 
+## Results on Apple M4, 16 GiB, macOS 27.2.1
+
+| Case | Iterations | Peak footprint (MiB) | Second-half slope (MiB/iteration) |
+| --- | ---: | ---: | ---: |
+| step (before fix) | 50 | 1555.95 | +18.28984 |
+| open-close | 200 | 153.41 | +0.00371 |
+| tabs | 200 | 157.53 | +0.00076 |
+| history | 200 | 271.09 | -0.03140 |
+| step | 50 | 655.95 | +0.66190 |
+| viewport | 200 | 202.67 | -0.12047 |
+| sketch | 200 | 150.28 | +0.00076 |
+| exports | 200 | 140.13 | +0.00062 |
+| corpus | 200 | 515.56 | -0.00854 |
+
+Peak is the largest in-process sample. Before the fix the watchdog sampled 1470.58 MiB
+and exited normally. The in-process peak between its samples exceeded 1536 MiB.
+All corrected cases returned to the empty window baseline. A short case can finish between
+two watchdog samples. History retained 64 private versions and completed 63 Undo and 63 Redo.
+The corrected STEP series still exceeded the footprint growth threshold. The other seven
+offscreen scenarios met the plateau criteria.
+
+
 ## STEP reader lifetime
 
 A repeated complex assembly import retained temporary XDE documents after the tab closed.
 The bridge called `TDocStd_Application::NewDocument` on each sizing and filling pass.
 An open document retains its application, whose directory in turn retains the document.
 The bridge now closes that document after reading it, including STEP refusals. Import
-results retain their session-owned shapes. In a headless probe, three size/fill pairs left six XDE documents before closing was added
-and zero afterwards. The headless native test inspects the actual
-application directory after the size and fill calls on both valid and rejected input.
+results retain their session-owned shapes. In a headless probe, three size/fill pairs left
+six XDE documents before the fix and zero afterwards. The native regression checks the
+application directory after both calls on valid and rejected input.
+
+In a separate run paused after each of imports 26–50, the live malloc heap occupied
+7.19–7.26 MiB. Empty large malloc regions accounted for about 307 MiB of dirty or
+swapped pages. Four heap inspections after completed imports found zero leaks and zero
+XDE documents. In a control that uploaded and released one assembly snapshot 200 times, the
+Metal graphics charge fell from 170.91 to 12.58 MiB within 1.5 seconds of idling.
+The total footprint fell by the same 158.33 MiB, with no change in live heap size.
 
 ## Reproduce native window and dialog checks
 
