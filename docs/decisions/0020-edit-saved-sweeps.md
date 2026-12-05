@@ -53,3 +53,21 @@ rules for saved objects. The viewport shows the accepted version throughout.
 The existing height and Revolve angle editors remain available for numeric slots
 until their removal in a subsequent change. The kernel continues to decide whether
 the requested geometry can be built.
+
+## Retirement
+
+Decision, 2026-12-04. Retire the separate height and Revolve angle editors.
+Remove their model-tree commands and the Actions panel entries that list
+extrusion distances and partial Revolve angles. Select the feature in the
+model tree and choose **Edit Extrude…** or **Edit Revolve…**.
+
+| Retired interaction | Available route |
+| --- | --- |
+| Save an edited distance or angle to a new file from the form | Apply to the document, then use **Save As…**. Document Undo restores the previous version. |
+| Confirm an angle draft and undo or redo its local values | Apply each edit for one document Undo step. |
+| Choose from all extrusion distances or partial Revolve angles in Actions | Select the feature in the tree and open its sweep form. |
+| Read `invalid input: Enter a distance in mm.` for unparseable input | The sweep form reports `invalid input: enter a finite distance in mm`. |
+
+The copy worker continues to serve Cut, Fillet, Chamfer, Fillet radius and
+Chamfer distance. **Edit Cut…** retains its existing behaviour. This retirement
+uses the existing sweep form and session publication rules.
