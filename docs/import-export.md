@@ -54,6 +54,8 @@ selected implicitly. Use FBX for an imported scene or a hierarchy. In the
 window use **Export STL…**, choose from the native Bodies and select a path.
 The window confirms replacement of an existing file. Window exports use an
 accepted snapshot from the active tab, including edits still awaiting Save.
+The [document session decision](decisions/0005-document-session.md) describes
+how the export keeps that version available while the user continues editing.
 
 STL contains tessellated triangles in millimetres. The file carries no model
 unit declaration, object names, hierarchy or stable topology references. The

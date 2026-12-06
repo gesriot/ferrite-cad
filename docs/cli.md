@@ -11,7 +11,8 @@ document data. Geometry operations need Open CASCADE (OCCT). Solving stored
 sketch constraints also needs PlaneGCS. Neither native dependency is needed
 to read stored curve identities or edit an independent copy of a checkpoint.
 A geometry refusal identifies the affected operation. The CLI never substitutes
-a neighbouring face or edge for an unresolved reference.
+a neighbouring face or edge for an unresolved reference. The window and CLI use
+the [same modelling and publication rules](decisions/0021-window-and-cli-parity.md).
 
 ## Create a document
 

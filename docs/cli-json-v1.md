@@ -2,8 +2,12 @@
 
 Pass `--json` to a [command](cli.md) that supports it. After argument parsing,
 stdout contains one UTF-8 JSON object followed by a newline. Help and clap
-usage errors are text. JSON paths must be representable as UTF-8. Check both
-the process exit code and the response before using an output file.
+usage errors are text. JSON paths must be representable as UTF-8. Read names
+and paths as JSON strings, including escaped quotes and newlines. A relative
+output path is relative to the process working directory. Check both the exit
+code and the response before using an output file. The
+[CLI contract decision](decisions/0021-window-and-cli-parity.md) explains why
+partial publication and refusal have separate outcomes.
 
 ## Envelope
 
@@ -92,8 +96,8 @@ is reported as `unsupported`.
 
 A reference has diagnostic `id`, `producer`, `kind`, `digest` and `selection`.
 The latter four identify its meaning. The entity kind is `face`, `edge` or
-`vertex`, and selection is `one` or `all_descendants`. Use the same meaning for edge selections,
-face datums, sweep ends and KeepSolids. Datum definitions have a `kind` and
+`vertex`, and selection is `one` or `all_descendants`. Use the same meaning
+for edge selections, face datums, sweep ends and KeepSolids. Datum definitions have a `kind` and
 the corresponding fields: `fixed` has `placement`, `offset` has `from` and
 `distance_mm`, and `face` has `result`, `face` and `offset_mm`. Both numeric
 datum fields are expressions. A fixed placement has `rows`, three rows of four
@@ -138,7 +142,8 @@ An unrecognised geometry or rule can be `unknown`. See
 
 The result has `document_id`, boolean `valid`, integer counts `errors` and
 `warnings`, and ordered `diagnostics`. Each diagnostic has `code`, `severity`
-(`error` or `warning`), `message` and nullable `object_id`. A completed report
+(`error` or `warning`), `message` and nullable `object_id`. Use the stable
+`code` to distinguish findings. An ID can identify a missing object. A completed report
 may have `ok: true` and `valid: false`. Failure to obtain a report uses the
 error envelope instead.
 
