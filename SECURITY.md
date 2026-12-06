@@ -16,21 +16,23 @@ FerriteCAD is a local desktop application. It does not run a server, does not
 require an account, and does not upload models. The realistic attack surface is
 **untrusted input files**:
 
-- STEP and other exchange files parsed by Open CASCADE;
+- STEP files parsed by Open CASCADE;
 - native `.fcad` documents produced elsewhere;
 - cache sidecars (`.fcad-cache`) accompanying a received document.
 
 The corresponding rules:
 
-- A cache sidecar is never trusted. It is validated against the document's
-  UUID and format version, and is discarded rather than repaired on any
-  mismatch. Nothing in a sidecar can change the result of a rebuild.
-- Unknown object payloads in a document are preserved byte-for-byte and are
-  never interpreted.
-- A document requiring an unsupported capability opens read-only.
-- Parsing untrusted exchange files is the priority candidate for isolation in
-  a separate worker process (architecture-decisions.md, "Геометрическое ядро и
-  FFI").
+- The cache reader checks the sidecar's application ID, document UUID and
+  kernel identity and version. A mismatch discards the sidecar. A blob whose
+  bytes fail its hash check is discarded and rebuilt.
+- Opening a document checks its object payloads. An unknown type or an
+  unreadable payload refuses the open. The current format has no capability
+  negotiation. Inspection uses a read-only SQLite connection; editing a copy
+  has additional checks, including refusal of stored SQL triggers.
+- CLI import parses a STEP file in the calling process. When the viewer reads
+  STEP bytes embedded in a document, its worker thread runs the native reader
+  with the viewer's access to memory and files.
+  See the [native document format](docs/file-format.md).
 
 ## Crash reporting
 

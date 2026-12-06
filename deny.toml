@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 # cargo-deny configuration for FerriteCAD.
 #
-# Policy (docs/implementation-plan.md, 4.4):
+# Dependency policy: docs/decisions/0002-release-compliance-artifacts.md
 #   - own code is MIT;
 #   - GPL/AGPL code is never linked into the application process;
-#   - OCCT is LGPL-2.1-with-exception and is linked dynamically only,
-#     from the C++ side, so it never appears in this graph.
+#   - the C++ bridge links OCCT statically, outside the Cargo package graph
+#     (docs/decisions/0019-static-occt.md).
 
 [graph]
 all-features = true
