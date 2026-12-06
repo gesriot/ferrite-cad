@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Check local documentation links from the repository root."""
+"""Check local Markdown links and docs/ paths in every file git tracks."""
 from functools import cache
 from html import unescape
 from pathlib import Path
 import re
+import subprocess
 import sys
 from unicodedata import category
 from urllib.parse import unquote, urlsplit
@@ -74,9 +75,16 @@ def check_link(path, target):
         return 'missing anchor'
 
 
+def tracked():
+    # Untracked trees (vendor checkouts, build output) are not the repository's text.
+    names = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, capture_output=True, check=True)
+    return [p for p in sorted(ROOT / n for n in names.stdout.decode().split('\0') if n) if p.is_file()]
+
+
 def main():
     errors = []
-    for path in [ROOT / 'README.md', ROOT / 'CONTRIBUTING.md', *sorted((ROOT / 'docs').rglob('*.md'))]:
+    files = tracked()
+    for path in (p for p in files if p.suffix.lower() == '.md'):
         body = '\n'.join(prose(path))
         # Preserve line numbers when examples contain Markdown syntax of their own.
         body = re.sub(r'<!--.*?-->|(`+).*?\1', lambda m: '\n' * m[0].count('\n'), body, flags=re.S)
@@ -87,19 +95,16 @@ def main():
                 if error:
                     line = body.count('\n', 0, match.start()) + 1
                     errors.append(f'{path.relative_to(ROOT)}:{line}: {error}: {target}')
-    for folder in ('crates', 'tools', '.github'):
-        for path in sorted((ROOT / folder).rglob('*')):
-            if not path.is_file():
-                continue
-            try:
-                body = path.read_text(encoding='utf-8')
-            except UnicodeDecodeError:
-                continue
-            for i, line in enumerate(body.splitlines(), 1):
-                local = re.sub(r'https?://[^\s)>"\']+', '', line)
-                for name in DOC_PATH.findall(local):
-                    if not (ROOT / name).is_file():
-                        errors.append(f'{path.relative_to(ROOT)}:{i}: missing file: {name}')
+    for path in (p for p in files if not p.is_relative_to(ROOT / 'docs')):
+        try:
+            body = path.read_text(encoding='utf-8')
+        except UnicodeDecodeError:
+            continue
+        for i, line in enumerate(body.splitlines(), 1):
+            local = re.sub(r'https?://[^\s)>"\']+', '', line)
+            for name in DOC_PATH.findall(local):
+                if not (ROOT / name).is_file():
+                    errors.append(f'{path.relative_to(ROOT)}:{i}: missing file: {name}')
     if errors:
         sys.exit('\n'.join(errors))
 
