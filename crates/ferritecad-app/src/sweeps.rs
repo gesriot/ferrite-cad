@@ -263,7 +263,15 @@ impl Editor {
                             #[cfg(test)]
                             crate::interface_frame::tests::reveal(ui, "sweep distance");
                             ui.label("Distance (mm)");
-                            ui.text_edit_singleline(&mut draft.distance);
+                            let distance = ui.text_edit_singleline(&mut draft.distance);
+                            #[cfg(all(
+                                test,
+                                fcad_memory_stress,
+                                target_os = "macos",
+                                not(debug_assertions)
+                            ))]
+                            crate::interface_frame::tests::stress::distance_rect(ui, &distance);
+                            let _ = distance;
                         }
                         if draft.end == End::Symmetric {
                             ui.label("Distance on each side of the sketch.");
@@ -324,6 +332,8 @@ impl Editor {
                     draft.kind.label()
                 ));
             }
+            #[cfg(test)]
+            crate::interface_frame::tests::reveal(ui, "sweep actions");
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(self.can_apply && !unchanged, egui::Button::new("Apply"))

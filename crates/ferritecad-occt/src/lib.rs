@@ -48,3 +48,6 @@ pub use unavailable::OcctKernel;
 pub const fn is_available() -> bool {
     cfg!(occt)
 }
+
+#[cfg(all(occt, fcad_memory_stress))]
+pub use ffi::process_shape_count;

@@ -554,7 +554,7 @@ pub(crate) mod cli;
 pub(crate) mod collinear;
 mod diameter;
 mod dimension_history;
-mod dragging;
+pub(crate) mod dragging;
 mod dressed_plate;
 mod horizontal_finish;
 pub(crate) mod pinned_profiles;

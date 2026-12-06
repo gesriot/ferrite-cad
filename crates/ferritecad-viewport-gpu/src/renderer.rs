@@ -4,12 +4,18 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
+#[cfg(fcad_memory_stress)]
+use crate::memory::{Buffer, Texture, owned_buffer, owned_texture};
 use ferritecad_types::{CadError, ContentHash, Result};
 use ferritecad_viewport::{
     Camera, EdgePickId, FacePickId, Hovered, Marked, PickId, PixelRect, RenderSnapshot,
     SketchDrawing, SketchStyle, VERTEX_FLOATS, VertexPickId, Visibility,
 };
+#[cfg(not(fcad_memory_stress))]
+use std::convert::{identity as owned_buffer, identity as owned_texture};
 use wgpu::util::DeviceExt as _;
+#[cfg(not(fcad_memory_stress))]
+use wgpu::{Buffer, Texture};
 
 /// Linear, not sRGB. The snapshot's colours are linear because that is what the
 /// importer read out of the file, and a target that encoded on write would make
@@ -307,7 +313,7 @@ pub struct Renderer {
     /// The camera's matrix, rewritten each frame rather than reallocated.
     /// Shared by every prepared snapshot this renderer owns, which is why
     /// drawing takes `&mut self`: two frames in flight would race on it.
-    globals: wgpu::Buffer,
+    globals: Buffer,
     /// The alignment a dynamic uniform offset must be a multiple of, which is a
     /// property of the device and not a constant anyone may assume.
     draw_stride: u64,
@@ -325,7 +331,7 @@ pub struct Renderer {
     grid_pipeline_layout: wgpu::PipelineLayout,
     grid_pipeline: wgpu::RenderPipeline,
     grid_surface_pipelines: std::collections::HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
-    grid_globals: wgpu::Buffer,
+    grid_globals: Buffer,
     grid_bindings: wgpu::BindGroup,
     /// The drawings, kept beside the model's pipelines and built the same way
     /// for both targets so the window and the offscreen path cannot draw
@@ -334,7 +340,7 @@ pub struct Renderer {
     sketch_pipeline_layout: wgpu::PipelineLayout,
     sketch_pipeline: wgpu::RenderPipeline,
     sketch_surface_pipelines: std::collections::HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
-    sketch_globals: wgpu::Buffer,
+    sketch_globals: Buffer,
     sketch_bindings: wgpu::BindGroup,
 }
 
@@ -465,12 +471,12 @@ impl Renderer {
             bind_group_layouts: &[Some(&grid_layout)],
             immediate_size: 0,
         });
-        let grid_globals = device.create_buffer(&wgpu::BufferDescriptor {
+        let grid_globals = owned_buffer(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ferritecad grid globals"),
             size: std::mem::size_of::<GridUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
+        }));
         let grid_bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ferritecad grid bind group"),
             layout: &grid_layout,
@@ -511,12 +517,12 @@ impl Renderer {
                 bind_group_layouts: &[Some(&sketch_layout)],
                 immediate_size: 0,
             });
-        let sketch_globals = device.create_buffer(&wgpu::BufferDescriptor {
+        let sketch_globals = owned_buffer(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ferritecad sketch globals"),
             size: std::mem::size_of::<SketchUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
+        }));
         let sketch_bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ferritecad sketch bind group"),
             layout: &sketch_layout,
@@ -552,12 +558,12 @@ impl Renderer {
             u64::from(device.limits().min_uniform_buffer_offset_alignment),
         );
 
-        let globals = device.create_buffer(&wgpu::BufferDescriptor {
+        let globals = owned_buffer(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ferritecad viewport globals"),
             size: std::mem::size_of::<GlobalsUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
+        }));
 
         Ok(Self {
             id: RendererId::next(),
@@ -828,7 +834,7 @@ impl Renderer {
     // chosen, where to put it, and the facts about that target. A struct built
     // at the one call site would hide the count rather than reduce it.
     #[expect(clippy::too_many_arguments, reason = "see above")]
-    pub(crate) fn draw_into(
+    pub fn draw_into(
         &mut self,
         prepared: &PreparedSnapshot,
         camera: &Camera,
@@ -867,7 +873,7 @@ impl Renderer {
         }
 
         self.ensure_surface_pipeline(format)?;
-        let depth = self.device.create_texture(&wgpu::TextureDescriptor {
+        let depth = owned_texture(self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ferritecad viewport window depth"),
             size: wgpu::Extent3d {
                 width,
@@ -880,7 +886,7 @@ impl Renderer {
             format: DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
-        });
+        }));
         let depth_view = depth.create_view(&Default::default());
 
         // The size the camera projects to, which is the region's and not the
@@ -1238,13 +1244,13 @@ impl Renderer {
             return Ok(None);
         }
         let vertex_count = vertices.len() as u32;
-        let buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let buffer = owned_buffer(self.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
                 label: Some("ferritecad viewport sketch vertices"),
                 contents: bytemuck::cast_slice(&vertices),
                 usage: wgpu::BufferUsages::VERTEX,
-            });
+            },
+        ));
         Ok(Some(GpuSketch {
             vertices: buffer,
             vertex_count,
@@ -1564,13 +1570,13 @@ impl Renderer {
             draw_bytes[at..at + std::mem::size_of::<DrawUniform>()]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
-        let draws = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let draws = owned_buffer(self.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
                 label: Some("ferritecad viewport draws"),
                 contents: &draw_bytes,
                 usage: wgpu::BufferUsages::UNIFORM,
-            });
+            },
+        ));
 
         let bindings = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ferritecad viewport bindings"),
@@ -1602,20 +1608,20 @@ impl Renderer {
                 meshes.push(buffers);
                 continue;
             }
-            let vertices = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let vertices = owned_buffer(self.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
                     label: Some("ferritecad viewport vertices"),
                     contents: bytemuck::cast_slice(mesh.vertices()),
                     usage: wgpu::BufferUsages::VERTEX,
-                });
-            let indices = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                },
+            ));
+            let indices = owned_buffer(self.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
                     label: Some("ferritecad viewport indices"),
                     contents: bytemuck::cast_slice(mesh.indices()),
                     usage: wgpu::BufferUsages::INDEX,
-                });
+                },
+            ));
             // Which face each vertex belongs to, beside the vertices rather
             // than woven into them: the positions and normals keep the layout
             // every other part of this crate agrees on, and a face is one more
@@ -1626,19 +1632,18 @@ impl Renderer {
                 .iter()
                 .map(|&face| if face == 0 { 0 } else { face - base })
                 .collect();
-            let faces = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let faces = owned_buffer(self.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
                     label: Some("ferritecad viewport faces"),
                     contents: bytemuck::cast_slice(&local_faces),
                     usage: wgpu::BufferUsages::VERTEX,
-                });
+                },
+            ));
             // Where the faces stop, decided when the picture was packed and
             // uploaded here once with everything else. An empty buffer is not
             // a buffer, so a mesh with no boundary carries none.
-            let lines = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let lines = owned_buffer(self.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
                     label: Some("ferritecad viewport face boundaries"),
                     contents: bytemuck::cast_slice(if mesh.line_indices().is_empty() {
                         &[0u32]
@@ -1646,7 +1651,8 @@ impl Renderer {
                         mesh.line_indices()
                     }),
                     usage: wgpu::BufferUsages::INDEX,
-                });
+                },
+            ));
             // The topological edges, expanded so that each segment carries
             // its own two ends. Built here, once, from the partition the
             // picture was packed with: no position is matched against another,
@@ -1654,9 +1660,8 @@ impl Renderer {
             // number this picture gave it.
             let edge_vertices = edge_stream(mesh)?;
             let edge_vertex_count = edge_vertices.len() as u32;
-            let edges = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let edges = owned_buffer(self.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
                     label: Some("ferritecad viewport edge identities"),
                     contents: if edge_vertices.is_empty() {
                         // A zero-sized buffer is not a buffer. Nothing draws
@@ -1669,14 +1674,14 @@ impl Renderer {
                         bytemuck::cast_slice(&edge_vertices)
                     },
                     usage: wgpu::BufferUsages::VERTEX,
-                });
+                },
+            ));
             // The corner footprints, uploaded once here with everything else.
             // Nothing is built or uploaded per frame.
             let corner_vertices = corner_stream(mesh)?;
             let corner_vertex_count = corner_vertices.len() as u32;
-            let corners = self
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let corners = owned_buffer(self.device.create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
                     label: Some("ferritecad viewport vertex identities"),
                     contents: if corner_vertices.is_empty() {
                         // A zero-sized buffer is not a buffer. Nothing draws
@@ -1690,7 +1695,8 @@ impl Renderer {
                         bytemuck::cast_slice(&corner_vertices)
                     },
                     usage: wgpu::BufferUsages::VERTEX,
-                });
+                },
+            ));
             self.geometry_bytes += vertices.size()
                 + indices.size()
                 + faces.size()
@@ -1721,6 +1727,8 @@ impl Renderer {
             snapshot,
             meshes,
             bindings,
+            #[cfg(fcad_memory_stress)]
+            _draws: draws,
             // Not here. A picture and the drawings behind it arrive from two
             // halves of one load, and this half knows only the picture.
             sketch: None,
@@ -1774,7 +1782,7 @@ impl Renderer {
         let face = self.target("face", extent, FACE_FORMAT);
         let edge = self.target("edge", extent, EDGE_FORMAT);
         let corner = self.target("vertex", extent, VERTEX_FORMAT);
-        let depth = self.device.create_texture(&wgpu::TextureDescriptor {
+        let depth = owned_texture(self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ferritecad viewport depth"),
             size: extent,
             mip_level_count: 1,
@@ -1783,7 +1791,7 @@ impl Renderer {
             format: DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
-        });
+        }));
 
         // The things that differ from frame to frame.
         self.write_globals(
@@ -2115,13 +2123,8 @@ impl Renderer {
         })
     }
 
-    fn target(
-        &self,
-        name: &str,
-        extent: wgpu::Extent3d,
-        format: wgpu::TextureFormat,
-    ) -> wgpu::Texture {
-        self.device.create_texture(&wgpu::TextureDescriptor {
+    fn target(&self, name: &str, extent: wgpu::Extent3d, format: wgpu::TextureFormat) -> Texture {
+        owned_texture(self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(name),
             size: extent,
             mip_level_count: 1,
@@ -2130,7 +2133,7 @@ impl Renderer {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
-        })
+        }))
     }
 
     fn validate_frame(&self, width: u32, height: u32) -> Result<ReadbackLayout> {
@@ -2225,13 +2228,13 @@ impl Renderer {
         texture: &wgpu::Texture,
         extent: wgpu::Extent3d,
         layout: ReadbackLayout,
-    ) -> wgpu::Buffer {
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+    ) -> Buffer {
+        let buffer = owned_buffer(self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ferritecad viewport readback"),
             size: layout.buffer_size,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
-        });
+        }));
 
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
@@ -2254,7 +2257,7 @@ impl Renderer {
     }
 
     /// Waits for a readback and strips the row padding back out.
-    fn take(&self, buffer: wgpu::Buffer, height: u32, layout: ReadbackLayout) -> Result<Vec<u8>> {
+    fn take(&self, buffer: Buffer, height: u32, layout: ReadbackLayout) -> Result<Vec<u8>> {
         let slice = buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
@@ -2295,17 +2298,17 @@ struct ReadbackLayout {
 /// One definition's geometry, resident on a device.
 #[derive(Debug)]
 struct GpuMesh {
-    vertices: wgpu::Buffer,
+    vertices: Buffer,
     /// One face identity per vertex, parallel to `vertices`.
-    faces: wgpu::Buffer,
-    indices: wgpu::Buffer,
+    faces: Buffer,
+    indices: Buffer,
     index_count: u32,
     /// Where each face of this mesh stops, as pairs into the same vertices.
     ///
     /// Uploaded once beside the triangles and never rebuilt: a boundary is a
     /// fact about the tessellation, and neither the camera, the pointer, the
     /// selection nor what is hidden can change one.
-    lines: wgpu::Buffer,
+    lines: Buffer,
     line_index_count: u32,
     /// Two vertices per drawn edge segment, each carrying the identity this
     /// picture gave the topological edge it belongs to.
@@ -2315,9 +2318,9 @@ struct GpuMesh {
     /// of three — so an identity stored once per position could not say which
     /// of them a segment belongs to. Uploaded once beside the triangles; no
     /// camera, pointer or selection changes it.
-    edges: wgpu::Buffer,
+    edges: Buffer,
     edge_vertex_count: u32,
-    corners: wgpu::Buffer,
+    corners: Buffer,
     corner_vertex_count: u32,
 }
 
@@ -2338,6 +2341,9 @@ pub struct PreparedSnapshot {
     /// resources it names alive, so a second handle to that buffer would only
     /// be a second thing to keep in step.
     bindings: wgpu::BindGroup,
+    // The bind group owns the draw uniforms until this picture is released.
+    #[cfg(fcad_memory_stress)]
+    _draws: Buffer,
     /// The drawings that go with this picture, once somebody has uploaded
     /// them. `None` until [`Renderer::prepare_sketches`] is called, and `None`
     /// afterwards too when the document had nothing to draw: a picture with no
@@ -2354,7 +2360,7 @@ pub struct PreparedSnapshot {
 /// triangles per segment are rasterised from.
 #[derive(Debug)]
 struct GpuSketch {
-    vertices: wgpu::Buffer,
+    vertices: Buffer,
     vertex_count: u32,
 }
 

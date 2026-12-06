@@ -98,9 +98,10 @@ fi
 [ -d "${APP}/planegcs-bridge" ] \
     && fail "${APP}/planegcs-bridge exists; the C bridge belongs to ${PRODUCT}"
 
-# The macOS Quit adapter talks only to AppKit's Objective-C runtime. Its
+# The macOS adapter owns the Objective-C runtime calls. Its
 # applicationShouldTerminate callback must veto the OS's immediate exit until
-# the shared unsaved-document guard finishes. It does not own a solver boundary.
+# the shared unsaved-document guard finishes. Its release-test module measures
+# Darwin footprint and drains an autorelease pool. Neither path calls the solver.
 # Exempt only this exact file from the generic C/unsafe spelling ban; solver
 # symbols remain forbidden there too, as do new FFI files anywhere else.
 for forbidden in 'extern "C"' 'unsafe' 'fc_gcs_' 'link_name' '#[link'; do

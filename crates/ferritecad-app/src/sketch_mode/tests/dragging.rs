@@ -14,6 +14,14 @@ fn fixture(
     rules: Vec<Rule>,
     drawn: Drawn,
 ) -> (fixtures::Drawing, Window, Ui) {
+    let f = constrained_drawing(curves, rules);
+    let mut w = open(&f.path, drawn);
+    enter(&mut w, f.sketch, ModelEdit::Sketch);
+    let ui = Ui::new(&mut w);
+    (f, w, ui)
+}
+
+fn constrained_drawing(curves: Vec<SketchCurve>, rules: Vec<Rule>) -> fixtures::Drawing {
     let mut f = fixtures::Drawing::new(curves, false);
     let changes: Vec<_> = rules
         .into_iter()
@@ -28,10 +36,24 @@ fn fixture(
     if !changes.is_empty() {
         f.doc.write_changes(&changes).expect("saved constraints");
     }
-    let mut w = open(&f.path, drawn);
-    enter(&mut w, f.sketch, ModelEdit::Sketch);
-    let ui = Ui::new(&mut w);
-    (f, w, ui)
+    f
+}
+
+#[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+pub(crate) fn measured_drawing() -> (fixtures::Drawing, SketchPointRef) {
+    let (line, _, end, rules) = horizontal();
+    (constrained_drawing(vec![line], rules), end)
+}
+
+#[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
+pub(crate) fn measured_drag(w: &mut Window, end: SketchPointRef, x: f64) {
+    let before = counts();
+    press(w, at(w, end));
+    let actual = movement(w, point(x, 3.));
+    frame(w);
+    release(w);
+    near(at(w, end), point(actual.x, 0.));
+    assert!(counts().1 > before.1, "a sample reached PlaneGCS");
 }
 
 fn d(w: &Window) -> &Draft {
