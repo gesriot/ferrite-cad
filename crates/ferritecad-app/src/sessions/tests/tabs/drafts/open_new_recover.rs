@@ -1040,11 +1040,8 @@ const RECIPE_OUTPUTS: [&str; 5] = [
     "a-unsaved.fbx",
 ];
 
-/// The inputs `tools/open-new-recover-gui.py` makes: §30O's plate and circle, a
-/// third plate the crashed process had open (`child/plate.fcad`, pristine in
-/// `inputs/`), and that process's crash copy, 22 mm high, in the root's own
-/// recovery folder — the generator's controlled child (`named-dirty`) does the
-/// same open, 22 mm Apply and publication before it is killed. No window output.
+/// Start with a plate, a circular solid and a third plate with a pristine copy.
+/// Publish the third plate's unsaved 22 mm height into the test's recovery folder.
 fn make_recipe_inputs(root: &Path) {
     make_inputs(root);
     let child = root.join("child");

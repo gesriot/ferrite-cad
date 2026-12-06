@@ -1,107 +1,54 @@
-# §30N — named checkpoints inside the document
+# Keep named versions of a model
 
-Decision: [ADR 0005, §30N](decisions/0005-document-session.md#30n-named-checkpoints-inside-the-document).
-Verification and the macOS window recipe:
-[named-document-checkpoints-verification.md](named-document-checkpoints-verification.md).
+## Keep a checkpoint
 
-## What a person can do
+Expand **Checkpoints** in the Actions panel. Each row shows a name and its UTC
+creation time. The marker *on screen* identifies a checkpoint holding the current
+model. Enter a name and choose **Create checkpoint**. It keeps the accepted
+model, including an unsaved or empty document. Creating a checkpoint leaves
+the picture in place and adds one Undo step. **Save** writes the changed list
+into the document. Checkpoints then travel with the file.
 
-The **Checkpoints** section (collapsed until opened; its heading shows how many there
-are) lists the open document's checkpoints with their names and the UTC time each was
-made; the one holding the model on screen is marked *on screen*.
+Names are trimmed and must contain 1–80 characters without control characters.
+Two checkpoints can have the same name. Their UUIDs distinguish them. A
+document can hold 32 checkpoints and 16 MiB of checkpoint images in total.
+If either limit would be exceeded, delete an unwanted checkpoint first.
+An open form, a foreground operation or an unreadable list disables the relevant
+controls and shows why.
 
-* **Create checkpoint** keeps the accepted model — saved or not, Empty included — under
-  the typed name. The picture is not rebuilt. The document becomes unsaved (`*name`):
-  the checkpoint reaches the file only with **Save** / **Save As**. **Undo** takes it
-  away again; **Redo** brings back the same checkpoint.
-* **Restore** makes a checkpoint's model the working model as one step: its picture is
-  prepared, and only then do model and picture change together. **Undo** returns to
-  the previous working model, **Redo** to the same restored one. The file is not
-  written, the history is kept, no new document opens, and the list stays as it was:
-  Restore never brings back an older list.
-* **Delete…** asks first and removes the checkpoint from the working document only;
-  the model on screen stays. **Undo** brings it back; **Save** makes it final.
-* Disabled buttons say why: no document, another operation running, a form open (a
-  checkpoint keeps the accepted model, not a draft), an invalid name, the limit, or a
-  list that cannot be read.
+## Restore or delete
 
-The command line lists, extracts, creates and deletes:
+Choose **Restore** beside a checkpoint to make its model current. The window
+first prepares its picture. On success the working model changes in one step.
+The current list of checkpoints stays exactly as it was, even if you added or
+deleted entries since making the checkpoint. Restoring the model already shown
+makes no step. **Undo** returns to the previous model. **Redo** reapplies the restore.
+
+**Delete…** asks for confirmation using the checkpoint's name and time. Deleting
+a checkpoint leaves the displayed model alone. Undo restores the entry. Save
+makes the deletion part of the file. None of these operations applies an open
+form, opens another tab or writes the document before Save.
+
+Each image holds the accepted document with its identities, references and
+imported source bytes. Its own checkpoint list is empty, so images never nest.
+A restore or extraction verifies the image length, hash, document identity and
+recorded model. A damaged image refuses that operation. If the catalogue itself
+cannot be read, its controls explain the problem and the model can still open.
+Crash copies include the current list as part of the accepted document.
+
+## Checkpoints on the command line
 
 ```text
 ferritecad list-checkpoints SOURCE [--json]
-ferritecad extract-checkpoint SOURCE --checkpoint UUID --output PATH [--expect-version V] [--json]
-ferritecad create-checkpoint SOURCE --name NAME --expect-version V --output PATH [--json]
-ferritecad delete-checkpoint SOURCE --checkpoint UUID --expect-version V --output PATH [--json]
+ferritecad create-checkpoint SOURCE --name NAME --expect-version V --output COPY [--json]
+ferritecad delete-checkpoint SOURCE --checkpoint UUID --expect-version V --output COPY [--json]
+ferritecad extract-checkpoint SOURCE --checkpoint UUID --output MODEL [--expect-version V] [--json]
 ```
 
-`V` is the source's complete content version (`inspect` and `list-checkpoints` print
-it). The source is never written: create and delete publish a *copy* with the change,
-and extraction publishes one checkpoint's model alone — the command line's Restore.
-
-## Rules
-
-1. **Storage.** Table `checkpoints` of the `.fcad`, SQL schema v4: `id` (UUIDv7, the
-   identity), `name`, `created_at`, `model`, `byte_len`, `image_hash` (BLAKE3), `image`
-   (a complete document file whose own catalog is empty). Not the recovery folder, not
-   `.fcad-cache`. `FORMAT_VERSION`, the minimum reader and capabilities are unchanged.
-2. **Old files.** A schema v3 file is read without migration and has no checkpoints;
-   opening, listing, validating, exporting and extracting never write it. A write
-   produces v4 in the private version or the new output; the user's file becomes v4
-   only on Save. An older FerriteCAD refuses a v4 file. Because the file would change
-   schema, an Apply on a v3 document is an unsaved change even when its value is the
-   same. `clear-cache` no longer migrates the document it is given.
-3. **What a checkpoint holds.** The accepted version, copied by SQLite's online backup,
-   its checkpoint rows removed, compacted with `VACUUM INTO` (row identities kept):
-   every object, UUID, reference, dependency, parameter, imported source byte, unknown
-   payload and unknown table of that version. Never draft form values, GPU state or the
-   cache sidecar, and never other checkpoints (sizes add up; nothing nests).
-4. **Ownership.** The list belongs to the working document. Rows are inserted and
-   deleted, never changed. Restore takes the model from the image and keeps the
-   working version's rows exactly (row identities included).
-5. **Dirty, Undo, Save.** The list is document content: Create and Delete are steps of
-   the one session history, dirty until saved, version-guarded and two-phase like any
-   Apply. A step that changes only the list keeps the picture (no rebuild, no kernel);
-   the forms' facts follow the new version. Restoring the model on screen is "No
-   change". A recovered crash copy (§30M) carries the list, since it is the accepted
-   version's file.
-6. **Names.** Surrounding whitespace removed; 1–80 characters; no control characters.
-   Equal names are allowed; every operation takes the UUID.
-7. **Limits.** At most 32 checkpoints and 16 MiB of images per document. A Create past
-   either is refused with the reason; nothing is removed to make room. The catalogue query reads no
-   image; computing the complete content version still hashes every SQL cell, including
-   stored images. Extraction and Restore stream one and check its length, hash, document id,
-   empty catalog and recorded model before use.
-8. **Damage.** A damaged image refuses that checkpoint only (extraction/Restore leave no
-   file). A row this build would not have written makes the list unreadable — said in
-   words — while the model still opens and edits.
-9. **One operation at a time.** Create, Restore and Delete reserve the operation slot of
-   Apply, Undo/Redo, Save, Open/New and Recover; while it is held none of the others
-   starts, and Cancel or a replaced document turns a late answer into nothing. Disk,
-   SQL and rebuild run on workers.
-10. **CLI wire (JSON v1, additive).** Operations `list-checkpoints`, `create-checkpoint`,
-    `delete-checkpoint`, `extract-checkpoint` in the existing envelope.
-    `--expect-version` is required to create or delete and optional to extract (the
-    UUID and the stored hash pin what is written). Every output is no-clobber; the
-    source as output, an alias of it or an occupied path is refused. Usage errors stay
-    clap text (exit 2), refusals are structured (exit 2), a lost report after
-    publication is exit 7 and the file stays. No kernel is needed.
-
-`list-checkpoints` result:
-
-```json
-{"document_id":"<uuid>","content_version":"<hex>","checkpoints":[
-  {"checkpoint_id":"<uuid>","name":"A","created_at":"2026-10-08T07:12:33.123Z",
-   "bytes":61440,"holds_current_model":true}]}
-```
-
-`create-checkpoint`, `delete-checkpoint`, `extract-checkpoint` result:
-
-```json
-{"destination":"…","document_id":"<uuid>","content_version":"<hex of the output>",
- "checkpoint":{"checkpoint_id":"<uuid>","name":"A","created_at":"…","bytes":61440}}
-```
-
-## Executable recipe (CLI)
+Use the complete content version from `list-checkpoints` or `inspect --json`.
+Create and delete write a new document with the changed list. Extract writes
+just the chosen model with an empty list. Each command keeps the source intact,
+refuses an occupied output and needs no geometry kernel. For example, in a fresh directory:
 
 ```sh
 ferritecad create plate.fcad --sample --size 80 40 12
@@ -113,8 +60,11 @@ W=$(ferritecad list-checkpoints with-a.fcad --json | jq -r .result.content_versi
 ferritecad delete-checkpoint with-a.fcad --checkpoint "$A" --expect-version "$W" -o without.fcad
 ```
 
-## Not here
+In JSON, the listing gives the document ID, content version and checkpoint rows with
+`checkpoint_id`, `name`, `created_at`, `bytes` and `holds_current_model`. Commands
+that publish a file return the destination, its document ID and content version,
+and the chosen checkpoint’s ID, name, time and size.
 
-Tabs, a persisted Undo history, branching or merging, automatic checkpoints on Apply or
-Save, cloud sync, a CLI session. Power-loss durability is not claimed. §30, Milestone 5C
-and the product remain open.
+[Named checkpoints](decisions/0005-document-session.md#30n-named-checkpoints-inside-the-document)
+explains why the list belongs to the working document. [Crash recovery](document-crash-recovery.md#recover-a-document)
+keeps the latest unsaved version independently.

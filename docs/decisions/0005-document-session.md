@@ -4,7 +4,7 @@
 document; it does not decide autosave, recovery, persistent revisions, tabs or
 how the other editors join (those are the next slices and are listed at the end).
 The executable contract and its checks are in [../document-session.md](../document-session.md)
-and [../document-session-verification.md](../document-session-verification.md).
+and [../document-session-verification.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/document-session-verification.md).
 
 [ADR 0018](0018-retire-canvas-forms.md) retires the separate sketch creation form,
 and the saved vertex, circle, annulus and constraint forms.
@@ -198,7 +198,7 @@ a file before they have a model. The decision:
   create commands keep publishing the path they are given, with unchanged output
   and exit codes. Copy workflows keep requiring a saved, clean document and say so.
 
-Contract and checks: [../unnamed-document-session.md](../unnamed-document-session.md).
+Contract and checks: [../unnamed-document-session.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/unnamed-document-session.md).
 
 ## §30M: the last published crash copy of the accepted model
 
@@ -372,7 +372,7 @@ Open, New and Recover had to replace the document on screen. The decision:
   operation, load, export or create is running or a form is open (a form never moves
   to another document; the minimal honest rule, not per-tab drafts). *§30P replaced
   the form part of this rule: an idle form is kept with its own tab, moved as a value in
-  the same statement as the switch ([../tab-edit-drafts.md](../tab-edit-drafts.md)).* Every session
+  the same statement as the switch ([../tab-edit-drafts.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/tab-edit-drafts.md)).* Every session
   answer carries its tab and generation (`sessions::Address`); an answer for another
   tab, a closed tab or an older generation changes nothing and releases nothing.
 * **Open, New, Recover add a tab.** The document on screen stays, so nothing is asked
@@ -458,7 +458,7 @@ to find each file again. The decision:
   sets at once; a workspace or session database; a CLI for window tabs (the command line
   is unchanged; parity is about models); power-loss durability.
 
-Contract and checks: [../restore-saved-tabs.md](../restore-saved-tabs.md).
+Contract and checks: [../restore-saved-tabs.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/restore-saved-tabs.md).
 
 ## §30S: reading the recovery folder is not owning a record
 
@@ -497,12 +497,12 @@ shape for the cleanup sweep only.
   stream of listings can starve a claim until its bound; a reader that hangs holds off
   its record's claim until it dies or the bound passes. Windows and Linux legs are CI's.
 
-Contract and checks: [../recovery-inspection-contention.md](../recovery-inspection-contention.md).
+Contract and checks: [../recovery-inspection-contention.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/recovery-inspection-contention.md).
 
 
 ## §30U: close one tab with an unfinished form
 
-Decided before implementation in the [event/owner table](../close-tab-with-draft.md).
+Decided before implementation in the [event/owner table](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/close-tab-with-draft.md).
 The existing Forms/Draft owners move whole into one Close attempt in Tabs; no
 per-editor cancellation protocol or form copy. The attempt names runtime TabId,
 a once-only generation and the accepted snapshot identity. Back returns the exact
@@ -513,7 +513,7 @@ Save reads only the accepted model. Quit and other transitions remain unchanged.
 
 ## §30V: Quit with unfinished saved-object forms
 
-Decided before implementation in [quit-with-tab-drafts.md](../quit-with-tab-drafts.md).
+Decided before implementation in [quit-with-tab-drafts.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/quit-with-tab-drafts.md).
 One Quit pass in Tabs holds the existing whole Drafts, including already confirmed
 ones. Form answers, model questions, Save continuations and switch arrivals name
 that pass, runtime TabId and accepted snapshot identity. Hidden tabs use the existing
@@ -525,7 +525,7 @@ remain; no form persistence, automatic Apply or document registry is introduced.
 
 ## §30W: Quit with an idle unfinished New
 
-Decided before implementation in [quit-with-new-draft.md](../quit-with-new-draft.md).
+Decided before implementation in [quit-with-new-draft.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/quit-with-new-draft.md).
 The one §30V QuitPass gains an addressed New question (Quit generation plus
 NewGeneration). Creates keeps the whole moved New form/Editor through that pass;
 no worker handle moves and no New tab/session is made. Checks precede the move.
@@ -538,7 +538,7 @@ No Editor copy, GUI persistence, automatic Create/Apply/Save or second Quit mach
 
 ## §31A: navigate accepted model history to the existing forms
 
-Decided before code in [model-tree-navigation.md](../model-tree-navigation.md).
+Decided before code in [model-tree-navigation.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/model-tree-navigation.md).
 The kernel-free projection travels in the accepted `ExtrudeEditSource`; scene
 acceptance and checkpoint-only retargeting replace it with the other edit facts.
 Tabs owns only window navigation (TabId, object/occurrence UUIDs, expansion and a

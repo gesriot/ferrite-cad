@@ -56,7 +56,7 @@ Use [up to next](extrude-and-revolve.md#up-to-next) to reach the first boundary 
 
 §30L: CLI не меняется: `create`, `create-sketch-extrude`, `create-sketch-revolve`,
 `create-circle-extrude` и `create-annular-extrude` по-прежнему публикуют указанный путь
-с прежними JSON/text и кодами выхода. В окне **New…** создаёт пустой документ или образец пластины. Остальные профили строятся в режиме эскиза в открытом документе. Первый **Save** запрашивает путь ([сохранение](unnamed-document-session.md)).
+с прежними JSON/text и кодами выхода. В окне **New…** создаёт пустой документ или образец пластины. Остальные профили строятся в режиме эскиза в открытом документе. Первый **Save** запрашивает путь ([сохранение](document-session.md#open-or-create)).
 
 §30M: аварийные копии принятой модели. Окно держит в пользовательском каталоге
 восстановления (не во временном каталоге ОС; `FERRITECAD_RECOVERY_DIR` задаёт другой)
@@ -670,7 +670,7 @@ tips, and refuses with every remaining dependent.
 Deleting an import also releases source bytes after their last use.
 Suppression passes through the predecessor result without running that feature.
 Both `rebuild --cold` and transaction reports identify suppressed features.
-The window offers the same operations as [model commands](document-session.md#model-commands).
+The window offers the same operations as [model commands](window.md#model-tree).
 See [transaction examples](edit-transactions.md) and [ADR 0011](decisions/0011-tree-operations.md).
 
 Rollback persists the Body's shown feature while retaining and rebuilding its
