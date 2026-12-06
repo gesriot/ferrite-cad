@@ -1,61 +1,74 @@
-# Expressions and parameters
+# Expressions and named parameters
 
-Set a length, angle or scalar from a literal or from parameters in the same document.
-For example, a 10 mm stock plate with a 2 mm allowance can use `stock - allowance`
-as its Extrude distance. An edit that changes either parameter recomputes the distance
-in the same transaction and Undo step.
-
-## Grammar
-
-```text
-sum      = product (("+" | "-") product)*
-product  = unary (("*" | "/") unary)*
-unary    = "-" unary | number [unit] | name | "(" sum ")"
-number   = (digits ["." [digits]] | "." digits) [("e" | "E") ["+" | "-"] digits]
-name     = [A-Za-z_][A-Za-z0-9_]*
-unit     = "mm" | "cm" | "m" | "in" | "ft" | "rad" | "deg"
-```
-
-Whitespace may separate tokens. Names and units are case-sensitive. Reserve the unit
-names for number suffixes. A single number with an optional leading minus uses the
-slot's base unit, even when its written unit is omitted. Inside a compound expression
-a bare number is scalar. For a length `h`, use `h + 5 mm` or `2 * h`. Multiplication
-adds the length and angle exponents, division subtracts them, and addition and
-subtraction require matching exponents. An intermediate area in `h * h / 1 mm` is valid.
-The result must have the declared dimension. Binary operators at each level associate
-left to right. Unit conversion uses the same factors as numeric CLI requests.
-
-Opening reports `input` for syntax errors, unknown names and missing or extra dependency
-rows. Syntax positions are one-based byte offsets. Rebuild reports dimension errors,
-division by zero, non-finite results and stored-value mismatches on the owning object.
-Independent objects still build. A consumer of a failed parameter identifies that parameter.
-Numeric window forms accept literals and direct compound expressions to
-**Parameters → Values**. The CLI keeps its existing text-expression refusal.
+A parameter gives a dimension a name that several features can share. For a 10 mm
+stock plate with a 2 mm allowance, use `stock - allowance` as its extrusion distance.
+Changing either parameter recomputes the distance and its dependent geometry in the
+same accepted version.
 
 ## In the window
 
-Open **Parameters…** in Actions or **Edit…** on a parameter in Model. Add a length,
-angle or scalar, edit its expression, or rename it; the document rewrites name references.
-The table sorts names bytewise and shows each stored expression, accepted value and
-consumer count. Select a row to see its consumers by name, kind and input slot. Lengths
-use millimetres, angles use degrees, and scalars have no unit. Errors come from the
-accepted rebuild, without evaluating again in the window. Failed parameters and objects
-not built by that rebuild show the Model tree's complete status sentence instead of a
-number. Their expression text remains editable in the same form so it can be repaired;
-Values also hides stored slot numbers after a geometry failure.
+Open **Parameters…** in Actions, or choose **Edit…** on a parameter in Model.
+Add a length, angle or scalar and enter its expression. The table sorts names
+bytewise and shows source text, accepted value and consumer count. Select a
+row to see the consumers by object, kind and slot. Rename a parameter here to
+rewrite its name references. Lengths are shown in millimetres, angles in degrees
+and scalars without a unit.
 
-Select another Model object to edit its expression text in **Values**, which replaces
-the parameter fields. Constraint slots use the same rule words and UUIDs as Sketch
-solves. Each Apply is one transaction and one Undo step. Kernel refusals retain the
-typed text and appear in full at the field and in the status. Parameters stays open
-after an accepted change; Close discards remaining unsubmitted text and permits document
-Undo/Redo. Parameter deletion uses the shared Model catalogue and its dependent-closure
-confirmation. See [the session contract](document-session.md#parameters).
+To change a feature expression, select the object in Model. Under **Values** enter
+the expression for its slot and choose **Apply value**. Use **Apply parameter** for
+a parameter expression. A numeric feature editor can update a literal; the
+Parameters form can replace a formula. Each accepted edit takes one document Undo
+step. The form stays open; closing it discards unsubmitted text.
+
+A failed parameter or an object the rebuild could not build shows the tree's full
+status sentence instead of a number. This also applies to slot values on a geometry
+failure. The saved expression remains editable. A refused edit retains the typed
+text and reports the reason. Independent objects can still build.
+
+## Grammar and units
+
+| Input | Interpretation |
+| --- | --- |
+| `10`, `-2.5`, `3e-2` alone | A literal in the slot's base unit. |
+| `10 mm`, `2 in`, `90 deg` | Length units are mm, cm, m, in and ft. Angular units are rad and deg. Units are case-sensitive. |
+| `stock + 5 mm`, `2 * stock` | Inside a compound expression a bare number is scalar. Addition and subtraction require matching dimensions. |
+| `stock * stock / 1 mm` | Multiplication adds dimension exponents and division subtracts them. The final dimension must match the slot. |
+
+Use parentheses to group terms. Unary minus binds first, then multiplication and
+division, then addition and subtraction. Binary operators at the same precedence
+associate left to right. Decimal literals can have a decimal point and exponent.
+Identifiers start with an ASCII letter or underscore and continue with letters,
+digits or underscores. Names are unique and case-sensitive; unit names are reserved.
+Functions, powers, division by zero and non-finite results are refused.
+
+## CLI and refusals
+
+Use `inspect --json` to find parameter IDs, the version and expression slots. Submit
+a [versioned edit](edit-transactions.md) with a text expression or a numeric value
+and unit. For example:
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"add_parameter","object":"<new UUID>","name":"stock","dimension":"length","expression":"10 mm"},
+  {"kind":"set_expression","object":"<Extrude UUID>","slot":{"kind":"extrude_distance"},"expression":"stock - 2 mm"}
+]}
+```
+
+Use `set_parameter` to update the source and `rename_parameter` to rename the
+identifier. A rename changes only matching tokens. `remove_object` refuses if a
+retained object still depends on the parameter. A slot edit supplies either a text
+expression or a numeric value and unit. A numeric edit refuses to overwrite a formula.
+
+The document checks syntax, references, dependency rows and cycles. Syntax positions
+are one-based byte offsets. The rebuild evaluates in dependency order, checks dimensions
+and compares computed and stored values. A directly dependent parameter or feature
+identifies the failed parameter in its own failure. Equivalent spelling can reuse the
+same geometry because the value enters its cache key. See [expressions and parameters](decisions/0009-expressions-and-parameters.md).
 
 ## Executable CLI recipe
 
-Set `FERRITECAD` to the CLI executable. The recipe creates a sample, drives its existing
-height slot, and checks that refused edits leave the source and destination intact.
+Set `FERRITECAD` to the CLI. This example drives the height of a sample plate, renames a
+parameter, and checks that a refused edit leaves both source and destination intact.
 
 ```python
 # EXPRESSIONS_RECIPE

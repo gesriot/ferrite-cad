@@ -41,6 +41,7 @@ jobs:
       # licence at all. Checked mechanically so it stays true.
       - run: tools/check-licence-headers.sh
       - run: tools/check-step-corpus.sh
+      - run: python3 tools/check-doc-links.py
 
       # The export model must stay a model: no document, no loader, no kernel
       # implementation, no GPU. A dependency that broke that would compile

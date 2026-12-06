@@ -2057,7 +2057,7 @@ cold 4/1/3-of-3, измерены STL bounds/volume; STL/FBX совпадают,
 output побайтово равны. Реальный macOS GUI smoke прошёл: Open → выбор → edit → Save
 нового файла → видимая модель/заголовок → Export; отдельно отмена формы/Save и занятое
 назначение. Контракт, рецепт, ограничения неизвестных объектов и evidence:
-[протокол §24C](edit-extrude-copy-verification.md). Независимое ревью нашло и исправило
+[протокол §24C](extrude-and-revolve.md#editing-a-saved-feature). Независимое ревью нашло и исправило
 невидимое для версии изменение implicit rowid и побочные записи stored SQL trigger:
 полный ключ строки теперь входит в content version 2; триггеры дают именованный отказ
 edit без запрета просмотра. Так же отказывают нестандартные mutating FK actions,
@@ -2420,7 +2420,7 @@ Temporary/Keep publication и cancellation существующего create; co
 UI имеет отдельный черновик с мышью, точными координатами, явным замыканием,
 undo/redo и Save через адаптер §23D; создание/открытие остаются асинхронными.
 CLI `create-sketch-extrude` принимает request JSON v1 и opt-in report JSON v1.
-[Контракт и рецепт](sketch-extrude-create.md), [проверки](https://github.com/gesriot/ferrite-cad/blob/9a0b0fbbe5f7215b7db944b8b4a16e5c56d05dd9/docs/sketch-extrude-verification.md).
+[Контракт и рецепт](sketch-mode.md#on-the-command-line), [проверки](https://github.com/gesriot/ferrite-cad/blob/9a0b0fbbe5f7215b7db944b8b4a16e5c56d05dd9/docs/sketch-extrude-verification.md).
 
 §25A — частичная реализация §9/§10: создание unconstrained Line Sketch. Правка
 сохранённого эскиза добавлена в §25B ниже; constraints solver UI и persistent undo
@@ -2446,7 +2446,7 @@ UI переиспользует canvas/undo/redo/Save adapter и один edit w
 snapshot backup, version/copy guards, cold refs, cleanup и atomic Keep с edit-extrude.
 Height, metadata, объектные/curve/reference IDs и остальные SQL-данные сохраняются.
 CLI `edit-sketch-copy` имеет request v1 и opt-in response v1, exit 0/2/7.
-[Протокол и исполняемый рецепт](edit-sketch-copy.md),
+[Протокол и исполняемый рецепт](sketch-mode.md#tools-and-selection),
 [локальная проверка diff](https://github.com/gesriot/ferrite-cad/blob/ae483877e84c76f95425c8fa6b938e9b6a19d816/docs/edit-sketch-copy-verification.md). §9/§10 остаются частичными:
 нет constraints UI, добавления/удаления сегментов, imported editing или persistent undo.
 CI базы и локальные проверки нового diff учитываются отдельно; следующий срез не начат.
@@ -2505,7 +2505,7 @@ Jobs расширяет прежний copy/cold/close/Keep путь; один s
 presentation и report. UI draft и text/JSON CLI используют ту же операцию.
 Coordinate drag/Snap constrained Sketch остаются запрещены. Нет произвольных
 families, dimensions, live solver, in-place Save или persistent undo.
-[Точный контракт и рецепт](sketch-constraints-copy.md),
+[Точный контракт и рецепт](sketch-constraints.md#rules-and-cli-fields),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/sketch-constraints-copy-verification.md).
 CI базы и локальные проверки нового незакоммиченного diff учитываются отдельно;
 новые gates включены в существующий runtime workflow.
@@ -2524,7 +2524,7 @@ Clear непустого запроса дают один шаг. Отказ, в
 сохраняют историю; закрытие draft после Cancel или publish её сбрасывает.
 Undo/Redo остаются видимыми над каталогами и выключены при job. Прежние request,
 validator, worker и CLI сохраняются, solver при работе с историей не запускается.
-[Контракт](sketch-constraints-copy.md#25e-1-история-несохранённого-hv-draft),
+[Контракт](sketch-constraints.md#values-and-solver-feedback),
 [локальные проверки и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/constraint-draft-history-verification.md).
 Независимое ревью не потребовало изменений кода: 39 native app tests, пять
 исполненных stub draft tests и один явный native skip, fmt/clippy прошли.
@@ -2542,7 +2542,7 @@ response сохраняет прежнее поле `distance`; schema/job/write
 UI `Edit constraints` применяет длину отдельным Add, без solver на ввод/Undo.
 Неприменённое поле и selection не входят в bounded историю. Native gates проверяют
 60×30×10 mm / 18000 mm³, наклонную длину, exact removal/replacement, реальный solver
-conflict, сохранность и delivery. [Контракт и рецепт](line-length-constraints.md),
+conflict, сохранность и delivery. [Контракт и рецепт](sketch-constraints.md#rules-and-cli-fields),
 [локальные доказательства](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/line-length-constraints-verification.md).
 Изменения оставлены unstaged/uncommitted для независимого ревью; CI базы отдельно.
 
@@ -2563,7 +2563,7 @@ CI исправленного head/merge учитывается отдельно
 не очищают Redo; поле и selection по-прежнему вне истории. Save пустого draft
 после отмены замены недоступен тем же validator. CLI/jobs/schema не менялись:
 новая длина получает UUID только при реальной публикации общей операции.
-[Контракт](sketch-constraints-copy.md#25f-1-замена-сохранённой-длины),
+[Контракт](sketch-constraints.md#values-and-solver-feedback),
 [локальные проверки](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/replace-line-length-ui.md). Изменения оставлены
 unstaged/uncommitted для независимого ревью; CI базы отдельно.
 
@@ -2599,7 +2599,7 @@ reopen, 60×30×10 mm / 18000 mm³, положение закреплённой 
 замене и сохранность остальных UUID/SQL. Coordinate drag/Snap constrained Sketch
 остаются запрещены; отверстий, новых форм, нескольких закреплений, произвольных
 ограничений, live solver drag, in-place Save и persistent undo нет.
-[Контракт и рецепт](fixed-sketch-vertex.md),
+[Контракт и рецепт](sketch-constraints.md#rules-and-cli-fields),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/fixed-sketch-vertex-verification.md).
 Независимое ревью исправило потерю circle-черновика при Cancel во время
 сохранения, добавило C++/Rust проверки offsets ABI, сравнение всех SQL-ячеек
@@ -2646,7 +2646,7 @@ cold reopen, квадрат 60×60×10 mm / 36000 mm³, замену ведущ�
 наклонных Lines, настоящий redundant и настоящий solver conflict. Окружностей,
 дуг, отверстий, Parallel, Perpendicular, live solver drag, in-place Save и
 persistent undo нет; coordinate drag/Snap constrained Sketch остаются запрещены.
-[Контракт и рецепт](equal-line-lengths.md),
+[Контракт и рецепт](sketch-constraints.md#rules-and-cli-fields),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/equal-line-lengths-verification.md).
 Независимое ревью исправило потерю circle-черновика при Cancel во время
 сохранения, добавило C++/Rust проверки offsets ABI, сравнение всех SQL-ячеек
@@ -2706,7 +2706,7 @@ redundant и настоящий solver conflict с typed diagnostics. Окруж
 отверстий, углов в градусах, Tangent/Symmetric, live solver drag, in-place Save
 и persistent undo нет; coordinate drag/Snap constrained Sketch остаются
 запрещены.
-[Контракт и рецепт](line-pair-orientation.md),
+[Контракт и рецепт](sketch-constraints.md#rules-and-cli-fields),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/line-pair-orientation-verification.md).
 Независимое ревью усилило сопоставление request → обе опубликованные Lines,
 добавило пять новых FBX в существующую pinned-reader кампанию CI и исправило
@@ -2757,7 +2757,7 @@ Native gates измеряют аналитический B-Rep (3 грани, ц
 Circle constraints, отверстия, смешанные профили, mouse editing окружности,
 правка радиуса, live solver, booleans и in-place Save в срез не входят; прежние
 Line-редакторы окружность по-прежнему отказывают.
-[Контракт и рецепт](circle-sketch-extrude.md),
+[Контракт и рецепт](sketch-mode.md#on-the-command-line),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/9a0b0fbbe5f7215b7db944b8b4a16e5c56d05dd9/docs/circle-sketch-extrude-verification.md).
 Независимое ревью исправило потерю circle-черновика при Cancel во время
 сохранения, добавило C++/Rust проверки offsets ABI, сравнение всех SQL-ячеек
@@ -2840,7 +2840,7 @@ SQL-ячейки сравниваются с коротким явным спи�
 identity окружности. Circle constraints, mouse drag, отверстия, смешанные
 профили, booleans, in-place Save и новая схема БД в срез не входят; контракты
 Line-редакторов не ослаблены.
-[Контракт и рецепт](edit-circle-copy.md),
+[Контракт и рецепт](sketch-mode.md#tools-and-selection),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/ae483877e84c76f95425c8fa6b938e9b6a19d816/docs/edit-circle-copy-verification.md).
 Независимое ревью исправило ложный отказ на граничной толщине, проверку
 концентричности по двум осям вместо расстояния и потерю черновика после
@@ -2912,7 +2912,7 @@ deflection по замкнутости, ориентации, внутренне
 `meta.modified_at`), источник побайтово цел. Произвольные отверстия, boolean Cut,
 circle constraints, in-place Save, рисование мышью, новая схема БД и новые FFI в
 срез не входят; контракты Line- и Circle-редакторов не ослаблены.
-[Контракт и рецепт](edit-annular-copy.md),
+[Контракт и рецепт](sketch-mode.md#tools-and-selection),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/ae483877e84c76f95425c8fa6b938e9b6a19d816/docs/edit-annular-copy-verification.md).
 Изменения оставлены unstaged/uncommitted для независимого ревью; CI базы
 учитывается отдельно от нового diff. Интерактивный GUI smoke отложен по
@@ -2991,7 +2991,7 @@ Miss/Hit с изменённым внутренним радиусом, замк
 собственной правки радиусов срез не добавляет. Произвольные вложенные контуры,
 несколько отверстий, неконцентрическое отверстие, смешанные профили, несколько
 тел, circle constraints и boolean Cut в срез не входят.
-[Контракт и рецепт](annular-sketch-extrude.md),
+[Контракт и рецепт](sketch-mode.md#on-the-command-line),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/9a0b0fbbe5f7215b7db944b8b4a16e5c56d05dd9/docs/annular-sketch-extrude-verification.md).
 Независимое ревью исправило ложный отказ на граничной толщине, проверку
 концентричности по двум осям вместо расстояния и потерю черновика после
@@ -3082,7 +3082,7 @@ UUID, удаление обоих возвращает `edit-circle`, `edit-extr
 дают новую геометрию. Diameter, Tangent, EqualRadius, Arc, смешанные профили,
 отверстия, mouse drag, live solve, boolean Cut, in-place Save и выражения вместо
 literal radius в срез не входят.
-[Контракт и рецепт](circle-radius-constraints.md),
+[Контракт и рецепт](sketch-constraints.md#rules-and-cli-fields),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/circle-radius-constraints-verification.md).
 Изменения оставлены unstaged/uncommitted для независимого ревью; CI базы
 учитывается отдельно от нового diff. Интерактивный GUI smoke отложен по
@@ -3161,7 +3161,7 @@ allowlist. Независимый STL проверяет замкнутость,
 геометрию, identity и экспорты — и для добавления, и для удаления уже
 сохранённых строк. Настоящий solver conflict через product request структурно
 недостижим, и это названо, а не изображено.
-[Контракт и рецепт](annular-circle-constraints.md),
+[Контракт и рецепт](sketch-constraints.md#rules-and-cli-fields),
 [локальные доказательства и ограничения](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/annular-circle-constraints-verification.md).
 Изменения оставлены unstaged/uncommitted для независимого ревью; CI базы
 учитывается отдельно от нового diff. Оконный GUI smoke не исполнен: в сессии нет
@@ -3259,8 +3259,8 @@ aliases источника и назначения, занятый выход, �
 неподдерживаемый frame, промах, уничтожение тела, отмена и потеря stdout.
 Face attachment, произвольные плоскости, Add/Intersect, Fillet, ThroughAll,
 live preview, правка созданного Cut и in-place Save в срез не входят.
-[Контракт и рецепт](generic-sweeps.md),
-[локальные доказательства и ограничения](generic-sweeps.md).
+[Контракт и рецепт](extrude-and-revolve.md#operation-and-body),
+[локальные доказательства и ограничения](extrude-and-revolve.md#operation-and-body).
 Изменения оставлены unstaged/uncommitted; CI базы учитывается отдельно от нового
 diff. Оконный GUI smoke не исполнен: в этой сессии нет инструмента управления
 нативным интерфейсом macOS.
@@ -3272,7 +3272,7 @@ edit-extrude и потеря draft при отказе Open. Mixed gate отде
 native-сборки. Реальный macOS GUI smoke выполнен: неверный ввод → Apply →
 Undo/Redo → Save Cancel → hole publish/Open → повторный Open исходника →
 pocket publish/Open. GUI/CLI STL и FBX побайтово равны; peak 196.42 MiB,
-swap без роста, exit 0. [Протокол независимого ревью](generic-sweeps.md).
+swap без роста, exit 0. [Протокол независимого ревью](extrude-and-revolve.md#operation-and-body).
 
 **§26B — реализована правка параметров сохранённого circular Cut.**
 Из сохранённой плиты с одним Cut пользователь выбирает существующую Cut-фичу,
@@ -3360,8 +3360,8 @@ worker и тем же CLI request. Отказы проверены с остал
 Второй Cut, face attachment, произвольные плоскости, Add/Intersect, Fillet,
 ThroughAll, constrained-инструмент, live preview, правка Cut в середине более
 длинной истории и in-place Save в срез не входят.
-[Контракт и рецепт](generic-sweeps.md),
-[локальные доказательства и ограничения](generic-sweeps.md).
+[Контракт и рецепт](extrude-and-revolve.md#operation-and-body),
+[локальные доказательства и ограничения](extrude-and-revolve.md#operation-and-body).
 Изменения оставлены unstaged/uncommitted; CI базы учитывается отдельно от нового
 diff.
 
@@ -3395,8 +3395,8 @@ Writer заново проверяет план, отказывает колли
 зазор строго больше 1e-7 mm, без nudge. Существующие version/alias/no-clobber,
 cancellation, SQLite close и atomic publication переиспользованы.
 
-[Контракт и исполняемый рецепт](generic-sweeps.md),
-[фактические локальные проверки и ограничения](generic-sweeps.md).
+[Контракт и исполняемый рецепт](extrude-and-revolve.md#operation-and-body),
+[фактические локальные проверки и ограничения](extrude-and-revolve.md#operation-and-body).
 Независимое ревью повторило 537 native tests, отдельные stub/mixed gates,
 публичный рецепт и pinned reader, без блокирующих замечаний. Оконный прогон
 автора сохранён отдельно; повтор ревью отложен из-за блокировки Mac.
@@ -3412,7 +3412,7 @@ cancellation, SQLite close и atomic publication переиспользован�
 copy worker. Правка первого пересчитывает второй; UUID, Body tip, deps и
 previous chain сохраняются. Порог дисков/стенок общий: gap > 1e-7 mm.
 
-[Политика refs](generic-sweeps.md) записана до кода. Through→pocket
+[Политика refs](extrude-and-revolve.md#extrude) записана до кода. Through→pocket
 первого добавляет собственный исторический floor и OriginCap(first, End)
 на final producer; второго — только собственный floor. Pocket→through
 отказывает при подготовке со всеми защищаемыми UUID. Старые refs сохраняют
@@ -3420,8 +3420,8 @@ producer/origin; archive v3 и predecessor-qualified cache keys не менял�
 Writer заново выводит подготовку и отказывает занятым/повторным новым UUID
 в транзакции, не пересоздавая optional capability rows/rowid.
 
-[Контракт и извлекаемый рецепт](generic-sweeps.md),
-[фактические результаты, команды и ограничения](generic-sweeps.md).
+[Контракт и извлекаемый рецепт](extrude-and-revolve.md#operation-and-body),
+[фактические результаты, команды и ограничения](extrude-and-revolve.md#operation-and-body).
 Независимое ревью не выявило блокирующих дефектов реализации. Повторены
 основная native-матрица, mixed OCCT/no-solver и настоящий stub; учёт основной
 матрицы уточнён: 540 исполненных tests, два stub-only пропуска и один прежний
@@ -3440,8 +3440,8 @@ through→pocket adds one own and every descendant origin floor reference.
 No new schema, feature, copier or archive version. An additive diagnostic bridge
 query measures the analytic cylinder axis of an already resolved face handle. Wider history,
 constraints, intersecting disks and in-place Save remain outside this slice.
-[Contract and executable recipe](generic-sweeps.md),
-[verification](generic-sweeps.md). Native, stub, mixed,
+[Contract and executable recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body). Native, stub, mixed,
 worker/widget, mutation and independent export checks are recorded separately.
 The implementer's guarded attempt exceeded 1536 MiB. Independent review found
 and fixed a self-sustaining RedrawRequested loop; separate widget/timer requests
@@ -3462,8 +3462,8 @@ Writer re-derives inside the write transaction; every UUID/reference and every
 SQL cell outside selected payload/hash stays intact. Baseline/edited cold rebuild,
 strict names and Keep publication use the existing job. Action-list scrolling
 keeps the 16-Cut base accessible; failed Open restores the coordinate draft through
-the existing retention mechanism. [Contract/recipe](generic-sweeps.md),
-[verification and limits](generic-sweeps.md).
+the existing retention mechanism. [Contract/recipe](extrude-and-revolve.md#operation-and-body),
+[verification and limits](extrude-and-revolve.md#operation-and-body).
 Independent review fixed loss of typed errors/SQLite causes in coordinate preparation
 and added a required kernel-free regression gate. Fresh native GUI repeated the
 16-Cut edit, Undo/Redo, Save Cancel, publication/Open and distant-tool refusal:
@@ -3483,8 +3483,8 @@ preserves all SQL outside height payload/hash, new refs and modified_at. The
 existing copy job enforces all old/new refs and keeps its guards/publication.
 The height form retains input on failures and failed async Open through the
 existing worker/current-scene completion path; a bounded feature list keeps
-16-Cut controls reachable. [Policy and executable recipe](generic-sweeps.md),
-[verification](generic-sweeps.md). Standalone behavior and
+16-Cut controls reachable. [Policy and executable recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body). Standalone behavior and
 the history limit are unchanged. No next slice or publication is included.
 Independent review found no blocking defect and repeated native, genuine stub,
 mixed OCCT/no-solver and fresh guarded GUI checks. The 16-Cut GUI height edit,
@@ -3510,15 +3510,15 @@ refuses at preparation. Request v2 is added beside the unchanged v1. Discovery
 keeps every v1 block and type; a v1 block that cannot describe ThroughAll is
 unavailable where it was already nullable, and additive `_v2` blocks carry
 `extent` and `request_versions`.
-[Contract and recipe](generic-sweeps.md),
-[verification](generic-sweeps.md). The 16-link limit and
+[Contract and recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body). The 16-link limit and
 all clearances are unchanged. Independent review restored JSON v1 type
 compatibility, clarified height-form wording, and completed guarded macOS GUI
 checks including Undo/Redo, Save Cancel, publication/Open, base growth, floor
 refusal and adding ThroughAll. GUI/CLI STL and FBX match byte-for-byte; final
 viewer peak 215.376 MiB, exit 0, swap 0. Exact cloud-head CI logs independently
 confirm 183 native gates and 66 ufbx reads per OS; review/merge checks are audited
-with publication. [Full review evidence](generic-sweeps.md).
+with publication. [Full review evidence](extrude-and-revolve.md#operation-and-body).
 
 **§26I — circular Cut history on a simple Line polygon.**
 
@@ -3536,8 +3536,8 @@ saved Line UUID; nothing new is stored and no schema, cache key or FFI
 changes. JSON keeps every rectangle block byte-identical; for any other
 polygon the v1/`_v2` blocks report themselves unavailable and additive `_v3`
 blocks carry `bounds_mm` and a typed `boundary`. The UI and the recipe read
-that same boundary. [Contract and recipe](generic-sweeps.md),
-[verification](generic-sweeps.md).
+that same boundary. [Contract and recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body).
 
 Independent review completed native, genuine stub, mixed OCCT/no-solver and
 guarded macOS GUI checks. The L-profile scenario covered notch/reflex/edge
@@ -3579,8 +3579,8 @@ sketch's local Y axis through the datum origin.
 * **Out of scope.** Revolve editing, booleans on it, partial angles, other
   axes and closing on the axis. This does not complete Revolve or wave 5A.
 
-[Contract and recipe](generic-sweeps.md),
-[verification](generic-sweeps.md).
+[Contract and recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body).
 
 Independent review completed native, genuine stub, mixed OCCT/no-solver and
 watchdog-guarded macOS GUI checks for §27A. Actual GUI covered numeric profile
@@ -3616,8 +3616,8 @@ class: an untransformed XY plane, one unconstrained closed Line Sketch, one
 * **Out of scope.** Axis/angle changes, adding/removing vertices,
   constraints, booleans, in-place Save and preview.
 
-[Contract and recipe](generic-sweeps.md),
-[verification](generic-sweeps.md).
+[Contract and recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body).
 
 
 Independent §27B review completed native, real stub, mixed OCCT/no-solver
@@ -3627,7 +3627,7 @@ and a cylinder-to-cone edit. Every GUI/CLI SQL cell and both STL/FBX pairs
 match; sources and saved identities are preserved. Viewer peak 199.4542 MiB,
 exit 0, swap 0. CI logs confirm 214 distinct required gate names and 72 ufbx
 reads per OS. Report counts were corrected; product code needed no change.
-[Independent evidence](generic-sweeps.md).
+[Independent evidence](extrude-and-revolve.md#operation-and-body).
 
 **§27C — solid full-turn Revolve: a profile closed on the axis.**
 
@@ -3660,8 +3660,8 @@ simple Line polygon with X ≥ 0 and exactly one whole Line exactly on X = 0.
 * **Out of scope.** Partial turns, other axes, Circle/Arc, constraints,
   several profiles, booleans on the Revolve, in-place Save and preview.
 
-[Contract and recipe](generic-sweeps.md),
-[verification](generic-sweeps.md). The cloud
+[Contract and recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body). The cloud
 implementation leaves actual macOS GUI verification to the reviewer.
 
 Independent §27C review completed native, genuine stub, OCCT/no-solver and
@@ -3673,7 +3673,7 @@ peak 211.673 MiB, exit 0, swap 0. Review strengthened FBX comparison and
 added a precision-boundary refusal case for the global triangle filter;
 no geometry/storage implementation correction was needed. Initial exact
 head CI logs confirm 226 distinct native gate names and 74 ufbx reads per
-OS. [Independent evidence](generic-sweeps.md).
+OS. [Independent evidence](extrude-and-revolve.md#operation-and-body).
 
 **§27D — partial-angle Revolve / NewBody.**
 
@@ -3687,8 +3687,8 @@ adds `angle_deg` (null for a full turn) and the `partial_turn` extent.
 Saved sectors deliberately refuse coordinate/angle editing in this slice.
 Other axes, constraints, booleans, preview and in-place Save remain pending.
 
-[Contract and executable recipe](generic-sweeps.md),
-[verification and independent review](generic-sweeps.md).
+[Contract and executable recipe](extrude-and-revolve.md#operation-and-body),
+[verification and independent review](extrude-and-revolve.md#operation-and-body).
 
 **§27E — edit a saved sector's angle in a new copy.**
 
@@ -3710,8 +3710,8 @@ Full turns, other compositions and angles the domain refuses are refused
 atomically. Sector coordinates, full↔partial, axis/direction, booleans,
 preview and in-place Save remain out of scope.
 
-[Contract and executable recipe](generic-sweeps.md),
-[verification](generic-sweeps.md).
+[Contract and executable recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body).
 
 **§27F — edit a saved sector's profile in a new copy.**
 
@@ -3727,8 +3727,8 @@ The request of this route is now strict about duplicate keys and arrays.
 class contract: hollow↔solid, the axis Line and the frame are still
 refused.
 
-[Contract and executable recipe](generic-sweeps.md),
-[verification](generic-sweeps.md).
+[Contract and executable recipe](extrude-and-revolve.md#operation-and-body),
+[verification](extrude-and-revolve.md#operation-and-body).
 
 **§27G — dimensional constraints on a saved Revolve profile with a bore.**
 
@@ -3748,8 +3748,8 @@ What is new:
 - The sector angle edit keeps a constrained profile.
 - The request of this command refuses arrays in place of objects.
 
-[Contract and executable recipe](revolve-profile-constraints.md),
-[verification](generic-sweeps.md).
+[Contract and executable recipe](sketch-constraints.md#revolve-profiles),
+[verification](extrude-and-revolve.md#operation-and-body).
 
 **§27H — dimensional constraints on a saved Revolve profile closed on the
 axis.**
@@ -3773,8 +3773,8 @@ What is new:
   refused before publication.
 - The window's owner line names the axis Line and what keeps it there.
 
-[Contract and executable recipe](axis-closed-revolve-constraints.md),
-[verification](generic-sweeps.md).
+[Contract and executable recipe](sketch-constraints.md#profiles-meeting-the-revolve-axis),
+[verification](extrude-and-revolve.md#operation-and-body).
 
 **§28A — one named Fillet on one vertical edge of a saved plate, in a new
 copy.** This is the first real Fillet feature. It is not the 5C milestone:
@@ -4431,7 +4431,7 @@ stale answers, scene failure and cleanup preserve accepted state and typed draft
 UUIDs, both caps, axis class and stored constrained approximation remain unchanged.
 Exact widget/native/stub/mixed workflow gates and strict ufbx comparisons extend the
 existing campaigns. No new geometry, format, CLI/JSON or document class.
-[Contract](generic-sweeps.md), [verification and executable window recipe](generic-sweeps.md).
+[Contract](extrude-and-revolve.md#operation-and-body), [verification and executable window recipe](extrude-and-revolve.md#operation-and-body).
 §30, Milestone 5C and the product remain open; the next slice has not started.
 
 
@@ -4451,7 +4451,7 @@ and document histories, unsaved exports, Save/Save As and reopen. Actual GUI
 SQL and STL/FBX match CLI; all seven artifact-dependent negative controls fired.
 The fresh viewer exited normally, peak footprint 227.001 MiB, pressure normal
 and swap unchanged. Review also corrected two obsolete Cut instructions.
-[Contract](generic-sweeps.md), [verification](generic-sweeps.md).
+[Contract](extrude-and-revolve.md#operation-and-body), [verification](extrude-and-revolve.md#operation-and-body).
 §30, Milestone 5C and the product remain open; no next slice has started.
 
 **§30G — edit an existing Fillet radius inside the open document.** Apply radius
@@ -4522,8 +4522,8 @@ unchanged. Widget, native, stub and mixed gates, all-cell SQL/CLI comparison und
 proved bijection of new identities only, Undo/Redo without remap, byte-equal
 unsaved/branch STL/FBX, pinned ufbx, two directed mutations, a window comparator
 with seven negative controls and a real-window recipe are tracked in
-[contract](generic-sweeps.md) and
-[verification](generic-sweeps.md). Add Fillet, Add Chamfer,
+[contract](extrude-and-revolve.md#operation-and-body) and
+[verification](extrude-and-revolve.md#operation-and-body). Add Fillet, Add Chamfer,
 the clean-only copy routes and Revolve creation remain copy-only. Independent
 PR #89 review read all 24 new exact CI executions and the reader markers on three
 platforms (code 15/15, author docs 7/7). The macOS arm64 window recipe passed:
@@ -5181,7 +5181,7 @@ which also refuses a `D` whose half is not exactly representable (near the subno
 Radius and a diameter for one circle occupy the one Radius slot; replacing is the
 existing exact remove + add. Discovery and responses still say `radius`, with the
 fields they always had. Contract, executed gates, mutations, resources and the
-independent window recipe: [circle-diameter-input.md](circle-diameter-input.md).
+independent window recipe: [circle-diameter-input.md](sketch-constraints.md#values-and-solver-feedback).
 Independent review also fixed focused Radius, Line length and Fixed fields accepting
 text while a job was running, with a failing-first widget regression. The macOS
 window verified Circle and Annulus, exact replacement, draft/document Undo/Redo,
@@ -5223,7 +5223,7 @@ wrapped residual that also refuses a collapsed vector. The angle shares the pair
 slot with Parallel/Perpendicular (any equivalent spelling is a structural refusal);
 redundancy and conflict are the real solver's. Contract, executed recipe, gates,
 mutations, resources and the independent window recipe:
-[directed-sketch-angle.md](directed-sketch-angle.md). **Not done:**
+[directed-sketch-angle.md](sketch-constraints.md#directed-angle). **Not done:**
 hover-anchor acquisition (§31D) and the circle centre snap (§31C), so
 §31C, §31D, §30, Milestone 5C, the product and the OOM investigation stay open.
 
@@ -5275,7 +5275,7 @@ PlaneGCS calls a tag redundant only when every equation under it is, so a partly
 redundant relation is not named. The limit it keeps (redundancy is ranked at the stored
 start positions) is documented, not hidden. Contract, executed recipe, gates, mutations,
 resources and the independent window recipe:
-[collinear-sketch-lines.md](collinear-sketch-lines.md),
+[collinear-sketch-lines.md](sketch-constraints.md#collinear-lines),
 [collinear-sketch-lines-verification.md](https://github.com/gesriot/ferrite-cad/blob/433ce1d90b82153860a2db72076153694f1c79dc/docs/collinear-sketch-lines-verification.md).
 Independent macOS window review passed Add/Undo/Redo, the occupied-pair refusal,
 Save Cancel, session Apply/Undo/Redo, export before Save, exact replacement by

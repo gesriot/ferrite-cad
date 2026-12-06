@@ -131,7 +131,7 @@ retain their own guards.
 
 §30F now applies parameters of an existing supported circular Cut through this
 same session. Add Cut remains copy-only; existing-Cut copy still requires a clean
-document. See [Cut session contract](../generic-sweeps.md).
+document. See [Cut session contract](https://github.com/gesriot/ferrite-cad/blob/0ec4452d44dd9e19a9257878d4aa59d1ca6ed8f5/docs/generic-sweeps.md).
 
 §30G applies an existing Fillet radius through this session, including while dirty.
 Add Fillet and radius copy remain clean-only. See [Fillet session contract](../fillets-and-chamfers.md).
@@ -140,7 +140,7 @@ Add Fillet and radius copy remain clean-only. See [Fillet session contract](../f
 Add Chamfer and distance copy remain clean-only. See [Chamfer session contract](../fillets-and-chamfers.md).
 
 §30I adds a new circular Cut through this session, including while dirty. Cut
-copy, Add Fillet and Add Chamfer remain clean-only. See [Add Cut session contract](../generic-sweeps.md).
+copy, Add Fillet and Add Chamfer remain clean-only. See [Add Cut session contract](https://github.com/gesriot/ferrite-cad/blob/0ec4452d44dd9e19a9257878d4aa59d1ca6ed8f5/docs/generic-sweeps.md).
 
 §30J adds a new Fillet through this same session, including while dirty (**Add
 fillet**); Save fillet copy, Add Chamfer and the other copies remain clean-only. See

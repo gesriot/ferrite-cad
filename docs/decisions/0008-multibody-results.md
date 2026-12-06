@@ -251,7 +251,7 @@ terminating boundary with complete profile coverage, using native topology,
 not the nearest solid centroid, a sampled ray or the first enumerated member.
 Any ambiguity or incomplete coverage refuses. Detailed surface construction
 belongs to 11c, after multibody consumers are ready.
-The [up-to-next end](../generic-sweeps.md#up-to-next) must close without a new transition face.
+The [up-to-next end](https://github.com/gesriot/ferrite-cad/blob/0ec4452d44dd9e19a9257878d4aa59d1ca6ed8f5/docs/generic-sweeps.md#up-to-next) must close without a new transition face.
 The end supports planes, cylinders, cones and spheres, and reports `unsupported` for other
 surface kinds with a suggestion to choose an end face with `up_to_face`.
 

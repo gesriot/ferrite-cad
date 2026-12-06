@@ -136,7 +136,7 @@ its immediate predecessor, Body tip and the neighboring tool are separate facts
 read through links. The copy changes only the selected tool and depth; the DAG
 rebuilds its dependents without moving the tip or any UUID.
 
-[The topology policy](../edit-sequential-cuts.md) was recorded before code:
+[The topology policy](https://github.com/gesriot/ferrite-cad/blob/71dd2209018b86d20b18f4d378bd9926e6f52b78/docs/edit-sequential-cuts.md) was recorded before code:
 through-to-pocket at the first link adds its historical own floor and the final
 producer's OriginCap(first, End); at the second it adds only its own floor.
 Pocket-to-through refuses in preparation and names every protected floor UUID.
@@ -151,6 +151,6 @@ all stored tools and every pair, every object and the complete dependency set.
 At 16 only editing is offered; longer general documents receive an explicit
 editor refusal. Through-to-pocket at i names its floor once at every producer
 from i through tip. Origin identity, historical scopes, archive v3 and cache
-keys retain their meanings. [Policy recorded before code](../circular-cut-history.md).
+keys retain their meanings. [Policy recorded before code](https://github.com/gesriot/ferrite-cad/blob/71dd2209018b86d20b18f4d378bd9926e6f52b78/docs/circular-cut-history.md).
 
 §26C–§26E bounded catalogue: superseded by [ADR 0006](0006-generic-modelling-core.md).

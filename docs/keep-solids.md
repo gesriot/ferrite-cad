@@ -1,107 +1,63 @@
-# KeepSolids
+# Keep pieces of a Body
 
-A feature returns the complete unordered, nonempty set of valid solids. A Body presents
-that whole result through one history tip. Rebuild creates no new document objects.
-Use `KeepSolids` after a sweep or boolean to retain an explicit subset. Its default
-`All` retains every piece. `ContainingFaces` requires one or more existing face references.
-
-Each reference first resolves in the predecessor through the common naming resolver.
-`one` requires exactly one face. `all_descendants` may resolve several faces, but they
-must all belong to one native solid. Containment is topological, without coordinates,
-volume ranking or enumeration indices. Repeated witnesses select the same solid once;
-different witnesses select their union. A family spanning several solids refuses.
-If a piece has no uniquely resolving face witness, it cannot be selected individually;
-`All` remains available. See [ADR 0008](decisions/0008-multibody-results.md).
-
-Naming occurs on the complete geometric result before selection. KeepSolids retains or
-deletes elementary topology and creates no derivation nodes. A surviving split face
-keeps its split name, even if only one piece remains. One atomic `brep.generative.v2`
-archive stores the entire selected result, names, ancestry and incidence. Restoration
-checks that the trusted result contains solids and no free lower dimensions, and validates
-the complete incidence before publishing anything; geometry and member volumes were checked
-when the record was created.
-
-The feature result is checked once where it is built. NewBody checks its sweep;
-Add/Cut/Intersect check the boolean result, and KeepSolids checks its retained set.
-A prism used only as the same feature's boolean tool defers member-volume checks to
-that result. Existing Revolve and up-to-surface tool validation remains unchanged.
-Boolean removed-volume accounting reuses the checked output member-volume sum.
-
-## Requests and refusals
-
-Add to a Body using the ordinary transactional `edit` request:
-
-```json
-{"request_version":1,"changes":[
-  {"kind":"add_feature","object":"<new feature UUID>","body":"<Body UUID>",
-   "feature":{"kind":"keep_solids","selection":{"kind":"all"}}}
-]}
-```
-
-Replace its selection with named faces:
-
-```json
-{"request_version":1,"changes":[
-  {"kind":"set_keep_selection","object":"<KeepSolids UUID>",
-   "selection":{"kind":"containing_faces","faces":[
-    {"producer":"<producer UUID>","kind":"face","digest":"<64 hex digits>",
-     "selection":"one"}]}}
-]}
-```
-
-`inspect --json` reports saved references including diagnostic IDs, selection, predecessor
-and each built feature's solid count. Text `inspect` and `rebuild` describe the selection
-in words. A splitting Cut and KeepSolids can share one request. The common transaction
-rejects any newly failed dependent feature, leaving the source and destination unchanged.
-An already broken saved document opens for repair. Undo/Redo restores payloads, tip and
-references together. The window commands below use this same transaction.
-
-- `input`: empty face list, a non-face reference, missing predecessor or invalid request.
-- `topology`: deleted/unknown/split exact reference, or a family with zero or several owners.
-  Resolution reports the consumer and reference UUIDs before membership is attempted.
-  Membership says “KeepSolids FEATURE: reference REF resolves to faces in 2 solids;
-  one containing solid is required. Replace this reference or choose All.”
-- `unsupported`: an operation leaves no solids, or a Cut removes no material. An empty result
-  names the operation: “the cut result is empty and contains no solid”. The kernel completed;
-  the requested geometry has no solid result.
-- `kernel`: a null shape, invalid member, non-finite/non-positive member volume, or free lower
-  dimensions outside solids. A positive total volume cannot hide an invalid member.
-
-Fillet/Chamfer can edit named edges in one or several retained solids. Referenced ends and
-Face datums resolve across the complete support result; ThroughAll covers all forward members
-of the predecessor with its existing margin. A later Add may merge the selected piece with new
-material and a Cut may split it again: the face witness keeps its existing meaning, not an old
-piece volume or ordinal.
+A Body has one feature history. Its shown feature can contain several disconnected
+solids. A Cut can split a part and an Add can leave a detached solid. The complete
+result passes to the next feature. Use **Keep solid pieces** to retain particular members.
 
 ## Window interaction and export
 
-The model tree shows one Body with “1 solid” or “2 solids”, and the viewport draws all
-components in one mesh. Select a named face in the viewport, expand **Keep solid pieces**,
-and press **Keep selected piece** on the Body. This adds KeepSolids. On an existing
-KeepSolids row the same button replaces its witness; **All** restores the entire predecessor.
-The reference uses the face name's original producer, even after later features retain it.
-The commands refuse a stale scene or a face without a single stored meaning. A piece without
-an unambiguous witness cannot be selected individually; another witness or All is required.
+Select a named face on the piece you want. In **Keep solid pieces**, choose **Keep
+selected piece** on the Body to add a KeepSolids feature. On the existing feature
+the same command replaces its selection. Choose **All** to restore the complete
+predecessor result. If a saved witness fails, the tree names the feature and offending
+reference. Use a surviving face or choose All to repair the feature.
 
-A broken saved selection opens with its feature and reference diagnostic in the model tree.
-The last built predecessor remains visible for repair. Select a surviving face and replace the
-witness, or choose All. The transaction refuses every newly failing dependent and publishes
-nothing on failure. Undo/Redo restores the payload and Body tip together. Save and Save As
-publish the session's current document; a piece command does not write the source file.
+The command requires a current scene and a face with a single stored meaning. The
+accepted edit is one Undo step. **Save** writes the change to disk. The window draws
+all retained members. STL exports all components of the selected Body in one file;
+FBX uses the Body's identity for one geometry definition and occurrence. Neither
+export assigns a separate model identity to each piece.
 
-FBX writes one geometry definition and one occurrence keyed by the Body UUID, with every
-component present once. STL writes all components of the selected Body to one file. Neither
-format creates per-piece identities or accepts a solid ordinal. The pinned independent FBX
-reader checks identity, connectivity, winding and total volume against singleton and split-body
-STL exports. Native STEP test writing uses one product and placement containing all solids;
-read-back checks count, validity and volumes. There is no product STEP export command, and
-imported STEP assembly identities keep their existing contract.
+## Requests and refusals
+
+Add the selection immediately after the operation that produces the pieces. A
+splitting Cut and its selection may share one [transaction](edit-transactions.md).
+
+```json
+{"kind":"add_feature","object":"<new feature UUID>","body":"<Body UUID>",
+ "feature":{"kind":"keep_solids","selection":{"kind":"all"}}}
+```
+
+Replace it by a set of faces with this change:
+
+```json
+{"kind":"set_keep_selection","object":"<KeepSolids UUID>",
+ "selection":{"kind":"containing_faces","faces":[{"producer":"<minting feature UUID>",
+ "kind":"face","digest":"<64 hex digits>","selection":"one"}]}}
+```
+
+Each witness resolves in the predecessor. `one` requires one surviving face.
+`all_descendants` can select several faces if they all belong to the same solid.
+Repeated witnesses select a solid once. Different witnesses retain the union of
+their solids. To identify a piece individually, find an unambiguous face on it.
+Coordinates, volumes and enumeration order do not identify pieces.
+
+An empty witness list, wrong reference kind or missing predecessor refuses the
+input. A vanished name or a family spanning several solids fails resolution.
+Naming happens before selection and surviving faces keep their names. A later
+merge or split must still resolve the stored reference. The complete result must
+contain at least one valid solid, every member must have finite positive volume,
+and no loose edges, faces or vertices may remain. The transaction refuses if it
+would introduce any new failure, including in a downstream consumer.
+
+`inspect --json` reports predecessor, selection, diagnostic reference IDs and built
+solid counts. Text `inspect` and `rebuild` describe the selection. See
+[the result and selection contract](decisions/0008-multibody-results.md).
 
 ## Executable recipe
 
-Set `FERRITECAD` to the built CLI. This adds a detached cylinder and KeepSolids together,
-then retains the original plate by its named cap. The witness is a derivation, never a
-solid ordinal or coordinate search.
+Set `FERRITECAD` to the CLI. The example creates a detached cylinder, keeps the
+original plate by a named cap, and checks cold rebuild, export and downstream editing.
 
 ```python
 # KEEP_SOLIDS_RECIPE

@@ -71,7 +71,7 @@ hex-символа. Не вычисляйте токен самостоятел�
 для базы допустимой 1–16 Cut history — объект `{body_id, base_feature_id, tools,
 wall_clearance_mm}`. `tools` имеет прежние поля tool DTO и порядок history;
 координаты абсолютные, глубина/радиус остаются прежними. Контекст задаёт проверку
-новых стен, не новый запрос. [Точный контракт](generic-sweeps.md).
+новых стен, не новый запрос. [Точный контракт](extrude-and-revolve.md#operation-and-body).
 
 
 Девятая opt-in команда `edit-sketch-copy`: result `destination:string`,
@@ -79,7 +79,7 @@ wall_clearance_mm}`. `tools` имеет прежние поля tool DTO и по
 emitter. Inspect совместимо добавляет `sketches` с UUID/name, ordered vertices
 по curve UUID/start_mm, editable, local refusal и document_refusal.
 Все точные поля, null policy, eligibility, versioned request и исполняемый рецепт
-зафиксированы в [контракте правки Sketch](edit-sketch-copy.md).
+зафиксированы в [контракте правки Sketch](sketch-mode.md#tools-and-selection).
 Это координатная правка в новой копии с сохранением IDs, не полная sketch editing API.
 
 ## Создание собственного контура (§25A)
@@ -89,7 +89,7 @@ opt-in команда. `operation:"create-sketch-extrude"`, result с обяза
 `destination:string` и `document_id:UUIDv7` после cold-check и publish, exit 0;
 обычный operational error/exit 2; потеря отчёта/exit 7. Семь прежних команд
 не меняются. Точные request v1, ограничения, правила UI/API и запускаемый рецепт:
-[Sketch → Extrude → FCAD](sketch-extrude-create.md). Это не JSON произвольной модели.
+[Sketch → Extrude → FCAD](sketch-mode.md#on-the-command-line). Это не JSON произвольной модели.
 
 ## Создание аналитической окружности (§25J)
 
@@ -114,7 +114,7 @@ Infinity отвергаются до создания kernel, без публи�
 неподдерживаемый Line-редакторами (`editable:false`, `constraint_edit.available:false`),
 а тело имеет одну цилиндрическую поверхность. Точные ограничения, границы
 аналитического B-Rep и тесселяции и запускаемый рецепт:
-[окружность → Extrude → FCAD](circle-sketch-extrude.md).
+[окружность → Extrude → FCAD](sketch-mode.md#on-the-command-line).
 
 ## Создание полой детали (§25L)
 
@@ -159,7 +159,7 @@ Line-редакторами (`editable:false`), и редактором окру
 (`circle_edit.available:false`, `circle_edit.circle:null`), а тело имеет две
 цилиндрические поверхности радиусов R и r. Точные ограничения, числовая policy,
 границы аналитического B-Rep и тесселяции и запускаемый рецепт:
-[окружность с отверстием → Extrude → FCAD](annular-sketch-extrude.md).
+[окружность с отверстием → Extrude → FCAD](sketch-mode.md#on-the-command-line).
 
 ## Правка сохранённого circular Cut (§26B/D/E)
 
@@ -189,8 +189,8 @@ boolean `leaves_a_floor`. UUID существующих объектов сох�
 что у `existing_cut` ниже). Неизвестные поля следует игнорировать.
 Через→карман добавляет собственный floor ref и OriginCap(selected, End)
 на каждом последующем producer. Карман→через отказывает со всеми
-защищаемыми UUID. [Контракт §26E](generic-sweeps.md).
-[Полный контракт, все поля discovery и запускаемый рецепт](generic-sweeps.md).
+защищаемыми UUID. [Контракт §26E](extrude-and-revolve.md#operation-and-body).
+[Полный контракт, все поля discovery и запускаемый рецепт](extrude-and-revolve.md#operation-and-body).
 
 ## До 16 Cut в существующем Body (§26A/C/E)
 
@@ -239,9 +239,9 @@ Feature.previous от первого Cut до tip, с теми же полями
 Для N>1 `existing_cut:null`; для N≠2 `neighboring_tool:null`. Старые значения
 на прежних документах сохраняются. Массив edit включает выбранный инструмент.
 Конфликт с любым другим диском называет его feature UUID.
-[Точный контракт §26E и исполняемый рецепт](generic-sweeps.md).
+[Точный контракт §26E и исполняемый рецепт](extrude-and-revolve.md#operation-and-body).
 Точные ограничения, семантика истории, правила UI/writer и запускаемый рецепт:
-[первый Cut](generic-sweeps.md), [второй Cut и новые поля discovery](generic-sweeps.md).
+[первый Cut](extrude-and-revolve.md#operation-and-body), [второй Cut и новые поля discovery](extrude-and-revolve.md#operation-and-body).
 
 ## Явный ThroughAll для circular Cut (§26H)
 
@@ -279,7 +279,7 @@ Cut и `request_version 2`): v1 не может выразить это наме
 получают `request_versions` (`[1,2]` для добавления и Blind, `[2]` для
 ThroughAll). `leaves_a_floor` у ThroughAll всегда false. Result обеих команд
 получает аддитивное `extent`.
-[Контракт §26H и исполняемый рецепт](generic-sweeps.md).
+[Контракт §26H и исполняемый рецепт](extrude-and-revolve.md#operation-and-body).
 
 ## Cut в простом Line-полигоне (§26I)
 
@@ -308,7 +308,7 @@ bounding box иного контура им не является, поэтом�
 `bounds_mm` — только диапазон, никогда не доказательство вложенности.
 `segments` — сохранённые Line в порядке хранения с их UUID; `orientation`
 (`counter_clockwise`/`clockwise`) — направление, в котором их нарисовали.
-[Контракт §26I и исполняемый рецепт](generic-sweeps.md).
+[Контракт §26I и исполняемый рецепт](extrude-and-revolve.md#operation-and-body).
 
 ## Общие Extrude и Revolve
 
@@ -324,7 +324,7 @@ bounding box иного контура им не является, поэтом�
 `create-sketch-revolve` — шаблон вокруг локальной Y. Request v1 принимает
 `axis:"sketch_y", angle:"full_turn"`; v2 принимает
 `extent:{"kind":"angle","degrees":137.5}` или `extent:{"kind":"full_turn"}`.
-Общие оси и операции задаются через `edit`, см. [семантику развёрток](generic-sweeps.md).
+Общие оси и операции задаются через `edit`, см. [семантику развёрток](extrude-and-revolve.md#operation-and-body).
 
 ### Fillet and Chamfer edge references
 
@@ -369,7 +369,7 @@ UUID отвергаются. `center_mm` — ровно две конечные 
 `constraint_edit` и приоритет документного отказа не меняются. Discovery и
 структурные отказы работают в сборке без ядра; применение правки без ядра
 отказывается. Точные ограничения, правила UI/writer и запускаемый рецепт:
-[правка кольцевой пары в новой копии](edit-annular-copy.md).
+[правка кольцевой пары в новой копии](sketch-mode.md#tools-and-selection).
 
 ## Правка сохранённой окружности (§25K)
 
@@ -399,7 +399,7 @@ Request v1 — строго четыре поля, `request_version` (единс
 `{curve_id, center_mm, radius_mm, height_mm}` для поддержанного Sketch и `null`
 иначе. Discovery работает и в сборке без ядра; применение правки без ядра
 отказывается. Точные ограничения, правила UI/API и запускаемый рецепт:
-[правка окружности в копии](edit-circle-copy.md).
+[правка окружности в копии](sketch-mode.md#tools-and-selection).
 
 ## Результат validate (§24J)
 
@@ -597,7 +597,7 @@ Body и Extrude — разные объекты: `features[].feature_id` адр�
 `protected_floors`: массив `{feature_id, reference_ids}` с собственными и
 descendant floor UUID каждого Cut. Для standalone/неподдерживаемой фичи — null.
 Это аддитивный контекст, не новый request. `editable` и command/response v1
-продолжают отвечать про `edit-extrude`; [политика высоты](generic-sweeps.md)
+продолжают отвечать про `edit-extrude`; [политика высоты](extrude-and-revolve.md#extrude)
 требует поддерживаемого каталога и разрешимости всех прежних/новых refs после
 публикации. Глубины tools не меняются. Exit 7 не разрешает слепой retry.
 
@@ -1256,9 +1256,9 @@ available/refusal/document_refusal и ordered stored curves/constraints.
 Это отдельная доступность: coordinate editing constrained Sketch остаётся запрещено.
 Точные поля, null/[]/unknown policy, request remove-before-add, closure retention,
 result и typed `error.constraint_conflict` описаны в
-[Line constraints contract](sketch-constraints-copy.md#json-v1). `operation` —
+[Line constraints contract](sketch-constraints.md#rules-and-cli-fields). `operation` —
 `edit-sketch-constraints-copy`; только 0 (published), 2 (refused), 7 (delivery).
-Старые девять операций сохраняют wire и коды. [Запускаемый рецепт](sketch-constraints-copy.md#запускаемый-рецепт-агента).
+Старые девять операций сохраняют wire и коды. [Запускаемый рецепт](sketch-constraints.md#executable-examples).
 
 
 §25N снова сохраняет operation/schema/request v1 и все exit-коды. В `add`
@@ -1289,7 +1289,7 @@ Line-профиле отвергаются.
 ограничение и решать стало нечего. Для Line-профиля это недостижимо — closure
 links остаются, — поэтому прежние ответы не меняются. Ноль степеней свободы и
 отсутствие системы — разные факты, и null говорит второй.
-[Полный контракт, архитектура solver и рецепт](circle-radius-constraints.md).
+[Полный контракт, архитектура solver и рецепт](sketch-constraints.md#rules-and-cli-fields).
 
 §25O распространяет этот же request v1 на две окружности кольцевого профиля:
 `radius` на собственном UUID каждой окружности, один `fixed` с `at:"center"`
@@ -1306,7 +1306,7 @@ links остаются, — поэтому прежние ответы не ме
 только к запросу. Удаление — по точному constraint UUID, замена — атомарный
 remove/add. Если решение меняет роли стенки и отверстия или нарушает политику
 кольца, публикации нет. Operation, schema и коды 0/2/7 прежние.
-[Полный контракт и исполняемый рецепт](annular-circle-constraints.md).
+[Полный контракт и исполняемый рецепт](sketch-constraints.md#rules-and-cli-fields).
 
 §31E добавляет в тот же request v1 ещё одну строгую форму для круга и для каждой
 из двух окружностей кольца — диаметр в mm:
@@ -1323,7 +1323,7 @@ remove/add. Если решение меняет роли стенки и отв
 `radius_mm` в этой форме, лишние, пропущенные и дублированные поля, строковые и
 `null`-числа, неверный UUID и иное написание правила — `kind:"input"`, код 2, без
 публикации. Radius и diameter одной окружности занимают один слот; замена —
-прежний атомарный remove exact UUID + add. [Контракт](circle-diameter-input.md).
+прежний атомарный remove exact UUID + add. [Контракт](sketch-constraints.md#values-and-solver-feedback).
 
 §31F добавляет в тот же request v1 строгую форму направленного угла между двумя
 Lines профиля:
@@ -1354,7 +1354,7 @@ Lines профиля:
 UUID). Sketch с таким ограничением — payload v4 и capability
 `sketch.constraints.angle.v1`: сборка без неё сохраняет файл и отказывает.
 Operation, schema и коды 0/2/7 прежние.
-[Контракт и исполняемый рецепт](directed-sketch-angle.md).
+[Контракт и исполняемый рецепт](sketch-constraints.md#directed-angle).
 
 §31G добавляет в тот же request v1 строгую форму коллинеарности двух Lines:
 
@@ -1381,7 +1381,7 @@ Operation, schema и коды 0/2/7 прежние.
 не публикуются). Sketch с такой связью — payload v5 и capability
 `sketch.constraints.collinear.v1`: сборка без неё сохраняет файл и отказывает.
 Operation, schema и коды 0/2/7 прежние.
-[Контракт и исполняемый рецепт](collinear-sketch-lines.md).
+[Контракт и исполняемый рецепт](sketch-constraints.md#collinear-lines).
 
 §25F сохраняет operation/schema/request v1. В `add` команды
 `edit-sketch-constraints-copy` доступны `{curve_id,rule:"horizontal"}`,
@@ -1391,8 +1391,8 @@ N конечный и положительный, в mm, между Start/End **
 Discovery/result Distance возвращают прежнее поле **`distance`**, exact endpoints
 и constraint UUID. Ориентация H/V и одна длина могут сосуществовать; две длины
 одного Line запрещены. Замена — remove exact UUID + add с новым UUID, остальные
-IDs сохраняются. [Полный контракт и UI semantics](sketch-constraints-copy.md),
-[рецепт с независимым измерением геометрии](line-length-constraints.md).
+IDs сохраняются. [Полный контракт и UI semantics](sketch-constraints.md#rules-and-cli-fields),
+[рецепт с независимым измерением геометрии](sketch-constraints.md#rules-and-cli-fields).
 
 §25G снова сохраняет operation/schema/request v1 и все exit-коды. В `add`
 аддитивно доступна четвёртая форма — ровно так и пишется:
@@ -1413,7 +1413,7 @@ Discovery и `added_constraints` возвращают прежний DTO `{"kind
 "point":{"curve_id","at"},"x","y"}` — **`point`/`x`/`y`, а не `x_mm`/`y_mm`**,
 ровно как Distance сохраняет поле `distance`. Замена — remove exact UUID + add
 в одном request; удаление Fixed не трогает Coincident closure, H/V и размеры.
-[Полный контракт и рецепт](fixed-sketch-vertex.md).
+[Полный контракт и рецепт](sketch-constraints.md#rules-and-cli-fields).
 
 §25H снова сохраняет operation/schema/request v1 и все exit-коды. В `add`
 аддитивно доступна пятая форма — ровно так и пишется:
@@ -1437,7 +1437,7 @@ Discovery и `added_constraints` возвращают прежний DTO `{"kind
 не `a_curve_id`/`b_curve_id`**, и без поля `distance`. Замена — remove exact
 UUID + add в одном request; удаление равенства не трогает Coincident closure,
 H/V, длины и Fixed, а замена ведущей длины сохраняет UUID самого равенства.
-[Полный контракт и рецепт](equal-line-lengths.md).
+[Полный контракт и рецепт](sketch-constraints.md#rules-and-cli-fields).
 
 §25I снова сохраняет operation/schema/request v1 и все exit-коды. В `add`
 аддитивно доступны шестая и седьмая формы — ровно так и пишутся:
@@ -1467,7 +1467,7 @@ Discovery и `added_constraints` возвращают прежние DTO
 add в одном request, в том числе на другой ответ той же пары; удаление связи не
 трогает Coincident closure, H/V, длины, Fixed и остальные связи, а замена
 ведущей длины сохраняет их UUID.
-[Полный контракт и рецепт](line-pair-orientation.md).
+[Полный контракт и рецепт](sketch-constraints.md#rules-and-cli-fields).
 
 ### Per-object rebuild results
 
@@ -1520,7 +1520,7 @@ otherwise `computed` is null. See [datum planes](datum-planes.md) for edit reque
 References use the common `id`, `producer`, `kind`, `digest`, `selection` fields;
 `id` is diagnostic and does not affect geometric meaning or cache identity.
 No computed distance is stored. A Face datum on the resulting cap exposes its
-`computed.origin`. See [referenced sweep ends](generic-sweeps.md) for editing,
+`computed.origin`. See [referenced sweep ends](extrude-and-revolve.md#referenced-end-conditions) for editing,
 resolution failures and cold/cached behaviour.
 
 ## KeepSolids and result counts

@@ -136,7 +136,7 @@ import теперь используют --json и проверяют publicatio
 34 geometries, 986873 triangles и одна source-qualified omission, exit 6.
 Прежние complete (8) и partial (4) FBX delivery cases также прошли.
 
-[Публичный Python-рецепт](cli-json-v1.md#рецепт-json-step-import--сохранённый-документ--fbx)
+[Публичный Python-рецепт](cli-json-v1.md#рецепт-json-step-import--read-only-validate--fbx)
 извлечён из Markdown и выполнен настоящим CLI: JSON import 0 → inspect → удаление
 private STEP → JSON FBX 0 → независимый ASCII subset parser. Подтверждены counts,
 bytes, 12 треугольников и размеры 60×40×10 mm с прежним FBX `(x,z,-y)` в метрах;
