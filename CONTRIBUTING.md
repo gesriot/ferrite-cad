@@ -35,6 +35,9 @@ override anything older in `docs/`:
 5. **One domain path for UI and CLI.** Validation, document changes, rebuild
    and publication live in library crates. `ferritecad-app` and
    `ferritecad-cli` parse input and present output and hold no modelling rules.
+   Design each new modelling operation's library API, CLI route and window command
+   together. Compare their saved results after a cold reopen or rebuild, including
+   refusal and cancellation, as specified in [ADR 0021](docs/decisions/0021-window-and-cli-parity.md).
 6. **The file format is unstable.** Change it whenever a task needs to. Write
    no migrations, compatibility code, version checks or messages for older
    documents. Regenerate the fixtures that change.
