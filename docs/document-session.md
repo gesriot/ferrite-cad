@@ -80,7 +80,7 @@ for the sample plate. A failed creation leaves no partial destination.
 writes an edited copy. `ferritecad export-stl` and `ferritecad export-fbx` read the
 file named on the command line. Save first to export the window's current changes
 from the CLI. See [edit transactions](edit-transactions.md#request-and-publication)
-for a request example and [CLI capabilities](cli-capabilities.md) for export options.
+for a request example and [CLI exchange commands](cli.md#exchange) for export options.
 
 [Document sessions](decisions/0005-document-session.md) defines Save and history.
 [Live evaluation](decisions/0010-live-evaluated-model.md) explains how a tab reuses

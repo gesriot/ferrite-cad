@@ -8,7 +8,7 @@ below are historical. The historical baseline was measured by the
 [run 32666664382](https://github.com/gesriot/ferrite-cad/actions/runs/32666664382).
 The table under [the historical closure](#what-the-closure-actually-holds)
 describes that run. Packaging and desktop launch have
-since been implemented; §23B adds `Info.plist` and `CodeResources` to the macOS
+since been implemented. Packaging adds `Info.plist` and `CodeResources` to the macOS
 layout. For the current build and launch instructions, see
 [the local application recipe below](#build-a-local-application-package).
 Current macOS delivery policy is [Apple Silicon only](platform-support.md):
@@ -44,7 +44,7 @@ larger on Linux.
 The release carries `licenses/occt/LICENSE_LGPL_21.txt` and
 `licenses/occt/OCCT_LGPL_EXCEPTION.txt`. OCCT is a statically linked SBOM
 component; PlaneGCS is still a replaceable runtime component. The
-LGPL-2.1 §6 relink materials are not yet included, as
+LGPL-2.1 section 6 relink materials are not yet included, as
 [ADR 0019](decisions/0019-static-occt.md) records.
 
 ## Historical explicit dynamic link set
@@ -236,7 +236,7 @@ as Open CASCADE and still counted against the licence obligations.
 ## Licence obligations the closure carries
 
 This section records the historical dynamic delivery. The current OCCT
-toolkits are static inside both executables. Their LGPL-2.1 §6 relink materials
+toolkits are static inside both executables. Their LGPL-2.1 section 6 relink materials
 are still outstanding, as [ADR 0019](decisions/0019-static-occt.md) records.
 PlaneGCS remains a replaceable shared library.
 
@@ -286,7 +286,7 @@ running the layout at all. It is not a notarisation claim and not a distribution
 signature, and this slice makes neither.
 
 The candidate bundle had no `Info.plist` while this was only a measurement: it
-is started by path, which is all a measurement needs. §23B answered the
+is started by path, which is all a measurement needs. Desktop packaging answered the
 packaging question the paragraph above deferred, and the answer was that a
 directory shaped like a bundle is not one. With two executables beside each
 other in `Contents/MacOS` and nothing saying which is the application,

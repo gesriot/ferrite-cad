@@ -5,22 +5,21 @@ planegcs is FerriteCAD's sketch solver, chosen in
 built as a shared library that whoever receives a build can replace with their
 own. Nothing of it is compiled into a FerriteCAD binary.
 
-Since §21A-2b1 the FerriteCAD application can load it. Built with the feature
+FerriteCAD can load the shared solver. Built with the feature
 on, `ferritecad-viewer` links the shared library, and
 `ferritecad-viewer --solver-info` answers with what that library says about
 itself. The combined runtime and packager work now assembles checked archives
-that carry planegcs beside Open CASCADE, but those archives remain workflow
+that carry planegcs beside executables containing Open CASCADE, but those archives remain workflow
 artifacts: there is no published release, installer, signing or notarisation
 claim.
 
-§21A-2b2a measured what such an archive has to carry and ran a candidate layout
-with both build trees taken away; the numbers and the layout are in
-[runtime-layout.md](runtime-layout.md). Later §21A-2b2b slices made that layout
-an archive and a three-platform release set without publishing either one.
+The [runtime layout](runtime-layout.md) records which files were needed to run
+without either build tree. Packaging produces an archive and a three-platform
+release set as workflow artifacts.
 
-Since §21B-1b a document stores constraints in its own durable terms and the
-evaluator translates and solves them before building a profile. The viewer
-still has no interface for creating or editing them.
+A document stores constraints in its own terms. The evaluator translates and
+solves them before building a profile. The window edits them in
+[sketch mode](sketch-constraints.md).
 
 ```
 tools/build-planegcs.sh [output-directory]      # default ./vendor/planegcs
@@ -175,7 +174,7 @@ tree is 89 characters, which is why unpacking it on Windows does not run into
 
 That run also recorded Eigen 3.4.0 by digest on all three, Boost 1_91 from
 vcpkg on Windows and from the platform packages elsewhere, and the three
-platforms agreeing over 43 semantic facts. Since §21A-2b2b0a Eigen and Boost
+platforms agreeing over 43 semantic facts. Eigen and Boost now
 both come from the pin instead, and the summary the three platforms are
 compared on carries the version and digest of all three inputs, so a platform
 that built against something else is a difference rather than a detail in a

@@ -133,7 +133,7 @@ checks stored consistency; it does not replace rebuilding geometry.
 
 ## Read further
 
-- [CLI capabilities](docs/cli-capabilities.md) and [JSON v1](docs/cli-json-v1.md)
+- [CLI commands](docs/cli.md), [JSON v1](docs/cli-json-v1.md) and [import and export](docs/import-export.md)
 - [Sketch drawing](docs/sketch-mode.md) and [constraints and dimensions](docs/sketch-constraints.md)
 - [Extrude and Revolve](docs/extrude-and-revolve.md), [Fillet and Chamfer](docs/fillets-and-chamfers.md), and [selecting solid pieces](docs/keep-solids.md)
 - [Datum planes and face supports](docs/datum-planes.md)
@@ -149,6 +149,6 @@ checks stored consistency; it does not replace rebuilding geometry.
 
 ## Licence
 
-FerriteCAD is MIT licensed; see [LICENSE](LICENSE). Open CASCADE is LGPL-2.1 with
-the Open CASCADE exception, and PlaneGCS is LGPL-2.0-or-later. Both native libraries
-stay dynamically linked and replaceable; see [third-party licences](THIRD_PARTY_LICENSES.md).
+FerriteCAD uses the [MIT licence](LICENSE). The executables link Open CASCADE
+statically under LGPL-2.1 with the Open CASCADE exception. PlaneGCS is a
+replaceable shared library under LGPL-2.0-or-later. See [third-party licences](THIRD_PARTY_LICENSES.md).

@@ -1,0 +1,240 @@
+# Command-line reference
+
+Use `ferritecad --help` for the installed commands. Each command accepts
+`--help` for its arguments. Paths below are positional unless introduced by
+a flag. `-o` is short for `--output`. The optional `--json` flag belongs to
+the individual command. See the [JSON v1 contract](cli-json-v1.md) for result
+fields, error kinds and exit codes.
+
+All commands run without a window or GPU. A stub build can work with stored
+document data. Geometry operations need Open CASCADE (OCCT). Solving stored
+sketch constraints also needs PlaneGCS. Neither native dependency is needed
+to read stored curve identities or edit an independent copy of a checkpoint.
+A geometry refusal identifies the affected operation. The CLI never substitutes
+a neighbouring face or edge for an unresolved reference.
+
+## Create a document
+
+### Create
+
+`ferritecad create PATH [--length-unit UNIT] [--angle-unit UNIT] [--sample] [--size WIDTH DEPTH HEIGHT] [--json]`
+
+Create an empty document or, with `--sample`, an XY plate. The three sample
+dimensions are positive millimetres regardless of the display units. The
+defaults for display are mm and deg. Creation needs no kernel or solver.
+It refuses invalid dimensions or units and an occupied destination.
+The window's New command also creates documents.
+
+### Create a polygon extrusion
+
+`ferritecad create-sketch-extrude REQUEST -o PATH [--json]`
+
+Read a JSON file with `request_version: 1`, `points_mm` (ordered XY vertex
+pairs) and positive `height_mm`. Create a closed Line sketch, a blind Extrude
+and a Body in a new document. OCCT checks the result. An invalid polygon,
+height or occupied destination refuses publication.
+
+### Create a circle extrusion
+
+`ferritecad create-circle-extrude REQUEST -o PATH [--json]`
+
+Read `schema_version: 1`, `center_mm: [x,y]`, `radius_mm` and `height_mm`.
+Create a circular sketch and extrude it into a solid. OCCT is required.
+A nonpositive radius or height refuses creation.
+
+### Create an annular extrusion
+
+`ferritecad create-annular-extrude REQUEST -o PATH [--json]`
+
+Read `schema_version: 1`, `center_mm`, `outer_radius_mm`, `inner_radius_mm`
+and `height_mm`. Create two concentric circles and extrude the region between
+them. The inner radius must be positive and smaller than the outer radius.
+A bad ring, nonpositive height or OCCT failure refuses publication.
+
+### Create a polygon revolution
+
+`ferritecad create-sketch-revolve REQUEST -o PATH [--json]`
+
+Read `points_mm` on XY and `axis: "sketch_y"`. Version 1 uses
+`request_version: 1` and `angle: "full_turn"`. Version 2 uses
+`request_version: 2` and `extent: {"kind":"full_turn"}` or
+`{"kind":"angle","degrees":137.5}`. The partial angle ranges from 0.01 to
+359.99 degrees. The polygon can meet the axis. OCCT checks that the sweep
+produces a valid solid. For a different axis, use a generic edit.
+
+All four sketch templates read a JSON object of at most 65,536 bytes. They
+refuse unsupported versions and unknown fields, create fresh object identities
+and require a new output path. They do not need PlaneGCS. In the window draw
+the profile in [sketch mode](sketch-mode.md) and use the
+[Extrude or Revolve command](extrude-and-revolve.md).
+
+## Edit
+
+`ferritecad edit SOURCE --expect-version HASH --request REQUEST -o COPY [--json]`
+
+Read a source document and a JSON request file (up to 1 MiB). Use the full
+`content_version` from inspection. The request contains `request_version: 1`
+and ordered `changes`. The copy keeps the model's identities. A stale version,
+invalid graph or newly unbuildable feature refuses the whole request. The
+source and any existing destination are protected. OCCT is required. A
+constrained sketch that needs solving also requires PlaneGCS.
+
+The window sends the same types of changes from its sketch and feature editors,
+parameter table, and tree commands. It keeps accepted versions in the active
+document session. See [edit transactions](edit-transactions.md) for units,
+selectors, curve and constraint changes, suppression, removal and rollback.
+
+## Read a document
+
+### Inspect
+
+`ferritecad inspect SOURCE [--json]`
+
+Read a pinned snapshot. Read-only commands refuse a WAL-mode file or adjacent
+SQLite WAL or shared-memory sidecars. Text shows metadata, objects, dependencies and
+available topology names. JSON exposes the content version, saved features,
+expression slots and other edit addresses. Native rebuild facts are available
+when the kernel can evaluate them. Inspection can still report stored data
+on a stub build. An unreadable file or invalid object payload refuses opening.
+In the window, the tree, selection inspector and editors expose parts of the
+same model. Use the CLI for its complete structured inventory.
+
+### Validate
+
+`ferritecad validate SOURCE [--json]`
+
+Check stored consistency, including dependency and integrity diagnostics.
+A completed check exits 1 for errors and 0 for warnings alone. Failure to open
+or finish checking is an execution error. Validation opens the file read-only,
+does not repair it, and needs neither OCCT nor PlaneGCS. The window has no
+standalone equivalent to this report.
+
+### Dump graph
+
+`ferritecad dump-graph SOURCE [--format text|dot]`
+
+Read objects and dependencies without a kernel. Text lists evaluation order
+and the dependencies each object needs, with their roles. DOT writes Graphviz
+source to stdout. Invalid input or inability to derive the order can refuse the
+report. No JSON mode or window command produces this listing.
+
+### Rebuild
+
+`ferritecad rebuild SOURCE --cold`
+
+Recompute from the model in a new kernel session, without a geometry cache.
+The flag is required. The text report gives results and failures by object.
+A sketch can have a drawing and a reason it gives no profile. A consumer of
+that profile can fail. Failure to build all objects produces a nonzero exit.
+The command needs OCCT and, for constrained sketches, PlaneGCS. It does not
+save changes. The window rebuilds during open and edit. This cold text report
+is CLI-only.
+
+### Print topology
+
+`ferritecad print-topology SOURCE`
+
+Cold rebuild with OCCT and print derived names with producing feature, kind,
+digest, cardinality and derivation. Constrained sketches need PlaneGCS.
+An incomplete rebuild exits nonzero. Use the report to construct a semantic
+reference for an edit. The window can pick geometry but does not print the
+derivation listing. Output is text.
+
+### Clear cache
+
+`ferritecad clear-cache SOURCE`
+
+Read the document to identify its disposable sidecar, then discard the cache.
+An absent cache is a successful no-op. Opening or filesystem errors refuse the
+operation. No kernel is needed. This operation has no JSON mode or equivalent
+window command.
+
+## Exchange
+
+### Import STEP
+
+`ferritecad import-step SOURCE -o PATH [--name NAME] [--force] [--json]`
+
+Read a STEP file with OCCT and publish a new document containing the bytes
+and the projected scene. No solver is needed. Reader rejection leaves no
+output. A published document with reader diagnostics exits 4. An existing
+destination requires explicit replacement. The window can open the resulting
+document and its embedded STEP scene. There is no external STEP import dialog.
+
+### Export STL
+
+`ferritecad export-stl SOURCE -o MESH [--solid BODY] [--linear-deflection MM] [--angular-deflection RAD] [--force] [--json]`
+
+Write binary STL in millimetres for one native Body. An unambiguous body
+name or UUID selects it. With multiple bodies a selection is required.
+The default chord error is 0.01 mm and angular deflection is 0.5 rad.
+A missing or ambiguous selection refuses export. A shapeless or degraded
+selection is reported as omitted and publishes no mesh. The window's
+Export STL command also selects a body and confirms replacement.
+
+### Export FBX
+
+`ferritecad export-fbx SOURCE -o MODEL [--force] [--json]`
+
+Write the whole scene as FBX 7.4 ASCII. The model retains definition sharing,
+local placement transforms and hierarchy. A partial export exits 6 with the
+published file and identified omissions. Unsafe destinations and operational
+failures refuse publication. Export FBX in the window uses the same export
+job. Both export formats need OCCT and need PlaneGCS for geometry that depends
+on a constrained sketch. See [import and export](import-export.md).
+
+## Recover window work
+
+### List recovery records
+
+`ferritecad list-recovery [--recovery-dir DIR] [--json]`
+
+Read the recovery folder and list recoverable and refused records. Records
+belonging to running windows contribute only to the active count. An unreadable
+store can prevent listing. No model rebuild or kernel is involved.
+
+### Extract a record
+
+`ferritecad extract-recovery RECORD -o COPY [--recovery-dir DIR] [--json]`
+
+Copy a recorded model to a new file with its identities intact. Active,
+damaged or missing records and existing destinations refuse extraction. The
+record remains in the store. The window's Recover command opens a recovered
+document for saving. Both recovery commands work without OCCT or PlaneGCS.
+See [crash recovery](document-crash-recovery.md).
+
+## Work with named checkpoints
+
+These commands read the document's stored checkpoint images without a geometry
+kernel or solver. The window's Checkpoints panel manages the active session.
+CLI writes always publish a new document and protect the source and existing
+destination. A missing ID, invalid image or version mismatch refuses the
+operation that needs it. See [named checkpoints](named-document-checkpoints.md).
+
+### List checkpoints
+
+`ferritecad list-checkpoints SOURCE [--json]`
+
+Report the current content version and the ID, name, time, size and current-model
+match of each checkpoint. Listing is read-only.
+
+### Create a checkpoint
+
+`ferritecad create-checkpoint SOURCE --name NAME --expect-version HASH -o COPY [--json]`
+
+Publish the source model and its checkpoint list in a copy with a new snapshot
+of the current model. An invalid name or a full checkpoint store refuses
+creation. Names can repeat.
+
+### Delete a checkpoint
+
+`ferritecad delete-checkpoint SOURCE --checkpoint ID --expect-version HASH -o COPY [--json]`
+
+Publish a copy with the named checkpoint removed. Other checkpoints remain.
+
+### Extract a checkpoint
+
+`ferritecad extract-checkpoint SOURCE --checkpoint ID -o COPY [--expect-version HASH] [--json]`
+
+Extract the selected checkpoint model with its original identities. The optional
+version guards which source is being read. The copy can be opened independently.

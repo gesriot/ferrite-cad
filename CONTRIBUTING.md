@@ -62,6 +62,8 @@ override anything older in `docs/`:
 - Comments say why, briefly. No essays in doc comments, and no slice numbers
   (§NN) in new code.
 - Do not optimise without a measurement; put the numbers in the pull request.
+- Record the licence, upstream owner and reason for each new dependency.
+- Keep the document crate independent of geometry kernels and user interfaces.
 
 ## Tests
 
@@ -76,6 +78,9 @@ override anything older in `docs/`:
   task asks for them.
 - When behaviour changes on purpose, change or delete the tests that encoded
   the old behaviour. Never keep both.
+- Deliver an end-to-end modelling feature with persistence, Undo, naming regression tests and a reproducible performance measurement.
+- Compare geometry across platforms by semantic references, entity counts and toleranced geometric measurements such as volume, area and bounds.
+- Use owned, generated or openly licensed fixtures and record the provenance of contributed STEP files in [the corpus inventory](fixtures/step/PROVENANCE.md).
 - GUI and GPU runs on a developer Mac go through
   `tools/watch-viewer-memory.py`; the project has an unexplained memory
   incident in its history.

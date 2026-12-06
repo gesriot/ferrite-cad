@@ -1,0 +1,100 @@
+# Import and export
+
+The editable model lives in a [native document](file-format.md). Import places
+a STEP scene and its source bytes in that document. Export rebuilds from a
+document snapshot and writes a separate file. Neither mesh export creates a
+parametric feature history in the destination.
+
+## Import STEP
+
+```sh
+ferritecad import-step assembly.step -o assembly.fcad --json
+```
+
+Use the CLI to read an external STEP file. Open the resulting `.fcad` in the
+window to see its assembly and select imported definitions. The window has no
+external STEP file chooser. Moving or removing the original STEP file does
+not break reopening or export.
+
+The import job reads the source once. The Open CASCADE XDE reader consumes the
+same bytes whose length and BLAKE3 hash are recorded. A successful import
+stores those bytes, its importer identity, source basename, STEP schema, unit,
+definitions, placements, local transforms, names, colours and diagnostics.
+The import object's default name is the filename stem, with `Imported` as a
+fallback. Use `--name` to override it. The parts keep their names. The STEP
+unit is the source declaration. The model uses millimetres.
+
+An imported source UUID and a definition key identify a part. A key is local
+to one source. Repeated placements share their definition and have their own
+occurrence identities. Equal names or equal geometry do not establish identity.
+A scene the reader cannot identify unambiguously can be refused. Importing
+independently creates new document and source IDs.
+
+| CLI exit | What is on disk | What to inspect |
+| ---: | --- | --- |
+| 0 | New native document | No reader diagnostics. |
+| 4 | New native document | Ordered findings. Review their stages, severities, entities and messages. |
+| 5 | No new document | The reader rejected the source. JSON includes the read facts and findings. |
+| 2 | No publication | Input, kernel, I/O or destination failure. |
+
+The job writes a temporary document beside its destination, closes SQLite
+and checks the destination again before publication. It refuses aliases of
+the source, including a hard link to it. Use `--force` to replace an existing
+destination. Cancellation before publication discards the pending output.
+A blocking native read can finish before the job observes cancellation.
+
+## Export STL
+
+```sh
+ferritecad export-stl assembly.fcad --solid BODY_ID -o part.stl --json
+```
+
+Select one native Body by UUID or unambiguous name. A single Body can be
+selected implicitly. Use FBX for an imported scene or a hierarchy. In the
+window use **Export STL…**, choose from the native Bodies and select a path.
+The window confirms replacement of an existing file. Window exports use an
+accepted snapshot from the active tab, including edits still awaiting Save.
+
+STL contains tessellated triangles in millimetres. The file carries no model
+unit declaration, object names, hierarchy or stable topology references. The
+default linear deflection is 0.01 mm and the angular deflection is 0.5 rad.
+Use `--linear-deflection` and `--angular-deflection` to set mesh tolerances.
+Document display units do not scale the mesh.
+
+A complete result reports the Body, number of triangles and bytes published.
+If the selected Body is degraded or has no exportable shape, the CLI exits 6,
+names the omitted Body and writes no STL. A failed feature's fallback display
+geometry is never written. A saved history rollback marker, however, selects
+that accepted history result for export. See [body history](document-session.md).
+
+## Export FBX
+
+```sh
+ferritecad export-fbx assembly.fcad -o assembly.fbx --json
+```
+
+The CLI and **Export FBX…** in the window rebuild the document and write FBX
+7.4 ASCII. Each definition has one shared geometry wherever possible. Each
+placement has a model node in its parent hierarchy and a local transform.
+Coordinates use metres, Y up, with the mapping
+`(x, y, z) → (x, z, -y) / 1000` from model millimetres. Rotations preserve
+handedness. Material colours and recorded placement transforms travel with the
+scene. Repeating the same export introduces no random IDs or timestamps.
+
+`FerriteCADDefinitionId` identifies a native Body or a source and definition.
+`FerriteCADOccurrenceId` identifies a placement. A file-local node key in an
+omission report addresses a node in that export. It is unsuitable as a durable
+document reference. Identity properties can only describe identities the source
+actually recorded. See the [independent reader measurements](measurements/) for
+the observed behaviour on downstream import and reimport.
+
+A partial FBX is a published file. An omitted definition keeps its node and
+placements without geometry. The file carries omission properties. The report
+names the affected source, finding, refusal and every affected node key.
+A degraded Body can be omitted even if its last usable shape is still visible
+in the window. The CLI exits 6 on partial publication. An operational failure
+refuses publication instead.
+
+Both export commands protect the input document even with `--force`. Check a
+[structured response](cli-json-v1.md) before treating a destination as complete.
+Failure to deliver the report after publication can leave the file on disk.
