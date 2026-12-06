@@ -1,81 +1,57 @@
 # Fillet and Chamfer
 
-Fillet rounds a nonempty set of named edges at one radius. Chamfer cuts them at
-one equal distance along their adjacent faces. Both consume `previous`, the saved
-predecessor result, and retain the complete nonempty set of valid solids. Radius and distance
-must be finite and positive; Open CASCADE decides what fits the supplied geometry.
-References may select edges of one or several members. Unaffected solids and their names
-pass through unchanged. [KeepSolids](keep-solids.md) is an explicit selection, not a prerequisite
-for an edge operation. See [ADR 0008](decisions/0008-multibody-results.md).
-There is no rectangle classification, corner catalogue, minimum flat or limit on
-how many edge features a history may contain.
+To round an edge or cut an equal-distance bevel, select a named edge in the viewport.
+In the Body's edge form, choose **Add selected edge**. Repeat for other edges, or use
+**Remove edge** to drop one from the list. Enter one radius for the fillet or one
+distance for the chamfer, then choose **Add fillet** or **Add chamfer**. A stale scene or
+an edge with several stored meanings cannot supply a reference. To change a saved
+amount, select the feature and choose **Edit Fillet radius…** or **Edit Chamfer distance…**.
 
-References work on edges of any body, including pocket rims, Revolve results and
-edges modified by earlier Fillets. Each stores a producer UUID, kind, name digest
-and selection. The producer is the feature that minted the name, not a later
-feature whose result still holds the edge. `one` requires exactly one surviving
-edge in the consumed result; `all_descendants` explicitly selects every surviving
-descendant. A diagnostic UUID identifies this particular use of the reference. It
-does not change its meaning or the cache key. See the
-[stored representation](file-format.md) and
-[edit transaction format](edit-transactions.md).
+## Name the edges
 
-Use `ferritecad print-topology model.fcad` to obtain copyable producer, kind and
-digest values. An `edit` addition supplies a Body and a new feature identity:
+Run `ferritecad print-topology model.fcad` to find the producer, kind and digest. The
+producer minted the name; the feature's predecessor supplies the result in which it
+must resolve. This lets you round a pocket rim, an edge of a Revolve or a named edge
+that another operation has modified. `one` requires exactly one surviving edge.
+`all_descendants` asks for every surviving descendant. The optional diagnostic
+reference ID identifies this use of the name.
+
+In a [versioned edit](edit-transactions.md), add the feature to the desired Body:
 
 ```json
-{"request_version":1,"changes":[
-  {"kind":"add_feature","object":"<new feature UUID>","body":"<Body UUID>",
-   "name":"Round edges","feature":{"kind":"fillet","edges":[
-    {"producer":"<producer UUID>","kind":"edge","digest":"<64 hex digits>",
-     "selection":"one"}],"radius":{"value":2,"unit":"mm"}}}
-]}
+{"kind":"add_feature","object":"<new feature UUID>","body":"<Body UUID>","name":"Round edges",
+ "feature":{"kind":"fillet","edges":[{"producer":"<minting feature UUID>","kind":"edge",
+ "digest":"<64 hex digits>","selection":"one"}],"radius":{"value":2,"unit":"mm"}}}
 ```
 
-For Chamfer replace `fillet`/`radius` with `chamfer`/`distance`. Replace an existing
-set using `set_edges` with `object` and `edges`. Empty sets and repeated meanings
-are input errors. `inspect --json` reports the references and their diagnostic
-UUIDs. `rebuild` reports the amount, resolved edge count and reference count. `inspect`,
-`rebuild` and `print-topology` also report the result count as “1 solid” or “2 solids”.
-Numeric changes use the existing `fillet_radius` and `chamfer_distance` expression slots.
+For a chamfer use `kind: "chamfer"` and `distance`. Replace a saved edge set with
+`set_edges` and its `object` and `edges` fields. To change the amount use
+`set_expression` with slot `fillet_radius` or `chamfer_distance`.
+`inspect --json` reports saved references and diagnostic UUIDs. `rebuild` reports
+the amount and how many references and edges it resolved.
 
-Resolution checks every reference before building. Its topology error names the
-consuming feature and every unresolved reference, with one of these reasons:
+## Refusals and repair
 
-- producer UUID is not in the consumed result's history;
-- unknown name: the producer minted no name with this digest;
-- edge deleted from the consumed result;
-- edge split into a stated number of edges; selection one refuses to choose;
-- reference does not name an edge.
+Each edge must have a unique owning solid. Edges may come from different members of
+one Body. A single operation builds them together and keeps the unaffected members.
+An empty list, a non-edge reference, repeated meanings or an invalid amount refuse.
+Radius and distance must be finite and positive. The kernel decides what fits and
+checks that every requested edge generates a face and that all resulting solids are valid.
 
-There is no nearest-edge fallback. An intervening feature that leaves the named
-edge intact does not invalidate the reference. Kernel failures remain kernel
-errors. A transaction that introduces a failed consumer refuses atomically and
-leaves source and destination untouched. An already broken document opens for
-repair with the same feature diagnostic. Undo/Redo follows the shared transaction.
+A deleted edge, a missing producer or an exact name that splits fails the feature. The
+diagnosis names the consuming feature and the unresolved references. Supply a new named
+edge or explicitly choose its descendants. An edit that makes a dependent fail leaves
+the document at its accepted version. A saved document with a failed edge feature
+can open for repair.
 
-In the window, select an edge in the viewport, open the Body's Fillet or Chamfer
-form and press **Add selected edge**. The form lists each reference and allows it
-to be removed. A stale scene refuses to contribute a reference. Enter the amount
-and apply; the document stores the scene meaning, not a pixel, index or coordinate.
-The radius/distance editors, unsaved exports and Save/Save As remain available.
-Replacing a saved edge set is available through CLI; viewport multiselect and
-window edge-set editing are separate work.
-
-All selected edges enter one kernel builder over the complete result. Every requested edge
-must generate a face, and every resulting solid is checked once for validity and finite
-positive volume, with no free lower-dimensional shapes. One failed edge refuses the whole
-feature without publishing a partial result. An edge shared by several solids refuses as input:
-“a selected edge belongs to 2 solids; edge operations require one owning solid per edge”.
-Complete Kept/Modified/Generated/Deleted history includes vertex junction faces. Names follow
-the common operation path; cold and cached rebuilds preserve the same meanings. The document
-format is unstable: regenerate fixtures after changing payloads, without migration code.
+[Generative names](decisions/0007-generative-topological-naming.md) explains how names
+survive operations. [Multi-solid results](decisions/0008-multibody-results.md) defines
+membership and [KeepSolids](keep-solids.md) describes how to select pieces.
 
 ## Executable recipe
 
-This example selects all named edges of a simple plate by identity. It exercises
-both operations, replacement, a duplicate refusal and cold rebuilds. Set
-`FERRITECAD` to the built CLI executable, then run the Python block.
+Set `FERRITECAD` to the CLI. This example selects a plate's edges by identity, builds
+both edge operations and checks a duplicate refusal and cold rebuilds.
 
 ```python
 # NAMED_EDGES_RECIPE

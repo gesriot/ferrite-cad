@@ -21,7 +21,7 @@ The code at the time of this decision made that cost visible:
   It permits only vertical corners of a rectangular plate, up to
   `MAX_PLATE_FILLETS = 4`; [Chamfer](https://github.com/gesriot/ferrite-cad/blob/40a675e1ae705c425274db1a13e9db6c3a83faba/crates/ferritecad-document/src/chamfer.rs)
   permits one such corner with no Cut or Fillet. The
-  [Cut editor](../../crates/ferritecad-document/src/cut_edit.rs) admits up to
+  [Cut editor](https://github.com/gesriot/ferrite-cad/blob/2889c0f20cc3eaa0d42f1a5cace2a870e5c90f89/crates/ferritecad-document/src/cut_edit.rs) admits up to
   `MAX_CIRCULAR_CUTS = 16`, including on supported simple Line polygons, not just
   rectangles. Radius, distance, spacing and dependent-feature fit are checked
   analytically in the document crate. [Conversion](../../crates/ferritecad-eval/src/convert.rs)
@@ -34,7 +34,7 @@ The code at the time of this decision made that cost visible:
   [AppEvent and forms](../../crates/ferritecad-app/src/main.rs), and slice contracts
   repeat those distinctions for supported combinations.
 * **Enumerated topology.** [SemanticRole and SweptEdge](../../crates/ferritecad-document/src/model.rs)
-  and the flat [FeatureNames/CarriedName maps](../../crates/ferritecad-topology/src/map.rs)
+  and the flat [FeatureNames/CarriedName maps](https://github.com/gesriot/ferrite-cad/blob/feb2391372c970007af0dd25f14e0c4e42914455/crates/ferritecad-topology/src/map.rs)
   catalogue roles by feature. Fillet/Chamfer select only `SweptEdge` (producer plus
   a pair of profile Lines). General references also name Extrude cap edges and
   cap vertices, and selected names survive operation history, but there is no

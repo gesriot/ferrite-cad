@@ -76,8 +76,8 @@ including tests that exercise them, use the memory watchdog described in
    distance in millimetres and choose **Apply**. **Save** writes the accepted model
    and asks for a path when the document has none.
 
-See [sketch tools and draft history](docs/sketch-mode.md) and
-[Extrude and Revolve](docs/extrude-and-revolve.md) for the controls and refusals.
+See [sketch tools and draft history](docs/sketch-mode.md#tools-and-selection) and
+[Extrude and Revolve](docs/extrude-and-revolve.md#operation-and-body) for the controls and refusals.
 To change a saved feature, select it in the model tree and choose **Edit Extrude…** or **Edit Revolve…**.
 
 ## First steps on the command line
@@ -134,6 +134,9 @@ checks stored consistency; it does not replace rebuilding geometry.
 ## Read further
 
 - [CLI capabilities](docs/cli-capabilities.md) and [JSON v1](docs/cli-json-v1.md)
+- [Sketch drawing](docs/sketch-mode.md) and [constraints and dimensions](docs/sketch-constraints.md)
+- [Extrude and Revolve](docs/extrude-and-revolve.md), [Fillet and Chamfer](docs/fillets-and-chamfers.md), and [selecting solid pieces](docs/keep-solids.md)
+- [Datum planes and face supports](docs/datum-planes.md)
 - [Model edit transactions](docs/edit-transactions.md) and [expressions](docs/expressions.md)
 - [Document format](docs/file-format.md)
 - [Window navigation](docs/workspace-viewport-layout.md#viewing-a-document)

@@ -211,14 +211,14 @@ no-solver step of the same workflow.
 * **macOS review.** The AppKit `Cmd+Q` hook is included; the real-window result is
   recorded in the verification document.
 * **Next (§30B).** The vertices of a saved Line Sketch are applied inside the open document: [sketch mode](sketch-mode.md).
-* **Next (§30C).** The existing constraints of a saved Sketch are applied inside the open document: [Viewport sketch constraints](sketch-mode.md#constraints-and-dimensions).
+* **Next (§30C).** The existing constraints of a saved Sketch are applied inside the open document: [Viewport sketch constraints](sketch-constraints.md#rules-and-cli-fields).
 * **Next (§30D).** The geometry of a saved Circle or annulus is applied inside the open document: [sketch mode](sketch-mode.md).
 
-* **Next (§30E).** The angle of a saved partial Revolve is applied inside the open document: [contract](generic-sweeps.md).
+* **Next (§30E).** The angle of a saved partial Revolve is applied inside the open document: [contract](extrude-and-revolve.md#revolve).
 
 §30F now applies parameters of an existing supported circular Cut through this
 same session. Add Cut remains copy-only; existing-Cut copy still requires a clean
-document. See [Cut session contract](generic-sweeps.md).
+document. See [Cut session contract](extrude-and-revolve.md#operation-and-body).
 
 §30G applies an existing Fillet radius through this session, including while dirty.
 Add Fillet and radius copy remain clean-only. See [Fillet session contract](fillets-and-chamfers.md).
@@ -228,7 +228,7 @@ Add Chamfer and distance copy remain clean-only. See [Chamfer session contract](
 
 §30I adds a new circular Cut through this same session, including while dirty
 (**Add cut**). Save cut copy, Add Fillet, Add Chamfer and the other copies remain
-clean-only. See [Add Cut session contract](generic-sweeps.md).
+clean-only. See [Add Cut session contract](extrude-and-revolve.md#operation-and-body).
 
 §30L: a new document is an untitled session before it is a file: New and the
 drawing forms create without a dialog, the first Save asks where, and Open, Quit and

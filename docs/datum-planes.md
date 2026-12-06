@@ -1,84 +1,59 @@
 # Datum planes and sketches on faces
 
-A sketch names one datum plane by UUID. That plane has one definition:
+To draw on a datum, select it in Model and choose **New sketch…**. For an empty draft
+you can also choose a stored plane or a standard XY, XZ or YZ plane. Finishing can
+create the missing standard plane together with its sketch. To attach a new plane to
+a named face, create its definition with the CLI, then choose it in the window.
 
-- `fixed` stores `placement`, the existing model transform.
-- `offset` stores `from`, another datum, and a signed `distance_mm` expression.
-- `face` stores a feature `result`, a face `EntityReference` and a signed
-  `offset_mm` expression. Zero puts the sketch on the selected face.
+## Define a plane
 
-Expressions use millimetres internally. Both offset signs and zero are valid;
-nonfinite values are refused. An Offset has a `plane` dependency; a Face has a
-`support` dependency on its result feature. These rows must match the definition.
-The ordinary graph validation refuses cycles, including a feature supported by
-its own sketch plane.
+| Definition | What you supply in an edit | Where the sketch lies |
+| --- | --- | --- |
+| `fixed` | `placement` | The frame stored in the document. |
+| `offset` | Base datum `from` and signed length `distance` | Translate along the base normal, keeping the axes. |
+| `face` | Supporting feature `result`, named `face` and signed length `offset` | Follow the outward normal of the selected planar face. Zero lies on the face. |
 
-The frame follows these deterministic conventions:
-
-- The normal is the face's outward normal in the solid, including its orientation.
-- The origin is the orthogonal projection of the model origin onto the plane.
-- X is the normalized projection of model X. When model X is parallel to the
-  normal within the operation's angular tolerance, project model Y instead.
-- An offset moves the origin along the normal and preserves X and the normal.
-
-These conventions do not select a face by coordinates. Face selection uses the
-same resolver as [Fillet and Chamfer](fillets-and-chamfers.md): the producer is
-who minted the digest, which may precede the consumed result. `one` needs one
-surviving face across the complete result set. Its owning solid supplies orientation;
-there is no first-piece selection. `all_descendants` explicitly accepts a family only when
-the kernel
-checks that every member is planar, lies in the same plane within linear tolerance,
-and has the same outward normal within angular tolerance.
-
-Resolution errors are `topology` errors naming the consumer and reference:
-`producer ... is not in the consumed result's history`, `unknown name: the producer
-minted no name with this digest`, `face deleted from the consumed result`, or
-`face split into 2 faces; selection one refuses to choose`. A wrong reference kind
-is invalid input when stored; the common resolver also checks kind on use.
-A curved face is `input`: `face is not planar`, with the reference and
-`cannot support a sketch plane` context. A mismatched family is `input`:
-`face descendants do not lie in one plane with one outward normal`.
-Native failures remain `kernel` errors. No refusal picks a nearby face.
-
-An edit that newly breaks the datum or its dependents refuses atomically. An
-already broken document opens for repair: the datum fails, its sketches and
-features are skipped, and independent bodies still build. Cold and cached rebuilds
-use the same computed planes. Moving a support changes the dependent geometry's
-cache key; it preserves curve identities and generative name digests.
+For a face plane, the origin is the projection of the model origin onto the plane.
+Its X axis is the normalized projection of model X. If model X is parallel to
+the normal within angular tolerance, the kernel projects model Y instead. Moving
+the support moves the sketches without changing stored curve identities.
 
 ## Edit and inspection
 
-A plane, sketch and feature can be added in one ordered request:
+Put this change before its sketch and consuming sweep in the same [edit request](edit-transactions.md):
 
 ```json
-{"request_version":1,"changes":[
-  {"kind":"add_datum_plane","object":"<new plane UUID>","name":"Top face",
-   "plane":{"kind":"face","result":"<result feature UUID>",
-    "face":{"producer":"<minting feature UUID>","kind":"face",
-            "digest":"<64 hex digits>","selection":"one"},
-    "offset":{"value":0,"unit":"mm"}}}
-]}
+{"kind":"add_datum_plane","object":"<new plane UUID>","name":"Top face",
+ "plane":{"kind":"face","result":"<support feature UUID>",
+ "face":{"producer":"<minting feature UUID>","kind":"face",
+ "digest":"<64 hex digits>","selection":"one"},"offset":{"value":0,"unit":"mm"}}}
 ```
 
-An Offset definition is `{"kind":"offset","from":"<plane UUID>",
-"distance":{"value":10,"unit":"mm"}}`. A Fixed definition uses `kind: "fixed"`
-and the existing `placement` transform. `set_datum_face` takes `object` and `face`;
-it keeps the result feature unchanged. The `datum_offset` slot in `set_expression`
-changes either signed offset. Ordinary Undo/Redo restores the whole transaction.
+`set_datum_face` takes the plane's `object` and a replacement `face`; it retains
+the support feature. Edit the signed offset of either derived definition with the
+`datum_offset` expression slot. `inspect --json` reports the definition and the
+computed origin, X axis and normal. A failed datum has no computed frame. Text
+`rebuild` reports the definition and normal.
 
-`inspect --json` includes `datum_planes`: each row has `object`, `name`,
-`definition` and `computed`. Definition expressions retain their source and value.
-`computed` contains `origin`, `x_axis`, `normal`, or is null if that datum cannot be
-built. `rebuild` names the definition and prints the computed normal.
+## Refusals
 
-The window draws bodies and sketches at these evaluated frames and can edit their
-existing dimensions. Creating a datum from a viewport face is separate work. Extrude conditions that
-terminate at a face or vertex use the same references; see [sweep ends](generic-sweeps.md).
+The face name resolves in the complete supporting result. Its producer can precede
+that feature. With `one`, a deleted face, unknown name or split face fails. With
+`all_descendants`, every member must be planar, coplanar and have the same outward
+normal within tolerance. A curved surface cannot carry a planar sketch. Replacing
+the support with one of its own dependents would create a cycle and refuses.
+
+A newly failing datum or dependent rejects the edit. In an already broken document,
+the datum carries the failure, its dependents can be skipped, and independent bodies
+still build. [Multi-solid references](decisions/0008-multibody-results.md) describes the
+support rule. [Sketch mode](decisions/0014-sketch-mode.md) explains how the window
+chooses a plane; [referenced sweep ends](extrude-and-revolve.md#referenced-end-conditions)
+use the same naming system.
 
 ## Executable recipe
 
-Set `FERRITECAD` to the built CLI. This uses a cap's reported derivation to obtain
-its identity, then adds a boss and a second body on an Offset plane.
+Set `FERRITECAD` to the CLI. This example finds a cap by its reported derivation,
+attaches a boss to it, then creates a second body on an offset plane.
 
 ```python
 # DATUM_PLANES_RECIPE
