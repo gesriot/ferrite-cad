@@ -1,0 +1,109 @@
+# Navigate the window
+
+The toolbar and document tabs run across the top. **Model** on the left lists
+stored objects and Body history. On the right, **Actions** contains operations,
+questions and results; **Details** contains definitions, selection and sketch
+solve reports. Progress, cancellation and the document's status occupy the bottom
+strip. Panels scroll independently. The remaining rectangle is the 3D viewport.
+A modal form decision keeps the panels in place and disables competing actions.
+
+## Viewing a document
+
+Drag with the primary button to orbit or with the middle or secondary button
+to pan. A drag started in the picture keeps its button when crossing a panel.
+Releasing anywhere or losing focus ends the gesture at the current view. A
+press started on a panel stays with the interface. The wheel over the model
+zooms about the pointer on the camera's target plane. Over a scrollable panel
+it scrolls that panel. Resize the viewport without changing model coordinates;
+when it has no drawable area it has no picks.
+
+Perspective is the initial projection. Press O to switch between perspective
+and orthographic while retaining the apparent size, target and orientation.
+On macOS the trackpad can pinch to zoom, rotate to roll the view, or double-tap
+with two fingers to frame a visible selection or the visible model. A second
+double tap can restore the previous camera until another view action or resize.
+The reference grid and drawn outlines guide the eye and supply no pickable
+topology.
+
+| Key | View action |
+| --- | --- |
+| F | Frame the selected entity in its placements, preserving the viewing direction. |
+| A | Frame all visible geometry. |
+| H | Hide the selected definition in every placement. |
+| I | Isolate the selected definition without revealing anything already hidden. |
+| U | Show all definitions. |
+
+Each definition row has its own visibility control when geometry is available.
+Hiding the selected definition clears its selection. Hidden geometry has no
+pixels, hits or framing bounds, but its row stays accessible. **Undo visibility**
+restores the previous arrangement once. Visibility and view commands do not enter
+document Undo or change exports. An imported definition that cannot be meshed
+shows the stored finding and current reason in Details, with no geometry to hide
+or frame. An empty native Body is shown as empty.
+
+## Model tree
+
+Expand a Body to follow its construction order. The chain follows its tip and
+stored predecessor links. A profile under a feature is a reference to its sketch.
+Independent objects are listed separately. If the history cannot be read, the
+window gives the reason instead of inferring an order. Selection and expansion
+follow object identities within their tab. They survive a rebuild when the
+object still exists. Selecting a tree row does not highlight its geometry in reverse.
+
+Hover over the picture to inspect a corner, edge, face or definition. A click
+selects the most specific durable identity available. The inspector shows its
+feature, type and derivation. Topology highlights appear in every placement of
+the definition. A unique producer selects its tree row and expands its ancestors.
+An absent or ambiguous producer leaves the tree selection alone and explains why.
+Imported entities use their stored import object. Right-click a picked entity for
+the same model commands as its tree row; click elsewhere or press Escape to dismiss.
+
+| Command | Result |
+| --- | --- |
+| **Delete** | Removes the object if the remaining document builds. Delete and Backspace work when a text field does not own them. |
+| **Delete with dependents…** | Lists the names and kinds to remove. Confirmation sends one explicit batch and makes one Undo step. Cancel sends nothing. |
+| **Suppress** / **Unsuppress** | Changes one history feature and rebuilds its affected successors. Dependents keep their own suppression settings. |
+| **Roll back to here** / **Roll to end** | Shows an earlier result or returns to the tip. The marker is part of the document. Later features remain in history and continue to evaluate. |
+
+The deletion list follows profile, plane, support and parameter dependencies,
+stored entity producers and presentation children. Removing a history root
+includes its successors and leaves an empty Body. Removing the Body includes
+its history. Other predecessor links can be spliced. The [edit transaction
+reference](edit-transactions.md#removal-and-suppression) describes validation.
+A build refusal leaves the version and picture unchanged. The tree marks a
+deliberate rollback and later features outside the displayed result. A rebuild
+warning takes precedence in the note. See [history rollback](decisions/0012-history-rollback.md)
+for insertion at the shown position.
+
+A row offers editors for its stored inputs. Start [sketch editing](sketch-mode.md),
+[edit a sweep](extrude-and-revolve.md), or use [parameters and expressions](expressions.md).
+The button and context menu use the same availability checks. An open form,
+gesture or pending operation can disable a command; the UI explains why.
+The parameter form permits the two deletion commands for a selected parameter.
+
+## Sketch drawings and solve reports
+
+Built sketches draw on their evaluated planes, including open drawings and
+sketches unused by a solid. Construction curves are distinguished from main
+curves. Sketch mode owns selection of drawing elements and its draft. Outside
+sketch mode these strokes do not take a definition pick. **Sketch solves** shows
+the accepted evaluation's reports, with sketch identity, degrees of freedom,
+redundant constraints and their arguments. A failed sketch shows recorded
+constraint conflicts in the tree and panel. Reading either does not run the
+solver again. See [constraints and dimensions](sketch-constraints.md).
+
+## System file dialogs
+
+Cancelling a file chooser selects no path and starts no operation. If macOS
+cannot construct the Open or Save panel, the window shows a separate error
+line and keeps the accepted picture, selection, form and job status. You can
+retry. The next successfully opened chooser clears the error even if you cancel it.
+This handling covers the known null panel constructor. Other panics propagate;
+Windows and Linux use their native backend's reported choice or cancellation.
+The [memory measurements](viewer-memory.md#the-september-incident) describe the
+separate memory incident and what was observed.
+
+[Tree operations](decisions/0011-tree-operations.md) and the
+[document session](decisions/0005-document-session.md) explain which commands
+change the model. [Viewport sketch interactions](decisions/0018-retire-canvas-forms.md)
+describes gesture ownership when editing a drawing.

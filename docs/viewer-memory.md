@@ -67,6 +67,20 @@ varied between 416 and 441 MiB. In a separate control, repeated uploads of one f
 released 158.33 MiB of graphics charges within 1.5 seconds of idling. This control did not
 measure the cause of the import slopes.
 
+## The September incident
+
+The original macOS out-of-memory incident has no measured peak or recorded sequence
+that identifies its cause. Two guarded runs of the application bundle alternated small plates
+and cancelled native file panels. Their peak physical footprints were 281.7 and
+213.2 MiB. Both ended normally at memory pressure 1. A separate run injected the
+two known macOS panel-construction failures and kept the same viewer usable.
+These runs distinguish [dialog failure handling](window.md#system-file-dialogs)
+from memory growth. Neither reproduced the incident or established a cause.
+
+The watchdog samples physical footprint; a short peak can fall between samples.
+RSS, compression and footprint overlap and must not be added together. An abort
+leaves an incomplete measurement.
+
 ## Reproduce native window and dialog checks
 
 Build the ordinary release viewer with the native paths above, source

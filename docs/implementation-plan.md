@@ -1350,7 +1350,7 @@ CLI создаёт документ с эскизом и Extrude, валидир
     now carries its typed conflict with the accepted scene. Its Model note and
     Sketch solves panel use the existing constraint descriptions and stored UUIDs;
     dependent features retain their not-built status. No second solve or message
-    parsing is involved. See [document commands](document-session.md#model-commands).
+    parsing is involved. See [document commands](window.md#model-tree).
 
     Срез **21C-1a** доводит саму геометрию эскиза до границы сцены и до окна. Solver вызывается ровно столько же раз, сколько и раньше; документ не читается второй раз; картинка, каталог и всё, что человек в ней выбрал, не меняются; рисования эскиза в этом срезе нет.
 
@@ -1937,7 +1937,7 @@ watchdog прошли без skips. GUI проверен только на macOS
 21 validation executions и 54 обязательных native gates в workflow сохранены.
 Локальные кросс-проверки Linux/Windows остановились на отсутствующих
 `x86_64-linux-gnu-gcc` / `ml64.exe` и за успешные сборки не считаются.
-[Протокол, числа и ограничения](viewer-memory-dialogs.md); логи `/private/tmp/ferrite-23d/`.
+[Протокол, числа и ограничения](window.md#system-file-dialogs); логи `/private/tmp/ferrite-23d/`.
 
 Независимое ревью исправило два воспроизводимых отказа watchdog: SIGTERM и ошибка
 записи журнала оставляли собственный дочерний процесс живым. Очистка теперь
@@ -2011,7 +2011,7 @@ New plate 83×47×13 mm → системный Save вне checkout в ката�
 модель → FBX; отмена формы/Save, отказ занятого пути с сохранением байтов и сцены;
 New empty; возврат к плите через Open. Экспорты GUI и CLI из того же свежего bundle
 побайтово равны: плита 4127 байт, пустой документ 1218 байт. Локальные проверки,
-failing-first, точные GUI-наблюдения и хеши: [протокол §24B](shared-document-create-verification.md).
+failing-first, точные GUI-наблюдения и хеши: [протокол §24B](document-session.md#open-or-create).
 
 **Независимое ревью §24B, 2026-09-07.** CLI теперь берёт default-размеры из того же
 `PlateSize::DEFAULT`, что UI. Process test раньше проверял только ширину/глубину;
@@ -2023,7 +2023,7 @@ failing-first, точные GUI-наблюдения и хеши: [проток�
 В GUI того же staged bundle повторены New plate 91×53×17 → Save → видимая модель →
 FBX, отмена формы и системного Save. CLI из этого bundle проверил документ и cold
 rebuild (3/3 refs); GUI/CLI FBX равны побайтово (4128 байт). Отмена не изменила файлы
-и принятую модель. Подробности и digest — в [протоколе §24B](shared-document-create-verification.md).
+и принятую модель. Подробности и digest — в [протоколе §24B](document-session.md#open-or-create).
 
 §24 не завершён: несохранённой модели, Save/Save As существующей модели, dirty state,
 редактора параметров/эскизов, структурированного общего контракта, stdin/batch и
@@ -4341,7 +4341,7 @@ The other editors are disabled, with the reason in words, while the document has
 unsaved changes (they read a file and write a new one) and are unchanged when it
 is clean. No new geometry, no CLI contract change.
 [Contract](document-session.md), [decision](decisions/0005-document-session.md),
-[verification and the GUI handoff](document-session-verification.md).
+[verification and the GUI handoff](document-session.md#save-and-save-as).
 
 *Obligations carried forward.* (1) Move the other editors (Sketch, constraints,
 Cut, Fillet, Chamfer radius/distance, circles, Revolve) onto the session one
@@ -4607,8 +4607,8 @@ CLI create commands are unchanged. Library, widget, predicate, stub and mixed ga
 seven-variant native matrix compared with the CLI in every SQL cell under a proved
 bijection of new identities, representative STL/FBX before and after the first Save
 read by pinned ufbx, two directed mutations, a window comparator with seven controls
-and a macOS recipe: [contract](unnamed-document-session.md),
-[verification](unnamed-document-session-verification.md),
+and a macOS recipe: [contract](document-session.md#open-or-create),
+[verification](document-session.md#save-and-save-as),
 [decision](decisions/0005-document-session.md#30l-a-new-document-is-a-session-before-it-is-a-file).
 No real window was run in the cloud.
 
@@ -4641,7 +4641,7 @@ child-process crashes (named dirty, Untitled/Empty, Undo/Redo, crash in each pha
 publication, live lease), native recovery of OCCT/PlaneGCS edits compared in every SQL
 cell, STL/FBX and cold rebuild with pinned ufbx, a non-root permission gate, two directed
 mutations, a comparator with seven controls and a macOS recipe:
-[contract](document-crash-recovery.md), [verification](document-crash-recovery-verification.md),
+[contract](document-crash-recovery.md), [verification](document-crash-recovery.md#publication-and-integrity),
 [decision](decisions/0005-document-session.md#30m-the-last-published-crash-copy-of-the-accepted-model).
 No real window was run in the cloud. Independent macOS review on `956317f` completed
 the real named-document and Untitled recovery scenarios, including Cancel/Discard,
@@ -4669,7 +4669,7 @@ operation slot, workers off the event loop. CLI: `list-checkpoints`, `extract-ch
 (the CLI's Restore), `create-checkpoint`, `delete-checkpoint` (copies;
 `--expect-version` required), JSON v1 additive, exit 7 unchanged. §30M crash copies carry
 the list. [Contract](named-document-checkpoints.md),
-[verification and the macOS recipe](named-document-checkpoints-verification.md),
+[verification and the macOS recipe](named-document-checkpoints.md#restore-or-delete),
 [decision](decisions/0005-document-session.md#30n-named-checkpoints-inside-the-document).
 No real window was run by the author. Independent review corrected output cleanup
 ownership, stale prepared-image validation, metadata-only Undo/Redo rebuilding,
@@ -4700,7 +4700,7 @@ files and records, the limit), a real two-tab crash child, a native two-model ga
 compared with the CLI in every SQL cell with a narrow explained allowlist, byte-equal
 unsaved exports, independent STL geometry and pinned ufbx, a no-solver gate, a stub gate,
 two directed mutations, a window recipe with an input generator and a comparator with six
-controls: [contract](document-tabs.md), [verification](document-tabs-verification.md),
+controls: [contract](document-tabs.md), [verification](document-tabs.md#switching-and-closing),
 [decision](decisions/0005-document-session.md#30o-several-documents-in-tabs-of-one-window).
 No real window was run by the author. Independent review fixed Quit bypassing open
 forms/foreground work and cancelled switches retaining a live result generation; the
@@ -4736,7 +4736,7 @@ a stub gate, a no-solver gate, two native gates against the CLI (height + polygo
 circle in B: every SQL cell, ids, model hash, exports before and after Save, independent
 geometry, pinned ufbx; and *Replace length* drafts in two copies), a window recipe with a
 fixture generator and a comparator with six controls, two directed mutations:
-[contract and verification](tab-edit-drafts.md). Independent review fixed floating
+[contract and verification](unfinished-work.md#switch-tabs). Independent review fixed floating
 window IDs that otherwise leaked field focus between tabs; a failing-first real-widget
 regression is now an exact CI gate. The macOS window recipe passed, including invalid
 literal text, separate drafts, Apply/Undo/Redo, unsaved exports and Quit stopping on a
@@ -4768,7 +4768,7 @@ gate, a native gate running the window recipe on the owners against the CLI (all
 cells but the write stamp, ids/refs, exports before and after Save, independent
 geometry, pinned ufbx) with eight comparator controls, an input generator with the
 controlled crash child, two directed mutations:
-[contract and verification](open-new-recover-with-drafts.md). Independent review fixed the recovery cleanup sweep incorrectly locking published
+[contract and verification](unfinished-work.md#open-new-and-recover). Independent review fixed the recovery cleanup sweep incorrectly locking published
 orphans (a deterministic regression fails before the fix); the native scenario no
 longer waits for recorder lanes before Recover. Concurrent explicit list/claim probes
 retain the existing protocol. Review also fixed the drawing button overriding the
@@ -4802,7 +4802,7 @@ descriptor gates (format, refusals, failed publication, native paths, two proces
 a stub gate, a no-solver gate, a native two-lifecycle gate against the CLI (all SQL
 cells but the write stamp, ids/refs, exports before and after Save, geometry, pinned
 ufbx) with eight comparator controls, a window recipe for two launches, two directed
-mutations: [contract and verification](restore-saved-tabs.md). Independent review
+mutations: [contract and verification](document-tabs.md#reopen-saved-files). Independent review
 fixed publication overwriting unreadable/unknown/foreign descriptors and cleanup
 removing a temporary file whose exclusive creation had failed; both regressions
 failed before the fixes. Review also fixed full-window refusal skipping a later
@@ -4833,7 +4833,7 @@ two claims, claim vs removal, bound and cancellation, stale listing re-verified,
 listings racing an owner's publications), CLI gates with the real binary around a real
 edited source, and a window-owner gate on two tabs with forms (Cancel, late and stale
 answers, refusal, Quit) that also runs through Open CASCADE; two directed mutations:
-[contract and verification](recovery-inspection-contention.md). The window's visible
+[contract and verification](document-crash-recovery.md#readers-and-owners). The window's visible
 change is words and time only. Independent review preserved I/O/unsupported shared-probe
 failures instead of falsely reporting an active holder, with a failing-first regression.
 The real macOS window passed listing under a held reader, busy, Cancel, recovery after
@@ -4870,7 +4870,7 @@ window, a real-egui gate, a stub gate, a no-solver gate, a native gate against t
 SQL cell but the write stamp, ids and references, exports before and after Save, geometry)
 with seven comparator controls, an input generator and comparator for a window recipe, and
 directed mutations (a stop that abandons nothing; a Discard that erases the shown tab's
-form; a question not bound to its New): [contract and verification](open-during-new.md).
+form; a question not bound to its New): [contract and verification](unfinished-work.md#open-a-file-while-new-is-open).
 The real-widget gate found the question drawn above New's form took the keyboard from the
 box being typed in; it now sits under the form through one shared function. The CLI is
 unchanged. Independent review (PR #100) corrected GitHub's 21,000-character run-block
@@ -4895,7 +4895,7 @@ Existing foreground-work and gesture holds, Quit, New/Open/Recover/Reopen, CLI a
 schema stay unchanged. Kernel-free owners, all twelve Add/Edit form families, real
 egui buttons/focus, true stub, separate no-solver/native scenarios, SQL/UUID and
 STL/FBX CLI comparison, strict pinned ufbx, two directed mutations and an independent
-window recipe: [contract and verification](close-tab-with-draft.md). Independent
+window recipe: [contract and verification](unfinished-work.md#close-a-tab). Independent
 review executed the real macOS hidden-Close → Back → model Cancel → Apply/export →
 Save-and-Close sequence; B retained its own form. Actual GUI SQL/UUID and byte-equal
 STL/FBX matched CLI, strict ufbx and three negative controls passed. Viewer peak
@@ -4913,7 +4913,7 @@ retains §30U. New, foreground jobs, dialogs, exports and gestures retain their 
 
 Native/stub/mixed gates, SQL/UUID and STL/FBX comparison, two directed mutations,
 and the independent window recipe are recorded in
-[contract and verification](quit-with-tab-drafts.md). Independent review found two
+[contract and verification](unfinished-work.md#quit). Independent review found two
 older native comparator scenarios still using an ordinary tab switch during Quit;
 they now use the existing Quit switch route without weakening the production guard.
 Independent macOS window review completed late Cancel after a published Save,
@@ -4937,7 +4937,7 @@ Ten exact stub gates, native and mixed gates, full tabs/forms blocks (90 green
 harness results in each configuration), two compiling assertion-failing mutations,
 CLI SQL/UUID/refs/cold exports and the small pinned ufbx loop passed locally.
 Conditional and opt-in GUI returns are N/A. Contract, logs and independent window
-recipe: [quit-with-new-draft.md](quit-with-new-draft.md). Author ran no GUI.
+recipe: [quit-with-new-draft.md](unfinished-work.md#quit-with-new-open). Author ran no GUI.
 Independent review completed the real macOS late-Cancel/Back/returned-New creation
 and final Quit scenario. Actual SQL/UUID/refs and byte-equal STL/FBX matched CLI;
 five negative controls and pinned ufbx passed. Review corrected the comparator's
@@ -4967,7 +4967,7 @@ An open form, New, work or gesture holds editor opening with the shared reason;
 selection alone changes no form or model. Successful scene acceptance updates the
 projection; refusal keeps it. No CLI, jobs, schema, kernel, solver or persistence
 change. Contract, concrete verification and independent window recipe:
-[model-tree-navigation.md](model-tree-navigation.md). Author ran no window.
+[model-tree-navigation.md](window.md#model-tree). Author ran no window.
 Four exact true-stub navigation gates, two exact native routes, the full 97-result
 tabs/forms block in both configurations, SQL/UUID/cold STL/FBX comparison, two
 compiling assertion-failing mutations with byte restoration, fmt and workspace
@@ -4999,7 +4999,7 @@ and the pointer translation all read it, a rectangle that moves forgets what was
 asked in the old one, a press beside it starts no gesture, and each tab keeps its own
 view fitted to the present rectangle. No new CAD operation, schema, dependency,
 persistence, autosave, history or second store. Contract, executed results and the
-independent window scenario: [workspace-viewport-layout.md](workspace-viewport-layout.md).
+independent window scenario: [workspace-viewport-layout.md](window.md#viewing-a-document).
 The author ran no window; the true-stub block (22 exact gates), the native block, the
 device gates under the memory watchdog, both whole viewer suites (651 passed in each
 configuration), fmt, workspace clippy and three compiling mutations passed locally.

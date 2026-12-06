@@ -1481,9 +1481,8 @@ const GUI_OUTPUTS: [&str; 6] = [
 const CIRCLE_JSON: &str =
     r#"{"schema_version":1,"center_mm":[12.5,-7.25],"radius_mm":10.5,"height_mm":15.25}"#;
 
-/// The inputs the generator makes (`tools/document-tabs-gui.py`): the plate and the
-/// circle by the shipped command line, their pristine copies, an empty recovery
-/// folder. No window output.
+/// Create the plate and circular solid with the shipped CLI. Keep pristine copies
+/// for comparison and start with an empty recovery folder.
 fn make_inputs(root: &Path) {
     std::fs::create_dir_all(root.join("inputs")).expect("inputs");
     std::fs::create_dir_all(root.join("recovery")).expect("recovery");
