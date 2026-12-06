@@ -49,8 +49,9 @@ to keep a version for another day; session Undo history lasts for this opening.
 The session works in a private folder. Choose a destination of your own: outputs
 inside the private folder would disappear when the tab closes. Save As also refuses
 a path belonging to another open tab. If the original file was changed elsewhere,
-removed, made read-only or has other hard links, Save explains the refusal. Save As
-lets you keep your working model under another name. Saving through a symbolic link
+removed or made read-only, Save explains the refusal. On Unix, Save also refuses to
+replace a file with other hard links. Save As lets you keep your working model under
+another name. Saving through a symbolic link
 checks and replaces its resolved target. Cancelling the chooser or failing before
 publication leaves the working version, history and saved path as they were.
 

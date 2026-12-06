@@ -9,8 +9,8 @@ of its copy. **Recover** opens that model as a separate unsaved tab, with
 It retains its document and object identities but has no path back to the
 original file. The original stays untouched.
 
-**Later** hides the offer for this run. **Delete…** asks which copy to discard
-before removing it. Cancelling removes nothing. A failed recovery, an unavailable
+**Later** hides the offer for this run. **Delete…** names the selected copy and
+asks you to confirm its removal. Cancelling removes nothing. A failed recovery, an unavailable
 tab slot or a refused picture leaves the record available. When a recovered tab
 is accepted, it takes ownership of the existing record. Each tab has its own
 record. A published Save or Undo back to the saved model clears its copy; closing
