@@ -31,8 +31,10 @@ The window's New command also creates documents.
 
 Read a JSON file with `request_version: 1`, `points_mm` (ordered XY vertex
 pairs) and positive `height_mm`. Create a closed Line sketch, a blind Extrude
-and a Body in a new document. OCCT checks the result. An invalid polygon,
-height or occupied destination refuses publication.
+and a Body in a new document. Use 3 to 256 distinct vertices, with implicit
+closure. Adjacent edges cannot backtrack, and the boundary cannot cross itself.
+Coordinate magnitudes and height must fit within 1,000,000 mm. OCCT checks the
+solid. An invalid polygon, height or occupied destination refuses publication.
 
 ### Create a circle extrusion
 
@@ -40,7 +42,8 @@ height or occupied destination refuses publication.
 
 Read `schema_version: 1`, `center_mm: [x,y]`, `radius_mm` and `height_mm`.
 Create a circular sketch and extrude it into a solid. OCCT is required.
-A nonpositive radius or height refuses creation.
+A nonpositive radius or height refuses creation. The centre coordinates,
+radius and height must fit within 1,000,000 mm.
 
 ### Create an annular extrusion
 
@@ -48,7 +51,7 @@ A nonpositive radius or height refuses creation.
 
 Read `schema_version: 1`, `center_mm`, `outer_radius_mm`, `inner_radius_mm`
 and `height_mm`. Create two concentric circles and extrude the region between
-them. The inner radius must be positive and smaller than the outer radius.
+them. The inner radius must be positive. The wall must be at least 0.001 mm thick.
 A bad ring, nonpositive height or OCCT failure refuses publication.
 
 ### Create a polygon revolution
@@ -91,8 +94,10 @@ selectors, curve and constraint changes, suppression, removal and rollback.
 `ferritecad inspect SOURCE [--json]`
 
 Read a pinned snapshot. Read-only commands refuse a WAL-mode file or adjacent
-SQLite WAL or shared-memory sidecars. Text shows metadata, objects, dependencies and
-available topology names. JSON exposes the content version, saved features,
+SQLite WAL or shared-memory sidecars, including at a symlink's resolved target.
+If SQLite needs to recover a hot journal, the command refuses to open the file.
+Text shows metadata, objects, dependencies and available topology names.
+JSON exposes the content version, saved features,
 expression slots and other edit addresses. Native rebuild facts are available
 when the kernel can evaluate them. Inspection can still report stored data
 on a stub build. An unreadable file or invalid object payload refuses opening.
@@ -103,7 +108,10 @@ same model. Use the CLI for its complete structured inventory.
 
 `ferritecad validate SOURCE [--json]`
 
-Check stored consistency, including dependency and integrity diagnostics.
+Check stored consistency, including missing dependency edges, payload hashes
+and the integrity of embedded sources. An invalid CBOR envelope can prevent
+reading the model altogether. A successful validation applies to that snapshot;
+a later export opens its own snapshot.
 A completed check exits 1 for errors and 0 for warnings alone. Failure to open
 or finish checking is an execution error. Validation opens the file read-only,
 does not repair it, and needs neither OCCT nor PlaneGCS. The window has no
@@ -114,9 +122,10 @@ standalone equivalent to this report.
 `ferritecad dump-graph SOURCE [--format text|dot]`
 
 Read objects and dependencies without a kernel. Text lists evaluation order
-and the dependencies each object needs, with their roles. DOT writes Graphviz
-source to stdout. Invalid input or inability to derive the order can refuse the
-report. No JSON mode or window command produces this listing.
+and the dependencies each object needs, with a row for every stored role.
+A cycle refuses the text report. DOT writes Graphviz source to stdout, drawing
+arrows from dependency to dependent. It can show a cycle. No JSON mode or
+window command produces this listing.
 
 ### Rebuild
 
