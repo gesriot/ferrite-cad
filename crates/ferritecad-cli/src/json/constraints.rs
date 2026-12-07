@@ -155,11 +155,7 @@ struct Number {
 impl Number {
     fn display(base: f64, unit: ferritecad_types::Unit) -> Self {
         Self {
-            value: if unit == ferritecad_types::Unit::Degree {
-                ferritecad_types::display_degrees(base)
-            } else {
-                base / unit.per_base_unit()
-            },
+            value: super::display_value(base, unit),
             unit: unit.symbol(),
         }
     }
