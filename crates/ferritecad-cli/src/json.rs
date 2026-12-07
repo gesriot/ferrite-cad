@@ -17,6 +17,8 @@ pub(crate) mod constraints;
 mod fbx;
 mod import;
 mod recovery;
+#[cfg(test)]
+mod tests;
 mod validate;
 pub use checkpoint::{CheckpointCopied, CheckpointList};
 pub use fbx::ExportedFbx;
@@ -137,6 +139,14 @@ fn reference_json(reference: &ferritecad_document::EntityReference) -> serde_jso
         "kind": reference.meaning.kind, "digest": reference.meaning.digest.to_string(),
         "selection": reference.meaning.selection,
     })
+}
+
+fn display_value(base: f64, unit: ferritecad_types::Unit) -> f64 {
+    if unit == ferritecad_types::Unit::Degree {
+        ferritecad_types::display_degrees(base)
+    } else {
+        base / unit.per_base_unit()
+    }
 }
 
 #[derive(Serialize)]
@@ -488,7 +498,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                     "name": o.name,
                     "previous_feature_id": previous,
                     "edges": edges.iter().map(reference_json).collect::<Vec<_>>(),
-                    "display_value": value.value() * unit.per_base_unit(),
+                    "display_value": display_value(value.value(), unit),
                     "display_unit": unit.symbol(),
                     "expression": value,
                 }))
@@ -619,9 +629,10 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                     return None;
                 };
                 let distance = |value: f64| {
+                    let unit = document.meta().display_length_unit;
                     serde_json::json!({
-                        "value": value * document.meta().display_length_unit.per_base_unit(),
-                        "unit": document.meta().display_length_unit.symbol(),
+                        "value": display_value(value, unit),
+                        "unit": unit.symbol(),
                     })
                 };
                 let end_condition = match &e.end_condition {
