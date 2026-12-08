@@ -35,9 +35,10 @@ override anything older in `docs/`:
 5. **One domain path for UI and CLI.** Validation, document changes, rebuild
    and publication live in library crates. `ferritecad-app` and
    `ferritecad-cli` parse input and present output and hold no modelling rules.
-   Design each new modelling operation's library API, CLI route and window command
-   together. Compare their saved results after a cold reopen or rebuild, including
-   refusal and cancellation, as specified in [ADR 0021](docs/decisions/0021-window-and-cli-parity.md).
+   Design each new modelling operation's library API, CLI route and window
+   command together. Compare their saved results after a cold reopen or
+   rebuild, including refusal and cancellation
+   ([ADR 0021](docs/decisions/0021-window-and-cli-parity.md)).
 6. **The file format is unstable.** Change it whenever a task needs to. Write
    no migrations, compatibility code, version checks or messages for older
    documents. Regenerate the fixtures that change.
@@ -63,7 +64,8 @@ override anything older in `docs/`:
   (§NN) in new code.
 - Do not optimise without a measurement; put the numbers in the pull request.
 - Record the licence, upstream owner and reason for each new dependency.
-- Keep the document crate independent of geometry kernels and user interfaces.
+- Keep `ferritecad-document` free of concrete geometry kernels and user
+  interfaces; it may use the kernel interface types in `ferritecad-kernel`.
 
 ## Tests
 
@@ -78,9 +80,12 @@ override anything older in `docs/`:
   task asks for them.
 - When behaviour changes on purpose, change or delete the tests that encoded
   the old behaviour. Never keep both.
-- Deliver an end-to-end modelling feature with persistence, Undo, naming regression tests and a reproducible performance measurement.
-- Compare geometry across platforms by semantic references, entity counts and toleranced geometric measurements such as volume, area and bounds.
-- Use owned, generated or openly licensed fixtures and record the provenance of contributed STEP files in [the corpus inventory](fixtures/step/PROVENANCE.md).
+- Deliver an end-to-end modelling feature with persistence, Undo, naming
+  regression tests and a reproducible performance measurement.
+- Compare geometry across platforms by semantic references, entity counts and
+  toleranced geometric measurements such as volume, area and bounds.
+- Use owned, generated or openly licensed fixtures and record the provenance of
+  contributed STEP files in [the corpus inventory](fixtures/step/PROVENANCE.md).
 - GUI and GPU runs on a developer Mac go through
   `tools/watch-viewer-memory.py`; the project has an unexplained memory
   incident in its history.
