@@ -156,7 +156,7 @@ policy in ADR 0002.
 | `serde_bytes` | 0.11.19 | `a5d440709e79d88e51ac01c4b72fc6cb7314017bb7da9eeff678aa94c10e3ea8` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `serde_core` | 1.0.229 | `67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `serde_derive` | 1.0.229 | `e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348` | `MIT OR Apache-2.0` | `MIT` | text below |
-| `serde_json` | 1.0.151 | `c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14` | `MIT OR Apache-2.0` | `MIT` | text below |
+| `serde_json` | 1.0.157 | `debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `shlex` | 2.0.1 | `f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `skrifa` | 0.44.0 | `819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `smallvec` | 1.15.2 | `8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90` | `MIT OR Apache-2.0` | `MIT` | text below |
@@ -1612,7 +1612,7 @@ Applies to:
 - `serde_bytes` 0.11.19
 - `serde_core` 1.0.229
 - `serde_derive` 1.0.229
-- `serde_json` 1.0.151
+- `serde_json` 1.0.157
 - `serde` 1.0.229
 - `smol_str` 0.2.2
 - `syn` 2.0.119
