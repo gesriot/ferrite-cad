@@ -45,6 +45,8 @@ pub enum NamingOperation {
     Fuse,
     Common,
     KeepSolids,
+    /// A solid hollowed through one or more faces.
+    Shell,
 }
 
 impl NamingOperation {
@@ -58,6 +60,7 @@ impl NamingOperation {
             Self::Fuse => 5,
             Self::Common => 6,
             Self::KeepSolids => 7,
+            Self::Shell => 8,
         }
     }
 
@@ -72,6 +75,7 @@ impl NamingOperation {
             Self::Fuse,
             Self::Common,
             Self::KeepSolids,
+            Self::Shell,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

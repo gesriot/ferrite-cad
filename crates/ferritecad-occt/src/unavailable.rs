@@ -60,16 +60,6 @@ impl OcctKernel {
         match self.0 {}
     }
 
-    pub fn shell(
-        &mut self,
-        _shape: ShapeHandle,
-        _thickness: f64,
-        _open_faces: &[SubShapeHandle],
-        _context: &OperationContext,
-    ) -> Result<ShapeHandle> {
-        match self.0 {}
-    }
-
     pub fn is_valid(&mut self, _shape: ShapeHandle) -> Result<bool> {
         match self.0 {}
     }

@@ -7,7 +7,7 @@ use ferritecad_kernel::{
     FaceSurface, FilletRequest, GeometryKernel, KernelIdentity, Mesh, MeshEdgeRange, MeshEdges,
     MeshFaceRange, MeshVertexRange, MeshVertices, OperationContext, OperationResult, ProfileLoop,
     ProfileSegment, RevolveAxis, RevolveRequest, RevolveTurn, SegmentGeometry, SessionId,
-    ShapeHandle, SketchPlane, SubShapeHandle, SubShapeKind, TessellationParams,
+    ShapeHandle, ShellRequest, SketchPlane, SubShapeHandle, SubShapeKind, TessellationParams,
 };
 use ferritecad_types::{CadError, ContentHash, Result, Transform};
 
@@ -130,12 +130,8 @@ impl OcctKernel {
     ///
     /// # Not part of the kernel contract, on purpose
     ///
-    /// This and [`shell`][Self::shell] are here to answer a question, not to
-    /// serve a feature: how far can Open CASCADE be pushed before filleting
-    /// stops working, and does it say so when it does. Putting them in
-    /// [`GeometryKernel`] would settle by declaration what this slice exists
-    /// to measure. They move there when a fillet feature is designed, and the
-    /// corpus is what that design will be based on.
+    /// The corpus uses this whole-shape probe to measure fillet limits.
+    /// Named edge edits go through `GeometryKernel::fillet_edges`.
     ///
     /// The returned shape carries no names. A fillet replaces the faces it
     /// touches, and nothing that named the original names this.
@@ -148,35 +144,6 @@ impl OcctKernel {
         context.check_cancelled()?;
         let raw = self.raw(shape)?;
         let built = self.session.fillet_all(raw, radius, context.cancel())?;
-        Ok(ShapeHandle::new(self.session_id, built))
-    }
-
-    /// Hollows a solid to a wall of `thickness`, opening the named faces.
-    ///
-    /// See [`fillet_all`][Self::fillet_all] for why this is not on the trait.
-    pub fn shell(
-        &mut self,
-        shape: ShapeHandle,
-        thickness: f64,
-        open_faces: &[SubShapeHandle],
-        context: &OperationContext,
-    ) -> Result<ShapeHandle> {
-        context.check_cancelled()?;
-        let raw = self.raw(shape)?;
-
-        let mut faces = Vec::with_capacity(open_faces.len());
-        for face in open_faces {
-            if face.shape() != shape {
-                return Err(CadError::input(format!(
-                    "{face} belongs to another shape and cannot be opened in this one"
-                )));
-            }
-            faces.push(face.index());
-        }
-
-        let built = self
-            .session
-            .shell(raw, thickness, &faces, context.cancel())?;
         Ok(ShapeHandle::new(self.session_id, built))
     }
 
@@ -776,6 +743,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Fuse) => "add",
             Some(NamingOperation::Common) => "intersect",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
+            Some(NamingOperation::Shell) => "Shell",
             None => "restored operation",
         };
         checked_solids(operation, count, volume, valid, free, null)
@@ -862,6 +830,32 @@ impl GeometryKernel for OcctKernel {
                 Err(error)
             }
         }
+    }
+
+    fn shell_faces(
+        &mut self,
+        request: &ShellRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target())?;
+        let faces: Vec<_> = request.faces().iter().map(|face| face.index()).collect();
+        context.progress().report(0.0);
+        let (raw, removed_volume) =
+            self.session
+                .shell(target, request.thickness_mm(), &faces, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.0);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Shell);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
     }
 
     fn fillet_edges(

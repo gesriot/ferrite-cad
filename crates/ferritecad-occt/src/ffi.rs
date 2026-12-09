@@ -38,6 +38,7 @@ const STATUS_CANCELLED: i32 = 3;
 const STATUS_UNSUPPORTED: i32 = 4;
 const STATUS_UNKNOWN_HANDLE: i32 = 5;
 const STATUS_INTERNAL: i32 = 6;
+const STATUS_TOPOLOGY: i32 = 8;
 const STATUS_INCOMPLETE_FACE_TESSELLATION: i32 = 7;
 
 pub(crate) const SEGMENT_LINE: i32 = 0;
@@ -430,6 +431,14 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    #[cfg(test)]
+    fn fc_occt_check_shell_member(
+        solid_count: usize,
+        opening_kept: i32,
+        removed_volume: f64,
+        error: *mut RawError,
+    ) -> i32;
+
     #[allow(clippy::too_many_arguments)]
     fn fc_occt_shell(
         session: *mut RawSession,
@@ -440,6 +449,7 @@ unsafe extern "C" {
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_shape: *mut u64,
+        out_removed_volume: *mut f64,
         out_error: *mut RawError,
     ) -> i32;
 
@@ -523,6 +533,7 @@ fn interpret(status: i32, error: &RawError, what: &str) -> Result<()> {
     match status {
         STATUS_OK => Ok(()),
         STATUS_CANCELLED => Err(CadError::Cancelled),
+        STATUS_TOPOLOGY => Err(CadError::topology(format!("{what}: {}", error.text()))),
         STATUS_INVALID_INPUT => Err(CadError::input(format!("{what}: {}", error.text()))),
         STATUS_UNSUPPORTED => Err(CadError::unsupported(format!("{what}: {}", error.text()))),
         STATUS_KERNEL | STATUS_UNKNOWN_HANDLE => {
@@ -1384,9 +1395,10 @@ impl Session {
         thickness: f64,
         open_faces: &[u64],
         cancel: &CancelToken,
-    ) -> Result<u64> {
+    ) -> Result<(u64, f64)> {
         let context = cancel as *const CancelToken as *mut c_void;
         let mut out = 0u64;
+        let mut removed = 0.0;
         let mut error = RawError::empty();
         // SAFETY: the slice lives across the call and its length is passed
         // with it; the out-parameters are valid.
@@ -1400,11 +1412,12 @@ impl Session {
                 Some(cancel_trampoline),
                 context,
                 &mut out,
+                &mut removed,
                 &mut error,
             )
         };
         interpret(status, &error, "hollowing a solid")?;
-        Ok(out)
+        Ok((out, removed))
     }
 
     /// Whether Open CASCADE considers this shape well formed.
@@ -1811,6 +1824,22 @@ mod tests {
     use ferritecad_types::ErrorKind;
 
     use super::*;
+
+    #[test]
+    fn shell_member_refuses_a_kept_opening_even_when_the_solid_loses_volume() {
+        for (kept, expected) in [(0, STATUS_OK), (1, STATUS_KERNEL)] {
+            let mut error = RawError::empty();
+            // SAFETY: this validation takes scalar facts and one writable error record.
+            let status = unsafe { fc_occt_check_shell_member(1, kept, 128., &mut error) };
+            assert_eq!(status, expected);
+            if kept == 1 {
+                assert_eq!(
+                    error.text(),
+                    "an opening face remains in the hollowed solid"
+                );
+            }
+        }
+    }
 
     fn links(
         session: &mut Session,

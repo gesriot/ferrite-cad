@@ -125,6 +125,8 @@ pub struct Inspection {
     fillets: Vec<serde_json::Value>,
     /// Saved Chamfer identity, edge and expression facts.
     chamfers: Vec<serde_json::Value>,
+    /// Saved Shell openings and inward wall thickness.
+    shells: Vec<serde_json::Value>,
     /// Saved datum definitions with their computed frames, when built.
     datum_planes: Vec<serde_json::Value>,
     /// Saved KeepSolids selections with their face references.
@@ -141,7 +143,7 @@ fn reference_json(reference: &ferritecad_document::EntityReference) -> serde_jso
     })
 }
 
-fn display_value(base: f64, unit: ferritecad_types::Unit) -> f64 {
+pub(super) fn display_value(base: f64, unit: ferritecad_types::Unit) -> f64 {
     if unit == ferritecad_types::Unit::Degree {
         ferritecad_types::display_degrees(base)
     } else {
@@ -478,35 +480,27 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         .into_iter()
         .map(RevolveDiscovery::new)
         .collect();
-    let edge_features = |fillet: bool| -> Result<Vec<serde_json::Value>> {
-        Ok(document
-            .objects()?
-            .into_iter()
-            .filter_map(|o| {
-                let (previous, edges, value) = match o.payload {
-                    ferritecad_document::ObjectPayload::Fillet(f) if fillet => {
-                        (f.previous, f.edges, f.radius_mm)
-                    }
-                    ferritecad_document::ObjectPayload::Chamfer(c) if !fillet => {
-                        (c.previous, c.edges, c.distance_mm)
-                    }
-                    _ => return None,
-                };
-                let unit = document.meta().display_length_unit;
-                Some(serde_json::json!({
-                    "feature_id": o.id,
-                    "name": o.name,
-                    "previous_feature_id": previous,
-                    "edges": edges.iter().map(reference_json).collect::<Vec<_>>(),
-                    "display_value": display_value(value.value(), unit),
-                    "display_unit": unit.symbol(),
-                    "expression": value,
-                }))
-            })
-            .collect())
-    };
-    let fillets = edge_features(true)?;
-    let chamfers = edge_features(false)?;
+    let mut fillets = Vec::new();
+    let mut chamfers = Vec::new();
+    let mut shells = Vec::new();
+    for object in document.objects()? {
+        use ferritecad_document::ObjectPayload;
+        let (rows, previous, key, references, value) = match object.payload {
+            ObjectPayload::Fillet(f) => (&mut fillets, f.previous, "edges", f.edges, f.radius_mm),
+            ObjectPayload::Chamfer(c) => {
+                (&mut chamfers, c.previous, "edges", c.edges, c.distance_mm)
+            }
+            ObjectPayload::Shell(s) => (&mut shells, s.previous, "faces", s.faces, s.thickness_mm),
+            _ => continue,
+        };
+        let unit = document.meta().display_length_unit;
+        rows.push(serde_json::json!({
+            "feature_id": object.id, "name": object.name, "previous_feature_id": previous,
+            (key): references.iter().map(reference_json).collect::<Vec<_>>(),
+            "display_value": display_value(value.value(), unit),
+            "display_unit": unit.symbol(), "expression": value,
+        }));
+    }
     let datum_planes = document
         .objects()?
         .into_iter()
@@ -701,6 +695,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         revolves,
         fillets,
         chamfers,
+        shells,
         datum_planes,
         feature_results,
         keep_solids: document

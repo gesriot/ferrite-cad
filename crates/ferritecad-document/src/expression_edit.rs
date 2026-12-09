@@ -19,6 +19,7 @@ pub enum ExpressionSlot {
     DatumOffset,
     FilletRadius,
     ChamferDistance,
+    ShellThickness,
     RevolveAngle,
     Distance { constraint: StableEntityId },
     Radius { constraint: StableEntityId },
@@ -44,6 +45,7 @@ impl std::fmt::Display for ExpressionSlot {
             Self::ExtrudeDistance => ("extrude_distance", None),
             Self::FilletRadius => ("fillet_radius", None),
             Self::ChamferDistance => ("chamfer_distance", None),
+            Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
             Self::Distance { constraint } => ("distance", Some(constraint)),
             Self::Radius { constraint } => ("radius", Some(constraint)),
@@ -149,6 +151,10 @@ pub enum EditChange {
         object: ObjectId,
         edges: Vec<crate::EntityReference>,
     },
+    SetFaces {
+        object: ObjectId,
+        faces: Vec<crate::EntityReference>,
+    },
     SetEndCondition {
         object: ObjectId,
         end_condition: EndCondition,
@@ -224,6 +230,10 @@ pub enum FeatureAddition {
         edges: Vec<crate::EntityReference>,
         distance_mm: Expression,
     },
+    Shell {
+        faces: Vec<crate::EntityReference>,
+        thickness_mm: Expression,
+    },
 }
 
 impl FeatureAddition {
@@ -274,6 +284,14 @@ impl FeatureAddition {
                 edges: edges.clone(),
                 distance_mm: distance_mm.clone(),
             }),
+            Self::Shell {
+                faces,
+                thickness_mm,
+            } => ObjectPayload::Shell(crate::Shell {
+                previous: previous.ok_or_else(|| CadError::input("Shell needs a predecessor"))?,
+                faces: faces.clone(),
+                thickness_mm: thickness_mm.clone(),
+            }),
         })
     }
 }
@@ -301,6 +319,7 @@ impl EditChange {
             | Self::AddSketch { .. }
             | Self::AddFeature { .. }
             | Self::SetEdges { .. }
+            | Self::SetFaces { .. }
             | Self::SetEndCondition { .. }
             | Self::AddCurve { .. }
             | Self::RemoveCurve { .. }
@@ -332,6 +351,7 @@ impl EditChange {
             | Self::SetDatumFace { object, .. }
             | Self::AddBody { object, .. }
             | Self::SetEdges { object, .. }
+            | Self::SetFaces { object, .. }
             | Self::SetRegions { object, .. }
             | Self::SetOperation { object, .. }
             | Self::SetReversed { object, .. }
@@ -393,6 +413,14 @@ impl EditChange {
                     return Err(CadError::input("selection edit requires KeepSolids"));
                 };
                 keep.selection = selection.clone();
+                return Ok(());
+            }
+            Self::SetFaces { faces, .. } => {
+                crate::entity_reference::validate_faces(faces)?;
+                let ObjectPayload::Shell(shell) = payload else {
+                    return Err(CadError::input("opening faces belong to a Shell"));
+                };
+                shell.faces = faces.clone();
                 return Ok(());
             }
             Self::SetEdges { edges, .. } => {
@@ -552,6 +580,7 @@ impl EditChange {
             Self::SetKeepSelection { .. }
             | Self::SetDatumFace { .. }
             | Self::SetEdges { .. }
+            | Self::SetFaces { .. }
             | Self::SetRegions { .. }
             | Self::SetOperation { .. }
             | Self::SetReversed { .. }
@@ -615,6 +644,9 @@ macro_rules! visit_slots {
             }
             ObjectPayload::Chamfer(crate::Chamfer { distance_mm, .. }) => {
                 $visit(S::ChamferDistance, distance_mm)
+            }
+            ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
+                $visit(S::ShellThickness, thickness_mm)
             }
             ObjectPayload::Revolve(crate::Revolve { extent, .. }) => match extent {
                 RevolveExtent::Partial { angle } | RevolveExtent::ByAngle { angle } => {
@@ -812,6 +844,7 @@ impl Document {
                     | EditChange::SetRevolveAxis { .. }
                     | EditChange::SetRevolveExtent { .. }
                     | EditChange::SetEdges { .. }
+                    | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }
                     | EditChange::SetCurveGeometry { .. }

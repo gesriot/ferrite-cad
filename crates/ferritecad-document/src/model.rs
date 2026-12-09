@@ -37,6 +37,8 @@ pub enum ObjectKind {
     /// One edge of an earlier feature's result, cut away at equal distances
     /// along its two faces (§29A).
     Chamfer,
+    /// A solid set hollowed inward through selected faces.
+    Shell,
     KeepSolids,
 }
 
@@ -53,6 +55,7 @@ impl ObjectKind {
             Self::Revolve => "feature.revolve",
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
+            Self::Shell => "feature.shell",
             Self::KeepSolids => "feature.keep_solids",
         }
     }
@@ -70,6 +73,7 @@ impl ObjectKind {
             "feature.revolve" => Some(Self::Revolve),
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
+            "feature.shell" => Some(Self::Shell),
             "feature.keep_solids" => Some(Self::KeepSolids),
             _ => None,
         }
@@ -79,7 +83,12 @@ impl ObjectKind {
     pub fn is_feature(self) -> bool {
         matches!(
             self,
-            Self::Extrude | Self::Revolve | Self::Fillet | Self::Chamfer | Self::KeepSolids
+            Self::Extrude
+                | Self::Revolve
+                | Self::Fillet
+                | Self::Chamfer
+                | Self::Shell
+                | Self::KeepSolids
         )
     }
 
@@ -95,6 +104,7 @@ impl ObjectKind {
             Self::Revolve => "Revolve",
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
+            Self::Shell => "Shell",
             Self::KeepSolids => "KeepSolids",
         }
     }
@@ -1039,6 +1049,41 @@ impl Chamfer {
     }
 }
 
+/// Hollows selected members of the predecessor by opening named faces.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shell {
+    /// The feature whose solid set supplies the openings.
+    pub previous: ObjectId,
+    /// Faces to open, resolved on the predecessor.
+    pub faces: Vec<crate::EntityReference>,
+    /// Inward wall thickness in millimetres.
+    pub thickness_mm: Expression,
+}
+
+impl Shell {
+    /// The cache key for this feature's own statement; the caller adds the
+    /// predecessor's key and the kernel identity.
+    pub fn cache_key(&self, tolerance: ferritecad_types::Tolerance) -> ContentHash {
+        let mut hasher = CanonicalHasher::new("feature.shell");
+        hasher.algorithm_version(1);
+        tolerance.feed(&mut hasher);
+        hasher.field("previous").bytes(&self.previous.to_bytes());
+        hasher.field("faces");
+        for meaning in self
+            .faces
+            .iter()
+            .map(|face| face.meaning)
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            meaning.feed(&mut hasher);
+        }
+        hasher.field("thickness_mm");
+        self.thickness_mm.feed(&mut hasher);
+        hasher.finish()
+    }
+}
+
 /// Rounds named edges in an earlier feature's result at one radius.
 ///
 /// Modifies a result, so it names the feature it consumes, exactly as a Cut
@@ -1359,6 +1404,8 @@ pub enum ObjectPayload {
     Fillet(Fillet),
     /// One cut edge of an earlier result (§29A).
     Chamfer(Chamfer),
+    /// An inward shell through the named opening faces.
+    Shell(Shell),
     KeepSolids(crate::KeepSolids),
     /// A STEP file and the scene one reading of it produced.
     ImportedStep(ImportedStep),
@@ -1387,6 +1434,7 @@ impl ObjectPayload {
             | Self::DatumPlane(DatumPlane::Fixed { .. })
             | Self::Fillet(_)
             | Self::Chamfer(_)
+            | Self::Shell(_)
             | Self::KeepSolids(_)
             | Self::ImportedStep(_) => {}
         }
@@ -1415,6 +1463,7 @@ impl ObjectPayload {
             Self::Revolve(_) => ObjectKind::Revolve.as_str(),
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
+            Self::Shell(_) => ObjectKind::Shell.as_str(),
             Self::KeepSolids(_) => ObjectKind::KeepSolids.as_str(),
             Self::ImportedStep(_) => ObjectKind::ImportedStep.as_str(),
         }
@@ -1454,6 +1503,7 @@ impl ObjectPayload {
             Self::Revolve(v) => Envelope::encode(name, v)?,
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
+            Self::Shell(v) => Envelope::encode(name, v)?,
             Self::KeepSolids(v) => Envelope::encode(name, v)?,
             Self::ImportedStep(v) => Envelope::encode(name, v)?,
         };
@@ -1492,6 +1542,7 @@ impl ObjectPayload {
             ObjectKind::Revolve => Self::Revolve(envelope.decode()?),
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
+            ObjectKind::Shell => Self::Shell(envelope.decode()?),
             ObjectKind::KeepSolids => Self::KeepSolids(envelope.decode()?),
             ObjectKind::ImportedStep => Self::ImportedStep(envelope.decode()?),
         };
@@ -1538,6 +1589,7 @@ impl ObjectPayload {
             },
             Self::Fillet(f) => validate_amount(f.radius_mm.value(), "a fillet radius", " mm"),
             Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
+            Self::Shell(c) => validate_amount(c.thickness_mm.value(), "a wall thickness", " mm"),
             Self::DatumPlane(DatumPlane::Fixed { .. })
             | Self::Body(_)
             | Self::KeepSolids(_)
@@ -1622,6 +1674,7 @@ impl ObjectPayload {
             },
             Self::Fillet(f) => crate::entity_reference::validate_edges(&f.edges),
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
+            Self::Shell(c) => crate::entity_reference::validate_faces(&c.faces),
             Self::ImportedStep(imported) => imported.validate(),
             Self::KeepSolids(keep) => keep.selection.validate(),
         }
@@ -1638,6 +1691,7 @@ impl ObjectPayload {
             Self::Revolve(revolve) => revolve.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
+            Self::Shell(shell) => Some(shell.previous),
             Self::KeepSolids(keep) => Some(keep.previous),
             Self::Parameter(_)
             | Self::DatumPlane(_)

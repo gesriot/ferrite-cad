@@ -2766,88 +2766,121 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
   });
 }
 
+FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept,
+    double removed_volume, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (solid_count != 1) {
+      write_error(error, "hollowing a solid must produce exactly one solid");
+      return FC_OCCT_KERNEL;
+    }
+    if (opening_kept) {
+      write_error(error, "an opening face remains in the hollowed solid");
+      return FC_OCCT_KERNEL;
+    }
+    if (!std::isfinite(removed_volume) || removed_volume <= 0.) {
+      write_error(error, "hollowing did not reduce the volume of the selected solid");
+      return FC_OCCT_KERNEL;
+    }
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
                            double thickness, const uint64_t *open_faces,
                            size_t open_face_count, FcOcctCancelFn cancel,
                            void *cancel_context, uint64_t *out_shape,
-                           FcOcctError *out_error) noexcept {
+                           double *out_removed_volume, FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
-    if (session == nullptr || out_shape == nullptr ||
-        (open_face_count > 0 && open_faces == nullptr)) {
-      write_error(out_error, "fc_occt_shell was given a null argument");
+    if (!session || !out_shape || !out_removed_volume || !open_faces || !open_face_count ||
+        !std::isfinite(thickness) || thickness <= 0.) {
+      write_error(out_error, "a shell needs opening faces and a positive finite wall thickness");
       return FC_OCCT_INVALID_INPUT;
     }
-    if (!std::isfinite(thickness) || thickness <= 0.0) {
-      write_error(out_error, "a wall thickness must be positive and finite");
-      return FC_OCCT_INVALID_INPUT;
-    }
-    if (open_face_count == 0) {
-      write_error(out_error, "a shell with no open face is the solid it came "
-                             "from; name at least one face to remove");
-      return FC_OCCT_INVALID_INPUT;
-    }
-
     const auto found = session->shapes.find(shape);
     if (found == session->shapes.end()) {
-      write_error(out_error, "shape " + std::to_string(shape) +
-                                 " was released or never existed");
+      write_error(out_error, "the input shape was released or never existed");
       return FC_OCCT_UNKNOWN_HANDLE;
     }
-
-    ShapeRecord &record = found->second;
-    TopTools_ListOfShape removed;
+    ShapeRecord &source = found->second;
+    naming_inventory(source);
+    TopTools_IndexedMapOfShape solids;
+    TopExp::MapShapes(source.shape, TopAbs_SOLID, solids);
+    TopTools_IndexedDataMapOfShapeListOfShape owners;
+    TopExp::MapShapesAndUniqueAncestors(source.shape, TopAbs_FACE, TopAbs_SOLID, owners);
+    std::vector<TopTools_ListOfShape> openings(solids.Extent());
     for (size_t i = 0; i < open_face_count; ++i) {
-      const uint64_t id = open_faces[i];
-      if (id >= record.sub_shapes.size()) {
-        write_error(out_error, "sub-shape " + std::to_string(id) +
-                                   " does not belong to shape " +
-                                   std::to_string(shape));
-        return FC_OCCT_UNKNOWN_HANDLE;
-      }
-      const TopoDS_Shape &face = record.sub_shapes[id];
-      if (face.ShapeType() != TopAbs_FACE) {
-        write_error(out_error, "sub-shape " + std::to_string(id) +
-                                   " is not a face, so it cannot be opened");
+      const auto id = open_faces[i];
+      if (id >= source.sub_shapes.size() || source.sub_shapes[id].ShapeType() != TopAbs_FACE) {
+        write_error(out_error, "the selected handle is not a face of the input shape");
         return FC_OCCT_INVALID_INPUT;
       }
-      removed.Append(face);
+      const auto &face = source.sub_shapes[id];
+      if (!owners.Contains(face) || owners.FindFromKey(face).Extent() != 1) {
+        write_error(out_error, "a shell opening must belong to exactly one solid");
+        return FC_OCCT_TOPOLOGY;
+      }
+      openings[solids.FindIndex(owners.FindFromKey(face).First()) - 1].Append(face);
     }
 
-    if (cancelled(cancel, cancel_context)) {
-      return FC_OCCT_CANCELLED;
+    ShapeRecord result;
+    BRep_Builder assemble;
+    TopoDS_Compound members;
+    assemble.MakeCompound(members);
+    BRepTools_History history;
+    double removed = 0.;
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    for (int i = 1; i <= solids.Extent(); ++i) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      const auto &input = solids(i);
+      const auto &faces = openings[i - 1];
+      if (faces.IsEmpty()) {
+        assemble.Add(members, input);
+        continue;
+      }
+      BRepOffsetAPI_MakeThickSolid maker;
+      maker.MakeThickSolidByJoin(input, faces, -thickness, Precision::Confusion(),
+                                 BRepOffset_Skin, false, false, GeomAbs_Arc, false,
+                                 indicator->Start());
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      if (!maker.IsDone()) {
+        write_error(out_error, "Open CASCADE could not build the inward wall");
+        return FC_OCCT_KERNEL;
+      }
+      const auto &hollow = maker.Shape();
+      const auto facts = result_properties(hollow, true, true);
+      GProp_GProps before;
+      BRepGProp::VolumeProperties(input, before);
+      const double change = before.Mass() - facts.volume;
+      TopTools_IndexedMapOfShape remaining;
+      TopExp::MapShapes(hollow, TopAbs_FACE, remaining);
+      bool opening_kept = false;
+      for (const auto &face : faces) opening_kept |= remaining.Contains(face);
+      const auto member = fc_occt_check_shell_member(facts.count, opening_kept, change, out_error);
+      if (member != FC_OCCT_OK) return member;
+      const auto status = check_result(facts, "shell", out_error);
+      if (status != FC_OCCT_OK) return status;
+      removed += change;
+      // Members are hollowed independently. Collect only this member's native
+      // relations; the common collector checks membership in the final set.
+      for (auto kind : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX}) {
+        TopTools_IndexedMapOfShape inputs;
+        TopExp::MapShapes(input, kind, inputs);
+        for (const auto &sub : inputs) {
+          for (const auto &out : maker.Modified(sub)) history.AddModified(sub, out);
+          for (const auto &out : maker.Generated(sub)) history.AddGenerated(sub, out);
+        }
+      }
+      if (solids.Extent() == 1) result.shape = hollow;
+      else assemble.Add(members, hollow);
     }
-
-    // Negative offset: the wall grows inwards, so the outside of the part is
-    // where the user put it. A positive offset would silently make the part
-    // bigger than the model says it is.
-    BRepOffsetAPI_MakeThickSolid maker;
-    maker.MakeThickSolidByJoin(record.shape, removed, -thickness, 1.0e-7);
-
-    if (cancelled(cancel, cancel_context)) {
-      return FC_OCCT_CANCELLED;
-    }
-    if (!maker.IsDone()) {
-      write_error(out_error,
-                  "Open CASCADE could not hollow this shape to a wall of " +
-                      std::to_string(thickness) + " mm");
-      return FC_OCCT_KERNEL;
-    }
-
-    const TopoDS_Shape result = maker.Shape();
-    if (!well_formed(result)) {
-      write_error(out_error, "hollowing to a wall of " +
-                                 std::to_string(thickness) +
-                                 " mm produced a shape Open CASCADE reports as "
-                                 "invalid; it is refused rather than returned");
-      return FC_OCCT_KERNEL;
-    }
-
-    ShapeRecord built;
-    built.shape = result;
-    built.decoded = true;
-    const uint64_t id = session->next_shape++;
-    session->shapes.emplace(id, std::move(built));
+    if (result.shape.IsNull()) result.shape = members;
+    naming_inventory(result);
+    naming_operation(result, history, shape, source);
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
     *out_shape = id;
+    *out_removed_volume = removed;
     return FC_OCCT_OK;
   });
 }

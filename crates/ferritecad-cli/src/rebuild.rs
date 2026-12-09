@@ -223,6 +223,33 @@ fn report(
                     .expect("writing to a String cannot fail");
                 }
             }
+            ObjectPayload::Shell(shell) => {
+                if let Some(names) = built.topology().feature(*id) {
+                    let face_count = built
+                        .topology()
+                        .resolve(
+                            ferritecad_document::EntityKind::Face,
+                            *id,
+                            shell.previous,
+                            &shell.faces,
+                        )?
+                        .len();
+                    write!(
+                        line,
+                        "{} named faces; wall thickness {} {} on {} face{} \
+                         from {} face reference{}",
+                        names.named_face_count(),
+                        shell.thickness_mm.value()
+                            / document.meta().display_length_unit.per_base_unit(),
+                        document.meta().display_length_unit.symbol(),
+                        face_count,
+                        if face_count == 1 { "" } else { "s" },
+                        shell.faces.len(),
+                        if shell.faces.len() == 1 { "" } else { "s" }
+                    )
+                    .expect("writing to a String cannot fail");
+                }
+            }
             ObjectPayload::KeepSolids(keep) => {
                 write!(line, "KeepSolids: {}", keep.selection).expect("String write");
             }

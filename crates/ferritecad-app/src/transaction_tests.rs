@@ -55,6 +55,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::AddSketch { .. }
             | EditChange::AddFeature { .. }
             | EditChange::SetEdges { .. }
+            | EditChange::SetFaces { .. }
             | EditChange::SetEndCondition { .. }
             | EditChange::SetExpression { .. } => None,
         })
@@ -192,6 +193,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::AddSketch { .. }
             | EditChange::AddFeature { .. }
             | EditChange::SetEdges { .. }
+            | EditChange::SetFaces { .. }
             | EditChange::SetEndCondition { .. }
             | EditChange::SetExpression { .. }
             | EditChange::AddCurve { .. }
@@ -299,6 +301,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::AddSketch { .. }
                     | EditChange::AddFeature { .. }
                     | EditChange::SetEdges { .. }
+                    | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }
                     | EditChange::AddCurve { .. }
@@ -374,6 +377,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::AddSketch { .. }
                     | EditChange::AddFeature { .. }
                     | EditChange::SetEdges { .. }
+                    | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }
                     | EditChange::AddCurve { .. }

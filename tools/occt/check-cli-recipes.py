@@ -10,6 +10,8 @@ import sys
 import tempfile
 
 RECIPES = [
+ ('docs/shell.md', 'SHELL_RECIPE',
+  {'no-solver': 'SHELL_OK ', 'solver': 'SHELL_OK ', 'stub': 'SHELL_NO_KERNEL '}),
  ('README.md', 'README_PLATE_RECIPE',
   {'no-solver': 'README_PLATE_OK ', 'solver': 'README_PLATE_OK '}),
  ('docs/expressions.md',

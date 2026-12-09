@@ -131,13 +131,24 @@ pub(crate) fn validate_edges(edges: &[EntityReference]) -> Result<()> {
             "an edge feature needs at least one reference",
         ));
     }
+    validate_meanings(edges, EntityKind::Edge, "an edge")
+}
+
+pub(crate) fn validate_faces(faces: &[EntityReference]) -> Result<()> {
+    if faces.is_empty() {
+        return Err(CadError::input("a shell needs at least one opening face"));
+    }
+    validate_meanings(faces, EntityKind::Face, "a face")
+}
+
+fn validate_meanings(references: &[EntityReference], kind: EntityKind, label: &str) -> Result<()> {
     let mut meanings = std::collections::BTreeSet::new();
-    for edge in edges {
-        validate_kind(edge, EntityKind::Edge)?;
-        if !meanings.insert(edge.meaning) {
+    for reference in references {
+        validate_kind(reference, kind)?;
+        if !meanings.insert(reference.meaning) {
             return Err(CadError::input(format!(
-                "reference {} repeats an edge meaning",
-                edge.id
+                "reference {} repeats {label} meaning",
+                reference.id
             )));
         }
     }

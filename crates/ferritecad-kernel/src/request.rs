@@ -588,3 +588,53 @@ impl FilletRequest {
         self.radius_mm
     }
 }
+
+/// Hollows selected solid members inward through faces of their current result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShellRequest {
+    target: ShapeHandle,
+    faces: Vec<SubShapeHandle>,
+    thickness_mm: f64,
+}
+
+impl ShellRequest {
+    /// Check the face handles and wall thickness before entering a kernel session.
+    pub fn new(target: ShapeHandle, faces: &[SubShapeHandle], thickness_mm: f64) -> Result<Self> {
+        if faces.is_empty() {
+            return Err(CadError::input("a shell needs at least one opening face"));
+        }
+        if !thickness_mm.is_finite() || thickness_mm <= 0.0 {
+            return Err(CadError::input(
+                "a wall thickness must be positive and finite",
+            ));
+        }
+        for face in faces {
+            if face.kind() != crate::SubShapeKind::Face || face.shape() != target {
+                return Err(CadError::input(format!("{face} is not a face of {target}")));
+            }
+        }
+        let mut faces = faces.to_vec();
+        faces.sort_unstable();
+        faces.dedup();
+        Ok(Self {
+            target,
+            faces,
+            thickness_mm,
+        })
+    }
+
+    /// The complete input solid set.
+    pub fn target(&self) -> ShapeHandle {
+        self.target
+    }
+
+    /// Distinct opening faces resolved on that set.
+    pub fn faces(&self) -> &[SubShapeHandle] {
+        &self.faces
+    }
+
+    /// The inward wall thickness in millimetres.
+    pub fn thickness_mm(&self) -> f64 {
+        self.thickness_mm
+    }
+}

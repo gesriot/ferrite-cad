@@ -36,7 +36,7 @@ use live::Source;
 use ferritecad_document::{CacheStore, Document, EndCondition, ObjectPayload, ObjectRecord};
 use ferritecad_kernel::{
     BooleanRequest, ChamferRequest, FilletRequest, GeometryKernel, OperationContext, Profile,
-    ProgressSink, ShapeHandle, SketchPlane,
+    ProgressSink, ShapeHandle, ShellRequest, SketchPlane,
 };
 use ferritecad_topology::{ModelNaming, archive_feature, restore_feature};
 use ferritecad_types::{CadError, ContentHash, ObjectId, Result};
@@ -810,36 +810,37 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.imports.push(*id);
                 }
 
-                ObjectPayload::Fillet(_) | ObjectPayload::Chamfer(_) => {
-                    let (previous, references, amount, chamfer, payload_key) = match &object.payload
-                    {
+                ObjectPayload::Fillet(_) | ObjectPayload::Chamfer(_) | ObjectPayload::Shell(_) => {
+                    let (previous, references, amount, kind, payload_key) = match &object.payload {
                         ObjectPayload::Fillet(f) => (
                             f.previous,
                             &f.edges,
                             f.radius_mm.value(),
-                            false,
+                            ferritecad_document::EntityKind::Edge,
                             f.cache_key(scoped.tolerance()),
                         ),
                         ObjectPayload::Chamfer(c) => (
                             c.previous,
                             &c.edges,
                             c.distance_mm.value(),
-                            true,
+                            ferritecad_document::EntityKind::Edge,
                             c.cache_key(scoped.tolerance()),
                         ),
-                        _ => unreachable!("edge operation arm"),
+                        ObjectPayload::Shell(s) => (
+                            s.previous,
+                            &s.faces,
+                            s.thickness_mm.value(),
+                            ferritecad_document::EntityKind::Face,
+                            s.cache_key(scoped.tolerance()),
+                        ),
+                        _ => unreachable!("named selection operation"),
                     };
                     let target_key = state.keys.get(&previous).ok_or_else(|| {
                         CadError::topology(format!(
                             "feature {id} consumes an unavailable result {previous}"
                         ))
                     })?;
-                    let edges = state.topology.resolve(
-                        ferritecad_document::EntityKind::Edge,
-                        *id,
-                        previous,
-                        references,
-                    )?;
+                    let selected = state.topology.resolve(kind, *id, previous, references)?;
                     let key = edge_archive_key(source.identity(kernel), target_key, payload_key);
                     let key = state.topology.cache_key(*id, key);
                     let restored = source.feature(kernel, &scoped, key, *id, state, events)?;
@@ -848,16 +849,35 @@ fn run<K: GeometryKernel + ?Sized>(
                         let target = previous_names.shape().ok_or_else(|| {
                             CadError::topology(format!("feature {previous} has no shape"))
                         })?;
-                        let result = if chamfer {
-                            kernel.chamfer_edges(
-                                &ChamferRequest::new(target, &edges, amount)?,
+                        let result = match &object.payload {
+                            ObjectPayload::Chamfer(_) => kernel.chamfer_edges(
+                                &ChamferRequest::new(target, &selected, amount)?,
                                 &scoped,
-                            )?
-                        } else {
-                            kernel.fillet_edges(
-                                &FilletRequest::new(target, &edges, amount)?,
+                            )?,
+                            ObjectPayload::Fillet(_) => kernel.fillet_edges(
+                                &FilletRequest::new(target, &selected, amount)?,
                                 &scoped,
-                            )?
+                            )?,
+                            ObjectPayload::Shell(_) => kernel
+                                .shell_faces(
+                                    &ShellRequest::new(target, &selected, amount)?,
+                                    &scoped,
+                                )
+                                .map_err(|error| {
+                                    if error.kind() != ferritecad_types::ErrorKind::Kernel {
+                                        return error;
+                                    }
+                                    let unit = document.meta().display_length_unit;
+                                    let thickness = amount / unit.per_base_unit();
+                                    CadError::kernel_because(
+                                        format!(
+                                            "Shell {id} at wall thickness {thickness} {}: {error}",
+                                            unit.symbol()
+                                        ),
+                                        error,
+                                    )
+                                })?,
+                            _ => unreachable!("named selection operation"),
                         };
                         state.owned.push(result.shape);
                         context.check_cancelled()?;

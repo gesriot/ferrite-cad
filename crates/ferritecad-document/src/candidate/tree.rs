@@ -235,6 +235,7 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::Revolve(feature) => feature.previous = previous,
         ObjectPayload::Fillet(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Chamfer(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::Shell(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::KeepSolids(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Body(_)
         | ObjectPayload::Sketch(_)
