@@ -5,7 +5,7 @@
 FerriteCAD links the pinned Open CASCADE build **statically** into each product
 executable. PlaneGCS remains a separate shared library. OCCT is LGPL-2.1 with
 the Open CASCADE exception; materials allowing third parties to relink a
-distributed binary under LGPL-2.1 §6 are not yet provided. See
+distributed binary under LGPL-2.1 section 6 are not yet provided. See
 [`THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md) and
 [ADR 0019](decisions/0019-static-occt.md).
 
@@ -532,7 +532,7 @@ because they are the shape of the risk rather than incidents:
   components alone. The probe reports no key in that case rather than choosing,
   and the corpus does not currently contain such a file.
 
-**What the importer does about it.** Since §18D-2A the bridge computes this key
+**What the importer does about it.** The bridge computes this key
 for every definition and refuses the scene if any definition has none or two
 share one. Both are refusals rather than warnings, and both release every shape
 the import registered: Open CASCADE really built those solids, so an error
@@ -698,7 +698,7 @@ future IPC explicit rather than hiding them behind generated glue.
 
 The OCCT notice and full LGPL-2.1 text still ship in every package. Replacing
 OCCT now requires rebuilding FerriteCAD against the pinned source. Materials
-for relinking distributed binaries under LGPL-2.1 §6 are not yet provided;
+for relinking distributed binaries under LGPL-2.1 section 6 are not yet provided;
 this is recorded in [`THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md).
 
 ## CI suites

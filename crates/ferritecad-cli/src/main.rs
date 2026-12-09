@@ -9,6 +9,8 @@
 mod annulus;
 mod checkpoint;
 mod circle;
+#[cfg(test)]
+mod command_reference;
 mod edit;
 mod edit_input;
 mod export;

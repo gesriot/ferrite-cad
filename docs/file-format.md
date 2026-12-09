@@ -8,6 +8,26 @@ rebuild and are not stored in the document. A file containing the removed
 `topology_refs` table is refused before model payloads are read; it is neither
 partially opened nor silently rewritten.
 
+## Stored tables
+
+| Table | Contents |
+| --- | --- |
+| `meta` | One row with `document_id`, display length and angle units, creation and modification times and generator. |
+| `objects` | UUID, kind, optional parent, ordinal, optional name, CBOR payload and its 32-byte hash. |
+| `deps` | Dependent UUID, dependency UUID and role. The complete triple is the key. |
+| `imported_sources` | Embedded bytes, format, BLAKE3 hash, byte length, source UUID and creation time. The format and content hash identify duplicate content. |
+| `imported_source_refs` | Object-to-source claims. Several objects may claim the same bytes. |
+| `checkpoints` | UUID, name, creation time, model content hash, image length, image hash and recoverable document image. |
+
+Document and object identifiers use the 16-byte UUID representation. The
+canonical input hasher rejects non-finite numbers and treats negative and
+positive zero alike. Keys include an algorithm version and the inputs that
+affect the result, including applicable tolerances. Unordered inputs such as
+an edge selection are canonicalized before hashing. Geometry handles and
+transient subshape indices have no persistent meaning.
+
+## Object payloads
+
 Each object has one CBOR envelope containing `type` and a nested CBOR byte string
 `payload`. Each supported type has one payload structure. Imported scenes store
 source definition keys and durable placement identities. An unknown type or an
@@ -45,6 +65,11 @@ A `.fcad-cache` sidecar is tagged `FCAC`. It uses WAL and normal durability, and
 binds derived blobs to a document id, kernel build and input key. Unreadable or
 mismatched caches are discarded and recreated. A cached entry whose bytes no
 longer match their hash is dropped; a miss rebuilds geometry.
+
+The sidecar's `cache_meta` binds it to the document and kernel. `blobs` holds
+content hashes and lengths, `blob_chunks` stores their ordered bytes, and
+`blob_refs` associates an object, cache key and kind with a blob. Deleting the
+sidecar cannot remove a model input or a saved checkpoint.
 
 The document format is unstable. Change its schema and payloads directly and
 regenerate affected fixtures. No migration, layout version or capability contract
