@@ -115,8 +115,9 @@ but their shared edge is deleted with no output.
 ## Consequences
 
 A reference to an opening face trimmed into one planar rim resolves to that
-rim. A sketch supported by that face keeps its plane when Shell is inserted
-or suppressed. References to a completely removed opening or shared edge
+rim. A face datum reads its stored supporting feature, so a later Shell leaves
+the sketch plane in place, while Fillet edges and Shell openings resolve in
+their immediate predecessor. References to a completely removed opening or shared edge
 fail to resolve. If this introduces a new dependent failure, the transaction
 refuses the edit and preserves the accepted version. Without that dependency,
 the valid Shell builds. The generated inner faces have Shell as their producer

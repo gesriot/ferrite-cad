@@ -239,8 +239,10 @@ fn report(
                         "{} named faces; wall thickness {} {} on {} face{} \
                          from {} face reference{}",
                         names.named_face_count(),
-                        shell.thickness_mm.value()
-                            / document.meta().display_length_unit.per_base_unit(),
+                        crate::json::display_value(
+                            shell.thickness_mm.value(),
+                            document.meta().display_length_unit,
+                        ),
                         document.meta().display_length_unit.symbol(),
                         face_count,
                         if face_count == 1 { "" } else { "s" },

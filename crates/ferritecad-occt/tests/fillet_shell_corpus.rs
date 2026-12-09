@@ -603,3 +603,25 @@ fn the_radii_that_open_cascade_calls_success_are_still_refused() {
     kernel.release(solid);
     assert_eq!(kernel.live_shape_count(), 0);
 }
+
+#[test]
+fn rounded_tight_refuses_a_two_millimetre_wall() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut kernel = OcctKernel::new()?;
+    let context = OperationContext::default();
+    let part = corpus()
+        .into_iter()
+        .find(|p| p.name == "rounded-tight")
+        .expect("corpus case");
+    let shape = kernel.extrude(&request(&part)?, &context)?.shape;
+    let cap = naming::cap(&mut kernel, shape, true);
+    let wall = ShellRequest::new(shape, &[cap], 2.)?;
+    let error = kernel
+        .shell_faces(&wall, &context)
+        .expect_err("wall at the corner radius");
+    assert_eq!(error.kind(), ErrorKind::Kernel);
+    kernel.release(shape);
+    Ok(())
+}

@@ -9,9 +9,10 @@ remain one valid solid of smaller volume. Other members keep their geometry.
 If the opening face is trimmed to one rim, it keeps its name, just like a
 face trimmed by a Cut. If the face disappears completely, its reference
 no longer resolves in the Shell result. An edge shared by two openings can
-also disappear. A newly failing dependent rejects the whole edit. A face
-datum resolves its reference in the supporting feature stored in its
-definition. Use `print-topology` on the Shell result to find the inner faces
+also disappear. A newly failing dependent rejects the whole edit. A sketch keeps its [face datum](datum-planes.md) on the stored supporting
+feature, so inserting Shell after that support leaves the sketch plane in place.
+Fillet edges and Shell openings resolve in their immediate predecessor, which
+can now be the hollowed result. Use `print-topology` on the Shell result to find the inner faces
 and edges produced by Shell for later operations such as a Fillet.
 
 Replace the openings with `set_faces`, or edit the thickness with

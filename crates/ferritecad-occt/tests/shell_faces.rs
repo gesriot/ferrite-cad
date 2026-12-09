@@ -3,81 +3,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 
 use ferritecad_document::{
-    CacheStore, DatumPlane, Document, EditChange, EntityKind, EntityReference, Expression,
-    FeatureAddition, Selection, SolidOperation,
+    CacheStore, Document, EditChange, EntityKind, EntityReference, Expression, FeatureAddition,
+    Selection,
 };
 use ferritecad_eval::{CacheOutcome, RebuildResult, rebuild_cached, rebuild_cold};
-use ferritecad_fixtures::datum_planes::{circle, sweep_face};
-use ferritecad_fixtures::result_sets::{extrusion, rectangle};
 use ferritecad_kernel::{
     GeometryKernel, NamingInput, NamingRelation, OperationContext, SubShapeKind,
 };
 use ferritecad_occt::OcctKernel;
-use ferritecad_types::{ErrorKind, ObjectId, Result, Transform};
+use ferritecad_types::{ErrorKind, ObjectId, Result};
 
-#[derive(Clone, Copy)]
-enum Blank {
-    Box,
-    Cylinder,
-}
-
-struct Model {
-    document: Document,
-    body: ObjectId,
-    base: ObjectId,
-    top: EntityReference,
-    side: EntityReference,
-    bottom: EntityReference,
-}
+#[path = "../../ferritecad-fixtures/tests/support/shell_model.rs"]
+mod shell_model;
+use shell_model::{Blank, Model};
 
 impl Model {
-    fn new(path: &std::path::Path, kernel: &mut OcctKernel, blank: Blank) -> Result<Self> {
-        let mut document = Document::create(path)?;
-        let plane = ObjectId::new();
-        let body = ObjectId::new();
-        let base = ObjectId::new();
-        let sketch = ObjectId::new();
-        let profile = match blank {
-            Blank::Cylinder => circle(plane, [0., 0.], 10.)?,
-            Blank::Box => rectangle(plane, [0., 0.], [40., 30.])?,
-        };
-        let curve = profile.curves[0].id;
-        document.write_changes(&[
-            EditChange::AddDatumPlane {
-                object: plane,
-                name: None,
-                plane: DatumPlane::Fixed {
-                    placement: Transform::IDENTITY,
-                },
-            },
-            EditChange::AddSketch {
-                object: sketch,
-                name: None,
-                sketch: profile,
-            },
-            EditChange::AddBody {
-                object: body,
-                name: None,
-                feature_object: base,
-                feature_name: None,
-                feature: extrusion(sketch, SolidOperation::NewBody, 20.)?,
-            },
-        ])?;
-        let initial = rebuild_cold(&document, kernel, &OperationContext::default())?;
-        let top = sweep_face(&initial, kernel, base, NamingInput::Cap { end: true })?;
-        let bottom = sweep_face(&initial, kernel, base, NamingInput::Cap { end: false })?;
-        let side = sweep_face(&initial, kernel, base, NamingInput::Curve(curve))?;
-        initial.release_all(kernel);
-        Ok(Self {
-            document,
-            body,
-            base,
-            top,
-            side,
-            bottom,
-        })
-    }
-
     fn hollow(&mut self, faces: Vec<EntityReference>, thickness: f64) -> Result<ObjectId> {
         let id = ObjectId::new();
         self.document.write_changes(&[EditChange::AddFeature {
@@ -328,5 +268,195 @@ fn a_wall_that_does_not_fit_is_a_kernel_failure() -> Result<()> {
     assert!(report.failed[0].message.contains("wall thickness 16 mm"));
     assert!(built.shape(shell).is_none());
     built.release_all(&mut kernel);
+    Ok(())
+}
+
+#[test]
+fn a_fillet_consumes_the_named_inner_edge_between_floor_and_wall_after_reopening() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("inside.fcad");
+    let mut kernel = OcctKernel::new()?;
+    let mut m = Model::new(&path, &mut kernel, Blank::Box)?;
+    let shell = m.hollow(vec![m.top], 2.)?;
+    let ctx = OperationContext::default();
+    let b = rebuild_cold(&m.document, &mut kernel, &ctx)?;
+    let history = kernel.naming_history(b.shape(shell).expect("shell"))?;
+    let topology = b.topology();
+    let inner = |face| -> Result<_> {
+        let outer = topology.resolve(EntityKind::Face, shell, m.base, &[face])?[0];
+        let generated: Vec<_> = history
+            .relations
+            .iter()
+            .filter_map(|(source, rel, dest)| {
+                (*source == NamingInput::SubShape(outer) && *rel == NamingRelation::Generated)
+                    .then_some(*dest)
+                    .flatten()
+                    .filter(|h| h.kind() == SubShapeKind::Face)
+            })
+            .collect();
+        assert_eq!(generated.len(), 1);
+        Ok(generated[0])
+    };
+    let floor = inner(m.bottom)?;
+    let wall = inner(m.side)?;
+    let names = &topology.features[&shell];
+    let edges: Vec<_> = names
+        .topology
+        .entities(SubShapeKind::Edge)
+        .filter(|edge| {
+            let sides = &names.topology.adjacent_faces[edge];
+            sides.contains(&wall) && sides.contains(&floor)
+        })
+        .collect();
+    assert_eq!(edges.len(), 1);
+    let digest = names.entities[&edges[0]].digest;
+    assert_eq!(topology.producer(&digest), Some(shell));
+    let edge = EntityReference::new(ferritecad_document::ReferenceMeaning {
+        producer: shell,
+        kind: EntityKind::Edge,
+        digest,
+        selection: Selection::One,
+    });
+    b.release_all(&mut kernel);
+    let fillet = ObjectId::new();
+    m.document.write_changes(&[EditChange::AddFeature {
+        object: fillet,
+        body: m.body,
+        name: None,
+        feature: FeatureAddition::Fillet {
+            edges: vec![edge],
+            radius_mm: Expression::constant(1.)?,
+        },
+    }])?;
+    m.document.close()?;
+    let doc = Document::open_read_only(&path)?;
+    let b = rebuild_cold(&doc, &mut kernel, &ctx)?;
+    assert!(b.all_built(), "{:?}", b.report());
+    let tip = b.shape(fillet).expect("rounded inside edge");
+    assert!(kernel.is_valid(tip)?);
+    let (faces, volume) = kernel.shape_stats(tip)?;
+    assert_eq!(faces, 12);
+    close_to(volume, 7152. + 36. * (1. - PI / 4.));
+    b.release_all(&mut kernel);
+    Ok(())
+}
+
+#[test]
+fn a_shell_in_a_two_member_body_leaves_the_other_cube_and_its_names_intact() -> Result<()> {
+    use ferritecad_document::SolidOperation;
+    use ferritecad_fixtures::result_sets::{extrusion, rectangle};
+    if !available() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let mut kernel = OcctKernel::new()?;
+    let mut m = Model::new(&root.path().join("two.fcad"), &mut kernel, Blank::Box)?;
+    let sketch = ObjectId::new();
+    let add = ObjectId::new();
+    m.document.write_changes(&[
+        EditChange::AddSketch {
+            object: sketch,
+            name: None,
+            sketch: rectangle(shell_model::id(1), [50., 0.], [55., 5.])?,
+        },
+        EditChange::AddFeature {
+            object: add,
+            body: m.body,
+            name: None,
+            feature: extrusion(sketch, SolidOperation::Add, 5.)?,
+        },
+    ])?;
+    let shell = m.hollow(vec![m.top], 2.)?;
+    let b = rebuild_cold(&m.document, &mut kernel, &OperationContext::default())?;
+    assert!(b.all_built(), "{:?}", b.report());
+    let shape = b.shape(shell).expect("two solids");
+    assert!(kernel.is_valid(shape)?);
+    assert_eq!(kernel.solid_count(shape)?, 2);
+    let (faces, volume) = kernel.shape_stats(shape)?;
+    assert_eq!(faces, 17);
+    close_to(volume, 7152. + 125.);
+    let names = b.topology();
+    let before = &names.features[&add];
+    let after = &names.features[&shell];
+    let history = kernel.naming_history(shape)?;
+    for (kind, expected) in [
+        (SubShapeKind::Vertex, 8),
+        (SubShapeKind::Edge, 12),
+        (SubShapeKind::Face, 6),
+    ] {
+        let cube: Vec<_> = before
+            .topology
+            .entities(kind)
+            .filter(|e| names.producer(&before.entities[e].digest) == Some(add))
+            .collect();
+        assert_eq!(cube.len(), expected);
+        for e in cube {
+            let name = before.entities[&e];
+            let out = after.resolve(name)?;
+            assert_eq!(after.entities[&out], name);
+            assert!(history.relations.contains(&(
+                NamingInput::SubShape(e),
+                NamingRelation::Kept,
+                Some(out)
+            )));
+        }
+    }
+    b.release_all(&mut kernel);
+    Ok(())
+}
+
+#[path = "support/shell_measurements.rs"]
+mod shell_measurements;
+
+#[test]
+fn cancellation_during_shell_releases_any_unpublished_result() -> Result<()> {
+    use ferritecad_kernel::{CancelToken, ProgressSink, ShellRequest};
+    if !available() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let mut kernel = OcctKernel::new()?;
+    let model = Model::new(&dir.path().join("base.fcad"), &mut kernel, Blank::Box)?;
+    let b = rebuild_cold(&model.document, &mut kernel, &OperationContext::default())?;
+    let face = b.topology().resolve(
+        EntityKind::Face,
+        shell_model::id(20),
+        model.base,
+        &[model.top],
+    )?;
+    let target = b.shape(model.base).expect("base");
+    let request = ShellRequest::new(target, &face, 2.)?;
+    for t in [0., -1., f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            ShellRequest::new(target, &face, t)
+                .expect_err("invalid wall")
+                .kind(),
+            ErrorKind::Input
+        );
+    }
+    let before = kernel.live_shape_count();
+    for at in [0., 1.] {
+        let token = CancelToken::new();
+        let signal = token.clone();
+        let ctx = OperationContext::default()
+            .with_cancel(token)
+            .with_progress(ProgressSink::new(move |fraction| {
+                if fraction == at {
+                    signal.cancel()
+                }
+            }));
+        assert_eq!(
+            kernel
+                .shell_faces(&request, &ctx)
+                .expect_err("cancelled")
+                .kind(),
+            ErrorKind::Cancellation
+        );
+        assert_eq!(kernel.live_shape_count(), before);
+    }
+    b.release_all(&mut kernel);
     Ok(())
 }

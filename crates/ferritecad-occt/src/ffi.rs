@@ -1841,6 +1841,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn shell_member_rejects_split_results_and_nonpositive_or_nonfinite_volume_loss() {
+        for (solids, loss, text) in [
+            (0, 1., "hollowing a solid must produce exactly one solid"),
+            (2, 1., "hollowing a solid must produce exactly one solid"),
+            (
+                1,
+                0.,
+                "hollowing did not reduce the volume of the selected solid",
+            ),
+            (
+                1,
+                -1.,
+                "hollowing did not reduce the volume of the selected solid",
+            ),
+            (
+                1,
+                f64::NAN,
+                "hollowing did not reduce the volume of the selected solid",
+            ),
+        ] {
+            let mut error = RawError::empty();
+            // SAFETY: all inputs are scalars and the error record is writable.
+            let status = unsafe { fc_occt_check_shell_member(solids, 0, loss, &mut error) };
+            assert_eq!(status, STATUS_KERNEL);
+            assert_eq!(error.text(), text);
+        }
+    }
+
     fn links(
         session: &mut Session,
         shape: u64,
