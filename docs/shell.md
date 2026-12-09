@@ -9,11 +9,16 @@ remain one valid solid of smaller volume. Other members keep their geometry.
 If the opening face is trimmed to one rim, it keeps its name, just like a
 face trimmed by a Cut. If the face disappears completely, its reference
 no longer resolves in the Shell result. An edge shared by two openings can
-also disappear. A newly failing dependent rejects the whole edit. A sketch keeps its [face datum](datum-planes.md) on the stored supporting
-feature, so inserting Shell after that support leaves the sketch plane in place.
-Fillet edges and Shell openings resolve in their immediate predecessor, which
-can now be the hollowed result. Use `print-topology` on the Shell result to find the inner faces
-and edges produced by Shell for later operations such as a Fillet.
+also disappear. A newly failing dependent rejects the whole edit.
+
+Fillet and Chamfer edges and Shell opening faces resolve in the immediate
+predecessor (`previous`). A [face datum](datum-planes.md) and the
+[sweep ends `up_to_face` and `up_to_vertex`](extrude-and-revolve.md#referenced-end-conditions)
+resolve their references in the complete result of the stored support (`result`).
+Inserting Shell after that support leaves the sketch plane or sweep end in
+place. Shell affects the reference when the support is Shell itself or a
+feature that consumes its result. Use `print-topology` on the Shell result
+to find inner faces and edges for later operations such as a Fillet.
 
 Replace the openings with `set_faces`, or edit the thickness with
 `set_expression` and the `shell_thickness` slot. A saved failed Shell opens

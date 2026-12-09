@@ -115,10 +115,14 @@ but their shared edge is deleted with no output.
 ## Consequences
 
 A reference to an opening face trimmed into one planar rim resolves to that
-rim. A face datum reads its stored supporting feature, so a later Shell leaves
-the sketch plane in place, while Fillet edges and Shell openings resolve in
-their immediate predecessor. References to a completely removed opening or shared edge
-fail to resolve. If this introduces a new dependent failure, the transaction
+rim. Fillet and Chamfer edges and Shell opening faces resolve in `previous`.
+A [face datum](../datum-planes.md) and the
+[sweep ends `up_to_face` and `up_to_vertex`](../extrude-and-revolve.md#referenced-end-conditions)
+resolve in their stored `result`. Shell can affect those references when the
+support is Shell or a feature downstream of it.
+
+References to a completely removed opening or shared edge fail to resolve in
+the Shell result. If this introduces a new dependent failure, the transaction
 refuses the edit and preserves the accepted version. Without that dependency,
 the valid Shell builds. The generated inner faces have Shell as their producer
 and can be selected for later operations. A closed void, an outward wall and

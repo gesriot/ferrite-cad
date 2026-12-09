@@ -82,6 +82,20 @@ impl Fixture {
     }
 
     fn cut(&self, support: ObjectId, end_condition: EndCondition) -> Result<[EditChange; 3]> {
+        let plane = DatumPlane::Face {
+            result: support,
+            face: self.top,
+            offset_mm: Expression::constant(0.)?,
+        };
+        self.cut_from(plane, true, end_condition)
+    }
+
+    fn cut_from(
+        &self,
+        plane: DatumPlane,
+        reversed: bool,
+        end_condition: EndCondition,
+    ) -> Result<[EditChange; 3]> {
         let (center, radius) = match self.blank {
             Blank::Box => ([20., 15.], 3.),
             Blank::Cylinder => ([0., 0.], 2.),
@@ -89,12 +103,8 @@ impl Fixture {
         Ok([
             EditChange::AddDatumPlane {
                 object: id(21),
-                name: Some("Lid plane".into()),
-                plane: DatumPlane::Face {
-                    result: support,
-                    face: self.top,
-                    offset_mm: Expression::constant(0.)?,
-                },
+                name: Some("Cut plane".into()),
+                plane,
             },
             EditChange::AddSketch {
                 object: id(22),
@@ -109,7 +119,7 @@ impl Fixture {
                     profile: id(22),
                     regions: vec![],
                     operation: SolidOperation::Cut,
-                    reversed: true,
+                    reversed,
                     end_condition,
                 },
             },
@@ -306,6 +316,68 @@ fn a_fillet_resolves_the_lid_edge_in_its_new_predecessor_and_refuses_the_insert(
     assert!(
         reason.ends_with("edge deleted from the consumed result"),
         "{reason}"
+    );
+    Ok(())
+}
+
+#[test]
+fn inserting_shell_preserves_the_named_cut_end_in_its_explicit_support() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let f = Fixture::new(Blank::Cylinder)?;
+    let shell = id(20);
+    let cut = id(23);
+    let below_disk = DatumPlane::Offset {
+        from: id(1),
+        distance_mm: Expression::constant(-1.)?,
+    };
+    let offset_mm = Expression::constant(0.)?;
+    let lid = |result| EndCondition::UpToFace {
+        result,
+        face: f.top,
+        offset_mm: offset_mm.clone(),
+    };
+    let drilled = f.apply(
+        &f.source,
+        "to-lid",
+        &f.cut_from(below_disk, false, lid(f.base))?,
+    );
+    let section = PI * (10.0_f64.powi(2) - 2.0_f64.powi(2));
+    near(measure(&drilled, cut)?.0, section * 20.);
+
+    let inserted = f.apply(&drilled, "inserted", &f.insert()?);
+    let facts = inspect(&inserted);
+    let cut_row = facts["features"]
+        .as_array()
+        .expect("features")
+        .iter()
+        .find(|row| row["feature_id"] == cut.to_string())
+        .expect("stored cut");
+    assert_eq!(cut_row["previous_feature_id"], shell.to_string());
+    assert_eq!(cut_row["end_condition"]["result"], f.base.to_string());
+    // The top and side openings leave a disk one millimetre thick.
+    near(measure(&inserted, cut)?.0, section);
+
+    let reply = edit(
+        &inserted,
+        &f.dir.path().join("deleted-lid.fcad"),
+        &[EditChange::SetEndCondition {
+            object: cut,
+            end_condition: lid(shell),
+        }],
+        2,
+    );
+    let error = &reply["error"];
+    assert_eq!(error["kind"], "topology");
+    let reason = format!(
+        "unresolved topology reference: feature {cut}, reference {}: \
+         face deleted from the consumed result",
+        f.top.id
+    );
+    assert_eq!(
+        error["rebuild"]["failed"],
+        serde_json::json!([{ "id": cut.to_string(), "kind": "topology", "message": reason }])
     );
     Ok(())
 }
