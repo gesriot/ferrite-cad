@@ -60,6 +60,7 @@ impl Document {
                 },
                 ObjectPayload::Fillet(feature) => feature.edges.iter().for_each(reference),
                 ObjectPayload::Chamfer(feature) => feature.edges.iter().for_each(reference),
+                ObjectPayload::Shell(feature) => feature.faces.iter().for_each(reference),
                 ObjectPayload::KeepSolids(feature) => match &feature.selection {
                     KeepSelection::All => {}
                     KeepSelection::ContainingFaces(faces) => {

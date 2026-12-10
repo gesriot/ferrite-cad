@@ -65,13 +65,13 @@ fn change_json(change: &EditChange) -> Value {
                     face,
                     offset_mm,
                 } => json!({"kind":"face", "result":result,
-                    "face":edges_json(&[*face])[0],
+                    "face":references_json(&[*face])[0],
                     "offset":{"value":offset_mm.value(),"unit":"mm"}}),
             };
             json!({"kind":"add_datum_plane", "object":object, "name":name, "plane":plane})
         }
         EditChange::SetDatumFace { object, face } => json!({"kind":"set_datum_face",
-            "object":object, "face":edges_json(&[*face])[0]}),
+            "object":object, "face":references_json(&[*face])[0]}),
         EditChange::AddSketch {
             object,
             name,
@@ -134,7 +134,10 @@ fn change_json(change: &EditChange) -> Value {
             "kind":"set_keep_selection", "object":object, "selection":keep_json(selection),
         }),
         EditChange::SetEdges { object, edges } => json!({
-            "kind":"set_edges", "object":object, "edges":edges_json(edges),
+            "kind":"set_edges", "object":object, "edges":references_json(edges),
+        }),
+        EditChange::SetFaces { object, faces } => json!({
+            "kind":"set_faces", "object":object, "faces":references_json(faces),
         }),
         EditChange::SetEndCondition {
             object,
@@ -230,13 +233,13 @@ fn end_json(end: &ferritecad_document::EndCondition) -> Value {
             offset_mm,
         } => {
             return json!({
-                "kind":"up_to_face", "result":result, "face":edges_json(&[*face])[0],
+                "kind":"up_to_face", "result":result, "face":references_json(&[*face])[0],
                 "offset":{"value":offset_mm.value(), "unit":"mm"},
             });
         }
         EndCondition::UpToVertex { result, vertex } => {
             return json!({
-                "kind":"up_to_vertex", "result":result, "vertex":edges_json(&[*vertex])[0],
+                "kind":"up_to_vertex", "result":result, "vertex":references_json(&[*vertex])[0],
             });
         }
         _ => {}
@@ -274,10 +277,17 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             "kind":"revolve", "profile":profile, "regions":regions, "axis":axis,
             "extent":turn_json(extent), "operation":operation,
         }),
-        F::Fillet { edges, radius_mm } => json!({"kind":"fillet", "edges":edges_json(edges),
+        F::Fillet { edges, radius_mm } => json!({"kind":"fillet", "edges":references_json(edges),
             "radius":{"value":radius_mm.value(),"unit":"mm"}}),
-        F::Chamfer { edges, distance_mm } => json!({"kind":"chamfer", "edges":edges_json(edges),
-            "distance":{"value":distance_mm.value(),"unit":"mm"}}),
+        F::Chamfer { edges, distance_mm } => {
+            json!({"kind":"chamfer", "edges":references_json(edges),
+            "distance":{"value":distance_mm.value(),"unit":"mm"}})
+        }
+        F::Shell {
+            faces,
+            thickness_mm,
+        } => json!({"kind":"shell", "faces":references_json(faces),
+            "thickness":{"value":thickness_mm.value(),"unit":"mm"}}),
     }
 }
 fn turn_json(extent: &ferritecad_document::RevolveExtent) -> Value {
@@ -292,7 +302,7 @@ fn turn_json(extent: &ferritecad_document::RevolveExtent) -> Value {
     }
 }
 
-pub fn edges_json(edges: &[ferritecad_document::EntityReference]) -> Vec<Value> {
+pub fn references_json(edges: &[ferritecad_document::EntityReference]) -> Vec<Value> {
     edges
         .iter()
         .map(|edge| {
@@ -307,7 +317,7 @@ fn keep_json(selection: &ferritecad_document::KeepSelection) -> Value {
     match selection {
         ferritecad_document::KeepSelection::All => json!({"kind":"all"}),
         ferritecad_document::KeepSelection::ContainingFaces(faces) => {
-            json!({"kind":"containing_faces", "faces":edges_json(faces)})
+            json!({"kind":"containing_faces", "faces":references_json(faces)})
         }
     }
 }

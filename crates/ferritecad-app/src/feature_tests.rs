@@ -61,6 +61,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
@@ -115,6 +116,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddFeature { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
@@ -160,6 +162,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
                 | EditChange::RemoveCurve { .. }
@@ -205,6 +208,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
                 | EditChange::RemoveCurve { .. }
@@ -239,6 +243,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddFeature { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }

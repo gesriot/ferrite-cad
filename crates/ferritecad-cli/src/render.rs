@@ -44,7 +44,7 @@ pub fn inspect(document: &Document) -> Result<()> {
             object.payload.type_name(),
             object.name.as_deref().unwrap_or("-")
         );
-        if let Some(detail) = describe(&object.payload) {
+        if let Some(detail) = describe(&object.payload, meta.display_length_unit) {
             println!("      {detail}");
         }
     }
@@ -173,7 +173,7 @@ pub fn validation(path: &Path, report: &ValidationReport) {
     }
 }
 
-fn describe(payload: &ObjectPayload) -> Option<String> {
+fn describe(payload: &ObjectPayload, unit: ferritecad_types::Unit) -> Option<String> {
     Some(match payload {
         ObjectPayload::Parameter(p) => format!(
             "{} = {} ({}, {})",
@@ -208,6 +208,32 @@ fn describe(payload: &ObjectPayload) -> Option<String> {
             },
             r.operation
         ),
+        ObjectPayload::Shell(shell) => {
+            let openings = shell
+                .faces
+                .iter()
+                .map(|reference| {
+                    format!(
+                        "{}: producer={} face={} selection={}",
+                        reference.id,
+                        reference.meaning.producer,
+                        reference.meaning.digest,
+                        match reference.meaning.selection {
+                            ferritecad_document::Selection::One => "one",
+                            ferritecad_document::Selection::AllDescendants => "all_descendants",
+                        },
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "previous {}, wall thickness {} {}, opening faces [{}]",
+                shell.previous,
+                crate::json::display_value(shell.thickness_mm.value(), unit),
+                unit.symbol(),
+                openings
+            )
+        }
         ObjectPayload::KeepSolids(keep) => {
             format!("keep {}, previous {}", keep.selection, keep.previous)
         }

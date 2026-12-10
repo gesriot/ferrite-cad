@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare the measured ThroughAll corpus, independently of test names and IDs."""
+"""Compare the measured ThroughAll and Shell corpora, independently of test names and IDs."""
 import csv
 import math
 from pathlib import Path
@@ -12,17 +12,17 @@ IDENTITIES = ("names",)
 NUMBERS = ("low", "high", "length", "volume")
 
 
-def read(path):
+def read(path, keys, numbers):
     with path.open(encoding="utf-8", newline="") as stream:
         reader = csv.DictReader(stream, delimiter="\t")
-        if reader.fieldnames != [*KEYS, *NUMBERS, *COUNTS, *IDENTITIES]:
+        if reader.fieldnames != [*keys, *numbers, *COUNTS, *IDENTITIES]:
             raise ValueError(f"{path}: unknown measurement schema")
         rows = {}
         for row in reader:
-            key = tuple(row[k] for k in KEYS)
+            key = tuple(row[k] for k in keys)
             if key in rows:
                 raise ValueError(f"{path}: duplicate case {key}")
-            values = {k: float(row[k]) for k in NUMBERS}
+            values = {k: float(row[k]) for k in numbers}
             if not all(math.isfinite(v) for v in values.values()):
                 raise ValueError(f"{path}: nonfinite measurement")
             values.update({k: int(row[k]) for k in COUNTS})
@@ -33,16 +33,15 @@ def read(path):
     return rows
 
 
-def main():
-    root = Path(sys.argv[1])
+def compare(root, corpus, keys, numbers):
     measurements = {}
     for mode in (0, 1):
         for platform in ("linux", "macos", "windows"):
-            name = f"through-all-{mode}-{platform}.tsv"
+            name = f"{corpus}-{mode}-{platform}.tsv"
             files = list(root.rglob(name))
             if len(files) != 1:
                 raise ValueError(f"expected one {name}, found {len(files)}")
-            measurements[(mode, platform)] = read(files[0])
+            measurements[(mode, platform)] = read(files[0], keys, numbers)
     reference = measurements[(0, "linux")]
     for identity, rows in measurements.items():
         if rows.keys() != reference.keys():
@@ -56,8 +55,14 @@ def main():
                          math.isclose(actual, value, rel_tol=1e-10, abs_tol=1e-8))
                 if not equal:
                     raise ValueError(f"{identity} {case} {key}: {actual} != {value}")
+
+
+def main():
+    root = Path(sys.argv[1])
+    compare(root, "through-all", KEYS, NUMBERS)
+    compare(root, "shell", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
-          "agree across platforms and runtimes")
+          "and Shell bounds, area, volume and named topology agree across platforms and runtimes")
 
 
 if __name__ == "__main__":

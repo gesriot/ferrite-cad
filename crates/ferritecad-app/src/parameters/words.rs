@@ -21,6 +21,7 @@ pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> S
         ExpressionSlot::ExtrudeEndOffset => ("Extrude end offset", None),
         ExpressionSlot::DatumOffset => ("Datum plane offset", None),
         ExpressionSlot::FilletRadius => ("Fillet radius", None),
+        ExpressionSlot::ShellThickness => ("Shell thickness", None),
         ExpressionSlot::ChamferDistance => ("Chamfer distance", None),
         ExpressionSlot::RevolveAngle => ("Revolve angle", None),
         ExpressionSlot::Distance { constraint } => ("Distance", Some(constraint)),

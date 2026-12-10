@@ -85,14 +85,9 @@ had the following closure; `shipped` included OCCT and PlaneGCS:
 | Unaccounted-for files | 0 | 0 | 0 |
 | Whole staged layout, files and bytes | 29, 113 804 869 | 31, 87 941 267 | 28, 70 908 928 |
 
-The Windows import table omits `TKOffset`. Its only bridge caller is
-`fc_occt_shell`, which neither product binary reaches: only the
-`fillet_shell_corpus` test calls it, and the Windows release link drops the
-unused function together with its import. The Linux and macOS product binaries
-still import `TKOffset`. Now that macOS has a transitive half too, the clean
-environment check records `reach=transitive` on all three platforms; the
-`reach=direct-only` described for macOS under the historical closure no longer
-applies. The same 15-toolkit source list built and passed native tests
+In that shared-library build, Windows dropped the unused shell probe and its
+`TKOffset` import. Linux and macOS imported the toolkit. The current Shell
+operation reaches `TKOffset` through the statically linked bridge. The same 15-toolkit source list built and passed native tests
 and archive checks on all three platforms. The extracted CLI rebuilt a
 document with OCCT, and the extracted viewer found PlaneGCS on each platform.
 

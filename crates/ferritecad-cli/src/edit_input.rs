@@ -33,6 +33,10 @@ pub(super) enum Change {
         object: ObjectId,
         edges: Vec<Reference>,
     },
+    SetFaces {
+        object: ObjectId,
+        faces: Vec<Reference>,
+    },
     SetRegions {
         object: ObjectId,
         regions: Vec<StableEntityId>,
@@ -178,6 +182,13 @@ impl Change {
             Self::SetEdges { object, edges } => EditChange::SetEdges {
                 object,
                 edges: edges
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+            },
+            Self::SetFaces { object, faces } => EditChange::SetFaces {
+                object,
+                faces: faces
                     .into_iter()
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
@@ -646,6 +657,10 @@ pub(super) enum Feature {
         edges: Vec<Reference>,
         distance: Number,
     },
+    Shell {
+        faces: Vec<Reference>,
+        thickness: Number,
+    },
 }
 impl Feature {
     fn into_feature(self) -> Result<ferritecad_document::FeatureAddition> {
@@ -693,6 +708,13 @@ impl Feature {
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
                 distance_mm: distance.expression(Dimension::Length)?,
+            },
+            Self::Shell { faces, thickness } => F::Shell {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                thickness_mm: thickness.expression(Dimension::Length)?,
             },
         })
     }

@@ -224,6 +224,7 @@ impl ModelNaming {
                 ObjectPayload::Revolve(_) => NamingOperation::Revolve,
                 ObjectPayload::Fillet(_) => NamingOperation::Fillet,
                 ObjectPayload::Chamfer(_) => NamingOperation::Chamfer,
+                ObjectPayload::Shell(_) => NamingOperation::Shell,
                 ObjectPayload::KeepSolids(_) => NamingOperation::KeepSolids,
                 _ => continue,
             };

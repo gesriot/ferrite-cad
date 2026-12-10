@@ -28,7 +28,7 @@ mod naming;
 
 use ferritecad_kernel::{
     ExtrudeExtent, ExtrudeRequest, GeometryKernel, OperationContext, PlanarPoint, Profile,
-    ProfileLoop, ProfileSegment, SegmentGeometry, ShapeHandle, SketchPlane,
+    ProfileLoop, ProfileSegment, SegmentGeometry, ShapeHandle, ShellRequest, SketchPlane,
 };
 use ferritecad_occt::{OcctKernel, is_available};
 use ferritecad_types::{ErrorKind, Result, StableEntityId};
@@ -360,8 +360,12 @@ fn a_shell_is_either_sound_or_refused_at_every_thickness() {
                 part.provenance()
             );
 
-            match kernel.shell(result.shape, thickness, &open, &context) {
-                Ok(hollow) => {
+            match kernel.shell_faces(
+                &ShellRequest::new(result.shape, &open, thickness).expect("positive wall"),
+                &context,
+            ) {
+                Ok(operation) => {
+                    let hollow = operation.shape;
                     assert!(
                         kernel.is_valid(hollow).expect("checks"),
                         "{} at wall {thickness}: an invalid shape was returned",
@@ -443,13 +447,17 @@ fn the_same_fillet_and_shell_on_the_same_part_give_the_same_result_twice() {
                 .unwrap_or_else(|e| panic!("{}: {e}", part.provenance()));
             let end_caps = [naming::cap(&mut kernel, result.shape, true)];
             let hollow = kernel
-                .shell(result.shape, thickness, &end_caps, &context)
+                .shell_faces(
+                    &ShellRequest::new(result.shape, &end_caps, thickness).expect("positive wall"),
+                    &context,
+                )
                 .unwrap_or_else(|e| {
                     panic!(
                         "{} at wall {thickness}: cannot measure determinism: {e}",
                         part.provenance()
                     )
-                });
+                })
+                .shape;
             shells.push(kernel.shape_stats(hollow).expect("measures"));
             kernel.release(hollow);
             kernel.release(result.shape);
@@ -518,15 +526,13 @@ fn an_impossible_request_is_refused_rather_than_approximated() {
         .expect("builds");
     let end_caps = [naming::cap(&mut kernel, result.shape, true)];
     for thickness in [0.0, -1.0, f64::NAN] {
-        let err = kernel
-            .shell(result.shape, thickness, &end_caps, &context)
+        let err = ShellRequest::new(result.shape, &end_caps, thickness)
             .err()
             .unwrap_or_else(|| panic!("wall {thickness} is not a wall"));
         assert_eq!(err.kind(), ErrorKind::Input);
     }
     assert_eq!(
-        kernel
-            .shell(result.shape, 1.0, &[], &context)
+        ShellRequest::new(result.shape, &[], 1.0)
             .expect_err("a shell with nothing open is the solid it came from")
             .kind(),
         ErrorKind::Input
@@ -596,4 +602,26 @@ fn the_radii_that_open_cascade_calls_success_are_still_refused() {
     kernel.release(rounded);
     kernel.release(solid);
     assert_eq!(kernel.live_shape_count(), 0);
+}
+
+#[test]
+fn rounded_tight_refuses_a_two_millimetre_wall() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut kernel = OcctKernel::new()?;
+    let context = OperationContext::default();
+    let part = corpus()
+        .into_iter()
+        .find(|p| p.name == "rounded-tight")
+        .expect("corpus case");
+    let shape = kernel.extrude(&request(&part)?, &context)?.shape;
+    let cap = naming::cap(&mut kernel, shape, true);
+    let wall = ShellRequest::new(shape, &[cap], 2.)?;
+    let error = kernel
+        .shell_faces(&wall, &context)
+        .expect_err("wall at the corner radius");
+    assert_eq!(error.kind(), ErrorKind::Kernel);
+    kernel.release(shape);
+    Ok(())
 }

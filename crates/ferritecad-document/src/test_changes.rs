@@ -40,6 +40,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::AddSketch { .. }
             | crate::EditChange::AddFeature { .. }
             | crate::EditChange::SetEdges { .. }
+            | crate::EditChange::SetFaces { .. }
             | crate::EditChange::SetEndCondition { .. }
             | crate::EditChange::SetExpression { .. }
             | crate::EditChange::AddCurve { .. }

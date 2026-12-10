@@ -51,7 +51,9 @@ enum {
   /* An exception that is not Standard_Failure or std::exception. */
   FC_OCCT_INTERNAL = 6,
   /* A tessellation has at least one face without usable triangles. */
-  FC_OCCT_INCOMPLETE_FACE_TESSELLATION = 7
+  FC_OCCT_INCOMPLETE_FACE_TESSELLATION = 7,
+  /* A shell opening has no unique solid owner in the input shape. */
+  FC_OCCT_TOPOLOGY = 8
 };
 
 /* Caller-owned error detail. Always NUL-terminated after a failed call, and
@@ -603,6 +605,10 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
                                 void *cancel_context, uint64_t *out_shape,
                                 FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Checks the measured solid count, opening membership and volume loss of one member. */
+FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept,
+    double removed_volume, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /*
  * Hollows a solid, leaving the named faces open.
  *
@@ -617,7 +623,7 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
                            double thickness, const uint64_t *open_faces,
                            size_t open_face_count, FcOcctCancelFn cancel,
                            void *cancel_context, uint64_t *out_shape,
-                           FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+                           double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /*
  * Whether Open CASCADE considers a shape well formed.

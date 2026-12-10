@@ -5,7 +5,7 @@ use crate::context::OperationContext;
 use crate::handle::{ShapeHandle, SubShapeHandle};
 use crate::identity::KernelIdentity;
 use crate::request::{
-    BooleanRequest, ChamferRequest, ExtrudeRequest, FilletRequest, RevolveRequest,
+    BooleanRequest, ChamferRequest, ExtrudeRequest, FilletRequest, RevolveRequest, ShellRequest,
     TessellationParams,
 };
 use crate::result::{ArchiveSlot, BrepBlob, Mesh, OperationResult};
@@ -239,6 +239,18 @@ pub trait GeometryKernel {
         let _ = (request, context);
         Err(ferritecad_types::CadError::unsupported(format!(
             "the {} kernel does not chamfer edges",
+            self.identity().id()
+        )))
+    }
+
+    /// Hollows the selected members and retains the other members of the result set.
+    fn shell_faces(
+        &mut self,
+        _request: &ShellRequest,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not hollow solids",
             self.identity().id()
         )))
     }
