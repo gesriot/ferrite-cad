@@ -1589,7 +1589,9 @@ impl ObjectPayload {
             },
             Self::Fillet(f) => validate_amount(f.radius_mm.value(), "a fillet radius", " mm"),
             Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
-            Self::Shell(c) => validate_amount(c.thickness_mm.value(), "a wall thickness", " mm"),
+            Self::Shell(shell) => {
+                validate_amount(shell.thickness_mm.value(), "a wall thickness", " mm")
+            }
             Self::DatumPlane(DatumPlane::Fixed { .. })
             | Self::Body(_)
             | Self::KeepSolids(_)
@@ -1674,7 +1676,7 @@ impl ObjectPayload {
             },
             Self::Fillet(f) => crate::entity_reference::validate_edges(&f.edges),
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
-            Self::Shell(c) => crate::entity_reference::validate_faces(&c.faces),
+            Self::Shell(shell) => crate::entity_reference::validate_faces(&shell.faces),
             Self::ImportedStep(imported) => imported.validate(),
             Self::KeepSolids(keep) => keep.selection.validate(),
         }

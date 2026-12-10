@@ -38,8 +38,8 @@ const STATUS_CANCELLED: i32 = 3;
 const STATUS_UNSUPPORTED: i32 = 4;
 const STATUS_UNKNOWN_HANDLE: i32 = 5;
 const STATUS_INTERNAL: i32 = 6;
-const STATUS_TOPOLOGY: i32 = 8;
 const STATUS_INCOMPLETE_FACE_TESSELLATION: i32 = 7;
+const STATUS_TOPOLOGY: i32 = 8;
 
 pub(crate) const SEGMENT_LINE: i32 = 0;
 pub(crate) const SEGMENT_ARC: i32 = 1;

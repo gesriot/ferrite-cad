@@ -142,11 +142,17 @@ The meaning is the CBOR array `[bstr16, uint, bstr32, uint]`: producer UUID,
 kind (face 0, edge 1, vertex 2), name digest and selection (one 0, all descendants 1).
 Its canonical encoding is 54 bytes. Reading checks field lengths, tags, array arity
 and trailing bytes. The diagnostic UUID is outside that meaning and the cache key.
-A `feature.shell` payload stores `previous`, a nonempty `faces` list of unique face meanings, and `thickness_mm: Expression`. Each face uses the same reference encoding as other named selections.
 
 Fillet and Chamfer require unique edge meanings. Their keys contain the predecessor
 key, sorted meanings and amount. Reordering references or changing diagnostic UUIDs
 does not invalidate geometry.
+
+A `feature.shell` payload stores `previous`, a nonempty `faces` list of unique
+face meanings, and `thickness_mm: Expression`. Each face uses the
+`EntityReference` encoding above. The feature's own cache key uses the
+`feature.shell` domain, algorithm version 1, document tolerance, predecessor
+UUID, sorted set of face meanings and wall thickness expression. The rebuild
+combines this key with the predecessor's result key and the kernel identity.
 
 An edit may remove an unconsumed output name. The no-new-failed-features rule protects
 consumers. A known name without descendants refuses; an exact selection with several

@@ -52,6 +52,7 @@ enum {
   FC_OCCT_INTERNAL = 6,
   /* A tessellation has at least one face without usable triangles. */
   FC_OCCT_INCOMPLETE_FACE_TESSELLATION = 7,
+  /* A shell opening has no unique solid owner in the input shape. */
   FC_OCCT_TOPOLOGY = 8
 };
 
