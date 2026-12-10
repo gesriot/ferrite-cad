@@ -152,10 +152,10 @@ policy in ADR 0002.
 | `same-file` | 1.0.6 | `93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502` | `Unlicense OR MIT` | `MIT` | text below |
 | `scopeguard` | 1.2.0 | `94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `self_cell` | 1.3.0 | `2ab42ca02749e120097e328d91d415325bdf43b1c72c4c8badf37375fe40a813` | `Apache-2.0 OR GPL-2.0-only` | `Apache-2.0` | text below |
-| `serde` | 1.0.229 | `4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba` | `MIT OR Apache-2.0` | `MIT` | text below |
+| `serde` | 1.0.228 | `9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `serde_bytes` | 0.11.19 | `a5d440709e79d88e51ac01c4b72fc6cb7314017bb7da9eeff678aa94c10e3ea8` | `MIT OR Apache-2.0` | `MIT` | text below |
-| `serde_core` | 1.0.229 | `67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48` | `MIT OR Apache-2.0` | `MIT` | text below |
-| `serde_derive` | 1.0.229 | `e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348` | `MIT OR Apache-2.0` | `MIT` | text below |
+| `serde_core` | 1.0.228 | `41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad` | `MIT OR Apache-2.0` | `MIT` | text below |
+| `serde_derive` | 1.0.228 | `d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `serde_json` | 1.0.157 | `debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `shlex` | 2.0.1 | `f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba` | `MIT OR Apache-2.0` | `MIT` | text below |
 | `skrifa` | 0.44.0 | `819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68` | `MIT OR Apache-2.0` | `MIT` | text below |
@@ -1610,10 +1610,10 @@ Applies to:
 - `quote` 1.0.47
 - `rustc-hash` 1.1.0
 - `serde_bytes` 0.11.19
-- `serde_core` 1.0.229
-- `serde_derive` 1.0.229
+- `serde_core` 1.0.228
+- `serde_derive` 1.0.228
 - `serde_json` 1.0.157
-- `serde` 1.0.229
+- `serde` 1.0.228
 - `smol_str` 0.2.2
 - `syn` 2.0.119
 - `syn` 3.0.3

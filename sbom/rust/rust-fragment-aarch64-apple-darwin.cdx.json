@@ -4451,7 +4451,7 @@
     },
     {
       "author": "Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>",
-      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
       "description": "A generic serialization/deserialization framework",
       "externalReferences": [
         {
@@ -4470,7 +4470,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+          "content": "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
         }
       ],
       "licenses": [
@@ -4485,10 +4485,10 @@
           "value": "registry+https://github.com/rust-lang/crates.io-index"
         }
       ],
-      "purl": "pkg:cargo/serde@1.0.229",
+      "purl": "pkg:cargo/serde@1.0.228",
       "scope": "required",
       "type": "library",
-      "version": "1.0.229"
+      "version": "1.0.228"
     },
     {
       "author": "David Tolnay <dtolnay@gmail.com>",
@@ -4529,7 +4529,7 @@
     },
     {
       "author": "Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>",
-      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.228",
       "description": "Serde traits only, with no support for derive -- use the `serde` crate instead",
       "externalReferences": [
         {
@@ -4548,7 +4548,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+          "content": "41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad"
         }
       ],
       "licenses": [
@@ -4563,14 +4563,14 @@
           "value": "registry+https://github.com/rust-lang/crates.io-index"
         }
       ],
-      "purl": "pkg:cargo/serde_core@1.0.229",
+      "purl": "pkg:cargo/serde_core@1.0.228",
       "scope": "required",
       "type": "library",
-      "version": "1.0.229"
+      "version": "1.0.228"
     },
     {
       "author": "Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>",
-      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.229",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.228",
       "description": "Macros 1.1 implementation of #[derive(Serialize, Deserialize)]",
       "externalReferences": [
         {
@@ -4589,7 +4589,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+          "content": "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
         }
       ],
       "licenses": [
@@ -4604,10 +4604,10 @@
           "value": "registry+https://github.com/rust-lang/crates.io-index"
         }
       ],
-      "purl": "pkg:cargo/serde_derive@1.0.229",
+      "purl": "pkg:cargo/serde_derive@1.0.228",
       "scope": "required",
       "type": "library",
-      "version": "1.0.229"
+      "version": "1.0.228"
     },
     {
       "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157",
@@ -5811,7 +5811,7 @@
         "path+crates/ferritecad-scene#ferritecad-scene@0.0.1",
         "path+crates/ferritecad-types#ferritecad-types@0.0.1",
         "registry+https://github.com/rust-lang/crates.io-index#clap@4.6.6",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229",
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
         "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157"
       ],
       "ref": "path+crates/ferritecad-cli#ferritecad-cli@0.0.1"
@@ -5823,7 +5823,7 @@
         "path+crates/ferritecad-types#ferritecad-types@0.0.1",
         "registry+https://github.com/rust-lang/crates.io-index#ciborium@0.2.2",
         "registry+https://github.com/rust-lang/crates.io-index#rusqlite@0.41.1",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229",
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
         "registry+https://github.com/rust-lang/crates.io-index#serde_bytes@0.11.19"
       ],
       "ref": "path+crates/ferritecad-document#ferritecad-document@0.0.1"
@@ -5835,7 +5835,7 @@
         "path+crates/ferritecad-sketch-solver#ferritecad-sketch-solver@0.0.1",
         "path+crates/ferritecad-topology#ferritecad-topology@0.0.1",
         "path+crates/ferritecad-types#ferritecad-types@0.0.1",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229"
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228"
       ],
       "ref": "path+crates/ferritecad-eval#ferritecad-eval@0.0.1"
     },
@@ -5843,7 +5843,7 @@
       "dependsOn": [
         "path+crates/ferritecad-kernel#ferritecad-kernel@0.0.1",
         "path+crates/ferritecad-types#ferritecad-types@0.0.1",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229"
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228"
       ],
       "ref": "path+crates/ferritecad-exchange#ferritecad-exchange@0.0.1"
     },
@@ -5892,7 +5892,7 @@
         "path+crates/ferritecad-topology#ferritecad-topology@0.0.1",
         "path+crates/ferritecad-types#ferritecad-types@0.0.1",
         "path+crates/ferritecad-viewport#ferritecad-viewport@0.0.1",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229"
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228"
       ],
       "ref": "path+crates/ferritecad-scene#ferritecad-scene@0.0.1"
     },
@@ -5913,7 +5913,7 @@
     {
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#blake3@1.8.6",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229",
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
         "registry+https://github.com/rust-lang/crates.io-index#thiserror@2.0.19",
         "registry+https://github.com/rust-lang/crates.io-index#uuid@1.24.0"
       ],
@@ -6063,7 +6063,7 @@
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#ciborium-io@0.2.2",
         "registry+https://github.com/rust-lang/crates.io-index#ciborium-ll@0.2.2",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229"
+        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228"
       ],
       "ref": "registry+https://github.com/rust-lang/crates.io-index#ciborium@0.2.2"
     },
@@ -6672,34 +6672,34 @@
     },
     {
       "dependsOn": [
-        "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229",
-        "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.229"
+        "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.228",
+        "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.228"
       ],
-      "ref": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229"
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228"
     },
     {
       "dependsOn": [
-        "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229"
+        "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.228"
       ],
       "ref": "registry+https://github.com/rust-lang/crates.io-index#serde_bytes@0.11.19"
     },
     {
       "dependsOn": [],
-      "ref": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229"
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.228"
     },
     {
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
         "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47",
-        "registry+https://github.com/rust-lang/crates.io-index#syn@3.0.3"
+        "registry+https://github.com/rust-lang/crates.io-index#syn@2.0.119"
       ],
-      "ref": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.229"
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.228"
     },
     {
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#itoa@1.0.18",
         "registry+https://github.com/rust-lang/crates.io-index#memchr@2.8.3",
-        "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229",
+        "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.228",
         "registry+https://github.com/rust-lang/crates.io-index#zmij@1.0.23"
       ],
       "ref": "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.157"
@@ -6797,7 +6797,7 @@
     {
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#getrandom@0.4.3",
-        "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229"
+        "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.228"
       ],
       "ref": "registry+https://github.com/rust-lang/crates.io-index#uuid@1.24.0"
     },
