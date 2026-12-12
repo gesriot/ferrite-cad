@@ -1819,6 +1819,8 @@ fn step_sizing_and_reading_release_the_transient_document_even_on_refusal() {
 
 #[cfg(test)]
 mod tests {
+    mod shape_results;
+
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use ferritecad_types::ErrorKind;
