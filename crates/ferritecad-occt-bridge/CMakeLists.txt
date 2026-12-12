@@ -99,7 +99,8 @@ endforeach()
 get_property(_occt_static_link_libs GLOBAL PROPERTY FCAD_OCCT_POSTORDER)
 list(REVERSE _occt_static_link_libs)
 
-add_library(ferritecad_occt_bridge STATIC src/bridge.cpp tests/step_document.cpp)
+add_library(ferritecad_occt_bridge STATIC src/bridge.cpp tests/step_document.cpp
+  tests/shape_session.cpp)
 if(FCAD_MEMORY_STRESS)
   target_compile_definitions(ferritecad_occt_bridge PRIVATE FCAD_MEMORY_STRESS)
 endif()

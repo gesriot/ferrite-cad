@@ -9,6 +9,7 @@
 // opaque identifiers.
 
 #include "ferritecad_occt.h"
+#include "shape_session.hpp"
 #include "step_identity.hpp"
 #include "step_document.hpp"
 #include "next_boundary.hpp"
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <map>
+#include <initializer_list>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -31,9 +33,12 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <BRep_Tool.hxx>
+#include <BRepLib.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRep_Builder.hxx>
 #include <BinTools.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -142,43 +147,65 @@ static_assert(offsetof(FcOcctSegment, end_angle) == 72, "FcOcctSegment.end_angle
 
 namespace {
 
-#ifdef FCAD_MEMORY_STRESS
-// Sample between operations, after local records have left scope. The surviving
-// records then correspond to the handle tables of all sessions, including workers.
-std::atomic<size_t> live_records{0};
-struct ShapeLifetime {
-  ShapeLifetime() { live_records.fetch_add(1, std::memory_order_relaxed); }
-  ShapeLifetime(const ShapeLifetime &) : ShapeLifetime() {}
-  ~ShapeLifetime() { live_records.fetch_sub(1, std::memory_order_relaxed); }
-};
-#endif
+using ferritecad::ResultProperties;
+using ferritecad::ShapeRecord;
 
-/// A shape the session owns, with the sub-shapes the caller may name.
-struct ShapeRecord {
-#ifdef FCAD_MEMORY_STRESS
-  ShapeLifetime lifetime;
-#endif
-  std::vector<uint64_t> naming_history;
-  TopTools_IndexedMapOfShape sub_shape_ids;
-  std::vector<uint64_t> naming_topology;
-  bool inventory_complete = false;
-  TopoDS_Shape shape;
-  /// True when the shape came back from a cache blob rather than an operation.
-  ///
-  /// Open CASCADE's B-Rep format stores a shape, not the history of what made
-  /// it. A restored shape therefore refuses provenance queries instead of
-  /// inventing an empty history.
-  bool decoded = false;
-  /// Identifier to sub-shape. The identifiers mean nothing outside this
-  /// session, which is exactly what the Rust side promises about them.
-  std::vector<TopoDS_Shape> sub_shapes;
-  uint64_t remember(const TopoDS_Shape &sub) {
-    const int before = sub_shape_ids.Extent();
-    const int index = sub_shape_ids.Add(sub);
-    if (index > before) sub_shapes.push_back(sub);
-    return static_cast<uint64_t>(index - 1);
-  }
+struct PlanarCurve {
+  TopoDS_Face face;
+  TopoDS_Edge edge;
+  Handle(Geom2d_Curve) curve;
 };
+
+// Without a stored planar pcurve OCCT projects the edge at each query. Fillet
+// tangency makes many such queries on the same face-edge pairs.
+template <typename Name>
+void prepare_result(ShapeRecord &record, std::initializer_list<TopoDS_Shape> inputs, Name name) {
+  std::vector<PlanarCurve> missing;
+  for (TopExp_Explorer f(record.shape, TopAbs_FACE); f.More(); f.Next()) {
+    const auto face = TopoDS::Face(f.Current());
+    if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) continue;
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+      const auto edge = TopoDS::Edge(e.Current());
+      Handle(Geom2d_Curve) curve;
+      bool update = false;
+      BRepLib::BuildPCurveForEdgeOnPlane(edge, face, curve, update);
+      if (update) missing.push_back({face, edge, curve});
+    }
+  }
+  if (missing.empty()) {
+    name();
+    return;
+  }
+  // Different placements can still share an edge's mutable TShape.
+  std::unordered_set<const TopoDS_TShape *> modified;
+  if (inputs.size() != 0) {
+    for (const auto &entry : missing) modified.insert(entry.edge.TShape().get());
+  }
+  for (const auto &input : inputs) {
+    for (TopExp_Explorer e(input, TopAbs_EDGE); e.More(); e.Next()) {
+      if (!modified.count(e.Current().TShape().get())) continue;
+      // Copy the topology, retaining its geometry. History belongs to the
+      // builder's original sub-shapes; carry its local slots across the copy.
+      BRepBuilderAPI_Copy copy(record.shape, false, true);
+      for (const auto &entry : missing) {
+        BRepLib::BuildPCurveForEdgeOnPlane(TopoDS::Edge(copy.ModifiedShape(entry.edge)),
+                                         TopoDS::Face(copy.ModifiedShape(entry.face)));
+      }
+      name();
+      record.replace_shape(copy.Shape());
+      record.sub_shape_ids.Clear();
+      for (auto &sub : record.sub_shapes) {
+        sub = copy.ModifiedShape(sub);
+        record.sub_shape_ids.Add(sub);
+      }
+      return;
+    }
+  }
+  BRep_Builder builder;
+  for (const auto &entry : missing)
+    builder.UpdateEdge(entry.edge, entry.curve, entry.face, BRep_Tool::Tolerance(entry.edge));
+  name();
+}
 
 // Six words per relation: source shape, source id, source kind, relation,
 // output id, output kind. Positions are transient transport, never names.
@@ -280,15 +307,6 @@ void naming_sweep(ShapeRecord &record, Sweep &sweep,
 
 void write_error(FcOcctError *out, const std::string &message);
 
-struct ResultProperties {
-  size_t count = 0;
-  double minimum_volume = 1.;
-  double volume = 0.;
-  bool valid = true;
-  bool free_shapes = false;
-  bool null_shape = false;
-};
-
 // Containers may nest, but cannot hide free lower dimensions beside their solids.
 bool has_free_shapes(const TopoDS_Shape &shape) {
   if (shape.ShapeType() == TopAbs_SOLID) return false;
@@ -299,8 +317,17 @@ bool has_free_shapes(const TopoDS_Shape &shape) {
   return false;
 }
 
-ResultProperties result_properties(const TopoDS_Shape &shape, bool geometry, bool volumes) {
+double volume_integral(const TopoDS_Shape &shape) {
+  GProp_GProps properties;
+  BRepGProp::VolumeProperties(shape, properties);
+  return properties.Mass();
+}
+
+ResultProperties result_properties(const TopoDS_Shape &shape, bool geometry, bool volumes,
+                                   ferritecad::VolumeIntegral integrate = volume_integral) {
   ResultProperties facts;
+  facts.geometry_checked = geometry;
+  facts.volumes_checked = volumes;
   facts.null_shape = shape.IsNull();
   if (facts.null_shape) return facts;
   TopTools_IndexedMapOfShape solids;
@@ -311,9 +338,8 @@ ResultProperties result_properties(const TopoDS_Shape &shape, bool geometry, boo
   for (int i = 1; i <= solids.Extent(); ++i) {
     if (geometry && !BRepCheck_Analyzer(solids(i)).IsValid()) facts.valid = false;
     if (volumes) {
-      GProp_GProps properties;
-      BRepGProp::VolumeProperties(solids(i), properties);
-      const double volume = properties.Mass();
+      const double volume = integrate(solids(i));
+      facts.member_volumes.push_back(volume);
       facts.volume += volume;
       if (!std::isfinite(volume)) facts.minimum_volume =
           std::numeric_limits<double>::quiet_NaN();
@@ -321,6 +347,22 @@ ResultProperties result_properties(const TopoDS_Shape &shape, bool geometry, boo
     }
   }
   return facts;
+}
+
+// Member indices follow the same unique solid traversal used by Shell.
+double input_volume(ShapeRecord &record, ferritecad::VolumeIntegral integrate, int member = 0) {
+  if (!record.properties || !record.properties->volumes_checked) {
+    record.properties = result_properties(record.shape, false, true, integrate);
+  }
+  const auto &facts = *record.properties;
+  if (member > 0) return facts.member_volumes.at(static_cast<size_t>(member - 1));
+  if (!facts.free_shapes) return facts.volume;
+  // Imported shapes may also contain loose faces. Preserve the whole-shape
+  // integral used for these inputs, including its contribution from those faces.
+  if (!record.unrestricted_volume) {
+    record.unrestricted_volume = integrate(record.shape);
+  }
+  return *record.unrestricted_volume;
 }
 
 FcOcctStatus check_result(const ResultProperties &facts, const std::string &operation,
@@ -348,12 +390,11 @@ FcOcctStatus check_result(const ResultProperties &facts, const std::string &oper
   return FC_OCCT_OK;
 }
 
-FcOcctStatus checked_result(const TopoDS_Shape &shape, const std::string &operation,
-    bool geometry, FcOcctError *error, double *volume = nullptr,
+FcOcctStatus checked_result(ShapeRecord &record, const std::string &operation,
+    bool geometry, FcOcctError *error,
     const std::string &invalid = "") {
-  const auto facts = result_properties(shape, geometry, true);
-  if (volume) *volume = facts.volume;
-  return check_result(facts, operation, error, invalid);
+  record.properties = result_properties(record.shape, geometry, true);
+  return check_result(*record.properties, operation, error, invalid);
 }
 
 
@@ -363,7 +404,7 @@ void name_limited_sweep(ShapeRecord &record, BRepPrimAPI_MakePrism &prism,
     const std::vector<TopoDS_Face> &faces, const size_t *loops, const size_t *regions) {
   auto sweep = prism.Prism();
   ShapeRecord source;
-  source.shape = prism.Shape();
+  source.replace_shape(prism.Shape());
   naming_sweep(source, sweep, edges, segments, faces, loops, regions, true);
   for (size_t i = 0; i < source.naming_history.size(); i += 6) {
     const auto *row = source.naming_history.data() + i;
@@ -508,28 +549,32 @@ FcOcctStatus up_to_surface(ShapeRecord &record, const TopoDS_Shape &input,
     return FC_OCCT_INVALID_INPUT;
   }
   if (selected.Extent() == 1) {
-    record.shape = selected(1);
+    record.replace_shape(selected(1));
   } else {
     TopoDS_Compound compound;
     BRep_Builder builder;
     builder.MakeCompound(compound);
     for (int i = 1; i <= selected.Extent(); ++i) builder.Add(compound, selected(i));
-    record.shape = compound;
+    record.replace_shape(compound);
   }
-  naming_inventory(record);
+  TopTools_IndexedMapOfShape cell_faces;
+  TopExp::MapShapes(record.shape, TopAbs_FACE, cell_faces);
   for (const auto &face : faces) {
-    if (!naming_contains(record, sweep.FirstShape(face))) {
+    if (!cell_faces.Contains(sweep.FirstShape(face))) {
       write_error(error, "end surface does not cover the profile ahead of the sketch plane");
       return FC_OCCT_INVALID_INPUT;
     }
   }
-  const auto status = checked_result(record.shape, "extrusion to the end surface", true,
-      error, nullptr, "extrusion to the end surface is not a valid solid");
+  const auto status = checked_result(record, "extrusion to the end surface", true,
+      error, "extrusion to the end surface is not a valid solid");
   if (status != FC_OCCT_OK) return status;
   TopTools_IndexedMapOfShape ends;
   ends.Add(until);
   for (const auto &part : split.Modified(until)) ends.Add(part);
-  name_limited_sweep(record, prism, split, ends, edges, segments, faces, loops, regions);
+  prepare_result(record, {until}, [&] {
+    naming_inventory(record);
+    name_limited_sweep(record, prism, split, ends, edges, segments, faces, loops, regions);
+  });
   return FC_OCCT_OK;
 }
 
@@ -604,7 +649,7 @@ FcOcctStatus up_to_next(ShapeRecord &record, const TopoDS_Shape &input,
   BRep_Builder builder;
   builder.MakeCompound(pieces);
   for (int i = 1; i <= selected.Extent(); ++i) builder.Add(pieces, selected(i));
-  record.shape = selected.Extent() == 1 ? selected(1) : TopoDS_Shape(pieces);
+  record.replace_shape(selected.Extent() == 1 ? selected(1) : TopoDS_Shape(pieces));
   TopTools_IndexedMapOfShape cell_faces;
   TopExp::MapShapes(record.shape, TopAbs_FACE, cell_faces);
   for (const auto &face : faces) {
@@ -653,10 +698,12 @@ FcOcctStatus up_to_next(ShapeRecord &record, const TopoDS_Shape &input,
     }
     ends.Add(f.Current());
   }
-  const auto checked = checked_result(record.shape, "up to next extrusion", true, error);
+  const auto checked = checked_result(record, "up to next extrusion", true, error);
   if (checked != FC_OCCT_OK) return checked;
-  naming_inventory(record);
-  name_limited_sweep(record, prism, *owner, ends, edges, segments, faces, loops, regions);
+  prepare_result(record, {target}, [&] {
+    naming_inventory(record);
+    name_limited_sweep(record, prism, *owner, ends, edges, segments, faces, loops, regions);
+  });
   return FC_OCCT_OK;
 }
 
@@ -749,15 +796,6 @@ bool finite3(const double v[3]) {
 double dot3(const double a[3], const double b[3]) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
-
-} // namespace
-
-struct FcOcctSession {
-  std::unordered_map<uint64_t, ShapeRecord> shapes;
-  uint64_t next_shape = 1;
-};
-
-namespace {
 
 /// Removes shapes registered by an import unless its bytes reached the caller.
 class ImportShapes {
@@ -931,7 +969,7 @@ FcOcctStatus fc_occt_session_create(FcOcctSession **out_session,
                              "the session");
       return FC_OCCT_INVALID_INPUT;
     }
-    *out_session = new FcOcctSession();
+    *out_session = new FcOcctSession{{}, volume_integral};
     return FC_OCCT_OK;
   });
 }
@@ -1318,14 +1356,16 @@ FcOcctStatus sweep_profile(FcOcctSession *session, const FcOcctPlane *plane,
             "the revolution did not produce a shape: the profile may cross the axis of revolution");
         return FC_OCCT_KERNEL;
       }
-      record.shape = revol.Shape();
-      const auto status = checked_result(record.shape, "revolution", true, out_error, nullptr,
+      record.replace_shape(revol.Shape());
+      const auto status = checked_result(record, "revolution", true, out_error,
           "the revolution is invalid: the profile may cross the axis of revolution");
       if (status != FC_OCCT_OK) return status;
       auto sweep = revol.Revol();
       const bool partial = angle < 2 * std::acos(-1.0);
-      naming_sweep(record, sweep, edges, segments, faces,
-                   loop_segment_counts, region_loop_counts, partial);
+      prepare_result(record, {}, [&] {
+        naming_sweep(record, sweep, edges, segments, faces,
+                     loop_segment_counts, region_loop_counts, partial);
+      });
     } else if (until) {
       const auto status = until->ShapeType() == TopAbs_FACE
           ? up_to_surface(record, input, TopoDS::Face(*until), frame, top_offset,
@@ -1345,14 +1385,16 @@ FcOcctStatus sweep_profile(FcOcctSession *session, const FcOcctPlane *plane,
         write_error(out_error, "the sweep did not produce a solid");
         return FC_OCCT_KERNEL;
       }
-      record.shape = prism.Shape();
+      record.replace_shape(prism.Shape());
       // The profile is checked; a prism needs no new geometric revalidation.
-      const auto status = check_result(
-          result_properties(record.shape, false, !prism_tool), "extrusion", out_error);
+      record.properties = result_properties(record.shape, false, !prism_tool);
+      const auto status = check_result(*record.properties, "extrusion", out_error);
       if (status != FC_OCCT_OK) return status;
       auto sweep_builder = prism.Prism();
-      naming_sweep(record, sweep_builder, edges, segments, faces,
-                   loop_segment_counts, region_loop_counts, true);
+      prepare_result(record, {}, [&] {
+        naming_sweep(record, sweep_builder, edges, segments, faces,
+                     loop_segment_counts, region_loop_counts, true);
+      });
     }
 
     const uint64_t id = session->next_shape++;
@@ -1385,7 +1427,10 @@ FcOcctStatus fc_occt_solid_properties(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_INVALID_INPUT;
     const auto found = session->shapes.find(shape);
     if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
-    const auto facts = result_properties(found->second.shape, true, true);
+    auto &record = found->second;
+    if (!record.properties || !record.properties->geometry_checked)
+      record.properties = result_properties(record.shape, true, true);
+    const auto &facts = *record.properties;
     *count = facts.count;
     *minimum_volume = facts.minimum_volume;
     *valid = facts.valid;
@@ -1444,22 +1489,24 @@ FcOcctStatus fc_occt_keep_solids(FcOcctSession *session, uint64_t target,
     if (refused) return FC_OCCT_OK;
     ShapeRecord record;
     if (!family_count) {
-      record.shape = source.shape;
+      record.replace_shape(source.shape);
     } else {
       TopoDS_Compound result;
       BRep_Builder builder;
       builder.MakeCompound(result);
       for (int owner : selected) builder.Add(result, solids(owner));
-      record.shape = result;
+      record.replace_shape(result);
     }
-    const auto status = checked_result(record.shape, "KeepSolids", false, error);
+    const auto status = checked_result(record, "KeepSolids", false, error);
     if (status != FC_OCCT_OK) return status;
-    naming_inventory(record);
-    for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
-      const auto &sub = source.sub_shapes[i];
-      if (naming_contains(record, sub)) naming_link(record, target, i, naming_kind(sub), 0, sub);
-      else naming_deleted(record, target, i, naming_kind(sub));
-    }
+    prepare_result(record, {source.shape}, [&] {
+      naming_inventory(record);
+      for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+        const auto &sub = source.sub_shapes[i];
+        if (naming_contains(record, sub)) naming_link(record, target, i, naming_kind(sub), 0, sub);
+        else naming_deleted(record, target, i, naming_kind(sub));
+      }
+    });
     const uint64_t id = session->next_shape++;
     session->shapes.emplace(id, std::move(record));
     *out_shape = id;
@@ -1638,8 +1685,7 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
 
     // Measured before, so "this removed material" is a difference rather than
     // a guess about what a smaller number means.
-    GProp_GProps before;
-    BRepGProp::VolumeProperties(target_found->second.shape, before);
+    const double before = input_volume(target_found->second, session->input_integral);
 
     BRepAlgoAPI_BooleanOperation algorithm;
     algorithm.SetOperation(kind == 0 ? BOPAlgo_CUT : kind == 1 ? BOPAlgo_FUSE : BOPAlgo_COMMON);
@@ -1674,11 +1720,12 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     // Validate the complete result before recording its provenance.
     const TopoDS_Shape &result_shape = produced;
 
-    double volume = 0.;
-    const auto status = checked_result(result_shape,
-        kind == 0 ? "cut" : kind == 1 ? "add" : "intersect", true, out_error, &volume);
+    ShapeRecord record;
+    record.replace_shape(result_shape);
+    const auto status = checked_result(record,
+        kind == 0 ? "cut" : kind == 1 ? "add" : "intersect", true, out_error);
     if (status != FC_OCCT_OK) return status;
-    const double removed = before.Mass() - volume;
+    const double removed = before - record.properties->volume;
     if (!std::isfinite(removed)) {
       write_error(out_error, "the " + operation + " produced a non-finite volume change");
       return FC_OCCT_KERNEL;
@@ -1689,16 +1736,14 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
       return FC_OCCT_UNSUPPORTED;
     }
 
-    ShapeRecord record;
-    record.shape = result_shape;
-
     naming_inventory(target_found->second);
     naming_inventory(tool_found->second);
 
-    naming_inventory(record);
-    naming_operation(record, algorithm, target, target_found->second);
-    naming_operation(record, algorithm, tool, tool_found->second);
-
+    prepare_result(record, {target_found->second.shape, tool_found->second.shape}, [&] {
+      naming_inventory(record);
+      naming_operation(record, algorithm, target, target_found->second);
+      naming_operation(record, algorithm, tool, tool_found->second);
+    });
     const uint64_t id = session->next_shape++;
     session->shapes.emplace(id, std::move(record));
     *out_shape = id;
@@ -2109,7 +2154,7 @@ FcOcctStatus fc_occt_decode_shape(FcOcctSession *session, const uint8_t *bytes,
     }
 
     ShapeRecord record;
-    record.shape = restored;
+    record.replace_shape(restored);
     record.decoded = true;
 
     const uint64_t id = session->next_shape++;
@@ -2277,7 +2322,7 @@ static FcOcctStatus read_step_document(
     // have been collected.
     struct DefinitionRecord {
       TDF_Label label;
-      TopoDS_Shape shape;
+      ShapeRecord record;
       uint64_t id = 0;
       uint32_t solids = 0;
       uint32_t invalid_solids = 0;
@@ -2292,18 +2337,14 @@ static FcOcctStatus read_step_document(
         }
       }
 
-      ShapeRecord record;
-      record.shape = shapes->GetShape(label);
-      // Imported geometry carries no history: nothing that named a feature's
-      // output names anything here.
-      record.decoded = true;
-
       DefinitionRecord entry;
       entry.label = label;
-      entry.shape = record.shape;
+      entry.record.replace_shape(shapes->GetShape(label));
+      // Imported geometry has no feature history.
+      entry.record.decoded = true;
       entry.assembly = shapes->IsAssembly(label) == Standard_True;
-      if (!record.shape.IsNull()) {
-        for (TopExp_Explorer it(record.shape, TopAbs_SOLID); it.More(); it.Next()) {
+      if (!entry.record.shape.IsNull()) {
+        for (TopExp_Explorer it(entry.record.shape, TopAbs_SOLID); it.More(); it.Next()) {
           ++entry.solids;
           // Assembly compounds recursively contain their children's solids;
           // checking them here would duplicate each part finding at every
@@ -2322,8 +2363,6 @@ static FcOcctStatus read_step_document(
         entry.id = static_cast<uint64_t>(definitions.size() + 1);
       } else {
         entry.id = session->next_shape++;
-        imported_shapes.remember(entry.id);
-        session->shapes.emplace(entry.id, std::move(record));
       }
 
       definitions.push_back(std::move(entry));
@@ -2389,6 +2428,16 @@ static FcOcctStatus read_step_document(
       walk(roots.Value(i), 0xFFFFFFFFu, TopLoc_Location());
     }
 
+    // XDE definitions and their placed instances share topology inside this
+    // freshly transferred document. Finish all of them before registering any,
+    // so a later definition never modifies a published edge. Preparing parts
+    // first also preserves the stored representation at their local location.
+    if (!measuring) {
+      for (auto it = definitions.rbegin(); it != definitions.rend(); ++it) {
+        if (!it->record.shape.IsNull()) prepare_result(it->record, {}, [] {});
+      }
+    }
+
     // What identifies each definition in the file, as opposed to in this
     // reading of it. The temporary labels and shapes query one typed index;
     // only source PRODUCT_DEFINITION identifiers leave this block.
@@ -2399,7 +2448,7 @@ static FcOcctStatus read_step_document(
     definition_labels.reserve(definitions.size());
     definition_assemblies.reserve(definitions.size());
     for (const DefinitionRecord &definition : definitions) {
-      definition_shapes.push_back(definition.shape);
+      definition_shapes.push_back(definition.record.shape);
       definition_labels.push_back(definition.label);
       definition_assemblies.push_back(definition.assembly);
     }
@@ -2467,6 +2516,10 @@ static FcOcctStatus read_step_document(
 
     put<uint32_t>(encoded, static_cast<uint32_t>(definitions.size()));
     for (std::size_t i = 0; i < definitions.size(); ++i) {
+      if (!measuring) {
+        imported_shapes.remember(definitions[i].id);
+        session->shapes.emplace(definitions[i].id, std::move(definitions[i].record));
+      }
       put<uint64_t>(encoded, definitions[i].id);
       put_text(encoded, label_name(definitions[i].label));
       put<uint32_t>(encoded, definitions[i].solids);
@@ -2558,7 +2611,7 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
       return FC_OCCT_UNKNOWN_HANDLE;
     }
     naming_inventory(found->second);
-    const ShapeRecord &source = found->second;
+    ShapeRecord &source = found->second;
     TopTools_IndexedMapOfShape input_solids;
     TopExp::MapShapes(source.shape, TopAbs_SOLID, input_solids);
     TopTools_IndexedDataMapOfShapeListOfShape owners;
@@ -2593,8 +2646,7 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
       return FC_OCCT_CANCELLED;
     }
 
-    GProp_GProps before;
-    BRepGProp::VolumeProperties(source.shape, before);
+    const double before = input_volume(source, session->input_integral);
 
     // The chamfer is the symmetric form, which takes no reference face: the
     // two distances are equal by construction and cannot depend on which of
@@ -2627,7 +2679,7 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
       return FC_OCCT_KERNEL;
     }
     const TopoDS_Shape produced = fillet.Shape();
-    const auto facts = result_properties(produced, true, true);
+    auto facts = result_properties(produced, true, true);
     const auto status = check_result(facts, what, out_error,
         std::string(chamfer ? "chamfering the selected edges at distance "
                             : "rounding the selected edges at radius ") +
@@ -2635,7 +2687,7 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
             " produced a shape Open CASCADE reports as invalid; it "
             "is refused rather than returned");
     if (status != FC_OCCT_OK) return status;
-    const double removed = before.Mass() - facts.volume;
+    const double removed = before - facts.volume;
     if (!std::isfinite(removed)) {
       write_error(out_error, "the " + what + " produced a non-finite volume change");
       return FC_OCCT_KERNEL;
@@ -2660,12 +2712,14 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
     }
 
     ShapeRecord record;
-    record.shape = produced;
+    record.replace_shape(produced);
+    record.properties = std::move(facts);
     record.decoded = true;
 
-    naming_inventory(record);
-    naming_operation(record, fillet, target, source);
-
+    prepare_result(record, {source.shape}, [&] {
+      naming_inventory(record);
+      naming_operation(record, fillet, target, source);
+    });
     const uint64_t id = session->next_shape++;
     session->shapes.emplace(id, std::move(record));
     *out_shape = id;
@@ -2755,7 +2809,8 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
     }
 
     ShapeRecord record;
-    record.shape = result;
+    record.replace_shape(result);
+    prepare_result(record, {found->second.shape}, [] {});
     // A rounded shape is not the shape it came from: its faces are new and
     // nothing that named the original names this.
     record.decoded = true;
@@ -2823,6 +2878,16 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
     }
 
     ShapeRecord result;
+    ResultProperties members_facts;
+    members_facts.volumes_checked = true;
+    members_facts.geometry_checked = true;
+    members_facts.minimum_volume = std::numeric_limits<double>::infinity();
+    const auto remember_member = [&](double volume) {
+      ++members_facts.count;
+      members_facts.volume += volume;
+      members_facts.minimum_volume = std::min(members_facts.minimum_volume, volume);
+      members_facts.member_volumes.push_back(volume);
+    };
     BRep_Builder assemble;
     TopoDS_Compound members;
     assemble.MakeCompound(members);
@@ -2835,6 +2900,8 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
       const auto &faces = openings[i - 1];
       if (faces.IsEmpty()) {
         assemble.Add(members, input);
+        remember_member(input_volume(source, session->input_integral, i));
+        members_facts.geometry_checked = false;
         continue;
       }
       BRepOffsetAPI_MakeThickSolid maker;
@@ -2848,9 +2915,7 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
       }
       const auto &hollow = maker.Shape();
       const auto facts = result_properties(hollow, true, true);
-      GProp_GProps before;
-      BRepGProp::VolumeProperties(input, before);
-      const double change = before.Mass() - facts.volume;
+      const double change = input_volume(source, session->input_integral, i) - facts.volume;
       TopTools_IndexedMapOfShape remaining;
       TopExp::MapShapes(hollow, TopAbs_FACE, remaining);
       bool opening_kept = false;
@@ -2870,12 +2935,19 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
           for (const auto &out : maker.Generated(sub)) history.AddGenerated(sub, out);
         }
       }
-      if (solids.Extent() == 1) result.shape = hollow;
-      else assemble.Add(members, hollow);
+      remember_member(facts.volume);
+      if (solids.Extent() == 1) {
+        result.replace_shape(hollow);
+      } else {
+        assemble.Add(members, hollow);
+      }
     }
-    if (result.shape.IsNull()) result.shape = members;
-    naming_inventory(result);
-    naming_operation(result, history, shape, source);
+    if (result.shape.IsNull()) result.replace_shape(members);
+    result.properties = std::move(members_facts);
+    prepare_result(result, {source.shape}, [&] {
+      naming_inventory(result);
+      naming_operation(result, history, shape, source);
+    });
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
     const auto id = session->next_shape++;
     session->shapes.emplace(id, std::move(result));
@@ -3546,7 +3618,7 @@ FcOcctStatus fc_occt_decode_shape_named(FcOcctSession *session,
     }
 
     ShapeRecord record;
-    record.shape = entries[0];
+    record.replace_shape(entries[0]);
     // Still decoded: an archive carries the sub-shapes that were named, not
     // the history of the operation that made them.
     record.decoded = true;
@@ -3648,7 +3720,7 @@ void fc_occt_release_shape(FcOcctSession *session, uint64_t shape) noexcept {
 
 #ifdef FCAD_MEMORY_STRESS
 size_t fc_occt_process_shape_count() noexcept {
-  return live_records.load(std::memory_order_relaxed);
+  return ferritecad::live_records.load(std::memory_order_relaxed);
 }
 #endif
 

@@ -90,6 +90,11 @@ impl OcctKernel {
         self.session.live_shape_count()
     }
 
+    #[cfg(test)]
+    pub(crate) fn native_session(&mut self) -> (&mut ffi::Session, SessionId) {
+        (&mut self.session, self.session_id)
+    }
+
     /// Reads a STEP file that is already in memory.
     ///
     /// Bytes rather than a path: this adapter opens nothing, and where the

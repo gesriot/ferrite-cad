@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "ferritecad_occt.h"
+#include <TopoDS_Shape.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#ifdef FCAD_MEMORY_STRESS
+#include <atomic>
+#endif
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+namespace ferritecad {
+#ifdef FCAD_MEMORY_STRESS
+// Sample between operations, after local records have left scope. The surviving
+// records then correspond to the handle tables of all sessions, including workers.
+inline std::atomic<size_t> live_records{0};
+struct ShapeLifetime {
+  ShapeLifetime() { live_records.fetch_add(1, std::memory_order_relaxed); }
+  ShapeLifetime(const ShapeLifetime &) : ShapeLifetime() {}
+  ~ShapeLifetime() { live_records.fetch_sub(1, std::memory_order_relaxed); }
+};
+#endif
+
+struct ResultProperties {
+  size_t count = 0;
+  double minimum_volume = 1.;
+  double volume = 0.;
+  std::vector<double> member_volumes;
+  bool geometry_checked = false;
+  bool volumes_checked = false;
+  bool valid = true;
+  bool free_shapes = false;
+  bool null_shape = false;
+};
+
+/// A shape the session owns, with the sub-shapes the caller may name.
+struct ShapeRecord {
+#ifdef FCAD_MEMORY_STRESS
+  ShapeLifetime lifetime;
+#endif
+  std::vector<uint64_t> naming_history;
+  TopTools_IndexedMapOfShape sub_shape_ids;
+  std::vector<uint64_t> naming_topology;
+  bool inventory_complete = false;
+  TopoDS_Shape shape;
+  std::optional<ResultProperties> properties;
+  std::optional<double> unrestricted_volume;
+
+  void replace_shape(const TopoDS_Shape &replacement) {
+    shape = replacement;
+    properties.reset();
+    unrestricted_volume.reset();
+  }
+
+  /// True when the shape came back from a cache blob rather than an operation.
+  ///
+  /// Open CASCADE's B-Rep format stores a shape, not the history of what made
+  /// it. A restored shape therefore refuses provenance queries instead of
+  /// inventing an empty history.
+  bool decoded = false;
+  /// Identifier to sub-shape. The identifiers mean nothing outside this
+  /// session, which is exactly what the Rust side promises about them.
+  std::vector<TopoDS_Shape> sub_shapes;
+  uint64_t remember(const TopoDS_Shape &sub) {
+    const int before = sub_shape_ids.Extent();
+    const int index = sub_shape_ids.Add(sub);
+    if (index > before) sub_shapes.push_back(sub);
+    return static_cast<uint64_t>(index - 1);
+  }
+};
+
+using VolumeIntegral = double (*)(const TopoDS_Shape &);
+}
+
+struct FcOcctSession {
+  std::unordered_map<uint64_t, ferritecad::ShapeRecord> shapes;
+  ferritecad::VolumeIntegral input_integral;
+  uint64_t next_shape = 1;
+};
