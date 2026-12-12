@@ -20,14 +20,12 @@ fn a_face_with_several_meanings_cannot_supply_a_reference() {
         ..name.clone()
     };
     assert_eq!(
-        Kind::Face
-            .pick(Some(v), Some(v), Some(&[name, other]))
-            .unwrap_err(),
-        "the selected face has no single stored meaning"
+        Kind::Face.pick(Some(v), Some(v), Some(&[name, other])),
+        Err("the selected face has no single stored meaning".into())
     );
     assert_eq!(
-        Kind::Face.pick(Some(v), Some(v), None).unwrap_err(),
-        "select a face in the viewport first"
+        Kind::Face.pick(Some(v), Some(v), None),
+        Err("select a face in the viewport first".into())
     );
 }
 
