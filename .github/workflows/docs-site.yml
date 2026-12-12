@@ -18,10 +18,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 env:
   MDBOOK_VERSION: '0.5.4'
   PYTHONDONTWRITEBYTECODE: '1'
@@ -58,6 +54,11 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Only publications share the group. A pull request check in it would replace
+    # a waiting publication, because a group keeps one pending run.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
