@@ -76,7 +76,8 @@ warning takes precedence in the note. See [history rollback](decisions/0012-hist
 for insertion at the shown position.
 
 A row offers editors for its stored inputs. Start [sketch editing](sketch-mode.md),
-[edit a sweep](extrude-and-revolve.md), or use [parameters and expressions](expressions.md).
+[edit a sweep](extrude-and-revolve.md), [hollow a Body or edit its Shell](shell.md),
+or use [parameters and expressions](expressions.md).
 The button and context menu use the same availability checks. An open form,
 gesture or pending operation can disable a command; the UI explains why.
 The parameter form permits the two deletion commands for a selected parameter.

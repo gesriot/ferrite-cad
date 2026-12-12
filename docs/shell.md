@@ -24,8 +24,15 @@ Replace the openings with `set_faces`, or edit the thickness with
 `set_expression` and the `shell_thickness` slot. A saved failed Shell opens
 for repair. An empty list, a duplicate meaning or the wrong entity kind
 refuses the edit. A missing or ambiguous face fails resolution. Open CASCADE
-can also refuse a thickness that does not fit. The dedicated window form is
-planned separately.
+can also refuse a thickness that does not fit.
+
+In the Model tree, choose **Shell…** on a Body showing a solid. Pick an opening
+face in the viewport and choose **Add selected face**. Repeat for other openings,
+or choose **Remove face** beside an entry. Enter the wall thickness in mm and
+choose **Add shell**. With Rollback set, the Shell follows the shown feature.
+Use **Edit Shell…** on a saved Shell to change its openings or thickness, then
+choose **Apply**. A failed Shell opens here for repair. Change a thickness formula
+in **Parameters**. Each accepted edit takes one Undo step. **Save** writes the file.
 
 ## Executable recipe
 

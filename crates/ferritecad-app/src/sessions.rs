@@ -108,7 +108,9 @@ pub(crate) enum Replace {
 /// Which operation is in flight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
-    Apply,
+    Apply {
+        shell: bool,
+    },
     Undo,
     Redo,
     Save,
@@ -581,8 +583,22 @@ impl Sessions {
         changes: Vec<ferritecad_document::EditChange>,
         deliver: impl FnOnce(Address, Result<ProducedStep>) + Send + 'static,
     ) -> Option<Address> {
+        use ferritecad_document::{EditChange, ExpressionSlot, FeatureAddition};
         let port = self.owner.as_ref()?.port.clone();
-        self.start_apply(|ticket, address, token| {
+        let shell = changes.iter().any(|c| {
+            matches!(
+                c,
+                EditChange::AddFeature {
+                    feature: FeatureAddition::Shell { .. },
+                    ..
+                } | EditChange::SetFaces { .. }
+                    | EditChange::SetExpression {
+                        slot: ExpressionSlot::ShellThickness,
+                        ..
+                    }
+            )
+        });
+        self.start_apply(shell, |ticket, address, token| {
             port.edit(
                 address,
                 ticket,
@@ -602,13 +618,16 @@ impl Sessions {
         &mut self,
         spawn: impl FnOnce(StepTicket, Address, &CancelToken) -> JoinHandle<()>,
     ) -> Option<Address> {
-        self.start_apply(|ticket, address, cancel| Some(spawn(ticket, address, cancel)))
+        self.start_apply(false, |ticket, address, cancel| {
+            Some(spawn(ticket, address, cancel))
+        })
     }
 
     /// Starts the edit. `spawn` is handed the ticket and the generation to label its
     /// answer with.
     fn start_apply(
         &mut self,
+        shell: bool,
         spawn: impl FnOnce(StepTicket, Address, &CancelToken) -> Option<JoinHandle<()>>,
     ) -> Option<Address> {
         if self.busy() {
@@ -622,7 +641,7 @@ impl Sessions {
         let worker = spawn(ticket, self.address(generation), &cancel);
         self.operation = Some(Operation {
             generation,
-            kind: Kind::Apply,
+            kind: Kind::Apply { shell },
             cancel,
             worker,
             staged: None,
@@ -641,7 +660,7 @@ impl Sessions {
     ) -> Edited {
         if self
             .addressed(address)
-            .is_none_or(|operation| operation.kind != Kind::Apply)
+            .is_none_or(|operation| !matches!(operation.kind, Kind::Apply { .. }))
         {
             return Edited::Ignore;
         }
@@ -682,6 +701,7 @@ impl Sessions {
                         Kind::Checkpoint(CheckpointKind::Delete) => {
                             format!("The checkpoint was not deleted: {error}")
                         }
+                        Kind::Apply { shell: true } => error.to_string(),
                         _ => format!("Could not apply the change: {error}"),
                     }
                 };
@@ -985,7 +1005,9 @@ impl Sessions {
         }
         self.resolve(address, false);
         self.status = match (&shown, operation.kind) {
-            (Ok(()), Kind::Apply) => "Applied. Undo is available; Save writes the file.".to_owned(),
+            (Ok(()), Kind::Apply { .. }) => {
+                "Applied. Undo is available; Save writes the file.".to_owned()
+            }
             (Ok(()), Kind::Checkpoint(CheckpointKind::Create)) => {
                 "Checkpoint created. It is kept in the document when you save; Undo removes it."
                     .to_owned()

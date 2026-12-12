@@ -7,8 +7,8 @@ use ferritecad_document::{
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::ObjectId;
-pub(crate) use request::Kind;
 use request::{Draft, End, object_label};
+pub(crate) use request::{Kind, SavedNumber};
 use std::path::{Path, PathBuf};
 
 pub(crate) fn available(source: &Source, object: &ObjectRecord) -> Result<(), String> {

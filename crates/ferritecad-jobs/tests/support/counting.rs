@@ -333,6 +333,7 @@ pub struct Calls {
     pub extrude_count: usize,
     pub boolean: usize,
     pub fillet: usize,
+    pub shell: usize,
     pub chamfer: usize,
     pub revolve_count: usize,
     pub restore: usize,
@@ -576,6 +577,10 @@ impl<K: GeometryKernel + Occupancy> GeometryKernel for Counting<K> {
             request: &FilletRequest,
             context: &OperationContext,
         ) -> Result<OperationResult>
+    );
+    forward!(
+        shell,
+        shell_faces(request: &ShellRequest, context: &OperationContext) -> Result<OperationResult>
     );
     forward!(
         chamfer,

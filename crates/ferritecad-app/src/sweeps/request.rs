@@ -49,9 +49,7 @@ pub(super) struct Saved {
     id: ObjectId,
     pub operation: SolidOperation,
     pub regions: usize,
-    expression: Option<Expression>,
-    is_formula: bool,
-    number: String,
+    number: SavedNumber,
     fields: Fields,
 }
 
@@ -61,26 +59,42 @@ enum Fields {
     Revolve { axis: RevolveAxis, full: bool },
 }
 
-impl Saved {
-    fn matches_number(&self, text: &str, kind: Kind) -> bool {
-        if text == self.number {
+/// Original text and expression in a numeric field of a saved feature.
+#[derive(Debug)]
+pub(crate) struct SavedNumber {
+    expression: Option<Expression>,
+    text: String,
+}
+
+impl SavedNumber {
+    pub(crate) fn new(expression: Option<&Expression>, text: String) -> Self {
+        Self {
+            expression: expression.cloned(),
+            text,
+        }
+    }
+
+    pub(crate) fn matches(&self, text: &str, to_document: impl FnOnce(f64) -> f64) -> bool {
+        if text == self.text {
             return true;
         }
         let (Some(saved), Ok(value)) = (&self.expression, text.trim().parse::<f64>()) else {
             return false;
         };
-        let value = match kind {
-            Kind::Extrude => value,
-            Kind::Revolve => value.to_radians(),
-        };
-        value.to_bits() == saved.value().to_bits()
+        to_document(value).to_bits() == saved.value().to_bits()
     }
 
-    pub fn formula(&self) -> Option<&str> {
+    pub(crate) fn formula(&self) -> Option<&str> {
         self.expression
             .as_ref()
-            .filter(|_| self.is_formula)
+            .filter(|e| e.numeric_form_refusal().is_some())
             .map(|e| e.source.as_str())
+    }
+}
+
+impl Saved {
+    pub fn formula(&self) -> Option<&str> {
+        self.number.formula()
     }
 
     pub fn referenced_end(&self) -> Option<End> {
@@ -176,12 +190,13 @@ impl Draft {
             fields,
             operation,
             regions,
-            number: match draft.kind {
-                Kind::Extrude => draft.distance.clone(),
-                Kind::Revolve => draft.angle.clone(),
-            },
-            is_formula: value.is_some_and(|e| e.numeric_form_refusal().is_some()),
-            expression: value.cloned(),
+            number: SavedNumber::new(
+                value,
+                match draft.kind {
+                    Kind::Extrude => draft.distance.clone(),
+                    Kind::Revolve => draft.angle.clone(),
+                },
+            ),
         }));
         Some(draft)
     }
@@ -231,9 +246,13 @@ impl Draft {
         match &saved.fields {
             Fields::Extrude { end, reversed } => {
                 let distance_changed = matches!(self.end, End::Blind | End::Symmetric)
-                    && !saved.matches_number(&self.distance, self.kind);
+                    && !saved.number.matches(&self.distance, |mm| mm);
                 if self.end != *end || distance_changed {
-                    let retained = saved.expression.as_ref().filter(|_| !distance_changed);
+                    let retained = saved
+                        .number
+                        .expression
+                        .as_ref()
+                        .filter(|_| !distance_changed);
                     changes.push(EditChange::SetEndCondition {
                         object,
                         end_condition: self.end_condition(retained)?,
@@ -254,7 +273,7 @@ impl Draft {
                     });
                 }
                 if self.full_turn != *full
-                    || (!self.full_turn && !saved.matches_number(&self.angle, self.kind))
+                    || (!self.full_turn && !saved.number.matches(&self.angle, f64::to_radians))
                 {
                     changes.push(EditChange::SetRevolveExtent {
                         object,
