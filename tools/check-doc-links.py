@@ -10,33 +10,17 @@ import sys
 from unicodedata import category
 from urllib.parse import unquote, urlsplit
 
+from site_markdown import destinations, prose
+
 ROOT = Path(__file__).resolve().parents[1]
-DEST = r'(?:<([^>\n]+)>|((?:\\.|[^\s()<>]|\([^()\n]*\))+))'
-LINK = re.compile(r'(?<!\\)\[(?:\\.|[^\[\]]|\[[^\]]*\])*\]\(\s*' + DEST)
-DEFINITION = re.compile(r'^ {0,3}\[[^\]\n]+\]:\s*' + DEST, re.M)
 DOC_PATH = re.compile(r'(?<![\w-])docs/(?:[\w.-]+/)*[\w.-]+\.md\b')
-FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
-
-
-def prose(path):
-    fence = ''
-    for line in path.read_text(encoding='utf-8').splitlines():
-        mark = FENCE.match(line)
-        if fence:
-            if mark and mark[1].startswith(fence) and not line[mark.end():].strip():
-                fence = ''
-            yield ''
-        elif mark:
-            fence = mark[1]
-            yield ''
-        else:
-            yield line
 
 
 @cache
 def anchors(path):
     result, previous = set(), ''
-    for line in prose(path):
+    for raw in prose(path.read_text(encoding='utf-8')):
+        line = raw.rstrip('\r\n')
         result.update(re.findall(r'<a\s+(?:name|id)=["\']([^"\']+)', line, re.I))
         heading = re.match(r'^ {0,3}#{1,6}[ \t]+(.+?)\s*$', line)
         title = (re.sub(r'\s+#+$', '', heading[1]) if heading else
@@ -85,16 +69,13 @@ def main():
     errors = []
     files = tracked()
     for path in (p for p in files if p.suffix.lower() == '.md'):
-        body = '\n'.join(prose(path))
-        # Preserve line numbers when examples contain Markdown syntax of their own.
-        body = re.sub(r'<!--.*?-->|(`+).*?\1', lambda m: '\n' * m[0].count('\n'), body, flags=re.S)
-        for pattern in (LINK, DEFINITION):
-            for match in pattern.finditer(body):
-                target = match[1] or match[2]
-                error = check_link(path, target)
-                if error:
-                    line = body.count('\n', 0, match.start()) + 1
-                    errors.append(f'{path.relative_to(ROOT)}:{line}: {error}: {target}')
+        body = path.read_text(encoding='utf-8')
+        for start, end in destinations(body):
+            target = body[start:end]
+            error = check_link(path, target)
+            if error:
+                line = body.count('\n', 0, start) + 1
+                errors.append(f'{path.relative_to(ROOT)}:{line}: {error}: {target}')
     for path in (p for p in files if not p.is_relative_to(ROOT / 'docs')):
         try:
             body = path.read_text(encoding='utf-8')

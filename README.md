@@ -5,6 +5,8 @@ account. This early application provides sketch and solid modelling, a command
 line with STEP import, and STL/FBX export. The `.fcad` format is not stable; a
 document from another build may not open.
 
+[Documentation site](https://gesriot.github.io/ferrite-cad/)
+
 Platforms: Windows, Linux and Apple Silicon macOS; see [platform support](docs/platform-support.md).
 
 ## Build for use

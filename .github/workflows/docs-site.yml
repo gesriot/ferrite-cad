@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: MIT
+name: Documentation site
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'README.md'
+      - 'site/**'
+      - 'tools/site_*.py'
+      - 'tools/check-site-*.py'
+      - 'tools/check-doc-links.py'
+      - '.github/workflows/docs-site.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MDBOOK_VERSION: '0.5.4'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Restore mdBook
+        id: mdbook
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/mdbook
+          key: mdbook-${{ runner.os }}-${{ runner.arch }}-${{ env.MDBOOK_VERSION }}
+      - name: Install mdBook
+        if: steps.mdbook.outputs.cache-hit != 'true'
+        run: cargo install mdbook --version "$MDBOOK_VERSION" --locked --root "$HOME/.local/mdbook"
+      - name: Check sources
+        run: |
+          python3 tools/check-site-summary.py
+          python3 tools/check-doc-links.py
+      - name: Build and check the site
+        run: |
+          export PATH="$HOME/.local/mdbook/bin:$PATH"
+          python3 tools/site_book.py "$RUNNER_TEMP/site"
+          python3 tools/check-site-html.py "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Only publications share the group. A pull request check in it would replace
+    # a waiting publication, because a group keeps one pending run.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
+      - id: publish
+        uses: actions/deploy-pages@v5
