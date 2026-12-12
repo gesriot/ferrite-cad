@@ -55,6 +55,11 @@ mod parameters;
 pub use parameters::ParameterValues;
 mod dependent_closure;
 mod graph;
+mod pattern;
+pub use pattern::{
+    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternSource,
+    PatternTransform,
+};
 mod model;
 mod model_tree;
 mod schema;

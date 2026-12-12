@@ -318,19 +318,24 @@ FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,
     FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape,
     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* kind 0 translates by pitch, 1 rotates by the step in radians, 2 mirrors.
+ * Count includes the original. The direction is a plane normal for kind 2. */
+typedef struct FcOcctPattern {
+  uint32_t kind, count;
+  double origin[3], direction[3], step;
+} FcOcctPattern;
+
+/* Write the line origin and unit direction in six doubles. When rotation
+ * is nonzero a circle also qualifies, with its centre and normal. */
+FcOcctStatus fc_occt_pattern_axis(FcOcctSession *session, uint64_t shape, uint64_t edge,
+    int32_t rotation, double *axis, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /*
- * Removes the material of `tool` from `target`.
- *
- * Both are shapes this session holds. Neither is consumed: a caller that wants
- * them gone releases them, and the intermediate results a feature history is
- * made of stay addressable until it does.
- *
- * The result is exactly one solid or a refusal. A boolean that leaves nothing
- * behind, that returns something which is not a solid, or that splits the
- * target into several, is refused rather than reported: there is no single
- * result for a body to become, and picking one of several would be this layer
- * deciding what the caller meant. A tool that removes nothing measurable is
- * refused too — it produces a valid solid which happens to be the target again.
+ * Cut, fuse or intersect without consuming the target or the tool.
+ * A null pattern uses the tool itself. A pattern uses copies 1 through
+ * count - 1 together in one operation. The target already includes instance 0.
+ * Return every valid solid. Refuse an empty result, a cut removing no material
+ * or a pattern copy with no face contribution.
  * `*out_removed_volume` receives the difference in volume, which is how the
  * caller can say what was removed without measuring the result itself.
  *
@@ -339,7 +344,8 @@ FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,
  * Open CASCADE answers what became of an input sub-shape only while the
  * algorithm object is alive, so every registered sub-shape of both inputs is
  * asked about here and the answers are stored with the result. Ask for them
- * afterwards with fc_occt_naming_data.
+ * afterwards with fc_occt_naming_data. A copy keeps the original tool slots.
+ * Its input kind encodes the instance index above the low byte.
  *
  * Cancellation: `cancel` is consulted before the boolean and is installed as an
  * Open CASCADE progress indicator, which BRepAlgoAPI_Cut does poll.
@@ -347,7 +353,7 @@ FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,
  * On success `*out_shape` receives a session-local shape identifier.
  */
 FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
-                         uint64_t target, uint64_t tool,
+                         uint64_t target, uint64_t tool, const FcOcctPattern *pattern,
                          FcOcctCancelFn cancel, void *cancel_context,
                          uint64_t *out_shape, double *out_removed_volume,
                          FcOcctError *out_error) FC_OCCT_NOEXCEPT;

@@ -87,6 +87,7 @@ The window sends the same types of changes from its sketch and feature editors,
 parameter table, and tree commands. It keeps accepted versions in the active
 document session. See [edit transactions](edit-transactions.md) for units,
 selectors, curve and constraint changes, suppression, removal and rollback.
+See [patterns and mirrors](patterns.md) for repeating a tool or a whole Body.
 
 ## Read a document
 

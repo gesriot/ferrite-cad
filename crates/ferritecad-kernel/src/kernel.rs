@@ -201,6 +201,31 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Use the line of an edge or, for a rotation, the axis of its circle.
+    fn pattern_axis(
+        &mut self,
+        edge: SubShapeHandle,
+        rotation: bool,
+    ) -> Result<(ferritecad_types::Point3, ferritecad_types::Vec3)> {
+        let _ = (edge, rotation);
+        Err(ferritecad_types::CadError::unsupported(
+            "the kernel cannot read pattern axes",
+        ))
+    }
+
+    /// Apply all transformed copies in a single boolean against the target.
+    fn pattern(
+        &mut self,
+        request: &BooleanRequest,
+        layout: crate::PatternLayout,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, layout, context);
+        Err(ferritecad_types::CadError::unsupported(
+            "the kernel cannot build patterns",
+        ))
+    }
+
     /// Combines target and tool with Fuse, Cut or Common.
     ///
     /// Return the complete nonempty set of valid solids with finite positive member

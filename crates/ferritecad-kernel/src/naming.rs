@@ -21,10 +21,20 @@ impl ShapeTopology {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NamingInput {
+    /// An original tool subshape used in one transformed copy.
+    Instance {
+        source: SubShapeHandle,
+        index: u16,
+    },
     SubShape(SubShapeHandle),
     Curve(StableEntityId),
-    CurveEnd { curve: StableEntityId, end: bool },
-    Cap { end: bool },
+    CurveEnd {
+        curve: StableEntityId,
+        end: bool,
+    },
+    Cap {
+        end: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,6 +57,8 @@ pub enum NamingOperation {
     KeepSolids,
     /// A solid hollowed through one or more faces.
     Shell,
+    /// One multi-tool operation of a pattern.
+    Pattern,
 }
 
 impl NamingOperation {
@@ -61,6 +73,7 @@ impl NamingOperation {
             Self::Common => 6,
             Self::KeepSolids => 7,
             Self::Shell => 8,
+            Self::Pattern => 9,
         }
     }
 
@@ -76,6 +89,7 @@ impl NamingOperation {
             Self::Common,
             Self::KeepSolids,
             Self::Shell,
+            Self::Pattern,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

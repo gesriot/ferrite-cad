@@ -11,6 +11,8 @@ use std::{
 pub enum Derivation {
     Curve(ObjectId, StableEntityId, Option<ObjectId>),
     Cap(ObjectId, bool, Option<ObjectId>),
+    /// A copy of an input meaning, qualified by producer and instance.
+    Instance(ObjectId, u16, Name),
     Expression {
         kind: SubShapeKind,
         tag: &'static str,
@@ -22,6 +24,10 @@ pub enum Derivation {
 pub type Derivations = BTreeMap<ContentHash, Arc<Derivation>>;
 
 impl Derivation {
+    pub(crate) fn is_output(&self) -> bool {
+        matches!(self, Self::Instance(..))
+            || matches!(self, Self::Expression { tag, .. } if *tag != "curve-end")
+    }
     pub(crate) fn requires_ancestry(&self) -> bool {
         matches!(
             self,
@@ -33,6 +39,17 @@ impl Derivation {
     }
     pub fn name(&self) -> Name {
         match self {
+            Self::Instance(owner, index, parent) => {
+                let mut h = ferritecad_types::CanonicalHasher::new("naming.instance");
+                h.bytes(&owner.to_bytes())
+                    .bytes(&index.to_be_bytes())
+                    .str(parent.kind.as_str())
+                    .hash(&parent.digest);
+                Name {
+                    kind: parent.kind,
+                    digest: h.finish(),
+                }
+            }
             Self::Curve(feature, curve, plane) => curve_root(*feature, *curve, *plane),
             Self::Cap(feature, end, plane) => cap_root(*feature, *end, *plane),
             Self::Expression {
@@ -46,6 +63,7 @@ impl Derivation {
     }
     pub(crate) fn kind(&self) -> SubShapeKind {
         match self {
+            Self::Instance(_, _, name) => name.kind,
             Self::Curve(..) => SubShapeKind::Edge,
             Self::Cap(..) => SubShapeKind::Face,
             Self::Expression { kind, .. } => *kind,
@@ -59,6 +77,10 @@ impl Derivation {
         .into_iter()
         .flatten()
         .copied()
+        .chain(match self {
+            Self::Instance(_, _, parent) => Some(*parent),
+            _ => None,
+        })
     }
 }
 
@@ -123,6 +145,7 @@ pub(crate) fn validate_node(
     graph: &Derivations,
 ) -> Result<()> {
     let valid = match node {
+        Derivation::Instance(_, index, _) => (1..=999).contains(index),
         Derivation::Curve(..) | Derivation::Cap(..) => true,
         Derivation::Expression {
             kind,

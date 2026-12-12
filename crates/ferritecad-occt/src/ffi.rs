@@ -155,6 +155,50 @@ impl Segment {
     }
 }
 
+#[repr(C)]
+struct RawPattern {
+    kind: u32,
+    count: u32,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    step: f64,
+}
+
+impl From<ferritecad_kernel::PatternLayout> for RawPattern {
+    fn from(layout: ferritecad_kernel::PatternLayout) -> Self {
+        use ferritecad_kernel::PatternLayout::*;
+        use ferritecad_types::Point3;
+        let (kind, count, o, d, step) = match layout {
+            Linear {
+                count,
+                direction,
+                pitch,
+            } => (0, count, Point3::ORIGIN, direction, pitch),
+            Circular {
+                origin,
+                direction,
+                count,
+                span,
+            } => {
+                let intervals = if span.abs() == std::f64::consts::TAU {
+                    count
+                } else {
+                    count.saturating_sub(1)
+                };
+                (1, count, origin, direction, span / f64::from(intervals))
+            }
+            Mirror(plane) => (2, 2, plane.origin(), plane.normal(), 0.),
+        };
+        Self {
+            kind,
+            count: count.into(),
+            origin: [o.x, o.y, o.z],
+            direction: [d.x, d.y, d.z],
+            step,
+        }
+    }
+}
+
 type CancelFn = extern "C" fn(*mut c_void) -> i32;
 
 unsafe extern "C" {
@@ -326,11 +370,20 @@ unsafe extern "C" {
         out_direction: *mut f64,
         out_error: *mut RawError,
     ) -> i32;
+    fn fc_occt_pattern_axis(
+        session: *mut RawSession,
+        shape: u64,
+        edge: u64,
+        rotation: i32,
+        axis: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_boolean(
         session: *mut RawSession,
         kind: i32,
         target: u64,
         tool: u64,
+        pattern: *const RawPattern,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_shape: *mut u64,
@@ -992,7 +1045,30 @@ impl Session {
         Ok((origin, direction))
     }
 
-    /// Removes the material of `tool` from `target`.
+    pub(crate) fn pattern_axis(
+        &mut self,
+        shape: u64,
+        edge: u64,
+        rotation: bool,
+    ) -> Result<[f64; 6]> {
+        let mut axis = [0.; 6];
+        let mut error = RawError::empty();
+        // SAFETY: the bridge writes six doubles into the live output array.
+        let status = unsafe {
+            fc_occt_pattern_axis(
+                self.raw,
+                shape,
+                edge,
+                rotation.into(),
+                axis.as_mut_ptr(),
+                &mut error,
+            )
+        };
+        interpret(status, &error, "reading a pattern edge")?;
+        Ok(axis)
+    }
+
+    /// Apply a tool or all its pattern copies to the target in one boolean.
     ///
     /// Returns the new shape and how much material went, so the caller can say
     /// what happened without measuring the result a second time.
@@ -1001,12 +1077,14 @@ impl Session {
         kind: ferritecad_kernel::BooleanKind,
         target: u64,
         tool: u64,
+        layout: Option<ferritecad_kernel::PatternLayout>,
         cancel: &CancelToken,
     ) -> Result<(u64, f64)> {
         let mut shape = 0u64;
         let mut removed = 0.0f64;
         let mut error = RawError::empty();
         let context = cancel as *const CancelToken as *mut c_void;
+        let pattern = layout.map(RawPattern::from);
         // SAFETY: the out-parameters are valid for the call, the token is
         // borrowed for exactly its duration, and the bridge is noexcept.
         let status = unsafe {
@@ -1019,6 +1097,9 @@ impl Session {
                 },
                 target,
                 tool,
+                pattern
+                    .as_ref()
+                    .map_or(std::ptr::null(), std::ptr::from_ref),
                 Some(cancel_trampoline),
                 context,
                 &mut shape,
@@ -1026,7 +1107,12 @@ impl Session {
                 &mut error,
             )
         };
-        interpret(status, &error, "cutting one shape out of another")?;
+        let operation = if pattern.is_some() {
+            "applying pattern tools"
+        } else {
+            "cutting one shape out of another"
+        };
+        interpret(status, &error, operation)?;
         Ok((shape, removed))
     }
 

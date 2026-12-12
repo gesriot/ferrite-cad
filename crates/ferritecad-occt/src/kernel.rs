@@ -62,6 +62,48 @@ pub struct OcctKernel {
 }
 
 impl OcctKernel {
+    fn combine(
+        &mut self,
+        request: &BooleanRequest,
+        layout: Option<ferritecad_kernel::PatternLayout>,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target())?;
+        let tool = self.raw(request.tool())?;
+
+        context.progress().report(0.0);
+        let (raw, removed_volume) =
+            self.session
+                .boolean(request.kind(), target, tool, layout, context.cancel())?;
+        context.progress().report(1.0);
+
+        let shape = ShapeHandle::new(self.session_id, raw);
+        self.naming_operations.insert(
+            shape,
+            if layout.is_some() {
+                ferritecad_kernel::NamingOperation::Pattern
+            } else {
+                request.kind().naming_operation()
+            },
+        );
+        let assembled = (|| -> Result<OperationResult> {
+            context.check_cancelled()?;
+            Ok(OperationResult {
+                shape,
+                removed_volume,
+            })
+        })();
+
+        match assembled {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                self.release(shape);
+                Err(error)
+            }
+        }
+    }
+
     /// Opens a session against the Open CASCADE this binary was built with.
     pub fn new() -> Result<Self> {
         let version = ffi::version();
@@ -436,6 +478,14 @@ impl GeometryKernel for OcctKernel {
                 continue;
             }
             let input = match row[2] {
+                packed if (1..=999).contains(&(packed >> 8)) => NamingInput::Instance {
+                    source: SubShapeHandle::new(
+                        ShapeHandle::new(self.session_id, row[0]),
+                        naming_kind(packed & 255)?,
+                        row[1],
+                    ),
+                    index: (packed >> 8) as u16,
+                },
                 0..=2 => NamingInput::SubShape(SubShapeHandle::new(
                     ShapeHandle::new(self.session_id, row[0]),
                     naming_kind(row[2])?,
@@ -748,6 +798,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Fuse) => "add",
             Some(NamingOperation::Common) => "intersect",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
+            Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
             None => "restored operation",
         };
@@ -802,39 +853,36 @@ impl GeometryKernel for OcctKernel {
             .projected_bounds(self.raw(shape)?, [direction.x, direction.y, direction.z])
     }
 
+    fn pattern_axis(
+        &mut self,
+        edge: SubShapeHandle,
+        rotation: bool,
+    ) -> Result<(ferritecad_types::Point3, ferritecad_types::Vec3)> {
+        if edge.kind() != SubShapeKind::Edge {
+            return Err(CadError::input("a pattern reference must name an edge"));
+        }
+        let [x, y, z, a, b, c] =
+            self.session
+                .pattern_axis(self.raw(edge.shape())?, edge.index(), rotation)?;
+        Ok((
+            ferritecad_types::Point3::new(x, y, z)?,
+            ferritecad_types::Vec3::new(a, b, c)?,
+        ))
+    }
     fn boolean(
         &mut self,
         request: &BooleanRequest,
         context: &OperationContext,
     ) -> Result<OperationResult> {
-        context.check_cancelled()?;
-        let target = self.raw(request.target())?;
-        let tool = self.raw(request.tool())?;
-
-        context.progress().report(0.0);
-        let (raw, removed_volume) =
-            self.session
-                .boolean(request.kind(), target, tool, context.cancel())?;
-        context.progress().report(1.0);
-
-        let shape = ShapeHandle::new(self.session_id, raw);
-        self.naming_operations
-            .insert(shape, request.kind().naming_operation());
-        let assembled = (|| -> Result<OperationResult> {
-            context.check_cancelled()?;
-            Ok(OperationResult {
-                shape,
-                removed_volume,
-            })
-        })();
-
-        match assembled {
-            Ok(result) => Ok(result),
-            Err(error) => {
-                self.release(shape);
-                Err(error)
-            }
-        }
+        self.combine(request, None, context)
+    }
+    fn pattern(
+        &mut self,
+        request: &BooleanRequest,
+        layout: ferritecad_kernel::PatternLayout,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        self.combine(request, Some(layout), context)
     }
 
     fn shell_faces(

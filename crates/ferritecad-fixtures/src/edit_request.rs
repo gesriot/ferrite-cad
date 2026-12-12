@@ -136,6 +136,12 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetEdges { object, edges } => json!({
             "kind":"set_edges", "object":object, "edges":references_json(edges),
         }),
+        EditChange::SetPatternSource { object, source } => {
+            json!({"kind":"set_pattern_source","object":object,"source":source})
+        }
+        EditChange::SetPatternGeometry { object, geometry } => {
+            json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(*geometry)})
+        }
         EditChange::SetFaces { object, faces } => json!({
             "kind":"set_faces", "object":object, "faces":references_json(faces),
         }),
@@ -155,11 +161,7 @@ fn change_json(change: &EditChange) -> Value {
         } => json!({
             "kind": "set_expression", "object": object, "slot": slot,
             "value": expression.value(),
-            "unit": if slot.dimension() == ferritecad_types::Dimension::Angle {
-                "rad"
-            } else {
-                "mm"
-            },
+            "unit": slot.dimension().base_unit().symbol(),
         }),
         EditChange::AddCurve { sketch, curve } => json!({
             "kind":"add_curve", "sketch":sketch, "curve":curve_json(curve),
@@ -283,6 +285,38 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             json!({"kind":"chamfer", "edges":references_json(edges),
             "distance":{"value":distance_mm.value(),"unit":"mm"}})
         }
+        F::Pattern { source, transform } => {
+            use ferritecad_document::{PatternGeometry as G, PatternTransform as T};
+            let (mut data, slots) = match *transform {
+                T::Linear {
+                    direction,
+                    reversed,
+                    ref count,
+                    ref spacing_mm,
+                } => (
+                    placement(G::Linear {
+                        direction,
+                        reversed,
+                    }),
+                    Some((count, "spacing", spacing_mm)),
+                ),
+                T::Circular {
+                    axis,
+                    reversed,
+                    ref count,
+                    ref angle,
+                } => (
+                    placement(G::Circular { axis, reversed }),
+                    Some((count, "angle", angle)),
+                ),
+                T::Mirror { plane } => (placement(G::Mirror { plane }), None),
+            };
+            if let Some((count, key, value)) = slots {
+                data["count"] = json!({"expression":count.source});
+                data[key] = json!({"expression":value.source});
+            }
+            json!({"kind":"pattern","source":source,"transform":data})
+        }
         F::Shell {
             faces,
             thickness_mm,
@@ -320,4 +354,36 @@ fn keep_json(selection: &ferritecad_document::KeepSelection) -> Value {
             json!({"kind":"containing_faces", "faces":references_json(faces)})
         }
     }
+}
+
+fn placement(g: ferritecad_document::PatternGeometry) -> Value {
+    use ferritecad_document::{PatternAxis as A, PatternDirection as D, PatternGeometry as G};
+    let (mut data, key, r) = match g {
+        G::Linear {
+            direction,
+            reversed,
+        } => (
+            json!({"kind":"linear","direction":direction,"reversed":reversed}),
+            "direction",
+            if let D::Edge { reference } = direction {
+                Some(reference)
+            } else {
+                None
+            },
+        ),
+        G::Circular { axis, reversed } => (
+            json!({"kind":"circular","axis":axis,"reversed":reversed}),
+            "axis",
+            if let A::Edge { reference } = axis {
+                Some(reference)
+            } else {
+                None
+            },
+        ),
+        G::Mirror { plane } => return json!({"kind":"mirror","plane":plane}),
+    };
+    if let Some(edge) = r {
+        data[key]["reference"] = references_json(&[edge]).remove(0);
+    }
+    data
 }

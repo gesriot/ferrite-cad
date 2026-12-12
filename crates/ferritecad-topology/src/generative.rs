@@ -80,6 +80,7 @@ pub struct ModelNaming {
     lineage: BTreeMap<ObjectId, (usize, usize)>,
     pub(crate) operations: BTreeMap<ObjectId, NamingOperation>,
     pub(crate) planes: BTreeMap<ObjectId, ObjectId>,
+    pattern_counts: BTreeMap<ObjectId, u16>,
     sweeps: BTreeMap<ObjectId, NamingOperation>,
     roots: BTreeMap<ObjectId, BTreeSet<NamingInput>>,
     outer_curves: BTreeMap<ObjectId, BTreeSet<StableEntityId>>,
@@ -224,6 +225,10 @@ impl ModelNaming {
                 ObjectPayload::Revolve(_) => NamingOperation::Revolve,
                 ObjectPayload::Fillet(_) => NamingOperation::Fillet,
                 ObjectPayload::Chamfer(_) => NamingOperation::Chamfer,
+                ObjectPayload::Pattern(p) => {
+                    self.pattern_counts.insert(object.id, p.count() as u16);
+                    NamingOperation::Pattern
+                }
                 ObjectPayload::Shell(_) => NamingOperation::Shell,
                 ObjectPayload::KeepSolids(_) => NamingOperation::KeepSolids,
                 _ => continue,
@@ -459,6 +464,11 @@ impl ModelNaming {
                 ));
             }
             let valid = match &**node {
+                Derivation::Instance(owner, index, _) => {
+                    *owner == producer
+                        && *index > 0
+                        && self.pattern_counts.get(owner).is_some_and(|n| index < n)
+                }
                 Derivation::Curve(owner, curve, plane) => {
                     self.in_lineage(producer, *owner)
                         && self.planes.get(owner).copied() == *plane
@@ -625,6 +635,7 @@ fn derive(
         &history,
         inputs,
         model.outer_curves.get(&owner),
+        model.pattern_counts.get(&owner).copied(),
     )?;
     if operation == NamingOperation::KeepSolids {
         return retain_names(topology, &history, inputs);
@@ -663,7 +674,7 @@ fn derive(
             ));
         }
         let (root, source) = match input {
-            NamingInput::SubShape(sub) => {
+            NamingInput::SubShape(sub) | NamingInput::Instance { source: sub, .. } => {
                 let source = derived
                     .get(&Some(sub.shape()))
                     .ok_or_else(|| CadError::topology("history names an unknown input shape"))?;
@@ -671,7 +682,12 @@ fn derive(
                     .entities
                     .get(sub)
                     .ok_or_else(|| CadError::topology("history names an unknown input entity"))?;
-                (root, Some(sub))
+                if let NamingInput::Instance { index, .. } = input {
+                    let node = Derivation::Instance(owner, *index, root);
+                    (derivation::intern(&mut derivations, inherited, node)?, None)
+                } else {
+                    (root, Some(sub))
+                }
             }
             NamingInput::Curve(curve) => (
                 derivation::intern(
@@ -940,6 +956,7 @@ fn validate_history(
     history: &ferritecad_kernel::NamingHistory,
     inputs: &[&FeatureNaming],
     outer_curves: Option<&BTreeSet<StableEntityId>>,
+    count: Option<u16>,
 ) -> Result<()> {
     let bad = || CadError::topology("incomplete or contradictory operation provenance");
     if topology.adjacent_faces.is_empty() {
@@ -992,10 +1009,27 @@ fn validate_history(
             return Err(bad());
         }
     }
-    let source: BTreeSet<_> = inputs
-        .iter()
-        .flat_map(|f| f.entities.keys().copied())
-        .collect();
+    let mut source = BTreeSet::new();
+    if let Some(n) = count {
+        let [target, tool] = inputs else {
+            return Err(bad());
+        };
+        source.extend(target.entities.keys().copied().map(NamingInput::SubShape));
+        for index in 1..n {
+            source.extend(
+                tool.entities
+                    .keys()
+                    .map(|&source| NamingInput::Instance { source, index }),
+            );
+        }
+    } else {
+        source.extend(
+            inputs
+                .iter()
+                .flat_map(|f| f.entities.keys().copied())
+                .map(NamingInput::SubShape),
+        );
+    }
     let mut survival = BTreeMap::<_, BTreeMap<NamingRelation, usize>>::new();
     for (input, relation, output) in &history.relations {
         if (*relation == NamingRelation::Deleted) != output.is_none() {
@@ -1006,8 +1040,8 @@ fn validate_history(
         {
             return Err(bad());
         }
-        if let NamingInput::SubShape(sub) = input {
-            if !source.contains(sub) {
+        if let NamingInput::SubShape(sub) | NamingInput::Instance { source: sub, .. } = input {
+            if !source.contains(input) {
                 return Err(bad());
             }
             if *relation != NamingRelation::Generated {
@@ -1015,7 +1049,7 @@ fn validate_history(
                     return Err(bad());
                 }
                 *survival
-                    .entry(*sub)
+                    .entry(*input)
                     .or_default()
                     .entry(*relation)
                     .or_default() += 1;

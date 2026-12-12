@@ -10,6 +10,8 @@ import sys
 import tempfile
 
 RECIPES = [
+ ('docs/patterns.md', 'PATTERN_RECIPE',
+  {'no-solver': 'PATTERN_OK ', 'solver': 'PATTERN_OK ', 'stub': 'PATTERN_NO_KERNEL '}),
  ('docs/shell.md', 'SHELL_RECIPE',
   {'no-solver': 'SHELL_OK ', 'solver': 'SHELL_OK ', 'stub': 'SHELL_NO_KERNEL '}),
  ('README.md', 'README_PLATE_RECIPE',

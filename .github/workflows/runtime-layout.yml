@@ -435,7 +435,7 @@ jobs:
           python3 - <<'PY'
           import os, shutil
           from pathlib import Path
-          for corpus in ("through-all", "shell"):
+          for corpus in ("through-all", "shell", "pattern"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-0-${{ matrix.name }}.tsv")
           PY
@@ -456,7 +456,7 @@ jobs:
           python3 - <<'PY'
           import os, shutil
           from pathlib import Path
-          for corpus in ("through-all", "shell"):
+          for corpus in ("through-all", "shell", "pattern"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-1-${{ matrix.name }}.tsv")
           PY
@@ -469,6 +469,7 @@ jobs:
           path: |
             through-all-*-${{ matrix.name }}.tsv
             shell-*-${{ matrix.name }}.tsv
+            pattern-*-${{ matrix.name }}.tsv
           if-no-files-found: error
 
       - name: Build the real application and the command line tool against both
@@ -1143,7 +1144,7 @@ jobs:
           pattern: sweep-corpus-*
           path: sweep-corpora
 
-      - name: Compare ThroughAll and Shell geometry on all platforms
+      - name: Compare ThroughAll, Shell and Pattern geometry on all platforms
         run: python3 tools/occt/compare-sweep-corpus.py sweep-corpora
 
       - name: Download every summary

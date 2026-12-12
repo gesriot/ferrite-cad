@@ -223,6 +223,9 @@ fn report(
                     .expect("writing to a String cannot fail");
                 }
             }
+            ObjectPayload::Pattern(p) => {
+                line.push_str(&crate::render::pattern_detail(p, document.meta()));
+            }
             ObjectPayload::Shell(shell) => {
                 if let Some(names) = built.topology().feature(*id) {
                     let face_count = built

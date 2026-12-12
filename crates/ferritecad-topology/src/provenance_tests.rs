@@ -182,6 +182,7 @@ fn incomplete_foreign_and_contradictory_live_provenance_cannot_publish_names() {
                 &bad,
                 kernel.trace.as_ref().expect("trace"),
                 &[],
+                None,
                 None
             )
             .is_err()
@@ -217,25 +218,26 @@ fn each_input_subform_requires_one_complete_survival_account() {
             })
             .collect(),
     };
-    validate_history(shape, &topology, &trace, &[source], None).expect("all inputs accounted for");
+    validate_history(shape, &topology, &trace, &[source], None, None)
+        .expect("all inputs accounted for");
     for input in source.entities.keys() {
         let mut absent = trace.clone();
         absent
             .relations
             .retain(|(i, _, _)| *i != NamingInput::SubShape(*input));
-        assert!(validate_history(shape, &topology, &absent, &[source], None).is_err());
+        assert!(validate_history(shape, &topology, &absent, &[source], None, None).is_err());
         let mut contradiction = trace.clone();
         contradiction.relations.insert((
             NamingInput::SubShape(*input),
             NamingRelation::Deleted,
             None,
         ));
-        assert!(validate_history(shape, &topology, &contradiction, &[source], None).is_err());
+        assert!(validate_history(shape, &topology, &contradiction, &[source], None, None).is_err());
         let mut deleted = absent;
         deleted
             .relations
             .insert((NamingInput::SubShape(*input), NamingRelation::Deleted, None));
-        validate_history(shape, &topology, &deleted, &[source], None)
+        validate_history(shape, &topology, &deleted, &[source], None, None)
             .expect("an explicit deletion is an account");
     }
 }

@@ -19,6 +19,9 @@ pub enum ExpressionSlot {
     DatumOffset,
     FilletRadius,
     ChamferDistance,
+    PatternCount,
+    PatternSpacing,
+    PatternAngle,
     ShellThickness,
     RevolveAngle,
     Distance { constraint: StableEntityId },
@@ -31,7 +34,10 @@ pub enum ExpressionSlot {
 impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::RevolveAngle | Self::DirectedAngle { .. } => Dimension::Angle,
+            Self::PatternCount => Dimension::Scalar,
+            Self::PatternAngle | Self::RevolveAngle | Self::DirectedAngle { .. } => {
+                Dimension::Angle
+            }
             _ => Dimension::Length,
         }
     }
@@ -45,6 +51,9 @@ impl std::fmt::Display for ExpressionSlot {
             Self::ExtrudeDistance => ("extrude_distance", None),
             Self::FilletRadius => ("fillet_radius", None),
             Self::ChamferDistance => ("chamfer_distance", None),
+            Self::PatternCount => ("pattern_count", None),
+            Self::PatternSpacing => ("pattern_spacing", None),
+            Self::PatternAngle => ("pattern_angle", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
             Self::Distance { constraint } => ("distance", Some(constraint)),
@@ -151,6 +160,14 @@ pub enum EditChange {
         object: ObjectId,
         edges: Vec<crate::EntityReference>,
     },
+    SetPatternSource {
+        object: ObjectId,
+        source: crate::PatternSource,
+    },
+    SetPatternGeometry {
+        object: ObjectId,
+        geometry: crate::PatternGeometry,
+    },
     SetFaces {
         object: ObjectId,
         faces: Vec<crate::EntityReference>,
@@ -230,6 +247,10 @@ pub enum FeatureAddition {
         edges: Vec<crate::EntityReference>,
         distance_mm: Expression,
     },
+    Pattern {
+        source: crate::PatternSource,
+        transform: crate::PatternTransform,
+    },
     Shell {
         faces: Vec<crate::EntityReference>,
         thickness_mm: Expression,
@@ -284,6 +305,11 @@ impl FeatureAddition {
                 edges: edges.clone(),
                 distance_mm: distance_mm.clone(),
             }),
+            Self::Pattern { source, transform } => ObjectPayload::Pattern(crate::Pattern {
+                previous: previous.ok_or_else(|| CadError::input("Pattern needs a predecessor"))?,
+                source: source.clone(),
+                transform: transform.clone(),
+            }),
             Self::Shell {
                 faces,
                 thickness_mm,
@@ -319,6 +345,8 @@ impl EditChange {
             | Self::AddSketch { .. }
             | Self::AddFeature { .. }
             | Self::SetEdges { .. }
+            | Self::SetPatternSource { .. }
+            | Self::SetPatternGeometry { .. }
             | Self::SetFaces { .. }
             | Self::SetEndCondition { .. }
             | Self::AddCurve { .. }
@@ -351,6 +379,8 @@ impl EditChange {
             | Self::SetDatumFace { object, .. }
             | Self::AddBody { object, .. }
             | Self::SetEdges { object, .. }
+            | Self::SetPatternSource { object, .. }
+            | Self::SetPatternGeometry { object, .. }
             | Self::SetFaces { object, .. }
             | Self::SetRegions { object, .. }
             | Self::SetOperation { object, .. }
@@ -414,6 +444,19 @@ impl EditChange {
                 };
                 keep.selection = selection.clone();
                 return Ok(());
+            }
+            Self::SetPatternSource { source, .. } => {
+                let ObjectPayload::Pattern(p) = payload else {
+                    return Err(CadError::input("only a pattern has a pattern source"));
+                };
+                p.source = source.clone();
+                return Ok(());
+            }
+            Self::SetPatternGeometry { geometry, .. } => {
+                let ObjectPayload::Pattern(p) = payload else {
+                    return Err(CadError::input("only a pattern has pattern geometry"));
+                };
+                return p.replace_geometry(*geometry);
             }
             Self::SetFaces { faces, .. } => {
                 crate::entity_reference::validate_faces(faces)?;
@@ -580,6 +623,8 @@ impl EditChange {
             Self::SetKeepSelection { .. }
             | Self::SetDatumFace { .. }
             | Self::SetEdges { .. }
+            | Self::SetPatternSource { .. }
+            | Self::SetPatternGeometry { .. }
             | Self::SetFaces { .. }
             | Self::SetRegions { .. }
             | Self::SetOperation { .. }
@@ -645,6 +690,19 @@ macro_rules! visit_slots {
             ObjectPayload::Chamfer(crate::Chamfer { distance_mm, .. }) => {
                 $visit(S::ChamferDistance, distance_mm)
             }
+            ObjectPayload::Pattern(crate::Pattern { transform, .. }) => match transform {
+                crate::PatternTransform::Linear {
+                    count, spacing_mm, ..
+                } => {
+                    $visit(S::PatternCount, count);
+                    $visit(S::PatternSpacing, spacing_mm);
+                }
+                crate::PatternTransform::Circular { count, angle, .. } => {
+                    $visit(S::PatternCount, count);
+                    $visit(S::PatternAngle, angle);
+                }
+                crate::PatternTransform::Mirror { .. } => {}
+            },
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
                 $visit(S::ShellThickness, thickness_mm)
             }
@@ -844,6 +902,8 @@ impl Document {
                     | EditChange::SetRevolveAxis { .. }
                     | EditChange::SetRevolveExtent { .. }
                     | EditChange::SetEdges { .. }
+                    | EditChange::SetPatternSource { .. }
+                    | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }

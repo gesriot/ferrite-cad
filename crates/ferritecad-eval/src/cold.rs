@@ -30,6 +30,7 @@
 use std::collections::BTreeMap;
 
 mod live;
+mod pattern;
 pub use live::LiveModel;
 use live::Source;
 
@@ -364,6 +365,16 @@ fn run<K: GeometryKernel + ?Sized>(
         .map(|object| (object.id, object))
         .collect();
 
+    let repeated: std::collections::BTreeSet<_> = objects
+        .values()
+        .filter_map(|object| match &object.payload {
+            ObjectPayload::Pattern(p) if !object.suppressed => Some(p.features()),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .collect();
+    let mut tools = BTreeMap::new();
     state.topology.prepare(&objects)?;
     let mut parameters = ferritecad_document::ParameterValues::default();
     let total = plan.order().len();
@@ -407,6 +418,17 @@ fn run<K: GeometryKernel + ?Sized>(
                     )),
                 },
             );
+            continue;
+        }
+        if !object.suppressed
+            && let ObjectPayload::Pattern(p) = &object.payload
+            && let Some(missing) = p
+                .features()
+                .iter()
+                .find(|feature| !matches!(state.status(**feature), Some(RebuildStatus::Built)))
+        {
+            let error = CadError::topology(format!("Pattern {id} source {missing} is not built"));
+            state.statuses.insert(*id, RebuildStatus::Failed { error });
             continue;
         }
         let cause = graph
@@ -670,7 +692,16 @@ fn run<K: GeometryKernel + ?Sized>(
                     };
                     let key = state.topology.cache_key(*id, key);
                     let restored = source.feature(kernel, &scoped, key, *id, state, events)?;
-                    if !restored {
+                    if restored && repeated.contains(id) {
+                        tools.insert(
+                            *id,
+                            (
+                                tool_key,
+                                boolean_kind(operation)?,
+                                pattern::Tool::Pending(request),
+                            ),
+                        );
+                    } else if !restored {
                         let tool = request.build(kernel, &scoped, target.is_some())?;
                         state.owned.push(tool.shape);
                         context.check_cancelled()?;
@@ -700,6 +731,16 @@ fn run<K: GeometryKernel + ?Sized>(
                                     &[previous_names, &tool_names],
                                     kernel,
                                 )?;
+                                if repeated.contains(id) {
+                                    tools.insert(
+                                        *id,
+                                        (
+                                            tool_key,
+                                            boolean_kind(operation)?,
+                                            pattern::Tool::Built(tool_names),
+                                        ),
+                                    );
+                                }
                                 (result.shape, names)
                             }
                             _ => (tool.shape, tool_names),
@@ -810,6 +851,19 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.imports.push(*id);
                 }
 
+                ObjectPayload::Pattern(p) => {
+                    let (layout, key) = pattern::resolve(*id, p, &tools, state, &scoped, kernel)?;
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let names = pattern::apply(*id, p, layout, &tools, state, &scoped, kernel)?;
+                        let shape = names.shape().expect("named pattern result");
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, shape);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::Fillet(_) | ObjectPayload::Chamfer(_) | ObjectPayload::Shell(_) => {
                     let (previous, references, amount, kind, payload_key) = match &object.payload {
                         ObjectPayload::Fillet(f) => (
@@ -909,12 +963,16 @@ fn run<K: GeometryKernel + ?Sized>(
         match outcome {
             Ok(()) => {
                 if matches!(source, Source::Live(..)) {
-                    // An unpublished boolean tool is needed through naming, but is
-                    // not a result referenced by either revision.
+                    // Retain source tools until the last pattern has run. They never
+                    // become accepted feature results of their own.
                     let published = state.shape(*id);
                     let mut i = owned_before;
                     while i < state.owned.len() {
-                        if Some(state.owned[i]) == published {
+                        if Some(state.owned[i]) == published
+                            || tools
+                                .get(id)
+                                .is_some_and(|(_, _, t)| t.shape() == Some(state.owned[i]))
+                        {
                             i += 1;
                         } else {
                             kernel.release(state.owned.remove(i));
@@ -944,6 +1002,13 @@ fn run<K: GeometryKernel + ?Sized>(
                 state.topology.remove_feature(*id);
                 state.statuses.insert(*id, RebuildStatus::Failed { error });
             }
+        }
+    }
+    for (_, _, tool) in tools.into_values() {
+        if let Some(shape) = tool.shape()
+            && let Some(i) = state.owned.iter().position(|s| *s == shape)
+        {
+            kernel.release(state.owned.swap_remove(i));
         }
     }
     // Covers a cancellation concurrent with the final non-kernel feature.
@@ -1170,6 +1235,7 @@ fn boolean_kind(
     }
 }
 
+#[derive(Clone)]
 enum SurfaceEnd {
     Next(ShapeHandle),
     Face {
@@ -1179,6 +1245,7 @@ enum SurfaceEnd {
     Vertex(ferritecad_kernel::SubShapeHandle),
 }
 
+#[derive(Clone)]
 enum SweepRequest {
     UpTo {
         profile: Profile,

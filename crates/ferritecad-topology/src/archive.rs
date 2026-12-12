@@ -41,13 +41,10 @@ impl ArchivedFeature {
             return Err(bad());
         }
         for name in self.entities.values().chain(self.ancestry.keys()) {
-            let output = self.derivations.get(&name.digest).is_none_or(|node| {
-                node.kind() == name.kind
-                    && matches!(
-                        &**node,
-                        crate::derivation::Derivation::Expression { tag, .. } if *tag != "curve-end"
-                    )
-            });
+            let output = self
+                .derivations
+                .get(&name.digest)
+                .is_none_or(|node| node.kind() == name.kind && node.is_output());
             if !output {
                 return Err(bad());
             }
@@ -104,10 +101,7 @@ impl ArchivedFeature {
         model.check_derivations(self.producer, &self.derivations)?;
         for name in self.entities.values().chain(self.ancestry.keys()) {
             let node = model.check_name(self.producer, &self.derivations, *name)?;
-            if !matches!(
-                node,
-                crate::derivation::Derivation::Expression { tag, .. } if *tag != "curve-end"
-            ) {
+            if !node.is_output() {
                 return Err(CadError::topology(
                     "incomplete or contradictory generative archive",
                 ));

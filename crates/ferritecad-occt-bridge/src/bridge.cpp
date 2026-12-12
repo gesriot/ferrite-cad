@@ -45,6 +45,9 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <gp_Lin.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Circ.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
@@ -249,10 +252,11 @@ void naming_deleted(ShapeRecord &record, uint64_t shape, uint64_t input,
 
 template <typename Builder>
 void naming_operation(ShapeRecord &record, Builder &builder, uint64_t input,
-                       const ShapeRecord &source) {
+                       const ShapeRecord &source, uint64_t copy = 0) {
   for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
     const auto &sub = source.sub_shapes[i];
-    const uint64_t kind = naming_kind(sub);
+    // Low byte is the original subshape kind. Upper bytes qualify a pattern instance.
+    const uint64_t kind = naming_kind(sub) | (copy << 8);
     const auto before = record.naming_history.size();
     for (TopTools_ListOfShape::Iterator it(builder.Modified(sub)); it.More(); it.Next())
       naming_link(record, input, i, kind, 1, it.Value());
@@ -1645,8 +1649,35 @@ FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,
                        cancel, cancel_context, out_shape, out_error);
 }
 
+FcOcctStatus fc_occt_pattern_axis(FcOcctSession *session, uint64_t shape, uint64_t edge,
+    int32_t rotation, double *axis, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !axis) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    naming_inventory(found->second);
+    const auto &subs = found->second.sub_shapes;
+    if (edge >= subs.size() || subs[edge].ShapeType() != TopAbs_EDGE) {
+      write_error(error, "a pattern reference must name an edge");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    BRepAdaptor_Curve curve(TopoDS::Edge(subs[edge]));
+    gp_Ax1 line;
+    if (curve.GetType() == GeomAbs_Line) line = curve.Line().Position();
+    else if (rotation && curve.GetType() == GeomAbs_Circle) line = curve.Circle().Axis();
+    else {
+      write_error(error, rotation ? "a pattern axis needs a straight or circular edge"
+                                  : "a pattern direction needs a straight edge");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    line.Location().Coord(axis[0], axis[1], axis[2]);
+    line.Direction().Coord(axis[3], axis[4], axis[5]);
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
-                         uint64_t target, uint64_t tool,
+                         uint64_t target, uint64_t tool, const FcOcctPattern *pattern,
                          FcOcctCancelFn cancel, void *cancel_context,
                          uint64_t *out_shape, double *out_removed_volume,
                          FcOcctError *out_error) noexcept {
@@ -1695,7 +1726,47 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     TopTools_ListOfShape arguments;
     arguments.Append(target_found->second.shape);
     TopTools_ListOfShape tools;
-    tools.Append(tool_found->second.shape);
+    std::vector<ShapeRecord> copies;
+    if (!pattern) {
+      tools.Append(tool_found->second.shape);
+    } else {
+      if (pattern->count < 2 || pattern->count > 1000 || pattern->kind > 2 ||
+          (pattern->kind == 2 && pattern->count != 2) ||
+          !finite3(pattern->origin) || !finite3(pattern->direction) ||
+          !std::isfinite(pattern->step) || (pattern->kind != 2 && pattern->step == 0)) {
+        write_error(out_error, "invalid pattern placement");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      const auto &p = pattern->origin;
+      const auto &v = pattern->direction;
+      const gp_Pnt origin(p[0], p[1], p[2]);
+      const gp_Dir dir(v[0], v[1], v[2]);
+      naming_inventory(tool_found->second);
+      copies.resize(pattern->count - 1);
+      for (size_t k = 1; k < pattern->count; ++k) {
+        if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+        gp_Trsf move;
+        switch (pattern->kind) {
+        case 0: move.SetTranslation(gp_Vec(dir) * (k * pattern->step)); break;
+        case 1: move.SetRotation(gp_Ax1(origin, dir), k * pattern->step); break;
+        case 2: move.SetMirror(gp_Ax2(origin, dir)); break;
+        }
+        BRepBuilderAPI_Transform transform(tool_found->second.shape, move, true);
+        auto &copy = copies[k - 1];
+        copy.replace_shape(transform.Shape());
+        tools.Append(copy.shape);
+        // Preserve source slots through the transform, including reversed mirror faces.
+        for (const auto &sub : tool_found->second.sub_shapes) {
+          const auto &mapped = transform.ModifiedShape(sub);
+          if (mapped.IsNull() || mapped.ShapeType() != sub.ShapeType() ||
+              copy.sub_shape_ids.Contains(mapped)) {
+            write_error(out_error, "pattern transform lost source history");
+            return FC_OCCT_KERNEL;
+          }
+          copy.remember(mapped);
+        }
+      }
+    }
     algorithm.SetArguments(arguments);
     algorithm.SetTools(tools);
     Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
@@ -1724,13 +1795,14 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     record.replace_shape(result_shape);
     const auto status = checked_result(record,
         kind == 0 ? "cut" : kind == 1 ? "add" : "intersect", true, out_error);
-    if (status != FC_OCCT_OK) return status;
+    if (status != FC_OCCT_OK)
+      return pattern && status == FC_OCCT_UNSUPPORTED ? FC_OCCT_KERNEL : status;
     const double removed = before - record.properties->volume;
     if (!std::isfinite(removed)) {
       write_error(out_error, "the " + operation + " produced a non-finite volume change");
       return FC_OCCT_KERNEL;
     }
-    if (kind == 0 && removed <= 0.0) {
+    if (!pattern && kind == 0 && removed <= 0.0) {
       write_error(out_error,
                   "the tool removed no material, so this is not a cut");
       return FC_OCCT_UNSUPPORTED;
@@ -1742,8 +1814,35 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     prepare_result(record, {target_found->second.shape, tool_found->second.shape}, [&] {
       naming_inventory(record);
       naming_operation(record, algorithm, target, target_found->second);
-      naming_operation(record, algorithm, tool, tool_found->second);
+      if (!pattern) naming_operation(record, algorithm, tool, tool_found->second);
+      for (size_t i = 0; i < copies.size(); ++i)
+        naming_operation(record, algorithm, tool, copies[i], i + 1);
     });
+    if (pattern) {
+      std::set<size_t> absent;
+      for (size_t i = 1; i <= copies.size(); ++i) absent.insert(i);
+      for (size_t i = 0; i < record.naming_history.size(); i += 6) {
+        const auto *row = &record.naming_history[i];
+        if (row[3] != 3 && row[5] == 0 && (row[2] & 255) == 0) absent.erase(row[2] >> 8);
+      }
+      if (!absent.empty()) {
+        std::ostringstream message;
+        message << (absent.size() == 1 ? "instance " : "instances ");
+        size_t left = absent.size();
+        for (auto k : absent) {
+          message << k;
+          if (--left) message << (left == 1 ? " and " : ", ");
+        }
+        message << " of " << pattern->count << (absent.size() == 1 ? " leaves" : " leave")
+                << " no face in the result";
+        write_error(out_error, message.str());
+        return FC_OCCT_KERNEL;
+      }
+      if (kind == 0 && removed <= 0.0) {
+        write_error(out_error, "the pattern removed no material");
+        return FC_OCCT_KERNEL;
+      }
+    }
     const uint64_t id = session->next_shape++;
     session->shapes.emplace(id, std::move(record));
     *out_shape = id;

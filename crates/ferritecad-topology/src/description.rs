@@ -34,6 +34,15 @@ impl ModelNaming {
                 .ok_or_else(|| CadError::topology("description has a missing derivation"))?;
             write!(text, "; {} = ", input.digest).expect("writing to a String cannot fail");
             match &**node {
+                Derivation::Instance(owner, index, parent) => {
+                    write!(
+                        text,
+                        "instance {index}, producer {owner}, input {} {}",
+                        parent.kind, parent.digest
+                    )
+                    .expect("writing to a String cannot fail");
+                    pending.push(*parent);
+                }
                 Derivation::Curve(owner, curve, plane) => {
                     write!(text, "curve {curve}, producer {owner}")
                         .expect("writing to a String cannot fail");

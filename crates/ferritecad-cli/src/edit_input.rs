@@ -3,6 +3,9 @@ use ferritecad_document::{
     EditChange, Expression, ExpressionSlot, Point2, SketchConstraint, SketchConstraintRule,
     SketchGeometry, SketchPointRef, SketchPointSelector, SketchSegmentRef,
 };
+use ferritecad_document::{
+    PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternSource, PatternTransform,
+};
 use ferritecad_types::{CadError, Dimension, ObjectId, Quantity, Result, StableEntityId, Unit};
 use serde::Deserialize;
 
@@ -32,6 +35,14 @@ pub(super) enum Change {
     SetEdges {
         object: ObjectId,
         edges: Vec<Reference>,
+    },
+    SetPatternSource {
+        object: ObjectId,
+        source: PatternSource,
+    },
+    SetPatternGeometry {
+        object: ObjectId,
+        geometry: Placement,
     },
     SetFaces {
         object: ObjectId,
@@ -185,6 +196,13 @@ impl Change {
                     .into_iter()
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
+            },
+            Self::SetPatternSource { object, source } => {
+                EditChange::SetPatternSource { object, source }
+            }
+            Self::SetPatternGeometry { object, geometry } => EditChange::SetPatternGeometry {
+                object,
+                geometry: geometry.convert()?,
             },
             Self::SetFaces { object, faces } => EditChange::SetFaces {
                 object,
@@ -657,6 +675,10 @@ pub(super) enum Feature {
         edges: Vec<Reference>,
         distance: Number,
     },
+    Pattern {
+        source: PatternSource,
+        transform: PatternInput,
+    },
     Shell {
         faces: Vec<Reference>,
         thickness: Number,
@@ -708,6 +730,10 @@ impl Feature {
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
                 distance_mm: distance.expression(Dimension::Length)?,
+            },
+            Self::Pattern { source, transform } => F::Pattern {
+                source,
+                transform: transform.convert()?,
             },
             Self::Shell { faces, thickness } => F::Shell {
                 faces: faces
@@ -819,6 +845,124 @@ impl Keep {
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
             ),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Measure {
+    Formula { expression: String },
+    Literal(Number),
+    Scalar(f64),
+}
+impl Measure {
+    fn read(self, unit: Dimension) -> Result<Expression> {
+        match self {
+            Self::Formula { expression } => Expression::new(expression, 0.),
+            Self::Literal(n) => n.expression(unit),
+            Self::Scalar(n) if unit == Dimension::Scalar => Expression::constant(n),
+            Self::Scalar(_) => Err(CadError::input("a length or angle needs a unit")),
+        }
+    }
+}
+
+fn direction(d: PatternDirection<Reference>) -> Result<PatternDirection> {
+    Ok(match d {
+        PatternDirection::Vector { x, y, z } => PatternDirection::Vector { x, y, z },
+        PatternDirection::Edge { reference } => PatternDirection::Edge {
+            reference: reference.into_reference()?,
+        },
+    })
+}
+fn axis(a: PatternAxis<Reference>) -> Result<PatternAxis> {
+    Ok(match a {
+        PatternAxis::Axis { origin, direction } => PatternAxis::Axis { origin, direction },
+        PatternAxis::Edge { reference } => PatternAxis::Edge {
+            reference: reference.into_reference()?,
+        },
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Placement {
+    Linear {
+        direction: PatternDirection<Reference>,
+        reversed: bool,
+    },
+    Circular {
+        axis: PatternAxis<Reference>,
+        reversed: bool,
+    },
+    Mirror {
+        plane: PatternPlane,
+    },
+}
+impl Placement {
+    fn convert(self) -> Result<PatternGeometry> {
+        Ok(match self {
+            Self::Linear {
+                direction: d,
+                reversed,
+            } => PatternGeometry::Linear {
+                direction: direction(d)?,
+                reversed,
+            },
+            Self::Circular { axis: a, reversed } => PatternGeometry::Circular {
+                axis: axis(a)?,
+                reversed,
+            },
+            Self::Mirror { plane } => PatternGeometry::Mirror { plane },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum PatternInput {
+    Linear {
+        direction: PatternDirection<Reference>,
+        reversed: bool,
+        count: Measure,
+        spacing: Measure,
+    },
+    Circular {
+        axis: PatternAxis<Reference>,
+        reversed: bool,
+        count: Measure,
+        angle: Measure,
+    },
+    Mirror {
+        plane: PatternPlane,
+    },
+}
+impl PatternInput {
+    fn convert(self) -> Result<PatternTransform> {
+        Ok(match self {
+            Self::Linear {
+                direction: d,
+                reversed,
+                count,
+                spacing,
+            } => PatternTransform::Linear {
+                direction: direction(d)?,
+                reversed,
+                count: count.read(Dimension::Scalar)?,
+                spacing_mm: spacing.read(Dimension::Length)?,
+            },
+            Self::Circular {
+                axis: a,
+                reversed,
+                count,
+                angle,
+            } => PatternTransform::Circular {
+                axis: axis(a)?,
+                reversed,
+                count: count.read(Dimension::Scalar)?,
+                angle: angle.read(Dimension::Angle)?,
+            },
+            Self::Mirror { plane } => PatternTransform::Mirror { plane },
         })
     }
 }
