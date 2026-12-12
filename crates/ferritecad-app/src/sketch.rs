@@ -37,6 +37,21 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    /// Availability shared by forms which submit one change list to their owning session.
+    pub(crate) fn set_model_apply(&mut self, available: bool) {
+        self.viewport.set_apply(available);
+        self.sweeps.set_apply(available);
+        self.shells.set_apply(available);
+    }
+
+    /// At most one of the tab's model editors can be open.
+    pub(crate) fn take_model_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
+        self.viewport
+            .take_request()
+            .or_else(|| self.sweeps.take_request())
+            .or_else(|| self.shells.take_request())
+    }
+
     pub(crate) fn only_editing_cut(&self) -> bool {
         self.cuts.editing_saved() && !self.fillets.active() && !self.chamfers.active()
     }

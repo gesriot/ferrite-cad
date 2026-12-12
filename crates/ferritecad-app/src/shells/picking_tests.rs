@@ -40,7 +40,7 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, f.body, ModelEdit::Shell);
     let mut ui = Ui::new(&mut w);
-    let scene = w.picture(&path(&w)).unwrap();
+    let scene = w.picture(&path(&w)).expect("visible picture");
     let mut renderer = match crate::Renderer::new() {
         Ok(renderer) => renderer,
         Err(e) if e.kind() == ferritecad_types::ErrorKind::Unsupported => {
@@ -50,9 +50,13 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
         Err(e) => panic!("{e}"),
     };
     let picture = std::sync::Arc::new(scene.snapshot);
-    let prepared = renderer.prepare(picture.clone()).unwrap();
+    let prepared = renderer
+        .prepare(picture.clone())
+        .expect("upload the picture");
     w.input.resize(320, 320);
-    w.input.frame(picture.bounds().unwrap()).unwrap();
+    w.input
+        .frame(picture.bounds().expect("box bounds"))
+        .expect("frame the box");
     let pixels = renderer
         .render(
             &prepared,
@@ -61,7 +65,7 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
             ferritecad_viewport::Hovered::Nothing,
             &ferritecad_viewport::Visibility::new(&picture),
         )
-        .unwrap();
+        .expect("render the pick buffer");
     let expected = [f.top.meaning, f.bottom.meaning, f.side.meaning];
     let (marked, meaning) = (0..pixels.height())
         .flat_map(|y| (0..pixels.width()).map(move |x| (x, y)))
@@ -100,7 +104,7 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
             .shells
             .form
             .as_ref()
-            .unwrap()
+            .expect("Shell draft")
             .faces
             .is_empty()
     );

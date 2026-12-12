@@ -279,5 +279,5 @@ impl Editor {
 #[path = "../../ferritecad-fixtures/tests/support/shell_model.rs"]
 mod shell_model;
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::panic)]
+#[allow(clippy::panic)]
 mod tests;

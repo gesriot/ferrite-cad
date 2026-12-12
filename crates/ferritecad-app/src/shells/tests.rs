@@ -29,7 +29,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(blank: Blank) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("fixture directory");
         let path = dir.path().join("blank.fcad");
         let Model {
             document,
@@ -38,8 +38,13 @@ impl Fixture {
             top,
             bottom,
             side,
-        } = Model::new(&path, &mut OcctKernel::new().unwrap(), blank).unwrap();
-        document.close().unwrap();
+        } = Model::new(
+            &path,
+            &mut OcctKernel::new().expect("native kernel available"),
+            blank,
+        )
+        .expect("build the blank");
+        document.close().expect("close the blank");
         Self {
             dir,
             path,
@@ -67,10 +72,10 @@ impl Fixture {
         }
     }
     fn saved(&self, face: EntityReference, thickness: Expression) -> Window {
-        let mut d = Document::open(&self.path).unwrap();
+        let mut d = Document::open(&self.path).expect("open the blank for writing");
         d.write_changes(&[self.addition(id(20), vec![face], thickness)])
-            .unwrap();
-        d.close().unwrap();
+            .expect("store a Shell");
+        d.close().expect("close the saved Shell");
         let mut w = open(&self.path, Drawn::Native);
         enter(&mut w, id(20), ModelEdit::EditShell);
         w
@@ -82,11 +87,11 @@ impl Fixture {
             &input,
             ferritecad_fixtures::edit_request_json(changes).to_string(),
         )
-        .unwrap();
+        .expect("write peer request");
         let v = Document::open_read_only(&self.path)
-            .unwrap()
+            .expect("open the peer source")
             .content_version()
-            .unwrap();
+            .expect("version of the peer source");
         let output = Command::new(crate::creates::tests::ferritecad())
             .arg("edit")
             .arg(&self.path)
@@ -98,18 +103,22 @@ impl Fixture {
             .arg(&dst)
             .arg("--json")
             .output()
-            .unwrap();
+            .expect("run CLI edit");
         assert_eq!(output.status.code(), Some(code), "{output:?}");
         assert_eq!(dst.exists(), code == 0);
-        serde_json::from_slice(&output.stdout).unwrap()
+        serde_json::from_slice(&output.stdout).expect("JSON reply")
     }
 }
 
 fn constant(mm: f64) -> Expression {
-    Expression::constant(mm).unwrap()
+    Expression::constant(mm).expect("finite thickness")
 }
 fn path(w: &Window) -> PathBuf {
-    w.sessions.export_source().unwrap().path().to_owned()
+    w.sessions
+        .export_source()
+        .expect("accepted document")
+        .path()
+        .to_owned()
 }
 fn near(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-7, "{a} vs {b}");
@@ -119,7 +128,7 @@ fn face_in(scene: &crate::LoadedScene, want: EntityReference) -> ferritecad_view
     let p = &scene.snapshot;
     for (definition, mesh) in p.meshes().iter().enumerate() {
         for ordinal in 0..mesh.face_count() {
-            let face = p.face_of(definition, ordinal).unwrap();
+            let face = p.face_of(definition, ordinal).expect("numbered mesh face");
             if let [m] = scene.faces.of(face, p)
                 && m.producer == want.meaning.producer
                 && m.digest == want.meaning.digest
@@ -132,7 +141,7 @@ fn face_in(scene: &crate::LoadedScene, want: EntityReference) -> ferritecad_view
 }
 
 fn pick(w: &mut Window, ui: &mut Ui, reference: EntityReference) {
-    let scene = w.picture(&path(w)).unwrap();
+    let scene = w.picture(&path(w)).expect("viewport picture");
     let face = face_in(&scene, reference);
     let v = Some(version(w));
     w.creates
@@ -153,10 +162,10 @@ fn request(w: &mut Window, ui: &mut Ui, button: &str) -> EditRequest {
 
 fn payload(path: &Path, feature: ObjectId) -> Shell {
     let obj = Document::open_read_only(path)
-        .unwrap()
+        .expect("open the published file")
         .object(feature)
-        .unwrap()
-        .unwrap();
+        .expect("read the feature")
+        .expect("stored feature");
     let ObjectPayload::Shell(shell) = obj.payload else {
         panic!("Shell")
     };
@@ -166,23 +175,24 @@ fn payload(path: &Path, feature: ObjectId) -> Shell {
 /// Sum planar faces directly. The disk's only curved face is a full cylinder
 /// between its two measured planar caps.
 fn measure(path: &Path, feature: ObjectId) -> (f64, f64, BTreeSet<Name>) {
-    let d = Document::open_read_only(path).unwrap();
-    let mut k = OcctKernel::new().unwrap();
-    let built = ferritecad_eval::rebuild_cold(&d, &mut k, &OperationContext::default()).unwrap();
+    let d = Document::open_read_only(path).expect("open the published file");
+    let mut k = OcctKernel::new().expect("native kernel available");
+    let built = ferritecad_eval::rebuild_cold(&d, &mut k, &OperationContext::default())
+        .expect("cold rebuild");
     assert!(built.all_built(), "{:?}", built.report());
-    let shape = built.shape(feature).unwrap();
-    let volume = k.shape_stats(shape).unwrap().1;
+    let shape = built.shape(feature).expect("built Shell");
+    let volume = k.shape_stats(shape).expect("volume of the solid").1;
     let mut area = 0.;
     let mut caps = Vec::new();
     let mut radii = Vec::new();
     for face in k
         .shape_topology(shape)
-        .unwrap()
+        .expect("complete topology")
         .entities(SubShapeKind::Face)
     {
-        match k.face_surface(face).unwrap() {
+        match k.face_surface(face).expect("analytic face") {
             FaceSurface::Plane => {
-                let (p, normal, a) = k.face_plane(face).unwrap();
+                let (p, normal, a) = k.face_plane(face).expect("planar face");
                 area += a;
                 if normal[2].abs() > 0.999999 {
                     caps.push(p[2]);
@@ -212,7 +222,7 @@ fn measure(path: &Path, feature: ObjectId) -> (f64, f64, BTreeSet<Name>) {
 
 fn creation(blank: Blank, thickness: f64, volume: f64, area: f64) {
     let f = Fixture::new(blank);
-    let before = fs::read(&f.path).unwrap();
+    let before = fs::read(&f.path).expect("initial document bytes");
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, f.body, ModelEdit::Shell);
     let mut ui = Ui::new(&mut w);
@@ -231,7 +241,10 @@ fn creation(blank: Blank, thickness: f64, volume: f64, area: f64) {
         panic!("one addition")
     };
     assert!(apply(&mut w, change));
-    assert_eq!(fs::read(&f.path).unwrap(), before);
+    assert_eq!(
+        fs::read(&f.path).expect("original file before Save"),
+        before
+    );
     let saved = f.dir.path().join("window.fcad");
     assert!(
         w.save(ferritecad_jobs::SaveTarget::As(saved.clone()))
@@ -315,7 +328,10 @@ fn native_editing_the_wall_sends_only_thickness() {
     let req = request(&mut w, &mut ui, "Apply");
     assert_eq!(
         req.changes,
-        [EditChange::constant(id(20), ExpressionSlot::ShellThickness, 1.).unwrap()]
+        [
+            EditChange::constant(id(20), ExpressionSlot::ShellThickness, 1.)
+                .expect("finite thickness")
+        ]
     );
     assert!(apply(&mut w, req));
     near(measure(&path(&w), id(20)).0, 24000. - 38. * 28. * 19.);
@@ -327,7 +343,7 @@ fn native_formula_is_read_only_and_survives_editing_the_openings() {
         return;
     }
     let f = Fixture::new(Blank::Box);
-    let formula = Expression::new("1 mm + 1 mm", 2.).unwrap();
+    let formula = Expression::new("1 mm + 1 mm", 2.).expect("formula and evaluated value");
     let mut w = f.saved(f.top, formula.clone());
     let mut ui = Ui::new(&mut w);
     let labels = text(&ui.settle(&mut w));
@@ -379,11 +395,16 @@ fn native_too_thick_wall_shows_the_exact_cli_refusal_and_keeps_the_form() {
     let req = request(&mut w, &mut ui, "Apply");
     let old = version(&w);
     let cli = f.peer(
-        &[EditChange::constant(id(20), ExpressionSlot::ShellThickness, 16.).unwrap()],
+        &[
+            EditChange::constant(id(20), ExpressionSlot::ShellThickness, 16.)
+                .expect("finite thickness"),
+        ],
         2,
     );
     assert!(!apply(&mut w, req));
-    let reason = cli["error"]["message"].as_str().unwrap();
+    let reason = cli["error"]["message"]
+        .as_str()
+        .expect("CLI refusal message");
     assert_eq!(w.sessions.status, reason);
     assert!(text(&ui.settle(&mut w)).contains(&reason.to_owned()));
     assert!(w.creates.sketch.shells.active());
@@ -402,7 +423,12 @@ fn native_add_and_apply_each_restore_the_exact_bytes_on_undo_and_redo() {
     pick(&mut w, &mut ui, f.top);
     let add = request(&mut w, &mut ui, "Add shell");
     let feature = add.changes[0].object();
-    let bytes = |w: &Window| (version(w), fs::read(path(w)).unwrap());
+    let bytes = |w: &Window| {
+        (
+            version(w),
+            fs::read(path(w)).expect("accepted version bytes"),
+        )
+    };
     let roundtrip = |w: &mut Window, req| {
         let before = bytes(w);
         assert!(apply(w, req));
@@ -430,8 +456,8 @@ fn native_cancelling_a_completed_shell_candidate_releases_its_shapes() {
     }
     let f = Fixture::new(Blank::Box);
     let mut w = Window::new(Drawn::Native, None);
-    let (scene, tab, probe) =
-        crate::sessions::test_open::native_counted(w.private.path(), &f.path).unwrap();
+    let (scene, tab, probe) = crate::sessions::test_open::native_counted(w.private.path(), &f.path)
+        .expect("observed native session");
     let shown = tab.current().path().to_owned();
     w.present(
         &shown,
@@ -439,33 +465,33 @@ fn native_cancelling_a_completed_shell_candidate_releases_its_shapes() {
         crate::sessions::Bind::Open(Box::new(tab)),
         Ok(()),
     )
-    .unwrap();
+    .expect("present the initial scene");
     enter(&mut w, f.body, ModelEdit::Shell);
     let mut ui = Ui::new(&mut w);
     pick(&mut w, &mut ui, f.top);
     let req = request(&mut w, &mut ui, "Add shell");
-    let baseline = probe.lock().unwrap().live;
+    let baseline = probe.lock().expect("kernel probe").live;
     let prior = version(&w);
     let (tx, rx) = std::sync::mpsc::channel();
     let address = w
         .sessions
         .apply(req.expected, req.changes, move |_, answer| {
-            tx.send(answer).unwrap()
+            tx.send(answer).expect("deliver owner reply")
         })
-        .unwrap();
+        .expect("submit to the owning session");
     let answer = rx
         .recv_timeout(std::time::Duration::from_secs(60))
-        .unwrap()
-        .unwrap();
-    assert_eq!(probe.lock().unwrap().calls.shell, 1);
-    assert!(probe.lock().unwrap().live > baseline);
+        .expect("owner reply")
+        .expect("built candidate before cancellation");
+    assert_eq!(probe.lock().expect("kernel probe").calls.shell, 1);
+    assert!(probe.lock().expect("kernel probe").live > baseline);
     assert!(w.sessions.cancel());
     assert_eq!(
         w.sessions.finish_apply(address, Ok(answer)),
         crate::sessions::Edited::Failed
     );
     assert_eq!(version(&w), prior);
-    assert_eq!(probe.lock().unwrap().live, baseline);
+    assert_eq!(probe.lock().expect("kernel probe").live, baseline);
     assert!(!w.sessions.can_undo());
 }
 
@@ -475,7 +501,7 @@ fn native_shell_is_offered_on_a_solid_body_and_adds_after_its_rollback_marker() 
         return;
     }
     let f = Fixture::new(Blank::Box);
-    let mut doc = Document::open(&f.path).unwrap();
+    let mut doc = Document::open(&f.path).expect("open the blank");
     let wall = id(20);
     doc.write_changes(&[
         f.addition(wall, vec![f.top], constant(2.)),
@@ -484,10 +510,14 @@ fn native_shell_is_offered_on_a_solid_body_and_adds_after_its_rollback_marker() 
             feature: Some(f.base),
         },
     ])
-    .unwrap();
-    doc.close().unwrap();
+    .expect("set the rollback marker");
+    doc.close().expect("close the rolled-back file");
     let mut w = open(&f.path, Drawn::Native);
-    let source = w.scene.edit_source.as_ref().unwrap();
+    let source = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("accepted model catalogue");
     for row in &source.model_tree.rows {
         let offered = crate::commands::actions(source, row.id);
         assert_eq!(offered.contains(&ModelEdit::Shell), row.id.0 == f.body);
@@ -501,10 +531,10 @@ fn native_shell_is_offered_on_a_solid_body_and_adds_after_its_rollback_marker() 
     // Check the insertion through the document writer. A second opening
     // on a thin wall need not be a buildable shape.
     let copy = f.dir.path().join("insertion.fcad");
-    fs::copy(&f.path, &copy).unwrap();
-    let mut doc = Document::open(&copy).unwrap();
-    doc.write_changes(&add.changes).unwrap();
-    doc.close().unwrap();
+    fs::copy(&f.path, &copy).expect("copy the independent blank");
+    let mut doc = Document::open(&copy).expect("writable insertion peer");
+    doc.write_changes(&add.changes).expect("insert at rollback");
+    doc.close().expect("close the insertion peer");
     assert_eq!(payload(&copy, new).previous, f.base);
     assert_eq!(payload(&copy, wall).previous, new);
 }
