@@ -140,9 +140,14 @@ pub(crate) fn apply_with_upload(
     let (tx, rx) = mpsc::channel();
     let address = w
         .sessions
-        .apply(request.expected, request.changes, move |_, answer| {
-            tx.send(answer).expect("answer");
-        })
+        .apply_with_refusal(
+            request.expected,
+            request.changes,
+            w.creates.sketch.patterns.active(),
+            move |_, answer| {
+                tx.send(answer).expect("answer");
+            },
+        )
         .expect("owner accepts request");
     let answer = rx.recv_timeout(Duration::from_secs(60)).expect("answer");
     match w.sessions.finish_apply(address, answer) {

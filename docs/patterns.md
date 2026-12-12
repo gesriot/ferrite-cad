@@ -5,7 +5,24 @@ Repeat an earlier operation to drill a row of holes, cut a bolt circle or
 reflect a boss. To mirror a complete half of a part, use the whole Body as
 the source. Each pattern occupies one step in the Body's history.
 
-Window commands follow in part 2.
+In the Model tree, choose **Pattern…** or **Mirror…** on a Body showing a
+solid. Select a feature in Model and choose **Add selected feature**. Repeat
+in the order to apply the tools. Use **Remove feature** beside a source to
+remove it, or choose **Whole body** to copy the preceding result instead.
+
+For **Linear**, choose **X**, **Y** or **Z** and enter the spacing in mm.
+For **Circular**, choose an axis through a point in mm and enter the angle
+in degrees. To use an edge instead, choose **Selected edge**, pick the edge
+in the viewport and choose **Use selected edge**. Set **Count**, including
+the original, and choose **Add pattern**. For a mirror, choose a datum plane
+from the list and select **Add mirror**. With Rollback set, the new feature
+follows the shown result.
+
+Choose **Edit Pattern…** or **Edit Mirror…** to change a saved feature or
+repair a failed one. **Saved: …** shows a custom direction from the file.
+It stays in use until you choose another. Change formulas in **Parameters**.
+Choose **Apply** to submit all edits in one Undo step. To change the kind
+of transform, delete the feature and create a new one. **Save** writes the file.
 
 ## Sources
 
@@ -56,6 +73,9 @@ Read the derivation to identify the edge. Copy its producer UUID and digest
 from a line with `kind=edge` and `entities=1`. Use the following object in
 place of `direction` or `axis`. A straight edge supplies its line. For a
 rotation, a circular edge also works and supplies the axis through its centre.
+The stored curve determines the direction of a straight edge. Picking near
+the other end gives the same direction. If the copies go the wrong way,
+choose **Reversed** or set `reversed` to `true` in the CLI request.
 
 ```json
 {"kind":"edge","reference":{"producer":"<producer UUID>","kind":"edge",

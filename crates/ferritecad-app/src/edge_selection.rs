@@ -85,6 +85,7 @@ pub(crate) fn update(
             .shells
             .update(shown, current, marked, &scene.faces, snapshot);
     }
+    editor.patterns.set_selected(&selected);
     editor.fillets.set_selected(selected.clone());
     editor.chamfers.set_selected(selected);
     editor

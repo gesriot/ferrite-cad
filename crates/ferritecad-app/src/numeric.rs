@@ -130,13 +130,17 @@ impl App {
             return;
         }
         let proxy = self.proxy.clone();
-        self.sessions
-            .apply(expected, changes, move |generation, result| {
+        self.sessions.apply_with_refusal(
+            expected,
+            changes,
+            self.creates.sketch.patterns.active(),
+            move |generation, result| {
                 let _ = proxy.send_event(AppEvent::Applied {
                     generation,
                     result: Box::new(result),
                 });
-            });
+            },
+        );
         self.input.request_redraw();
     }
 

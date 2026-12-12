@@ -416,6 +416,13 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             if let Some(source) = scene.edit_source
                 && let Some((tab, navigation)) = &mut sections.model
             {
+                sections.sketch.patterns.draw(
+                    ui,
+                    source,
+                    navigation.selected,
+                    sections.creating || sections.edits.running(),
+                    sections.document_outcome,
+                );
                 sections.sketch.parameters.draw(
                     ui,
                     source,

@@ -10,6 +10,8 @@ pub(crate) mod grid;
 pub(crate) mod guide;
 pub(crate) mod ink;
 
+pub(crate) mod patterns;
+
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     /// The viewport drawing form travels with this same tab-owned editor.
@@ -18,6 +20,8 @@ pub(crate) struct Editor {
     pub(crate) sweeps: crate::sweeps::Editor,
     /// Shell openings and thickness follow the owning document tab.
     pub(crate) shells: crate::shells::Editor,
+    /// The pattern draft reads selections from the same tab as its Body.
+    pub(crate) patterns: patterns::Editor,
     /// Text editing over the current accepted document, following Model selection.
     pub(crate) parameters: crate::parameters::Editor,
     /// The circular cut form: a cut is added to a body's history, not to a
@@ -42,6 +46,7 @@ impl Editor {
         self.viewport.set_apply(available);
         self.sweeps.set_apply(available);
         self.shells.set_apply(available);
+        self.patterns.set_apply(available);
     }
 
     /// At most one of the tab's model editors can be open.
@@ -50,6 +55,7 @@ impl Editor {
             .take_request()
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
+            .or_else(|| self.patterns.take_request())
     }
 
     pub(crate) fn only_editing_cut(&self) -> bool {
@@ -81,6 +87,7 @@ impl Editor {
             || self.viewport.active()
             || self.sweeps.active()
             || self.shells.active()
+            || self.patterns.active()
     }
     pub(crate) fn dismiss(&mut self) {
         // What the window said about the session is not the draft's: it is said
@@ -118,6 +125,7 @@ impl Editor {
             || self.viewport.active()
             || self.sweeps.active()
             || self.shells.active()
+            || self.patterns.active()
     }
     /// A captured sketch-mode handle holds window transitions
     /// until the pointer is released or the gesture is cancelled.

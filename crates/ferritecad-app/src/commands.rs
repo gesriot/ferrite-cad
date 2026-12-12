@@ -5,7 +5,9 @@
 mod tests;
 
 use crate::sketch_facts::Source as ExtrudeEditSource;
-use ferritecad_document::{Document, DocumentVersion, EditChange, ObjectKind};
+use ferritecad_document::{
+    Document, DocumentVersion, EditChange, ObjectKind, ObjectPayload, PatternTransform,
+};
 use ferritecad_types::{ObjectId, Result};
 use ferritecad_ui::{ModelAction, ModelCommand, ModelEdit, ModelKey};
 
@@ -84,20 +86,26 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
     }
     let id = key.0;
     let mut out = Vec::new();
-    match source
+    let payload = source
         .objects
         .iter()
         .find(|o| o.id == id)
-        .and_then(|o| o.payload.kind())
-    {
-        Some(ObjectKind::Extrude) => out.push(ModelEdit::EditExtrude),
-        Some(ObjectKind::Revolve) => out.push(ModelEdit::EditRevolve),
-        Some(ObjectKind::Body) if row.solid_count.is_some_and(|n| n > 0) => {
-            out.push(ModelEdit::Shell);
+        .map(|o| &o.payload);
+    match payload {
+        Some(ObjectPayload::Extrude(_)) => out.push(ModelEdit::EditExtrude),
+        Some(ObjectPayload::Revolve(_)) => out.push(ModelEdit::EditRevolve),
+        Some(ObjectPayload::Body(_)) if row.solid_count.is_some_and(|n| n > 0) => {
+            out.extend([ModelEdit::Shell, ModelEdit::Pattern, ModelEdit::Mirror]);
         }
-        Some(ObjectKind::Shell) => out.push(ModelEdit::EditShell),
-        Some(ObjectKind::Parameter) => out.push(ModelEdit::Parameters),
-        Some(ObjectKind::DatumPlane) => out.push(ModelEdit::NewSketch),
+        Some(ObjectPayload::Pattern(pattern)) => out.push(match pattern.transform {
+            PatternTransform::Mirror { .. } => ModelEdit::EditMirror,
+            PatternTransform::Linear { .. } | PatternTransform::Circular { .. } => {
+                ModelEdit::EditPattern
+            }
+        }),
+        Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
+        Some(ObjectPayload::Parameter(_)) => out.push(ModelEdit::Parameters),
+        Some(ObjectPayload::DatumPlane(_)) => out.push(ModelEdit::NewSketch),
         _ => {}
     }
     match source.sketch_start(id) {
@@ -166,6 +174,9 @@ fn open_editor(
             .sweeps
             .begin_edit(path, source, accepted, asked.row),
         ModelEdit::Shell | ModelEdit::EditShell => creates.sketch.shells.begin(path, source, id),
+        ModelEdit::Pattern | ModelEdit::Mirror | ModelEdit::EditPattern | ModelEdit::EditMirror => {
+            creates.sketch.patterns.begin(path, source, id, asked.edit)
+        }
         ModelEdit::NewSketch => creates.sketch.viewport.begin_new(path, source, Some(id)),
         ModelEdit::Parameters => creates.sketch.parameters.begin(source),
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),
