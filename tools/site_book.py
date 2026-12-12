@@ -126,6 +126,9 @@ def build(output):
         ElementTree.SubElement(url, 'loc').text = ORIGIN + BASE + quote(page.removeprefix('./'))
     ElementTree.ElementTree(sitemap).write(output / 'sitemap.xml', encoding='utf-8', xml_declaration=True)
     (output / 'robots.txt').write_text(robots)
+    # Files a host or search engine expects at the site root, copied byte for byte.
+    for extra in sorted((ROOT / 'site/static').iterdir()):
+        shutil.copyfile(extra, output / extra.name)
 
 
 if __name__ == '__main__':
