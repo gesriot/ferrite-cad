@@ -405,8 +405,10 @@ fn native_too_thick_wall_shows_the_exact_cli_refusal_and_keeps_the_form() {
     let reason = cli["error"]["message"]
         .as_str()
         .expect("CLI refusal message");
-    assert_eq!(w.sessions.status, reason);
-    assert!(text(&ui.settle(&mut w)).contains(&reason.to_owned()));
+    // Every model form frames a refused apply the same way around the library text.
+    let shown = format!("Could not apply the change: {reason}");
+    assert_eq!(w.sessions.status, shown);
+    assert!(text(&ui.settle(&mut w)).contains(&shown));
     assert!(w.creates.sketch.shells.active());
     assert_eq!(version(&w), old);
 }
