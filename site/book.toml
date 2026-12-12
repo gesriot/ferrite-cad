@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+[book]
+title = "FerriteCAD"
+language = "en"
+src = "src"
+
+[output.html]
+site-url = "/ferrite-cad/"
+no-section-label = true
+
+[output.html.print]
+enable = false
+
+[output.html.playground]
+runnable = false
