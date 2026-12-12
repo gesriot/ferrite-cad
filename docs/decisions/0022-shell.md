@@ -56,7 +56,7 @@ end-condition references must resolve when their named entities survive.
    `shell_thickness`. Inspect exposes stored references, diagnostic UUIDs and
    thickness in display units. Rebuild reports thickness and the counts of
    references and resolved faces. Print topology exposes the result names.
-6. In the window, **Shell…** on a Body or built feature opens a draft with
+6. In the window, **Shell…** on a Body row opens a draft with
    **Add selected face**, **Remove face**, a thickness field and **Add shell**.
    The accepted viewport selection must have one usable meaning for the
    current version. Share the selection-list widget with the edge forms.

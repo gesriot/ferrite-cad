@@ -16,6 +16,8 @@ pub(crate) struct Editor {
     pub(crate) viewport: crate::sketch_mode::Editor,
     /// Sweep drafts share saved-object ownership, tab parking and publication.
     pub(crate) sweeps: crate::sweeps::Editor,
+    /// Shell openings and thickness follow the owning document tab.
+    pub(crate) shells: crate::shells::Editor,
     /// Text editing over the current accepted document, following Model selection.
     pub(crate) parameters: crate::parameters::Editor,
     /// The circular cut form: a cut is added to a body's history, not to a
@@ -35,6 +37,21 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    /// Availability shared by forms which submit one change list to their owning session.
+    pub(crate) fn set_model_apply(&mut self, available: bool) {
+        self.viewport.set_apply(available);
+        self.sweeps.set_apply(available);
+        self.shells.set_apply(available);
+    }
+
+    /// At most one of the tab's model editors can be open.
+    pub(crate) fn take_model_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
+        self.viewport
+            .take_request()
+            .or_else(|| self.sweeps.take_request())
+            .or_else(|| self.shells.take_request())
+    }
+
     pub(crate) fn only_editing_cut(&self) -> bool {
         self.cuts.editing_saved() && !self.fillets.active() && !self.chamfers.active()
     }
@@ -63,6 +80,7 @@ impl Editor {
             || self.parameters.active()
             || self.viewport.active()
             || self.sweeps.active()
+            || self.shells.active()
     }
     pub(crate) fn dismiss(&mut self) {
         // What the window said about the session is not the draft's: it is said
@@ -99,6 +117,7 @@ impl Editor {
             || self.parameters.active()
             || self.viewport.active()
             || self.sweeps.active()
+            || self.shells.active()
     }
     /// A captured sketch-mode handle holds window transitions
     /// until the pointer is released or the gesture is cancelled.
@@ -162,6 +181,10 @@ impl Editor {
             });
     }
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+        if self.shells.active() {
+            self.shells.draw(ui, running, outcome);
+            return;
+        }
         if self.sweeps.active() {
             self.sweeps.draw(ui, running, outcome);
             return;

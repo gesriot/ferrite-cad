@@ -385,6 +385,7 @@ impl Editor {
                     }
                     crate::edge_selection::draw(
                         ui,
+                        crate::edge_selection::Kind::Edge,
                         &mut draft.typed.edges,
                         self.selected.as_ref(),
                         &mut draft.refusal,

@@ -31,6 +31,10 @@ pub enum ModelEdit {
     EditExtrude,
     /// Edit the fields of a saved revolution.
     EditRevolve,
+    /// Hollow the solid shown by a Body.
+    Shell,
+    /// Edit the openings and thickness of a stored Shell.
+    EditShell,
     /// Start a drawing on the selected datum plane.
     NewSketch,
     Cut,
@@ -48,6 +52,8 @@ impl ModelEdit {
             Self::Revolve => "Revolve…",
             Self::EditExtrude => "Edit Extrude…",
             Self::EditRevolve => "Edit Revolve…",
+            Self::Shell => "Shell…",
+            Self::EditShell => "Edit Shell…",
             Self::NewSketch => "New sketch…",
             Self::Cut => "Edit Cut…",
             Self::Fillet => "Edit Fillet radius…",

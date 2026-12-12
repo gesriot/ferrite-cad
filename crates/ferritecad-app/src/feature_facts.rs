@@ -145,8 +145,10 @@ pub(crate) struct CutParameterChoice {
     pub saved: Option<SavedCut>,
     pub refusal: Option<String>,
 }
+pub(crate) use PickedEntity as PickedEdge;
+
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PickedEdge {
+pub(crate) struct PickedEntity {
     pub reference: EntityReference,
     pub description: String,
 }

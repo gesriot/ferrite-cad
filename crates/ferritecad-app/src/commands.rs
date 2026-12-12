@@ -76,7 +76,10 @@ pub(crate) fn availability(
 
 /// Only genuinely supported routes of this accepted catalogue, by UUID.
 pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdit> {
-    if source.refusal.is_some() || !source.model_tree.rows.iter().any(|r| r.id == key) {
+    let Some(row) = source.model_tree.rows.iter().find(|row| row.id == key) else {
+        return Vec::new();
+    };
+    if source.refusal.is_some() {
         return Vec::new();
     }
     let id = key.0;
@@ -89,6 +92,10 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
     {
         Some(ObjectKind::Extrude) => out.push(ModelEdit::EditExtrude),
         Some(ObjectKind::Revolve) => out.push(ModelEdit::EditRevolve),
+        Some(ObjectKind::Body) if row.solid_count.is_some_and(|n| n > 0) => {
+            out.push(ModelEdit::Shell);
+        }
+        Some(ObjectKind::Shell) => out.push(ModelEdit::EditShell),
         Some(ObjectKind::Parameter) => out.push(ModelEdit::Parameters),
         Some(ObjectKind::DatumPlane) => out.push(ModelEdit::NewSketch),
         _ => {}
@@ -158,6 +165,7 @@ fn open_editor(
             .sketch
             .sweeps
             .begin_edit(path, source, accepted, asked.row),
+        ModelEdit::Shell | ModelEdit::EditShell => creates.sketch.shells.begin(path, source, id),
         ModelEdit::NewSketch => creates.sketch.viewport.begin_new(path, source, Some(id)),
         ModelEdit::Parameters => creates.sketch.parameters.begin(source),
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),

@@ -60,6 +60,7 @@ mod object_names;
 mod recoveries;
 mod restores;
 mod sessions;
+mod shells;
 mod sketch;
 mod sketch_facts;
 mod sketch_mode;
@@ -3418,8 +3419,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let session_idle = self.sessions.has_session() && settled;
                 // Finish and sweep Apply use their handler's guard, `can_apply`.
                 // `settled` counts the open form itself as busy.
-                self.creates.sketch.viewport.set_apply(sketch_apply);
-                self.creates.sketch.sweeps.set_apply(sketch_apply);
+                self.creates.sketch.set_model_apply(sketch_apply);
                 self.creates.sketch.cuts.set_session(
                     session_idle && !self.edits.running(),
                     cut_apply,
@@ -3717,14 +3717,7 @@ impl ApplicationHandler<AppEvent> for App {
                             self.edits.cancel();
                             self.input.request_redraw();
                         }
-                        if let Some(request) = self.creates.sketch.sweeps.take_request() {
-                            self.apply_expressions(
-                                numeric::can_apply,
-                                request.expected,
-                                request.changes,
-                            );
-                        }
-                        if let Some(request) = self.creates.sketch.viewport.take_request() {
+                        if let Some(request) = self.creates.sketch.take_model_request() {
                             self.apply_expressions(
                                 numeric::can_apply,
                                 request.expected,

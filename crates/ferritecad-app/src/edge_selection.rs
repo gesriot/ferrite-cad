@@ -1,7 +1,62 @@
 // SPDX-License-Identifier: MIT
-use crate::feature_facts::PickedEdge;
-use ferritecad_document::{EntityKind, EntityReference, ReferenceMeaning, Selection};
+//! Durable viewport picks shared by the edge and face lists.
+use crate::feature_facts::PickedEntity;
+use ferritecad_document::{
+    DocumentVersion, EntityKind, EntityReference, ReferenceMeaning, Selection,
+};
+use ferritecad_scene::EntityMeaning;
 use ferritecad_viewport::Marked;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    Edge,
+    Face,
+}
+
+impl Kind {
+    fn entity(self) -> EntityKind {
+        match self {
+            Self::Edge => EntityKind::Edge,
+            Self::Face => EntityKind::Face,
+        }
+    }
+
+    fn missing(self) -> &'static str {
+        match self {
+            Self::Edge => "select an edge in the viewport first",
+            Self::Face => "select a face in the viewport first",
+        }
+    }
+
+    /// Resolve one name only in the picture bound to the document being edited.
+    pub(crate) fn pick(
+        self,
+        shown: Option<DocumentVersion>,
+        current: Option<DocumentVersion>,
+        meanings: Option<&[EntityMeaning]>,
+    ) -> Result<PickedEntity, String> {
+        let current = current.ok_or("no open document")?;
+        let shown = shown.ok_or("the scene has no document version")?;
+        if shown != current {
+            return Err("the scene is older than the document; wait for the current scene".into());
+        }
+        let [meaning] = meanings.ok_or(self.missing())? else {
+            return Err(format!(
+                "the selected {} has no single stored meaning",
+                self.entity().as_str()
+            ));
+        };
+        Ok(PickedEntity {
+            reference: EntityReference::new(ReferenceMeaning {
+                producer: meaning.producer,
+                kind: self.entity(),
+                digest: meaning.digest,
+                selection: Selection::One,
+            }),
+            description: meaning.description.clone(),
+        })
+    }
+}
 
 pub(crate) fn update(
     editor: &mut crate::sketch::Editor,
@@ -13,33 +68,23 @@ pub(crate) fn update(
     add: [bool; 2],
 ) {
     editor.keep_solids.update(scene, sessions, keep_ready);
-    let selected = (|| {
-        let current = sessions.export_source().ok_or("no open document")?;
-        let shown = scene
-            .edit_source
-            .as_ref()
-            .ok_or("the scene has no document version")?;
-        if shown.version != current.version() {
-            return Err("the scene is older than the document; wait for the current scene");
-        }
-        let Marked::Edge(edge) = scene.selection.marked() else {
-            return Err("select an edge in the viewport first");
-        };
-        let meanings = scene.edges.of(edge, scene.prepared.snapshot());
-        let [meaning] = meanings else {
-            return Err("the selected edge has no single stored meaning");
-        };
-        Ok(PickedEdge {
-            reference: EntityReference::new(ReferenceMeaning {
-                producer: meaning.producer,
-                kind: EntityKind::Edge,
-                digest: meaning.digest,
-                selection: Selection::One,
-            }),
-            description: meaning.description.clone(),
-        })
-    })()
-    .map_err(str::to_owned);
+    let current = sessions.export_source().map(|s| s.version());
+    let shown = scene.edit_source.as_ref().map(|s| s.version);
+    let snapshot = scene.prepared.snapshot();
+    let marked = scene.selection.marked();
+    let selected = Kind::Edge.pick(
+        shown,
+        current,
+        match marked {
+            Marked::Edge(edge) => Some(scene.edges.of(edge, snapshot)),
+            _ => None,
+        },
+    );
+    if editor.shells.active() {
+        editor
+            .shells
+            .update(shown, current, marked, &scene.faces, snapshot);
+    }
     editor.fillets.set_selected(selected.clone());
     editor.chamfers.set_selected(selected);
     editor
@@ -54,41 +99,49 @@ pub(crate) fn update(
 
 pub(crate) fn draw(
     ui: &mut egui::Ui,
-    edges: &mut Vec<PickedEdge>,
-    selected: Option<&Result<PickedEdge, String>>,
+    kind: Kind,
+    entries: &mut Vec<PickedEntity>,
+    selected: Option<&Result<PickedEntity, String>>,
     refusal: &mut Option<String>,
 ) {
-    if ui.button("Add selected edge").clicked() {
+    let noun = kind.entity().as_str();
+    let (add, remove) = match kind {
+        Kind::Edge => ("Add selected edge", "Remove edge"),
+        Kind::Face => ("Add selected face", "Remove face"),
+    };
+    if ui.button(add).clicked() {
         match selected {
-            Some(Ok(edge)) => {
-                if edges
+            Some(Ok(picked)) => {
+                if entries
                     .iter()
-                    .any(|saved| saved.reference.meaning == edge.reference.meaning)
+                    .any(|saved| saved.reference.meaning == picked.reference.meaning)
                 {
-                    *refusal = Some("this edge meaning is already in the list".into());
+                    *refusal = Some(format!("this {noun} meaning is already in the list"));
                 } else {
-                    edges.push(edge.clone());
+                    entries.push(picked.clone());
                     *refusal = None;
                 }
             }
             Some(Err(reason)) => *refusal = Some(reason.clone()),
-            None => *refusal = Some("select an edge in the viewport first".into()),
+            None => *refusal = Some(kind.missing().into()),
         }
     }
-    let mut remove = None;
-    for (index, edge) in edges.iter().enumerate() {
+    let mut removed = None;
+    for (index, entry) in entries.iter().enumerate() {
         ui.horizontal(|ui| {
-            ui.label(&edge.description);
-            if ui
-                .push_id(index, |ui| ui.button("Remove edge"))
-                .inner
-                .clicked()
-            {
-                remove = Some(index);
+            if matches!(kind, Kind::Edge) {
+                ui.label(&entry.description);
+            }
+            if ui.push_id(index, |ui| ui.button(remove)).inner.clicked() {
+                removed = Some(index);
+            }
+            if matches!(kind, Kind::Face) {
+                ui.add(egui::Label::new(&entry.description).truncate())
+                    .on_hover_text(&entry.description);
             }
         });
     }
-    if let Some(index) = remove {
-        edges.remove(index);
+    if let Some(index) = removed {
+        entries.remove(index);
     }
 }
