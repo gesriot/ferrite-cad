@@ -498,6 +498,23 @@ impl BooleanKind {
     }
 }
 
+/// Evaluated pattern placements. Count includes the untransformed source.
+#[derive(Debug, Clone, Copy)]
+pub enum PatternLayout {
+    Linear {
+        direction: ferritecad_types::Vec3,
+        count: u16,
+        pitch: f64,
+    },
+    Circular {
+        origin: ferritecad_types::Point3,
+        direction: ferritecad_types::Vec3,
+        count: u16,
+        span: f64,
+    },
+    Mirror(crate::SketchPlane),
+}
+
 /// Two inputs of one session; neither is consumed by the operation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BooleanRequest {

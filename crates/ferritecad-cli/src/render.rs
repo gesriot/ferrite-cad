@@ -44,7 +44,7 @@ pub fn inspect(document: &Document) -> Result<()> {
             object.payload.type_name(),
             object.name.as_deref().unwrap_or("-")
         );
-        if let Some(detail) = describe(&object.payload, meta.display_length_unit) {
+        if let Some(detail) = describe(&object.payload, meta) {
             println!("      {detail}");
         }
     }
@@ -173,7 +173,36 @@ pub fn validation(path: &Path, report: &ValidationReport) {
     }
 }
 
-fn describe(payload: &ObjectPayload, unit: ferritecad_types::Unit) -> Option<String> {
+pub(super) fn pattern_measure(
+    p: &ferritecad_document::Pattern,
+    meta: &ferritecad_document::DocumentMeta,
+) -> Option<(&'static str, f64, &'static str)> {
+    use ferritecad_document::PatternTransform as T;
+    let (label, value, unit) = match &p.transform {
+        T::Linear { spacing_mm, .. } => ("spacing", spacing_mm, meta.display_length_unit),
+        T::Circular { angle, .. } => ("angle", angle, meta.display_angle_unit),
+        T::Mirror { .. } => return None,
+    };
+    Some((
+        label,
+        crate::json::display_value(value.value(), unit),
+        unit.symbol(),
+    ))
+}
+
+pub(super) fn pattern_detail(
+    p: &ferritecad_document::Pattern,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let mut words = format!("{} instances", p.count());
+    if let Some((label, value, unit)) = pattern_measure(p, meta) {
+        words.push_str(&format!(", {label} {value} {unit}"));
+    }
+    words
+}
+
+fn describe(payload: &ObjectPayload, meta: &ferritecad_document::DocumentMeta) -> Option<String> {
+    let unit = meta.display_length_unit;
     Some(match payload {
         ObjectPayload::Parameter(p) => format!(
             "{} = {} ({}, {})",
@@ -208,6 +237,19 @@ fn describe(payload: &ObjectPayload, unit: ferritecad_types::Unit) -> Option<Str
             },
             r.operation
         ),
+        ObjectPayload::Pattern(p) => {
+            use ferritecad_document::PatternTransform as T;
+            let kind = match p.transform {
+                T::Linear { .. } => "linear",
+                T::Circular { .. } => "circular",
+                T::Mirror { .. } => "mirror",
+            };
+            format!(
+                "{kind}, {}, previous {}",
+                pattern_detail(p, meta),
+                p.previous
+            )
+        }
         ObjectPayload::Shell(shell) => {
             let openings = shell
                 .faces

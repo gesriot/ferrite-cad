@@ -71,6 +71,7 @@ unconsumed drawing. See [sketch mode](sketch-mode.md#drawing-and-profile).
 | --- | --- |
 | [Extrude or Revolve](extrude-and-revolve.md#cli-edits) | `add_body` takes `object`, `feature_object`, optional names and a NewBody feature. `add_feature` adds to the Body's shown result. `set_regions` selects outer boundaries. Operation, direction, axis and end/extent changes retain the feature UUID. |
 | [Edge operations](fillets-and-chamfers.md#name-the-edges) | Fillet and Chamfer take named edges. `set_edges` replaces the list. A reference contains producer, kind, digest, selection and an optional diagnostic ID; without it the CLI assigns one. |
+| [Patterns and mirrors](patterns.md) | Repeat earlier sweep tools or the preceding Body result. Use `set_pattern_source`, `set_pattern_geometry` and the `pattern_count`, `pattern_spacing` and `pattern_angle` expression slots. |
 | [Shell](shell.md) | Open named faces with an inward wall. `set_faces` replaces its face references and `set_expression` on `shell_thickness` changes the wall thickness. |
 | [Datum planes](datum-planes.md#edit-and-inspection) | `add_datum_plane` supplies a fixed, offset or face definition. `set_datum_face` changes the witness on its support; the `datum_offset` expression slot changes its offset. |
 | [KeepSolids](keep-solids.md#requests-and-refusals) | Append a selection feature or replace its selection with `set_keep_selection`. Select all pieces or the union identified by named faces in the predecessor. |

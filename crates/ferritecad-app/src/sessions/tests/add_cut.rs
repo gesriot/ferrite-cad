@@ -650,6 +650,8 @@ fn gate(name: &str) {
             | ferritecad_document::EditChange::SetRevolveExtent { .. }
             | ferritecad_document::EditChange::AddSketch { .. }
             | ferritecad_document::EditChange::SetEdges { .. }
+            | ferritecad_document::EditChange::SetPatternSource { .. }
+            | ferritecad_document::EditChange::SetPatternGeometry { .. }
             | ferritecad_document::EditChange::SetFaces { .. }
             | ferritecad_document::EditChange::SetEndCondition { .. }
             | ferritecad_document::EditChange::SetExpression { .. }

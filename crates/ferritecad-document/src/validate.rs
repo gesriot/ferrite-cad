@@ -375,6 +375,37 @@ fn check_semantic_references(
             edges,
             report,
         ),
+        ObjectPayload::Pattern(p) => {
+            check_sweep_predecessor(
+                object,
+                crate::SolidOperation::Cut,
+                Some(p.previous),
+                by_id,
+                edges,
+                report,
+            );
+            if let Err(e) = p.check_sources(|id| by_id.get(&id).map(|o| &o.payload)) {
+                report.error("pattern.source", Some(object.id), e.to_string());
+            }
+            let expected: BTreeSet<_> = object
+                .payload
+                .dependencies(object.id)
+                .into_iter()
+                .map(|d| (d.dependency, d.role))
+                .collect();
+            let actual: BTreeSet<_> = edges
+                .iter()
+                .filter(|(id, _, r)| *id == object.id && *r != DependencyRole::Parameter)
+                .map(|(_, id, r)| (*id, *r))
+                .collect();
+            if actual != expected {
+                report.error(
+                    "pattern.dependencies",
+                    Some(object.id),
+                    format!("pattern {} has inconsistent dependencies", object.id),
+                );
+            }
+        }
         ObjectPayload::Shell(shell) => check_sweep_predecessor(
             object,
             crate::SolidOperation::Cut,
@@ -475,6 +506,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
+            | ObjectPayload::Pattern(_)
             | ObjectPayload::Shell(_)
             | ObjectPayload::KeepSolids(_) => {
                 if let Some(previous) = object.payload.previous_feature() {
@@ -536,6 +568,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
+            | ObjectPayload::Pattern(_)
             | ObjectPayload::Shell(_)
             | ObjectPayload::KeepSolids(_) => Some((object.id, object.payload.previous_feature())),
             _ => None,

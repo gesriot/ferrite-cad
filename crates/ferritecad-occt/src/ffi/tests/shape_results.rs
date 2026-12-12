@@ -92,7 +92,9 @@ fn boolean_results_store_planar_edges_and_leave_both_input_archives_intact() {
     let input_a = s.encode_shape(a).expect("input A");
     let input_b = s.encode_shape(b).expect("input B");
     for kind in [BooleanKind::Cut, BooleanKind::Fuse, BooleanKind::Common] {
-        let (result, _) = s.boolean(kind, a, b, &CancelToken::new()).expect("overlap");
+        let (result, _) = s
+            .boolean(kind, a, b, None, &CancelToken::new())
+            .expect("overlap");
         all_stored(&s, result);
         assert_eq!(s.encode_shape(a).expect("input A"), input_a);
         assert_eq!(s.encode_shape(b).expect("input B"), input_b);
@@ -179,7 +181,7 @@ fn cut_reuses_validated_input_volume_and_measures_a_restored_input_only_once() {
     let restored = s.decode_shape(&bytes).expect("fresh shape");
     count_input_integrals(&mut s);
     for (target, expected) in [(a, 0), (restored, 1), (restored, 1)] {
-        s.boolean(BooleanKind::Cut, target, b, &CancelToken::new())
+        s.boolean(BooleanKind::Cut, target, b, None, &CancelToken::new())
             .expect("cut");
         assert_eq!(integrals(), expected, "input integrals after Cut");
     }

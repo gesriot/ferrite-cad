@@ -38,7 +38,7 @@ The common envelope has an optional boolean `suppressed`. Absence means false; w
 `suppressed: true` for a suppressed history feature and omit it otherwise. The existing payload
 hash covers the complete envelope including this flag. A present flag on any non-feature kind
 is an `input` error during opening, even when false. Null is not a boolean. No separate flag is
-stored in Extrude, Revolve, Fillet, Chamfer, Shell or KeepSolids payloads.
+stored in Extrude, Revolve, Fillet, Chamfer, Shell, Pattern or KeepSolids payloads.
 
 Removing history entries rewrites retained `previous` fields, `predecessor` rows and Body tips
 in the same transaction. A Body with no remaining features stores `tip_feature: None`; it is
@@ -153,6 +153,16 @@ face meanings, and `thickness_mm: Expression`. Each face uses the
 `feature.shell` domain, algorithm version 1, document tolerance, predecessor
 UUID, sorted set of face meanings and wall thickness expression. The rebuild
 combines this key with the predecessor's result key and the kernel identity.
+
+A [`feature.pattern`](patterns.md) payload stores `previous`, an ordered list of
+source features or the whole Body, and a transform. Linear placements store
+a direction, `reversed`, `count` and `spacing_mm`. Circular placements store an
+axis, `reversed`, `count` and `angle`. Counts, lengths and angles are expressions.
+A mirror stores a datum plane reference. The result key in the
+`feature.pattern` domain, algorithm version 1, includes document tolerance,
+predecessor result key, ordered source identities, operations and tool keys,
+transform kind and resolved geometry, count, and any pitch, span and reversal.
+The existing object envelope and unknown-kind handling apply.
 
 An edit may remove an unconsumed output name. The no-new-failed-features rule protects
 consumers. A known name without descendants refuses; an exact selection with several
