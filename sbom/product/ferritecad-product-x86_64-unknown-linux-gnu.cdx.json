@@ -569,7 +569,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -604,7 +604,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -639,7 +639,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -666,7 +666,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -693,7 +693,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -720,7 +720,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -747,7 +747,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -774,7 +774,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -801,7 +801,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -828,7 +828,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -855,7 +855,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -882,7 +882,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -909,7 +909,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -936,7 +936,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -963,7 +963,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -990,7 +990,7 @@
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/ferrite-cad/ferrite-cad"
+          "url": "https://github.com/gesriot/ferrite-cad"
         }
       ],
       "licenses": [
@@ -8528,11 +8528,11 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:d2459e56ff8ee8718230629bbd05c6f7b22cbdb1a8d8c9bde2cc078d6e95887e"
+        "value": "sbom/native/native-assets-inventory.json@sha256:8d61a9deafceda3e43a12094c33a293d75eda91dfe55755f26f0c441e9accbaf"
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/rust/rust-fragment-x86_64-unknown-linux-gnu.cdx.json@sha256:aedf23935bc24855dca7a38118382819996d0f9a3696e860b29f98fa442b477a"
+        "value": "sbom/rust/rust-fragment-x86_64-unknown-linux-gnu.cdx.json@sha256:1a1a69830a59f175facfd9f20841c81759b15bba116cb90f59a2a79ef0d48b3c"
       },
       {
         "name": "ferritecad:sbom:product-format",
