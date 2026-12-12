@@ -260,6 +260,11 @@ impl Candidate {
         writer: &mut DocumentWriter<'_>,
     ) -> Result<()> {
         self.finish_removals(document)?;
+        for o in self.objects.values() {
+            if let ObjectPayload::Pattern(p) = &o.payload {
+                p.check_sources(|id| self.objects.get(&id).map(|o| &o.payload))?;
+            }
+        }
         let new_parameters = references(self.objects.iter().map(|(id, o)| (*id, &o.payload)))?;
         self.evaluate(&new_parameters)?;
         let mut old: BTreeSet<_> = document

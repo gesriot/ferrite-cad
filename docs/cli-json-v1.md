@@ -79,6 +79,7 @@ error fields. `rebuild_error` is omitted when absent.
 | `features` | Extrudes only. `feature_id`, nullable `name`, `operation`, `profile_sketch_id`, `regions`, nullable `previous_feature_id`, tagged `end_condition` and boolean `reversed`. |
 | `revolves` | `feature_id`, nullable `name` and `body_id`, `profile_sketch_id`, `regions`, nullable `plane_id`, `axis`, `axis_curve_id`, `extent`, `angle_deg`, `operation`, `profile`. |
 | `fillets`, `chamfers` | `feature_id`, nullable `name`, `previous_feature_id`, `edges` (semantic references), saved `expression`, `display_value` and `display_unit`. The expression value is in mm. The display value is in the document's display length unit. |
+| `patterns` | `feature_id`, nullable `name`, `previous_feature_id`, `source`, `transform` (including placement and saved expressions), `instances`. Linear spacing and circular span also have `display_value` and `display_unit`. See [patterns and mirrors](patterns.md). |
 | `shells` | `feature_id`, nullable `name`, `previous_feature_id`, `faces` (semantic references including their diagnostic IDs), saved thickness `expression`, `display_value` and `display_unit`. |
 | `datum_planes` | `object`, nullable `name`, saved `definition` and nullable `computed`. A computed plane has vectors `origin`, `x_axis`, `normal`, each with `x`, `y`, `z`. |
 | `sketches` | `sketch_id`, `plane_id`, nullable `name`, stored `curves` and `constraints`. |

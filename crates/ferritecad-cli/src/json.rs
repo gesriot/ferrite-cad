@@ -125,6 +125,8 @@ pub struct Inspection {
     fillets: Vec<serde_json::Value>,
     /// Saved Chamfer identity, edge and expression facts.
     chamfers: Vec<serde_json::Value>,
+    /// Source tools, placement, expressions and values in display units.
+    patterns: Vec<serde_json::Value>,
     /// Saved Shell openings and inward wall thickness.
     shells: Vec<serde_json::Value>,
     /// Saved datum definitions with their computed frames, when built.
@@ -482,6 +484,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         .collect();
     let mut fillets = Vec::new();
     let mut chamfers = Vec::new();
+    let mut patterns = Vec::new();
     let mut shells = Vec::new();
     for object in document.objects()? {
         use ferritecad_document::ObjectPayload;
@@ -489,6 +492,29 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
             ObjectPayload::Fillet(f) => (&mut fillets, f.previous, "edges", f.edges, f.radius_mm),
             ObjectPayload::Chamfer(c) => {
                 (&mut chamfers, c.previous, "edges", c.edges, c.distance_mm)
+            }
+            ObjectPayload::Pattern(p) => {
+                use ferritecad_document::PatternTransform as T;
+                let mut transform = serde_json::json!(p.transform);
+                if let Some(edge) = p.edge() {
+                    let slot = if matches!(p.transform, T::Linear { .. }) {
+                        "direction"
+                    } else {
+                        "axis"
+                    };
+                    transform[slot]["reference"] = reference_json(edge);
+                }
+                let mut row = serde_json::json!({
+                    "feature_id":object.id,"name":object.name,"previous_feature_id":p.previous,
+                    "source":p.source,"transform":transform,"instances":p.count(),
+                });
+                if let Some((_, value, unit)) = crate::render::pattern_measure(&p, document.meta())
+                {
+                    row["display_value"] = value.into();
+                    row["display_unit"] = unit.into();
+                }
+                patterns.push(row);
+                continue;
             }
             ObjectPayload::Shell(s) => (&mut shells, s.previous, "faces", s.faces, s.thickness_mm),
             _ => continue,
@@ -583,7 +609,13 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                     } else {
                         s.expression.value()
                     },
-                    display_unit: if angle { "deg" } else { "mm" },
+                    display_unit: if angle {
+                        "deg"
+                    } else if s.dimension == ferritecad_types::Dimension::Scalar {
+                        ""
+                    } else {
+                        "mm"
+                    },
                     expression: s.expression,
                     refusal: source.refusal.clone().or(s.refusal),
                 }
@@ -695,6 +727,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         revolves,
         fillets,
         chamfers,
+        patterns,
         shells,
         datum_planes,
         feature_results,

@@ -61,6 +61,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
@@ -116,6 +118,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddFeature { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
@@ -162,6 +166,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
@@ -208,6 +214,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
@@ -243,6 +251,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddFeature { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }

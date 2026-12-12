@@ -138,6 +138,7 @@ checks stored consistency; it does not replace rebuilding geometry.
 - [CLI commands](docs/cli.md), [JSON v1](docs/cli-json-v1.md) and [import and export](docs/import-export.md)
 - [Sketch drawing](docs/sketch-mode.md) and [constraints and dimensions](docs/sketch-constraints.md)
 - [Extrude and Revolve](docs/extrude-and-revolve.md), [Fillet and Chamfer](docs/fillets-and-chamfers.md), and [selecting solid pieces](docs/keep-solids.md)
+- [Shell](docs/shell.md) and [patterns and mirrors](docs/patterns.md)
 - [Datum planes and face supports](docs/datum-planes.md)
 - [Model edit transactions](docs/edit-transactions.md) and [expressions](docs/expressions.md)
 - [Document format](docs/file-format.md)
