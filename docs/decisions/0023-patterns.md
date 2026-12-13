@@ -90,9 +90,15 @@ and the periodic seam cannot supply a durable tie-breaker.
 
 Offer **Pattern…** and **Mirror…** on a Body with a built result. Offer
 **Edit Pattern…** and **Edit Mirror…** on saved features, including failed
-ones. Select features in Model with **Add selected feature** and **Remove**,
-or choose **Whole body**. Use the Shell reference picker for a viewport edge
-and a datum list for the mirror plane. Show count, pitch or angle and
-**Reversed** where applicable. Preserve expression text under
-[ADR 0020](0020-edit-saved-sweeps.md), submit one transaction and compare
-cold results with the CLI under [ADR 0021](0021-window-and-cli-parity.md).
+ones. Select features in Model with **Add selected feature** and
+**Remove feature**, or choose **Whole body**. Choose **X**, **Y** or **Z** for the
+linear direction or the circular axis. The axis passes through a point in
+millimetres that defaults to the origin. Show any other saved direction as
+**Saved: …** and retain it until another direction is chosen. Use the shared
+reference picker for **Use selected edge** and list datum planes, including
+face datums, for a mirror.
+
+Show count, spacing or angle and **Reversed** where applicable. Preserve
+expression text under [ADR 0020](0020-edit-saved-sweeps.md), submit one
+transaction and compare cold results with the CLI under
+[ADR 0021](0021-window-and-cli-parity.md).
