@@ -4,14 +4,34 @@
 #include "ferritecad_occt.h"
 #include <TopoDS_Shape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
-#ifdef FCAD_MEMORY_STRESS
 #include <atomic>
-#endif
 #include <optional>
 #include <unordered_map>
 #include <vector>
 
 namespace ferritecad {
+inline std::atomic<size_t> live_buffers{0};
+inline thread_local int64_t thread_live_buffers = 0;
+struct BufferLifetime {
+  BufferLifetime() {
+    live_buffers.fetch_add(1, std::memory_order_relaxed);
+    ++thread_live_buffers;
+  }
+  BufferLifetime(const BufferLifetime &) = delete;
+  BufferLifetime &operator=(const BufferLifetime &) = delete;
+  ~BufferLifetime() {
+    live_buffers.fetch_sub(1, std::memory_order_relaxed);
+    --thread_live_buffers;
+  }
+};
+
+struct PassCounts {
+  size_t mesh_performs = 0;
+  size_t mesh_in_parallel = 0;
+  size_t bintools_writes = 0;
+  size_t step_transfers = 0;
+};
+
 #ifdef FCAD_MEMORY_STRESS
 // Sample between operations, after local records have left scope. The surviving
 // records then correspond to the handle tables of all sessions, including workers.
@@ -74,8 +94,33 @@ struct ShapeRecord {
 using VolumeIntegral = double (*)(const TopoDS_Shape &);
 }
 
+struct FcOcctBytes {
+  ferritecad::BufferLifetime lifetime;
+  std::vector<uint8_t> data;
+};
+
+struct FcOcctMesh {
+  ferritecad::BufferLifetime lifetime;
+  std::vector<float> positions;
+  std::vector<float> normals;
+  std::vector<uint32_t> indices;
+  std::vector<uint64_t> face_shapes;
+  std::vector<uint32_t> face_first;
+  std::vector<uint32_t> face_index_count;
+  std::vector<uint32_t> edge_segments;
+  std::vector<uint64_t> edge_shapes;
+  std::vector<uint32_t> edge_first;
+  std::vector<uint32_t> edge_segment_count;
+  std::vector<uint32_t> vertex_occurrences;
+  std::vector<uint64_t> vertex_shapes;
+  std::vector<uint32_t> vertex_first;
+  std::vector<uint32_t> vertex_occurrence_count;
+};
+
 struct FcOcctSession {
   std::unordered_map<uint64_t, ferritecad::ShapeRecord> shapes;
   ferritecad::VolumeIntegral input_integral;
   uint64_t next_shape = 1;
+  ferritecad::PassCounts pass_counts;
+  bool force_serial_mesh = false;
 };

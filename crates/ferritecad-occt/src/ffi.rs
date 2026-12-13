@@ -3,8 +3,8 @@
 //!
 //! Everything below is a thin, checked wrapper over the flat C ABI in
 //! `crates/ferritecad-occt-bridge`. Callers of this module see ordinary Rust
-//! functions returning [`Result`]; the pointers, the fixed buffers and the
-//! two-call length protocol stop here.
+//! functions returning [`Result`]; the pointers, opaque result handles and
+//! fixed buffers stop here.
 //!
 //! The workspace denies `unsafe_code`, so the exception is declared once, in
 //! writing, and is greppable.
@@ -90,6 +90,16 @@ impl RawSubShapeKind {
 
 #[repr(C)]
 struct RawSession {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+struct RawBytes {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+struct RawMeshHandle {
     _opaque: [u8; 0],
 }
 
@@ -232,6 +242,11 @@ unsafe extern "C" {
     fn fc_occt_version() -> *const c_char;
     fn fc_occt_session_create(out_session: *mut *mut RawSession, out_error: *mut RawError) -> i32;
     fn fc_occt_session_destroy(session: *mut RawSession);
+    fn fc_occt_bytes_data(bytes: *const RawBytes) -> *const u8;
+    fn fc_occt_bytes_len(bytes: *const RawBytes) -> usize;
+    fn fc_occt_bytes_free(bytes: *mut RawBytes);
+    fn fc_occt_mesh_view(mesh: *const RawMeshHandle, out_view: *mut RawMeshView);
+    fn fc_occt_mesh_free(mesh: *mut RawMeshHandle);
     fn fc_occt_check_solid_properties(
         count: usize,
         minimum_volume: f64,
@@ -424,9 +439,7 @@ unsafe extern "C" {
     fn fc_occt_encode_shape(
         session: *mut RawSession,
         shape: u64,
-        out_bytes: *mut u8,
-        capacity: usize,
-        out_length: *mut usize,
+        out_bytes: *mut *mut RawBytes,
         out_error: *mut RawError,
     ) -> i32;
     fn fc_occt_decode_shape(
@@ -440,9 +453,7 @@ unsafe extern "C" {
         session: *mut RawSession,
         bytes: *const u8,
         length: usize,
-        out_buffer: *mut u8,
-        capacity: usize,
-        out_length: *mut usize,
+        out_buffer: *mut *mut RawBytes,
         out_error: *mut RawError,
     ) -> i32;
 
@@ -522,20 +533,7 @@ unsafe extern "C" {
         relative: u8,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
-        out_positions: *mut f32,
-        out_normals: *mut f32,
-        vertex_capacity: usize,
-        out_indices: *mut u32,
-        index_capacity: usize,
-        out_face_shapes: *mut u64,
-        out_face_first: *mut u32,
-        out_face_index_count: *mut u32,
-        face_capacity: usize,
-        out_edges: *mut RawEdgeBuffers,
-        out_corners: *mut RawVertexBuffers,
-        out_vertex_count: *mut usize,
-        out_index_count: *mut usize,
-        out_face_count: *mut usize,
+        out_mesh: *mut *mut RawMeshHandle,
         out_error: *mut RawError,
     ) -> i32;
 
@@ -545,9 +543,7 @@ unsafe extern "C" {
         sub_shapes: *const u64,
         sub_shape_count: usize,
         out_slots: *mut u32,
-        out_bytes: *mut u8,
-        capacity: usize,
-        out_length: *mut usize,
+        out_bytes: *mut *mut RawBytes,
         out_error: *mut RawError,
     ) -> i32;
     #[allow(clippy::too_many_arguments)]
@@ -645,91 +641,176 @@ pub(crate) struct RawMesh {
     pub(crate) vertex_occurrence_count: Vec<u32>,
 }
 
-/// The buffers `fc_occt_tessellate` writes the edge association into.
-///
-/// Mirrors `FcOcctEdgeBuffers`; the field order is the ABI and must not be
+/// Mirrors `FcOcctMeshView`; the field order is the ABI and must not be
 /// rearranged.
 #[repr(C)]
-struct RawEdgeBuffers {
-    segments: *mut u32,
-    segment_capacity: usize,
-    edge_shapes: *mut u64,
-    edge_first_segment: *mut u32,
-    edge_segment_count: *mut u32,
-    edge_capacity: usize,
-    out_segment_count: usize,
-    out_edge_count: usize,
+struct RawMeshView {
+    positions: *const f32,
+    normals: *const f32,
+    vertex_count: usize,
+    indices: *const u32,
+    index_count: usize,
+    face_shapes: *const u64,
+    face_first: *const u32,
+    face_index_count: *const u32,
+    face_count: usize,
+    edge_segments: *const u32,
+    edge_segment_count: usize,
+    edge_shapes: *const u64,
+    edge_first_segment: *const u32,
+    edge_segment_counts: *const u32,
+    edge_count: usize,
+    vertex_occurrences: *const u32,
+    vertex_occurrence_count: usize,
+    vertex_shapes: *const u64,
+    vertex_first: *const u32,
+    vertex_occurrence_counts: *const u32,
+    topological_vertex_count: usize,
 }
 
-/// Mirrors `FcOcctVertexBuffers`.
-#[repr(C)]
-struct RawVertexBuffers {
-    occurrences: *mut u32,
-    occurrence_capacity: usize,
-    vertex_shapes: *mut u64,
-    vertex_first: *mut u32,
-    vertex_occurrence_count: *mut u32,
-    vertex_capacity: usize,
-    out_occurrence_count: usize,
-    out_vertex_count: usize,
-}
-
-/// Every size the two-call tessellation protocol promises to reproduce.
-///
-/// Kept as one value so adding another caller-owned buffer cannot quietly add
-/// a count to the first pass without adding it to the second-pass check too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TessellationCounts {
-    positions: usize,
-    indices: usize,
-    faces: usize,
-    edge_segments: usize,
-    edges: usize,
-    vertex_occurrences: usize,
-    topological_vertices: usize,
-}
-
-fn require_reproducible_tessellation(
-    measured: TessellationCounts,
-    filled: TessellationCounts,
-) -> Result<()> {
-    if filled == measured {
-        return Ok(());
-    }
-    Err(CadError::kernel(format!(
-        "tessellating the same shape twice gave {measured:?} then {filled:?}; \
-         the mesh is not reproducible"
-    )))
-}
-
-impl RawVertexBuffers {
-    /// Buffers that ask for the counts and receive no data.
-    fn measuring() -> Self {
+impl RawMeshView {
+    fn zeroed() -> Self {
         Self {
-            occurrences: std::ptr::null_mut(),
-            occurrence_capacity: 0,
-            vertex_shapes: std::ptr::null_mut(),
-            vertex_first: std::ptr::null_mut(),
-            vertex_occurrence_count: std::ptr::null_mut(),
-            vertex_capacity: 0,
-            out_occurrence_count: 0,
-            out_vertex_count: 0,
+            positions: std::ptr::null(),
+            normals: std::ptr::null(),
+            vertex_count: 0,
+            indices: std::ptr::null(),
+            index_count: 0,
+            face_shapes: std::ptr::null(),
+            face_first: std::ptr::null(),
+            face_index_count: std::ptr::null(),
+            face_count: 0,
+            edge_segments: std::ptr::null(),
+            edge_segment_count: 0,
+            edge_shapes: std::ptr::null(),
+            edge_first_segment: std::ptr::null(),
+            edge_segment_counts: std::ptr::null(),
+            edge_count: 0,
+            vertex_occurrences: std::ptr::null(),
+            vertex_occurrence_count: 0,
+            vertex_shapes: std::ptr::null(),
+            vertex_first: std::ptr::null(),
+            vertex_occurrence_counts: std::ptr::null(),
+            topological_vertex_count: 0,
         }
     }
 }
 
-impl RawEdgeBuffers {
-    /// Buffers that ask for the counts and receive no data.
-    fn measuring() -> Self {
-        Self {
-            segments: std::ptr::null_mut(),
-            segment_capacity: 0,
-            edge_shapes: std::ptr::null_mut(),
-            edge_first_segment: std::ptr::null_mut(),
-            edge_segment_count: std::ptr::null_mut(),
-            edge_capacity: 0,
-            out_segment_count: 0,
-            out_edge_count: 0,
+/// Copies `len` elements from a C++ vector view into a Rust `Vec`.
+///
+/// An empty C++ vector may yield a null `data()` pointer, which must not be
+/// passed to `std::slice::from_raw_parts`.
+unsafe fn copy_raw_slice<T: Copy>(ptr: *const T, len: usize, what: &str) -> Result<Vec<T>> {
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    if ptr.is_null() {
+        return Err(CadError::kernel(format!(
+            "{what}: the bridge reported {len} elements with a null pointer"
+        )));
+    }
+    // SAFETY: `ptr` is non-null and the caller guarantees it points to `len`
+    // initialized elements valid for the duration of this copy.
+    Ok(unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec())
+}
+
+struct OwnedBytes(*mut RawBytes);
+
+impl OwnedBytes {
+    fn to_vec(&self, what: &str) -> Result<Vec<u8>> {
+        if self.0.is_null() {
+            return Err(CadError::kernel(format!(
+                "{what}: the bridge reported success with no byte handle"
+            )));
+        }
+        // SAFETY: `self.0` is a live handle owned by `self`.
+        let len = unsafe { fc_occt_bytes_len(self.0) };
+        let ptr = unsafe { fc_occt_bytes_data(self.0) };
+        // SAFETY: `ptr` and `len` come from the same live `FcOcctBytes` handle.
+        unsafe { copy_raw_slice(ptr, len, what) }
+    }
+}
+
+impl Drop for OwnedBytes {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was returned by the bridge and has not been freed.
+            unsafe { fc_occt_bytes_free(self.0) };
+        }
+    }
+}
+
+struct OwnedMesh(*mut RawMeshHandle);
+
+impl OwnedMesh {
+    fn to_raw_mesh(&self) -> Result<RawMesh> {
+        const WHAT: &str = "reading a tessellation";
+        if self.0.is_null() {
+            return Err(CadError::kernel(format!(
+                "{WHAT}: the bridge reported success with no mesh handle"
+            )));
+        }
+        let mut view = RawMeshView::zeroed();
+        // SAFETY: `self.0` is a live handle and `view` is writable.
+        unsafe { fc_occt_mesh_view(self.0, &mut view) };
+
+        let coordinates = view
+            .vertex_count
+            .checked_mul(3)
+            .ok_or_else(|| CadError::kernel("the tessellation vertex count overflows usize"))?;
+        let segment_indices = view
+            .edge_segment_count
+            .checked_mul(2)
+            .ok_or_else(|| CadError::kernel("the tessellation segment count overflows usize"))?;
+
+        // SAFETY: every pointer and length in `view` borrows from `self.0`,
+        // which stays alive until after this function returns and `self` drops.
+        unsafe {
+            Ok(RawMesh {
+                positions: copy_raw_slice(view.positions, coordinates, WHAT)?,
+                normals: copy_raw_slice(view.normals, coordinates, WHAT)?,
+                indices: copy_raw_slice(view.indices, view.index_count, WHAT)?,
+                face_shapes: copy_raw_slice(view.face_shapes, view.face_count, WHAT)?,
+                face_first: copy_raw_slice(view.face_first, view.face_count, WHAT)?,
+                face_index_count: copy_raw_slice(view.face_index_count, view.face_count, WHAT)?,
+                edge_segments: copy_raw_slice(view.edge_segments, segment_indices, WHAT)?,
+                edge_shapes: copy_raw_slice(view.edge_shapes, view.edge_count, WHAT)?,
+                edge_first_segment: copy_raw_slice(view.edge_first_segment, view.edge_count, WHAT)?,
+                edge_segment_count: copy_raw_slice(
+                    view.edge_segment_counts,
+                    view.edge_count,
+                    WHAT,
+                )?,
+                vertex_occurrences: copy_raw_slice(
+                    view.vertex_occurrences,
+                    view.vertex_occurrence_count,
+                    WHAT,
+                )?,
+                vertex_shapes: copy_raw_slice(
+                    view.vertex_shapes,
+                    view.topological_vertex_count,
+                    WHAT,
+                )?,
+                vertex_first: copy_raw_slice(
+                    view.vertex_first,
+                    view.topological_vertex_count,
+                    WHAT,
+                )?,
+                vertex_occurrence_count: copy_raw_slice(
+                    view.vertex_occurrence_counts,
+                    view.topological_vertex_count,
+                    WHAT,
+                )?,
+            })
+        }
+    }
+}
+
+impl Drop for OwnedMesh {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was returned by the bridge and has not been freed.
+            unsafe { fc_occt_mesh_free(self.0) };
         }
     }
 }
@@ -1257,51 +1338,22 @@ impl Session {
         Ok((origin, direction))
     }
 
-    /// Serialises a shape, using the bridge's two-call length protocol.
+    /// Serialises a shape in a single pass.
     pub(crate) fn encode_shape(&mut self, shape: u64) -> Result<Vec<u8>> {
         const WHAT: &str = "encoding a shape for the cache";
 
-        let mut length = 0usize;
+        let mut handle: *mut RawBytes = std::ptr::null_mut();
         let mut error = RawError::empty();
-        // SAFETY: a null buffer with zero capacity is the documented way to
-        // ask for the length; the out-parameters are valid for the call.
-        let status = unsafe {
-            fc_occt_encode_shape(
-                self.raw,
-                shape,
-                std::ptr::null_mut(),
-                0,
-                &mut length,
-                &mut error,
-            )
-        };
+        // SAFETY: the out-parameters are valid for the call; `OwnedBytes`
+        // releases `handle` on every exit path.
+        let status = unsafe { fc_occt_encode_shape(self.raw, shape, &mut handle, &mut error) };
+        let owned = OwnedBytes(handle);
         interpret(status, &error, WHAT)?;
 
-        if length == 0 {
+        let bytes = owned.to_vec(WHAT)?;
+        if bytes.is_empty() {
             return Err(CadError::kernel(format!(
                 "{WHAT}: the bridge reported an empty encoding"
-            )));
-        }
-
-        let mut bytes = vec![0u8; length];
-        let mut written = 0usize;
-        // SAFETY: the buffer is exactly `length` bytes and lives across the
-        // call; the out-parameters are valid.
-        let status = unsafe {
-            fc_occt_encode_shape(
-                self.raw,
-                shape,
-                bytes.as_mut_ptr(),
-                length,
-                &mut written,
-                &mut error,
-            )
-        };
-        interpret(status, &error, WHAT)?;
-
-        if written != length {
-            return Err(CadError::kernel(format!(
-                "{WHAT}: the bridge first reported {length} bytes and then wrote {written}"
             )));
         }
         Ok(bytes)
@@ -1326,58 +1378,20 @@ impl Session {
         Ok(shape)
     }
 
-    /// Reads a STEP file that is already in memory.
-    ///
-    /// Two calls, as the bridge documents: the first learns the length, the
-    /// second fills the buffer. The import runs twice, which is the price of
-    /// not inventing a second protocol for a tree with names in it.
+    /// Reads a STEP file that is already in memory, in a single pass.
     pub(crate) fn import_step(&mut self, step: &[u8]) -> Result<Vec<u8>> {
+        const WHAT: &str = "reading a STEP file";
+
+        let mut handle: *mut RawBytes = std::ptr::null_mut();
         let mut error = RawError::empty();
-        let mut length = 0usize;
-
         // SAFETY: the input slice lives across the call with its length; the
-        // out-parameters are valid; passing no buffer with zero capacity is
-        // the size query the bridge documents.
+        // out-parameters are valid; `OwnedBytes` frees `handle` on exit.
         let status = unsafe {
-            fc_occt_import_step(
-                self.raw,
-                step.as_ptr(),
-                step.len(),
-                std::ptr::null_mut(),
-                0,
-                &mut length,
-                &mut error,
-            )
+            fc_occt_import_step(self.raw, step.as_ptr(), step.len(), &mut handle, &mut error)
         };
-        interpret(status, &error, "measuring a STEP import")?;
-
-        let mut buffer = vec![0u8; length];
-        if length == 0 {
-            return Ok(buffer);
-        }
-        let mut written = 0usize;
-        // SAFETY: the buffer was allocated at the length just reported and
-        // the capacity passed matches it.
-        let status = unsafe {
-            fc_occt_import_step(
-                self.raw,
-                step.as_ptr(),
-                step.len(),
-                buffer.as_mut_ptr(),
-                length,
-                &mut written,
-                &mut error,
-            )
-        };
-        interpret(status, &error, "reading a STEP file")?;
-
-        if written != length {
-            return Err(CadError::kernel(format!(
-                "importing the same STEP twice gave {length} bytes then \
-                 {written}; the result is not reproducible"
-            )));
-        }
-        Ok(buffer)
+        let owned = OwnedBytes(handle);
+        interpret(status, &error, WHAT)?;
+        owned.to_vec(WHAT)
     }
 
     /// Rounds the selected edges of `target`: the new shape and the
@@ -1516,11 +1530,8 @@ impl Session {
         Ok(valid != 0)
     }
 
-    /// Triangles, their normals, and which face each triangle belongs to.
-    ///
-    /// Two calls, as the bridge documents: the first learns the sizes and the
-    /// second fills the buffers. Re-meshing between them is nearly free
-    /// because Open CASCADE keeps the triangulation on the shape.
+    /// Triangles, their normals, and which face, edge and vertex each element
+    /// belongs to, produced in a single meshing and packing pass.
     pub(crate) fn tessellate(
         &mut self,
         shape: u64,
@@ -1530,13 +1541,11 @@ impl Session {
         cancel: &CancelToken,
     ) -> Result<RawMesh> {
         let context = cancel as *const CancelToken as *mut c_void;
+        let mut handle: *mut RawMeshHandle = std::ptr::null_mut();
         let mut error = RawError::empty();
-        let (mut vertices, mut indices, mut faces) = (0usize, 0usize, 0usize);
-        let mut measured = RawEdgeBuffers::measuring();
-        let mut measured_corners = RawVertexBuffers::measuring();
 
-        // SAFETY: every out-parameter is valid; passing no buffers with zero
-        // capacity is the size query the bridge documents.
+        // SAFETY: every out-parameter is valid, `cancel` outlives the call,
+        // and `OwnedMesh` frees `handle` on every exit path.
         let status = unsafe {
             fc_occt_tessellate(
                 self.raw,
@@ -1546,140 +1555,13 @@ impl Session {
                 u8::from(relative),
                 Some(cancel_trampoline),
                 context,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                0,
-                &mut measured,
-                &mut measured_corners,
-                &mut vertices,
-                &mut indices,
-                &mut faces,
+                &mut handle,
                 &mut error,
             )
         };
-        interpret(status, &error, "measuring a tessellation")?;
-        let segments = measured.out_segment_count;
-        let edges = measured.out_edge_count;
-        let occurrences = measured_corners.out_occurrence_count;
-        let corners = measured_corners.out_vertex_count;
-        let measured_counts = TessellationCounts {
-            positions: vertices,
-            indices,
-            faces,
-            edge_segments: segments,
-            edges,
-            vertex_occurrences: occurrences,
-            topological_vertices: corners,
-        };
-
-        let coordinates = vertices
-            .checked_mul(3)
-            .ok_or_else(|| CadError::kernel("the tessellation vertex count overflows usize"))?;
-        let segment_indices = segments
-            .checked_mul(2)
-            .ok_or_else(|| CadError::kernel("the tessellation segment count overflows usize"))?;
-        let mut mesh = RawMesh {
-            positions: vec![0.0; coordinates],
-            normals: vec![0.0; coordinates],
-            indices: vec![0; indices],
-            face_shapes: vec![0; faces],
-            face_first: vec![0; faces],
-            face_index_count: vec![0; faces],
-            edge_segments: vec![0; segment_indices],
-            edge_shapes: vec![0; edges],
-            edge_first_segment: vec![0; edges],
-            edge_segment_count: vec![0; edges],
-            vertex_occurrences: vec![0; occurrences],
-            vertex_shapes: vec![0; corners],
-            vertex_first: vec![0; corners],
-            vertex_occurrence_count: vec![0; corners],
-        };
-        if vertices == 0
-            && indices == 0
-            && faces == 0
-            && segments == 0
-            && edges == 0
-            && occurrences == 0
-            && corners == 0
-        {
-            return Ok(mesh);
-        }
-
-        let (mut got_vertices, mut got_indices, mut got_faces) = (0usize, 0usize, 0usize);
-        let mut filled = RawEdgeBuffers {
-            segments: mesh.edge_segments.as_mut_ptr(),
-            segment_capacity: segments,
-            edge_shapes: mesh.edge_shapes.as_mut_ptr(),
-            edge_first_segment: mesh.edge_first_segment.as_mut_ptr(),
-            edge_segment_count: mesh.edge_segment_count.as_mut_ptr(),
-            edge_capacity: edges,
-            out_segment_count: 0,
-            out_edge_count: 0,
-        };
-        let mut filled_corners = RawVertexBuffers {
-            occurrences: mesh.vertex_occurrences.as_mut_ptr(),
-            occurrence_capacity: occurrences,
-            vertex_shapes: mesh.vertex_shapes.as_mut_ptr(),
-            vertex_first: mesh.vertex_first.as_mut_ptr(),
-            vertex_occurrence_count: mesh.vertex_occurrence_count.as_mut_ptr(),
-            vertex_capacity: corners,
-            out_occurrence_count: 0,
-            out_vertex_count: 0,
-        };
-        // SAFETY: each buffer was allocated at the size the call above
-        // reported, and the capacities passed match those allocations.
-        let status = unsafe {
-            fc_occt_tessellate(
-                self.raw,
-                shape,
-                linear_deflection,
-                angular_deflection,
-                u8::from(relative),
-                Some(cancel_trampoline),
-                context,
-                mesh.positions.as_mut_ptr(),
-                mesh.normals.as_mut_ptr(),
-                vertices,
-                mesh.indices.as_mut_ptr(),
-                indices,
-                mesh.face_shapes.as_mut_ptr(),
-                mesh.face_first.as_mut_ptr(),
-                mesh.face_index_count.as_mut_ptr(),
-                faces,
-                &mut filled,
-                &mut filled_corners,
-                &mut got_vertices,
-                &mut got_indices,
-                &mut got_faces,
-                &mut error,
-            )
-        };
-        interpret(status, &error, "reading a tessellation")?;
-
-        // A second mesher pass that produced different counts would mean the
-        // triangulation is not stable, and the buffers above would be part
-        // filled with no way to tell which part. Every caller-owned array is
-        // represented here, including the vertex association introduced after
-        // the original five-count check.
-        require_reproducible_tessellation(
-            measured_counts,
-            TessellationCounts {
-                positions: got_vertices,
-                indices: got_indices,
-                faces: got_faces,
-                edge_segments: filled.out_segment_count,
-                edges: filled.out_edge_count,
-                vertex_occurrences: filled_corners.out_occurrence_count,
-                topological_vertices: filled_corners.out_vertex_count,
-            },
-        )?;
-        Ok(mesh)
+        let owned = OwnedMesh(handle);
+        interpret(status, &error, "tessellating a shape")?;
+        owned.to_raw_mesh()
     }
 
     pub(crate) fn encode_shape_named(
@@ -1690,14 +1572,11 @@ impl Session {
         const WHAT: &str = "archiving a shape with its named sub-shapes";
 
         let mut slots = vec![0u32; sub_shapes.len()];
-        let mut length = 0usize;
+        let mut handle: *mut RawBytes = std::ptr::null_mut();
         let mut error = RawError::empty();
 
-        // Two calls, as elsewhere: the first reports the length, the second
-        // fills a buffer the caller owns.
-        //
-        // SAFETY: the slices live across the call and their lengths travel
-        // with them; the out-parameters are valid.
+        // SAFETY: the slices live across the call with their lengths;
+        // `OwnedBytes` releases `handle` on every exit path.
         let status = unsafe {
             fc_occt_encode_shape_named(
                 self.raw,
@@ -1705,42 +1584,17 @@ impl Session {
                 sub_shapes.as_ptr(),
                 sub_shapes.len(),
                 slots.as_mut_ptr(),
-                std::ptr::null_mut(),
-                0,
-                &mut length,
+                &mut handle,
                 &mut error,
             )
         };
+        let owned = OwnedBytes(handle);
         interpret(status, &error, WHAT)?;
 
-        if length == 0 {
+        let bytes = owned.to_vec(WHAT)?;
+        if bytes.is_empty() {
             return Err(CadError::kernel(format!(
                 "{WHAT}: the bridge reported an empty archive"
-            )));
-        }
-
-        let mut bytes = vec![0u8; length];
-        let mut written = 0usize;
-        // SAFETY: the buffer is exactly `length` bytes and lives across the
-        // call; the out-parameters are valid.
-        let status = unsafe {
-            fc_occt_encode_shape_named(
-                self.raw,
-                shape,
-                sub_shapes.as_ptr(),
-                sub_shapes.len(),
-                slots.as_mut_ptr(),
-                bytes.as_mut_ptr(),
-                length,
-                &mut written,
-                &mut error,
-            )
-        };
-        interpret(status, &error, WHAT)?;
-
-        if written != length {
-            return Err(CadError::kernel(format!(
-                "{WHAT}: the bridge first reported {length} bytes and then wrote {written}"
             )));
         }
         Ok((bytes, slots))
@@ -1858,14 +1712,12 @@ pub fn process_shape_count() -> usize {
 
 #[cfg(test)]
 #[test]
-fn step_sizing_and_reading_release_the_transient_document_even_on_refusal() {
+fn step_import_releases_the_transient_document_even_on_refusal() {
     unsafe extern "C" {
         fn fc_test_open_documents_after_step(
             session: *mut RawSession,
             bytes: *const u8,
             length: usize,
-            buffer: *mut u8,
-            capacity: usize,
             written: *mut usize,
         ) -> i32;
     }
@@ -1877,35 +1729,28 @@ fn step_sizing_and_reading_release_the_transient_document_even_on_refusal() {
     .expect("canonical STEP fixture");
     let rejected = b"not a STEP file";
     for bytes in [valid.as_slice(), rejected.as_slice()] {
-        let call = |buffer: &mut [u8]| {
-            let mut written = 0;
-            // SAFETY: both slices and the session live throughout the call; only the
-            // advertised capacity is writable. The size query passes a zero-length slice.
-            let remaining = unsafe {
-                fc_test_open_documents_after_step(
-                    session.raw,
-                    bytes.as_ptr(),
-                    bytes.len(),
-                    buffer.as_mut_ptr(),
-                    buffer.len(),
-                    &mut written,
-                )
-            };
-            assert_eq!(
-                remaining, 0,
-                "the STEP reader left a document in its application"
-            );
-            written
+        let mut written = 0;
+        // SAFETY: the input slice, session and output counter live through the call.
+        let remaining = unsafe {
+            fc_test_open_documents_after_step(
+                session.raw,
+                bytes.as_ptr(),
+                bytes.len(),
+                &mut written,
+            )
         };
-        let size = call(&mut []);
-        assert!(size > 0);
-        assert_eq!(call(&mut vec![0; size]), size);
+        assert_eq!(
+            remaining, 0,
+            "the STEP reader left a document in its application"
+        );
+        assert!(written > 0);
     }
 }
 
 #[cfg(test)]
 mod tests {
     mod shape_results;
+    mod single_pass;
 
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -2020,7 +1865,7 @@ mod tests {
         let refusal = interpret(
             STATUS_INCOMPLETE_FACE_TESSELLATION,
             &detail,
-            "measuring a tessellation",
+            "tessellating a shape",
         )
         .expect_err("an incomplete face has no successful mesh");
         assert_eq!(
@@ -2028,7 +1873,7 @@ mod tests {
             Some(&TessellationRefusal::IncompleteFace)
         );
 
-        let ordinary = interpret(STATUS_KERNEL, &detail, "measuring a tessellation")
+        let ordinary = interpret(STATUS_KERNEL, &detail, "tessellating a shape")
             .expect_err("the ordinary kernel status is still a failure");
         assert_eq!(TessellationRefusal::of(&ordinary), None);
     }
@@ -2093,37 +1938,6 @@ mod tests {
                 .expect_err("an unnamed kind is not a face");
             assert_eq!(refusal.kind(), ErrorKind::Kernel);
             assert!(refusal.to_string().contains("does not know"), "{refusal}");
-        }
-    }
-
-    #[test]
-    fn both_vertex_counts_belong_to_the_tessellations_two_call_promise() {
-        let measured = TessellationCounts {
-            positions: 24,
-            indices: 36,
-            faces: 6,
-            edge_segments: 24,
-            edges: 12,
-            vertex_occurrences: 24,
-            topological_vertices: 8,
-        };
-
-        require_reproducible_tessellation(measured, measured)
-            .expect("identical counts are reproducible");
-        for filled in [
-            TessellationCounts {
-                vertex_occurrences: 23,
-                ..measured
-            },
-            TessellationCounts {
-                topological_vertices: 7,
-                ..measured
-            },
-        ] {
-            let error = require_reproducible_tessellation(measured, filled)
-                .expect_err("neither vertex count may change between calls");
-            assert_eq!(error.kind(), ErrorKind::Kernel);
-            assert!(error.to_string().contains("not reproducible"), "{error}");
         }
     }
 
@@ -2827,17 +2641,13 @@ mod tests {
             )
             .expect("builds a prism");
         let polls = AtomicUsize::new(0);
-        let mut vertices = 0usize;
-        let mut indices = 0usize;
-        let mut faces = 0usize;
-        let mut edges = RawEdgeBuffers::measuring();
-        let mut corners = RawVertexBuffers::measuring();
+        let mut handle: *mut RawMeshHandle = std::ptr::null_mut();
         let mut error = RawError::empty();
 
         // The bridge checks once before and once after OCCT. Cancelling only
         // on the third callback means this cannot pass unless the progress
         // indicator itself was polled during `Perform`.
-        // SAFETY: every pointer is valid for this synchronous size query.
+        // SAFETY: every pointer is valid for this synchronous call.
         let status = unsafe {
             fc_occt_tessellate(
                 session.raw,
@@ -2847,24 +2657,15 @@ mod tests {
                 0,
                 Some(cancel_on_third_poll),
                 &polls as *const AtomicUsize as *mut c_void,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                0,
-                &mut edges,
-                &mut corners,
-                &mut vertices,
-                &mut indices,
-                &mut faces,
+                &mut handle,
                 &mut error,
             )
         };
         assert_eq!(status, STATUS_CANCELLED);
+        assert!(
+            handle.is_null(),
+            "a cancelled tessellation allocated a handle"
+        );
         assert!(polls.load(Ordering::SeqCst) >= 3);
 
         session.release(shape);
@@ -2924,53 +2725,42 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_import_buffer_write_rolls_back_every_shape() {
-        let session = Session::new().expect("opens a real OCCT session");
+    fn a_failed_or_rejected_step_import_keeps_no_shapes() {
+        let mut session = Session::new().expect("opens a real OCCT session");
         let step: &[u8] = include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../fixtures/step/canonical/01-single-part.step"
         ));
 
-        let mut length = 0usize;
         let mut error = RawError::empty();
-        // SAFETY: this is the documented size query; the input and
-        // out-parameters live for the duration of the call.
+        // SAFETY: passing a null output handle tests argument rejection before
+        // any definition can be registered.
         let status = unsafe {
             fc_occt_import_step(
                 session.raw,
                 step.as_ptr(),
                 step.len(),
                 std::ptr::null_mut(),
-                0,
-                &mut length,
-                &mut error,
-            )
-        };
-        assert_eq!(status, STATUS_OK);
-        assert!(length > 1);
-        assert_eq!(session.live_shape_count(), 0, "the size query kept a shape");
-
-        let mut too_small = vec![0u8; length - 1];
-        let mut needed = 0usize;
-        // SAFETY: every pointer is valid and the deliberately short capacity
-        // matches the allocated output slice.
-        let status = unsafe {
-            fc_occt_import_step(
-                session.raw,
-                step.as_ptr(),
-                step.len(),
-                too_small.as_mut_ptr(),
-                too_small.len(),
-                &mut needed,
                 &mut error,
             )
         };
         assert_eq!(status, STATUS_INVALID_INPUT);
-        assert_eq!(needed, length);
         assert_eq!(
             session.live_shape_count(),
             0,
-            "an import the caller could not receive leaked its definitions"
+            "a refused call registered definitions"
+        );
+
+        // A rejected file (missing identity or malformed payload) must also
+        // leave zero shapes in the session.
+        let report = session
+            .import_step(b"not a STEP file")
+            .expect("returns rejected report");
+        assert!(!report.is_empty());
+        assert_eq!(
+            session.live_shape_count(),
+            0,
+            "a rejected STEP import leaked definitions"
         );
     }
 
