@@ -17,13 +17,12 @@
 #include <XSControl_WorkSession.hxx>
 
 #include <algorithm>
-#ifdef FCAD_MEMORY_STRESS
 #include <atomic>
-#endif
 #include <stdexcept>
 #include <cmath>
 #include <cstddef>
 #include <map>
+#include <memory>
 #include <initializer_list>
 #include <cstring>
 #include <exception>
@@ -722,18 +721,18 @@ public:
       : myCallback(callback), myContext(context) {}
 
   bool UserBreak() override {
-    ++myPolls;
+    myPolls.fetch_add(1, std::memory_order_relaxed);
     return myCallback != nullptr && myCallback(myContext) != 0;
   }
 
   void Show(const Message_ProgressScope &, const bool) override {}
 
-  int Polls() const { return myPolls; }
+  int Polls() const { return myPolls.load(std::memory_order_relaxed); }
 
 private:
   FcOcctCancelFn myCallback = nullptr;
   void *myContext = nullptr;
-  int myPolls = 0;
+  std::atomic<int> myPolls{0};
 };
 
 void write_error(FcOcctError *out_error, const std::string &message) {
@@ -979,6 +978,50 @@ FcOcctStatus fc_occt_session_create(FcOcctSession **out_session,
 }
 
 void fc_occt_session_destroy(FcOcctSession *session) noexcept { delete session; }
+
+const uint8_t *fc_occt_bytes_data(const FcOcctBytes *bytes) noexcept {
+  return bytes == nullptr ? nullptr : bytes->data.data();
+}
+
+size_t fc_occt_bytes_len(const FcOcctBytes *bytes) noexcept {
+  return bytes == nullptr ? 0 : bytes->data.size();
+}
+
+void fc_occt_bytes_free(FcOcctBytes *bytes) noexcept { delete bytes; }
+
+void fc_occt_mesh_view(const FcOcctMesh *mesh,
+                       FcOcctMeshView *out_view) noexcept {
+  if (out_view == nullptr) {
+    return;
+  }
+  if (mesh == nullptr) {
+    *out_view = FcOcctMeshView{};
+    return;
+  }
+  out_view->positions = mesh->positions.data();
+  out_view->normals = mesh->normals.data();
+  out_view->vertex_count = mesh->positions.size() / 3;
+  out_view->indices = mesh->indices.data();
+  out_view->index_count = mesh->indices.size();
+  out_view->face_shapes = mesh->face_shapes.data();
+  out_view->face_first = mesh->face_first.data();
+  out_view->face_index_count = mesh->face_index_count.data();
+  out_view->face_count = mesh->face_shapes.size();
+  out_view->edge_segments = mesh->edge_segments.data();
+  out_view->edge_segment_count = mesh->edge_segments.size() / 2;
+  out_view->edge_shapes = mesh->edge_shapes.data();
+  out_view->edge_first_segment = mesh->edge_first.data();
+  out_view->edge_segment_counts = mesh->edge_segment_count.data();
+  out_view->edge_count = mesh->edge_shapes.size();
+  out_view->vertex_occurrences = mesh->vertex_occurrences.data();
+  out_view->vertex_occurrence_count = mesh->vertex_occurrences.size();
+  out_view->vertex_shapes = mesh->vertex_shapes.data();
+  out_view->vertex_first = mesh->vertex_first.data();
+  out_view->vertex_occurrence_counts = mesh->vertex_occurrence_count.data();
+  out_view->topological_vertex_count = mesh->vertex_shapes.size();
+}
+
+void fc_occt_mesh_free(FcOcctMesh *mesh) noexcept { delete mesh; }
 
 FcOcctStatus sweep_profile(FcOcctSession *session, const FcOcctPlane *plane,
                              const FcOcctSegment *segments,
@@ -1922,35 +1965,32 @@ FcOcctStatus fc_occt_naming_data(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_UNSUPPORTED;
     }
     naming_inventory(record);
-    std::vector<uint64_t> words;
-    if (history) words = record.naming_history;
-    else {
-      if (record.naming_topology.empty()) {
-        // Visit each face boundary once; the index preserves IsSame identity,
-        // including seams with one incident face, without a scan per entity.
-        std::vector<std::vector<uint64_t>> incidence(record.sub_shapes.size());
-        for (size_t f = 0; f < record.sub_shapes.size(); ++f) {
-          const auto &face = record.sub_shapes[f];
-          if (face.ShapeType() != TopAbs_FACE) continue;
-          for (auto kind : {TopAbs_EDGE, TopAbs_VERTEX}) {
-            TopTools_IndexedMapOfShape members;
-            TopExp::MapShapes(face, kind, members);
-            for (int i = 1; i <= members.Extent(); ++i) {
-              const int index = record.sub_shape_ids.FindIndex(members(i));
-              if (!index) throw std::runtime_error("face boundary absent from inventory");
-              incidence[index - 1].push_back(f);
-            }
+    if (!history && record.naming_topology.empty()) {
+      // Visit each face boundary once; the index preserves IsSame identity,
+      // including seams with one incident face, without a scan per entity.
+      std::vector<std::vector<uint64_t>> incidence(record.sub_shapes.size());
+      for (size_t f = 0; f < record.sub_shapes.size(); ++f) {
+        const auto &face = record.sub_shapes[f];
+        if (face.ShapeType() != TopAbs_FACE) continue;
+        for (auto kind : {TopAbs_EDGE, TopAbs_VERTEX}) {
+          TopTools_IndexedMapOfShape members;
+          TopExp::MapShapes(face, kind, members);
+          for (int i = 1; i <= members.Extent(); ++i) {
+            const int index = record.sub_shape_ids.FindIndex(members(i));
+            if (!index) throw std::runtime_error("face boundary absent from inventory");
+            incidence[index - 1].push_back(f);
           }
         }
-        for (size_t i = 0; i < record.sub_shapes.size(); ++i) {
-          const auto kind = naming_kind(record.sub_shapes[i]);
-          record.naming_topology.insert(record.naming_topology.end(), {i, kind, UINT64_MAX});
-          for (auto f : incidence[i])
-            record.naming_topology.insert(record.naming_topology.end(), {i, kind, f});
-        }
       }
-      words = record.naming_topology;
+      for (size_t i = 0; i < record.sub_shapes.size(); ++i) {
+        const auto kind = naming_kind(record.sub_shapes[i]);
+        record.naming_topology.insert(record.naming_topology.end(), {i, kind, UINT64_MAX});
+        for (auto f : incidence[i])
+          record.naming_topology.insert(record.naming_topology.end(), {i, kind, f});
+      }
     }
+    const std::vector<uint64_t> &words =
+        history ? record.naming_history : record.naming_topology;
     *count = words.size();
     if (!capacity) return FC_OCCT_OK;
     if (!out || capacity < words.size()) return FC_OCCT_INVALID_INPUT;
@@ -2181,11 +2221,13 @@ FcOcctStatus fc_occt_surface_axis(FcOcctSession *session, uint64_t shape,
 }
 
 FcOcctStatus fc_occt_encode_shape(FcOcctSession *session, uint64_t shape,
-                                  uint8_t *out_bytes, size_t capacity,
-                                  size_t *out_length,
+                                  FcOcctBytes **out_bytes,
                                   FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
-    if (session == nullptr || out_length == nullptr) {
+    if (out_bytes != nullptr) {
+      *out_bytes = nullptr;
+    }
+    if (session == nullptr || out_bytes == nullptr) {
       write_error(out_error, "fc_occt_encode_shape was given a null argument");
       return FC_OCCT_INVALID_INPUT;
     }
@@ -2200,6 +2242,7 @@ FcOcctStatus fc_occt_encode_shape(FcOcctSession *session, uint64_t shape,
     // under its own deflection, and bundling one here would tie two
     // independent results to a single key.
     std::ostringstream buffer(std::ios::out | std::ios::binary);
+    ++session->pass_counts.bintools_writes;
     BinTools::Write(found->second.shape, buffer, false, false,
                     BinTools_FormatVersion_CURRENT);
     if (!buffer.good()) {
@@ -2207,18 +2250,12 @@ FcOcctStatus fc_occt_encode_shape(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_KERNEL;
     }
     const std::string encoded = buffer.str();
-
-    *out_length = encoded.size();
-    if (capacity == 0) {
-      return FC_OCCT_OK;
+    auto result = std::make_unique<FcOcctBytes>();
+    result->data.resize(encoded.size());
+    if (!encoded.empty()) {
+      std::memcpy(result->data.data(), encoded.data(), encoded.size());
     }
-    if (out_bytes == nullptr || capacity < encoded.size()) {
-      write_error(out_error, "the buffer holds " + std::to_string(capacity) +
-                                 " bytes but the shape needs " +
-                                 std::to_string(encoded.size()));
-      return FC_OCCT_INVALID_INPUT;
-    }
-    std::memcpy(out_bytes, encoded.data(), encoded.size());
+    *out_bytes = result.release();
     return FC_OCCT_OK;
   });
 }
@@ -2278,16 +2315,11 @@ bool well_formed(const TopoDS_Shape &shape) {
 
 static FcOcctStatus read_step_document(
     const Handle(TDocStd_Document)& doc, FcOcctSession *session, const uint8_t *bytes,
-    size_t length, uint8_t *out_buffer, size_t capacity, size_t *out_length,
+    size_t length, FcOcctBytes **out_buffer,
     FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
-    // The first call of the two-call protocol only measures, and measuring
-    // must not change anything. Registering a shape per definition on the
-    // sizing pass would leak one whole scene per import — which is exactly
-    // what the tests found. Identifiers are fixed width, so the length is the
-    // same either way and the caller's second call still fits.
-    const bool measuring = capacity == 0;
     ImportShapes imported_shapes(session);
+    ++session->pass_counts.step_transfers;
 
     // Open CASCADE prints to stdout by default, which would end up in
     // whatever the host application does with its own output. Done once for
@@ -2334,17 +2366,9 @@ static FcOcctStatus read_step_document(
       // rejected import still carries what was noticed before it stopped.
       put<uint32_t>(encoded, diagnostic_count);
       encoded.insert(encoded.end(), diagnostics.begin(), diagnostics.end());
-      *out_length = encoded.size();
-      if (capacity == 0) {
-        return FC_OCCT_OK;
-      }
-      if (out_buffer == nullptr || capacity < encoded.size()) {
-        write_error(out_error, "the buffer holds " + std::to_string(capacity) +
-                                   " bytes but the import needs " +
-                                   std::to_string(encoded.size()));
-        return FC_OCCT_INVALID_INPUT;
-      }
-      std::memcpy(out_buffer, encoded.data(), encoded.size());
+      auto result = std::make_unique<FcOcctBytes>();
+      result->data = std::move(encoded);
+      *out_buffer = result.release();
       if (keep) {
         imported_shapes.commit();
       }
@@ -2456,13 +2480,7 @@ static FcOcctStatus read_step_document(
         }
       }
 
-      if (measuring) {
-        // A number of the right width and no session entry behind it. The
-        // caller never sees this buffer.
-        entry.id = static_cast<uint64_t>(definitions.size() + 1);
-      } else {
-        entry.id = session->next_shape++;
-      }
+      entry.id = session->next_shape++;
 
       definitions.push_back(std::move(entry));
       return static_cast<uint32_t>(definitions.size() - 1);
@@ -2531,10 +2549,8 @@ static FcOcctStatus read_step_document(
     // freshly transferred document. Finish all of them before registering any,
     // so a later definition never modifies a published edge. Preparing parts
     // first also preserves the stored representation at their local location.
-    if (!measuring) {
-      for (auto it = definitions.rbegin(); it != definitions.rend(); ++it) {
-        if (!it->record.shape.IsNull()) prepare_result(it->record, {}, [] {});
-      }
+    for (auto it = definitions.rbegin(); it != definitions.rend(); ++it) {
+      if (!it->record.shape.IsNull()) prepare_result(it->record, {}, [] {});
     }
 
     // What identifies each definition in the file, as opposed to in this
@@ -2615,10 +2631,8 @@ static FcOcctStatus read_step_document(
 
     put<uint32_t>(encoded, static_cast<uint32_t>(definitions.size()));
     for (std::size_t i = 0; i < definitions.size(); ++i) {
-      if (!measuring) {
-        imported_shapes.remember(definitions[i].id);
-        session->shapes.emplace(definitions[i].id, std::move(definitions[i].record));
-      }
+      imported_shapes.remember(definitions[i].id);
+      session->shapes.emplace(definitions[i].id, std::move(definitions[i].record));
       put<uint64_t>(encoded, definitions[i].id);
       put_text(encoded, label_name(definitions[i].label));
       put<uint32_t>(encoded, definitions[i].solids);
@@ -2634,11 +2648,13 @@ static FcOcctStatus read_step_document(
 
 FcOcctStatus ferritecad::import_step(
     Handle(TDocStd_Application) *observed, FcOcctSession *session, const uint8_t *bytes,
-    size_t length, uint8_t *out_buffer, size_t capacity, size_t *out_length,
+    size_t length, FcOcctBytes **out_buffer,
     FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
-    if (session == nullptr || bytes == nullptr || out_length == nullptr ||
-        (capacity > 0 && out_buffer == nullptr)) {
+    if (out_buffer != nullptr) {
+      *out_buffer = nullptr;
+    }
+    if (session == nullptr || bytes == nullptr || out_buffer == nullptr) {
       write_error(out_error, "fc_occt_import_step was given a null argument");
       return FC_OCCT_INVALID_INPUT;
     }
@@ -2662,7 +2678,7 @@ FcOcctStatus ferritecad::import_step(
     // NewDocument registers the document and the document retains its application.
     // The reader converts every exception to a status before releasing that pair.
     const auto result = read_step_document(doc, session, bytes, length, out_buffer,
-                                           capacity, out_length, out_error);
+                                           out_error);
     app->Close(doc);
     if (observed != nullptr) {
       *observed = app;
@@ -2673,11 +2689,10 @@ FcOcctStatus ferritecad::import_step(
 
 extern "C" {
 FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
-                                 size_t length, uint8_t *out_buffer,
-                                 size_t capacity, size_t *out_length,
+                                 size_t length, FcOcctBytes **out_buffer,
                                  FcOcctError *out_error) noexcept {
   return ferritecad::import_step(nullptr, session, bytes, length, out_buffer,
-                                 capacity, out_length, out_error);
+                                 out_error);
 }
 
 // Collect history while the single builder for the complete edge set is alive.
@@ -3078,17 +3093,13 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
 FcOcctStatus fc_occt_tessellate(
     FcOcctSession *session, uint64_t shape, double linear_deflection,
     double angular_deflection, uint8_t relative, FcOcctCancelFn cancel,
-    void *cancel_context, float *out_positions, float *out_normals,
-    size_t vertex_capacity, uint32_t *out_indices, size_t index_capacity,
-    uint64_t *out_face_shapes, uint32_t *out_face_first,
-    uint32_t *out_face_index_count, size_t face_capacity,
-    FcOcctEdgeBuffers *out_edges, FcOcctVertexBuffers *out_corners,
-    size_t *out_vertex_count, size_t *out_index_count, size_t *out_face_count,
+    void *cancel_context, FcOcctMesh **out_mesh,
     FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
-    if (session == nullptr || out_vertex_count == nullptr ||
-        out_index_count == nullptr || out_face_count == nullptr ||
-        out_edges == nullptr || out_corners == nullptr) {
+    if (out_mesh != nullptr) {
+      *out_mesh = nullptr;
+    }
+    if (session == nullptr || out_mesh == nullptr) {
       write_error(out_error, "fc_occt_tessellate was given a null argument");
       return FC_OCCT_INVALID_INPUT;
     }
@@ -3122,24 +3133,42 @@ FcOcctStatus fc_occt_tessellate(
     // and 28 on a fresh shape. Every request must depend on its own parameters,
     // not on which picture happened to be drawn first.
     BRepTools::Clean(record.shape);
+    // Clean transient triangulation on every exit path (success, error,
+    // cancellation, or exception) so drawing cannot affect later serialisation
+    // or a subsequent tessellation.
+    struct CleanGuard {
+      TopoDS_Shape &shape;
+      ~CleanGuard() noexcept {
+        try {
+          BRepTools::Clean(shape);
+        } catch (...) {
+        }
+      }
+    } clean_on_exit{record.shape};
 
-    // The three public controls are explicit, and parallelism is disabled for
-    // reproducibility. The remaining OCCT defaults are covered by the kernel
-    // build identity and therefore by every mesh cache key.
+    // The three public controls are explicit. Face discretisation runs in
+    // parallel because each face is meshed independently, while TopExp_Explorer
+    // below packs faces in fixed topological order. Cross-OS tests verify that
+    // parallel and serial runs produce bit-identical meshes. The remaining OCCT
+    // defaults are covered by the kernel build identity and therefore by every
+    // mesh cache key.
     BRepMesh_IncrementalMesh mesher;
     mesher.SetShape(record.shape);
     IMeshTools_Parameters parameters;
     parameters.Deflection = linear_deflection;
     parameters.Angle = angular_deflection;
-    parameters.Relative = relative != 0 ? Standard_True : Standard_False;
-    parameters.InParallel = Standard_False;
+    parameters.Relative = relative != 0;
+    parameters.InParallel = !session->force_serial_mesh;
     mesher.ChangeParameters() = parameters;
+    ++session->pass_counts.mesh_performs;
+    if (mesher.ChangeParameters().InParallel) {
+      ++session->pass_counts.mesh_in_parallel;
+    }
     mesher.Perform(indicator->Start());
 
     const Standard_Integer mesh_status = mesher.GetStatusFlags();
     if ((mesh_status & IMeshData_UserBreak) != 0 ||
         cancelled(cancel, cancel_context)) {
-      BRepTools::Clean(record.shape);
       return FC_OCCT_CANCELLED;
     }
     const Standard_Integer bad_status =
@@ -3147,18 +3176,18 @@ FcOcctStatus fc_occt_tessellate(
         IMeshData_Failure | IMeshData_UnorientedWire |
         IMeshData_TooFewPoints;
     if ((mesh_status & bad_status) != 0) {
-      BRepTools::Clean(record.shape);
       write_error(out_error, "Open CASCADE could not tessellate every face; status " +
                                  std::to_string(mesh_status));
       return FC_OCCT_INCOMPLETE_FACE_TESSELLATION;
     }
 
-    std::vector<float> positions;
-    std::vector<float> normals;
-    std::vector<uint32_t> indices;
-    std::vector<uint64_t> face_shapes;
-    std::vector<uint32_t> face_first;
-    std::vector<uint32_t> face_index_count;
+    auto result = std::make_unique<FcOcctMesh>();
+    auto &positions = result->positions;
+    auto &normals = result->normals;
+    auto &indices = result->indices;
+    auto &face_shapes = result->face_shapes;
+    auto &face_first = result->face_first;
+    auto &face_index_count = result->face_index_count;
 
     // What each face contributed to the packed vertices, kept so an edge's
     // polyline of face-local nodes can be resolved to the same vertices the
@@ -3181,7 +3210,6 @@ FcOcctStatus fc_occt_tessellate(
       if (triangulation.IsNull() || triangulation->NbTriangles() == 0) {
         // Omitting this face would return a plausible mesh with a hole in it.
         // There is no honest successful representation of that result.
-        BRepTools::Clean(record.shape);
         write_error(out_error,
                     "Open CASCADE produced no triangles for one of the shape's faces");
         return FC_OCCT_INCOMPLETE_FACE_TESSELLATION;
@@ -3190,7 +3218,6 @@ FcOcctStatus fc_occt_tessellate(
       const gp_Trsf transform = location.Transformation();
       const TopAbs_Orientation orientation = face.Orientation();
       if (orientation != TopAbs_FORWARD && orientation != TopAbs_REVERSED) {
-        BRepTools::Clean(record.shape);
         write_error(out_error,
                     "a meshed face has neither FORWARD nor REVERSED orientation");
         return FC_OCCT_KERNEL;
@@ -3201,7 +3228,6 @@ FcOcctStatus fc_occt_tessellate(
       const size_t max_index =
           static_cast<size_t>(std::numeric_limits<uint32_t>::max());
       if (node_count < 0 || static_cast<size_t>(node_count) > max_index - vertex_count) {
-        BRepTools::Clean(record.shape);
         write_error(out_error, "the tessellation has more vertices than uint32 can index");
         return FC_OCCT_KERNEL;
       }
@@ -3222,7 +3248,6 @@ FcOcctStatus fc_occt_tessellate(
 
       for (int t = 1; t <= triangulation->NbTriangles(); ++t) {
         if ((t & 1023) == 0 && cancelled(cancel, cancel_context)) {
-          BRepTools::Clean(record.shape);
           return FC_OCCT_CANCELLED;
         }
         int a = 0;
@@ -3231,12 +3256,10 @@ FcOcctStatus fc_occt_tessellate(
         triangulation->Triangle(t).Get(a, b, c);
         if (a < 1 || a > node_count || b < 1 || b > node_count || c < 1 ||
             c > node_count) {
-          BRepTools::Clean(record.shape);
           write_error(out_error, "Open CASCADE produced a triangle with an invalid node");
           return FC_OCCT_KERNEL;
         }
         if (indices.size() > max_index - 3) {
-          BRepTools::Clean(record.shape);
           write_error(out_error, "the tessellation has more indices than uint32 can address");
           return FC_OCCT_KERNEL;
         }
@@ -3316,10 +3339,10 @@ FcOcctStatus fc_occt_tessellate(
     // FORWARD in one face and REVERSED in the other is still one edge. That is
     // the same rule ShapeRecord::remember applies, which is what keeps the
     // identifier handed to the caller single as well.
-    std::vector<uint32_t> edge_segments;
-    std::vector<uint64_t> edge_shapes;
-    std::vector<uint32_t> edge_first;
-    std::vector<uint32_t> edge_segment_count;
+    auto &edge_segments = result->edge_segments;
+    auto &edge_shapes = result->edge_shapes;
+    auto &edge_first = result->edge_first;
+    auto &edge_segment_count = result->edge_segment_count;
 
     TopTools_IndexedMapOfShape meshed_index;
     for (const MeshedFace &entry : meshed) {
@@ -3332,7 +3355,6 @@ FcOcctStatus fc_occt_tessellate(
 
     for (int e = 1; e <= edge_faces.Extent(); ++e) {
       if ((e & 255) == 0 && cancelled(cancel, cancel_context)) {
-        BRepTools::Clean(record.shape);
         return FC_OCCT_CANCELLED;
       }
       const TopoDS_Edge edge = TopoDS::Edge(edge_faces.FindKey(e));
@@ -3365,7 +3387,6 @@ FcOcctStatus fc_occt_tessellate(
           // Measured to happen on none of the shapes this bridge is built
           // for. If it ever does, the honest answer is that this mesh cannot
           // say where its edges are, not a wireframe with a piece missing.
-          BRepTools::Clean(record.shape);
           write_error(out_error,
                       "Open CASCADE meshed a face without recording where one "
                       "of its edges runs across the triangulation");
@@ -3379,7 +3400,6 @@ FcOcctStatus fc_occt_tessellate(
           const int node = polyline->Nodes().Value(polyline->Nodes().Lower() +
                                                    n - 1);
           if (node < 1 || node > node_total) {
-            BRepTools::Clean(record.shape);
             write_error(out_error,
                         "an edge polyline names a node outside the "
                         "triangulation of the face it lies on");
@@ -3388,7 +3408,6 @@ FcOcctStatus fc_occt_tessellate(
           const uint32_t vertex = owner.base + static_cast<uint32_t>(node - 1);
           if (n > 1) {
             if (edge_segments.size() > std::numeric_limits<size_t>::max() - 2) {
-              BRepTools::Clean(record.shape);
               write_error(out_error, "the tessellation has more edge segments "
                                      "than can be addressed");
               return FC_OCCT_KERNEL;
@@ -3402,7 +3421,6 @@ FcOcctStatus fc_occt_tessellate(
 
       const size_t count = edge_segments.size() / 2 - first_segment;
       if (count == 0) {
-        BRepTools::Clean(record.shape);
         write_error(out_error,
                     "Open CASCADE recorded an edge polyline with no segment in "
                     "it, so that edge is named but nowhere");
@@ -3411,7 +3429,6 @@ FcOcctStatus fc_occt_tessellate(
       const size_t max_u32 =
           static_cast<size_t>(std::numeric_limits<uint32_t>::max());
       if (first_segment > max_u32 || count > max_u32) {
-        BRepTools::Clean(record.shape);
         write_error(out_error,
                     "the tessellation has more edge segments than uint32 can "
                     "count");
@@ -3465,7 +3482,6 @@ FcOcctStatus fc_occt_tessellate(
             continue;
           }
           if (end.second < 1 || end.second > node_total) {
-            BRepTools::Clean(record.shape);
             write_error(out_error,
                         "an edge polyline names a node outside the "
                         "triangulation of the face it lies on");
@@ -3481,10 +3497,10 @@ FcOcctStatus fc_occt_tessellate(
       }
     }
 
-    std::vector<uint32_t> corner_occurrences;
-    std::vector<uint64_t> corner_shapes;
-    std::vector<uint32_t> corner_first;
-    std::vector<uint32_t> corner_count;
+    auto &corner_occurrences = result->vertex_occurrences;
+    auto &corner_shapes = result->vertex_shapes;
+    auto &corner_first = result->vertex_first;
+    auto &corner_count = result->vertex_occurrence_count;
     for (const auto &entry : corner_nodes) {
       if (entry.second.empty()) {
         continue;
@@ -3493,7 +3509,6 @@ FcOcctStatus fc_occt_tessellate(
       if (first > static_cast<size_t>(std::numeric_limits<uint32_t>::max()) ||
           entry.second.size() >
               static_cast<size_t>(std::numeric_limits<uint32_t>::max())) {
-        BRepTools::Clean(record.shape);
         write_error(out_error, "the tessellation has more vertex occurrences "
                                "than uint32 can count");
         return FC_OCCT_KERNEL;
@@ -3505,85 +3520,7 @@ FcOcctStatus fc_occt_tessellate(
       corner_count.push_back(static_cast<uint32_t>(entry.second.size()));
     }
 
-    // Do not let drawing change later serialisation or the next tessellation.
-    // Positions, normals and face identities above are already caller-owned.
-    BRepTools::Clean(record.shape);
-
-    *out_vertex_count = positions.size() / 3;
-    *out_index_count = indices.size();
-    *out_face_count = face_shapes.size();
-    out_edges->out_segment_count = edge_segments.size() / 2;
-    out_edges->out_edge_count = edge_shapes.size();
-    out_corners->out_occurrence_count = corner_occurrences.size();
-    out_corners->out_vertex_count = corner_shapes.size();
-
-    if (vertex_capacity == 0 && index_capacity == 0 && face_capacity == 0 &&
-        out_edges->segment_capacity == 0 && out_edges->edge_capacity == 0 &&
-        out_corners->occurrence_capacity == 0 &&
-        out_corners->vertex_capacity == 0) {
-      return FC_OCCT_OK;
-    }
-    if (vertex_capacity < positions.size() / 3 ||
-        index_capacity < indices.size() || face_capacity < face_shapes.size() ||
-        out_edges->segment_capacity < edge_segments.size() / 2 ||
-        out_edges->edge_capacity < edge_shapes.size() ||
-        out_corners->occurrence_capacity < corner_occurrences.size() ||
-        out_corners->vertex_capacity < corner_shapes.size()) {
-      write_error(out_error, "the mesh buffers are too small: " +
-                                 std::to_string(positions.size() / 3) +
-                                 " vertices, " + std::to_string(indices.size()) +
-                                 " indices, " + std::to_string(face_shapes.size()) +
-                                 " faces, " +
-                                 std::to_string(edge_segments.size() / 2) +
-                                 " edge segments and " +
-                                 std::to_string(edge_shapes.size()) +
-                                 " edges, " +
-                                 std::to_string(corner_occurrences.size()) +
-                                 " vertex occurrences and " +
-                                 std::to_string(corner_shapes.size()) +
-                                 " topological vertices are needed");
-      return FC_OCCT_INVALID_INPUT;
-    }
-    if (out_positions == nullptr || out_normals == nullptr ||
-        out_indices == nullptr || out_face_shapes == nullptr ||
-        out_face_first == nullptr || out_face_index_count == nullptr ||
-        out_edges->segments == nullptr || out_edges->edge_shapes == nullptr ||
-        out_edges->edge_first_segment == nullptr ||
-        out_edges->edge_segment_count == nullptr ||
-        out_corners->occurrences == nullptr ||
-        out_corners->vertex_shapes == nullptr ||
-        out_corners->vertex_first == nullptr ||
-        out_corners->vertex_occurrence_count == nullptr) {
-      write_error(out_error,
-                  "fc_occt_tessellate was given capacity but no buffer");
-      return FC_OCCT_INVALID_INPUT;
-    }
-
-    std::memcpy(out_positions, positions.data(), positions.size() * sizeof(float));
-    std::memcpy(out_normals, normals.data(), normals.size() * sizeof(float));
-    std::memcpy(out_indices, indices.data(), indices.size() * sizeof(uint32_t));
-    std::memcpy(out_face_shapes, face_shapes.data(),
-                face_shapes.size() * sizeof(uint64_t));
-    std::memcpy(out_face_first, face_first.data(),
-                face_first.size() * sizeof(uint32_t));
-    std::memcpy(out_face_index_count, face_index_count.data(),
-                face_index_count.size() * sizeof(uint32_t));
-    std::memcpy(out_edges->segments, edge_segments.data(),
-                edge_segments.size() * sizeof(uint32_t));
-    std::memcpy(out_edges->edge_shapes, edge_shapes.data(),
-                edge_shapes.size() * sizeof(uint64_t));
-    std::memcpy(out_edges->edge_first_segment, edge_first.data(),
-                edge_first.size() * sizeof(uint32_t));
-    std::memcpy(out_edges->edge_segment_count, edge_segment_count.data(),
-                edge_segment_count.size() * sizeof(uint32_t));
-    std::memcpy(out_corners->occurrences, corner_occurrences.data(),
-                corner_occurrences.size() * sizeof(uint32_t));
-    std::memcpy(out_corners->vertex_shapes, corner_shapes.data(),
-                corner_shapes.size() * sizeof(uint64_t));
-    std::memcpy(out_corners->vertex_first, corner_first.data(),
-                corner_first.size() * sizeof(uint32_t));
-    std::memcpy(out_corners->vertex_occurrence_count, corner_count.data(),
-                corner_count.size() * sizeof(uint32_t));
+    *out_mesh = result.release();
     return FC_OCCT_OK;
   });
 }
@@ -3591,11 +3528,14 @@ FcOcctStatus fc_occt_tessellate(
 FcOcctStatus fc_occt_encode_shape_named(FcOcctSession *session, uint64_t shape,
                                         const uint64_t *sub_shapes,
                                         size_t sub_shape_count,
-                                        uint32_t *out_slots, uint8_t *out_bytes,
-                                        size_t capacity, size_t *out_length,
+                                        uint32_t *out_slots,
+                                        FcOcctBytes **out_bytes,
                                         FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
-    if (session == nullptr || out_length == nullptr ||
+    if (out_bytes != nullptr) {
+      *out_bytes = nullptr;
+    }
+    if (session == nullptr || out_bytes == nullptr ||
         (sub_shape_count > 0 && (sub_shapes == nullptr || out_slots == nullptr))) {
       write_error(out_error,
                   "fc_occt_encode_shape_named was given a null argument");
@@ -3606,6 +3546,14 @@ FcOcctStatus fc_occt_encode_shape_named(FcOcctSession *session, uint64_t shape,
       write_error(out_error, "shape " + std::to_string(shape) +
                                  " was released or never existed");
       return FC_OCCT_UNKNOWN_HANDLE;
+    }
+
+    // Build one membership index of the shape's current sub-shapes so each
+    // requested sub-shape is verified in O(1) by IsSame identity rather than
+    // scanning the whole shape per entry.
+    TopTools_IndexedMapOfShape owned;
+    if (sub_shape_count > 0) {
+      TopExp::MapShapes(found->second.shape, owned);
     }
 
     // The archive is written down deliberately rather than discovered: the
@@ -3628,15 +3576,7 @@ FcOcctStatus fc_occt_encode_shape_named(FcOcctSession *session, uint64_t shape,
       // A stale identifier could name a sub-shape of some earlier result. An
       // archive whose entries are not part of the shape it archives would
       // hand back faces of the wrong solid.
-      bool contained = false;
-      for (TopExp_Explorer it(found->second.shape, sub_shape.ShapeType());
-           it.More(); it.Next()) {
-        if (it.Current().IsSame(sub_shape)) {
-          contained = true;
-          break;
-        }
-      }
-      if (!contained) {
+      if (sub_shape.IsNull() || !owned.Contains(sub_shape)) {
         write_error(out_error, "sub-shape " + std::to_string(sub_id) +
                                    " is not part of the shape being archived");
         return FC_OCCT_INVALID_INPUT;
@@ -3647,6 +3587,7 @@ FcOcctStatus fc_occt_encode_shape_named(FcOcctSession *session, uint64_t shape,
     }
 
     std::ostringstream buffer(std::ios::out | std::ios::binary);
+    ++session->pass_counts.bintools_writes;
     BinTools::Write(archive, buffer, false, false,
                     BinTools_FormatVersion_CURRENT);
     if (!buffer.good()) {
@@ -3654,18 +3595,12 @@ FcOcctStatus fc_occt_encode_shape_named(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_KERNEL;
     }
     const std::string encoded = buffer.str();
-
-    *out_length = encoded.size();
-    if (capacity == 0) {
-      return FC_OCCT_OK;
+    auto result = std::make_unique<FcOcctBytes>();
+    result->data.resize(encoded.size());
+    if (!encoded.empty()) {
+      std::memcpy(result->data.data(), encoded.data(), encoded.size());
     }
-    if (out_bytes == nullptr || capacity < encoded.size()) {
-      write_error(out_error, "the buffer holds " + std::to_string(capacity) +
-                                 " bytes but the archive needs " +
-                                 std::to_string(encoded.size()));
-      return FC_OCCT_INVALID_INPUT;
-    }
-    std::memcpy(out_bytes, encoded.data(), encoded.size());
+    *out_bytes = result.release();
     return FC_OCCT_OK;
   });
 }

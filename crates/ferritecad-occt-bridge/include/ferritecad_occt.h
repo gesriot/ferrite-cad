@@ -3,11 +3,11 @@
  * The flat C ABI between FerriteCAD and Open CASCADE.
  *
  * Everything Rust knows about OCCT passes through this header. No OCCT type,
- * template, handle or header appears in it, and nothing here allocates on
- * behalf of the caller: buffers are supplied by the caller and errors are
- * written into a caller-owned struct. That removes ownership questions from
- * the boundary entirely — there is nothing to free and no allocator to agree
- * on.
+ * template, handle or header appears in it. Fixed-size results and errors are
+ * written into caller-owned structs; variable-length single-pass results
+ * (FcOcctBytes, FcOcctMesh) are allocated by the bridge and released through
+ * their matching *_free functions so expensive operations never run twice just
+ * to learn output lengths.
  *
  * Every function is noexcept. A C++ exception unwinding into Rust is undefined
  * behaviour, not a rough edge, so each entry point catches Standard_Failure,
@@ -118,78 +118,65 @@ enum {
 /* An opaque kernel session. Shapes belong to the session that made them. */
 typedef struct FcOcctSession FcOcctSession;
 
-/*
- * Where fc_occt_tessellate writes which topological edge draws which segments.
- *
- * A struct rather than six more positional parameters. fc_occt_tessellate had
- * already reached the length at which an argument list stops being checkable
- * by eye, and a caller that transposed two same-typed pointers would get a
- * silently wrong wireframe rather than a compiler error.
- *
- * Caller-owned throughout, like every other buffer here, and read with the
- * same two-call protocol: zero capacities fill in the counts and write no
- * data, then a second call with buffers that size fills them.
- *
- * `segments` holds two vertex indices per segment, into the same vertices the
- * triangles use, and `segment_capacity` counts segments rather than indices.
- * `edge_shapes` receives one session-local sub-shape identifier per
- * topological edge, and `edge_first_segment` / `edge_segment_count` say which
- * run of segments that edge owns. The runs are contiguous, in edge order, and
- * cover every segment exactly once.
- */
-typedef struct FcOcctEdgeBuffers {
-  uint32_t *segments;
-  size_t segment_capacity;
-  uint64_t *edge_shapes;
-  uint32_t *edge_first_segment;
-  uint32_t *edge_segment_count;
-  size_t edge_capacity;
-  /* Always written, on both calls. */
-  size_t out_segment_count;
-  size_t out_edge_count;
-} FcOcctEdgeBuffers;
+/* An opaque bridge-owned byte buffer returned by single-pass encoders and STEP
+ * import. Release with fc_occt_bytes_free. */
+typedef struct FcOcctBytes FcOcctBytes;
+
+/* An opaque bridge-owned tessellation returned by fc_occt_tessellate. Inspect
+ * with fc_occt_mesh_view and release with fc_occt_mesh_free. */
+typedef struct FcOcctMesh FcOcctMesh;
 
 /*
- * Where fc_occt_tessellate writes which packed positions are which corner.
+ * Borrowed read-only view of an FcOcctMesh. Pointers stay valid until
+ * fc_occt_mesh_free is called on the owning handle.
  *
- * A B-Rep vertex is one point of the model and several points of the mesh:
- * every face meeting there carries its own copy. So this is one identifier per
- * topological vertex and a run of packed positions for each, never a partition
- * of the positions: most nodes of a tessellation lie inside a face and are no
- * B-Rep vertex at all.
+ * `vertex_count` counts vertices (`positions` and `normals` each hold
+ * `vertex_count * 3` floats). Vertices are never shared between faces, so
+ * every triangle belongs to exactly one face range.
  *
- * The association is read from topology, not from coordinates. For each edge
- * lying on a meshed face, BRep_Tool::PolygonOnTriangulation gives that edge's
- * run of nodes across the face, and TopExp::Vertices gives the edge's two ends;
- * the first and last node of the run are those two ends.
+ * `edge_segments` holds two vertex indices per segment (`edge_segment_count`
+ * segments), into the same vertices the triangles use. `edge_shapes` holds one
+ * session-local sub-shape identifier per topological edge, and
+ * `edge_first_segment` / `edge_segment_counts` say which contiguous run of
+ * segments that edge owns.
  *
- * Two details are measured rather than assumed, on OCCT 7.9.3 over a plate, a
- * cylinder, a half cylinder, a sphere, a torus, a filleted and a shelled plate
- * and five STEP files:
+ * `vertex_occurrences` holds packed position indices for B-Rep vertices
+ * (corners). A B-Rep vertex is one point of the model and several points of
+ * the mesh, because every face meeting there carries its own copy. The
+ * association is read from topology via BRep_Tool::PolygonOnTriangulation and
+ * TopExp::Vertices:
  *
- *   * the location is load-bearing. Asked without it, every association on the
- *     two assembly files is lost, 30 of 30 and 96 of 96.
- *   * the run follows the edge's own sense, not the face's use of it. Of the
- *     edge uses that are REVERSED in their face, reading the ends face-relative
- *     puts the first node at the wrong end in every single case measured.
+ *   * the face's location is load-bearing (dropping it loses every association
+ *     on assembly fixtures);
+ *   * the polyline follows the edge's own sense, not the face's use of it.
  *
- * Caller-owned and read with the same two-call protocol as everything else.
- * `occurrences` holds packed position indices; `vertex_shapes` receives one
- * session-local identifier per topological vertex, and `vertex_first` /
- * `vertex_occurrence_count` say which run of occurrences that vertex owns. The
- * runs are contiguous, in vertex order, and cover every occurrence exactly.
+ * `vertex_shapes` holds one session-local identifier per topological vertex,
+ * and `vertex_first` / `vertex_occurrence_counts` say which contiguous run of
+ * `vertex_occurrences` that vertex owns.
  */
-typedef struct FcOcctVertexBuffers {
-  uint32_t *occurrences;
-  size_t occurrence_capacity;
-  uint64_t *vertex_shapes;
-  uint32_t *vertex_first;
-  uint32_t *vertex_occurrence_count;
-  size_t vertex_capacity;
-  /* Always written, on both calls. */
-  size_t out_occurrence_count;
-  size_t out_vertex_count;
-} FcOcctVertexBuffers;
+typedef struct FcOcctMeshView {
+  const float *positions;
+  const float *normals;
+  size_t vertex_count;
+  const uint32_t *indices;
+  size_t index_count;
+  const uint64_t *face_shapes;
+  const uint32_t *face_first;
+  const uint32_t *face_index_count;
+  size_t face_count;
+  const uint32_t *edge_segments;
+  size_t edge_segment_count;
+  const uint64_t *edge_shapes;
+  const uint32_t *edge_first_segment;
+  const uint32_t *edge_segment_counts;
+  size_t edge_count;
+  const uint32_t *vertex_occurrences;
+  size_t vertex_occurrence_count;
+  const uint64_t *vertex_shapes;
+  const uint32_t *vertex_first;
+  const uint32_t *vertex_occurrence_counts;
+  size_t topological_vertex_count;
+} FcOcctMeshView;
 
 #ifdef __cplusplus
 #define FC_OCCT_NOEXCEPT noexcept
@@ -207,6 +194,16 @@ FcOcctStatus fc_occt_session_create(FcOcctSession **out_session,
 
 /* Destroys a session and every shape it still holds. Null is accepted. */
 void fc_occt_session_destroy(FcOcctSession *session) FC_OCCT_NOEXCEPT;
+
+/* Accessors and destructors for bridge-owned single-pass result handles.
+ * Null is accepted by every function here. */
+const uint8_t *fc_occt_bytes_data(const FcOcctBytes *bytes) FC_OCCT_NOEXCEPT;
+size_t fc_occt_bytes_len(const FcOcctBytes *bytes) FC_OCCT_NOEXCEPT;
+void fc_occt_bytes_free(FcOcctBytes *bytes) FC_OCCT_NOEXCEPT;
+
+void fc_occt_mesh_view(const FcOcctMesh *mesh,
+                       FcOcctMeshView *out_view) FC_OCCT_NOEXCEPT;
+void fc_occt_mesh_free(FcOcctMesh *mesh) FC_OCCT_NOEXCEPT;
 
 /* Collects the result facts: solid count, smallest member volume, member validity,
  * free lower-dimensional shapes and a null shape. Classification is separate. */
@@ -459,10 +456,10 @@ FcOcctStatus fc_occt_shape_stats(FcOcctSession *session, uint64_t shape,
                                  FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /*
- * Serialises a shape into Open CASCADE's binary B-Rep form.
+ * Serialises a shape into Open CASCADE's binary B-Rep form in a single pass.
  *
- * Call with `capacity` 0 to learn the length, then again with a buffer that
- * size, as with the face queries.
+ * On success `*out_bytes` receives a bridge-owned buffer; release it with
+ * `fc_occt_bytes_free`. On failure `*out_bytes` is set to null.
  *
  * The bytes are Open CASCADE's own and carry no FerriteCAD framing; the caller
  * adds its version, length and integrity check. Triangulation is deliberately
@@ -471,8 +468,7 @@ FcOcctStatus fc_occt_shape_stats(FcOcctSession *session, uint64_t shape,
  * together.
  */
 FcOcctStatus fc_occt_encode_shape(FcOcctSession *session, uint64_t shape,
-                                  uint8_t *out_bytes, size_t capacity,
-                                  size_t *out_length,
+                                  FcOcctBytes **out_bytes,
                                   FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /*
@@ -497,11 +493,11 @@ FcOcctStatus fc_occt_decode_shape(FcOcctSession *session,
  * that took a path would have to grow its own opinions about encodings,
  * permissions and what happens when the file changes underneath it.
  *
- * The result is one buffer in FerriteCAD's own encoding, read back with the
- * usual two-call protocol: pass a zero capacity to learn the length, then
- * call again. A tree with names in it does not fit a handful of parallel
- * arrays without inventing a second protocol, so it is written down once and
- * parsed on the other side.
+ * The result is one bridge-owned buffer in FerriteCAD's own encoding,
+ * produced in a single pass; release `*out_buffer` with `fc_occt_bytes_free`.
+ * A tree with names in it does not fit a handful of parallel arrays without
+ * inventing a second protocol, so it is written down once and parsed on the
+ * other side.
  *
  * The encoding, all little-endian, is:
  *
@@ -550,10 +546,9 @@ FcOcctStatus fc_occt_decode_shape(FcOcctSession *session,
  * not the same as a sound one, and a flag would collapse that distinction
  * exactly where it matters.
  */
-FcOcctStatus fc_occt_import_step(
-    FcOcctSession *session, const uint8_t *bytes, size_t length,
-    uint8_t *out_buffer, size_t capacity, size_t *out_length,
-    FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
+                                 size_t length, FcOcctBytes **out_buffer,
+                                 FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /*
  * Rounds a nonempty set of target edges in one builder at one finite positive
@@ -643,19 +638,23 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
                                     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /*
- * Triangulates a shape, reporting which face each triangle belongs to.
+ * Triangulates a shape in a single pass, reporting which face, edge and vertex
+ * each element belongs to.
  *
- * Two calls. Pass zero capacities to learn the three counts, then call again
- * with buffers that large. Both calls mesh from a clean shape. Open CASCADE
- * otherwise reuses a prior finer triangulation for a later coarse request,
- * making the result depend on call order rather than these parameters. The
- * bridge removes transient triangulation before and after each call.
- * `relative` is the fixed-width boolean 0 or 1; every other value is refused.
+ * On success `*out_mesh` receives a bridge-owned result handle; read its
+ * arrays with `fc_occt_mesh_view` and release it with `fc_occt_mesh_free`. On
+ * failure or cancellation `*out_mesh` is set to null and nothing is leaked.
  *
- * `vertex_capacity` counts vertices, not floats; `out_positions` and
- * `out_normals` each need three floats per vertex. Vertices are never shared
- * between faces, so every triangle belongs to exactly one range and a caller
- * can draw one face without touching another's data.
+ * Every call meshes from a clean shape and removes transient triangulation on
+ * exit (including error and cancel paths). Open CASCADE otherwise reuses a
+ * prior finer triangulation for a later coarse request, making the result
+ * depend on call order rather than these parameters, and retained
+ * triangulation alters later B-Rep serialisation. `relative` is the
+ * fixed-width boolean 0 or 1; every other value is refused.
+ *
+ * Vertices are never shared between faces, so every triangle belongs to
+ * exactly one range and a caller can draw one face without touching another's
+ * data.
  *
  * The face of each range is reported as a sub-shape identifier of this
  * session, the same kind `fc_occt_extrude` hands out, so a caller that already
@@ -676,13 +675,8 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
  * 32 times for a six-faced box on 7.9.3 — so `cancel` can stop this operation
  * partway rather than only between operations.
  *
- * `edges` reports which topological edge draws which segments, and must not be
- * null: an adapter that could not be told would have to fall back on joining
- * vertices that happen to be close, which is how a wireframe comes to claim
- * edges the model does not have.
- *
- * That association comes from BRep_Tool::PolygonOnTriangulation, which stores
- * a polyline of triangulation nodes for each edge of each face. Measured on
+ * Edge segments come from BRep_Tool::PolygonOnTriangulation, which stores a
+ * polyline of triangulation nodes for each edge of each face. Measured on
  * 7.9.3 across a prism, a half cylinder, a cylinder, a sphere, a torus, a
  * filleted plate, a shelled plate and five STEP fixtures: of 205 topological
  * edges and 403 edge-face sides, every side had a polygon, and no polygon
@@ -705,22 +699,17 @@ FcOcctStatus fc_occt_shape_is_valid(FcOcctSession *session, uint64_t shape,
 FcOcctStatus fc_occt_tessellate(
     FcOcctSession *session, uint64_t shape, double linear_deflection,
     double angular_deflection, uint8_t relative, FcOcctCancelFn cancel,
-    void *cancel_context, float *out_positions, float *out_normals,
-    size_t vertex_capacity, uint32_t *out_indices, size_t index_capacity,
-    uint64_t *out_face_shapes, uint32_t *out_face_first,
-    uint32_t *out_face_index_count, size_t face_capacity,
-    FcOcctEdgeBuffers *edges, FcOcctVertexBuffers *corners,
-    size_t *out_vertex_count, size_t *out_index_count, size_t *out_face_count,
+    void *cancel_context, FcOcctMesh **out_mesh,
     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
-/* Store the B-Rep and each requested elementary sub-shape in one compound.
- * Slot zero is the root; out_slots records each sub-shape's explicit position.
- * Explicit members preserve location and IsSame identity, including caps that
- * share a TShape. Capacity zero measures the byte buffer. */
+/* Store the B-Rep and each requested elementary sub-shape in one compound in a
+ * single pass. Slot zero is the root; out_slots records each sub-shape's
+ * explicit position. Explicit members preserve location and IsSame identity,
+ * including caps that share a TShape. Release `*out_bytes` with
+ * `fc_occt_bytes_free`. */
 FcOcctStatus fc_occt_encode_shape_named(
     FcOcctSession *session, uint64_t shape, const uint64_t *sub_shapes,
-    size_t sub_shape_count, uint32_t *out_slots, uint8_t *out_bytes,
-    size_t capacity, size_t *out_length,
+    size_t sub_shape_count, uint32_t *out_slots, FcOcctBytes **out_bytes,
     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /*

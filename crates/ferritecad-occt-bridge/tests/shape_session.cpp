@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: MIT
 #include "../src/shape_session.hpp"
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRep_Builder.hxx>
 #include <BinTools.hxx>
+#include <Geom_Plane.hxx>
+#include <Precision.hxx>
+#include <TopoDS_Compound.hxx>
+#include <cstring>
 #include <gp_Pln.hxx>
+#include <memory>
 #include <sstream>
 #include <BRepGProp.hxx>
 #include <BRep_Tool.hxx>
@@ -103,5 +111,177 @@ extern "C" int fc_test_placed_parts(const FcOcctSession *session, uint64_t assem
     return count;
   } catch (...) {
     return -1;
+  }
+}
+
+extern "C" void fc_test_reset_pass_counts(FcOcctSession *session) noexcept {
+  if (session != nullptr) {
+    session->pass_counts = ferritecad::PassCounts{};
+  }
+}
+
+extern "C" void fc_test_pass_counts(const FcOcctSession *session,
+                                    size_t *mesh_performs,
+                                    size_t *mesh_in_parallel,
+                                    size_t *bintools_writes,
+                                    size_t *step_transfers) noexcept {
+  const ferritecad::PassCounts counts =
+      session == nullptr ? ferritecad::PassCounts{} : session->pass_counts;
+  if (mesh_performs != nullptr) *mesh_performs = counts.mesh_performs;
+  if (mesh_in_parallel != nullptr) *mesh_in_parallel = counts.mesh_in_parallel;
+  if (bintools_writes != nullptr) *bintools_writes = counts.bintools_writes;
+  if (step_transfers != nullptr) *step_transfers = counts.step_transfers;
+}
+
+extern "C" void fc_test_set_mesh_serial(FcOcctSession *session,
+                                        int32_t serial) noexcept {
+  if (session != nullptr) {
+    session->force_serial_mesh = serial != 0;
+  }
+}
+
+extern "C" int64_t fc_test_live_buffers() noexcept {
+  return ferritecad::thread_live_buffers;
+}
+
+// Registers a face that Open CASCADE cannot tessellate completely: either an
+// unbounded planar face with no triangles (open_wire == 0) or a planar face
+// bounded by an open single-edge wire (open_wire != 0, IMeshData_OpenWire).
+extern "C" int32_t fc_test_has_triangulation(const FcOcctSession *session,
+                                             uint64_t id) noexcept {
+  try {
+    if (session == nullptr) return -1;
+    const auto &shape = session->shapes.at(id).shape;
+    for (TopExp_Explorer f(shape, TopAbs_FACE); f.More(); f.Next()) {
+      TopLoc_Location loc;
+      if (!BRep_Tool::Triangulation(TopoDS::Face(f.Current()), loc).IsNull()) {
+        return 1;
+      }
+    }
+    return 0;
+  } catch (...) {
+    return -1;
+  }
+}
+
+extern "C" uint64_t fc_test_unmeshable_face(FcOcctSession *session,
+                                            int32_t open_wire) noexcept {
+  try {
+    if (session == nullptr) return 0;
+    BRep_Builder builder;
+    TopoDS_Face face;
+    Handle(Geom_Plane) plane = new Geom_Plane(gp::XOY());
+    builder.MakeFace(face, plane, Precision::Confusion());
+    if (open_wire != 0) {
+      const TopoDS_Edge edge =
+          BRepBuilderAPI_MakeEdge(gp_Pnt(0, 0, 0), gp_Pnt(10, 0, 0)).Edge();
+      const TopoDS_Wire wire = BRepBuilderAPI_MakeWire(edge).Wire();
+      builder.Add(face, wire);
+    }
+    ferritecad::ShapeRecord record;
+    record.replace_shape(face);
+    record.decoded = true;
+    const uint64_t id = session->next_shape++;
+    session->shapes.emplace(id, std::move(record));
+    return id;
+  } catch (...) {
+    return 0;
+  }
+}
+
+// Legacy reference encoders kept strictly in tests to check byte-for-byte
+// identity against the single-pass bridge on every CI platform.
+extern "C" FcOcctStatus fc_test_legacy_encode_shape(
+    FcOcctSession *session, uint64_t shape, FcOcctBytes **out_bytes) noexcept {
+  try {
+    if (out_bytes != nullptr) *out_bytes = nullptr;
+    if (session == nullptr || out_bytes == nullptr) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+
+    std::ostringstream measure(std::ios::out | std::ios::binary);
+    BinTools::Write(found->second.shape, measure, false, false,
+                    BinTools_FormatVersion_CURRENT);
+    if (!measure.good()) return FC_OCCT_KERNEL;
+    const size_t measured = measure.str().size();
+
+    std::ostringstream fill(std::ios::out | std::ios::binary);
+    BinTools::Write(found->second.shape, fill, false, false,
+                    BinTools_FormatVersion_CURRENT);
+    if (!fill.good()) return FC_OCCT_KERNEL;
+    const std::string encoded = fill.str();
+    if (encoded.size() != measured) return FC_OCCT_KERNEL;
+
+    auto result = std::make_unique<FcOcctBytes>();
+    result->data.resize(encoded.size());
+    if (!encoded.empty()) {
+      std::memcpy(result->data.data(), encoded.data(), encoded.size());
+    }
+    *out_bytes = result.release();
+    return FC_OCCT_OK;
+  } catch (...) {
+    return FC_OCCT_KERNEL;
+  }
+}
+
+extern "C" FcOcctStatus fc_test_legacy_encode_shape_named(
+    FcOcctSession *session, uint64_t shape, const uint64_t *sub_shapes,
+    size_t sub_shape_count, uint32_t *out_slots,
+    FcOcctBytes **out_bytes) noexcept {
+  try {
+    if (out_bytes != nullptr) *out_bytes = nullptr;
+    if (session == nullptr || out_bytes == nullptr ||
+        (sub_shape_count > 0 && (sub_shapes == nullptr || out_slots == nullptr))) {
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+
+    const auto encode_once = [&]() -> std::pair<FcOcctStatus, std::string> {
+      BRep_Builder builder;
+      TopoDS_Compound archive;
+      builder.MakeCompound(archive);
+      builder.Add(archive, found->second.shape);
+      for (size_t i = 0; i < sub_shape_count; ++i) {
+        const uint64_t sub_id = sub_shapes[i];
+        if (sub_id >= found->second.sub_shapes.size()) {
+          return {FC_OCCT_UNKNOWN_HANDLE, {}};
+        }
+        const TopoDS_Shape &sub_shape = found->second.sub_shapes[sub_id];
+        bool contained = false;
+        for (TopExp_Explorer it(found->second.shape, sub_shape.ShapeType());
+             it.More(); it.Next()) {
+          if (it.Current().IsSame(sub_shape)) {
+            contained = true;
+            break;
+          }
+        }
+        if (!contained) return {FC_OCCT_INVALID_INPUT, {}};
+        builder.Add(archive, sub_shape);
+        out_slots[i] = static_cast<uint32_t>(i + 1);
+      }
+      std::ostringstream buffer(std::ios::out | std::ios::binary);
+      BinTools::Write(archive, buffer, false, false,
+                      BinTools_FormatVersion_CURRENT);
+      if (!buffer.good()) return {FC_OCCT_KERNEL, {}};
+      return {FC_OCCT_OK, buffer.str()};
+    };
+
+    const auto first = encode_once();
+    if (first.first != FC_OCCT_OK) return first.first;
+    const auto second = encode_once();
+    if (second.first != FC_OCCT_OK) return second.first;
+    if (second.second.size() != first.second.size()) return FC_OCCT_KERNEL;
+
+    auto result = std::make_unique<FcOcctBytes>();
+    result->data.resize(second.second.size());
+    if (!second.second.empty()) {
+      std::memcpy(result->data.data(), second.second.data(),
+                  second.second.size());
+    }
+    *out_bytes = result.release();
+    return FC_OCCT_OK;
+  } catch (...) {
+    return FC_OCCT_KERNEL;
   }
 }

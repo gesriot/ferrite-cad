@@ -611,19 +611,21 @@ request on a fresh shape returned 28. Since tessellation parameters participate
 in FerriteCAD's mesh cache key, serving those two different answers under one
 key would be a correctness bug.
 
-The bridge therefore calls `BRepTools::Clean` before every meshing pass. The
-two calls of the caller-owned-buffer protocol each mesh from a clean shape, and
-a permanent curved-profile regression compares `fine → coarse` with `coarse on
-a fresh shape`, including positions, normals and indices.
+The bridge therefore calls `BRepTools::Clean` before every meshing pass. Each
+tessellation runs in a single pass into a bridge-owned result handle that Rust
+copies and releases, and a permanent curved-profile regression compares
+`fine → coarse` with `coarse on a fresh shape`, including positions, normals
+and indices.
 
-The bridge also cleans after copying the mesh into caller-owned vectors. Raw
-OCCT behaviour without that cleanup is surprising: even though `BinTools::Write`
-is asked for no triangles and no normals, a prism's payload before and after
-meshing has the same length and a different checksum. A mesh-free
-`BRepBuilderAPI_Copy` did not help; with `copyMesh` off it produced a payload
-twice the size and was still unstable. Cleaning the original shape does: a
-regression test now requires byte-identical B-Rep before and after drawing, so
-transient rendering state cannot leak into persistence.
+The bridge also cleans on every exit path (including errors and cancellation)
+after packing the mesh into its result vectors. Raw OCCT behaviour without that
+cleanup is surprising: even though `BinTools::Write` is asked for no triangles
+and no normals, a prism's payload before and after meshing has the same length
+and a different checksum. A mesh-free `BRepBuilderAPI_Copy` did not help; with
+`copyMesh` off it produced a payload twice the size and was still unstable.
+Cleaning the original shape does: a regression test now requires byte-identical
+B-Rep before and after drawing, so transient rendering state cannot leak into
+persistence.
 
 ## A shape-set index is not a name
 
