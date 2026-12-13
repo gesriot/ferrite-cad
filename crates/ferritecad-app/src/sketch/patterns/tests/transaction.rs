@@ -12,8 +12,10 @@ fn refused(path: &Path, w: &mut Window, ui: &mut Ui, button: &str) -> Result<()>
     let peer = cli(path, &req.changes, 2)?;
     let message = peer["error"]["message"].as_str().expect("CLI refusal");
     assert!(!apply(w, req));
-    assert_eq!(w.sessions.status, message);
-    assert!(text(&ui.settle(w)).contains(&message.to_owned()));
+    // The library text appears unchanged inside the frame every form shares.
+    let framed = format!("Could not apply the change: {message}");
+    assert_eq!(w.sessions.status, framed);
+    assert!(text(&ui.settle(w)).contains(&framed));
     assert!(w.creates.sketch.patterns.active());
     assert_eq!(accepted(w), original);
     assert_eq!(fs::read(path)?, input);
@@ -174,7 +176,7 @@ fn native_cancel_after_build_discards_the_candidate_and_all_new_shapes() -> Resu
     let (tx, rx) = std::sync::mpsc::channel();
     let address = w
         .sessions
-        .apply_with_refusal(req.expected, req.changes, true, move |_, answer| {
+        .apply(req.expected, req.changes, move |_, answer| {
             tx.send(answer).expect("deliver candidate")
         })
         .expect("owner accepted request");
