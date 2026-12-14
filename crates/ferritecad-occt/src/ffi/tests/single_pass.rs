@@ -727,10 +727,10 @@ fn cancellation_and_incomplete_face_refusal_preserve_status_and_leak_nothing() {
         let bad = unsafe { fc_test_unmeshable_face(session.raw, open_wire) };
         assert_ne!(bad, 0);
         let shapes_before = session.live_shape_count();
-        let err = match session.tessellate(bad, 0.1, 0.5, false, &never) {
-            Ok(_) => panic!("open_wire={open_wire}: unmeshable face must be refused"),
-            Err(err) => err,
-        };
+        let err = session
+            .tessellate(bad, 0.1, 0.5, false, &never)
+            .err()
+            .expect("unmeshable face must be refused");
         assert_eq!(
             TessellationRefusal::of(&err),
             Some(&TessellationRefusal::IncompleteFace),

@@ -9,7 +9,7 @@
 //!
 //! # There is no `valid` flag
 //!
-//! Measured against Open CASCADE 8.0.1 on the committed corpus: of six
+//! Measured against Open CASCADE 8.0.2 on the committed corpus: of six
 //! deliberately damaged files, the kernel refuses two outright and reads four.
 //! Of those four, one more is refused by the importer because a definition has
 //! no identity, two are read and described precisely in the diagnostics, and

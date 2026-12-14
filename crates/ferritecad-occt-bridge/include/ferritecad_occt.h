@@ -537,7 +537,7 @@ FcOcctStatus fc_occt_decode_shape(FcOcctSession *session,
  * something within one file and nothing at all between two, so a durable
  * reference has to carry the identity of the source alongside it.
  *
- * There is no "valid" flag and there will not be one. Measured on 8.0.1: of
+ * There is no "valid" flag and there will not be one. Measured on 8.0.2: of
  * six deliberately damaged files, Open CASCADE refuses two outright and reads
  * four. Of those four, this bridge refuses one more because a definition has
  * no identity, two are read and reported precisely, and one is read,

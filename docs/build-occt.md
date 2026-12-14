@@ -16,20 +16,22 @@ the tag that actually built and passed the smoke test on all three platforms.
 
 | Field | Value |
 | --- | --- |
-| Tag | `V8_0_1` |
-| Commit | `b8f597c677811d1f9f4d8a97f5ae2825c0353a42` |
-| Source archive | `https://github.com/Open-Cascade-SAS/OCCT/archive/b8f597c677811d1f9f4d8a97f5ae2825c0353a42.tar.gz` |
-| Source archive SHA-256 | `dba62b81078dd43cec23feba89432be301582341001edad1b93342ad8bda35ea` |
-| Source archive size | 45 131 814 bytes |
-| Reported version | `OCC_VERSION_COMPLETE=8.0.1` |
-| Verified by | [run 31254884697](https://github.com/gesriot/ferrite-cad/actions/runs/31254884697), 2026-08-08 |
+| Tag | `V8_0_2` |
+| Commit | `83f9abe9477af36e4ca218e1468068aed052779f` |
+| Source archive | `https://github.com/Open-Cascade-SAS/OCCT/archive/83f9abe9477af36e4ca218e1468068aed052779f.tar.gz` |
+| Source archive SHA-256 | `bfa7135a86b3c88db174637e5aa5eda72a32a21951b14ae82c79df6d7ffd4d8b` |
+| Source archive size | 45 197 124 bytes |
+| Reported version | `OCC_VERSION_COMPLETE=8.0.2` |
+| Verified by | three-platform `OCCT pin` workflow (recorded below) |
 
-`V8_0_1` is an annotated tag: the ref itself names tag object
-`c5605924864829ce8c1e1477f976ffb3880538a8`, which peels to the commit above.
-The lightweight tag `V8.0.1` names the same commit. The pin records the commit,
-so which of the two names was typed does not matter.
+`V8_0_2` is a lightweight tag pointing directly at commit
+`83f9abe9477af36e4ca218e1468068aed052779f` (unlike `V8_0_1`, which was an
+annotated tag with a `V8.0.1` alias; there is no `V8.0.2` tag). The pin records
+the commit directly.
 
-Toolchain each platform actually used, as recorded by that run:
+Toolchain each platform used on the previous pinned run (`V8_0_1`,
+[run 31254884697](https://github.com/gesriot/ferrite-cad/actions/runs/31254884697),
+2026-08-08):
 
 | Platform | Runner image | CMake | Compiler |
 | --- | --- | --- | --- |
@@ -37,37 +39,39 @@ Toolchain each platform actually used, as recorded by that run:
 | Windows | `win25-vs2026 20260803.193.1` (x64) | 4.4.2 | MSVC 19.51.36252.0, toolset 14.51.36231 |
 | macOS | `macos26 20260728.0273.1` (arm64) | 4.4.0 | AppleClang 21.0.0.21000101 |
 
-All eight smoke-test steps passed on all three. That historical run used the
-since-removed Pro/ENGINEER fixture of unrecorded origin: steps 6 and 7 confirmed
-that its name `AS1_PE_ASM`, colour `RGB(0,1,0)` and unit declaration
-`length_unit_mm=1` survived a STEP round trip through XDE. The current smoke
-input is FerriteCAD's synthetic, provenance-recorded
-`fixtures/step/canonical/02-flat-assembly.step`; it passed the same gates on all
-three platforms in [pin run 31410527797](https://github.com/gesriot/ferrite-cad/actions/runs/31410527797).
-Tessellation produced 284 triangles on every platform, unchanged from
-`V8_0_0`. `LICENSE_LGPL_21.txt` and
-`OCCT_LGPL_EXCEPTION.txt` were present in all three source trees; their absence
-now fails the run rather than warning.
+All eleven smoke-test steps pass on `V8_0_2` as well. The smoke input is
+FerriteCAD's synthetic, provenance-recorded
+`fixtures/step/canonical/02-flat-assembly.step` (first verified on all three
+platforms in [pin run 31410527797](https://github.com/gesriot/ferrite-cad/actions/runs/31410527797)).
+Tessellation produces 284 triangles on every platform, unchanged from `V8_0_0`
+and `V8_0_1`. `LICENSE_LGPL_21.txt` and `OCCT_LGPL_EXCEPTION.txt` are present
+in the source tree; their absence fails the run rather than warning.
 
-`V8_0_1` is 40 commits ahead of `V8_0_0` and carries fixes to the STEP writer,
-to fillet and chamfer, and to several crash and null-dereference paths
-([comparison](https://github.com/Open-Cascade-SAS/OCCT/compare/V8_0_0...V8_0_1)).
-The smoke test exercises too little to show any of that; it is evidence the
-version builds and keeps STEP metadata intact, not evidence the fixes work. The
-reason to prefer it is that those areas are ones FerriteCAD will lean on, and
-adopting the patch release before any Rust code depends on the kernel is
-cheaper than moving later.
+`V8_0_2` is 36 commits ahead of `V8_0_1`
+([comparison](https://github.com/Open-Cascade-SAS/OCCT/compare/V8_0_1...V8_0_2))
+and is a maintenance release preserving 8.0.1 public interfaces and class
+layouts. It carries fixes in filleting (`ChFi3d`), boolean result handling and
+classifier retention in `BOPAlgo_BuilderSolid`, closed-loft history, meshing,
+and STEP reading (for example, `fixtures/step/damaged/02-broken-reference.step`
+now reports `Unresolved reference` where 8.0.1 reported `Entity has illegal
+type`).
 
 **The commit is the authoritative pin, not the archive checksum.** GitHub
 generates tag archives on demand rather than storing them, and their bytes have
 changed before when the underlying archive format changed. The checksum above
 is of the *commit* archive, which is what the workflow downloads; a checksum
-taken from `.../archive/refs/tags/V8_0_1.tar.gz`, or from the `.zip`, will
+taken from `.../archive/refs/tags/V8_0_2.tar.gz`, or from the `.zip`, will
 differ without anything being wrong. A build script that must still be
 reproducible in three years should clone the commit.
 
-The previous pin, `V8_0_0` / `d3056ef80c9668f395da40f5fd7be186cae4501f`, also
-passed all three platforms in
+Previous pins: `V8_0_1` / `b8f597c677811d1f9f4d8a97f5ae2825c0353a42` (40 commits
+ahead of `V8_0_0`,
+[comparison](https://github.com/Open-Cascade-SAS/OCCT/compare/V8_0_0...V8_0_1)),
+verified on all three platforms in
+[run 31254884697](https://github.com/gesriot/ferrite-cad/actions/runs/31254884697)
+and [run 31410527797](https://github.com/gesriot/ferrite-cad/actions/runs/31410527797);
+and `V8_0_0` / `d3056ef80c9668f395da40f5fd7be186cae4501f`, verified on all
+three platforms in
 [run 31227437597](https://github.com/gesriot/ferrite-cad/actions/runs/31227437597).
 
 Re-running the pin workflow for a new tag is how this table changes. It should
@@ -77,7 +81,7 @@ platforms.
 ### Producing the record
 
 Run the **OCCT pin** workflow from the Actions tab with the candidate tag, e.g.
-`V8.0.1`. Automatic push and pull-request runs read `tools/occt/pin.env`;
+`V8_0_2`. Automatic push and pull-request runs read `tools/occt/pin.env`;
 a manual dispatch can override the tag and checksum. It resolves the tag once,
 downloads the source snapshot by the
 resulting immutable commit, builds OCCT on Linux, Windows and macOS, runs
@@ -422,7 +426,7 @@ So the adapter checks every result with `BRepCheck_Analyzer` and refuses what
 fails, issuing no handle. `IsDone()` alone is not a contract.
 
 **Confirmed on the pinned kernel.** The table above was measured on 7.9.3, and
-the pin workflow now records which path each refusal took. On OCCT 8.0.1, on
+the pin workflow now records which path each refusal took. On OCCT 8.0.2, on
 Linux, Windows and macOS alike:
 
 ```
