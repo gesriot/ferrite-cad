@@ -721,3 +721,37 @@ fn circular_span_and_axis_edits_keep_all_disconnected_solids() -> Result<()> {
     assert_eq!(p["transform"]["reversed"], true);
     volume(&out, 60. * PI)
 }
+
+#[test]
+fn stl_of_a_row_of_holes_is_independent_of_csf_mesh_algo() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let input = dir.path().join("row.fcad");
+    let mut doc = plate(&input, 240.)?;
+    doc.write_changes(&[row(20., 10.)?])?;
+    doc.close()?;
+
+    let export = |file: &str, algorithm: Option<&str>| -> Result<Vec<u8>> {
+        let out = dir.path().join(file);
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_ferritecad"));
+        cli.env_remove("CSF_MeshAlgo");
+        if let Some(value) = algorithm {
+            cli.env("CSF_MeshAlgo", value);
+        }
+        let reply = cli
+            .arg("export-stl")
+            .arg(&input)
+            .arg("-o")
+            .arg(&out)
+            .output()?;
+        assert!(reply.status.success(), "{reply:?}");
+        Ok(std::fs::read(out)?)
+    };
+    let clean = export("clean.stl", None)?;
+    let forced = export("forced.stl", Some("delabella"))?;
+    assert!(clean.len() > 84);
+    assert!(clean == forced, "CSF_MeshAlgo changed the exported STL");
+    Ok(())
+}
