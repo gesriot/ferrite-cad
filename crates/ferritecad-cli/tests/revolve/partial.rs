@@ -406,7 +406,7 @@ pub(super) fn check_partial_mesh(m: &Mesh, points: &[[f64; 2]], degrees: f64, fu
 ///
 /// Every directed edge appears once. An edge without its reverse is accepted
 /// only where mesh vertices lie on it: split there, every piece must meet its
-/// reverse among the other split edges. Measured on OCCT 8.0.1: a cone sector
+/// reverse among the other split edges. Measured on OCCT 8.0.2: a cone sector
 /// is meshed with collinear slivers along its first ruling, and the ones whose
 /// float area is exactly zero are omitted (§27C) because STL cannot write them.
 /// What remains is geometrically closed, with vertices lying on the edges of

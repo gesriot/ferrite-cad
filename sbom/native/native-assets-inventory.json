@@ -213,7 +213,7 @@
       "version": "3.4.0"
     },
     {
-      "id": "native+occt@8.0.1",
+      "id": "native+occt@8.0.2",
       "linkedInto": [
         "ferritecad",
         "ferritecad-viewer"
@@ -222,12 +222,12 @@
       "notAStagedRuntimeFile": "static toolkit code is linked into the product executables; no Open CASCADE toolkit is staged as a separate runtime file.",
       "role": "linked-native",
       "source": {
-        "commit": "b8f597c677811d1f9f4d8a97f5ae2825c0353a42",
+        "commit": "83f9abe9477af36e4ca218e1468068aed052779f",
         "kind": "source-archive",
         "pin": "tools/occt/pin.env",
-        "sha256": "dba62b81078dd43cec23feba89432be301582341001edad1b93342ad8bda35ea",
-        "tag": "V8.0.1",
-        "url": "https://github.com/Open-Cascade-SAS/OCCT/archive/b8f597c677811d1f9f4d8a97f5ae2825c0353a42.tar.gz"
+        "sha256": "bfa7135a86b3c88db174637e5aa5eda72a32a21951b14ae82c79df6d7ffd4d8b",
+        "tag": "V8_0_2",
+        "url": "https://github.com/Open-Cascade-SAS/OCCT/archive/83f9abe9477af36e4ca218e1468068aed052779f.tar.gz"
       },
       "stagedRuntimeFile": false,
       "targets": [
@@ -235,7 +235,7 @@
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
-      "version": "8.0.1"
+      "version": "8.0.2"
     },
     {
       "artifactFilename": "planegcs.lib",
@@ -407,12 +407,12 @@
           "path": "FerriteCAD.app/Contents/_CodeSignature/CodeResources"
         },
         {
-          "owner": "native+occt@8.0.1",
+          "owner": "native+occt@8.0.2",
           "ownerKind": "component",
           "path": "licenses/occt/LICENSE_LGPL_21.txt"
         },
         {
-          "owner": "native+occt@8.0.1",
+          "owner": "native+occt@8.0.2",
           "ownerKind": "component",
           "path": "licenses/occt/OCCT_LGPL_EXCEPTION.txt"
         }
@@ -448,12 +448,12 @@
           "path": "bin/planegcs.dll"
         },
         {
-          "owner": "native+occt@8.0.1",
+          "owner": "native+occt@8.0.2",
           "ownerKind": "component",
           "path": "licenses/occt/LICENSE_LGPL_21.txt"
         },
         {
-          "owner": "native+occt@8.0.1",
+          "owner": "native+occt@8.0.2",
           "ownerKind": "component",
           "path": "licenses/occt/OCCT_LGPL_EXCEPTION.txt"
         }
@@ -489,12 +489,12 @@
           "path": "lib/libplanegcs.so"
         },
         {
-          "owner": "native+occt@8.0.1",
+          "owner": "native+occt@8.0.2",
           "ownerKind": "component",
           "path": "licenses/occt/LICENSE_LGPL_21.txt"
         },
         {
-          "owner": "native+occt@8.0.1",
+          "owner": "native+occt@8.0.2",
           "ownerKind": "component",
           "path": "licenses/occt/OCCT_LGPL_EXCEPTION.txt"
         }

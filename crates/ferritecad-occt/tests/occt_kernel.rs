@@ -505,6 +505,90 @@ fn a_blob_from_another_kernel_identity_is_refused() {
 }
 
 #[test]
+fn occt_8_0_1_and_8_0_2_archives_and_caches_are_mutually_incompatible() {
+    use ferritecad_document::CacheStore;
+    use ferritecad_types::{ContentHash, DocumentId, ObjectId};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let doc_id = DocumentId::new();
+    let obj_id = ObjectId::new();
+    let key = ContentHash::of_bytes(b"same-feature-input");
+    let payload = b"archived-brep-payload";
+
+    // A .fcad-cache sidecar written by 8.0.1 is discarded when opened by 8.0.2,
+    // and one written by 8.0.2 is discarded when opened by 8.0.1.
+    for (writer_ver, reader_ver) in [("8.0.1", "8.0.2"), ("8.0.2", "8.0.1")] {
+        let cache_path = dir
+            .path()
+            .join(format!("cache-{writer_ver}-to-{reader_ver}.fcad-cache"));
+        {
+            let mut store =
+                CacheStore::open(&cache_path, doc_id, "occt", writer_ver).expect("open writer");
+            store
+                .put(obj_id, key, "archive", payload)
+                .expect("write entry");
+            assert_eq!(
+                store
+                    .get(obj_id, key, "archive")
+                    .expect("read back")
+                    .map(|entry| entry.bytes),
+                Some(payload.to_vec())
+            );
+        }
+        let reopened =
+            CacheStore::open(&cache_path, doc_id, "occt", reader_ver).expect("open reader");
+        assert_eq!(
+            reopened.get(obj_id, key, "archive").expect("read after"),
+            None,
+            "cache written by OCCT {writer_ver} must not be reused by OCCT {reader_ver}"
+        );
+    }
+
+    // Native decode_shape and decode_shape_with reject a blob stamped with the
+    // other patch version even when the bridge build fingerprint is identical.
+    let mut kernel = kernel_or_skip!();
+    let plate = rectangle(10.0, 10.0, 2.0).expect("a valid rectangle");
+    let built = kernel
+        .extrude(&plate.request, &OperationContext::default())
+        .expect("builds");
+    let plain = kernel.encode_shape(built.shape).expect("encodes plain");
+    let face = naming::generated(
+        &mut kernel,
+        built.shape,
+        NamingInput::Cap { end: true },
+        ferritecad_kernel::SubShapeKind::Face,
+    )[0];
+    let (named, slots) = kernel
+        .encode_shape_with(built.shape, &[face])
+        .expect("encodes named");
+
+    let other_version = if kernel.identity().version() == "8.0.1" {
+        "8.0.2"
+    } else {
+        "8.0.1"
+    };
+    let same_build_other_version =
+        KernelIdentity::new("occt", other_version, kernel.identity().build()).expect("valid");
+    assert_ne!(kernel.identity(), &same_build_other_version);
+
+    let foreign_plain = BrepBlob::new(same_build_other_version.clone(), plain.bytes().to_vec());
+    let plain_err = kernel
+        .decode_shape(&foreign_plain)
+        .expect_err("plain blob from the other OCCT patch version must be refused");
+    assert_eq!(plain_err.kind(), ErrorKind::Kernel);
+    assert!(plain_err.to_string().contains("discard the cache"));
+
+    let foreign_named = BrepBlob::new(same_build_other_version, named.bytes().to_vec());
+    let named_err = kernel
+        .decode_shape_with(&foreign_named, &slots)
+        .expect_err("named archive from the other OCCT patch version must be refused");
+    assert_eq!(named_err.kind(), ErrorKind::Kernel);
+    assert!(named_err.to_string().contains("discard the cache"));
+
+    kernel.release(built.shape);
+}
+
+#[test]
 fn a_corrupt_or_foreign_blob_is_refused_rather_than_misread() {
     let mut kernel = kernel_or_skip!();
     let plate = rectangle(10.0, 10.0, 2.0).expect("a valid rectangle");

@@ -10,7 +10,7 @@
 //! all, and the file itself is left exactly as it was found.
 //!
 //! And the report never says the file is correct. Measured on Open CASCADE
-//! 8.0.1, one of the committed damaged files is read, transferred, and reported
+//! 8.0.2, one of the committed damaged files is read, transferred, and reported
 //! clean while carrying a malformed coordinate. "Nothing was reported" is a
 //! fact about the reader; a command that printed it as a verdict on the file
 //! would be stating something nothing here established.

@@ -421,7 +421,7 @@ fn a_file_that_imports_with_problems_is_distinguished_from_a_clean_one() {
         return;
     }
 
-    // Read completely, and not silently. Measured on 8.0.1: this one imports
+    // Read completely, and not silently. Measured on 8.0.2: this one imports
     // and reports why it should not be trusted.
     let input = source(dir.path(), "damaged", "02-broken-reference.step");
     let output = dir.path().join("broken.fcad");

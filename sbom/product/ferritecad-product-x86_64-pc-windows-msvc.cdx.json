@@ -439,18 +439,18 @@
       "version": "3.4.0"
     },
     {
-      "bom-ref": "native+occt@8.0.1",
+      "bom-ref": "native+occt@8.0.2",
       "externalReferences": [
         {
           "comment": "the pinned source archive this component is built from. The digest is of that archive and is not the digest of any built library.",
           "hashes": [
             {
               "alg": "SHA-256",
-              "content": "dba62b81078dd43cec23feba89432be301582341001edad1b93342ad8bda35ea"
+              "content": "bfa7135a86b3c88db174637e5aa5eda72a32a21951b14ae82c79df6d7ffd4d8b"
             }
           ],
           "type": "distribution",
-          "url": "https://github.com/Open-Cascade-SAS/OCCT/archive/b8f597c677811d1f9f4d8a97f5ae2825c0353a42.tar.gz"
+          "url": "https://github.com/Open-Cascade-SAS/OCCT/archive/83f9abe9477af36e4ca218e1468068aed052779f.tar.gz"
         }
       ],
       "name": "Open CASCADE Technology",
@@ -477,7 +477,7 @@
         },
         {
           "name": "ferritecad:sbom:source-commit",
-          "value": "b8f597c677811d1f9f4d8a97f5ae2825c0353a42"
+          "value": "83f9abe9477af36e4ca218e1468068aed052779f"
         },
         {
           "name": "ferritecad:sbom:source-kind",
@@ -489,7 +489,7 @@
         },
         {
           "name": "ferritecad:sbom:source-tag",
-          "value": "V8.0.1"
+          "value": "V8_0_2"
         },
         {
           "name": "ferritecad:sbom:staged-runtime-file",
@@ -498,7 +498,7 @@
       ],
       "scope": "required",
       "type": "library",
-      "version": "8.0.1"
+      "version": "8.0.2"
     },
     {
       "bom-ref": "native+planegcs-import-library@1.0.1",
@@ -6594,7 +6594,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "native+occt@8.0.1"
+      "ref": "native+occt@8.0.2"
     },
     {
       "dependsOn": [
@@ -6618,7 +6618,7 @@
         "asset+path+crates/ferritecad-viewport-gpu/src/grid.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/shader.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/sketch.wgsl",
-        "native+occt@8.0.1",
+        "native+occt@8.0.2",
         "native+planegcs@1.0.1",
         "path+crates/ferritecad-document#ferritecad-document@0.0.1",
         "path+crates/ferritecad-eval#ferritecad-eval@0.0.1",
@@ -6644,7 +6644,7 @@
     },
     {
       "dependsOn": [
-        "native+occt@8.0.1",
+        "native+occt@8.0.2",
         "native+planegcs@1.0.1",
         "path+crates/ferritecad-document#ferritecad-document@0.0.1",
         "path+crates/ferritecad-eval#ferritecad-eval@0.0.1",
@@ -7866,7 +7866,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:8d61a9deafceda3e43a12094c33a293d75eda91dfe55755f26f0c441e9accbaf"
+        "value": "sbom/native/native-assets-inventory.json@sha256:0facc0a8ba60b1329f551fe36871e24aabce5239d8ebfee89bd7b85f0ff6281b"
       },
       {
         "name": "ferritecad:sbom:merged-from",

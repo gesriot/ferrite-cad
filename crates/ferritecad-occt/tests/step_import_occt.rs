@@ -2,7 +2,7 @@
 //! Reading the committed STEP corpus, seven sound files and six damaged.
 //!
 //! The seven say what a correct import looks like. The six say what happens
-//! when a file is not correct, and the answer measured on 8.0.1 is not one
+//! when a file is not correct, and the answer measured on 8.0.2 is not one
 //! thing: Open CASCADE refuses two and reads four. Of those four, one is
 //! refused here instead, because a definition in it has no identity and a
 //! scene whose parts cannot be named again is worse than none; two are read
@@ -209,7 +209,7 @@ fn names_units_and_colours_survive_the_journey() {
 fn a_file_that_cannot_be_read_is_rejected_with_its_reasons() {
     let mut kernel = kernel_or_skip!();
 
-    // Measured on 8.0.1: these two are refused at the reading stage.
+    // Measured on 8.0.2: these two are refused at the reading stage.
     for name in ["01-truncated.step", "03-missing-terminator.step"] {
         let outcome = import(&mut kernel, "damaged", name);
         assert!(
@@ -403,7 +403,7 @@ fn a_file_nothing_was_noticed_about_is_not_thereby_sound() {
     let mut kernel = kernel_or_skip!();
 
     // The measurement this whole design rests on. A coordinate written `30..`
-    // is malformed; Open CASCADE 8.0.1 reads it, transfers it, reports
+    // is malformed; Open CASCADE 8.0.2 reads it, transfers it, reports
     // nothing, and produces the same geometry as the undamaged file. There is
     // no flag that could have been set correctly here, which is why there is
     // none.

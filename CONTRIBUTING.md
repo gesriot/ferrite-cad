@@ -99,7 +99,7 @@ Without Open CASCADE (stub kernel; geometry tests skip):
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-Native, with Open CASCADE 8.0.1 and PlaneGCS built as in `docs/build-occt.md`
+Native, with Open CASCADE 8.0.2 and PlaneGCS built as in `docs/build-occt.md`
 and `docs/build-planegcs.md`:
 
     export OpenCASCADE_DIR=<occt install>/lib/cmake/opencascade

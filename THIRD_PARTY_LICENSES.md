@@ -23,9 +23,9 @@ Two rules follow from those terms and are enforced rather than remembered:
 - **Linking:** static. The adapter and the pinned OCCT toolkit closure are
   linked into both FerriteCAD executables. No OCCT toolkit is staged beside
   either executable.
-- **Version:** pinned to V8_0_1, commit
-  `b8f597c677811d1f9f4d8a97f5ae2825c0353a42`, source archive SHA-256
-  `dba62b81078dd43cec23feba89432be301582341001edad1b93342ad8bda35ea`
+- **Version:** pinned to V8_0_2, commit
+  `83f9abe9477af36e4ca218e1468068aed052779f`, source archive SHA-256
+  `bfa7135a86b3c88db174637e5aa5eda72a32a21951b14ae82c79df6d7ffd4d8b`
 - **Replacing it:** build OCCT from the pinned source (`docs/build-occt.md`),
   then rebuild FerriteCAD against that OCCT build. Swapping a library beside
   the executable is not a replacement path for static linkage.
