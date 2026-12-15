@@ -22,7 +22,7 @@ the tag that actually built and passed the smoke test on all three platforms.
 | Source archive SHA-256 | `bfa7135a86b3c88db174637e5aa5eda72a32a21951b14ae82c79df6d7ffd4d8b` |
 | Source archive size | 45 197 124 bytes |
 | Reported version | `OCC_VERSION_COMPLETE=8.0.2` |
-| Verified by | three-platform `OCCT pin` workflow (recorded below) |
+| Verified by | [run 49305732321](https://github.com/gesriot/ferrite-cad/actions/runs/49305732321), 2026-12-14 |
 
 `V8_0_2` is a lightweight tag pointing directly at commit
 `83f9abe9477af36e4ca218e1468068aed052779f` (unlike `V8_0_1`, which was an
