@@ -93,6 +93,10 @@
 #include <BRepGProp.hxx>
 #include <Precision.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepMesh_Context.hxx>
+#include <BRepMesh_DelabellaMeshAlgoFactory.hxx>
+#include <BRepMesh_FaceDiscret.hxx>
+#include <BRepMesh_MeshAlgoFactory.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
@@ -151,6 +155,21 @@ namespace {
 
 using ferritecad::ResultProperties;
 using ferritecad::ShapeRecord;
+
+// On a plane the range splitter adds no interior nodes. The boundary and
+// holes fix the triangle count, so Delabella can change the diagonals safely.
+// Keep OCCT's usual node placement on curved surfaces. Parallel face workers
+// share this factory, which has no mutable state.
+class FaceMeshFactory final : public IMeshTools_MeshAlgoFactory {
+public:
+  Handle(IMeshTools_MeshAlgo) GetAlgo(GeomAbs_SurfaceType surface,
+                                      const IMeshTools_Parameters &parameters) const override {
+    if (surface == GeomAbs_Plane) {
+      return BRepMesh_DelabellaMeshAlgoFactory().GetAlgo(surface, parameters);
+    }
+    return BRepMesh_MeshAlgoFactory().GetAlgo(surface, parameters);
+  }
+};
 
 struct PlanarCurve {
   TopoDS_Face face;
@@ -3164,7 +3183,12 @@ FcOcctStatus fc_occt_tessellate(
     if (mesher.ChangeParameters().InParallel) {
       ++session->pass_counts.mesh_in_parallel;
     }
-    mesher.Perform(indicator->Start());
+    // An explicit context also avoids reading the process-wide CSF_MeshAlgo.
+    Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
+    if (!session->force_watson_mesh) {
+      context->SetFaceDiscret(new BRepMesh_FaceDiscret(new FaceMeshFactory));
+    }
+    mesher.Perform(context, indicator->Start());
 
     const Standard_Integer mesh_status = mesher.GetStatusFlags();
     if ((mesh_status & IMeshData_UserBreak) != 0 ||

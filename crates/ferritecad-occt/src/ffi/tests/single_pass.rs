@@ -261,6 +261,34 @@ fn all_sub_shape_ids(session: &mut Session, shape: u64) -> Vec<u64> {
     (0..count as u64).collect()
 }
 
+mod mesh_corpus;
+
+fn row_of_holes(session: &mut Session, count: u16) -> u64 {
+    let never = CancelToken::new();
+    let row_plate = make_box(session, 40.0 + 10.0 * f64::from(count), 40.0, 10.0);
+    let hole_tool = make_cylinder(session, [20.0, 20.0], 3.0, -2.0, 12.0, true);
+    let (first_hole, _) = session
+        .boolean(BooleanKind::Cut, row_plate, hole_tool, None, &never)
+        .expect("first hole");
+    let (row, _) = session
+        .boolean(
+            BooleanKind::Cut,
+            first_hole,
+            hole_tool,
+            Some(PatternLayout::Linear {
+                count,
+                direction: Vec3::new(1.0, 0.0, 0.0).expect("unit x"),
+                pitch: 10.0,
+            }),
+            &never,
+        )
+        .expect("row of holes");
+    session.release(row_plate);
+    session.release(first_hole);
+    session.release(hole_tool);
+    row
+}
+
 /// Builds the full corpus required by the single-pass and parallel determinism
 /// checks: box, Fillet, Shell, row of 20 holes, circular pattern, whole-body
 /// mirror, and STEP fixtures from the CI corpus.
@@ -291,27 +319,7 @@ fn build_corpus(session: &mut Session) -> Vec<(&'static str, u64)> {
     cases.push(("shell", shelled));
 
     // 4. Row of 20 holes
-    let row_plate = make_box(session, 240.0, 40.0, 10.0);
-    let hole_tool = make_cylinder(session, [20.0, 20.0], 3.0, -2.0, 12.0, true);
-    let (first_hole, _) = session
-        .boolean(BooleanKind::Cut, row_plate, hole_tool, None, &never)
-        .expect("first hole");
-    let (row_20, _) = session
-        .boolean(
-            BooleanKind::Cut,
-            first_hole,
-            hole_tool,
-            Some(PatternLayout::Linear {
-                count: 20,
-                direction: Vec3::new(1.0, 0.0, 0.0).expect("unit x"),
-                pitch: 10.0,
-            }),
-            &never,
-        )
-        .expect("row of 20 holes");
-    session.release(row_plate);
-    session.release(first_hole);
-    session.release(hole_tool);
+    let row_20 = row_of_holes(session, 20);
     cases.push(("row_of_20_holes", row_20));
 
     // 5. Circular pattern (6 holes around disk)

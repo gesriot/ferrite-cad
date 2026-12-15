@@ -586,6 +586,19 @@ dropped one file could still report a smaller but apparently perfect `N/N`.
 
 ## What meshing does, and does not, do
 
+The bridge chooses the face algorithm explicitly in the OCCT meshing context.
+Delabella triangulates planar faces, where the boundary supplies every node
+and fixes the number of triangles. Changing diagonals can change the bytes of
+STL and FBX exports. Curved surfaces keep the default Watson factory because
+the Delabella factory can also move or add interior nodes. The user's
+`CSF_MeshAlgo` has no effect on either choice.
+
+Each request still makes one parallel pass. Tests compare serial and parallel
+output bit for bit on each host. The combined runtime workflow also compares
+hashes of the packed meshes on Linux, macOS and Windows, with and without the
+solver. It records a second hash using Watson on every face so a platform
+difference can be checked against the previous algorithm.
+
 Three things about `BRepMesh_IncrementalMesh` that the adapter depends on,
 measured on 7.9.3.
 

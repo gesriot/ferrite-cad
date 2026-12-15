@@ -123,4 +123,5 @@ struct FcOcctSession {
   uint64_t next_shape = 1;
   ferritecad::PassCounts pass_counts;
   bool force_serial_mesh = false;
+  bool force_watson_mesh = false;
 };

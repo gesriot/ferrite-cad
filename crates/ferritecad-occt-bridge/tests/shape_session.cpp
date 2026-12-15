@@ -140,6 +140,13 @@ extern "C" void fc_test_set_mesh_serial(FcOcctSession *session,
   }
 }
 
+extern "C" void fc_test_set_mesh_watson(FcOcctSession *session,
+                                        int32_t watson) noexcept {
+  if (session != nullptr) {
+    session->force_watson_mesh = watson != 0;
+  }
+}
+
 extern "C" int64_t fc_test_live_buffers() noexcept {
   return ferritecad::thread_live_buffers;
 }
