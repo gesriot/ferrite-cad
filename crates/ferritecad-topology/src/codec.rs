@@ -201,6 +201,12 @@ fn put_optional_id(out: &mut Vec<u8>, id: Option<ObjectId>) {
 fn put_derivation(out: &mut Vec<u8>, node: &crate::derivation::Derivation) -> Result<()> {
     use crate::derivation::Derivation;
     match node {
+        Derivation::Hole(owner, point, section) => {
+            out.push(4);
+            out.extend_from_slice(&owner.to_bytes());
+            out.extend_from_slice(&point.to_bytes());
+            out.push(*section as u8);
+        }
         Derivation::Instance(owner, index, parent) => {
             out.push(3);
             out.extend_from_slice(&owner.to_bytes());
@@ -267,6 +273,11 @@ impl Reader<'_> {
     fn derivation(&mut self) -> Result<crate::derivation::Derivation> {
         use crate::derivation::Derivation;
         Ok(match self.take(1)?[0] {
+            4 => Derivation::Hole(
+                ObjectId::from_slice(self.take(16)?)?,
+                ferritecad_types::StableEntityId::from_slice(self.take(16)?)?,
+                ferritecad_kernel::HoleSection::from_tag(self.take(1)?[0]).ok_or_else(malformed)?,
+            ),
             3 => Derivation::Instance(
                 ObjectId::from_slice(self.take(16)?)?,
                 u16::from_be_bytes(self.take(2)?.try_into().map_err(|_| malformed())?),

@@ -4,7 +4,8 @@ use ferritecad_document::{
     SketchGeometry, SketchPointRef, SketchPointSelector, SketchSegmentRef,
 };
 use ferritecad_document::{
-    PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternSource, PatternTransform,
+    HoleExtent, HoleHead, HoleTip, PatternAxis, PatternDirection, PatternGeometry, PatternPlane,
+    PatternSource, PatternTransform,
 };
 use ferritecad_types::{CadError, Dimension, ObjectId, Quantity, Result, StableEntityId, Unit};
 use serde::Deserialize;
@@ -35,6 +36,18 @@ pub(super) enum Change {
     SetEdges {
         object: ObjectId,
         edges: Vec<Reference>,
+    },
+    SetHoleExtent {
+        object: ObjectId,
+        extent: HoleExtent<Measure>,
+    },
+    SetHoleHead {
+        object: ObjectId,
+        head: HoleHead<Measure>,
+    },
+    SetHoleDirection {
+        object: ObjectId,
+        reversed: bool,
     },
     SetPatternSource {
         object: ObjectId,
@@ -197,6 +210,17 @@ impl Change {
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
             },
+            Self::SetHoleExtent { object, extent } => EditChange::SetHoleExtent {
+                object,
+                extent: hole_extent(extent)?,
+            },
+            Self::SetHoleHead { object, head } => EditChange::SetHoleHead {
+                object,
+                head: hole_head(head)?,
+            },
+            Self::SetHoleDirection { object, reversed } => {
+                EditChange::SetHoleDirection { object, reversed }
+            }
             Self::SetPatternSource { object, source } => {
                 EditChange::SetPatternSource { object, source }
             }
@@ -675,6 +699,14 @@ pub(super) enum Feature {
         edges: Vec<Reference>,
         distance: Number,
     },
+    Hole {
+        sketch: ObjectId,
+        #[serde(default)]
+        reversed: bool,
+        diameter: Measure,
+        extent: HoleExtent<Measure>,
+        head: HoleHead<Measure>,
+    },
     Pattern {
         source: PatternSource,
         transform: PatternInput,
@@ -730,6 +762,19 @@ impl Feature {
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
                 distance_mm: distance.expression(Dimension::Length)?,
+            },
+            Self::Hole {
+                sketch,
+                reversed,
+                diameter,
+                extent,
+                head,
+            } => F::Hole {
+                sketch,
+                reversed,
+                diameter: diameter.read(Dimension::Length)?,
+                extent: hole_extent(extent)?,
+                head: hole_head(head)?,
             },
             Self::Pattern { source, transform } => F::Pattern {
                 source,
@@ -865,6 +910,34 @@ impl Measure {
             Self::Scalar(_) => Err(CadError::input("a length or angle needs a unit")),
         }
     }
+}
+
+fn hole_extent(e: HoleExtent<Measure>) -> Result<HoleExtent> {
+    Ok(match e {
+        HoleExtent::ThroughAll => HoleExtent::ThroughAll,
+        HoleExtent::Blind { depth, tip } => HoleExtent::Blind {
+            depth: depth.read(Dimension::Length)?,
+            tip: match tip {
+                HoleTip::Flat => HoleTip::Flat,
+                HoleTip::Drill { angle } => HoleTip::Drill {
+                    angle: angle.read(Dimension::Angle)?,
+                },
+            },
+        },
+    })
+}
+fn hole_head(h: HoleHead<Measure>) -> Result<HoleHead> {
+    Ok(match h {
+        HoleHead::Simple => HoleHead::Simple,
+        HoleHead::Counterbore { diameter, depth } => HoleHead::Counterbore {
+            diameter: diameter.read(Dimension::Length)?,
+            depth: depth.read(Dimension::Length)?,
+        },
+        HoleHead::Countersink { diameter, angle } => HoleHead::Countersink {
+            diameter: diameter.read(Dimension::Length)?,
+            angle: angle.read(Dimension::Angle)?,
+        },
+    })
 }
 
 fn direction(d: PatternDirection<Reference>) -> Result<PatternDirection> {

@@ -55,6 +55,8 @@ mod parameters;
 pub use parameters::ParameterValues;
 mod dependent_closure;
 mod graph;
+mod hole;
+pub use hole::{Hole, HoleExtent, HoleHead, HoleTip};
 mod pattern;
 pub use pattern::{
     Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternSource,

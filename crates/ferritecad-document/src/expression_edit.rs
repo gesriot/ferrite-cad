@@ -19,6 +19,12 @@ pub enum ExpressionSlot {
     DatumOffset,
     FilletRadius,
     ChamferDistance,
+    HoleDiameter,
+    HoleDepth,
+    HoleTipAngle,
+    HoleHeadDiameter,
+    HoleHeadDepth,
+    HoleHeadAngle,
     PatternCount,
     PatternSpacing,
     PatternAngle,
@@ -35,9 +41,11 @@ impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
             Self::PatternCount => Dimension::Scalar,
-            Self::PatternAngle | Self::RevolveAngle | Self::DirectedAngle { .. } => {
-                Dimension::Angle
-            }
+            Self::HoleTipAngle
+            | Self::HoleHeadAngle
+            | Self::PatternAngle
+            | Self::RevolveAngle
+            | Self::DirectedAngle { .. } => Dimension::Angle,
             _ => Dimension::Length,
         }
     }
@@ -51,6 +59,12 @@ impl std::fmt::Display for ExpressionSlot {
             Self::ExtrudeDistance => ("extrude_distance", None),
             Self::FilletRadius => ("fillet_radius", None),
             Self::ChamferDistance => ("chamfer_distance", None),
+            Self::HoleDiameter => ("hole_diameter", None),
+            Self::HoleDepth => ("hole_depth", None),
+            Self::HoleTipAngle => ("hole_tip_angle", None),
+            Self::HoleHeadDiameter => ("hole_head_diameter", None),
+            Self::HoleHeadDepth => ("hole_head_depth", None),
+            Self::HoleHeadAngle => ("hole_head_angle", None),
             Self::PatternCount => ("pattern_count", None),
             Self::PatternSpacing => ("pattern_spacing", None),
             Self::PatternAngle => ("pattern_angle", None),
@@ -160,6 +174,21 @@ pub enum EditChange {
         object: ObjectId,
         edges: Vec<crate::EntityReference>,
     },
+    /// Change the end condition or tip and retain shared expression slots.
+    SetHoleExtent {
+        object: ObjectId,
+        extent: crate::HoleExtent,
+    },
+    /// Change the entrance style, retaining an existing recess diameter.
+    SetHoleHead {
+        object: ObjectId,
+        head: crate::HoleHead,
+    },
+    /// Choose the drilling direction relative to the sketch normal.
+    SetHoleDirection {
+        object: ObjectId,
+        reversed: bool,
+    },
     SetPatternSource {
         object: ObjectId,
         source: crate::PatternSource,
@@ -247,6 +276,14 @@ pub enum FeatureAddition {
         edges: Vec<crate::EntityReference>,
         distance_mm: Expression,
     },
+    /// Cut one common profile at all main points of the selected sketch.
+    Hole {
+        sketch: ObjectId,
+        reversed: bool,
+        diameter: Expression,
+        extent: crate::HoleExtent,
+        head: crate::HoleHead,
+    },
     Pattern {
         source: crate::PatternSource,
         transform: crate::PatternTransform,
@@ -305,6 +342,20 @@ impl FeatureAddition {
                 edges: edges.clone(),
                 distance_mm: distance_mm.clone(),
             }),
+            Self::Hole {
+                sketch,
+                reversed,
+                diameter,
+                extent,
+                head,
+            } => ObjectPayload::Hole(crate::Hole {
+                previous: previous.ok_or_else(|| CadError::input("Hole needs a predecessor"))?,
+                sketch: *sketch,
+                reversed: *reversed,
+                diameter: diameter.clone(),
+                extent: extent.clone(),
+                head: head.clone(),
+            }),
             Self::Pattern { source, transform } => ObjectPayload::Pattern(crate::Pattern {
                 previous: previous.ok_or_else(|| CadError::input("Pattern needs a predecessor"))?,
                 source: source.clone(),
@@ -345,6 +396,9 @@ impl EditChange {
             | Self::AddSketch { .. }
             | Self::AddFeature { .. }
             | Self::SetEdges { .. }
+            | Self::SetHoleExtent { .. }
+            | Self::SetHoleHead { .. }
+            | Self::SetHoleDirection { .. }
             | Self::SetPatternSource { .. }
             | Self::SetPatternGeometry { .. }
             | Self::SetFaces { .. }
@@ -379,6 +433,9 @@ impl EditChange {
             | Self::SetDatumFace { object, .. }
             | Self::AddBody { object, .. }
             | Self::SetEdges { object, .. }
+            | Self::SetHoleExtent { object, .. }
+            | Self::SetHoleHead { object, .. }
+            | Self::SetHoleDirection { object, .. }
             | Self::SetPatternSource { object, .. }
             | Self::SetPatternGeometry { object, .. }
             | Self::SetFaces { object, .. }
@@ -443,6 +500,62 @@ impl EditChange {
                     return Err(CadError::input("selection edit requires KeepSolids"));
                 };
                 keep.selection = selection.clone();
+                return Ok(());
+            }
+            Self::SetHoleExtent { extent, .. } => {
+                let ObjectPayload::Hole(h) = payload else {
+                    return Err(CadError::input("only a Hole has a hole extent"));
+                };
+                if let (
+                    crate::HoleExtent::Blind { tip: a, .. },
+                    crate::HoleExtent::Blind { tip: b, .. },
+                ) = (extent, &h.extent)
+                    && std::mem::discriminant(a) == std::mem::discriminant(b)
+                {
+                    return Ok(());
+                }
+                let mut new = extent.clone();
+                if let (
+                    crate::HoleExtent::Blind { depth, .. },
+                    crate::HoleExtent::Blind {
+                        depth: retained, ..
+                    },
+                ) = (&mut new, &h.extent)
+                {
+                    depth.clone_from(retained);
+                }
+                h.extent = new;
+                return Ok(());
+            }
+            Self::SetHoleHead { head, .. } => {
+                let ObjectPayload::Hole(h) = payload else {
+                    return Err(CadError::input("only a Hole has a hole head"));
+                };
+                if std::mem::discriminant(head) == std::mem::discriminant(&h.head) {
+                    return Ok(());
+                }
+                let mut new = head.clone();
+                use crate::HoleHead::{Counterbore, Countersink};
+                if let (
+                    Counterbore { diameter, .. } | Countersink { diameter, .. },
+                    Counterbore {
+                        diameter: retained, ..
+                    }
+                    | Countersink {
+                        diameter: retained, ..
+                    },
+                ) = (&mut new, &h.head)
+                {
+                    diameter.clone_from(retained);
+                }
+                h.head = new;
+                return Ok(());
+            }
+            Self::SetHoleDirection { reversed, .. } => {
+                let ObjectPayload::Hole(h) = payload else {
+                    return Err(CadError::input("only a Hole has a hole direction"));
+                };
+                h.reversed = *reversed;
                 return Ok(());
             }
             Self::SetPatternSource { source, .. } => {
@@ -623,6 +736,9 @@ impl EditChange {
             Self::SetKeepSelection { .. }
             | Self::SetDatumFace { .. }
             | Self::SetEdges { .. }
+            | Self::SetHoleExtent { .. }
+            | Self::SetHoleHead { .. }
+            | Self::SetHoleDirection { .. }
             | Self::SetPatternSource { .. }
             | Self::SetPatternGeometry { .. }
             | Self::SetFaces { .. }
@@ -689,6 +805,31 @@ macro_rules! visit_slots {
             }
             ObjectPayload::Chamfer(crate::Chamfer { distance_mm, .. }) => {
                 $visit(S::ChamferDistance, distance_mm)
+            }
+            ObjectPayload::Hole(crate::Hole {
+                diameter,
+                extent,
+                head,
+                ..
+            }) => {
+                $visit(S::HoleDiameter, diameter);
+                if let crate::HoleExtent::Blind { depth, tip } = extent {
+                    $visit(S::HoleDepth, depth);
+                    if let crate::HoleTip::Drill { angle } = tip {
+                        $visit(S::HoleTipAngle, angle);
+                    }
+                }
+                match head {
+                    crate::HoleHead::Simple => {}
+                    crate::HoleHead::Counterbore { diameter, depth } => {
+                        $visit(S::HoleHeadDiameter, diameter);
+                        $visit(S::HoleHeadDepth, depth);
+                    }
+                    crate::HoleHead::Countersink { diameter, angle } => {
+                        $visit(S::HoleHeadDiameter, diameter);
+                        $visit(S::HoleHeadAngle, angle);
+                    }
+                }
             }
             ObjectPayload::Pattern(crate::Pattern { transform, .. }) => match transform {
                 crate::PatternTransform::Linear {
@@ -902,6 +1043,9 @@ impl Document {
                     | EditChange::SetRevolveAxis { .. }
                     | EditChange::SetRevolveExtent { .. }
                     | EditChange::SetEdges { .. }
+                    | EditChange::SetHoleExtent { .. }
+                    | EditChange::SetHoleHead { .. }
+                    | EditChange::SetHoleDirection { .. }
                     | EditChange::SetPatternSource { .. }
                     | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetFaces { .. }

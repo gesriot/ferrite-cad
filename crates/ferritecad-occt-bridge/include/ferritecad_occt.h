@@ -320,6 +320,11 @@ FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,
 typedef struct FcOcctPattern {
   uint32_t kind, count;
   double origin[3], direction[3], step;
+  /* Kind 3 uses count - 1 explicit translations. Report the first missing
+   * copy (one-based) for the caller to identify by its sketch point. */
+  const double (*translations)[3];
+  size_t *missing;
+  uint64_t entry_face; /* Closing disk of a drill tool, never proof of penetration. */
 } FcOcctPattern;
 
 /* Write the line origin and unit direction in six doubles. When rotation

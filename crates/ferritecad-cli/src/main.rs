@@ -210,6 +210,10 @@ struct RebuildArgs {
     /// Path to the document.
     path: PathBuf,
 
+    /// Return the cold report, feature results and hole dimensions as JSON.
+    #[arg(long)]
+    json: bool,
+
     /// Rebuild every feature, consulting no cache.
     ///
     /// Required. The cached path exists but is not offered here yet, and
@@ -391,6 +395,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }),
         )),
         Command::ExportFbx(args) => export_fbx::export_fbx(args),
+        Command::Rebuild(args) if args.json => {
+            Ok(json::emit(json::Operation::Rebuild, rebuild::json(args)))
+        }
         Command::Rebuild(args) => rebuild::rebuild(args),
         Command::PrintTopology(args) => topology::print_topology(args),
         Command::ImportStep(args) if args.json => {

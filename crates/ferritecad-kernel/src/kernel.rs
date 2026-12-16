@@ -213,6 +213,18 @@ pub trait GeometryKernel {
         ))
     }
 
+    /// Cut a common revolved tool at the points of a sketch.
+    fn hole(
+        &mut self,
+        request: &crate::HoleRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(
+            "the kernel cannot build holes",
+        ))
+    }
+
     /// Apply all transformed copies in a single boolean against the target.
     fn pattern(
         &mut self,

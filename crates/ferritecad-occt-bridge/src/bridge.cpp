@@ -1774,7 +1774,9 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     if (!pattern) {
       tools.Append(tool_found->second.shape);
     } else {
-      if (pattern->count < 2 || pattern->count > 1000 || pattern->kind > 2 ||
+      if (pattern->count < 2 || pattern->count > (pattern->kind == 3 ? 1001u : 1000u) ||
+          pattern->kind > 3 ||
+          (pattern->kind == 3 && (!pattern->translations || !pattern->missing || kind != 0)) ||
           (pattern->kind == 2 && pattern->count != 2) ||
           !finite3(pattern->origin) || !finite3(pattern->direction) ||
           !std::isfinite(pattern->step) || (pattern->kind != 2 && pattern->step == 0)) {
@@ -1794,6 +1796,15 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
         case 0: move.SetTranslation(gp_Vec(dir) * (k * pattern->step)); break;
         case 1: move.SetRotation(gp_Ax1(origin, dir), k * pattern->step); break;
         case 2: move.SetMirror(gp_Ax2(origin, dir)); break;
+        case 3: {
+          const auto &d = pattern->translations[k - 1];
+          if (!finite3(d)) {
+            write_error(out_error, "non-finite hole translation");
+            return FC_OCCT_INVALID_INPUT;
+          }
+          move.SetTranslation(gp_Vec(d[0], d[1], d[2]));
+          break;
+        }
         }
         BRepBuilderAPI_Transform transform(tool_found->second.shape, move, true);
         auto &copy = copies[k - 1];
@@ -1867,10 +1878,14 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
       for (size_t i = 1; i <= copies.size(); ++i) absent.insert(i);
       for (size_t i = 0; i < record.naming_history.size(); i += 6) {
         const auto *row = &record.naming_history[i];
+        // A tool pointing away can imprint just its entry disk on the stock.
+        // Even then roundoff can make the volume difference slightly positive.
+        if (pattern->kind == 3 && row[1] == pattern->entry_face) continue;
         if (row[3] != 3 && row[5] == 0 && (row[2] & 255) == 0) absent.erase(row[2] >> 8);
       }
       if (!absent.empty()) {
         std::ostringstream message;
+        if (pattern->kind == 3) *pattern->missing = *absent.begin();
         message << (absent.size() == 1 ? "instance " : "instances ");
         size_t left = absent.size();
         for (auto k : absent) {
@@ -1883,7 +1898,8 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
         return FC_OCCT_KERNEL;
       }
       if (kind == 0 && removed <= 0.0) {
-        write_error(out_error, "the pattern removed no material");
+        write_error(out_error, pattern->kind == 3 ? "the holes removed no material"
+                                                   : "the pattern removed no material");
         return FC_OCCT_KERNEL;
       }
     }

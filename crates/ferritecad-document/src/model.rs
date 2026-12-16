@@ -39,6 +39,8 @@ pub enum ObjectKind {
     Chamfer,
     /// A solid set hollowed inward through selected faces.
     Shell,
+    /// A common bore profile at the main points of a sketch.
+    Hole,
     /// Repetition of earlier tools or of the complete predecessor.
     Pattern,
     KeepSolids,
@@ -57,6 +59,7 @@ impl ObjectKind {
             Self::Revolve => "feature.revolve",
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
+            Self::Hole => "feature.hole",
             Self::Pattern => "feature.pattern",
             Self::Shell => "feature.shell",
             Self::KeepSolids => "feature.keep_solids",
@@ -76,6 +79,7 @@ impl ObjectKind {
             "feature.revolve" => Some(Self::Revolve),
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
+            "feature.hole" => Some(Self::Hole),
             "feature.pattern" => Some(Self::Pattern),
             "feature.shell" => Some(Self::Shell),
             "feature.keep_solids" => Some(Self::KeepSolids),
@@ -91,6 +95,7 @@ impl ObjectKind {
                 | Self::Revolve
                 | Self::Fillet
                 | Self::Chamfer
+                | Self::Hole
                 | Self::Pattern
                 | Self::Shell
                 | Self::KeepSolids
@@ -109,6 +114,7 @@ impl ObjectKind {
             Self::Revolve => "Revolve",
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
+            Self::Hole => "Hole",
             Self::Pattern => "Pattern",
             Self::Shell => "Shell",
             Self::KeepSolids => "KeepSolids",
@@ -1412,6 +1418,8 @@ pub enum ObjectPayload {
     Chamfer(Chamfer),
     /// An inward shell through the named opening faces.
     Shell(Shell),
+    /// A point-driven drilling operation.
+    Hole(crate::Hole),
     /// Repeated tools or a whole Body.
     Pattern(crate::Pattern),
     KeepSolids(crate::KeepSolids),
@@ -1437,6 +1445,7 @@ impl ObjectPayload {
                 references.extend(e.end_condition.support().map(|id| (id, R::Support)));
             }
             Self::Revolve(r) => references.push((r.profile, R::Profile)),
+            Self::Hole(h) => references.push((h.sketch, R::Profile)),
             Self::Pattern(p) => {
                 references.extend(p.features().iter().map(|id| (*id, R::Support)));
                 if let crate::PatternTransform::Mirror {
@@ -1480,6 +1489,7 @@ impl ObjectPayload {
             Self::Revolve(_) => ObjectKind::Revolve.as_str(),
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
+            Self::Hole(_) => ObjectKind::Hole.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
             Self::Shell(_) => ObjectKind::Shell.as_str(),
             Self::KeepSolids(_) => ObjectKind::KeepSolids.as_str(),
@@ -1521,6 +1531,7 @@ impl ObjectPayload {
             Self::Revolve(v) => Envelope::encode(name, v)?,
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
+            Self::Hole(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
             Self::Shell(v) => Envelope::encode(name, v)?,
             Self::KeepSolids(v) => Envelope::encode(name, v)?,
@@ -1561,6 +1572,7 @@ impl ObjectPayload {
             ObjectKind::Revolve => Self::Revolve(envelope.decode()?),
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
+            ObjectKind::Hole => Self::Hole(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
             ObjectKind::Shell => Self::Shell(envelope.decode()?),
             ObjectKind::KeepSolids => Self::KeepSolids(envelope.decode()?),
@@ -1609,6 +1621,7 @@ impl ObjectPayload {
             },
             Self::Fillet(f) => validate_amount(f.radius_mm.value(), "a fillet radius", " mm"),
             Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
+            Self::Hole(hole) => hole.dimensions(),
             Self::Pattern(p) => p.dimensions(),
             Self::Shell(shell) => {
                 validate_amount(shell.thickness_mm.value(), "a wall thickness", " mm")
@@ -1697,6 +1710,7 @@ impl ObjectPayload {
             },
             Self::Fillet(f) => crate::entity_reference::validate_edges(&f.edges),
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
+            Self::Hole(_) => Ok(()),
             Self::Pattern(p) => p.structure(),
             Self::Shell(shell) => crate::entity_reference::validate_faces(&shell.faces),
             Self::ImportedStep(imported) => imported.validate(),
@@ -1715,6 +1729,7 @@ impl ObjectPayload {
             Self::Revolve(revolve) => revolve.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
+            Self::Hole(hole) => Some(hole.previous),
             Self::Pattern(p) => Some(p.previous),
             Self::Shell(shell) => Some(shell.previous),
             Self::KeepSolids(keep) => Some(keep.previous),

@@ -375,6 +375,23 @@ fn check_semantic_references(
             edges,
             report,
         ),
+        ObjectPayload::Hole(h) => {
+            require(
+                h.sketch,
+                DependencyRole::Profile,
+                ObjectKind::Sketch,
+                "hole",
+                report,
+            );
+            check_sweep_predecessor(
+                object,
+                crate::SolidOperation::Cut,
+                Some(h.previous),
+                by_id,
+                edges,
+                report,
+            );
+        }
         ObjectPayload::Pattern(p) => {
             check_sweep_predecessor(
                 object,
@@ -506,6 +523,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
+            | ObjectPayload::Hole(_)
             | ObjectPayload::Pattern(_)
             | ObjectPayload::Shell(_)
             | ObjectPayload::KeepSolids(_) => {
@@ -568,6 +586,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
+            | ObjectPayload::Hole(_)
             | ObjectPayload::Pattern(_)
             | ObjectPayload::Shell(_)
             | ObjectPayload::KeepSolids(_) => Some((object.id, object.payload.previous_feature())),

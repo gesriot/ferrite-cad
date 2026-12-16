@@ -80,6 +80,7 @@ pub struct ModelNaming {
     lineage: BTreeMap<ObjectId, (usize, usize)>,
     pub(crate) operations: BTreeMap<ObjectId, NamingOperation>,
     pub(crate) planes: BTreeMap<ObjectId, ObjectId>,
+    hole_points: BTreeMap<ObjectId, BTreeSet<ferritecad_types::StableEntityId>>,
     pattern_counts: BTreeMap<ObjectId, u16>,
     sweeps: BTreeMap<ObjectId, NamingOperation>,
     roots: BTreeMap<ObjectId, BTreeSet<NamingInput>>,
@@ -225,6 +226,15 @@ impl ModelNaming {
                 ObjectPayload::Revolve(_) => NamingOperation::Revolve,
                 ObjectPayload::Fillet(_) => NamingOperation::Fillet,
                 ObjectPayload::Chamfer(_) => NamingOperation::Chamfer,
+                ObjectPayload::Hole(h) => {
+                    if let Some(ObjectPayload::Sketch(s)) =
+                        objects.get(&h.sketch).map(|o| &o.payload)
+                    {
+                        self.hole_points
+                            .insert(object.id, s.hole_points().collect());
+                    }
+                    NamingOperation::Hole
+                }
                 ObjectPayload::Pattern(p) => {
                     self.pattern_counts.insert(object.id, p.count() as u16);
                     NamingOperation::Pattern
@@ -464,6 +474,13 @@ impl ModelNaming {
                 ));
             }
             let valid = match &**node {
+                Derivation::Hole(owner, point, _) => {
+                    *owner == producer
+                        && self
+                            .hole_points
+                            .get(owner)
+                            .is_some_and(|points| points.contains(point))
+                }
                 Derivation::Instance(owner, index, _) => {
                     *owner == producer
                         && *index > 0
@@ -689,6 +706,14 @@ fn derive(
                     (root, Some(sub))
                 }
             }
+            NamingInput::Hole { point, section } => (
+                derivation::intern(
+                    &mut derivations,
+                    inherited,
+                    Derivation::Hole(owner, *point, *section),
+                )?,
+                None,
+            ),
             NamingInput::Curve(curve) => (
                 derivation::intern(
                     &mut derivations,
@@ -1053,6 +1078,13 @@ fn validate_history(
                     .or_default()
                     .entry(*relation)
                     .or_default() += 1;
+            }
+        } else if matches!(input, NamingInput::Hole { .. }) {
+            if history.operation != Some(NamingOperation::Hole)
+                || *relation != NamingRelation::Generated
+                || inputs.len() != 1
+            {
+                return Err(bad());
             }
         } else if !inputs.is_empty()
             || !matches!(

@@ -167,6 +167,17 @@ impl Candidate {
             DependencyRole::Parameter => matches!(target.payload, ObjectPayload::Parameter(_)),
         };
         if !valid {
+            if edge.role == DependencyRole::Profile
+                && matches!(
+                    self.objects[&edge.dependent].payload,
+                    ObjectPayload::Hole(_)
+                )
+            {
+                return Err(CadError::input(format!(
+                    "Hole {} requires a sketch, got {}",
+                    edge.dependent, edge.dependency
+                )));
+            }
             return Err(CadError::input(format!(
                 "object {} has the wrong kind for {}",
                 edge.dependency,
@@ -276,7 +287,17 @@ impl Candidate {
         let mut ordered: Vec<_> = self.old.keys().map(|id| &self.objects[id]).collect();
         ordered.sort_by_key(|o| o.ordinal);
         for o in ordered {
-            o.payload.validate()?;
+            o.payload.validate().map_err(|error| {
+                if matches!(o.payload, ObjectPayload::Hole(_)) {
+                    CadError::Context {
+                        kind: error.kind(),
+                        message: format!("Hole {}: {error}", o.id),
+                        source: Box::new(error),
+                    }
+                } else {
+                    error
+                }
+            })?;
             let original = &self.old[&o.id];
             for edge in o.payload.dependencies(o.id) {
                 if !original.contains(&edge) {

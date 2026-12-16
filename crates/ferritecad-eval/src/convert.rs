@@ -225,7 +225,7 @@ pub fn revolve_request(
 
 // A millimetre beyond the target prevents a ThroughAll end cap from coinciding
 // with the farthest target face; this is a tool margin, not a contact policy.
-const THROUGH_ALL_MARGIN_MM: f64 = 1.0;
+pub(crate) const THROUGH_ALL_MARGIN_MM: f64 = 1.0;
 
 /// Builds an extrusion tool from a stored feature and target bounds.
 pub fn extrude_request(

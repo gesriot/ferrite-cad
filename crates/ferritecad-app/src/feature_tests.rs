@@ -61,6 +61,9 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetHoleExtent { .. }
+                | EditChange::SetHoleHead { .. }
+                | EditChange::SetHoleDirection { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
@@ -118,6 +121,9 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddFeature { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetHoleExtent { .. }
+                | EditChange::SetHoleHead { .. }
+                | EditChange::SetHoleDirection { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
@@ -166,6 +172,9 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetHoleExtent { .. }
+                | EditChange::SetHoleHead { .. }
+                | EditChange::SetHoleDirection { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
@@ -214,6 +223,9 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetHoleExtent { .. }
+                | EditChange::SetHoleHead { .. }
+                | EditChange::SetHoleDirection { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
@@ -251,6 +263,9 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddFeature { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetHoleExtent { .. }
+                | EditChange::SetHoleHead { .. }
+                | EditChange::SetHoleDirection { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }

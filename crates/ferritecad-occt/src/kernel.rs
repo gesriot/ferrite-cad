@@ -57,6 +57,7 @@ pub struct OcctKernel {
     identity: KernelIdentity,
     session: ffi::Session,
     session_id: SessionId,
+    holes: BTreeMap<ShapeHandle, HoleTool>,
     naming_curves: BTreeMap<ShapeHandle, Vec<ferritecad_kernel::ProfileSegment>>,
     naming_operations: BTreeMap<ShapeHandle, ferritecad_kernel::NamingOperation>,
 }
@@ -118,6 +119,7 @@ impl OcctKernel {
             identity: KernelIdentity::new("occt", version, env!("FERRITECAD_BRIDGE_BUILD"))?,
             session: ffi::Session::new()?,
             session_id: SessionId::new(),
+            holes: BTreeMap::new(),
             naming_curves: BTreeMap::new(),
             naming_operations: BTreeMap::new(),
         })
@@ -396,6 +398,61 @@ impl OcctKernel {
     }
 }
 
+/// Keep section identity across the transform even after releasing the temporary solid.
+#[derive(Debug)]
+struct HoleTool {
+    entry_face: u64,
+    points: Vec<ferritecad_types::StableEntityId>,
+    sections: BTreeMap<u64, std::collections::BTreeSet<ferritecad_kernel::HoleSection>>,
+}
+
+impl HoleTool {
+    fn read(
+        session: &mut ffi::Session,
+        tool: u64,
+        request: &ferritecad_kernel::HoleRequest,
+    ) -> Result<Self> {
+        let mut faces = BTreeMap::new();
+        for row in session.naming_data(tool, true)?.as_chunks::<6>().0 {
+            if row[2] == 3 && row[3] != 3 && row[5] == 0 {
+                let &(role, ..) = request
+                    .profile
+                    .get(row[1] as usize)
+                    .ok_or_else(|| CadError::kernel("unknown meridian edge"))?;
+                if faces
+                    .insert(row[4], role)
+                    .is_some_and(|other| other != role)
+                {
+                    return Err(CadError::kernel("ambiguous tool face history"));
+                }
+            }
+        }
+        // Edges and vertices inherit the sections of all incident faces.
+        let mut result = Self {
+            entry_face: faces
+                .iter()
+                .find_map(|(&face, &role)| {
+                    (role == ferritecad_kernel::HoleSection::Entry).then_some(face)
+                })
+                .ok_or_else(|| CadError::kernel("missing tool entry face"))?,
+            points: request.centres.iter().map(|p| p.0).collect(),
+            sections: BTreeMap::new(),
+        };
+        for row in session.naming_data(tool, false)?.as_chunks::<3>().0 {
+            // Each edge and vertex has an inventory marker before its incidence rows.
+            if row[1] != 0 && row[2] == u64::MAX {
+                continue;
+            }
+            let face = if row[1] == 0 { row[0] } else { row[2] };
+            let role = faces
+                .get(&face)
+                .ok_or_else(|| CadError::kernel("missing tool face history"))?;
+            result.sections.entry(row[0]).or_default().insert(*role);
+        }
+        Ok(result)
+    }
+}
+
 impl GeometryKernel for OcctKernel {
     fn identity(&self) -> &KernelIdentity {
         &self.identity
@@ -445,6 +502,78 @@ impl GeometryKernel for OcctKernel {
         Ok(topology)
     }
 
+    fn hole(
+        &mut self,
+        request: &ferritecad_kernel::HoleRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target)?;
+        if !(1..=1000).contains(&request.centres.len()) || request.profile.len() < 3 {
+            return Err(CadError::input("invalid hole tool or point count"));
+        }
+        let plane = &request.plane;
+        let mut meridian = plane_of(plane);
+        let sign = if request.reversed { 1. } else { -1. };
+        let y = plane.y_axis();
+        let axis = meridian.normal.map(|v| sign * v);
+        meridian.normal = [y.x, y.y, y.z].map(|v| -sign * v);
+        let mut segments = Vec::new();
+        let (mut start_x, mut start_y) = (0., 0.);
+        for (end_x, end_y) in request
+            .profile
+            .iter()
+            .map(|&(_, r, d)| (r, d))
+            .chain([(0., 0.)])
+        {
+            segments.push(ffi::Segment {
+                start_x,
+                start_y,
+                end_x,
+                end_y,
+                ..ffi::Segment::zeroed()
+            });
+            (start_x, start_y) = (end_x, end_y);
+        }
+        context.progress().report(0.);
+        let tool = self.session.revolve(
+            &meridian,
+            &segments,
+            ffi::ProfilePartition {
+                loops: &[segments.len()],
+                regions: &[1],
+            },
+            (meridian.origin, axis),
+            std::f64::consts::TAU,
+            context.cancel(),
+        )?;
+        let cut = HoleTool::read(&mut self.session, tool, request).and_then(|history| {
+            let result = self.session.cut_holes(
+                target,
+                tool,
+                request,
+                history.entry_face,
+                context.cancel(),
+            )?;
+            Ok((history, result))
+        });
+        self.session.release(tool);
+        let (history, (raw, removed_volume)) = cut?;
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.session.release(raw);
+            return Err(error);
+        }
+        let shape = ShapeHandle::new(self.session_id, raw);
+        self.holes.insert(shape, history);
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Hole);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
     fn naming_history(&mut self, shape: ShapeHandle) -> Result<ferritecad_kernel::NamingHistory> {
         use ferritecad_kernel::{NamingHistory, NamingInput, NamingRelation};
         let raw = self.raw(shape)?;
@@ -474,6 +603,29 @@ impl GeometryKernel for OcctKernel {
                         .and_then(|curves| usize::try_from(row[1]).ok().and_then(|i| curves.get(i)))
                         .ok_or_else(|| CadError::kernel("unknown cap boundary curve"))?;
                     witnesses.insert(curve.label);
+                }
+                continue;
+            }
+            if row[2] >> 8 != 0
+                && let Some(tool) = self.holes.get(&shape)
+            {
+                if row[3] != 3 {
+                    let point = *tool
+                        .points
+                        .get((row[2] >> 8) as usize - 1)
+                        .ok_or_else(|| CadError::kernel("unknown hole point"))?;
+                    let sections = tool
+                        .sections
+                        .get(&row[1])
+                        .ok_or_else(|| CadError::kernel("missing hole section"))?;
+                    let output = SubShapeHandle::new(shape, naming_kind(row[5])?, row[4]);
+                    for &section in sections {
+                        history.relations.insert((
+                            NamingInput::Hole { point, section },
+                            NamingRelation::Generated,
+                            Some(output),
+                        ));
+                    }
                 }
                 continue;
             }
@@ -798,6 +950,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Fuse) => "add",
             Some(NamingOperation::Common) => "intersect",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
+            Some(NamingOperation::Hole) => "hole",
             Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
             None => "restored operation",
@@ -1170,6 +1323,7 @@ impl GeometryKernel for OcctKernel {
     }
 
     fn release(&mut self, shape: ShapeHandle) {
+        self.holes.remove(&shape);
         self.naming_curves.remove(&shape);
         self.naming_operations.remove(&shape);
         // A handle from another session names nothing here, and releasing what
