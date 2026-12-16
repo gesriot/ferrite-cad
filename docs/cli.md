@@ -131,15 +131,16 @@ window command produces this listing.
 
 ### Rebuild
 
-`ferritecad rebuild SOURCE --cold`
+`ferritecad rebuild SOURCE --cold [--json]`
 
 Recompute from the model in a new kernel session, without a geometry cache.
 The flag is required. The text report gives results and failures by object.
 A sketch can have a drawing and a reason it gives no profile. A consumer of
 that profile can fail. Failure to build all objects produces a nonzero exit.
 The command needs OCCT and, for constrained sketches, PlaneGCS. It does not
-save changes. The window rebuilds during open and edit. This cold text report
-is CLI-only.
+save changes. JSON includes the report, solid counts and [hole](holes.md)
+dimensions. The window rebuilds during open and edit. This cold report is
+CLI-only.
 
 ### Print topology
 

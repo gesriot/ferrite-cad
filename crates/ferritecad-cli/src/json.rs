@@ -33,6 +33,7 @@ const EXIT_REPORT_DELIVERY: u8 = 7;
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Operation {
+    Rebuild,
     Inspect,
     Edit,
     Create,
@@ -125,6 +126,8 @@ pub struct Inspection {
     fillets: Vec<serde_json::Value>,
     /// Saved Chamfer identity, edge and expression facts.
     chamfers: Vec<serde_json::Value>,
+    /// Point counts and common hole dimensions.
+    holes: Vec<serde_json::Value>,
     /// Source tools, placement, expressions and values in display units.
     patterns: Vec<serde_json::Value>,
     /// Saved Shell openings and inward wall thickness.
@@ -727,6 +730,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         revolves,
         fillets,
         chamfers,
+        holes: hole_rows(&document, &document.objects()?),
         patterns,
         shells,
         datum_planes,
@@ -819,4 +823,53 @@ fn emit_outcome<T: Serialize>(
         return ExitCode::from(EXIT_REPORT_DELIVERY);
     }
     exit
+}
+
+pub(super) fn hole_rows(
+    document: &Document,
+    objects: &[ferritecad_document::ObjectRecord],
+) -> Vec<serde_json::Value> {
+    use ferritecad_document::{Expression, HoleExtent, HoleHead, HoleTip, ObjectPayload};
+    use serde_json::json;
+    let length = document.meta().display_length_unit;
+    let angle_unit = document.meta().display_angle_unit;
+    let measure = |expr: &Expression, unit: ferritecad_types::Unit| {
+        json!({
+            "expression":expr.source,"value":expr.value(),
+            "display_value":display_value(expr.value(),unit),"display_unit":unit.symbol()
+        })
+    };
+    objects
+        .iter()
+        .filter_map(|obj| {
+            let ObjectPayload::Hole(h) = &obj.payload else {
+                return None;
+            };
+            let extent = match &h.extent {
+                HoleExtent::ThroughAll => json!({"kind":"through_all"}),
+                HoleExtent::Blind { depth, tip } => {
+                    let tip = match tip {
+                        HoleTip::Flat => json!({"kind":"flat"}),
+                        HoleTip::Drill { angle } => {
+                            json!({"kind":"drill","angle":measure(angle,angle_unit)})
+                        }
+                    };
+                    json!({"kind":"blind","depth":measure(depth,length),"tip":tip})
+                }
+            };
+            let head = match &h.head {
+                HoleHead::Simple => json!({"kind":"simple"}),
+                HoleHead::Counterbore { diameter, depth } => json!({"kind":"counterbore",
+                "diameter":measure(diameter,length),"depth":measure(depth,length)}),
+                HoleHead::Countersink { diameter, angle } => json!({"kind":"countersink",
+                "diameter":measure(diameter,length),"angle":measure(angle,angle_unit)}),
+            };
+            Some(
+                json!({"feature_id":obj.id,"name":obj.name,"previous_feature_id":h.previous,
+            "sketch":h.sketch,"points":crate::render::hole_count(objects,h.sketch),
+            "reversed":h.reversed,
+            "diameter":measure(&h.diameter,length),"extent":extent,"head":head}),
+            )
+        })
+        .collect()
 }

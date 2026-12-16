@@ -80,11 +80,16 @@ error fields. `rebuild_error` is omitted when absent.
 | `revolves` | `feature_id`, nullable `name` and `body_id`, `profile_sketch_id`, `regions`, nullable `plane_id`, `axis`, `axis_curve_id`, `extent`, `angle_deg`, `operation`, `profile`. |
 | `fillets`, `chamfers` | `feature_id`, nullable `name`, `previous_feature_id`, `edges` (semantic references), saved `expression`, `display_value` and `display_unit`. The expression value is in mm. The display value is in the document's display length unit. |
 | `patterns` | `feature_id`, nullable `name`, `previous_feature_id`, `source`, `transform` (including placement and saved expressions), `instances`. Linear spacing and circular span also have `display_value` and `display_unit`. See [patterns and mirrors](patterns.md). |
+| `holes` | `feature_id`, nullable `name`, `previous_feature_id`, `sketch`, main point count `points`, `reversed`, `diameter`, `extent` and `head`. Each dimension gives the source text in `expression`, base `value` in mm or radians, `display_value` and `display_unit`. See [holes](holes.md). |
 | `shells` | `feature_id`, nullable `name`, `previous_feature_id`, `faces` (semantic references including their diagnostic IDs), saved thickness `expression`, `display_value` and `display_unit`. |
 | `datum_planes` | `object`, nullable `name`, saved `definition` and nullable `computed`. A computed plane has vectors `origin`, `x_axis`, `normal`, each with `x`, `y`, `z`. |
 | `sketches` | `sketch_id`, `plane_id`, nullable `name`, stored `curves` and `constraints`. |
 | `keep_solids` | `feature_id`, nullable `name`, `previous_feature_id` and `selection`. Selection has `kind: "all"` or `kind: "containing_faces"` with `faces`, an array of references. |
 | `feature_results` | Built result `feature_id` and `solid_count`. Stub inspection returns an empty array. Counts serve no purpose as selection addresses. |
+
+The `rebuild --cold --json` result contains `rebuild`, `feature_results` and
+`holes` with the same fields as inspection. An incomplete rebuild exits 2
+and carries the report in `error.rebuild`.
 
 ### Sweeps and references
 

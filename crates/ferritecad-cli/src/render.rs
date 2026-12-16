@@ -44,7 +44,7 @@ pub fn inspect(document: &Document) -> Result<()> {
             object.payload.type_name(),
             object.name.as_deref().unwrap_or("-")
         );
-        if let Some(detail) = describe(&object.payload, meta) {
+        if let Some(detail) = describe(&object.payload, meta, &objects) {
             println!("      {detail}");
         }
     }
@@ -201,7 +201,11 @@ pub(super) fn pattern_detail(
     words
 }
 
-fn describe(payload: &ObjectPayload, meta: &ferritecad_document::DocumentMeta) -> Option<String> {
+fn describe(
+    payload: &ObjectPayload,
+    meta: &ferritecad_document::DocumentMeta,
+    objects: &[ObjectRecord],
+) -> Option<String> {
     let unit = meta.display_length_unit;
     Some(match payload {
         ObjectPayload::Parameter(p) => format!(
@@ -237,6 +241,7 @@ fn describe(payload: &ObjectPayload, meta: &ferritecad_document::DocumentMeta) -
             },
             r.operation
         ),
+        ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
         ObjectPayload::Pattern(p) => {
             use ferritecad_document::PatternTransform as T;
             let kind = match p.transform {
@@ -322,4 +327,61 @@ fn label(names: &BTreeMap<ObjectId, String>, id: ObjectId) -> &str {
 
 fn escape(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+pub(super) fn hole_count(objects: &[ObjectRecord], sketch: ObjectId) -> usize {
+    match objects.iter().find(|o| o.id == sketch).map(|o| &o.payload) {
+        Some(ObjectPayload::Sketch(s)) => s.hole_points().count(),
+        _ => 0,
+    }
+}
+
+pub(super) fn hole_detail(
+    h: &ferritecad_document::Hole,
+    objects: &[ObjectRecord],
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    use ferritecad_document::{Expression, HoleExtent, HoleHead, HoleTip};
+    let length = meta.display_length_unit;
+    let measure = |e: &Expression, u: ferritecad_types::Unit| {
+        format!(
+            "{} {} ({})",
+            crate::json::display_value(e.value(), u),
+            u.symbol(),
+            e.source
+        )
+    };
+    let count = hole_count(objects, h.sketch);
+    let extent = match &h.extent {
+        HoleExtent::ThroughAll => "through all".to_owned(),
+        HoleExtent::Blind { depth, tip } => {
+            let end = match tip {
+                HoleTip::Flat => "flat".to_owned(),
+                HoleTip::Drill { angle } => {
+                    format!("drill {}", measure(angle, meta.display_angle_unit))
+                }
+            };
+            format!("blind {}, {end}", measure(depth, length))
+        }
+    };
+    let head = match &h.head {
+        HoleHead::Simple => "simple".to_owned(),
+        HoleHead::Counterbore { diameter, depth } => format!(
+            "counterbore {} deep {}",
+            measure(diameter, length),
+            measure(depth, length)
+        ),
+        HoleHead::Countersink { diameter, angle } => format!(
+            "countersink {} at {}",
+            measure(diameter, length),
+            measure(angle, meta.display_angle_unit)
+        ),
+    };
+    format!(
+        "{count} hole{}, diameter {}, {extent}, {head}, sketch {}{}",
+        if count == 1 { "" } else { "s" },
+        measure(&h.diameter, length),
+        h.sketch,
+        if h.reversed { ", reversed" } else { "" }
+    )
 }

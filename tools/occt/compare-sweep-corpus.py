@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare the measured ThroughAll, Shell and Pattern corpora, independently of test names and IDs."""
+"""Compare the measured ThroughAll, Shell, Pattern and Hole corpora, independently of test names and IDs."""
 import csv
 import math
 from pathlib import Path
@@ -62,8 +62,9 @@ def main():
     compare(root, "through-all", KEYS, NUMBERS)
     compare(root, "shell", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "pattern", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "hole", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
-          "and Shell and Pattern measurements and named topology agree across platforms and runtimes")
+          "and Shell, Pattern and Hole measurements and named topology agree across platforms and runtimes")
 
 
 if __name__ == "__main__":

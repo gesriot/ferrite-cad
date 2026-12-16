@@ -172,6 +172,9 @@ struct RawPattern {
     origin: [f64; 3],
     direction: [f64; 3],
     step: f64,
+    translations: *const [f64; 3],
+    missing: *mut usize,
+    entry_face: u64,
 }
 
 impl From<ferritecad_kernel::PatternLayout> for RawPattern {
@@ -205,6 +208,9 @@ impl From<ferritecad_kernel::PatternLayout> for RawPattern {
             origin: [o.x, o.y, o.z],
             direction: [d.x, d.y, d.z],
             step,
+            translations: std::ptr::null(),
+            missing: std::ptr::null_mut(),
+            entry_face: 0,
         }
     }
 }
@@ -1161,11 +1167,67 @@ impl Session {
         layout: Option<ferritecad_kernel::PatternLayout>,
         cancel: &CancelToken,
     ) -> Result<(u64, f64)> {
+        self.combine(kind, target, tool, layout.map(RawPattern::from), cancel)
+    }
+
+    pub(crate) fn cut_holes(
+        &mut self,
+        target: u64,
+        tool: u64,
+        request: &ferritecad_kernel::HoleRequest,
+        entry_face: u64,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let origin = request.plane.origin();
+        let translations = request
+            .centres
+            .iter()
+            .map(|(_, p)| {
+                let q = request.plane.to_model(*p)?;
+                Ok([q.x - origin.x, q.y - origin.y, q.z - origin.z])
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut missing = 0;
+        // Both buffers live until the synchronous boolean has returned.
+        let layout = RawPattern {
+            kind: 3,
+            count: translations.len() as u32 + 1,
+            origin: [0.; 3],
+            direction: [0., 0., 1.],
+            step: 1.,
+            translations: translations.as_ptr(),
+            missing: &mut missing,
+            entry_face,
+        };
+        let result = self.combine(
+            ferritecad_kernel::BooleanKind::Cut,
+            target,
+            tool,
+            Some(layout),
+            cancel,
+        );
+        if missing != 0 {
+            let id = request.centres[missing - 1].0;
+            return Err(CadError::kernel(format!(
+                "hole at point {id} leaves no face in the result"
+            )));
+        }
+        result
+    }
+
+    fn combine(
+        &mut self,
+        kind: ferritecad_kernel::BooleanKind,
+        target: u64,
+        tool: u64,
+        pattern: Option<RawPattern>,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
         let mut shape = 0u64;
         let mut removed = 0.0f64;
         let mut error = RawError::empty();
         let context = cancel as *const CancelToken as *mut c_void;
-        let pattern = layout.map(RawPattern::from);
+
         // SAFETY: the out-parameters are valid for the call, the token is
         // borrowed for exactly its duration, and the bridge is noexcept.
         let status = unsafe {
@@ -1188,7 +1250,9 @@ impl Session {
                 &mut error,
             )
         };
-        let operation = if pattern.is_some() {
+        let operation = if pattern.as_ref().is_some_and(|p| p.kind == 3) {
+            "cutting holes"
+        } else if pattern.is_some() {
             "applying pattern tools"
         } else {
             "cutting one shape out of another"

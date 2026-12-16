@@ -67,5 +67,6 @@ pub use result::{
 };
 
 pub use naming::{
-    NamingHistory, NamingInput, NamingOperation, NamingRelation, ShapeTopology, SolidWitness,
+    HoleRequest, HoleSection, NamingHistory, NamingInput, NamingOperation, NamingRelation,
+    ShapeTopology, SolidWitness,
 };

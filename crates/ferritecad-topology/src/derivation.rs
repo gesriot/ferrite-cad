@@ -11,6 +11,8 @@ use std::{
 pub enum Derivation {
     Curve(ObjectId, StableEntityId, Option<ObjectId>),
     Cap(ObjectId, bool, Option<ObjectId>),
+    /// Source face of one hole tool, independent of placement order.
+    Hole(ObjectId, StableEntityId, ferritecad_kernel::HoleSection),
     /// A copy of an input meaning, qualified by producer and instance.
     Instance(ObjectId, u16, Name),
     Expression {
@@ -39,6 +41,16 @@ impl Derivation {
     }
     pub fn name(&self) -> Name {
         match self {
+            Self::Hole(owner, point, section) => {
+                let mut h = ferritecad_types::CanonicalHasher::new("naming.hole");
+                h.bytes(&owner.to_bytes())
+                    .bytes(&point.to_bytes())
+                    .bytes(&[*section as u8]);
+                Name {
+                    kind: SubShapeKind::Face,
+                    digest: h.finish(),
+                }
+            }
             Self::Instance(owner, index, parent) => {
                 let mut h = ferritecad_types::CanonicalHasher::new("naming.instance");
                 h.bytes(&owner.to_bytes())
@@ -65,7 +77,7 @@ impl Derivation {
         match self {
             Self::Instance(_, _, name) => name.kind,
             Self::Curve(..) => SubShapeKind::Edge,
-            Self::Cap(..) => SubShapeKind::Face,
+            Self::Cap(..) | Self::Hole(..) => SubShapeKind::Face,
             Self::Expression { kind, .. } => *kind,
         }
     }
@@ -146,7 +158,7 @@ pub(crate) fn validate_node(
 ) -> Result<()> {
     let valid = match node {
         Derivation::Instance(_, index, _) => (1..=999).contains(index),
-        Derivation::Curve(..) | Derivation::Cap(..) => true,
+        Derivation::Curve(..) | Derivation::Cap(..) | Derivation::Hole(..) => true,
         Derivation::Expression {
             kind,
             tag,

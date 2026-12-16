@@ -34,6 +34,13 @@ impl ModelNaming {
                 .ok_or_else(|| CadError::topology("description has a missing derivation"))?;
             write!(text, "; {} = ", input.digest).expect("writing to a String cannot fail");
             match &**node {
+                Derivation::Hole(owner, point, section) => {
+                    write!(
+                        text,
+                        "hole at point {point}, section {section:?}, producer {owner}"
+                    )
+                    .expect("writing to a String cannot fail");
+                }
                 Derivation::Instance(owner, index, parent) => {
                     write!(
                         text,

@@ -29,6 +29,7 @@
 
 use std::collections::BTreeMap;
 
+mod hole;
 mod live;
 mod pattern;
 pub use live::LiveModel;
@@ -418,6 +419,17 @@ fn run<K: GeometryKernel + ?Sized>(
                     )),
                 },
             );
+            continue;
+        }
+        if !object.suppressed
+            && let ObjectPayload::Hole(h) = &object.payload
+            && !state.presentations.contains_key(&h.sketch)
+        {
+            let error = CadError::topology(format!(
+                "Hole {id} sketch {} or its plane is not built",
+                h.sketch
+            ));
+            state.statuses.insert(*id, RebuildStatus::Failed { error });
             continue;
         }
         if !object.suppressed
@@ -851,6 +863,16 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.imports.push(*id);
                 }
 
+                ObjectPayload::Hole(h) => {
+                    let (mut request, key) = hole::resolve(*id, h, state, &scoped)?;
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        hole::cut(*id, h, &mut request, state, &scoped, kernel)?;
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::Pattern(p) => {
                     let (layout, key) = pattern::resolve(*id, p, &tools, state, &scoped, kernel)?;
                     if !source.feature(kernel, &scoped, key, *id, state, events)? {

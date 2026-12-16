@@ -87,6 +87,7 @@ impl Document {
                     users.entry(row.id).or_default().extend(chain);
                 }
                 ObjectPayload::Parameter(_)
+                | ObjectPayload::Hole(_)
                 | ObjectPayload::Sketch(_)
                 | ObjectPayload::DatumPlane(DatumPlane::Fixed { .. } | DatumPlane::Offset { .. })
                 | ObjectPayload::Revolve(_)

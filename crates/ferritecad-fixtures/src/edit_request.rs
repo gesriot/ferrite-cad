@@ -136,6 +136,16 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetEdges { object, edges } => json!({
             "kind":"set_edges", "object":object, "edges":references_json(edges),
         }),
+        EditChange::SetHoleExtent { object, extent } => {
+            json!({"kind":"set_hole_extent","object":object,
+                "extent":hole_dimensions(json!(extent))})
+        }
+        EditChange::SetHoleHead { object, head } => {
+            json!({"kind":"set_hole_head","object":object,"head":hole_dimensions(json!(head))})
+        }
+        EditChange::SetHoleDirection { object, reversed } => {
+            json!({"kind":"set_hole_direction","object":object,"reversed":reversed})
+        }
         EditChange::SetPatternSource { object, source } => {
             json!({"kind":"set_pattern_source","object":object,"source":source})
         }
@@ -285,6 +295,16 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             json!({"kind":"chamfer", "edges":references_json(edges),
             "distance":{"value":distance_mm.value(),"unit":"mm"}})
         }
+        F::Hole {
+            sketch,
+            reversed,
+            diameter,
+            extent,
+            head,
+        } => hole_dimensions(json!({
+          "kind":"hole","sketch":sketch,"reversed":reversed,"diameter":diameter,
+            "extent":extent,"head":head
+        })),
         F::Pattern { source, transform } => {
             use ferritecad_document::{PatternGeometry as G, PatternTransform as T};
             let (mut data, slots) = match *transform {
@@ -354,6 +374,18 @@ fn keep_json(selection: &ferritecad_document::KeepSelection) -> Value {
             json!({"kind":"containing_faces", "faces":references_json(faces)})
         }
     }
+}
+
+fn hole_dimensions(mut data: Value) -> Value {
+    if let Some(map) = data.as_object_mut() {
+        if let Some(source) = map.get("source") {
+            return json!({"expression":source});
+        }
+        for value in map.values_mut() {
+            *value = hole_dimensions(value.take());
+        }
+    }
+    data
 }
 
 fn placement(g: ferritecad_document::PatternGeometry) -> Value {

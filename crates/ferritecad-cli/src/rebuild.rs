@@ -20,7 +20,7 @@ use ferritecad_types::{CadError, ObjectId, Result};
 
 use crate::RebuildArgs;
 
-pub fn rebuild(args: RebuildArgs) -> Result<ExitCode> {
+fn evaluate(args: &RebuildArgs) -> Result<(Document, OcctKernel, RebuildResult)> {
     if !args.cold {
         return Err(CadError::input(
             "rebuild needs --cold; a rebuild that consults the cache is not implemented yet, and \
@@ -34,6 +34,41 @@ pub fn rebuild(args: RebuildArgs) -> Result<ExitCode> {
     // `rebuild_cold` takes no cache and has no way to reach one, so the
     // sidecar is untouched by construction rather than by promise.
     let built = rebuild_cold(&document, &mut kernel, &OperationContext::default())?;
+    Ok((document, kernel, built))
+}
+
+pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
+    crate::json::require_utf8_path(&args.path)?;
+    let (document, mut kernel, built) = evaluate(&args)?;
+    // Use the standard typed refusal and preserve its full report and source chain.
+    let built = built
+        .require_no_new_failures(&Default::default(), &mut kernel)
+        .map_err(|error| match error {
+            CadError::Context { kind, source, .. } => CadError::Context {
+                kind,
+                message: format!("cold rebuild failed:\n{source}"),
+                source,
+            },
+            other => other,
+        })?;
+    let result = (|| {
+        let mut results = Vec::new();
+        for (id, names) in &built.topology().features {
+            if let Some(shape) = names.shape() {
+                results.push(
+                    serde_json::json!({"feature_id":id,"solid_count":kernel.solid_count(shape)?}),
+                );
+            }
+        }
+        let holes = crate::json::hole_rows(&document, &document.objects()?);
+        Ok(serde_json::json!({"rebuild":built.report(),"feature_results":results,"holes":holes}))
+    })();
+    built.release_all(&mut kernel);
+    result
+}
+
+pub fn rebuild(args: RebuildArgs) -> Result<ExitCode> {
+    let (document, mut kernel, built) = evaluate(&args)?;
     let complete = built.all_built();
     let outcome = report(&document, &built, &mut kernel);
     built.release_all(&mut kernel);
@@ -222,6 +257,9 @@ fn report(
                     )
                     .expect("writing to a String cannot fail");
                 }
+            }
+            ObjectPayload::Hole(h) => {
+                line.push_str(&crate::render::hole_detail(h, &objects, document.meta()))
             }
             ObjectPayload::Pattern(p) => {
                 line.push_str(&crate::render::pattern_detail(p, document.meta()));

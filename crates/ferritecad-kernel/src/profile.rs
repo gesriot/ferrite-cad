@@ -150,7 +150,8 @@ impl SketchPlane {
         )
     }
 
-    fn feed(&self, hasher: &mut CanonicalHasher) {
+    /// Include the computed frame in a geometry key.
+    pub fn feed(&self, hasher: &mut CanonicalHasher) {
         const VALIDATED: &str = "plane components are validated finite on construction";
         hasher.field("plane");
         for value in [
