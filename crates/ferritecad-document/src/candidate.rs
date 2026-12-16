@@ -167,6 +167,17 @@ impl Candidate {
             DependencyRole::Parameter => matches!(target.payload, ObjectPayload::Parameter(_)),
         };
         if !valid {
+            if edge.role == DependencyRole::Plane
+                && matches!(
+                    self.objects[&edge.dependent].payload,
+                    ObjectPayload::Draft(_)
+                )
+            {
+                return Err(CadError::input(format!(
+                    "Draft {} requires a datum plane, got {}",
+                    edge.dependent, edge.dependency
+                )));
+            }
             if edge.role == DependencyRole::Profile
                 && matches!(
                     self.objects[&edge.dependent].payload,
@@ -288,10 +299,14 @@ impl Candidate {
         ordered.sort_by_key(|o| o.ordinal);
         for o in ordered {
             o.payload.validate().map_err(|error| {
-                if matches!(o.payload, ObjectPayload::Hole(_)) {
+                if matches!(o.payload, ObjectPayload::Hole(_) | ObjectPayload::Draft(_)) {
                     CadError::Context {
                         kind: error.kind(),
-                        message: format!("Hole {}: {error}", o.id),
+                        message: format!(
+                            "{} {}: {error}",
+                            o.payload.kind().expect("feature kind").label(),
+                            o.id
+                        ),
                         source: Box::new(error),
                     }
                 } else {

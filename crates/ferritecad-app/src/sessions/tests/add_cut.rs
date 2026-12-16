@@ -653,6 +653,8 @@ fn gate(name: &str) {
             | ferritecad_document::EditChange::SetHoleExtent { .. }
             | ferritecad_document::EditChange::SetHoleHead { .. }
             | ferritecad_document::EditChange::SetHoleDirection { .. }
+            | ferritecad_document::EditChange::SetDraftDirection { .. }
+            | ferritecad_document::EditChange::SetDraftPlane { .. }
             | ferritecad_document::EditChange::SetPatternSource { .. }
             | ferritecad_document::EditChange::SetPatternGeometry { .. }
             | ferritecad_document::EditChange::SetFaces { .. }

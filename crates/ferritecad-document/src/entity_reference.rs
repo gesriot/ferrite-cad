@@ -134,6 +134,16 @@ pub(crate) fn validate_edges(edges: &[EntityReference]) -> Result<()> {
     validate_meanings(edges, EntityKind::Edge, "an edge")
 }
 
+pub(crate) fn validate_draft_faces(faces: &[EntityReference]) -> Result<()> {
+    if !(1..=1000).contains(&faces.len()) {
+        return Err(CadError::input(format!(
+            "a draft needs 1 to 1000 faces, found {}",
+            faces.len()
+        )));
+    }
+    validate_meanings(faces, EntityKind::Face, "a face")
+}
+
 pub(crate) fn validate_faces(faces: &[EntityReference]) -> Result<()> {
     if faces.is_empty() {
         return Err(CadError::input("a shell needs at least one opening face"));

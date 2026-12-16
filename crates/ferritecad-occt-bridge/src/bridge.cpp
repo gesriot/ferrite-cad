@@ -92,6 +92,7 @@
 #include <memory>
 #include <BRepGProp.hxx>
 #include <Precision.hxx>
+#include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepMesh_Context.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
@@ -2967,6 +2968,77 @@ FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept
       write_error(error, "hollowing did not reduce the volume of the selected solid");
       return FC_OCCT_KERNEL;
     }
+    return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
+                           const uint64_t *faces, size_t count, const FcOcctPlane *plane,
+                           int32_t reversed, double angle, FcOcctCancelFn cancel,
+                           void *cancel_context, uint64_t *out_shape, double *out_removed_volume,
+                           uint64_t *out_problem_face, FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !faces || !count || !plane || !out_shape || !out_removed_volume ||
+        !out_problem_face || !finite3(plane->origin) || !finite3(plane->normal) ||
+        !std::isfinite(angle) || angle <= 0. || angle >= std::acos(0.)) {
+      write_error(out_error, "invalid draft input");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    *out_problem_face = UINT64_MAX;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) {
+      write_error(out_error, "the input shape was released or never existed");
+      return FC_OCCT_UNKNOWN_HANDLE;
+    }
+    ShapeRecord &source = found->second;
+    naming_inventory(source);
+    const gp_Pnt origin(plane->origin[0], plane->origin[1], plane->origin[2]);
+    const gp_Dir normal(plane->normal[0], plane->normal[1], plane->normal[2]);
+    const gp_Pln neutral(origin, normal);
+    const gp_Dir pull = reversed ? normal.Reversed() : normal;
+    BRepOffsetAPI_DraftAngle maker(source.shape);
+    auto failure = [&]() {
+      const auto &problem = maker.ProblematicShape();
+      if (!problem.IsNull() && problem.ShapeType() == TopAbs_FACE) {
+        const int index = source.sub_shape_ids.FindIndex(problem);
+        if (index > 0) *out_problem_face = static_cast<uint64_t>(index - 1);
+      }
+      const char *message = "the draft builder failed";
+      switch (maker.Status()) {
+      case Draft_FaceRecomputation: message = "could not recompute a face"; break;
+      case Draft_EdgeRecomputation: message = "could not recompute an edge"; break;
+      case Draft_VertexRecomputation: message = "could not recompute a vertex"; break;
+      case Draft_NoError: break;
+      }
+      write_error(out_error, message);
+      return FC_OCCT_KERNEL;
+    };
+    for (size_t i = 0; i < count; ++i) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      const auto index = faces[i];
+      if (index >= source.sub_shapes.size() || source.sub_shapes[index].ShapeType() != TopAbs_FACE) {
+        write_error(out_error, "the selected handle is not a face of the input shape");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      maker.Add(TopoDS::Face(source.sub_shapes[index]), pull, angle, neutral);
+      if (!maker.AddDone()) return failure();
+    }
+    maker.Build();
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!maker.IsDone()) return failure();
+    ShapeRecord result;
+    result.replace_shape(maker.Shape());
+    if (checked_result(result, "draft", true, out_error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
+    const double removed = input_volume(source, session->input_integral) - result.properties->volume;
+    prepare_result(result, {source.shape}, [&] {
+      naming_inventory(result);
+      naming_operation(result, maker, shape, source);
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    *out_removed_volume = removed;
     return FC_OCCT_OK;
   });
 }

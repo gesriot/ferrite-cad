@@ -57,6 +57,14 @@ pub(super) enum Change {
         object: ObjectId,
         geometry: Placement,
     },
+    SetDraftPlane {
+        object: ObjectId,
+        plane: ObjectId,
+    },
+    SetDraftDirection {
+        object: ObjectId,
+        reversed: bool,
+    },
     SetFaces {
         object: ObjectId,
         faces: Vec<Reference>,
@@ -228,6 +236,10 @@ impl Change {
                 object,
                 geometry: geometry.convert()?,
             },
+            Self::SetDraftPlane { object, plane } => EditChange::SetDraftPlane { object, plane },
+            Self::SetDraftDirection { object, reversed } => {
+                EditChange::SetDraftDirection { object, reversed }
+            }
             Self::SetFaces { object, faces } => EditChange::SetFaces {
                 object,
                 faces: faces
@@ -711,6 +723,13 @@ pub(super) enum Feature {
         source: PatternSource,
         transform: PatternInput,
     },
+    Draft {
+        faces: Vec<Reference>,
+        plane: ObjectId,
+        #[serde(default)]
+        reversed: bool,
+        angle: Measure,
+    },
     Shell {
         faces: Vec<Reference>,
         thickness: Number,
@@ -779,6 +798,20 @@ impl Feature {
             Self::Pattern { source, transform } => F::Pattern {
                 source,
                 transform: transform.convert()?,
+            },
+            Self::Draft {
+                faces,
+                plane,
+                reversed,
+                angle,
+            } => F::Draft {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                plane,
+                reversed,
+                angle: angle.read(Dimension::Angle)?,
             },
             Self::Shell { faces, thickness } => F::Shell {
                 faces: faces

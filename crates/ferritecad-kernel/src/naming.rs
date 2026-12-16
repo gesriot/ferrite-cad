@@ -111,6 +111,8 @@ pub enum NamingOperation {
     Pattern,
     /// All points in one Cut.
     Hole,
+    /// Tapered faces about a neutral plane.
+    Draft,
 }
 
 impl NamingOperation {
@@ -127,6 +129,7 @@ impl NamingOperation {
             Self::Shell => 8,
             Self::Pattern => 9,
             Self::Hole => 10,
+            Self::Draft => 11,
         }
     }
 
@@ -144,6 +147,7 @@ impl NamingOperation {
             Self::Shell,
             Self::Pattern,
             Self::Hole,
+            Self::Draft,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

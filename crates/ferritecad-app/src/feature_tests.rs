@@ -64,6 +64,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
+                | EditChange::SetDraftDirection { .. }
+                | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
@@ -124,6 +126,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
+                | EditChange::SetDraftDirection { .. }
+                | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
@@ -175,6 +179,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
+                | EditChange::SetDraftDirection { .. }
+                | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
@@ -226,6 +232,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
+                | EditChange::SetDraftDirection { .. }
+                | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }
@@ -266,6 +274,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
+                | EditChange::SetDraftDirection { .. }
+                | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetFaces { .. }

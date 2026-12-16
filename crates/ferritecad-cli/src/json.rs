@@ -126,6 +126,8 @@ pub struct Inspection {
     fillets: Vec<serde_json::Value>,
     /// Saved Chamfer identity, edge and expression facts.
     chamfers: Vec<serde_json::Value>,
+    /// Named faces, neutral datum, pull direction and angle.
+    drafts: Vec<serde_json::Value>,
     /// Point counts and common hole dimensions.
     holes: Vec<serde_json::Value>,
     /// Source tools, placement, expressions and values in display units.
@@ -730,7 +732,8 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         revolves,
         fillets,
         chamfers,
-        holes: hole_rows(&document, &document.objects()?),
+        drafts: draft_rows(&document, &source.objects),
+        holes: hole_rows(&document, &source.objects),
         patterns,
         shells,
         datum_planes,
@@ -823,6 +826,28 @@ fn emit_outcome<T: Serialize>(
         return ExitCode::from(EXIT_REPORT_DELIVERY);
     }
     exit
+}
+
+pub(super) fn draft_rows(
+    document: &Document,
+    objects: &[ferritecad_document::ObjectRecord],
+) -> Vec<serde_json::Value> {
+    let unit = document.meta().display_angle_unit;
+    objects
+        .iter()
+        .filter_map(|obj| {
+            let ferritecad_document::ObjectPayload::Draft(d) = &obj.payload else {
+                return None;
+            };
+            Some(serde_json::json!({
+                "feature_id":obj.id, "name":obj.name, "previous_feature_id":d.previous,
+                "plane":d.plane, "reversed":d.reversed, "face_count":d.faces.len(),
+                "faces":d.faces.iter().map(reference_json).collect::<Vec<_>>(),
+                "expression":d.angle,"display_value":display_value(d.angle.value(),unit),
+                "display_unit":unit.symbol(),
+            }))
+        })
+        .collect()
 }
 
 pub(super) fn hole_rows(

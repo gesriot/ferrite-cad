@@ -606,6 +606,34 @@ impl FilletRequest {
     }
 }
 
+/// Face selection and neutral datum for a single taper operation.
+pub struct DraftRequest<'a> {
+    /// Complete predecessor result.
+    pub target: ShapeHandle,
+    /// Distinct faces in the target.
+    pub faces: &'a [SubShapeHandle],
+    /// Evaluated neutral frame.
+    pub plane: crate::SketchPlane,
+    /// Reverse the pull relative to the plane normal.
+    pub reversed: bool,
+    /// Positive angle in radians.
+    pub angle: f64,
+    /// Resolve the builder's problematic face, including a tangent neighbour.
+    pub face_name: &'a dyn Fn(SubShapeHandle) -> Option<ferritecad_types::ContentHash>,
+}
+
+impl std::fmt::Debug for DraftRequest<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DraftRequest")
+            .field("target", &self.target)
+            .field("faces", &self.faces)
+            .field("plane", &self.plane)
+            .field("reversed", &self.reversed)
+            .field("angle", &self.angle)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Hollows selected solid members inward through faces of their current result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShellRequest {

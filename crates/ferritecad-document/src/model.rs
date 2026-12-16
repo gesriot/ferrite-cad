@@ -39,6 +39,8 @@ pub enum ObjectKind {
     Chamfer,
     /// A solid set hollowed inward through selected faces.
     Shell,
+    /// A set of faces tapered about a neutral plane.
+    Draft,
     /// A common bore profile at the main points of a sketch.
     Hole,
     /// Repetition of earlier tools or of the complete predecessor.
@@ -60,6 +62,7 @@ impl ObjectKind {
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
             Self::Hole => "feature.hole",
+            Self::Draft => "feature.draft",
             Self::Pattern => "feature.pattern",
             Self::Shell => "feature.shell",
             Self::KeepSolids => "feature.keep_solids",
@@ -80,6 +83,7 @@ impl ObjectKind {
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
             "feature.hole" => Some(Self::Hole),
+            "feature.draft" => Some(Self::Draft),
             "feature.pattern" => Some(Self::Pattern),
             "feature.shell" => Some(Self::Shell),
             "feature.keep_solids" => Some(Self::KeepSolids),
@@ -96,6 +100,7 @@ impl ObjectKind {
                 | Self::Fillet
                 | Self::Chamfer
                 | Self::Hole
+                | Self::Draft
                 | Self::Pattern
                 | Self::Shell
                 | Self::KeepSolids
@@ -115,6 +120,7 @@ impl ObjectKind {
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
             Self::Hole => "Hole",
+            Self::Draft => "Draft",
             Self::Pattern => "Pattern",
             Self::Shell => "Shell",
             Self::KeepSolids => "KeepSolids",
@@ -1061,6 +1067,48 @@ impl Chamfer {
     }
 }
 
+/// Tapers named faces about a neutral datum plane.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Draft {
+    /// Feature whose result supplies the faces.
+    pub previous: ObjectId,
+    /// Named faces resolved in the predecessor.
+    pub faces: Vec<crate::EntityReference>,
+    /// Neutral datum that fixes the section.
+    pub plane: ObjectId,
+    /// Pull against the neutral normal.
+    pub reversed: bool,
+    /// Positive angle in radians.
+    pub angle: Expression,
+}
+
+impl Draft {
+    /// Geometry inputs apart from kernel identity and the predecessor result key.
+    pub fn cache_key(
+        &self,
+        tolerance: ferritecad_types::Tolerance,
+        plane: &ferritecad_kernel::SketchPlane,
+    ) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.draft");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        plane.feed(&mut h);
+        h.field("faces");
+        for meaning in self
+            .faces
+            .iter()
+            .map(|f| f.meaning)
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            meaning.feed(&mut h);
+        }
+        h.bool(self.reversed);
+        self.angle.feed(&mut h);
+        h.finish()
+    }
+}
+
 /// Hollows selected members of the predecessor by opening named faces.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1418,6 +1466,8 @@ pub enum ObjectPayload {
     Chamfer(Chamfer),
     /// An inward shell through the named opening faces.
     Shell(Shell),
+    /// A taper on named faces.
+    Draft(Draft),
     /// A point-driven drilling operation.
     Hole(crate::Hole),
     /// Repeated tools or a whole Body.
@@ -1445,6 +1495,7 @@ impl ObjectPayload {
                 references.extend(e.end_condition.support().map(|id| (id, R::Support)));
             }
             Self::Revolve(r) => references.push((r.profile, R::Profile)),
+            Self::Draft(d) => references.push((d.plane, R::Plane)),
             Self::Hole(h) => references.push((h.sketch, R::Profile)),
             Self::Pattern(p) => {
                 references.extend(p.features().iter().map(|id| (*id, R::Support)));
@@ -1490,6 +1541,7 @@ impl ObjectPayload {
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
             Self::Hole(_) => ObjectKind::Hole.as_str(),
+            Self::Draft(_) => ObjectKind::Draft.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
             Self::Shell(_) => ObjectKind::Shell.as_str(),
             Self::KeepSolids(_) => ObjectKind::KeepSolids.as_str(),
@@ -1532,6 +1584,7 @@ impl ObjectPayload {
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
             Self::Hole(v) => Envelope::encode(name, v)?,
+            Self::Draft(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
             Self::Shell(v) => Envelope::encode(name, v)?,
             Self::KeepSolids(v) => Envelope::encode(name, v)?,
@@ -1573,6 +1626,7 @@ impl ObjectPayload {
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
             ObjectKind::Hole => Self::Hole(envelope.decode()?),
+            ObjectKind::Draft => Self::Draft(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
             ObjectKind::Shell => Self::Shell(envelope.decode()?),
             ObjectKind::KeepSolids => Self::KeepSolids(envelope.decode()?),
@@ -1621,6 +1675,15 @@ impl ObjectPayload {
             },
             Self::Fillet(f) => validate_amount(f.radius_mm.value(), "a fillet radius", " mm"),
             Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
+            Self::Draft(d) => {
+                let a = d.angle.value();
+                if !a.is_finite() || a <= 0. || a >= std::f64::consts::FRAC_PI_2 {
+                    return Err(CadError::input(
+                        "draft angle must be greater than 0 and less than 90 degrees",
+                    ));
+                }
+                Ok(())
+            }
             Self::Hole(hole) => hole.dimensions(),
             Self::Pattern(p) => p.dimensions(),
             Self::Shell(shell) => {
@@ -1710,6 +1773,7 @@ impl ObjectPayload {
             },
             Self::Fillet(f) => crate::entity_reference::validate_edges(&f.edges),
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
+            Self::Draft(d) => crate::entity_reference::validate_draft_faces(&d.faces),
             Self::Hole(_) => Ok(()),
             Self::Pattern(p) => p.structure(),
             Self::Shell(shell) => crate::entity_reference::validate_faces(&shell.faces),
@@ -1729,6 +1793,7 @@ impl ObjectPayload {
             Self::Revolve(revolve) => revolve.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
+            Self::Draft(d) => Some(d.previous),
             Self::Hole(hole) => Some(hole.previous),
             Self::Pattern(p) => Some(p.previous),
             Self::Shell(shell) => Some(shell.previous),

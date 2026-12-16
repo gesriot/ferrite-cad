@@ -30,6 +30,7 @@ pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> S
         ExpressionSlot::PatternCount => ("Pattern count", None),
         ExpressionSlot::PatternSpacing => ("Pattern spacing", None),
         ExpressionSlot::PatternAngle => ("Pattern angle", None),
+        ExpressionSlot::DraftAngle => ("Draft angle", None),
         ExpressionSlot::ShellThickness => ("Shell thickness", None),
         ExpressionSlot::ChamferDistance => ("Chamfer distance", None),
         ExpressionSlot::RevolveAngle => ("Revolve angle", None),

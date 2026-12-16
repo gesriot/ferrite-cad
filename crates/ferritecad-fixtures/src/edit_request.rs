@@ -152,6 +152,12 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetPatternGeometry { object, geometry } => {
             json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(*geometry)})
         }
+        EditChange::SetDraftPlane { object, plane } => json!({
+            "kind":"set_draft_plane","object":object,"plane":plane
+        }),
+        EditChange::SetDraftDirection { object, reversed } => json!({
+            "kind":"set_draft_direction","object":object,"reversed":reversed
+        }),
         EditChange::SetFaces { object, faces } => json!({
             "kind":"set_faces", "object":object, "faces":references_json(faces),
         }),
@@ -337,6 +343,15 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             }
             json!({"kind":"pattern","source":source,"transform":data})
         }
+        F::Draft {
+            faces,
+            plane,
+            reversed,
+            angle,
+        } => json!({
+            "kind":"draft","faces":references_json(faces),"plane":plane,"reversed":reversed,
+            "angle":{"expression":angle.source}
+        }),
         F::Shell {
             faces,
             thickness_mm,

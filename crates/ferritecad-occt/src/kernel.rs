@@ -953,6 +953,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Hole) => "hole",
             Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
+            Some(NamingOperation::Draft) => "Draft",
             None => "restored operation",
         };
         checked_solids(operation, count, volume, valid, free, null)
@@ -1036,6 +1037,31 @@ impl GeometryKernel for OcctKernel {
         context: &OperationContext,
     ) -> Result<OperationResult> {
         self.combine(request, Some(layout), context)
+    }
+
+    fn draft_faces(
+        &mut self,
+        request: &ferritecad_kernel::DraftRequest<'_>,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target)?;
+        context.progress().report(0.0);
+        let (raw, removed_volume) =
+            self.session
+                .draft(target, request, &plane_of(&request.plane), context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.0);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Draft);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
     }
 
     fn shell_faces(
