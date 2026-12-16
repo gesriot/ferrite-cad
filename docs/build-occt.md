@@ -586,6 +586,19 @@ dropped one file could still report a smaller but apparently perfect `N/N`.
 
 ## What meshing does, and does not, do
 
+FerriteCAD explicitly selects Watson, the default OCCT meshing algorithm,
+so `CSF_MeshAlgo` cannot change the mesh used for display, STL or FBX.
+With the same build, input and settings, exports are reproducible on a
+given platform. Mesh bytes can differ across platforms, as can triangle
+counts on curved surfaces.
+
+In December 2026 we tested Delabella on planar faces. It was faster on
+plates with many holes, but a partial Revolve produced an open mesh on
+macOS and a face with no triangles on Windows. On macOS the gap was
+already present in the triangulation returned by OCCT. Delabella also
+chose different diagonals on rectangular faces across platforms. We
+therefore use Watson on every face.
+
 Three things about `BRepMesh_IncrementalMesh` that the adapter depends on,
 measured on 7.9.3.
 

@@ -93,6 +93,7 @@
 #include <BRepGProp.hxx>
 #include <Precision.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepMesh_Context.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
@@ -3148,8 +3149,8 @@ FcOcctStatus fc_occt_tessellate(
 
     // The three public controls are explicit. Face discretisation runs in
     // parallel because each face is meshed independently, while TopExp_Explorer
-    // below packs faces in fixed topological order. Cross-OS tests verify that
-    // parallel and serial runs produce bit-identical meshes. The remaining OCCT
+    // below packs faces in fixed topological order. On each platform, tests check
+    // that parallel and serial runs produce bit-identical meshes. The remaining OCCT
     // defaults are covered by the kernel build identity and therefore by every
     // mesh cache key.
     BRepMesh_IncrementalMesh mesher;
@@ -3164,7 +3165,9 @@ FcOcctStatus fc_occt_tessellate(
     if (mesher.ChangeParameters().InParallel) {
       ++session->pass_counts.mesh_in_parallel;
     }
-    mesher.Perform(indicator->Start());
+    // The default context reads CSF_MeshAlgo. An explicit Watson context
+    // keeps the same triangulation regardless of the process environment.
+    mesher.Perform(new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson), indicator->Start());
 
     const Standard_Integer mesh_status = mesher.GetStatusFlags();
     if ((mesh_status & IMeshData_UserBreak) != 0 ||
