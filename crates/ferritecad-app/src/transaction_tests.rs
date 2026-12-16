@@ -58,6 +58,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetHoleExtent { .. }
             | EditChange::SetHoleHead { .. }
             | EditChange::SetHoleDirection { .. }
+            | EditChange::SetDraftDirection { .. }
+            | EditChange::SetDraftPlane { .. }
             | EditChange::SetPatternSource { .. }
             | EditChange::SetPatternGeometry { .. }
             | EditChange::SetFaces { .. }
@@ -201,6 +203,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetHoleExtent { .. }
             | EditChange::SetHoleHead { .. }
             | EditChange::SetHoleDirection { .. }
+            | EditChange::SetDraftDirection { .. }
+            | EditChange::SetDraftPlane { .. }
             | EditChange::SetPatternSource { .. }
             | EditChange::SetPatternGeometry { .. }
             | EditChange::SetFaces { .. }
@@ -314,6 +318,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetHoleDirection { .. }
+                    | EditChange::SetDraftDirection { .. }
+                    | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
                     | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetFaces { .. }
@@ -395,6 +401,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetHoleDirection { .. }
+                    | EditChange::SetDraftDirection { .. }
+                    | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
                     | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetFaces { .. }

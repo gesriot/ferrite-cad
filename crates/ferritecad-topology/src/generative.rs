@@ -239,6 +239,7 @@ impl ModelNaming {
                     self.pattern_counts.insert(object.id, p.count() as u16);
                     NamingOperation::Pattern
                 }
+                ObjectPayload::Draft(_) => NamingOperation::Draft,
                 ObjectPayload::Shell(_) => NamingOperation::Shell,
                 ObjectPayload::KeepSolids(_) => NamingOperation::KeepSolids,
                 _ => continue,

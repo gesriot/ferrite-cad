@@ -43,6 +43,8 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetHoleExtent { .. }
             | crate::EditChange::SetHoleHead { .. }
             | crate::EditChange::SetHoleDirection { .. }
+            | crate::EditChange::SetDraftDirection { .. }
+            | crate::EditChange::SetDraftPlane { .. }
             | crate::EditChange::SetPatternSource { .. }
             | crate::EditChange::SetPatternGeometry { .. }
             | crate::EditChange::SetFaces { .. }

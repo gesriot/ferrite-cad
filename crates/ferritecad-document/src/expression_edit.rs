@@ -28,13 +28,25 @@ pub enum ExpressionSlot {
     PatternCount,
     PatternSpacing,
     PatternAngle,
+    /// Taper in radians.
+    DraftAngle,
     ShellThickness,
     RevolveAngle,
-    Distance { constraint: StableEntityId },
-    Radius { constraint: StableEntityId },
-    DirectedAngle { constraint: StableEntityId },
-    FixedX { constraint: StableEntityId },
-    FixedY { constraint: StableEntityId },
+    Distance {
+        constraint: StableEntityId,
+    },
+    Radius {
+        constraint: StableEntityId,
+    },
+    DirectedAngle {
+        constraint: StableEntityId,
+    },
+    FixedX {
+        constraint: StableEntityId,
+    },
+    FixedY {
+        constraint: StableEntityId,
+    },
 }
 
 impl ExpressionSlot {
@@ -43,6 +55,7 @@ impl ExpressionSlot {
             Self::PatternCount => Dimension::Scalar,
             Self::HoleTipAngle
             | Self::HoleHeadAngle
+            | Self::DraftAngle
             | Self::PatternAngle
             | Self::RevolveAngle
             | Self::DirectedAngle { .. } => Dimension::Angle,
@@ -68,6 +81,7 @@ impl std::fmt::Display for ExpressionSlot {
             Self::PatternCount => ("pattern_count", None),
             Self::PatternSpacing => ("pattern_spacing", None),
             Self::PatternAngle => ("pattern_angle", None),
+            Self::DraftAngle => ("draft_angle", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
             Self::Distance { constraint } => ("distance", Some(constraint)),
@@ -197,6 +211,16 @@ pub enum EditChange {
         object: ObjectId,
         geometry: crate::PatternGeometry,
     },
+    /// Replace the neutral datum of a Draft.
+    SetDraftPlane {
+        object: ObjectId,
+        plane: ObjectId,
+    },
+    /// Reverse or restore the pull direction of a Draft.
+    SetDraftDirection {
+        object: ObjectId,
+        reversed: bool,
+    },
     SetFaces {
         object: ObjectId,
         faces: Vec<crate::EntityReference>,
@@ -288,6 +312,13 @@ pub enum FeatureAddition {
         source: crate::PatternSource,
         transform: crate::PatternTransform,
     },
+    /// Draft all selected faces at one angle.
+    Draft {
+        faces: Vec<crate::EntityReference>,
+        plane: ObjectId,
+        reversed: bool,
+        angle: Expression,
+    },
     Shell {
         faces: Vec<crate::EntityReference>,
         thickness_mm: Expression,
@@ -361,6 +392,18 @@ impl FeatureAddition {
                 source: source.clone(),
                 transform: transform.clone(),
             }),
+            Self::Draft {
+                faces,
+                plane,
+                reversed,
+                angle,
+            } => ObjectPayload::Draft(crate::Draft {
+                previous: previous.ok_or_else(|| CadError::input("Draft needs a predecessor"))?,
+                faces: faces.clone(),
+                plane: *plane,
+                reversed: *reversed,
+                angle: angle.clone(),
+            }),
             Self::Shell {
                 faces,
                 thickness_mm,
@@ -399,6 +442,8 @@ impl EditChange {
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
             | Self::SetHoleDirection { .. }
+            | Self::SetDraftDirection { .. }
+            | Self::SetDraftPlane { .. }
             | Self::SetPatternSource { .. }
             | Self::SetPatternGeometry { .. }
             | Self::SetFaces { .. }
@@ -436,6 +481,8 @@ impl EditChange {
             | Self::SetHoleExtent { object, .. }
             | Self::SetHoleHead { object, .. }
             | Self::SetHoleDirection { object, .. }
+            | Self::SetDraftDirection { object, .. }
+            | Self::SetDraftPlane { object, .. }
             | Self::SetPatternSource { object, .. }
             | Self::SetPatternGeometry { object, .. }
             | Self::SetFaces { object, .. }
@@ -571,7 +618,26 @@ impl EditChange {
                 };
                 return p.replace_geometry(*geometry);
             }
+            Self::SetDraftPlane { plane, .. } => {
+                let ObjectPayload::Draft(d) = payload else {
+                    return Err(CadError::input("only a Draft has a neutral plane"));
+                };
+                d.plane = *plane;
+                return Ok(());
+            }
+            Self::SetDraftDirection { reversed, .. } => {
+                let ObjectPayload::Draft(d) = payload else {
+                    return Err(CadError::input("only a Draft has a pull direction"));
+                };
+                d.reversed = *reversed;
+                return Ok(());
+            }
             Self::SetFaces { faces, .. } => {
+                if let ObjectPayload::Draft(d) = payload {
+                    crate::entity_reference::validate_draft_faces(faces)?;
+                    d.faces.clone_from(faces);
+                    return Ok(());
+                }
                 crate::entity_reference::validate_faces(faces)?;
                 let ObjectPayload::Shell(shell) = payload else {
                     return Err(CadError::input("opening faces belong to a Shell"));
@@ -739,6 +805,8 @@ impl EditChange {
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
             | Self::SetHoleDirection { .. }
+            | Self::SetDraftDirection { .. }
+            | Self::SetDraftPlane { .. }
             | Self::SetPatternSource { .. }
             | Self::SetPatternGeometry { .. }
             | Self::SetFaces { .. }
@@ -844,6 +912,7 @@ macro_rules! visit_slots {
                 }
                 crate::PatternTransform::Mirror { .. } => {}
             },
+            ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
                 $visit(S::ShellThickness, thickness_mm)
             }
@@ -1046,6 +1115,8 @@ impl Document {
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetHoleDirection { .. }
+                    | EditChange::SetDraftDirection { .. }
+                    | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
                     | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetFaces { .. }

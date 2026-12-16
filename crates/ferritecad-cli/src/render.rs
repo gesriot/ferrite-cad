@@ -241,6 +241,7 @@ fn describe(
             },
             r.operation
         ),
+        ObjectPayload::Draft(d) => draft_detail(d, meta),
         ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
         ObjectPayload::Pattern(p) => {
             use ferritecad_document::PatternTransform as T;
@@ -334,6 +335,23 @@ pub(super) fn hole_count(objects: &[ObjectRecord], sketch: ObjectId) -> usize {
         Some(ObjectPayload::Sketch(s)) => s.hole_points().count(),
         _ => 0,
     }
+}
+
+pub(super) fn draft_detail(
+    d: &ferritecad_document::Draft,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let unit = meta.display_angle_unit;
+    let n = d.faces.len();
+    let suffix = if n == 1 { "" } else { "s" };
+    let direction = if d.reversed { "against" } else { "along" };
+    format!(
+        "{n} face reference{suffix}, neutral plane {}, {} {} ({}), {direction} normal",
+        d.plane,
+        crate::json::display_value(d.angle.value(), unit),
+        unit.symbol(),
+        d.angle.source
+    )
 }
 
 pub(super) fn hole_detail(

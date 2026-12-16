@@ -88,6 +88,7 @@ parameter table, and tree commands. It keeps accepted versions in the active
 document session. See [edit transactions](edit-transactions.md) for units,
 selectors, curve and constraint changes, suppression, removal and rollback.
 See [patterns and mirrors](patterns.md) for repeating a tool or a whole Body.
+Use [Draft](draft.md#edit-requests) to taper faces about a neutral plane.
 
 ## Read a document
 
@@ -138,9 +139,9 @@ The flag is required. The text report gives results and failures by object.
 A sketch can have a drawing and a reason it gives no profile. A consumer of
 that profile can fail. Failure to build all objects produces a nonzero exit.
 The command needs OCCT and, for constrained sketches, PlaneGCS. It does not
-save changes. JSON includes the report, solid counts and [hole](holes.md)
-dimensions. The window rebuilds during open and edit. This cold report is
-CLI-only.
+save changes. JSON includes the report, solid counts, [hole](holes.md)
+dimensions and [Draft](draft.md) settings. The window rebuilds during open
+and edit. This cold report is CLI-only.
 
 ### Print topology
 

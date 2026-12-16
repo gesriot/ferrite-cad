@@ -392,6 +392,23 @@ fn check_semantic_references(
                 report,
             );
         }
+        ObjectPayload::Draft(d) => {
+            require(
+                d.plane,
+                DependencyRole::Plane,
+                ObjectKind::DatumPlane,
+                "draft",
+                report,
+            );
+            check_sweep_predecessor(
+                object,
+                crate::SolidOperation::Cut,
+                Some(d.previous),
+                by_id,
+                edges,
+                report,
+            );
+        }
         ObjectPayload::Pattern(p) => {
             check_sweep_predecessor(
                 object,
@@ -525,6 +542,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::Pattern(_)
+            | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
             | ObjectPayload::KeepSolids(_) => {
                 if let Some(previous) = object.payload.previous_feature() {
@@ -588,6 +606,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::Pattern(_)
+            | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
             | ObjectPayload::KeepSolids(_) => Some((object.id, object.payload.previous_feature())),
             _ => None,

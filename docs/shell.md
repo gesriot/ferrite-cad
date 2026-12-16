@@ -20,7 +20,8 @@ place. Shell affects the reference when the support is Shell itself or a
 feature that consumes its result. Use `print-topology` on the Shell result
 to find inner faces and edges for later operations such as a Fillet.
 
-Replace the openings with `set_faces`, or edit the thickness with
+Use `set_faces` to replace the openings in Shell or the faces to taper in
+[Draft](draft.md). Edit the Shell thickness with
 `set_expression` and the `shell_thickness` slot. A saved failed Shell opens
 for repair. An empty list, a duplicate meaning or the wrong entity kind
 refuses the edit. A missing or ambiguous face fails resolution. Open CASCADE

@@ -422,6 +422,15 @@ fn run<K: GeometryKernel + ?Sized>(
             continue;
         }
         if !object.suppressed
+            && let ObjectPayload::Draft(d) = &object.payload
+            && !state.planes.contains_key(&d.plane)
+        {
+            let error =
+                CadError::topology(format!("Draft {id} neutral plane {} is not built", d.plane));
+            state.statuses.insert(*id, RebuildStatus::Failed { error });
+            continue;
+        }
+        if !object.suppressed
             && let ObjectPayload::Hole(h) = &object.payload
             && !state.presentations.contains_key(&h.sketch)
         {
@@ -886,7 +895,10 @@ fn run<K: GeometryKernel + ?Sized>(
                     }
                     state.keys.insert(*id, key);
                 }
-                ObjectPayload::Fillet(_) | ObjectPayload::Chamfer(_) | ObjectPayload::Shell(_) => {
+                ObjectPayload::Fillet(_)
+                | ObjectPayload::Chamfer(_)
+                | ObjectPayload::Shell(_)
+                | ObjectPayload::Draft(_) => {
                     let (previous, references, amount, kind, payload_key) = match &object.payload {
                         ObjectPayload::Fillet(f) => (
                             f.previous,
@@ -901,6 +913,13 @@ fn run<K: GeometryKernel + ?Sized>(
                             c.distance_mm.value(),
                             ferritecad_document::EntityKind::Edge,
                             c.cache_key(scoped.tolerance()),
+                        ),
+                        ObjectPayload::Draft(d) => (
+                            d.previous,
+                            &d.faces,
+                            d.angle.value(),
+                            ferritecad_document::EntityKind::Face,
+                            d.cache_key(scoped.tolerance(), &state.planes[&d.plane]),
                         ),
                         ObjectPayload::Shell(s) => (
                             s.previous,
@@ -934,6 +953,30 @@ fn run<K: GeometryKernel + ?Sized>(
                                 &FilletRequest::new(target, &selected, amount)?,
                                 &scoped,
                             )?,
+                            ObjectPayload::Draft(d) => kernel
+                                .draft_faces(
+                                    &ferritecad_kernel::DraftRequest {
+                                        target,
+                                        faces: &selected,
+                                        plane: state.planes[&d.plane],
+                                        reversed: d.reversed,
+                                        angle: amount,
+                                        face_name: &|face| {
+                                            previous_names.entities.get(&face).map(|n| n.digest)
+                                        },
+                                    },
+                                    &scoped,
+                                )
+                                .map_err(|error| {
+                                    if error.kind() != ferritecad_types::ErrorKind::Kernel {
+                                        return error;
+                                    }
+                                    CadError::Context {
+                                        kind: error.kind(),
+                                        message: format!("Draft {id}: {error}"),
+                                        source: Box::new(error),
+                                    }
+                                })?,
                             ObjectPayload::Shell(_) => kernel
                                 .shell_faces(
                                     &ShellRequest::new(target, &selected, amount)?,

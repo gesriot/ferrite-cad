@@ -60,8 +60,12 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
                 );
             }
         }
-        let holes = crate::json::hole_rows(&document, &document.objects()?);
-        Ok(serde_json::json!({"rebuild":built.report(),"feature_results":results,"holes":holes}))
+        let objects = document.objects()?;
+        Ok(serde_json::json!({
+            "rebuild":built.report(),"feature_results":results,
+            "holes":crate::json::hole_rows(&document,&objects),
+            "drafts":crate::json::draft_rows(&document,&objects),
+        }))
     })();
     built.release_all(&mut kernel);
     result
@@ -257,6 +261,9 @@ fn report(
                     )
                     .expect("writing to a String cannot fail");
                 }
+            }
+            ObjectPayload::Draft(d) => {
+                line.push_str(&crate::render::draft_detail(d, document.meta()));
             }
             ObjectPayload::Hole(h) => {
                 line.push_str(&crate::render::hole_detail(h, &objects, document.meta()))

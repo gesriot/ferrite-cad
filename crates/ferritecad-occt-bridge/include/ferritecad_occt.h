@@ -631,6 +631,14 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
                            void *cancel_context, uint64_t *out_shape,
                            double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Taper faces together. On failure out_problem_face is the source sub-shape
+ * handle for a reported face or UINT64_MAX if the builder supplied none. */
+FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
+                           const uint64_t *faces, size_t count, const FcOcctPlane *plane,
+                           int32_t reversed, double angle, FcOcctCancelFn cancel,
+                           void *cancel_context, uint64_t *out_shape, double *out_removed_volume,
+                           uint64_t *out_problem_face, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
 /*
  * Whether Open CASCADE considers a shape well formed.
  *

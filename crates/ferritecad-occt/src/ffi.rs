@@ -509,6 +509,22 @@ unsafe extern "C" {
         error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_draft(
+        session: *mut RawSession,
+        shape: u64,
+        faces: *const u64,
+        count: usize,
+        plane: *const Plane,
+        reversed: i32,
+        angle: f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_removed_volume: *mut f64,
+        out_problem_face: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
     #[allow(clippy::too_many_arguments)]
     fn fc_occt_shell(
         session: *mut RawSession,
@@ -1550,6 +1566,58 @@ impl Session {
         };
         interpret(status, &error, "rounding every edge")?;
         Ok(out)
+    }
+
+    pub(crate) fn draft(
+        &mut self,
+        shape: u64,
+        request: &ferritecad_kernel::DraftRequest<'_>,
+        plane: &Plane,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        use ferritecad_kernel::{SubShapeHandle, SubShapeKind};
+        let mut faces = Vec::with_capacity(request.faces.len());
+        for face in request.faces {
+            if face.shape() != request.target || face.kind() != SubShapeKind::Face {
+                return Err(CadError::input("a draft requires faces of its target"));
+            }
+            faces.push(face.index());
+        }
+        let mut out = 0;
+        let mut removed = 0.;
+        let mut problem = u64::MAX;
+        let mut error = RawError::empty();
+        // SAFETY: the face slice, neutral frame, cancellation token and outputs
+        // live for the whole synchronous call.
+        let status = unsafe {
+            fc_occt_draft(
+                self.raw,
+                shape,
+                faces.as_ptr(),
+                faces.len(),
+                plane,
+                i32::from(request.reversed),
+                request.angle,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut problem,
+                &mut error,
+            )
+        };
+        let action = if problem == u64::MAX {
+            None
+        } else {
+            let face = SubShapeHandle::new(request.target, SubShapeKind::Face, problem);
+            (request.face_name)(face).map(|name| format!("drafting face {name}"))
+        };
+        interpret(
+            status,
+            &error,
+            action.as_deref().unwrap_or("drafting faces"),
+        )?;
+        Ok((out, removed))
     }
 
     /// Hollows a solid, leaving the named faces open.

@@ -280,6 +280,19 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Taper selected faces while preserving their neutral section.
+    fn draft_faces(
+        &mut self,
+        request: &crate::DraftRequest<'_>,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not draft faces",
+            self.identity().id()
+        )))
+    }
+
     /// Hollows the selected members and retains the other members of the result set.
     fn shell_faces(
         &mut self,
