@@ -7,12 +7,15 @@
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <Geom2d_Curve.hxx>
 #include <BinTools.hxx>
 #include <Geom_Plane.hxx>
 #include <Precision.hxx>
 #include <TopoDS_Compound.hxx>
 #include <cstring>
 #include <gp_Pln.hxx>
+#include <gp_Vec2d.hxx>
 #include <memory>
 #include <sstream>
 #include <BRepGProp.hxx>
@@ -54,6 +57,38 @@ extern "C" int fc_test_planar_uses(const FcOcctSession *session, uint64_t id,
       }
     }
     return 0;
+  } catch (...) {
+    return -1;
+  }
+}
+
+extern "C" int fc_test_parallel_boolean(int tools) noexcept {
+  return ferritecad::parallel_boolean(tools);
+}
+
+extern "C" void fc_test_set_booleans_serial(FcOcctSession *session, int serial) noexcept {
+  session->force_serial_booleans = serial != 0;
+}
+
+extern "C" size_t fc_test_parallel_booleans(const FcOcctSession *session) noexcept {
+  return session->pass_counts.parallel_booleans;
+}
+
+// Break agreement between an edge and its pcurves without breaking connectivity.
+// A topology-only check must still succeed for this to isolate GeomControls.
+extern "C" int fc_test_shift_edge_curve(FcOcctSession *session, uint64_t id) noexcept {
+  try {
+    auto &record = session->shapes.at(id);
+    TopExp_Explorer faces(record.shape, TopAbs_FACE);
+    const auto face = TopoDS::Face(faces.Current());
+    TopExp_Explorer edges(face, TopAbs_EDGE);
+    const auto edge = TopoDS::Edge(edges.Current());
+    double first, last;
+    const auto curve = BRep_Tool::CurveOnSurface(edge, face, first, last);
+    auto shifted = Handle(Geom2d_Curve)::DownCast(curve->Translated(gp_Vec2d(1, 2)));
+    BRep_Builder().UpdateEdge(edge, shifted, face, BRep_Tool::Tolerance(edge));
+    record.properties.reset();
+    return BRepCheck_Analyzer(record.shape, Standard_False, Standard_True).IsValid();
   } catch (...) {
     return -1;
   }

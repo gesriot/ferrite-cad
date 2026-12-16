@@ -584,6 +584,18 @@ diagnostic probe counts files that transferred, and the key gate requires the
 same number of files with definitions. Otherwise a regression that silently
 dropped one file could still report a smaller but apparently perfect `N/N`.
 
+## Result checks and multi-tool booleans
+
+The bridge runs the full geometric checks of `BRepCheck_Analyzer` in
+parallel within each result solid. It still checks every solid and
+integrates volumes in the same order. A Cut, Add or Intersect uses
+`SetRunParallel` from eight tools in one operation. A pattern counts
+only the copies, and a Hole counts every centre. In cold rebuilds,
+forcing parallel execution for single tools added 4.8% to a sequence
+of 20 holes and 4.2% to 100 pockets. Eight tools was the first measured
+win. The validity verdict, geometry, names and raw archives must agree
+with serial execution on the same platform.
+
 ## What meshing does, and does not, do
 
 FerriteCAD explicitly selects Watson, the default OCCT meshing algorithm,

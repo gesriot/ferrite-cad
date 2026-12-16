@@ -1881,6 +1881,7 @@ fn step_import_releases_the_transient_document_even_on_refusal() {
 
 #[cfg(test)]
 mod tests {
+    mod parallel_results;
     mod shape_results;
     mod single_pass;
 
