@@ -25,7 +25,14 @@ struct BufferLifetime {
   }
 };
 
+// Count actual tools. A pattern omits its seed, a Hole includes every centre.
+inline bool parallel_boolean(int tools) {
+  constexpr int minimum_tools = 8;
+  return tools >= minimum_tools;
+}
+
 struct PassCounts {
+  size_t parallel_booleans = 0;
   size_t mesh_performs = 0;
   size_t mesh_in_parallel = 0;
   size_t bintools_writes = 0;
@@ -122,5 +129,6 @@ struct FcOcctSession {
   ferritecad::VolumeIntegral input_integral;
   uint64_t next_shape = 1;
   ferritecad::PassCounts pass_counts;
+  bool force_serial_booleans = false;
   bool force_serial_mesh = false;
 };

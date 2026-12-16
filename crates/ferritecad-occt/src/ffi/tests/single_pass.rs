@@ -130,7 +130,7 @@ fn legacy_encode_shape_named(
     )
 }
 
-fn assert_raw_mesh_bit_identical(label: &str, left: &RawMesh, right: &RawMesh) {
+pub(super) fn assert_raw_mesh_bit_identical(label: &str, left: &RawMesh, right: &RawMesh) {
     let f32_bits = |values: &[f32]| -> Vec<u32> { values.iter().map(|v| v.to_bits()).collect() };
     assert_eq!(
         f32_bits(&left.positions),
@@ -211,7 +211,7 @@ fn circle_segment(center: [f64; 2], radius: f64) -> Segment {
     seg
 }
 
-fn make_box(session: &mut Session, w: f64, d: f64, h: f64) -> u64 {
+pub(super) fn make_box(session: &mut Session, w: f64, d: f64, h: f64) -> u64 {
     session
         .extrude(
             &xy_plane(),
@@ -228,7 +228,7 @@ fn make_box(session: &mut Session, w: f64, d: f64, h: f64) -> u64 {
         .expect("box")
 }
 
-fn make_cylinder(
+pub(super) fn make_cylinder(
     session: &mut Session,
     center: [f64; 2],
     radius: f64,

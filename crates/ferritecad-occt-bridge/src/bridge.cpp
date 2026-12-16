@@ -341,7 +341,9 @@ ResultProperties result_properties(const TopoDS_Shape &shape, bool geometry, boo
   facts.free_shapes = has_free_shapes(shape);
   if (volumes) facts.minimum_volume = std::numeric_limits<double>::infinity();
   for (int i = 1; i <= solids.Extent(); ++i) {
-    if (geometry && !BRepCheck_Analyzer(solids(i)).IsValid()) facts.valid = false;
+    // Parallelize within one solid. Keep geometric checks and the order of integration.
+    if (geometry && !BRepCheck_Analyzer(solids(i), Standard_True, Standard_True).IsValid())
+      facts.valid = false;
     if (volumes) {
       const double volume = integrate(solids(i));
       facts.member_volumes.push_back(volume);
@@ -1825,6 +1827,9 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     }
     algorithm.SetArguments(arguments);
     algorithm.SetTools(tools);
+    algorithm.SetRunParallel(!session->force_serial_booleans &&
+                             ferritecad::parallel_boolean(tools.Extent()));
+    if (algorithm.RunParallel()) ++session->pass_counts.parallel_booleans;
     Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
     Message_ProgressRange range = indicator->Start();
     algorithm.Build(range);
