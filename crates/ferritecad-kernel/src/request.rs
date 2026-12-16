@@ -4,6 +4,15 @@ use ferritecad_types::{CadError, CanonicalHasher, Result, normalize_f64};
 use crate::handle::{ShapeHandle, SubShapeHandle};
 use crate::profile::Profile;
 
+/// A solid interpolating ordered profiles. Plane IDs qualify the curve roots.
+#[derive(Debug, Clone)]
+pub struct LoftRequest {
+    /// One simple closed boundary per section, in construction order.
+    pub profiles: Vec<(ferritecad_types::ObjectId, Profile)>,
+    /// Use a linear span between each pair of neighbouring sections.
+    pub ruled: bool,
+}
+
 /// How far an extrusion runs, and which way.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]

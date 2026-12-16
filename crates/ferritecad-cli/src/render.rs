@@ -241,6 +241,7 @@ fn describe(
             },
             r.operation
         ),
+        ObjectPayload::Loft(loft) => loft_detail(loft),
         ObjectPayload::Draft(d) => draft_detail(d, meta),
         ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
         ObjectPayload::Pattern(p) => {
@@ -335,6 +336,29 @@ pub(super) fn hole_count(objects: &[ObjectRecord], sketch: ObjectId) -> usize {
         Some(ObjectPayload::Sketch(s)) => s.hole_points().count(),
         _ => 0,
     }
+}
+
+pub(super) fn loft_detail(loft: &ferritecad_document::Loft) -> String {
+    use ferritecad_document::SolidOperation as Op;
+    let operation = match loft.operation {
+        Op::NewBody => "NewBody",
+        Op::Add => "Add",
+        Op::Cut => "Cut",
+        Op::Intersect => "Intersect",
+        _ => "unsupported operation",
+    };
+    let profiles = loft
+        .profiles
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mode = if loft.ruled { "ruled" } else { "smooth" };
+    let previous = loft
+        .previous
+        .map(|id| format!(", previous {id}"))
+        .unwrap_or_default();
+    format!("{mode}, {operation}, profiles {profiles}{previous}")
 }
 
 pub(super) fn draft_detail(

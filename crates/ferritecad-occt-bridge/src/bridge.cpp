@@ -93,6 +93,7 @@
 #include <BRepGProp.hxx>
 #include <Precision.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepMesh_Context.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
@@ -1027,6 +1028,215 @@ void fc_occt_mesh_view(const FcOcctMesh *mesh,
 
 void fc_occt_mesh_free(FcOcctMesh *mesh) noexcept { delete mesh; }
 
+// Build wires for one plane. History uses the flat segment order, including
+// across successive calls for the sections of a loft.
+static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment *segments,
+    size_t segment_count, const size_t *loop_segment_counts, size_t loop_count,
+    double base_offset, gp_Ax3 &frame, std::vector<TopoDS_Wire> &wires,
+    std::vector<TopoDS_Edge> &edges, FcOcctCancelFn cancel, void *cancel_context,
+    FcOcctError *out_error) {
+  // The lengths must partition `segments` exactly, and that is settled
+  // before a single segment is read through them. Accumulated against the
+  // remaining room rather than summed and compared, so a length whose total
+  // would wrap is refused instead of wrapping into a plausible one.
+  size_t partitioned = 0;
+  for (size_t l = 0; l < loop_count; ++l) {
+    if (loop_segment_counts[l] > segment_count - partitioned) {
+      write_error(out_error, "the loop lengths do not partition the " +
+                                 std::to_string(segment_count) +
+                                 " segments: loop " + std::to_string(l) +
+                                 " claims " +
+                                 std::to_string(loop_segment_counts[l]) +
+                                 " with " +
+                                 std::to_string(segment_count - partitioned) +
+                                 " left");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    partitioned += loop_segment_counts[l];
+  }
+  if (partitioned != segment_count) {
+    write_error(out_error, "the loop lengths account for " +
+                               std::to_string(partitioned) + " of " +
+                               std::to_string(segment_count) + " segments");
+    return FC_OCCT_INVALID_INPUT;
+  }
+
+  // Every loop separately is either a chain of two or more segments meeting
+  // at corners, or exactly one curve that closes on itself. The second form
+  // has no corners at all, so nothing below may count one per segment.
+  //
+  // `closed_curve` is decided per loop and kept, because the loop after a
+  // circle may well be a chain and must not inherit the circle's answer.
+  std::vector<bool> closed_curve(loop_count, false);
+  for (size_t l = 0, at = 0; l < loop_count; at += loop_segment_counts[l], ++l) {
+    const size_t length = loop_segment_counts[l];
+    closed_curve[l] =
+        length == 1 && segments[at].kind == FC_OCCT_SEGMENT_CIRCLE;
+    if (length < 2 && !closed_curve[l]) {
+      write_error(out_error, "loop " + std::to_string(l) +
+                                 " needs at least two segments or one closed "
+                                 "curve, got " +
+                                 std::to_string(length));
+      return FC_OCCT_INVALID_INPUT;
+    }
+    if (!closed_curve[l]) {
+      for (size_t i = at; i < at + length; ++i) {
+        if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE) {
+          write_error(out_error,
+                      "segment " + std::to_string(i) +
+                          " is a closed curve, which is a whole loop rather "
+                          "than one segment of a chain");
+          return FC_OCCT_INVALID_INPUT;
+        }
+      }
+    } else if (!std::isfinite(segments[at].center_x) ||
+               !std::isfinite(segments[at].center_y) ||
+               !std::isfinite(segments[at].radius) ||
+               segments[at].radius <= 0.0) {
+      write_error(out_error, "a circular loop needs a finite centre and a "
+                             "positive radius");
+      return FC_OCCT_INVALID_INPUT;
+    }
+  }
+  if (!finite3(plane->origin) || !finite3(plane->x_axis) ||
+      !finite3(plane->normal) || !std::isfinite(base_offset)) {
+    write_error(out_error, "the extrusion request contains a non-finite "
+                           "number");
+    return FC_OCCT_INVALID_INPUT;
+  }
+  // Checked rather than assumed: a frame a fraction of a degree off square
+  // builds a solid that is subtly wrong everywhere.
+  if (std::abs(dot3(plane->x_axis, plane->normal)) > 1.0e-9) {
+    write_error(out_error, "the plane's X axis is not perpendicular to its "
+                           "normal");
+    return FC_OCCT_INVALID_INPUT;
+  }
+
+  if (cancelled(cancel, cancel_context)) {
+    return FC_OCCT_CANCELLED;
+  }
+
+  const gp_Pnt origin(plane->origin[0], plane->origin[1], plane->origin[2]);
+  const gp_Dir normal(plane->normal[0], plane->normal[1], plane->normal[2]);
+  const gp_Dir x_axis(plane->x_axis[0], plane->x_axis[1], plane->x_axis[2]);
+  frame = gp_Ax3(origin, normal, x_axis);
+  const auto to_model = [&](double x, double y, double lift) {
+    const gp_Vec along_x = gp_Vec(frame.XDirection()) * x;
+    const gp_Vec along_y = gp_Vec(frame.YDirection()) * y;
+    const gp_Vec along_n = gp_Vec(frame.Direction()) * lift;
+    return origin.Translated(along_x + along_y + along_n);
+  };
+
+  // Corner vertices are built once and shared between adjacent edges.
+  //
+  // This is not a micro-optimisation. BRepBuilderAPI_MakeWire welds the
+  // vertices of the edges it is given, and welding *replaces* the edges: on
+  // OCCT 7.9.3 only the first edge survived, so history queried with the
+  // edges we built returned faces for one segment and nothing for the rest.
+  // Sharing the vertices leaves MakeWire nothing to weld and every edge
+  // keeps its identity, which is what makes the history complete.
+  //
+  // A closed curve shares no vertex with anything, so it builds none: the
+  // seam Open CASCADE puts on a circular edge belongs to that edge's
+  // parameterisation and is not a corner anybody drew.
+  //
+  // `corners` and `edges` are built across every loop in the order the
+  // caller gave them, which is exactly what `joint_index` and
+  // `segment_index` mean in the header. Each chain wraps within its own
+  // loop, so loop 1's last segment closes onto loop 1's first rather than
+  // onto the boundary's.
+  std::vector<TopoDS_Vertex> corners;
+  edges.reserve(edges.size() + segment_count);
+  wires.reserve(wires.size() + loop_count);
+  for (size_t l = 0, at = 0; l < loop_count; at += loop_segment_counts[l], ++l) {
+    const size_t length = loop_segment_counts[l];
+    const size_t corner_base = corners.size();
+    for (size_t i = 0; !closed_curve[l] && i < length; ++i) {
+      const FcOcctSegment &segment = segments[at + i];
+      double x = 0.0;
+      double y = 0.0;
+      if (segment.kind == FC_OCCT_SEGMENT_LINE) {
+        x = segment.start_x;
+        y = segment.start_y;
+      } else if (segment.kind == FC_OCCT_SEGMENT_ARC) {
+        x = segment.center_x + segment.radius * std::cos(segment.start_angle);
+        y = segment.center_y + segment.radius * std::sin(segment.start_angle);
+      } else {
+        write_error(out_error, "segment " + std::to_string(at + i) +
+                                   " has an unknown kind " +
+                                   std::to_string(segment.kind));
+        return FC_OCCT_UNSUPPORTED;
+      }
+      if (!std::isfinite(x) || !std::isfinite(y)) {
+        write_error(out_error, "segment " + std::to_string(at + i) +
+                                   " starts at a non-finite point");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      corners.push_back(
+          BRepBuilderAPI_MakeVertex(to_model(x, y, base_offset)));
+    }
+
+    BRepBuilderAPI_MakeWire wire;
+    if (closed_curve[l]) {
+      // One analytic circle on the sketch plane, at the base of the sweep.
+      // BRepBuilderAPI_MakeEdge on a gp_Circ builds the whole closed edge and
+      // chooses its own seam vertex; no vertex of ours is involved, so there
+      // is nothing for MakeWire to weld and the edge keeps its identity.
+      const gp_Ax2 axis(
+          to_model(segments[at].center_x, segments[at].center_y, base_offset),
+          frame.Direction(), frame.XDirection());
+      BRepBuilderAPI_MakeEdge builder(gp_Circ(axis, segments[at].radius));
+      if (!builder.IsDone()) {
+        write_error(out_error, "loop " + std::to_string(l) +
+                                   " is a circle that describes no edge");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      edges.push_back(builder.Edge());
+      wire.Add(edges.back());
+    }
+    for (size_t i = 0; !closed_curve[l] && i < length; ++i) {
+      const FcOcctSegment &segment = segments[at + i];
+      const TopoDS_Vertex &from = corners[corner_base + i];
+      const TopoDS_Vertex &to = corners[corner_base + (i + 1) % length];
+
+      TopoDS_Edge edge;
+      if (segment.kind == FC_OCCT_SEGMENT_LINE) {
+        edge = BRepBuilderAPI_MakeEdge(from, to);
+      } else {
+        // Three points define the arc unambiguously, which avoids having to
+        // agree with OCCT about parameterisation and sweep direction.
+        const double mid_angle =
+            segment.start_angle +
+            0.5 * (segment.end_angle - segment.start_angle);
+        const gp_Pnt through =
+            to_model(segment.center_x + segment.radius * std::cos(mid_angle),
+                     segment.center_y + segment.radius * std::sin(mid_angle),
+                     base_offset);
+        GC_MakeArcOfCircle arc(BRep_Tool::Pnt(from), through,
+                               BRep_Tool::Pnt(to));
+        if (!arc.IsDone()) {
+          write_error(out_error, "segment " + std::to_string(at + i) +
+                                     " does not describe an arc");
+          return FC_OCCT_INVALID_INPUT;
+        }
+        edge = BRepBuilderAPI_MakeEdge(arc.Value(), from, to);
+      }
+
+      edges.push_back(edge);
+      wire.Add(edge);
+    }
+
+    if (!wire.IsDone()) {
+      write_error(out_error, "the segments of loop " + std::to_string(l) +
+                                 " do not form a closed wire");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    wires.push_back(wire.Wire());
+  }
+
+  return FC_OCCT_OK;
+}
+
 FcOcctStatus sweep_profile(FcOcctSession *session, const FcOcctPlane *plane,
                              const FcOcctSegment *segments,
                              size_t segment_count,
@@ -1056,215 +1266,25 @@ FcOcctStatus sweep_profile(FcOcctSession *session, const FcOcctPlane *plane,
       region_loops += region_loop_counts[r];
     }
     if (region_loops != loop_count) return FC_OCCT_INVALID_INPUT;
-    // The lengths must partition `segments` exactly, and that is settled
-    // before a single segment is read through them. Accumulated against the
-    // remaining room rather than summed and compared, so a length whose total
-    // would wrap is refused instead of wrapping into a plausible one.
-    size_t partitioned = 0;
-    for (size_t l = 0; l < loop_count; ++l) {
-      if (loop_segment_counts[l] > segment_count - partitioned) {
-        write_error(out_error, "the loop lengths do not partition the " +
-                                   std::to_string(segment_count) +
-                                   " segments: loop " + std::to_string(l) +
-                                   " claims " +
-                                   std::to_string(loop_segment_counts[l]) +
-                                   " with " +
-                                   std::to_string(segment_count - partitioned) +
-                                   " left");
-        return FC_OCCT_INVALID_INPUT;
-      }
-      partitioned += loop_segment_counts[l];
-    }
-    if (partitioned != segment_count) {
-      write_error(out_error, "the loop lengths account for " +
-                                 std::to_string(partitioned) + " of " +
-                                 std::to_string(segment_count) + " segments");
-      return FC_OCCT_INVALID_INPUT;
-    }
-
-    // Every loop separately is either a chain of two or more segments meeting
-    // at corners, or exactly one curve that closes on itself. The second form
-    // has no corners at all, so nothing below may count one per segment.
-    //
-    // `closed_curve` is decided per loop and kept, because the loop after a
-    // circle may well be a chain and must not inherit the circle's answer.
-    std::vector<bool> closed_curve(loop_count, false);
-    for (size_t l = 0, at = 0; l < loop_count; at += loop_segment_counts[l], ++l) {
-      const size_t length = loop_segment_counts[l];
-      closed_curve[l] =
-          length == 1 && segments[at].kind == FC_OCCT_SEGMENT_CIRCLE;
-      if (length < 2 && !closed_curve[l]) {
-        write_error(out_error, "loop " + std::to_string(l) +
-                                   " needs at least two segments or one closed "
-                                   "curve, got " +
-                                   std::to_string(length));
-        return FC_OCCT_INVALID_INPUT;
-      }
-      if (!closed_curve[l]) {
-        for (size_t i = at; i < at + length; ++i) {
-          if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE) {
-            write_error(out_error,
-                        "segment " + std::to_string(i) +
-                            " is a closed curve, which is a whole loop rather "
-                            "than one segment of a chain");
-            return FC_OCCT_INVALID_INPUT;
-          }
-        }
-      } else if (!std::isfinite(segments[at].center_x) ||
-                 !std::isfinite(segments[at].center_y) ||
-                 !std::isfinite(segments[at].radius) ||
-                 segments[at].radius <= 0.0) {
-        write_error(out_error, "a circular loop needs a finite centre and a "
-                               "positive radius");
-        return FC_OCCT_INVALID_INPUT;
-      }
-    }
-    if (!finite3(plane->origin) || !finite3(plane->x_axis) ||
-        !finite3(plane->normal) || !std::isfinite(base_offset) ||
-        !std::isfinite(top_offset)) {
-      write_error(out_error, "the extrusion request contains a non-finite "
-                             "number");
+    if (!std::isfinite(top_offset)) {
+      write_error(out_error, "the extrusion request contains a non-finite number");
       return FC_OCCT_INVALID_INPUT;
     }
     if (!axis_origin && std::abs(top_offset - base_offset) < 1.0e-12) {
       write_error(out_error, "the extrusion has no length");
       return FC_OCCT_INVALID_INPUT;
     }
-    // Checked rather than assumed: a frame a fraction of a degree off square
-    // builds a solid that is subtly wrong everywhere.
-    if (std::abs(dot3(plane->x_axis, plane->normal)) > 1.0e-9) {
-      write_error(out_error, "the plane's X axis is not perpendicular to its "
-                             "normal");
-      return FC_OCCT_INVALID_INPUT;
-    }
-
-    if (cancelled(cancel, cancel_context)) {
-      return FC_OCCT_CANCELLED;
-    }
-
-    const gp_Pnt origin(plane->origin[0], plane->origin[1], plane->origin[2]);
-    const gp_Dir normal(plane->normal[0], plane->normal[1], plane->normal[2]);
-    const gp_Dir x_axis(plane->x_axis[0], plane->x_axis[1], plane->x_axis[2]);
-    const gp_Ax3 frame(origin, normal, x_axis);
+    gp_Ax3 frame;
+    std::vector<TopoDS_Wire> wires;
+    std::vector<TopoDS_Edge> edges;
+    const auto built = profile_wires(plane, segments, segment_count, loop_segment_counts,
+        loop_count, base_offset, frame, wires, edges, cancel, cancel_context, out_error);
+    if (built != FC_OCCT_OK) return built;
+    const auto &normal = frame.Direction();
+    const auto &origin = frame.Location();
     gp_Ax3 face_frame = frame;
     face_frame.Translate(gp_Vec(normal) * base_offset);
     const gp_Pln sketch_plane(face_frame);
-
-    const auto to_model = [&](double x, double y, double lift) {
-      const gp_Vec along_x = gp_Vec(frame.XDirection()) * x;
-      const gp_Vec along_y = gp_Vec(frame.YDirection()) * y;
-      const gp_Vec along_n = gp_Vec(frame.Direction()) * lift;
-      return origin.Translated(along_x + along_y + along_n);
-    };
-
-    // Corner vertices are built once and shared between adjacent edges.
-    //
-    // This is not a micro-optimisation. BRepBuilderAPI_MakeWire welds the
-    // vertices of the edges it is given, and welding *replaces* the edges: on
-    // OCCT 7.9.3 only the first edge survived, so history queried with the
-    // edges we built returned faces for one segment and nothing for the rest.
-    // Sharing the vertices leaves MakeWire nothing to weld and every edge
-    // keeps its identity, which is what makes the history complete.
-    //
-    // A closed curve shares no vertex with anything, so it builds none: the
-    // seam Open CASCADE puts on a circular edge belongs to that edge's
-    // parameterisation and is not a corner anybody drew.
-    //
-    // `corners` and `edges` are built across every loop in the order the
-    // caller gave them, which is exactly what `joint_index` and
-    // `segment_index` mean in the header. Each chain wraps within its own
-    // loop, so loop 1's last segment closes onto loop 1's first rather than
-    // onto the boundary's.
-    std::vector<TopoDS_Vertex> corners;
-    std::vector<TopoDS_Edge> edges;
-    std::vector<TopoDS_Wire> wires;
-    edges.reserve(segment_count);
-    wires.reserve(loop_count);
-    for (size_t l = 0, at = 0; l < loop_count; at += loop_segment_counts[l], ++l) {
-      const size_t length = loop_segment_counts[l];
-      const size_t corner_base = corners.size();
-      for (size_t i = 0; !closed_curve[l] && i < length; ++i) {
-        const FcOcctSegment &segment = segments[at + i];
-        double x = 0.0;
-        double y = 0.0;
-        if (segment.kind == FC_OCCT_SEGMENT_LINE) {
-          x = segment.start_x;
-          y = segment.start_y;
-        } else if (segment.kind == FC_OCCT_SEGMENT_ARC) {
-          x = segment.center_x + segment.radius * std::cos(segment.start_angle);
-          y = segment.center_y + segment.radius * std::sin(segment.start_angle);
-        } else {
-          write_error(out_error, "segment " + std::to_string(at + i) +
-                                     " has an unknown kind " +
-                                     std::to_string(segment.kind));
-          return FC_OCCT_UNSUPPORTED;
-        }
-        if (!std::isfinite(x) || !std::isfinite(y)) {
-          write_error(out_error, "segment " + std::to_string(at + i) +
-                                     " starts at a non-finite point");
-          return FC_OCCT_INVALID_INPUT;
-        }
-        corners.push_back(
-            BRepBuilderAPI_MakeVertex(to_model(x, y, base_offset)));
-      }
-
-      BRepBuilderAPI_MakeWire wire;
-      if (closed_curve[l]) {
-        // One analytic circle on the sketch plane, at the base of the sweep.
-        // BRepBuilderAPI_MakeEdge on a gp_Circ builds the whole closed edge and
-        // chooses its own seam vertex; no vertex of ours is involved, so there
-        // is nothing for MakeWire to weld and the edge keeps its identity.
-        const gp_Ax2 axis(
-            to_model(segments[at].center_x, segments[at].center_y, base_offset),
-            frame.Direction(), frame.XDirection());
-        BRepBuilderAPI_MakeEdge builder(gp_Circ(axis, segments[at].radius));
-        if (!builder.IsDone()) {
-          write_error(out_error, "loop " + std::to_string(l) +
-                                     " is a circle that describes no edge");
-          return FC_OCCT_INVALID_INPUT;
-        }
-        edges.push_back(builder.Edge());
-        wire.Add(edges.back());
-      }
-      for (size_t i = 0; !closed_curve[l] && i < length; ++i) {
-        const FcOcctSegment &segment = segments[at + i];
-        const TopoDS_Vertex &from = corners[corner_base + i];
-        const TopoDS_Vertex &to = corners[corner_base + (i + 1) % length];
-
-        TopoDS_Edge edge;
-        if (segment.kind == FC_OCCT_SEGMENT_LINE) {
-          edge = BRepBuilderAPI_MakeEdge(from, to);
-        } else {
-          // Three points define the arc unambiguously, which avoids having to
-          // agree with OCCT about parameterisation and sweep direction.
-          const double mid_angle =
-              segment.start_angle +
-              0.5 * (segment.end_angle - segment.start_angle);
-          const gp_Pnt through =
-              to_model(segment.center_x + segment.radius * std::cos(mid_angle),
-                       segment.center_y + segment.radius * std::sin(mid_angle),
-                       base_offset);
-          GC_MakeArcOfCircle arc(BRep_Tool::Pnt(from), through,
-                                 BRep_Tool::Pnt(to));
-          if (!arc.IsDone()) {
-            write_error(out_error, "segment " + std::to_string(at + i) +
-                                       " does not describe an arc");
-            return FC_OCCT_INVALID_INPUT;
-          }
-          edge = BRepBuilderAPI_MakeEdge(arc.Value(), from, to);
-        }
-
-        edges.push_back(edge);
-        wire.Add(edge);
-      }
-
-      if (!wire.IsDone()) {
-        write_error(out_error, "the segments of loop " + std::to_string(l) +
-                                   " do not form a closed wire");
-        return FC_OCCT_INVALID_INPUT;
-      }
-      wires.push_back(wire.Wire());
-    }
 
     // A hole runs the opposite way round the plane from the boundary it is cut
     // out of. Which way round the caller drew it is not something this bridge
@@ -1679,6 +1699,74 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
     return sweep_profile(session, plane, segments, segment_count, loops, loop_count,
         regions, region_count, 0., sign, nullptr, nullptr, 0., &it->second.shape, false,
         cancel, context, out_shape, error);
+  });
+}
+
+FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
+    const FcOcctSegment *segments, size_t segment_count,
+    const size_t *section_lengths, size_t section_count, int32_t ruled,
+    FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape,
+    FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !planes || !segments || !section_lengths || !out_shape ||
+        section_count < 2 || section_count > 100 || (ruled != 0 && ruled != 1))
+      return FC_OCCT_INVALID_INPUT;
+    std::vector<TopoDS_Edge> edges;
+    std::vector<TopoDS_Wire> wires;
+    edges.reserve(segment_count);
+    wires.reserve(section_count);
+    size_t at = 0;
+    for (size_t section = 0; section < section_count; ++section) {
+      const size_t length = section_lengths[section];
+      if (!length || length > segment_count - at) return FC_OCCT_INVALID_INPUT;
+      gp_Ax3 frame;
+      const auto status = profile_wires(&planes[section], segments + at, length, &length,
+          1, 0, frame, wires, edges, cancel, cancel_context, out_error);
+      if (status != FC_OCCT_OK) return status;
+      at += length;
+    }
+    if (at != segment_count) return FC_OCCT_INVALID_INPUT;
+
+    BRepOffsetAPI_ThruSections loft(true, ruled != 0);
+    loft.CheckCompatibility(true);
+    for (const auto &wire : wires) loft.AddWire(wire);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    loft.Build(indicator->Start());
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!loft.IsDone()) {
+      write_error(out_error, "the loft builder could not connect the sections");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord record;
+    record.replace_shape(loft.Shape());
+    if (checked_result(record, "loft", true, out_error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
+    prepare_result(record, {}, [&] {
+      naming_inventory(record);
+      // A sketch root can generate both a surviving ring edge and side faces.
+      // Compatibility may instead split an edge or replace a whole ring.
+      for (size_t i = 0; i < edges.size(); ++i) {
+        const auto link = [&](const TopoDS_Shape &source, uint64_t kind) {
+          const auto before = record.naming_history.size();
+          naming_link(record, 0, i, kind, 2, source);
+          for (TopTools_ListOfShape::Iterator it(loft.Generated(source)); it.More(); it.Next())
+            naming_link(record, 0, i, kind, 2, it.Value());
+          for (TopTools_ListOfShape::Iterator it(loft.Modified(source)); it.More(); it.Next())
+            naming_link(record, 0, i, kind, 2, it.Value());
+          if (record.naming_history.size() == before) naming_deleted(record, 0, i, kind);
+        };
+        link(edges[i], 3);
+        if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE) continue;
+        link(TopExp::FirstVertex(edges[i], true), 4);
+        link(TopExp::LastVertex(edges[i], true), 5);
+      }
+      naming_link(record, 0, 0, 6, 2, loft.FirstShape());
+      naming_link(record, 0, 1, 6, 2, loft.LastShape());
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const uint64_t id = session->next_shape++;
+    session->shapes.emplace(id, std::move(record));
+    *out_shape = id;
+    return FC_OCCT_OK;
   });
 }
 

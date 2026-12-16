@@ -305,6 +305,14 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
     const size_t *regions, size_t region_count, uint64_t target, double sign,
     FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Build one solid from 2 to 100 ordered planes and one closed wire per plane.
+ * Section lengths partition the segment array in section order. */
+FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
+    const FcOcctSegment *segments, size_t segment_count,
+    const size_t *section_lengths, size_t section_count, int32_t ruled,
+    FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape,
+    FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
 /* Turn the same planar region accepted by extrude about an in-plane model-space axis.
  * angle is in (0, 2*pi], and 2*pi is the full turn with no caps. */
 FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,

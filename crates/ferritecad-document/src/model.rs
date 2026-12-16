@@ -32,6 +32,8 @@ pub enum ObjectKind {
     ImportedStep,
     /// A profile turned about an axis (§27A: full turn, NewBody only).
     Revolve,
+    /// A solid through ordered section sketches.
+    Loft,
     /// One edge of an earlier feature's result, rounded (§28A).
     Fillet,
     /// One edge of an earlier feature's result, cut away at equal distances
@@ -59,6 +61,7 @@ impl ObjectKind {
             Self::Extrude => "feature.extrude",
             Self::ImportedStep => "exchange.step.imported",
             Self::Revolve => "feature.revolve",
+            Self::Loft => "feature.loft",
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
             Self::Hole => "feature.hole",
@@ -80,6 +83,7 @@ impl ObjectKind {
             "feature.extrude" => Some(Self::Extrude),
             "exchange.step.imported" => Some(Self::ImportedStep),
             "feature.revolve" => Some(Self::Revolve),
+            "feature.loft" => Some(Self::Loft),
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
             "feature.hole" => Some(Self::Hole),
@@ -97,6 +101,7 @@ impl ObjectKind {
             self,
             Self::Extrude
                 | Self::Revolve
+                | Self::Loft
                 | Self::Fillet
                 | Self::Chamfer
                 | Self::Hole
@@ -117,6 +122,7 @@ impl ObjectKind {
             Self::Extrude => "Extrude",
             Self::ImportedStep => "imported STEP",
             Self::Revolve => "Revolve",
+            Self::Loft => "Loft",
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
             Self::Hole => "Hole",
@@ -836,6 +842,21 @@ pub enum SolidOperation {
     Intersect,
 }
 
+/// A solid through one outer profile per sketch, in section order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Loft {
+    /// Two to one hundred distinct sketches.
+    pub profiles: Vec<ObjectId>,
+    /// Connect consecutive profiles linearly instead of interpolating all sections.
+    #[serde(default)]
+    pub ruled: bool,
+    /// How to combine this tool with the Body.
+    pub operation: SolidOperation,
+    /// The result to modify, absent only for NewBody.
+    pub previous: Option<ObjectId>,
+}
+
 /// The axis a [`Revolve`] turns its profile about.
 ///
 /// A sketch coordinate axis or an infinite Line, directed from its stored
@@ -1460,6 +1481,8 @@ pub enum ObjectPayload {
     Extrude(Extrude),
     /// A profile turned about an axis.
     Revolve(Revolve),
+    /// A solid through ordered section sketches.
+    Loft(Loft),
     /// One rounded edge of an earlier result (§28A).
     Fillet(Fillet),
     /// One cut edge of an earlier result (§29A).
@@ -1495,6 +1518,7 @@ impl ObjectPayload {
                 references.extend(e.end_condition.support().map(|id| (id, R::Support)));
             }
             Self::Revolve(r) => references.push((r.profile, R::Profile)),
+            Self::Loft(loft) => references.extend(loft.profiles.iter().map(|id| (*id, R::Profile))),
             Self::Draft(d) => references.push((d.plane, R::Plane)),
             Self::Hole(h) => references.push((h.sketch, R::Profile)),
             Self::Pattern(p) => {
@@ -1538,6 +1562,7 @@ impl ObjectPayload {
             Self::Body(_) => ObjectKind::Body.as_str(),
             Self::Extrude(_) => ObjectKind::Extrude.as_str(),
             Self::Revolve(_) => ObjectKind::Revolve.as_str(),
+            Self::Loft(_) => ObjectKind::Loft.as_str(),
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
             Self::Hole(_) => ObjectKind::Hole.as_str(),
@@ -1581,6 +1606,7 @@ impl ObjectPayload {
             Self::Body(v) => Envelope::encode(name, v)?,
             Self::Extrude(v) => Envelope::encode(name, v)?,
             Self::Revolve(v) => Envelope::encode(name, v)?,
+            Self::Loft(v) => Envelope::encode(name, v)?,
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
             Self::Hole(v) => Envelope::encode(name, v)?,
@@ -1623,6 +1649,7 @@ impl ObjectPayload {
             ObjectKind::Body => Self::Body(envelope.decode()?),
             ObjectKind::Extrude => Self::Extrude(envelope.decode()?),
             ObjectKind::Revolve => Self::Revolve(envelope.decode()?),
+            ObjectKind::Loft => Self::Loft(envelope.decode()?),
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
             ObjectKind::Hole => Self::Hole(envelope.decode()?),
@@ -1684,6 +1711,7 @@ impl ObjectPayload {
                 }
                 Ok(())
             }
+            Self::Loft(_) => Ok(()),
             Self::Hole(hole) => hole.dimensions(),
             Self::Pattern(p) => p.dimensions(),
             Self::Shell(shell) => {
@@ -1771,6 +1799,25 @@ impl ObjectPayload {
                 )),
                 (_, Some(_)) => Ok(()),
             },
+            Self::Loft(loft) => {
+                if !(2..=100).contains(&loft.profiles.len()) {
+                    return Err(CadError::input("expected 2 to 100 profile sketches"));
+                }
+                let mut seen = BTreeSet::new();
+                for id in &loft.profiles {
+                    if !seen.insert(id) {
+                        return Err(CadError::input(format!("repeated profile sketch {id}")));
+                    }
+                }
+                match (loft.operation, loft.previous) {
+                    (SolidOperation::NewBody, None) => Ok(()),
+                    (SolidOperation::NewBody, Some(_)) => {
+                        Err(CadError::input("NewBody consumes no earlier result"))
+                    }
+                    (_, None) => Err(CadError::input("Add, Cut and Intersect need a predecessor")),
+                    (_, Some(_)) => Ok(()),
+                }
+            }
             Self::Fillet(f) => crate::entity_reference::validate_edges(&f.edges),
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
             Self::Draft(d) => crate::entity_reference::validate_draft_faces(&d.faces),
@@ -1791,6 +1838,7 @@ impl ObjectPayload {
         match self {
             Self::Extrude(extrude) => extrude.previous,
             Self::Revolve(revolve) => revolve.previous,
+            Self::Loft(loft) => loft.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
             Self::Draft(d) => Some(d.previous),

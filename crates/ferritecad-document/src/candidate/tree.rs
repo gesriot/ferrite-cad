@@ -168,7 +168,9 @@ impl Candidate {
             let starts_body = matches!(&row.payload,
                 ObjectPayload::Extrude(e) if e.operation == crate::SolidOperation::NewBody)
                 || matches!(&row.payload,
-                    ObjectPayload::Revolve(r) if r.operation == crate::SolidOperation::NewBody);
+                    ObjectPayload::Revolve(r) if r.operation == crate::SolidOperation::NewBody)
+                || matches!(&row.payload,
+                    ObjectPayload::Loft(l) if l.operation == crate::SolidOperation::NewBody);
             if next.is_none() && !starts_body {
                 conflicts.push(format!(
                     "{} cannot remain without a predecessor; its operation does not start a body",
@@ -233,6 +235,7 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
     match payload {
         ObjectPayload::Extrude(feature) => feature.previous = previous,
         ObjectPayload::Revolve(feature) => feature.previous = previous,
+        ObjectPayload::Loft(feature) => feature.previous = previous,
         ObjectPayload::Fillet(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Chamfer(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Hole(hole) => hole.previous = previous.expect("predecessor"),

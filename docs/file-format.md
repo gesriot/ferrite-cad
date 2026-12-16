@@ -38,7 +38,7 @@ The common envelope has an optional boolean `suppressed`. Absence means false; w
 `suppressed: true` for a suppressed history feature and omit it otherwise. The existing payload
 hash covers the complete envelope including this flag. A present flag on any non-feature kind
 is an `input` error during opening, even when false. Null is not a boolean. No separate flag is
-stored in Extrude, Revolve, Fillet, Chamfer, Shell, Pattern, Hole, Draft or KeepSolids payloads.
+stored in Extrude, Revolve, Fillet, Chamfer, Shell, Pattern, Hole, Draft, Loft or KeepSolids payloads.
 
 Removing history entries rewrites retained `previous` fields, `predecessor` rows and Body tips
 in the same transaction. A Body with no remaining features stores `tip_feature: None`; it is
@@ -160,6 +160,15 @@ and an `angle` expression. The `feature.draft` key (algorithm version 1)
 includes the document tolerance, predecessor key, evaluated datum frame,
 canonical face meanings, reversal and evaluated angle in radians. Existing
 payloads are unchanged.
+
+A [`feature.loft`](loft.md) payload stores 2 to 100 distinct sketch IDs in
+`profiles`, in section order, the `ruled` flag (default false), `operation`
+and optional `previous`. Each sketch supplies a Profile dependency.
+The `feature.loft` key (algorithm version 1) includes the kernel identity,
+document tolerance, ordered evaluated profiles and `ruled`. NewBody uses
+the tool directly. The common boolean key adds the operation, predecessor
+ID and predecessor key. Names also depend on the feature and section
+plane IDs. The envelope and all earlier payloads are unchanged.
 
 A [`feature.hole`](holes.md) payload stores `previous`, `sketch`, `reversed`,
 `diameter`, `extent` and `head`. Blind stores depth and a flat or angled drill

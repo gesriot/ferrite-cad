@@ -157,6 +157,16 @@ pub enum EditChange {
         object: ObjectId,
         regions: Vec<StableEntityId>,
     },
+    /// Replace every section, retaining the supplied order.
+    SetLoftProfiles {
+        object: ObjectId,
+        profiles: Vec<ObjectId>,
+    },
+    /// Switch between linear spans and smooth interpolation.
+    SetLoftRuled {
+        object: ObjectId,
+        ruled: bool,
+    },
     SetOperation {
         object: ObjectId,
         operation: crate::SolidOperation,
@@ -285,6 +295,12 @@ pub enum FeatureAddition {
         reversed: bool,
         operation: crate::SolidOperation,
     },
+    /// Build a solid through the ordered sections.
+    Loft {
+        profiles: Vec<ObjectId>,
+        ruled: bool,
+        operation: crate::SolidOperation,
+    },
     Revolve {
         profile: ObjectId,
         regions: Vec<StableEntityId>,
@@ -344,6 +360,16 @@ impl FeatureAddition {
                 regions: regions.clone(),
                 end_condition: end_condition.clone(),
                 reversed: *reversed,
+                operation: *operation,
+                previous,
+            }),
+            Self::Loft {
+                profiles,
+                ruled,
+                operation,
+            } => ObjectPayload::Loft(crate::Loft {
+                profiles: profiles.clone(),
+                ruled: *ruled,
                 operation: *operation,
                 previous,
             }),
@@ -432,6 +458,8 @@ impl EditChange {
             | Self::SetDatumFace { .. }
             | Self::AddBody { .. }
             | Self::SetRegions { .. }
+            | Self::SetLoftProfiles { .. }
+            | Self::SetLoftRuled { .. }
             | Self::SetOperation { .. }
             | Self::SetReversed { .. }
             | Self::SetRevolveAxis { .. }
@@ -487,6 +515,8 @@ impl EditChange {
             | Self::SetPatternGeometry { object, .. }
             | Self::SetFaces { object, .. }
             | Self::SetRegions { object, .. }
+            | Self::SetLoftProfiles { object, .. }
+            | Self::SetLoftRuled { object, .. }
             | Self::SetOperation { object, .. }
             | Self::SetReversed { object, .. }
             | Self::SetRevolveAxis { object, .. }
@@ -662,13 +692,28 @@ impl EditChange {
                 }
                 return Ok(());
             }
+            Self::SetLoftProfiles { profiles, .. } => {
+                let ObjectPayload::Loft(loft) = payload else {
+                    return Err(CadError::input("sections belong to a Loft"));
+                };
+                loft.profiles.clone_from(profiles);
+                return Ok(());
+            }
+            Self::SetLoftRuled { ruled, .. } => {
+                let ObjectPayload::Loft(loft) = payload else {
+                    return Err(CadError::input("ruled belongs to a Loft"));
+                };
+                loft.ruled = *ruled;
+                return Ok(());
+            }
             Self::SetOperation { operation, .. } => {
                 match payload {
                     ObjectPayload::Extrude(e) => e.operation = *operation,
                     ObjectPayload::Revolve(r) => r.operation = *operation,
+                    ObjectPayload::Loft(loft) => loft.operation = *operation,
                     _ => {
                         return Err(CadError::input(
-                            "operation belongs to an Extrude or Revolve",
+                            "operation belongs to an Extrude, Revolve or Loft",
                         ));
                     }
                 }
@@ -811,6 +856,8 @@ impl EditChange {
             | Self::SetPatternGeometry { .. }
             | Self::SetFaces { .. }
             | Self::SetRegions { .. }
+            | Self::SetLoftProfiles { .. }
+            | Self::SetLoftRuled { .. }
             | Self::SetOperation { .. }
             | Self::SetReversed { .. }
             | Self::SetRevolveAxis { .. }
@@ -944,6 +991,7 @@ macro_rules! visit_slots {
                 }
             }
             ObjectPayload::KeepSolids(_)
+            | ObjectPayload::Loft(_)
             | ObjectPayload::DatumPlane(crate::DatumPlane::Fixed { .. })
             | ObjectPayload::Body(_)
             | ObjectPayload::Parameter(_)
@@ -1107,6 +1155,8 @@ impl Document {
                     | EditChange::SetKeepSelection { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::SetRegions { .. }
+                    | EditChange::SetLoftProfiles { .. }
+                    | EditChange::SetLoftRuled { .. }
                     | EditChange::SetOperation { .. }
                     | EditChange::SetReversed { .. }
                     | EditChange::SetRevolveAxis { .. }
