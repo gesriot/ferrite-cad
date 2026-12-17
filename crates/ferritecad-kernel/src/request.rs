@@ -24,7 +24,7 @@ pub struct HelixRequest {
 }
 
 impl HelixRequest {
-    /// One path edge per turn, bounded by the tested construction length.
+    /// Path edges span at most one turn, bounded by the tested construction length.
     pub const MAX_TURNS: f64 = 100.0;
 
     /// Feed evaluated inputs. The spine start is determined by the profile and axis.

@@ -1763,14 +1763,15 @@ FcOcctStatus fc_occt_helix(FcOcctSession *session, const FcOcctPlane *plane,
     const double travel = reversed ? -pitch : pitch;
     Handle(Geom2d_Line) line =
         new Geom2d_Line(gp_Pnt2d(0, height), gp_Dir2d(rotation, travel));
-    const double step = std::hypot(rotation, travel);
+    const double length = std::hypot(rotation, travel) * turns;
     BRepBuilderAPI_MakeWire path;
     // A single long patch loses precision in the ordinary volume integral.
-    // Keep each patch within one turn, including a possible final fraction.
-    for (double from = 0; from < turns; from += 1.) {
+    // Use the fewest equal patches of at most one turn: a count that exceeds
+    // a whole number by rounding, such as 0.9 / 0.3, must not leave a sliver.
+    const int count = static_cast<int>(std::ceil(turns));
+    for (int i = 0; i < count; ++i) {
       if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
-      const double to = std::min(turns, from + 1.);
-      BRepBuilderAPI_MakeEdge part(line, surface, step * from, step * to);
+      BRepBuilderAPI_MakeEdge part(line, surface, length * i / count, length * (i + 1) / count);
       if (!part.IsDone() ||
           !BRepLib::BuildCurves3d(part.Edge(), 1.e-9, GeomAbs_C2, 14, 96)) {
         write_error(out_error, "could not build the helical path");

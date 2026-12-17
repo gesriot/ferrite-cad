@@ -372,6 +372,47 @@ fn touching_turns() -> Result<()> {
 }
 
 #[test]
+fn turns_closer_than_the_tolerance_touch() -> Result<()> {
+    refused(
+        section("one")?,
+        2. + 1e-9,
+        "profile must span less than one pitch along the axis",
+    )
+}
+
+#[test]
+fn section_within_the_tolerance_touches_the_axis() -> Result<()> {
+    refused(
+        ferritecad_fixtures::result_sets::rectangle(id(11), [1e-9, 0.], [2., 2.])?,
+        5.,
+        "profile touches or crosses the axis",
+    )
+}
+
+/// An expression such as `0.9 / 0.3` exceeds a whole count by one ULP.
+#[test]
+fn turns_just_above_a_whole_count_split_evenly() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    for (whole, faces) in [(1_f64, 4 * 2 + 2), (3., 4 * 4 + 2)] {
+        let turns = whole.next_up();
+        let tmp = tempfile::tempdir()?;
+        let mut doc = model(&tmp.path().join("model.fcad"), "one")?;
+        doc.write_changes(&[EditChange::constant(
+            id(7),
+            ExpressionSlot::HelixTurns,
+            turns,
+        )?])?;
+        let mut k = OcctKernel::new()?;
+        let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+        check(&b, &mut k, square(turns), faces)?;
+        b.release_all(&mut k);
+    }
+    Ok(())
+}
+
+#[test]
 fn clockwise_arc_reaches_axis_between_its_endpoints() -> Result<()> {
     let mut sketch = section("one")?;
     sketch.curves.truncate(2);

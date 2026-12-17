@@ -3,7 +3,7 @@
 
 use ferritecad_document::Helix;
 use ferritecad_kernel::{HelixRequest, PlanarPoint, Profile, RevolveAxis, SegmentGeometry};
-use ferritecad_types::{CadError, ObjectId, Result};
+use ferritecad_types::{CadError, ObjectId, Result, Tolerance};
 
 use crate::presentation::SketchPresentation;
 
@@ -12,6 +12,7 @@ pub(super) fn request(
     h: &Helix,
     profile: &Profile,
     drawing: &SketchPresentation,
+    tolerance: Tolerance,
 ) -> Result<HelixRequest> {
     let axis = crate::convert::sweep_axis(h.axis, drawing).map_err(|error| CadError::Context {
         kind: error.kind(),
@@ -33,13 +34,15 @@ pub(super) fn request(
     };
     let (low, high) = range(profile, origin, dx, dy)?;
     let (near, far) = range(profile, origin, dy, -dx)?;
-    if near <= 0. && far >= 0. {
+    // Within the linear tolerance, a profile touches the axis or the next turn.
+    let gap = tolerance.linear();
+    if near <= gap && far >= -gap {
         return Err(CadError::input(format!(
             "Helix {id} profile touches or crosses the axis"
         )));
     }
     let pitch = h.pitch.value();
-    if high - low >= pitch {
+    if high - low >= pitch - gap {
         return Err(CadError::input(format!(
             "Helix {id} profile must span less than one pitch along the axis"
         )));

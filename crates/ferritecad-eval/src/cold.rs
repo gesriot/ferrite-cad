@@ -643,8 +643,8 @@ fn run<K: GeometryKernel + ?Sized>(
                         (SweepRequest::Loft(request), loft.operation, false)
                     } else if let ObjectPayload::Helix(h) = &object.payload {
                         let profile = section_profile("Helix", *id, h.profile, state)?;
-                        let request =
-                            helix::request(*id, h, profile, &state.presentations[&h.profile])?;
+                        let drawing = &state.presentations[&h.profile];
+                        let request = helix::request(*id, h, profile, drawing, scoped.tolerance())?;
                         (SweepRequest::Helix(request), h.operation, false)
                     } else {
                         let (profile_id, selected, operation, through_all) = match &object.payload {

@@ -21,7 +21,9 @@ Revolve each supply only one of these motions.
 2. Require one region without holes. Use the common profile wire and
    start it at the first spine vertex without correcting its orientation.
    Sweep with a fixed binormal along the axis. Use a line in cylindrical
-   parameters and build a 3D edge for each turn or remaining fraction.
+   parameters and split it into the fewest equal 3D edges of at most
+   one turn. A count one ULP above a whole number, as from `0.9 / 0.3`,
+   failed to build a remaining sliver edge.
    A positive right-handed turn rotates +X toward +Y about +Z. Reverse
    negates both rotation and travel. Left-handed negates rotation alone.
    Use the common Add, Cut and Intersect path with all valid solids
@@ -33,7 +35,8 @@ Revolve each supply only one of these motions.
    the start and end roots. Use incidence for boundaries. Indistinguishable
    spans retain a shared name. Exact selection refuses ambiguity.
 4. Refuse a profile that reaches across or touches its axis or spans
-   at least one pitch along it before sweeping. Classify these and bad
+   at least one pitch along it before sweeping. Within the document's
+   linear tolerance a profile touches the axis or the next turn. Classify these and bad
    profiles, values, axes or predecessor choices as input errors.
    Report unavailable upstream results as topology failures and builder
    or validity errors as kernel failures. Reject new failures atomically.

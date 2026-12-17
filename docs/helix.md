@@ -70,8 +70,9 @@ its feature ID as `object` with any of these changes.
 
 ## Refusals and repair
 
-Keep the whole profile strictly on one side of the axis. Its span
-along the axis must be less than one pitch, even for a partial turn.
+Keep the whole profile on one side of the axis, farther from it than
+the document's linear tolerance. Its span along the axis must fall
+short of one pitch by more than that tolerance, even for a partial turn.
 For example, a wire of diameter 2 mm needs a pitch greater than 2 mm.
 This conservative check prevents overlapping or touching turns.
 
@@ -85,11 +86,12 @@ Feature patterns accept only Extrude and Revolve.
 ## Names and references
 
 The caps identify the start and end of travel. Each side comes from
-a profile curve, and the helical edges come from its endpoints. A long
-side can split into spans at whole turns. Use `all_descendants` when
-you want every part of a source. Selection `one` refuses an ambiguous
-match. Use `print-topology` to find a unique rim edge where the start
-cap meets a side for a [Fillet](fillets-and-chamfers.md).
+a profile curve, and the helical edges come from its endpoints. A side
+longer than one turn splits into equal spans of at most one turn. Use
+`all_descendants` when you want every part of a source. Selection `one`
+refuses an ambiguous match. Use `print-topology` to find a unique rim
+edge where the start cap meets a side for a
+[Fillet](fillets-and-chamfers.md).
 
 ## Executable recipe
 
