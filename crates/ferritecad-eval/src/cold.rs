@@ -1331,6 +1331,7 @@ fn loft_request(
     tolerance: ferritecad_types::Tolerance,
 ) -> Result<ferritecad_kernel::LoftRequest> {
     let mut profiles = Vec::with_capacity(loft.profiles.len());
+    let mut centres = Vec::with_capacity(loft.profiles.len());
     let mut previous: Option<(ObjectId, SketchPlane)> = None;
     for &sketch in &loft.profiles {
         let ObjectPayload::Sketch(drawing) = &objects[&sketch].payload else {
@@ -1374,12 +1375,55 @@ fn loft_request(
             }
         }
         previous = Some((sketch, plane));
+        centres.push(section_centre(profile)?);
         profiles.push((drawing.plane, profile.clone()));
+    }
+    // OCCT builds a sequence that turns back into a self-intersecting solid
+    // that passes the analyzer with cancelling volume, so refuse it here.
+    for i in 1..profiles.len().saturating_sub(1) {
+        let plane = profiles[i].1.plane();
+        let side = |p: ferritecad_types::Point3| -> Result<f64> {
+            let o = plane.origin();
+            Ok(plane.normal().dot(ferritecad_types::Vec3::new(
+                p.x - o.x,
+                p.y - o.y,
+                p.z - o.z,
+            )?))
+        };
+        let (before, after) = (side(centres[i - 1])?, side(centres[i + 1])?);
+        if before.abs() <= tolerance.linear()
+            || after.abs() <= tolerance.linear()
+            || (before > 0.) == (after > 0.)
+        {
+            return Err(CadError::input(format!(
+                "Loft {id} turns back at sketch {}: sketches {} and {} \
+                 are not on opposite sides of its plane",
+                loft.profiles[i],
+                loft.profiles[i - 1],
+                loft.profiles[i + 1]
+            )));
+        }
     }
     Ok(ferritecad_kernel::LoftRequest {
         profiles,
         ruled: loft.ruled,
     })
+}
+
+/// The mean of an outer loop's corners, or a circle's centre, in model space.
+fn section_centre(profile: &ferritecad_kernel::Profile) -> Result<ferritecad_types::Point3> {
+    let segments = profile.outer().segments();
+    let mut sum = [0.; 3];
+    for segment in segments {
+        let point = match segment.geometry {
+            ferritecad_kernel::SegmentGeometry::Circle { center, .. } => center,
+            geometry => geometry.start()?,
+        };
+        let p = profile.plane().to_model(point)?;
+        sum = [sum[0] + p.x, sum[1] + p.y, sum[2] + p.z];
+    }
+    let n = segments.len() as f64;
+    ferritecad_types::Point3::new(sum[0] / n, sum[1] / n, sum[2] / n)
 }
 
 fn boolean_kind(

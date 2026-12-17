@@ -200,7 +200,7 @@ fn new_body_section_order_and_interpolation_have_independent_undo_steps() -> Res
         "order",
         vec![
             (loft(&[30, 20, 10], true, NewBody), 4053.333333333335),
-            (profiles(&[30, 10, 20]), 4786.666666666668),
+            (profiles(&[10, 20, 30]), 4053.333333333335),
             (profiles(&[30, 20, 10]), 4053.333333333335),
             (
                 EditChange::SetLoftRuled {
@@ -468,6 +468,35 @@ fn coplanar_neighbours_refuse_and_a_saved_failure_can_be_repaired() -> Result<()
     let to = dir.path().join("repaired.fcad");
     edit(&path, &to, &[profiles(&[30, 20])], 0);
     volume(&to, 7000.)
+}
+
+#[test]
+fn a_sequence_that_turns_back_is_refused() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    // Heights 0, 20 and 10: OCCT returns a valid solid of 6506.67 - 1720 mm³.
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("input.fcad");
+    base(&path, Unit::Millimeter, "order")?.close()?;
+    let reason = format!(
+        "invalid input: Loft {} turns back at sketch {}: sketches {} and {} \
+         are not on opposite sides of its plane",
+        id(7),
+        id(10),
+        id(30),
+        id(20)
+    );
+    failed(
+        &path,
+        &[loft(&[30, 10, 20], true, NewBody)],
+        "input",
+        &reason,
+    );
+    let built = dir.path().join("built.fcad");
+    edit(&path, &built, &[loft(&[30, 20, 10], true, NewBody)], 0);
+    failed(&built, &[profiles(&[30, 10, 20])], "input", &reason);
+    Ok(())
 }
 
 fn bad_sketch(shape: Sketch, reason: &str) -> Result<()> {

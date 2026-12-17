@@ -15,10 +15,12 @@ contribute to the contour. Make stray lines construction geometry.
 Move separate regions into separate sketches.
 
 List sketches in the order the solid should pass through them. The
-order matters even if all the [datum planes](datum-planes.md) are
-parallel. Neighbouring sections must lie in different planes. Tilted
-planes work too. For a tapered block, offset the upper plane to change
-the height without changing the sketches.
+solid must not turn back: the sections before and after each
+intermediate section must lie on opposite sides of its plane. With
+parallel [datum planes](datum-planes.md), list the sketches by height.
+Neighbouring sections must lie in different planes. Tilted planes work
+too. For a tapered block, offset the upper plane to change the height
+without changing the sketches.
 
 ## Smooth or ruled
 
@@ -68,6 +70,10 @@ Keep NewBody at the root and use Add, Cut or Intersect elsewhere.
 A missing profile reports the sketch and the reason the drawing gives
 no profile. Check that the contour closes. For coplanar neighbours,
 check both plane placements, even if the planes have different IDs.
+A sequence that turns back is refused, because the kernel would return
+a self-intersecting solid with the wrong volume. The side of a plane is
+judged at the mean of a section's corners or at a circle's centre.
+Reorder the sketches or move a plane.
 Repair a failed sketch or predecessor before using its result. If the
 kernel cannot make a valid solid, check for crossing sections and try
 a different order or a less abrupt transition.
