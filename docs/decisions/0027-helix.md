@@ -79,3 +79,35 @@ also passed on a single edge. The analyzer accepted a section touching
 the axis on one edge and a crossing section with almost zero signed
 volume on both spine layouts. Native validity alone cannot guard these
 inputs.
+
+## Consequences
+
+Compare all sweep corpora across platforms and solver modes by quantity.
+Require exact topology counts, ambiguity counts and name bindings. Allow
+at most 10⁻⁷ mm for lengths and bounds, the default linear tolerance of
+the document. This keeps the limit independent of the coordinate origin.
+Allow a relative difference of at most 10⁻⁷ for volume and area, with no
+absolute floor. Keep the analytical checks on each host.
+
+For the two-turn Cut in a cylinder of radius 12 mm, the untouched wall
+still reaches Y = ±12 mm. OCCT bounds include a small margin around faces
+trimmed by approximated intersection curves. Both solver modes gave the
+same measurements on each host.
+
+| Platform | Volume (mm³) | Y min (mm) | Y max (mm) |
+| --- | ---: | ---: | ---: |
+| Linux | 8758.760360977860 | −12.000000139636 | 12.000000120450 |
+| macOS | 8758.760103788991 | −12.000000103402 | 12.000000102618 |
+| Windows | 8758.760261691474 | −12.000000102181 | 12.000000102618 |
+
+On macOS, increasing the path radius by one unit in the last place (ULP)
+while keeping the section fixed changed the ordinary volume integral
+by 4.11 × 10⁻⁴ mm³. Decreasing it by one ULP changed the integral by
+3.75 × 10⁻⁴ mm³. Both exceed the cross-platform spread of 2.57 × 10⁻⁴ mm³.
+Adaptive integration moved by less than 10⁻⁹ mm³ in the same probe.
+
+Of the other 59 rows, 51 agreed within one binary64 ULP after reading
+the tables. Two Loft rows and six Helix rows differed by more. The
+largest relative volume difference among these 59 rows was 6.88 × 10⁻¹⁵.
+The spring's minimum Y differed by one unit in the last printed decimal
+place (10⁻¹² mm, or 563 binary64 ULPs).
