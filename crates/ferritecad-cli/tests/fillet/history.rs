@@ -519,6 +519,7 @@ fn native_the_fourth_fillet_refusals_races_cancellation_and_report_loss_are_atom
         changes: vec![addition(
             uuid(&json!(g.body_id())),
             ferritecad_document::FeatureAddition::Fillet {
+                variable: None,
                 edges: vec![entity(&last["edges"][0])],
                 radius_mm: ferritecad_document::Expression::constant(2.0).expect("number"),
             },
@@ -1042,6 +1043,7 @@ fn round_without_kernel(f: &Fixture, corners: [[f64; 2]; 4], at: usize, r: f64) 
     let change = addition(
         f.body_id().parse().expect("body"),
         ferritecad_document::FeatureAddition::Fillet {
+            variable: None,
             edges: vec![edge],
             radius_mm: ferritecad_document::Expression::constant(r).expect("radius"),
         },

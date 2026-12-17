@@ -125,6 +125,23 @@ pub(crate) fn validate_kind(reference: &EntityReference, kind: EntityKind) -> Re
     Ok(())
 }
 
+impl crate::VariableFillet {
+    pub(crate) fn validate(&self, edges: &[EntityReference]) -> Result<()> {
+        if edges.len() != 1 || edges[0].meaning.selection != Selection::One {
+            return Err(CadError::input(
+                "a variable fillet needs exactly one edge with selection one",
+            ));
+        }
+        validate_kind(&self.start, EntityKind::Vertex)?;
+        if self.start.meaning.selection != Selection::One {
+            return Err(CadError::input(
+                "a variable fillet start vertex needs selection one",
+            ));
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn validate_edges(edges: &[EntityReference]) -> Result<()> {
     if edges.is_empty() {
         return Err(CadError::input(
@@ -222,6 +239,7 @@ mod tests {
         let first = reference();
         let mut second = reference();
         let mut feature = crate::Fillet {
+            variable: None,
             previous: ObjectId::new(),
             edges: vec![first, second],
             radius_mm: crate::Expression::constant(1.).expect("radius"),

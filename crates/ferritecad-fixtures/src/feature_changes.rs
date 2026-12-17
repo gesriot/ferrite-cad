@@ -194,6 +194,7 @@ pub fn edge_addition(
             }
         } else {
             FeatureAddition::Fillet {
+                variable: None,
                 edges: vec![edge],
                 radius_mm: amount,
             }

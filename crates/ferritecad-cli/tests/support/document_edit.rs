@@ -18,12 +18,12 @@ pub(super) fn inspect(path: &Path) -> Value {
     serde_json::from_slice::<Value>(&result.stdout).expect("json")["result"].clone()
 }
 pub(super) fn edit(source: &Path, destination: &Path, changes: &[EditChange], code: i32) -> Value {
+    edit_json(source, destination, &edit_request_json(changes), code)
+}
+
+pub(super) fn edit_json(source: &Path, destination: &Path, request: &Value, code: i32) -> Value {
     let input = destination.with_extension("json");
-    std::fs::write(
-        &input,
-        serde_json::to_vec(&edit_request_json(changes)).expect("request"),
-    )
-    .expect("write request");
+    std::fs::write(&input, serde_json::to_vec(request).expect("request")).expect("write request");
     let before = std::fs::read(source).expect("bytes");
     let version = inspect(source)["content_version"]
         .as_str()

@@ -307,6 +307,7 @@ fn a_fillet_resolves_the_lid_edge_in_its_new_predecessor_and_refuses_the_insert(
             body: f.body,
             name: Some("Fillet".into()),
             feature: FeatureAddition::Fillet {
+                variable: None,
                 edges: vec![edge],
                 radius_mm: Expression::constant(1.)?,
             },

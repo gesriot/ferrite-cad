@@ -369,6 +369,7 @@ fn edge_operations_on_one_or_both_pieces_preserve_names_geometry_and_cache() {
                 }
             } else {
                 FeatureAddition::Fillet {
+                    variable: None,
                     edges: selected,
                     radius_mm: amount,
                 }

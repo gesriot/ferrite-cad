@@ -571,10 +571,18 @@ FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
                                  size_t length, FcOcctBytes **out_buffer,
                                  FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Linear law from a sub-shape vertex on the target to the other endpoint. */
+typedef struct FcOcctVariableFillet {
+  uint64_t start;
+  double end_radius;
+  double linear_tolerance;
+} FcOcctVariableFillet;
+
 /*
- * Rounds a nonempty set of target edges in one builder at one finite positive
- * radius. Every edge must belong to the target. The kernel decides whether
- * the operation fits and must return exactly one valid solid with a finite
+ * Round a nonempty set at one positive radius (variable is null), or one
+ * open edge from radius at variable->start to variable->end_radius.
+ * Every edge must belong to the target. The kernel decides whether
+ * the operation fits and must return valid solids with a finite
  * volume change, in which every selected edge generated at least one face.
  * `IsDone()` alone is not trusted. A concave round may add volume.
  *
@@ -585,6 +593,7 @@ FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
  */
 FcOcctStatus fc_occt_fillet_edges(FcOcctSession *session, uint64_t target,
                                  const uint64_t *edges, size_t edge_count, double radius,
+                                 const FcOcctVariableFillet *variable,
                                  FcOcctCancelFn cancel, void *cancel_context,
                                  uint64_t *out_shape, double *out_removed_volume,
                                  FcOcctError *out_error) FC_OCCT_NOEXCEPT;
@@ -593,8 +602,8 @@ FcOcctStatus fc_occt_fillet_edges(FcOcctSession *session, uint64_t target,
  * Chamfers a nonempty set of target edges in one builder at one equal
  * distance along both adjacent faces.
  *
- * Arguments, success conditions and history are those of fc_occt_fillet_edges,
- * with `distance` in millimetres, finite and positive, in place of a radius.
+ * The same checks and history as a constant fillet apply here. Supply a
+ * finite positive distance in millimetres in place of the radius.
  * The builder is BRepFilletAPI_MakeChamfer's symmetric form, which takes no
  * reference face, so the two distances are equal by construction and no
  * arbitrary choice of face can change the result. The faces generated from

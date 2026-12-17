@@ -50,6 +50,7 @@ fn native_fillet_source_reaches_the_same_refusal_as_cli() -> Result<()> {
     doc.write_changes(&[add(
         7,
         FeatureAddition::Fillet {
+            variable: None,
             edges: vec![edge],
             radius_mm: constant(0.5),
         },

@@ -58,7 +58,12 @@ impl Document {
                     | EndCondition::ThroughAll
                     | EndCondition::UpToNext => {}
                 },
-                ObjectPayload::Fillet(feature) => feature.edges.iter().for_each(reference),
+                ObjectPayload::Fillet(feature) => {
+                    if let Some(variable) = &feature.variable {
+                        reference(&variable.start);
+                    }
+                    feature.edges.iter().for_each(reference);
+                }
                 ObjectPayload::Chamfer(feature) => feature.edges.iter().for_each(reference),
                 ObjectPayload::Pattern(p) => {
                     if let Some(edge) = p.edge() {

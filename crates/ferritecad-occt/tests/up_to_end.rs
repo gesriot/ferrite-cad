@@ -540,6 +540,7 @@ fn a_consumed_boss_rim_survives_blind_to_face_and_vertex() {
         body,
         name: None,
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges: vec![reference],
             radius_mm: Expression::constant(0.5).expect("radius"),
         },

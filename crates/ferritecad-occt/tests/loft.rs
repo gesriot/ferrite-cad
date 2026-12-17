@@ -334,6 +334,15 @@ fn compatibility_keeps_all_sources_of_split_faces() -> Result<()> {
 
 #[test]
 fn fillet_on_named_lower_rim_survives_reopen() -> Result<()> {
+    rim_fillet(false)
+}
+
+#[test]
+fn variable_fillet_on_named_lower_rim_survives_reopen() -> Result<()> {
+    rim_fillet(true)
+}
+
+fn rim_fillet(vary: bool) -> Result<()> {
     if !available() {
         return Ok(());
     }
@@ -354,12 +363,30 @@ fn fillet_on_named_lower_rim_survives_reopen() -> Result<()> {
         .collect();
     assert_eq!(rim.len(), 1);
     let edge = reference(&b, rim[0], EntityKind::Edge);
+    let variable = if vary {
+        let wall = n.resolve(side(30, 3))?;
+        let vertex = n
+            .topology
+            .entities(Kind::Vertex)
+            .find(|v| {
+                let incident = &n.topology.adjacent_faces[v];
+                faces.is_subset(incident) && incident.contains(&wall)
+            })
+            .expect("lower corner");
+        Some(VariableFillet {
+            start: reference(&b, n.entities[&vertex], EntityKind::Vertex),
+            end_radius_mm: Expression::constant(0.5)?,
+        })
+    } else {
+        None
+    };
     b.release_all(&mut k);
     doc.write_changes(&[EditChange::AddFeature {
         object: id(8),
         body: id(2),
         name: None,
         feature: FeatureAddition::Fillet {
+            variable,
             edges: vec![edge],
             radius_mm: Expression::constant(1.)?,
         },
@@ -369,6 +396,20 @@ fn fillet_on_named_lower_rim_survives_reopen() -> Result<()> {
     let h = b.shape(id(8)).expect("fillet");
     let volume = k.shape_stats(h)?.1;
     assert!(volume > 6900. && volume < 7000.);
+    if vary {
+        // The wall moves in 5 mm over a height of 30. A round of radius r
+        // removes the two tangent triangles less the sector at the centre.
+        let angle = 6f64.atan();
+        let area = 1. / (angle / 2.).tan() - (PI - angle) / 2.;
+        // Below the greatest possible contact height 2r, at least this
+        // much of the rim remains between the two sloping end walls.
+        let span = 20. - 2. * 2. / 6.;
+        let removed = 30. / 3. * (400. + 200. + 100.) - volume;
+        assert!(
+            span * 0.5 * 0.5 * area < removed && removed < 20. * area,
+            "{removed}"
+        );
+    }
     let names = b.topology().features[&id(8)].bindings.clone();
     b.release_all(&mut k);
     doc.close()?;

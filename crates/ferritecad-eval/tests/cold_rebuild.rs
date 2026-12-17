@@ -698,6 +698,7 @@ fn a_failed_cut_releases_its_tool_and_keeps_the_last_built_predecessor() {
                 5,
                 Some("Dependent"),
                 &ObjectPayload::Fillet(Fillet {
+                    variable: None,
                     previous: cut,
                     edges: vec![EntityReference::new(ReferenceMeaning {
                         producer: cut,

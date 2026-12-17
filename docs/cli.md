@@ -141,9 +141,10 @@ The flag is required. The text report gives results and failures by object.
 A sketch can have a drawing and a reason it gives no profile. A consumer of
 that profile can fail. Failure to build all objects produces a nonzero exit.
 The command needs OCCT and, for constrained sketches, PlaneGCS. It does not
-save changes. JSON includes the report, solid counts, [hole](holes.md)
-dimensions, [Draft](draft.md) settings, [Loft](loft.md) sections and
-[Helix](helix.md) inputs. The window rebuilds during open and edit.
+save changes. JSON includes the report, solid counts,
+[fillet radii](fillets-and-chamfers.md#variable-radius), [hole](holes.md) dimensions,
+[Draft](draft.md) settings, [Loft](loft.md) sections and [Helix](helix.md) inputs.
+The window rebuilds during open and edit.
 This cold report is CLI-only.
 
 ### Print topology

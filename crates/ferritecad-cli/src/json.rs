@@ -489,14 +489,14 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         .into_iter()
         .map(RevolveDiscovery::new)
         .collect();
-    let mut fillets = Vec::new();
     let mut chamfers = Vec::new();
     let mut patterns = Vec::new();
     let mut shells = Vec::new();
     for object in document.objects()? {
         use ferritecad_document::ObjectPayload;
+        let unit = document.meta().display_length_unit;
+        let mut row = serde_json::json!({});
         let (rows, previous, key, references, value) = match object.payload {
-            ObjectPayload::Fillet(f) => (&mut fillets, f.previous, "edges", f.edges, f.radius_mm),
             ObjectPayload::Chamfer(c) => {
                 (&mut chamfers, c.previous, "edges", c.edges, c.distance_mm)
             }
@@ -526,13 +526,14 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
             ObjectPayload::Shell(s) => (&mut shells, s.previous, "faces", s.faces, s.thickness_mm),
             _ => continue,
         };
-        let unit = document.meta().display_length_unit;
-        rows.push(serde_json::json!({
-            "feature_id": object.id, "name": object.name, "previous_feature_id": previous,
-            (key): references.iter().map(reference_json).collect::<Vec<_>>(),
-            "display_value": display_value(value.value(), unit),
-            "display_unit": unit.symbol(), "expression": value,
-        }));
+        row["feature_id"] = serde_json::json!(object.id);
+        row["name"] = object.name.into();
+        row["previous_feature_id"] = serde_json::json!(previous);
+        row[key] = references.iter().map(reference_json).collect();
+        row["display_value"] = display_value(value.value(), unit).into();
+        row["display_unit"] = unit.symbol().into();
+        row["expression"] = serde_json::json!(value);
+        rows.push(row);
     }
     let datum_planes = document
         .objects()?
@@ -732,7 +733,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
             })
             .collect(),
         revolves,
-        fillets,
+        fillets: fillet_rows(&document, &source.objects),
         chamfers,
         drafts: draft_rows(&document, &source.objects),
         helices: helix_rows(&document, &source.objects),
@@ -866,6 +867,36 @@ pub(super) fn loft_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<se
                 "feature_id":obj.id, "name":obj.name, "previous_feature_id":loft.previous,
                 "profiles":loft.profiles, "ruled":loft.ruled, "operation":loft.operation,
             }))
+        })
+        .collect()
+}
+
+pub(super) fn fillet_rows(
+    document: &Document,
+    objects: &[ferritecad_document::ObjectRecord],
+) -> Vec<serde_json::Value> {
+    let unit = document.meta().display_length_unit;
+    objects
+        .iter()
+        .filter_map(|object| {
+            let ferritecad_document::ObjectPayload::Fillet(f) = &object.payload else {
+                return None;
+            };
+            let length = |radius: &ferritecad_document::Expression| {
+                serde_json::json!({
+                    "expression":radius,
+                    "display_value":display_value(radius.value(),unit),
+                    "display_unit":unit.symbol(),
+                })
+            };
+            let mut row = length(&f.radius_mm);
+            row["feature_id"] = serde_json::json!(object.id);
+            row["name"] = serde_json::json!(object.name);
+            row["previous_feature_id"] = serde_json::json!(f.previous);
+            row["edges"] = f.edges.iter().map(reference_json).collect();
+            row["start"] = f.variable.as_ref().map(|v| reference_json(&v.start)).into();
+            row["end_radius"] = f.variable.as_ref().map(|v| length(&v.end_radius_mm)).into();
+            Some(row)
         })
         .collect()
 }

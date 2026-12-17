@@ -87,6 +87,7 @@
 #include <fstream>
 #include <mutex>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <Law_Function.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_LocalOperation.hxx>
 #include <memory>
@@ -2889,6 +2890,115 @@ FcOcctStatus ferritecad::import_step(
   });
 }
 
+namespace {
+struct LinearFillet {
+  int contour;
+  double first, last, start, end;
+
+  double radius(double t) const { return start + (end - start) * t; }
+
+  bool matches(BRepFilletAPI_MakeFillet &builder, const TopoDS_Edge &edge,
+               double tolerance) const {
+    // OCCT exposes Radius instead of GetLaw for equal radii.
+    const bool constant = builder.IsConstant(contour);
+    Handle(Law_Function) law;
+    if (!constant) {
+      law = builder.GetLaw(contour, edge);
+      if (law.IsNull()) return false;
+    }
+    for (int i = 0; i <= 32; ++i) {
+      const double t = i / 32.0;
+      const double actual = constant ? builder.Radius(contour)
+                                     : law->Value(first + (last - first) * t);
+      if (!std::isfinite(actual) || std::abs(actual - radius(t)) > tolerance) return false;
+    }
+    return true;
+  }
+};
+
+FcOcctStatus set_linear_fillet(BRepFilletAPI_MakeFillet &builder, const ShapeRecord &source,
+                              const std::vector<TopoDS_Edge> &edges, double radius,
+                              const FcOcctVariableFillet &variable, LinearFillet &law,
+                              FcOcctError *error) {
+  const double tolerance = variable.linear_tolerance;
+  if (edges.size() != 1 || variable.start >= source.sub_shapes.size() ||
+      !std::isfinite(tolerance) || tolerance <= 0 ||
+      !std::isfinite(variable.end_radius) || variable.end_radius <= 0) {
+    write_error(error, "a variable fillet needs one edge, a start vertex and positive lengths");
+    return FC_OCCT_INVALID_INPUT;
+  }
+  const auto &edge = edges.front();
+  const auto &vertex = source.sub_shapes[variable.start];
+  const auto first = TopExp::FirstVertex(edge);
+  const auto last = TopExp::LastVertex(edge);
+  if (!vertex.IsSame(first) && !vertex.IsSame(last)) {
+    write_error(error, "the fillet start vertex is not an endpoint of the selected edge");
+    return FC_OCCT_INVALID_INPUT;
+  }
+  if (first.IsSame(last)) {
+    write_error(error, "a variable fillet needs an open edge");
+    return FC_OCCT_INVALID_INPUT;
+  }
+  builder.Add(edge);
+  const int ic = builder.Contour(edge);
+  if (ic <= 0) {
+    write_error(error, "Open CASCADE could not build the variable fillet contour");
+    return FC_OCCT_KERNEL;
+  }
+  if (builder.NbEdges(ic) != 1) {
+    write_error(error, "a variable fillet cannot follow a tangent chain");
+    return FC_OCCT_INVALID_INPUT;
+  }
+  const auto origin = builder.FirstVertex(ic);
+  law = {ic, builder.Abscissa(ic, origin), builder.Abscissa(ic, builder.LastVertex(ic)),
+         radius, variable.end_radius};
+  if (!vertex.IsSame(origin)) std::swap(law.start, law.end);
+
+  // SetRadius with a function crashes in 8.0.2. Two samples produce a cubic.
+  // Separate the extra knots from the endpoints in length units (ADR 0028).
+  const double length = law.last - law.first;
+  const double offset = 4 * tolerance;
+  if (!std::isfinite(length) || length <= 2 * offset + tolerance) {
+    write_error(error, "the fillet edge is too short to separate the radius samples");
+    return FC_OCCT_KERNEL;
+  }
+  const double d = offset / length;
+  NCollection_Array1<gp_Pnt2d> samples(1, 4);
+  int i = 1;
+  for (double t : {0.0, d, 1.0 - d, 1.0}) samples(i++) = gp_Pnt2d(t, law.radius(t));
+  builder.SetRadius(samples, ic, 1);
+  return FC_OCCT_OK;
+}
+
+// A valid solid can still have the round clipped by an unrelated wall.
+bool fillet_neighbours(BRepFilletAPI_MakeFillet &builder, const TopoDS_Shape &source,
+                       const TopoDS_Edge &edge) {
+  TopTools_IndexedMapOfShape allowed, rounds;
+  const auto first = TopExp::FirstVertex(edge);
+  const auto last = TopExp::LastVertex(edge);
+  for (TopExp_Explorer f(source, TopAbs_FACE); f.More(); f.Next()) {
+    for (TopExp_Explorer v(f.Current(), TopAbs_VERTEX); v.More(); v.Next()) {
+      if (!v.Current().IsSame(first) && !v.Current().IsSame(last)) continue;
+      allowed.Add(f.Current());
+      for (const auto &part : builder.Modified(f.Current())) allowed.Add(part);
+      break;
+    }
+  }
+  TopTools_IndexedDataMapOfShapeListOfShape faces;
+  TopExp::MapShapesAndUniqueAncestors(builder.Shape(), TopAbs_EDGE, TopAbs_FACE, faces);
+  for (const auto &part : builder.Generated(edge))
+    if (part.ShapeType() == TopAbs_FACE) rounds.Add(part);
+  for (int i = 1; i <= rounds.Extent(); ++i) {
+    for (TopExp_Explorer e(rounds(i), TopAbs_EDGE); e.More(); e.Next()) {
+      if (!faces.Contains(e.Current())) continue;
+      for (const auto &face : faces.FindFromKey(e.Current()))
+        if (!rounds.Contains(face) && !allowed.Contains(face)) return false;
+    }
+  }
+  return true;
+}
+}  // namespace
+
 extern "C" {
 FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
                                  size_t length, FcOcctBytes **out_buffer,
@@ -2901,7 +3011,8 @@ FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
 static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
                                    uint64_t target, const uint64_t *edges,
                                    size_t edge_count,
-                                   double amount, FcOcctCancelFn cancel,
+                                   double amount, const FcOcctVariableFillet *variable,
+                                   FcOcctCancelFn cancel,
                                    void *cancel_context, uint64_t *out_shape,
                                    double *out_removed_volume,
                                    FcOcctError *out_error) noexcept {
@@ -2967,6 +3078,7 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
     // The chamfer is the symmetric form, which takes no reference face: the
     // two distances are equal by construction and cannot depend on which of
     // the edge's faces a walk meets first.
+    LinearFillet law{};
     std::unique_ptr<BRepFilletAPI_LocalOperation> builder;
     if (chamfer) {
       auto made = std::make_unique<BRepFilletAPI_MakeChamfer>(source.shape);
@@ -2974,7 +3086,13 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
       builder = std::move(made);
     } else {
       auto made = std::make_unique<BRepFilletAPI_MakeFillet>(source.shape);
-      for (const auto &selected : selected_edges) made->Add(amount, selected);
+      if (variable) {
+        const auto status = set_linear_fillet(*made, source, selected_edges, amount,
+                                              *variable, law, out_error);
+        if (status != FC_OCCT_OK) return status;
+      } else {
+        for (const auto &selected : selected_edges) made->Add(amount, selected);
+      }
       builder = std::move(made);
     }
     BRepFilletAPI_LocalOperation &fillet = *builder;
@@ -2993,6 +3111,18 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
                                  : "Open CASCADE could not round the selected edges at radius " +
                                        std::to_string(amount));
       return FC_OCCT_KERNEL;
+    }
+    if (variable) {
+      auto &round = static_cast<BRepFilletAPI_MakeFillet &>(fillet);
+      if (!law.matches(round, selected_edges.front(), variable->linear_tolerance)) {
+        write_error(out_error, "the fillet builder did not follow the linear radius law");
+        return FC_OCCT_KERNEL;
+      }
+      if (!fillet_neighbours(round, source.shape, selected_edges.front())) {
+        write_error(out_error, "the variable fillet reached a face outside the selected edge's "
+                               "endpoint faces");
+        return FC_OCCT_KERNEL;
+      }
     }
     const TopoDS_Shape produced = fillet.Shape();
     auto facts = result_properties(produced, true, true);
@@ -3046,10 +3176,11 @@ static FcOcctStatus edge_operation(bool chamfer, FcOcctSession *session,
 
 FcOcctStatus fc_occt_fillet_edges(FcOcctSession *session, uint64_t target,
                                  const uint64_t *edges, size_t edge_count, double radius,
+                                 const FcOcctVariableFillet *variable,
                                  FcOcctCancelFn cancel, void *cancel_context,
                                  uint64_t *out_shape, double *out_removed_volume,
                                  FcOcctError *out_error) noexcept {
-  return edge_operation(false, session, target, edges, edge_count, radius, cancel,
+  return edge_operation(false, session, target, edges, edge_count, radius, variable, cancel,
                         cancel_context, out_shape, out_removed_volume,
                         out_error);
 }
@@ -3060,7 +3191,7 @@ FcOcctStatus fc_occt_chamfer_edges(FcOcctSession *session, uint64_t target,
                                   uint64_t *out_shape,
                                   double *out_removed_volume,
                                   FcOcctError *out_error) noexcept {
-  return edge_operation(true, session, target, edges, edge_count, distance, cancel,
+  return edge_operation(true, session, target, edges, edge_count, distance, nullptr, cancel,
                         cancel_context, out_shape, out_removed_volume,
                         out_error);
 }

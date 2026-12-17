@@ -48,6 +48,115 @@ can open for repair.
 survive operations. [Multi-solid results](decisions/0008-multibody-results.md) defines
 membership and [KeepSolids](keep-solids.md) describes how to select pieces.
 
+## Variable radius
+
+A variable fillet can round a handle from 1 mm at one end of an edge to
+3 mm at the other. The radius varies linearly with distance along the edge.
+At one quarter of the length it is 1.5 mm, at the midpoint 2 mm and at
+three quarters 2.5 mm. The named start vertex determines the direction.
+Choosing the opposite vertex exchanges the two end contacts.
+
+Use one open edge that forms a contour by itself. Both the edge and its start
+vertex must resolve with selection `one` in the preceding result. In the
+`fillet` object of an `add_feature` change, supply `radius` at the start and
+include both `start` and `end_radius`. The latter accepts a length with a
+unit or an expression such as `{"expression":"wall + 1 mm"}`. Omit both
+fields for a constant radius.
+
+To change the start or switch from a constant radius, send a [versioned
+edit](edit-transactions.md) with this change.
+
+```json
+{"kind":"set_fillet_variable","object":"<Fillet UUID>",
+ "variable":{"start":{"producer":"<producer UUID>","kind":"vertex",
+                      "digest":"<64 hex digits>","selection":"one"},
+             "end_radius":{"value":3,"unit":"mm"}}}
+```
+
+Set `variable` to `null` to keep the start radius along the entire edge.
+Use `set_expression` with slot `fillet_radius` for the start and
+`fillet_end_radius` for the other end. Both lengths must be positive.
+While the radius varies, `set_edges` must still give one exact edge.
+The generated face takes its name from that edge. The name survives
+changes to the radii and a switch between constant and variable radius
+when the same edge generates the face.
+
+A closed rim, a tangent chain or a start outside the edge refuses the edit.
+The kernel also checks the radius law and rejects a round clipped by a
+face outside the endpoint neighbourhood. If an upstream edit removed the
+saved vertex, use `print-topology` to find a surviving endpoint and replace
+the start. Replace a missing edge in the same request if necessary.
+`inspect --json` reports the saved values even when the feature fails.
+
+Window commands follow in part 2.
+
+### Try a variable fillet
+
+Set `FERRITECAD` to the CLI. On this box each vertex of an edge shares both
+incident faces with it. The example uses those two face names to find a
+start vertex and checks the result after a cold rebuild.
+
+```python
+# VARIABLE_FILLET_RECIPE
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+cli = os.environ["FERRITECAD"]
+
+
+def call(*args):
+    return subprocess.run([cli, *map(str, args)], text=True, capture_output=True)
+
+
+def result(*args):
+    p = call(*args, "--json")
+    assert p.returncode == 0, (p.stdout, p.stderr)
+    return json.loads(p.stdout)["result"]
+
+
+def names(text, kind):
+    pattern = rf"producer=([0-9a-f-]+) kind={kind} digest=([0-9a-f]{{64}}) entities=1\n([^\n]+)"
+    for producer, digest, history in re.findall(pattern, text):
+        inputs = re.search(r"incident-faces, inputs \[([^\]]+)\]", history)
+        faces = set(re.findall(r"face ([0-9a-f]{64})", inputs[1]))
+        yield {"producer": producer, "kind": kind, "digest": digest, "selection": "one"}, faces
+
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    box, rounded = root / "box.fcad", root / "round.fcad"
+    result("create", box, "--sample", "--size", 60, 40, 10)
+    probe = call("print-topology", box)
+    if probe.returncode:
+        reason = probe.stdout + probe.stderr
+        assert "Open CASCADE" in reason and "unsupported" in reason.lower(), reason
+        print("VARIABLE_FILLET_NO_KERNEL unsupported kernel")
+        raise SystemExit(0)
+
+    edge, sides = next(names(probe.stdout, "edge"))
+    ends = [v for v, faces in names(probe.stdout, "vertex") if sides <= faces]
+    assert len(sides) == 2 and len(ends) == 2
+    facts = result("inspect", box)
+    feature = {"kind": "fillet", "edges": [edge], "start": ends[0],
+               "radius": {"value": 1, "unit": "mm"}, "end_radius": {"expression": "3 mm"}}
+    change = {"kind": "add_feature", "object": "01980000-0000-7000-8000-000000000007",
+              "body": facts["bodies"][0]["body_id"], "feature": feature}
+    request = root / "edit.json"
+    request.write_text(json.dumps({"request_version": 1, "changes": [change]}))
+    result("edit", box, "--expect-version", facts["content_version"],
+           "--request", request, "--output", rounded)
+    cold = result("rebuild", rounded, "--cold")
+    row = cold["fillets"][0]
+    assert row["start"]["digest"] == ends[0]["digest"]
+    assert row["expression"]["value"] == 1 and row["end_radius"]["expression"]["value"] == 3
+    assert row == result("inspect", rounded)["fillets"][0]
+    print("VARIABLE_FILLET_OK 1 mm to 3 mm")
+```
+
 ## Executable recipe
 
 Set `FERRITECAD` to the CLI. This example selects a plate's edges by identity, builds

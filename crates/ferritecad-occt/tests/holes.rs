@@ -263,6 +263,7 @@ fn a_fillet_on_the_entry_rim_reopens_but_the_counterbore_replaces_the_rim() -> R
         body: id(2),
         name: None,
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges: vec![edge],
             radius_mm: number(0.5),
         },

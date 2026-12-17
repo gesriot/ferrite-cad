@@ -353,6 +353,7 @@ fn replacing_a_curve_identity_refuses_its_fillet_edge_without_retargeting() -> T
         body: f.body,
         name: Some("Fillet".into()),
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges: vec![edge],
             radius_mm: Expression::constant(0.5)?,
         },

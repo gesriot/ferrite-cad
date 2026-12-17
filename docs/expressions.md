@@ -54,6 +54,10 @@ and unit. For example:
 ]}
 ```
 
+For a [variable fillet](fillets-and-chamfers.md#variable-radius), `fillet_radius`
+sets the length at the named start vertex and `fillet_end_radius` sets the
+length at the opposite end. A constant fillet has only `fillet_radius`.
+
 For a [Helix](helix.md), set `slot.kind` to `helix_pitch` for a length or to
 `helix_turns` for a positive scalar up to 100. A fractional turn is valid.
 

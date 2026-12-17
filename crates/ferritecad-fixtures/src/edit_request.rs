@@ -148,6 +148,10 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetKeepSelection { object, selection } => json!({
             "kind":"set_keep_selection", "object":object, "selection":keep_json(selection),
         }),
+        EditChange::SetFilletVariable { object, variable } => json!({
+            "kind":"set_fillet_variable","object":object,
+            "variable": variable.as_ref().map(variable_json),
+        }),
         EditChange::SetEdges { object, edges } => json!({
             "kind":"set_edges", "object":object, "edges":references_json(edges),
         }),
@@ -330,8 +334,20 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             "kind":"revolve", "profile":profile, "regions":regions, "axis":axis,
             "extent":turn_json(extent), "operation":operation,
         }),
-        F::Fillet { edges, radius_mm } => json!({"kind":"fillet", "edges":references_json(edges),
-            "radius":{"value":radius_mm.value(),"unit":"mm"}}),
+        F::Fillet {
+            edges,
+            radius_mm,
+            variable,
+        } => {
+            let mut data = variable
+                .as_ref()
+                .map(variable_json)
+                .unwrap_or_else(|| json!({}));
+            data["kind"] = json!("fillet");
+            data["edges"] = json!(references_json(edges));
+            data["radius"] = json!({"value":radius_mm.value(),"unit":"mm"});
+            data
+        }
         F::Chamfer { edges, distance_mm } => {
             json!({"kind":"chamfer", "edges":references_json(edges),
             "distance":{"value":distance_mm.value(),"unit":"mm"}})
@@ -415,6 +431,13 @@ pub fn references_json(edges: &[ferritecad_document::EntityReference]) -> Vec<Va
             "digest":meaning.digest.to_string(), "selection":meaning.selection})
         })
         .collect()
+}
+
+fn variable_json(variable: &ferritecad_document::VariableFillet) -> Value {
+    json!({
+        "start": references_json(&[variable.start])[0],
+        "end_radius": {"expression":variable.end_radius_mm.source},
+    })
 }
 
 fn keep_json(selection: &ferritecad_document::KeepSelection) -> Value {

@@ -1156,9 +1156,20 @@ impl GeometryKernel for OcctKernel {
         let edges: Vec<_> = request.edges().iter().map(|edge| edge.index()).collect();
 
         context.progress().report(0.0);
-        let (raw, removed_volume) =
-            self.session
-                .fillet_edges(target, &edges, request.radius_mm(), context.cancel())?;
+        let variable = request
+            .variable()
+            .map(|(start, end_radius)| ffi::VariableFillet {
+                start: start.index(),
+                end_radius,
+                linear_tolerance: context.tolerance().linear(),
+            });
+        let (raw, removed_volume) = self.session.fillet_edges(
+            target,
+            &edges,
+            request.radius_mm(),
+            variable,
+            context.cancel(),
+        )?;
         context.progress().report(1.0);
 
         let shape = ShapeHandle::new(self.session_id, raw);
