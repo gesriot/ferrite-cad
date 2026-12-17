@@ -93,6 +93,7 @@ impl Document {
                 | ObjectPayload::DatumPlane(DatumPlane::Fixed { .. } | DatumPlane::Offset { .. })
                 | ObjectPayload::Revolve(_)
                 | ObjectPayload::Loft(_)
+                | ObjectPayload::Helix(_)
                 | ObjectPayload::ImportedStep(_) => {}
             }
         }

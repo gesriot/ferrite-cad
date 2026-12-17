@@ -29,6 +29,7 @@
 
 use std::collections::BTreeMap;
 
+mod helix;
 mod hole;
 mod live;
 mod pattern;
@@ -452,21 +453,27 @@ fn run<K: GeometryKernel + ?Sized>(
             state.statuses.insert(*id, RebuildStatus::Failed { error });
             continue;
         }
+        let sections = match &object.payload {
+            ObjectPayload::Loft(l) => Some(("Loft", l.profiles.as_slice())),
+            ObjectPayload::Helix(h) => Some(("Helix", std::slice::from_ref(&h.profile))),
+            _ => None,
+        };
         if !object.suppressed
-            && let ObjectPayload::Loft(loft) = &object.payload
+            && let Some((kind, profiles)) = sections
         {
-            let missing = loft
-                .profiles
+            let missing = profiles
                 .iter()
                 .find(|p| !state.presentations.contains_key(p))
                 .map(|p| format!("sketch {p}"))
                 .or_else(|| {
-                    loft.previous
+                    object
+                        .payload
+                        .previous_feature()
                         .filter(|p| state.shape(*p).is_none())
                         .map(|p| format!("predecessor {p}"))
                 });
             if let Some(missing) = missing {
-                let error = CadError::topology(format!("Loft {id} {missing} is not built"));
+                let error = CadError::topology(format!("{kind} {id} {missing} is not built"));
                 state.statuses.insert(*id, RebuildStatus::Failed { error });
                 continue;
             }
@@ -615,7 +622,10 @@ fn run<K: GeometryKernel + ?Sized>(
                     }
                 }
 
-                ObjectPayload::Extrude(_) | ObjectPayload::Revolve(_) | ObjectPayload::Loft(_) => {
+                ObjectPayload::Extrude(_)
+                | ObjectPayload::Revolve(_)
+                | ObjectPayload::Loft(_)
+                | ObjectPayload::Helix(_) => {
                     let previous = object.payload.previous_feature();
                     let target = previous
                         .map(|p| {
@@ -631,6 +641,11 @@ fn run<K: GeometryKernel + ?Sized>(
                     {
                         let request = loft_request(*id, loft, &objects, state, scoped.tolerance())?;
                         (SweepRequest::Loft(request), loft.operation, false)
+                    } else if let ObjectPayload::Helix(h) = &object.payload {
+                        let profile = section_profile("Helix", *id, h.profile, state)?;
+                        let request =
+                            helix::request(*id, h, profile, &state.presentations[&h.profile])?;
+                        (SweepRequest::Helix(request), h.operation, false)
                     } else {
                         let (profile_id, selected, operation, through_all) = match &object.payload {
                             ObjectPayload::Extrude(e) => (
@@ -1092,12 +1107,12 @@ fn run<K: GeometryKernel + ?Sized>(
                 state.profile_failures.remove(id);
                 state.keys.remove(id);
                 state.topology.remove_feature(*id);
-                let error = if matches!(object.payload, ObjectPayload::Loft(_))
+                let error = if let Some((kind, _)) = sections
                     && error.kind() == ferritecad_types::ErrorKind::Kernel
                 {
                     CadError::Context {
                         kind: error.kind(),
-                        message: format!("Loft {id}: {error}"),
+                        message: format!("{kind} {id}: {error}"),
                         source: Box::new(error),
                     }
                 } else {
@@ -1323,6 +1338,37 @@ fn ensure_rebuildable(document: &Document) -> Result<()> {
     Ok(())
 }
 
+fn section_profile<'a>(
+    kind: &str,
+    id: ObjectId,
+    sketch: ObjectId,
+    state: &'a RebuildResult,
+) -> Result<&'a Profile> {
+    let profile = state.profile(sketch).ok_or_else(|| {
+        let message = format!("{kind} {id} sketch {sketch} gives no profile");
+        if let Some(reason) = state.profile_failures.get(&sketch) {
+            CadError::input_because(
+                format!("{message}: {reason}"),
+                std::sync::Arc::clone(reason),
+            )
+        } else {
+            CadError::input(message)
+        }
+    })?;
+    if profile.regions().len() != 1 {
+        return Err(CadError::input(format!(
+            "{kind} {id} sketch {sketch} has multiple regions; \
+             each {kind} profile needs its own sketch"
+        )));
+    }
+    if !profile.inner().is_empty() {
+        return Err(CadError::input(format!(
+            "{kind} {id} sketch {sketch} has an inner contour"
+        )));
+    }
+    Ok(profile)
+}
+
 fn loft_request(
     id: ObjectId,
     loft: &ferritecad_document::Loft,
@@ -1339,28 +1385,7 @@ fn loft_request(
                 "Loft {id} requires a sketch, got {sketch}"
             )));
         };
-        let profile = state.profile(sketch).ok_or_else(|| {
-            let message = format!("Loft {id} sketch {sketch} gives no profile");
-            if let Some(reason) = state.profile_failures.get(&sketch) {
-                CadError::input_because(
-                    format!("{message}: {reason}"),
-                    std::sync::Arc::clone(reason),
-                )
-            } else {
-                CadError::input(message)
-            }
-        })?;
-        if profile.regions().len() != 1 {
-            return Err(CadError::input(format!(
-                "Loft {id} sketch {sketch} has multiple regions; \
-                 each Loft profile needs its own sketch"
-            )));
-        }
-        if !profile.inner().is_empty() {
-            return Err(CadError::input(format!(
-                "Loft {id} sketch {sketch} has an inner contour"
-            )));
-        }
+        let profile = section_profile("Loft", id, sketch, state)?;
         let plane = *profile.plane();
         if let Some((other, from)) = previous {
             let a = from.origin();
@@ -1468,6 +1493,7 @@ enum SweepRequest {
     Extrude(ferritecad_kernel::ExtrudeRequest),
     Revolve(ferritecad_kernel::RevolveRequest),
     Loft(ferritecad_kernel::LoftRequest),
+    Helix(ferritecad_kernel::HelixRequest),
 }
 impl SweepRequest {
     fn key(
@@ -1494,6 +1520,14 @@ impl SweepRequest {
                 profile, reversed, ..
             } => through_all_profile_key(profile, *reversed),
             Self::Extrude(r) => extrude_archive_key(kernel, r, context),
+            Self::Helix(request) => {
+                let mut h = ferritecad_types::CanonicalHasher::new("feature.helix");
+                h.algorithm_version(1);
+                kernel.feed(&mut h);
+                context.tolerance().feed(&mut h);
+                request.feed(&mut h);
+                h.finish()
+            }
             Self::Loft(request) => {
                 // A bare tool starts a Body. The common boolean key supplies
                 // the operation and predecessor for Add, Cut and Intersect.
@@ -1551,6 +1585,7 @@ impl SweepRequest {
                 through_all_request(profile, reversed, bounds)?
             }
             Self::Extrude(r) => r,
+            Self::Helix(r) => return kernel.helix(&r, context),
             Self::Loft(r) => return kernel.loft(&r, context),
             Self::Revolve(r) => return kernel.revolve(&r, context),
         };

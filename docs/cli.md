@@ -90,6 +90,7 @@ selectors, curve and constraint changes, suppression, removal and rollback.
 See [patterns and mirrors](patterns.md) for repeating a tool or a whole Body.
 Use [Draft](draft.md#edit-requests) to taper faces about a neutral plane.
 Use [Loft](loft.md#edit-requests) to join a series of closed sections.
+Use [Helix](helix.md#edit-requests) to turn a section while advancing along an axis.
 
 ## Read a document
 
@@ -141,8 +142,9 @@ A sketch can have a drawing and a reason it gives no profile. A consumer of
 that profile can fail. Failure to build all objects produces a nonzero exit.
 The command needs OCCT and, for constrained sketches, PlaneGCS. It does not
 save changes. JSON includes the report, solid counts, [hole](holes.md)
-dimensions, [Draft](draft.md) settings and [Loft](loft.md) sections. The window
-rebuilds during open and edit. This cold report is CLI-only.
+dimensions, [Draft](draft.md) settings, [Loft](loft.md) sections and
+[Helix](helix.md) inputs. The window rebuilds during open and edit.
+This cold report is CLI-only.
 
 ### Print topology
 

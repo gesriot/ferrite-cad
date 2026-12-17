@@ -38,7 +38,7 @@ The common envelope has an optional boolean `suppressed`. Absence means false; w
 `suppressed: true` for a suppressed history feature and omit it otherwise. The existing payload
 hash covers the complete envelope including this flag. A present flag on any non-feature kind
 is an `input` error during opening, even when false. Null is not a boolean. No separate flag is
-stored in Extrude, Revolve, Fillet, Chamfer, Shell, Pattern, Hole, Draft, Loft or KeepSolids payloads.
+stored in Extrude, Revolve, Fillet, Chamfer, Shell, Pattern, Hole, Draft, Loft, Helix or KeepSolids payloads.
 
 Removing history entries rewrites retained `previous` fields, `predecessor` rows and Body tips
 in the same transaction. A Body with no remaining features stores `tip_feature: None`; it is
@@ -169,6 +169,15 @@ document tolerance, ordered evaluated profiles and `ruled`. NewBody uses
 the tool directly. The common boolean key adds the operation, predecessor
 ID and predecessor key. Names also depend on the feature and section
 plane IDs. The envelope and all earlier payloads are unchanged.
+
+A [`feature.helix`](helix.md) payload stores one sketch ID in `profile`
+(a Profile dependency), a Revolve `axis`, the expressions `pitch` and
+`turns`, the flags `left_handed` and `reversed`, `operation` and optional
+`previous`. The `feature.helix` key (algorithm version 1) includes kernel
+identity, document tolerance, evaluated profile and axis, pitch in mm,
+turn count and both flags. Equivalent expressions share the same key.
+The common boolean key adds operation, predecessor ID and predecessor
+key for Add, Cut and Intersect. Earlier payloads are unchanged.
 
 A [`feature.hole`](holes.md) payload stores `previous`, `sketch`, `reversed`,
 `diameter`, `extent` and `head`. Blind stores depth and a flat or angled drill

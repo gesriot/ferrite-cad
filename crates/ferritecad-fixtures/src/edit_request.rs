@@ -118,6 +118,15 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRegions { object, regions } => json!({
             "kind":"set_regions", "object":object, "regions":regions,
         }),
+        EditChange::SetHelixAxis { object, axis } => json!({
+            "kind":"set_helix_axis","object":object,"axis":axis,
+        }),
+        EditChange::SetHelixHandedness {
+            object,
+            left_handed,
+        } => json!({
+            "kind":"set_helix_handedness","object":object,"left_handed":left_handed,
+        }),
         EditChange::SetLoftProfiles { object, profiles } => json!({
             "kind":"set_loft_profiles", "object":object, "profiles":profiles,
         }),
@@ -290,6 +299,19 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             "kind":"extrude", "profile":profile, "regions":regions,
             "end_condition":end_json(end_condition),
             "reversed":reversed, "operation":operation,
+        }),
+        F::Helix {
+            profile,
+            axis,
+            pitch,
+            turns,
+            left_handed,
+            reversed,
+            operation,
+        } => json!({
+            "kind":"helix","profile":profile,"axis":axis,"pitch":{"expression":pitch.source},
+            "turns":{"expression":turns.source},"left_handed":left_handed,"reversed":reversed,
+            "operation":operation,
         }),
         F::Loft {
             profiles,

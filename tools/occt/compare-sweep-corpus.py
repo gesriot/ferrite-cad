@@ -68,8 +68,9 @@ def main():
     compare(root, "hole", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "draft", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "loft", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "helix", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
-          "and Shell, Pattern, Hole, Draft and Loft measurements and named topology agree across platforms and runtimes")
+          "and Shell, Pattern, Hole, Draft, Loft and Helix measurements and named topology agree across platforms and runtimes")
 
 
 if __name__ == "__main__":

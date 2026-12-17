@@ -4,6 +4,39 @@ use ferritecad_types::{CadError, CanonicalHasher, Result, normalize_f64};
 use crate::handle::{ShapeHandle, SubShapeHandle};
 use crate::profile::Profile;
 
+/// A constant-pitch sweep. The section starts in its sketch plane.
+#[derive(Debug, Clone)]
+pub struct HelixRequest {
+    /// A single closed profile without holes.
+    pub profile: Profile,
+    /// The same directed in-plane axis used by a revolution.
+    pub axis: RevolveAxis,
+    /// Centre of the section bounds in the axial and radial directions.
+    pub spine_start: crate::PlanarPoint,
+    /// Distance advanced per turn in millimetres.
+    pub pitch: f64,
+    /// Number of turns, allowing a fraction.
+    pub turns: f64,
+    /// Turn against the right-hand rule.
+    pub left_handed: bool,
+    /// Travel backwards along the same helix.
+    pub reversed: bool,
+}
+
+impl HelixRequest {
+    /// One path edge per turn, bounded by the tested construction length.
+    pub const MAX_TURNS: f64 = 100.0;
+
+    /// Feed evaluated inputs. The spine start is determined by the profile and axis.
+    pub fn feed(&self, h: &mut CanonicalHasher) {
+        self.profile.feed(h);
+        self.axis.feed(h);
+        h.field("pitch").bytes(&self.pitch.to_bits().to_le_bytes());
+        h.field("turns").bytes(&self.turns.to_bits().to_le_bytes());
+        h.bool(self.left_handed).bool(self.reversed);
+    }
+}
+
 /// A solid interpolating ordered profiles. Plane IDs qualify the curve roots.
 #[derive(Debug, Clone)]
 pub struct LoftRequest {
@@ -129,6 +162,25 @@ pub enum RevolveAxis {
     PlaneY,
 }
 
+impl RevolveAxis {
+    fn feed(self, hasher: &mut CanonicalHasher) {
+        hasher.field("axis");
+        match self {
+            RevolveAxis::PlaneX => {
+                hasher.str("plane_x");
+            }
+            RevolveAxis::PlaneY => {
+                hasher.str("plane_y");
+            }
+            RevolveAxis::Line { start, end } => {
+                hasher.str("line");
+                start.feed(hasher);
+                end.feed(hasher);
+            }
+        }
+    }
+}
+
 /// How far a revolution turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -215,20 +267,7 @@ impl RevolveRequest {
     pub fn feed(&self, hasher: &mut CanonicalHasher) {
         hasher.field("revolve");
         self.profile.feed(hasher);
-        hasher.field("axis");
-        match self.axis {
-            RevolveAxis::PlaneX => {
-                hasher.str("plane_x");
-            }
-            RevolveAxis::PlaneY => {
-                hasher.str("plane_y");
-            }
-            RevolveAxis::Line { start, end } => {
-                hasher.str("line");
-                start.feed(hasher);
-                end.feed(hasher);
-            }
-        }
+        self.axis.feed(hasher);
         match self.turn {
             RevolveTurn::Full => {
                 hasher.field("turn").str("full");

@@ -82,6 +82,7 @@ error fields. `rebuild_error` is omitted when absent.
 | `patterns` | `feature_id`, nullable `name`, `previous_feature_id`, `source`, `transform` (including placement and saved expressions), `instances`. Linear spacing and circular span also have `display_value` and `display_unit`. See [patterns and mirrors](patterns.md). |
 | `holes` | `feature_id`, nullable `name`, `previous_feature_id`, `sketch`, main point count `points`, `reversed`, `diameter`, `extent` and `head`. Each dimension gives the source text in `expression`, base `value` in mm or radians, `display_value` and `display_unit`. See [holes](holes.md). |
 | `drafts` | `feature_id`, nullable `name`, `previous_feature_id`, neutral `plane`, `reversed`, `face_count`, `faces` (semantic references including diagnostic IDs), angle `expression` (source and value in radians), `display_value` and `display_unit`. See [Draft](draft.md). |
+| `helices` | `feature_id`, nullable `name` and `previous_feature_id`, sketch ID `profile`, `axis`, `pitch`, `turns`, `left_handed`, `reversed` and `operation`. Both quantities give `expression` (source and value), `display_value` and `display_unit`. Turns use an empty unit. See [Helix](helix.md). |
 | `lofts` | `feature_id`, nullable `name` and `previous_feature_id`, ordered sketch IDs `profiles`, Boolean `ruled` and `operation`. See [Loft](loft.md). |
 | `shells` | `feature_id`, nullable `name`, `previous_feature_id`, `faces` (semantic references including their diagnostic IDs), saved thickness `expression`, `display_value` and `display_unit`. |
 | `datum_planes` | `object`, nullable `name`, saved `definition` and nullable `computed`. A computed plane has vectors `origin`, `x_axis`, `normal`, each with `x`, `y`, `z`. |
@@ -90,7 +91,7 @@ error fields. `rebuild_error` is omitted when absent.
 | `feature_results` | Built result `feature_id` and `solid_count`. Stub inspection returns an empty array. Counts serve no purpose as selection addresses. |
 
 The `rebuild --cold --json` result contains `rebuild`, `feature_results`,
-`holes`, `drafts` and `lofts` with the same fields as inspection. An incomplete
+`holes`, `drafts`, `lofts` and `helices` with the same fields as inspection. An incomplete
 rebuild exits 2 and carries the report in `error.rebuild`.
 
 ### Sweeps and references

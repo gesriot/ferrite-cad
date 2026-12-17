@@ -34,6 +34,8 @@ pub enum ObjectKind {
     Revolve,
     /// A solid through ordered section sketches.
     Loft,
+    /// A section swept around and along an axis.
+    Helix,
     /// One edge of an earlier feature's result, rounded (§28A).
     Fillet,
     /// One edge of an earlier feature's result, cut away at equal distances
@@ -62,6 +64,7 @@ impl ObjectKind {
             Self::ImportedStep => "exchange.step.imported",
             Self::Revolve => "feature.revolve",
             Self::Loft => "feature.loft",
+            Self::Helix => "feature.helix",
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
             Self::Hole => "feature.hole",
@@ -84,6 +87,7 @@ impl ObjectKind {
             "exchange.step.imported" => Some(Self::ImportedStep),
             "feature.revolve" => Some(Self::Revolve),
             "feature.loft" => Some(Self::Loft),
+            "feature.helix" => Some(Self::Helix),
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
             "feature.hole" => Some(Self::Hole),
@@ -102,6 +106,7 @@ impl ObjectKind {
             Self::Extrude
                 | Self::Revolve
                 | Self::Loft
+                | Self::Helix
                 | Self::Fillet
                 | Self::Chamfer
                 | Self::Hole
@@ -123,6 +128,7 @@ impl ObjectKind {
             Self::ImportedStep => "imported STEP",
             Self::Revolve => "Revolve",
             Self::Loft => "Loft",
+            Self::Helix => "Helix",
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
             Self::Hole => "Hole",
@@ -857,6 +863,30 @@ pub struct Loft {
     pub previous: Option<ObjectId>,
 }
 
+/// A solid swept about a directed sketch axis at constant pitch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Helix {
+    /// Sketch containing both the section and its axis.
+    pub profile: ObjectId,
+    /// Direction of positive axial travel.
+    pub axis: RevolveAxis,
+    /// Axial travel per full turn, in millimetres.
+    pub pitch: Expression,
+    /// Number of turns, including a possible final fraction.
+    pub turns: Expression,
+    /// Rotate against the right-hand rule.
+    #[serde(default)]
+    pub left_handed: bool,
+    /// Negate both rotation and travel.
+    #[serde(default)]
+    pub reversed: bool,
+    /// How to combine this tool with the Body.
+    pub operation: SolidOperation,
+    /// The result to modify, absent only for NewBody.
+    pub previous: Option<ObjectId>,
+}
+
 /// The axis a [`Revolve`] turns its profile about.
 ///
 /// A sketch coordinate axis or an infinite Line, directed from its stored
@@ -1483,6 +1513,8 @@ pub enum ObjectPayload {
     Revolve(Revolve),
     /// A solid through ordered section sketches.
     Loft(Loft),
+    /// A section swept around and along an axis.
+    Helix(Helix),
     /// One rounded edge of an earlier result (§28A).
     Fillet(Fillet),
     /// One cut edge of an earlier result (§29A).
@@ -1518,6 +1550,7 @@ impl ObjectPayload {
                 references.extend(e.end_condition.support().map(|id| (id, R::Support)));
             }
             Self::Revolve(r) => references.push((r.profile, R::Profile)),
+            Self::Helix(h) => references.push((h.profile, R::Profile)),
             Self::Loft(loft) => references.extend(loft.profiles.iter().map(|id| (*id, R::Profile))),
             Self::Draft(d) => references.push((d.plane, R::Plane)),
             Self::Hole(h) => references.push((h.sketch, R::Profile)),
@@ -1563,6 +1596,7 @@ impl ObjectPayload {
             Self::Extrude(_) => ObjectKind::Extrude.as_str(),
             Self::Revolve(_) => ObjectKind::Revolve.as_str(),
             Self::Loft(_) => ObjectKind::Loft.as_str(),
+            Self::Helix(_) => ObjectKind::Helix.as_str(),
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
             Self::Hole(_) => ObjectKind::Hole.as_str(),
@@ -1607,6 +1641,7 @@ impl ObjectPayload {
             Self::Extrude(v) => Envelope::encode(name, v)?,
             Self::Revolve(v) => Envelope::encode(name, v)?,
             Self::Loft(v) => Envelope::encode(name, v)?,
+            Self::Helix(v) => Envelope::encode(name, v)?,
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
             Self::Hole(v) => Envelope::encode(name, v)?,
@@ -1650,6 +1685,7 @@ impl ObjectPayload {
             ObjectKind::Extrude => Self::Extrude(envelope.decode()?),
             ObjectKind::Revolve => Self::Revolve(envelope.decode()?),
             ObjectKind::Loft => Self::Loft(envelope.decode()?),
+            ObjectKind::Helix => Self::Helix(envelope.decode()?),
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
             ObjectKind::Hole => Self::Hole(envelope.decode()?),
@@ -1712,6 +1748,15 @@ impl ObjectPayload {
                 Ok(())
             }
             Self::Loft(_) => Ok(()),
+            Self::Helix(h) => {
+                validate_amount(h.pitch.value(), "pitch", " mm")?;
+                validate_positive(h.turns.value(), "turns")?;
+                let limit = ferritecad_kernel::HelixRequest::MAX_TURNS;
+                if h.turns.value() > limit {
+                    return Err(CadError::input(format!("turns must not exceed {limit}")));
+                }
+                Ok(())
+            }
             Self::Hole(hole) => hole.dimensions(),
             Self::Pattern(p) => p.dimensions(),
             Self::Shell(shell) => {
@@ -1809,15 +1854,9 @@ impl ObjectPayload {
                         return Err(CadError::input(format!("repeated profile sketch {id}")));
                     }
                 }
-                match (loft.operation, loft.previous) {
-                    (SolidOperation::NewBody, None) => Ok(()),
-                    (SolidOperation::NewBody, Some(_)) => {
-                        Err(CadError::input("NewBody consumes no earlier result"))
-                    }
-                    (_, None) => Err(CadError::input("Add, Cut and Intersect need a predecessor")),
-                    (_, Some(_)) => Ok(()),
-                }
+                validate_sweep_history(loft.operation, loft.previous)
             }
+            Self::Helix(h) => validate_sweep_history(h.operation, h.previous),
             Self::Fillet(f) => crate::entity_reference::validate_edges(&f.edges),
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
             Self::Draft(d) => crate::entity_reference::validate_draft_faces(&d.faces),
@@ -1839,6 +1878,7 @@ impl ObjectPayload {
             Self::Extrude(extrude) => extrude.previous,
             Self::Revolve(revolve) => revolve.previous,
             Self::Loft(loft) => loft.previous,
+            Self::Helix(helix) => helix.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
             Self::Draft(d) => Some(d.previous),
@@ -1852,6 +1892,17 @@ impl ObjectPayload {
             | Self::Body(_)
             | Self::ImportedStep(_) => None,
         }
+    }
+}
+
+fn validate_sweep_history(operation: SolidOperation, previous: Option<ObjectId>) -> Result<()> {
+    match (operation, previous) {
+        (SolidOperation::NewBody, None) => Ok(()),
+        (SolidOperation::NewBody, Some(_)) => {
+            Err(CadError::input("NewBody consumes no earlier result"))
+        }
+        (_, None) => Err(CadError::input("Add, Cut and Intersect need a predecessor")),
+        (_, Some(_)) => Ok(()),
     }
 }
 

@@ -176,13 +176,11 @@ fn profile_from_curves(sketch: &Sketch, plane: SketchPlane) -> Result<Profile> {
     crate::regions::profile(plane, chain_loops(segments)?)
 }
 
-/// Resolve an axis from the same solved drawing that supplied the profile.
-pub fn revolve_request(
-    feature: &Revolve,
-    profile: Profile,
+pub(crate) fn sweep_axis(
+    axis: RevolveAxis,
     drawing: &SketchPresentation,
-) -> Result<RevolveRequest> {
-    let axis = match feature.axis {
+) -> Result<ferritecad_kernel::RevolveAxis> {
+    Ok(match axis {
         RevolveAxis::SketchX => ferritecad_kernel::RevolveAxis::PlaneX,
         RevolveAxis::SketchY => ferritecad_kernel::RevolveAxis::PlaneY,
         RevolveAxis::Line(id) => {
@@ -206,7 +204,16 @@ pub fn revolve_request(
                 "unknown revolve axis {other:?}"
             )));
         }
-    };
+    })
+}
+
+/// Resolve an axis from the same solved drawing that supplied the profile.
+pub fn revolve_request(
+    feature: &Revolve,
+    profile: Profile,
+    drawing: &SketchPresentation,
+) -> Result<RevolveRequest> {
+    let axis = sweep_axis(feature.axis, drawing)?;
     let turn = match &feature.extent {
         extent if extent.is_full_turn() => ferritecad_kernel::RevolveTurn::Full,
         RevolveExtent::Partial { angle } | RevolveExtent::ByAngle { angle } => {

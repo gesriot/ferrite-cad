@@ -280,6 +280,19 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Sweep a section around and along a directed axis.
+    fn helix(
+        &mut self,
+        request: &crate::HelixRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not build a Helix",
+            self.identity().id()
+        )))
+    }
+
     /// Build a solid through the ordered section wires.
     fn loft(
         &mut self,

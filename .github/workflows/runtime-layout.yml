@@ -435,7 +435,7 @@ jobs:
           python3 - <<'PY'
           import os, shutil
           from pathlib import Path
-          for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft"):
+          for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-0-${{ matrix.name }}.tsv")
           PY
@@ -456,7 +456,7 @@ jobs:
           python3 - <<'PY'
           import os, shutil
           from pathlib import Path
-          for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft"):
+          for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-1-${{ matrix.name }}.tsv")
           PY
@@ -473,6 +473,7 @@ jobs:
             hole-*-${{ matrix.name }}.tsv
             draft-*-${{ matrix.name }}.tsv
             loft-*-${{ matrix.name }}.tsv
+            helix-*-${{ matrix.name }}.tsv
           if-no-files-found: error
 
       - name: Build the real application and the command line tool against both

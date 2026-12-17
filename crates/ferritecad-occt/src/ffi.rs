@@ -356,6 +356,24 @@ unsafe extern "C" {
         out_shape: *mut u64,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_helix(
+        session: *mut RawSession,
+        plane: *const Plane,
+        segments: *const Segment,
+        segment_count: usize,
+        origin: *const f64,
+        direction: *const f64,
+        start: *const f64,
+        pitch: f64,
+        turns: f64,
+        left_handed: i32,
+        reversed: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
     fn fc_occt_loft(
         session: *mut RawSession,
         planes: *const Plane,
@@ -1075,6 +1093,43 @@ impl Session {
             )
         };
         interpret(status, &error, "extruding a profile")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn helix(
+        &mut self,
+        plane: &Plane,
+        segments: &[Segment],
+        axis: ([f64; 3], [f64; 3]),
+        request: &ferritecad_kernel::HelixRequest,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        let p = request.profile.plane().to_model(request.spine_start)?;
+        let start = [p.x, p.y, p.z];
+        // SAFETY: three coordinates per vector. The slice, vectors and
+        // cancellation token remain live until the synchronous call returns.
+        let status = unsafe {
+            fc_occt_helix(
+                self.raw,
+                plane,
+                segments.as_ptr(),
+                segments.len(),
+                axis.0.as_ptr(),
+                axis.1.as_ptr(),
+                start.as_ptr(),
+                request.pitch,
+                request.turns,
+                i32::from(request.left_handed),
+                i32::from(request.reversed),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building a helix")?;
         Ok(shape)
     }
 

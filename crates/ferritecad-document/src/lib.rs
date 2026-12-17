@@ -77,7 +77,7 @@ pub use edit::{DocumentVersion, ExtrudeEditSource, ParameterConsumer};
 pub use envelope::Envelope;
 pub use graph::{Dependency, DependencyRole, evaluation_order};
 pub use model::{
-    Body, Chamfer, DatumPlane, Draft, EndCondition, Expression, Extrude, Fillet,
+    Body, Chamfer, DatumPlane, Draft, EndCondition, Expression, Extrude, Fillet, Helix,
     ImportedDefinitionRef, ImportedStep, ImporterIdentity, Loft, ObjectKind, ObjectPayload,
     Parameter, Point2, Revolve, RevolveAngle, RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT,
     Shell, Sketch, SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry,

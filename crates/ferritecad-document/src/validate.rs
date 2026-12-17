@@ -468,34 +468,46 @@ fn check_semantic_references(
                 );
             }
         }
-        ObjectPayload::Revolve(revolve) => {
-            check_sweep_predecessor(
-                object,
-                revolve.operation,
-                revolve.previous,
-                by_id,
-                edges,
-                report,
-            );
-            if let crate::RevolveAxis::Line(line) = revolve.axis {
-                let found = by_id.get(&revolve.profile).and_then(|o| match &o.payload {
-                    ObjectPayload::Sketch(s) => s.curves.iter().find(|c| c.id == line),
+        ObjectPayload::Revolve(crate::Revolve {
+            profile,
+            axis,
+            operation,
+            previous,
+            ..
+        })
+        | ObjectPayload::Helix(crate::Helix {
+            profile,
+            axis,
+            operation,
+            previous,
+            ..
+        }) => {
+            let helix = matches!(object.payload, ObjectPayload::Helix(_));
+            check_sweep_predecessor(object, *operation, *previous, by_id, edges, report);
+            if let crate::RevolveAxis::Line(line) = axis {
+                let found = by_id.get(profile).and_then(|o| match &o.payload {
+                    ObjectPayload::Sketch(s) => s.curves.iter().find(|c| c.id == *line),
                     _ => None,
                 });
                 if !found.is_some_and(|c| matches!(c.geometry, crate::SketchGeometry::Line { .. }))
                 {
+                    let (code, label) = if helix {
+                        ("helix.axis", format!("Helix {}", object.id))
+                    } else {
+                        ("revolve.axis", "revolve".to_owned())
+                    };
                     report.error(
-                        "revolve.axis",
+                        code,
                         Some(object.id),
-                        format!("revolve axis {line} is not a Line of its profile sketch"),
+                        format!("{label} axis {line} is not a Line of its profile sketch"),
                     );
                 }
             }
             require(
-                revolve.profile,
+                *profile,
                 DependencyRole::Profile,
                 ObjectKind::Sketch,
-                "revolve",
+                if helix { "helix" } else { "revolve" },
                 report,
             );
         }
@@ -551,6 +563,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             ObjectPayload::Extrude(_)
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Loft(_)
+            | ObjectPayload::Helix(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
@@ -616,6 +629,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             ObjectPayload::Extrude(_)
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Loft(_)
+            | ObjectPayload::Helix(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
