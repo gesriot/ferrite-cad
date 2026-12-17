@@ -25,6 +25,10 @@ pub enum ExpressionSlot {
     HoleHeadDiameter,
     HoleHeadDepth,
     HoleHeadAngle,
+    /// Axial travel in one turn.
+    HelixPitch,
+    /// Scalar turn count, possibly fractional.
+    HelixTurns,
     PatternCount,
     PatternSpacing,
     PatternAngle,
@@ -52,7 +56,7 @@ pub enum ExpressionSlot {
 impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::PatternCount => Dimension::Scalar,
+            Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
             Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::DraftAngle
@@ -78,6 +82,8 @@ impl std::fmt::Display for ExpressionSlot {
             Self::HoleHeadDiameter => ("hole_head_diameter", None),
             Self::HoleHeadDepth => ("hole_head_depth", None),
             Self::HoleHeadAngle => ("hole_head_angle", None),
+            Self::HelixPitch => ("helix_pitch", None),
+            Self::HelixTurns => ("helix_turns", None),
             Self::PatternCount => ("pattern_count", None),
             Self::PatternSpacing => ("pattern_spacing", None),
             Self::PatternAngle => ("pattern_angle", None),
@@ -166,6 +172,16 @@ pub enum EditChange {
     SetLoftRuled {
         object: ObjectId,
         ruled: bool,
+    },
+    /// Replace the axis without replacing the profile.
+    SetHelixAxis {
+        object: ObjectId,
+        axis: crate::RevolveAxis,
+    },
+    /// Change the sense of rotation relative to travel.
+    SetHelixHandedness {
+        object: ObjectId,
+        left_handed: bool,
     },
     SetOperation {
         object: ObjectId,
@@ -295,6 +311,16 @@ pub enum FeatureAddition {
         reversed: bool,
         operation: crate::SolidOperation,
     },
+    /// Build a constant-pitch helical sweep.
+    Helix {
+        profile: ObjectId,
+        axis: crate::RevolveAxis,
+        pitch: Expression,
+        turns: Expression,
+        left_handed: bool,
+        reversed: bool,
+        operation: crate::SolidOperation,
+    },
     /// Build a solid through the ordered sections.
     Loft {
         profiles: Vec<ObjectId>,
@@ -359,6 +385,24 @@ impl FeatureAddition {
                 profile: *profile,
                 regions: regions.clone(),
                 end_condition: end_condition.clone(),
+                reversed: *reversed,
+                operation: *operation,
+                previous,
+            }),
+            Self::Helix {
+                profile,
+                axis,
+                pitch,
+                turns,
+                left_handed,
+                reversed,
+                operation,
+            } => ObjectPayload::Helix(crate::Helix {
+                profile: *profile,
+                axis: *axis,
+                pitch: pitch.clone(),
+                turns: turns.clone(),
+                left_handed: *left_handed,
                 reversed: *reversed,
                 operation: *operation,
                 previous,
@@ -460,6 +504,8 @@ impl EditChange {
             | Self::SetRegions { .. }
             | Self::SetLoftProfiles { .. }
             | Self::SetLoftRuled { .. }
+            | Self::SetHelixHandedness { .. }
+            | Self::SetHelixAxis { .. }
             | Self::SetOperation { .. }
             | Self::SetReversed { .. }
             | Self::SetRevolveAxis { .. }
@@ -517,6 +563,8 @@ impl EditChange {
             | Self::SetRegions { object, .. }
             | Self::SetLoftProfiles { object, .. }
             | Self::SetLoftRuled { object, .. }
+            | Self::SetHelixHandedness { object, .. }
+            | Self::SetHelixAxis { object, .. }
             | Self::SetOperation { object, .. }
             | Self::SetReversed { object, .. }
             | Self::SetRevolveAxis { object, .. }
@@ -706,24 +754,40 @@ impl EditChange {
                 loft.ruled = *ruled;
                 return Ok(());
             }
+            Self::SetHelixAxis { axis, .. } => {
+                let ObjectPayload::Helix(h) = payload else {
+                    return Err(CadError::input("helix axis belongs to a Helix"));
+                };
+                h.axis = *axis;
+                return Ok(());
+            }
+            Self::SetHelixHandedness { left_handed, .. } => {
+                let ObjectPayload::Helix(h) = payload else {
+                    return Err(CadError::input("handedness belongs to a Helix"));
+                };
+                h.left_handed = *left_handed;
+                return Ok(());
+            }
             Self::SetOperation { operation, .. } => {
                 match payload {
                     ObjectPayload::Extrude(e) => e.operation = *operation,
                     ObjectPayload::Revolve(r) => r.operation = *operation,
                     ObjectPayload::Loft(loft) => loft.operation = *operation,
+                    ObjectPayload::Helix(h) => h.operation = *operation,
                     _ => {
                         return Err(CadError::input(
-                            "operation belongs to an Extrude, Revolve or Loft",
+                            "operation belongs to an Extrude, Revolve, Loft or Helix",
                         ));
                     }
                 }
                 return Ok(());
             }
             Self::SetReversed { reversed, .. } => {
-                let ObjectPayload::Extrude(e) = payload else {
-                    return Err(CadError::input("reversed belongs to an Extrude"));
-                };
-                e.reversed = *reversed;
+                match payload {
+                    ObjectPayload::Extrude(e) => e.reversed = *reversed,
+                    ObjectPayload::Helix(h) => h.reversed = *reversed,
+                    _ => return Err(CadError::input("reversed belongs to an Extrude or Helix")),
+                }
                 return Ok(());
             }
             Self::SetRevolveAxis { axis, .. } => {
@@ -858,6 +922,8 @@ impl EditChange {
             | Self::SetRegions { .. }
             | Self::SetLoftProfiles { .. }
             | Self::SetLoftRuled { .. }
+            | Self::SetHelixHandedness { .. }
+            | Self::SetHelixAxis { .. }
             | Self::SetOperation { .. }
             | Self::SetReversed { .. }
             | Self::SetRevolveAxis { .. }
@@ -959,6 +1025,10 @@ macro_rules! visit_slots {
                 }
                 crate::PatternTransform::Mirror { .. } => {}
             },
+            ObjectPayload::Helix(crate::Helix { pitch, turns, .. }) => {
+                $visit(S::HelixPitch, pitch);
+                $visit(S::HelixTurns, turns);
+            }
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
                 $visit(S::ShellThickness, thickness_mm)
@@ -1157,6 +1227,8 @@ impl Document {
                     | EditChange::SetRegions { .. }
                     | EditChange::SetLoftProfiles { .. }
                     | EditChange::SetLoftRuled { .. }
+                    | EditChange::SetHelixHandedness { .. }
+                    | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }
                     | EditChange::SetReversed { .. }
                     | EditChange::SetRevolveAxis { .. }

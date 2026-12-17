@@ -121,6 +121,8 @@ pub enum NamingOperation {
     Draft,
     /// A solid through ordered sketch sections.
     Loft,
+    /// A constant-pitch sweep about a directed axis.
+    Helix,
 }
 
 impl NamingOperation {
@@ -139,6 +141,7 @@ impl NamingOperation {
             Self::Hole => 10,
             Self::Draft => 11,
             Self::Loft => 12,
+            Self::Helix => 13,
         }
     }
 
@@ -158,6 +161,7 @@ impl NamingOperation {
             Self::Hole,
             Self::Draft,
             Self::Loft,
+            Self::Helix,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

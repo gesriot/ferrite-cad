@@ -695,6 +695,42 @@ impl GeometryKernel for OcctKernel {
         Ok(history)
     }
 
+    fn helix(
+        &mut self,
+        request: &ferritecad_kernel::HelixRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let profile = &request.profile;
+        if profile.regions().len() != 1 || !profile.inner().is_empty() {
+            return Err(CadError::input("a Helix needs one outer wire and no holes"));
+        }
+        let plane = profile.plane();
+        let axis = model_axis(plane, request.axis)?;
+        let segments: Vec<_> = profile
+            .segments()
+            .map(|s| segment_of(&s.geometry))
+            .collect();
+        context.progress().report(0.);
+        let raw =
+            self.session
+                .helix(&plane_of(plane), &segments, axis, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Helix);
+        self.naming_curves
+            .insert(shape, profile.segments().copied().collect());
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
     fn loft(
         &mut self,
         request: &ferritecad_kernel::LoftRequest,
@@ -750,47 +786,7 @@ impl GeometryKernel for OcctKernel {
         context.check_cancelled()?;
         let profile = request.profile();
         let plane = profile.plane();
-        // The axis is the request's, stated in the plane's own terms and
-        // placed in model space here, where the plane is.
-        let (axis_origin, axis_direction) = match request.axis() {
-            RevolveAxis::PlaneX => {
-                let o = plane.origin();
-                let d = plane.x_axis();
-                ([o.x, o.y, o.z], [d.x, d.y, d.z])
-            }
-            RevolveAxis::Line { start, end } => {
-                let o = plane.origin();
-                let x = plane.x_axis();
-                let y = plane.y_axis();
-                let dx = end.x - start.x;
-                let dy = end.y - start.y;
-                if dx.hypot(dy) == 0. {
-                    return Err(CadError::input("revolution axis Line has no length"));
-                }
-                (
-                    [
-                        o.x + x.x * start.x + y.x * start.y,
-                        o.y + x.y * start.x + y.y * start.y,
-                        o.z + x.z * start.x + y.z * start.y,
-                    ],
-                    [
-                        x.x * dx + y.x * dy,
-                        x.y * dx + y.y * dy,
-                        x.z * dx + y.z * dy,
-                    ],
-                )
-            }
-            RevolveAxis::PlaneY => {
-                let origin = plane.origin();
-                let y = plane.y_axis();
-                ([origin.x, origin.y, origin.z], [y.x, y.y, y.z])
-            }
-            other => {
-                return Err(CadError::unsupported(format!(
-                    "revolution axis {other:?} is not implemented"
-                )));
-            }
-        };
+        let (axis_origin, axis_direction) = model_axis(plane, request.axis())?;
         // The angle is the request's: exactly one full turn, or a sector
         // through its own radians on the bridge's own entry point.
         let partial = match request.turn() {
@@ -1009,6 +1005,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
             Some(NamingOperation::Loft) => "Loft",
+            Some(NamingOperation::Helix) => "Helix",
             Some(NamingOperation::Draft) => "Draft",
             None => "restored operation",
         };
@@ -1415,6 +1412,50 @@ impl GeometryKernel for OcctKernel {
             self.session.release(shape.index());
         }
     }
+}
+
+fn model_axis(plane: &SketchPlane, axis: RevolveAxis) -> Result<([f64; 3], [f64; 3])> {
+    // The axis is the request's, stated in the plane's own terms and
+    // placed in model space here, where the plane is.
+    Ok(match axis {
+        RevolveAxis::PlaneX => {
+            let o = plane.origin();
+            let d = plane.x_axis();
+            ([o.x, o.y, o.z], [d.x, d.y, d.z])
+        }
+        RevolveAxis::Line { start, end } => {
+            let o = plane.origin();
+            let x = plane.x_axis();
+            let y = plane.y_axis();
+            let dx = end.x - start.x;
+            let dy = end.y - start.y;
+            if dx.hypot(dy) == 0. {
+                return Err(CadError::input("revolution axis Line has no length"));
+            }
+            (
+                [
+                    o.x + x.x * start.x + y.x * start.y,
+                    o.y + x.y * start.x + y.y * start.y,
+                    o.z + x.z * start.x + y.z * start.y,
+                ],
+                [
+                    x.x * dx + y.x * dy,
+                    x.y * dx + y.y * dy,
+                    x.z * dx + y.z * dy,
+                ],
+            )
+        }
+        RevolveAxis::PlaneY => {
+            let origin = plane.origin();
+            let y = plane.y_axis();
+            ([origin.x, origin.y, origin.z], [y.x, y.y, y.z])
+        }
+        other => {
+            return Err(CadError::unsupported(format!(
+                "revolution axis {other:?} is not implemented"
+            )));
+        }
+    })
 }
 
 fn plane_of(plane: &SketchPlane) -> ffi::Plane {

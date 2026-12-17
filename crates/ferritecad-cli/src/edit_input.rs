@@ -5,7 +5,7 @@ use ferritecad_document::{
 };
 use ferritecad_document::{
     HoleExtent, HoleHead, HoleTip, PatternAxis, PatternDirection, PatternGeometry, PatternPlane,
-    PatternSource, PatternTransform,
+    PatternSource, PatternTransform, SolidOperation,
 };
 use ferritecad_types::{CadError, Dimension, ObjectId, Quantity, Result, StableEntityId, Unit};
 use serde::Deserialize;
@@ -82,6 +82,14 @@ pub(super) enum Change {
     SetLoftRuled {
         object: ObjectId,
         ruled: bool,
+    },
+    SetHelixAxis {
+        object: ObjectId,
+        axis: ferritecad_document::RevolveAxis,
+    },
+    SetHelixHandedness {
+        object: ObjectId,
+        left_handed: bool,
     },
     SetOperation {
         object: ObjectId,
@@ -219,7 +227,7 @@ impl Change {
                 name,
                 feature_object,
                 feature_name,
-                feature: feature.into_feature()?,
+                feature: feature.into_feature(SolidOperation::NewBody)?,
             },
             Self::SetEdges { object, edges } => EditChange::SetEdges {
                 object,
@@ -262,6 +270,14 @@ impl Change {
                 EditChange::SetLoftProfiles { object, profiles }
             }
             Self::SetLoftRuled { object, ruled } => EditChange::SetLoftRuled { object, ruled },
+            Self::SetHelixAxis { object, axis } => EditChange::SetHelixAxis { object, axis },
+            Self::SetHelixHandedness {
+                object,
+                left_handed,
+            } => EditChange::SetHelixHandedness {
+                object,
+                left_handed,
+            },
             Self::SetOperation { object, operation } => {
                 EditChange::SetOperation { object, operation }
             }
@@ -301,7 +317,7 @@ impl Change {
                 object,
                 body,
                 name,
-                feature: feature.into_feature()?,
+                feature: feature.into_feature(SolidOperation::Add)?,
             },
             Self::SetEndCondition {
                 object,
@@ -709,6 +725,17 @@ pub(super) enum Feature {
         reversed: bool,
         operation: ferritecad_document::SolidOperation,
     },
+    Helix {
+        profile: ObjectId,
+        axis: ferritecad_document::RevolveAxis,
+        pitch: Measure,
+        turns: Measure,
+        #[serde(default)]
+        left_handed: bool,
+        #[serde(default)]
+        reversed: bool,
+        operation: Option<SolidOperation>,
+    },
     /// Build a solid through the ordered sections.
     Loft {
         profiles: Vec<ObjectId>,
@@ -757,7 +784,10 @@ pub(super) enum Feature {
     },
 }
 impl Feature {
-    fn into_feature(self) -> Result<ferritecad_document::FeatureAddition> {
+    fn into_feature(
+        self,
+        default_operation: SolidOperation,
+    ) -> Result<ferritecad_document::FeatureAddition> {
         use ferritecad_document::FeatureAddition as F;
         Ok(match self {
             Self::KeepSolids { selection } => F::KeepSolids {
@@ -775,6 +805,23 @@ impl Feature {
                 end_condition: end_condition.into_end()?,
                 reversed,
                 operation,
+            },
+            Self::Helix {
+                profile,
+                axis,
+                pitch,
+                turns,
+                left_handed,
+                reversed,
+                operation,
+            } => F::Helix {
+                profile,
+                axis,
+                pitch: pitch.read(Dimension::Length)?,
+                turns: turns.read(Dimension::Scalar)?,
+                left_handed,
+                reversed,
+                operation: operation.unwrap_or(default_operation),
             },
             Self::Loft {
                 profiles,

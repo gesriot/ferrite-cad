@@ -54,6 +54,9 @@ and unit. For example:
 ]}
 ```
 
+For a [Helix](helix.md), set `slot.kind` to `helix_pitch` for a length or to
+`helix_turns` for a positive scalar up to 100. A fractional turn is valid.
+
 Use `set_parameter` to update the source and `rename_parameter` to rename the
 identifier. A rename changes only matching tokens. `remove_object` refuses if a
 retained object still depends on the parameter. A slot edit supplies either a text

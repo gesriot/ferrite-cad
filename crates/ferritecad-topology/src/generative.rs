@@ -178,6 +178,7 @@ impl ModelNaming {
             let sections: &[ObjectId] = match &object.payload {
                 ObjectPayload::Extrude(e) => std::slice::from_ref(&e.profile),
                 ObjectPayload::Revolve(r) => std::slice::from_ref(&r.profile),
+                ObjectPayload::Helix(r) => std::slice::from_ref(&r.profile),
                 ObjectPayload::Loft(loft) => &loft.profiles,
                 _ => &[],
             };
@@ -223,6 +224,9 @@ impl ModelNaming {
                 ObjectPayload::Extrude(_) => {
                     self.sweeps.insert(object.id, NamingOperation::Extrude);
                 }
+                ObjectPayload::Helix(_) => {
+                    self.sweeps.insert(object.id, NamingOperation::Helix);
+                }
                 ObjectPayload::Loft(_) => {
                     self.sweeps.insert(object.id, NamingOperation::Loft);
                 }
@@ -237,6 +241,8 @@ impl ModelNaming {
                     boolean_operation(e.operation)?
                 }
                 ObjectPayload::Extrude(_) => NamingOperation::Extrude,
+                ObjectPayload::Helix(h) if h.previous.is_some() => boolean_operation(h.operation)?,
+                ObjectPayload::Helix(_) => NamingOperation::Helix,
                 ObjectPayload::Loft(l) if l.previous.is_some() => boolean_operation(l.operation)?,
                 ObjectPayload::Loft(_) => NamingOperation::Loft,
                 ObjectPayload::Revolve(r) if r.previous.is_some() => {
@@ -421,7 +427,7 @@ impl ModelNaming {
             }
             if matches!(
                 history.operation,
-                Some(NamingOperation::Extrude | NamingOperation::Loft)
+                Some(NamingOperation::Extrude | NamingOperation::Loft | NamingOperation::Helix)
             ) && [false, true].iter().any(|end| {
                 !history
                     .relations
@@ -429,7 +435,9 @@ impl ModelNaming {
                     .any(|(i, _, _)| *i == NamingInput::Cap { end: *end })
             }) {
                 return Err(CadError::topology(
-                    if history.operation == Some(NamingOperation::Loft) {
+                    if history.operation == Some(NamingOperation::Helix) {
+                        "Helix provenance is missing a cap"
+                    } else if history.operation == Some(NamingOperation::Loft) {
                         "Loft provenance is missing a cap"
                     } else {
                         "extrusion provenance is missing a cap"

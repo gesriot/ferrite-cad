@@ -181,7 +181,7 @@ impl Candidate {
             if edge.role == DependencyRole::Profile
                 && matches!(
                     self.objects[&edge.dependent].payload,
-                    ObjectPayload::Hole(_) | ObjectPayload::Loft(_)
+                    ObjectPayload::Hole(_) | ObjectPayload::Loft(_) | ObjectPayload::Helix(_)
                 )
             {
                 let kind = self.objects[&edge.dependent]
@@ -306,7 +306,10 @@ impl Candidate {
             o.payload.validate().map_err(|error| {
                 if matches!(
                     o.payload,
-                    ObjectPayload::Hole(_) | ObjectPayload::Draft(_) | ObjectPayload::Loft(_)
+                    ObjectPayload::Hole(_)
+                        | ObjectPayload::Draft(_)
+                        | ObjectPayload::Loft(_)
+                        | ObjectPayload::Helix(_)
                 ) {
                     CadError::Context {
                         kind: error.kind(),

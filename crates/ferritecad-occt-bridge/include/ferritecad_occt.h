@@ -305,6 +305,14 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
     const size_t *regions, size_t region_count, uint64_t target, double sign,
     FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Sweep one closed wire. The axis and initial spine point are in model space.
+ * Reverse negates both the angular and axial displacement. */
+FcOcctStatus fc_occt_helix(FcOcctSession *session, const FcOcctPlane *plane,
+    const FcOcctSegment *segments, size_t segment_count, const double *origin,
+    const double *direction, const double *start, double pitch, double turns,
+    int32_t left_handed, int32_t reversed, FcOcctCancelFn cancel, void *cancel_context,
+    uint64_t *out_shape, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
 /* Build one solid from 2 to 100 ordered planes and one closed wire per plane.
  * Section lengths partition the segment array in section order. */
 FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,

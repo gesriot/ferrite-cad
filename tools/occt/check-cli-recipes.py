@@ -12,6 +12,8 @@ import tempfile
 RECIPES = [
  ('docs/holes.md', 'HOLE_RECIPE',
   {'no-solver': 'HOLE_OK ', 'solver': 'HOLE_OK ', 'stub': 'HOLE_NO_KERNEL '}),
+ ('docs/helix.md', 'HELIX_RECIPE',
+  {'no-solver': 'HELIX_OK ', 'solver': 'HELIX_OK ', 'stub': 'HELIX_NO_KERNEL '}),
  ('docs/loft.md', 'LOFT_RECIPE',
   {'no-solver': 'LOFT_OK ', 'solver': 'LOFT_OK ', 'stub': 'LOFT_NO_KERNEL '}),
  ('docs/draft.md', 'DRAFT_RECIPE',

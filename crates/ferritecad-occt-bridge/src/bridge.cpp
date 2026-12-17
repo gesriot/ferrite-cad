@@ -92,6 +92,11 @@
 #include <memory>
 #include <BRepGProp.hxx>
 #include <Precision.hxx>
+#include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <Geom2d_Line.hxx>
+#include <gp_Dir2d.hxx>
+#include <gp_Pnt2d.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
@@ -269,6 +274,31 @@ void naming_operation(ShapeRecord &record, Builder &builder, uint64_t input,
     for (TopTools_ListOfShape::Iterator it(builder.Generated(sub)); it.More(); it.Next())
       naming_link(record, input, i, kind, 2, it.Value());
   }
+}
+
+// A boundary can survive directly, be split during compatibility matching,
+// or generate several sides. Preserve all reported witnesses for each root.
+template <typename Builder>
+void name_sections(ShapeRecord &record, Builder &builder,
+                   const std::vector<TopoDS_Edge> &edges, const FcOcctSegment *segments) {
+  naming_inventory(record);
+  for (size_t i = 0; i < edges.size(); ++i) {
+    const auto link = [&](const TopoDS_Shape &source, uint64_t kind) {
+      const auto before = record.naming_history.size();
+      naming_link(record, 0, i, kind, 2, source);
+      for (TopTools_ListOfShape::Iterator it(builder.Generated(source)); it.More(); it.Next())
+        naming_link(record, 0, i, kind, 2, it.Value());
+      for (TopTools_ListOfShape::Iterator it(builder.Modified(source)); it.More(); it.Next())
+        naming_link(record, 0, i, kind, 2, it.Value());
+      if (record.naming_history.size() == before) naming_deleted(record, 0, i, kind);
+    };
+    link(edges[i], 3);
+    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE) continue;
+    link(TopExp::FirstVertex(edges[i], true), 4);
+    link(TopExp::LastVertex(edges[i], true), 5);
+  }
+  naming_link(record, 0, 0, 6, 2, builder.FirstShape());
+  naming_link(record, 0, 1, 6, 2, builder.LastShape());
 }
 
 template <typename Sweep>
@@ -1702,6 +1732,86 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
   });
 }
 
+FcOcctStatus fc_occt_helix(FcOcctSession *session, const FcOcctPlane *plane,
+    const FcOcctSegment *segments, size_t segment_count, const double *origin,
+    const double *direction, const double *start, double pitch, double turns,
+    int32_t left_handed, int32_t reversed, FcOcctCancelFn cancel, void *cancel_context,
+    uint64_t *out_shape, FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !plane || !segments || !segment_count || !out_shape ||
+        !origin || !direction || !start || !finite3(origin) || !finite3(direction) ||
+        !finite3(start) || !std::isfinite(pitch) || pitch <= 0 ||
+        !std::isfinite(turns) || turns <= 0 || turns > 100 ||
+        (left_handed != 0 && left_handed != 1) || (reversed != 0 && reversed != 1))
+      return FC_OCCT_INVALID_INPUT;
+    std::vector<TopoDS_Edge> edges;
+    std::vector<TopoDS_Wire> wires;
+    gp_Ax3 frame;
+    const auto status = profile_wires(plane, segments, segment_count, &segment_count,
+        1, 0, frame, wires, edges, cancel, cancel_context, out_error);
+    if (status != FC_OCCT_OK) return status;
+
+    const gp_Pnt base(origin[0], origin[1], origin[2]);
+    const gp_Dir axis(direction[0], direction[1], direction[2]);
+    const gp_Vec offset(base, gp_Pnt(start[0], start[1], start[2]));
+    const double height = offset.Dot(gp_Vec(axis));
+    const gp_Vec radial = offset - gp_Vec(axis) * height;
+    const gp_Ax3 cylinder(base, axis, gp_Dir(radial));
+    Handle(Geom_CylindricalSurface) surface =
+        new Geom_CylindricalSurface(cylinder, radial.Magnitude());
+    const double rotation = (left_handed == reversed ? 2. : -2.) * std::acos(-1.);
+    const double travel = reversed ? -pitch : pitch;
+    Handle(Geom2d_Line) line =
+        new Geom2d_Line(gp_Pnt2d(0, height), gp_Dir2d(rotation, travel));
+    const double length = std::hypot(rotation, travel) * turns;
+    BRepBuilderAPI_MakeWire path;
+    // A single long patch loses precision in the ordinary volume integral.
+    // Use the fewest equal patches of at most one turn: a count that exceeds
+    // a whole number by rounding, such as 0.9 / 0.3, must not leave a sliver.
+    const int count = static_cast<int>(std::ceil(turns));
+    for (int i = 0; i < count; ++i) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      BRepBuilderAPI_MakeEdge part(line, surface, length * i / count, length * (i + 1) / count);
+      if (!part.IsDone() ||
+          !BRepLib::BuildCurves3d(part.Edge(), 1.e-9, GeomAbs_C2, 14, 96)) {
+        write_error(out_error, "could not build the helical path");
+        return FC_OCCT_KERNEL;
+      }
+      path.Add(part.Edge());
+      if (!path.IsDone()) {
+        write_error(out_error, "could not join the turns of the helical path");
+        return FC_OCCT_KERNEL;
+      }
+    }
+    TopoDS_Vertex first, last;
+    TopExp::Vertices(path.Wire(), first, last);
+    BRepOffsetAPI_MakePipeShell pipe(path.Wire());
+    pipe.SetIsBuildHistory(true);
+    pipe.SetMode(axis);
+    pipe.SetTolerance(1.e-7, 1.e-7, 1.e-7);
+    pipe.SetMaxSegments(128 * static_cast<int>(std::ceil(turns)));
+    // Keep the original meridional section instead of normalising it to the tangent.
+    pipe.Add(wires.front(), first, false, false);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    pipe.Build(indicator->Start());
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!pipe.IsDone() || !pipe.MakeSolid()) {
+      write_error(out_error, "the helix builder could not sweep a solid");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord record;
+    record.replace_shape(pipe.Shape());
+    if (checked_result(record, "helix", true, out_error) != FC_OCCT_OK)
+      return FC_OCCT_KERNEL;
+    prepare_result(record, {}, [&] { name_sections(record, pipe, edges, segments); });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const uint64_t id = session->next_shape++;
+    session->shapes.emplace(id, std::move(record));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
     const FcOcctSegment *segments, size_t segment_count,
     const size_t *section_lengths, size_t section_count, int32_t ruled,
@@ -1741,26 +1851,7 @@ FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
     record.replace_shape(loft.Shape());
     if (checked_result(record, "loft", true, out_error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
     prepare_result(record, {}, [&] {
-      naming_inventory(record);
-      // A sketch root can generate both a surviving ring edge and side faces.
-      // Compatibility may instead split an edge or replace a whole ring.
-      for (size_t i = 0; i < edges.size(); ++i) {
-        const auto link = [&](const TopoDS_Shape &source, uint64_t kind) {
-          const auto before = record.naming_history.size();
-          naming_link(record, 0, i, kind, 2, source);
-          for (TopTools_ListOfShape::Iterator it(loft.Generated(source)); it.More(); it.Next())
-            naming_link(record, 0, i, kind, 2, it.Value());
-          for (TopTools_ListOfShape::Iterator it(loft.Modified(source)); it.More(); it.Next())
-            naming_link(record, 0, i, kind, 2, it.Value());
-          if (record.naming_history.size() == before) naming_deleted(record, 0, i, kind);
-        };
-        link(edges[i], 3);
-        if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE) continue;
-        link(TopExp::FirstVertex(edges[i], true), 4);
-        link(TopExp::LastVertex(edges[i], true), 5);
-      }
-      naming_link(record, 0, 0, 6, 2, loft.FirstShape());
-      naming_link(record, 0, 1, 6, 2, loft.LastShape());
+      name_sections(record, loft, edges, segments);
     });
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
     const uint64_t id = session->next_shape++;

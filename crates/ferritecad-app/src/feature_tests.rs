@@ -57,6 +57,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRegions { .. }
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
+                | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }
@@ -121,6 +123,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRegions { .. }
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
+                | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }
@@ -176,6 +180,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRegions { .. }
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
+                | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }
@@ -231,6 +237,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRegions { .. }
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
+                | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }
@@ -275,6 +283,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRegions { .. }
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
+                | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }

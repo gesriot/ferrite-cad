@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare the measured ThroughAll, Shell, Pattern, Hole, Draft and Loft corpora, independently of test names and IDs."""
+"""Compare sweep corpus measurements across platforms and solver modes."""
 import csv
 import math
 from pathlib import Path
@@ -49,10 +49,15 @@ def compare(root, corpus, keys, numbers):
         for case, expected in reference.items():
             for key, value in expected.items():
                 actual = rows[case][key]
-                # Compare geometric measurements at sub-tolerance precision;
-                # topology and ambiguity cardinalities must agree exactly.
-                equal = (actual == value if key in (*COUNTS, *IDENTITIES) else
-                         math.isclose(actual, value, rel_tol=1e-10, abs_tol=1e-8))
+                # Use the document's default linear tolerance (1e-7 mm) at any distance
+                # from the origin. Integration over trimmed faces can amplify roundoff,
+                # so allow a relative difference of 1e-7 for volumes and areas.
+                if key in COUNTS or key in IDENTITIES:
+                    equal = actual == value
+                elif key in ("volume", "area"):
+                    equal = math.isclose(actual, value, rel_tol=1e-7, abs_tol=0)
+                else:
+                    equal = abs(actual - value) <= 1e-7
                 if not equal:
                     raise ValueError(f"{identity} {case} {key}: {actual} != {value}")
 
@@ -68,8 +73,9 @@ def main():
     compare(root, "hole", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "draft", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "loft", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "helix", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
-          "and Shell, Pattern, Hole, Draft and Loft measurements and named topology agree across platforms and runtimes")
+          "and Shell, Pattern, Hole, Draft, Loft and Helix measurements and named topology agree across platforms and runtimes")
 
 
 if __name__ == "__main__":

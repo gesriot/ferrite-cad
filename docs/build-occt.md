@@ -604,6 +604,12 @@ With the same build, input and settings, exports are reproducible on a
 given platform. Mesh bytes can differ across platforms, as can triangle
 counts on curved surfaces.
 
+Across platforms, the sweep corpora require identical topology counts,
+ambiguity counts and names. Lengths and bounds use the default document
+tolerance of 10⁻⁷ mm so the allowed difference stays fixed at any distance
+from the origin. Volumes and areas use a relative tolerance of 10⁻⁷ because
+integration over trimmed faces can amplify rounding differences.
+
 In December 2026 we tested Delabella on planar faces. It was faster on
 plates with many holes, but a partial Revolve produced an open mesh on
 macOS and a face with no triangles on Windows. On macOS the gap was

@@ -70,6 +70,7 @@ unconsumed drawing. See [sketch mode](sketch-mode.md#drawing-and-profile).
 | Edit | Inputs and result |
 | --- | --- |
 | [Extrude or Revolve](extrude-and-revolve.md#cli-edits) | `add_body` takes `object`, `feature_object`, optional names and a NewBody feature. `add_feature` adds to the Body's shown result. `set_regions` selects outer boundaries. Operation, direction, axis and end/extent changes retain the feature UUID. |
+| [Helix](helix.md#edit-requests) | Sweep one `profile` about an `axis` with `pitch` and `turns`. Use `set_helix_axis`, `set_helix_handedness`, `set_reversed`, `set_operation` or `set_expression` on `helix_pitch` and `helix_turns`. |
 | [Loft](loft.md#edit-requests) | Pass `profiles` in section order, optional `ruled` and `operation` in `add_body` or `add_feature`. Use `set_loft_profiles`, `set_loft_ruled` and `set_operation` to edit the saved feature. |
 | [Edge operations](fillets-and-chamfers.md#name-the-edges) | Fillet and Chamfer take named edges. `set_edges` replaces the list. A reference contains producer, kind, digest, selection and an optional diagnostic ID; without it the CLI assigns one. |
 | [Patterns and mirrors](patterns.md) | Repeat earlier sweep tools or the preceding Body result. Use `set_pattern_source`, `set_pattern_geometry` and the `pattern_count`, `pattern_spacing` and `pattern_angle` expression slots. |

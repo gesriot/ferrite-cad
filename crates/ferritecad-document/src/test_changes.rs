@@ -35,6 +35,8 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetRegions { .. }
             | crate::EditChange::SetLoftProfiles { .. }
             | crate::EditChange::SetLoftRuled { .. }
+            | crate::EditChange::SetHelixHandedness { .. }
+            | crate::EditChange::SetHelixAxis { .. }
             | crate::EditChange::SetOperation { .. }
             | crate::EditChange::SetReversed { .. }
             | crate::EditChange::SetRevolveAxis { .. }

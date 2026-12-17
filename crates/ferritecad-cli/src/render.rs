@@ -241,6 +241,7 @@ fn describe(
             },
             r.operation
         ),
+        ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
         ObjectPayload::Draft(d) => draft_detail(d, meta),
         ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
@@ -338,15 +339,42 @@ pub(super) fn hole_count(objects: &[ObjectRecord], sketch: ObjectId) -> usize {
     }
 }
 
-pub(super) fn loft_detail(loft: &ferritecad_document::Loft) -> String {
+fn sweep_operation(operation: ferritecad_document::SolidOperation) -> &'static str {
     use ferritecad_document::SolidOperation as Op;
-    let operation = match loft.operation {
+    match operation {
         Op::NewBody => "NewBody",
         Op::Add => "Add",
         Op::Cut => "Cut",
         Op::Intersect => "Intersect",
         _ => "unsupported operation",
+    }
+}
+
+pub(super) fn helix_detail(
+    h: &ferritecad_document::Helix,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let unit = meta.display_length_unit;
+    let hand = if h.left_handed {
+        "left-handed"
+    } else {
+        "right-handed"
     };
+    let travel = if h.reversed { "against" } else { "along" };
+    let pitch = crate::json::display_value(h.pitch.value(), unit);
+    let turns = h.turns.value();
+    let suffix = if turns == 1.0 { "" } else { "s" };
+    format!(
+        "{} on profile {}, {turns} turn{suffix}, pitch {pitch} {}, {hand}, {travel} {}",
+        sweep_operation(h.operation),
+        h.profile,
+        unit.symbol(),
+        h.axis
+    )
+}
+
+pub(super) fn loft_detail(loft: &ferritecad_document::Loft) -> String {
+    let operation = sweep_operation(loft.operation);
     let profiles = loft
         .profiles
         .iter()

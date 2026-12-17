@@ -129,6 +129,7 @@ pub struct Inspection {
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
+    helices: Vec<serde_json::Value>,
     /// Point counts and common hole dimensions.
     holes: Vec<serde_json::Value>,
     /// Source tools, placement, expressions and values in display units.
@@ -734,6 +735,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         fillets,
         chamfers,
         drafts: draft_rows(&document, &source.objects),
+        helices: helix_rows(&document, &source.objects),
         lofts: loft_rows(&source.objects),
         holes: hole_rows(&document, &source.objects),
         patterns,
@@ -828,6 +830,29 @@ fn emit_outcome<T: Serialize>(
         return ExitCode::from(EXIT_REPORT_DELIVERY);
     }
     exit
+}
+
+pub(super) fn helix_rows(
+    document: &Document,
+    objects: &[ferritecad_document::ObjectRecord],
+) -> Vec<serde_json::Value> {
+    let unit = document.meta().display_length_unit;
+    objects
+        .iter()
+        .filter_map(|obj| {
+            let ferritecad_document::ObjectPayload::Helix(h) = &obj.payload else {
+                return None;
+            };
+            Some(serde_json::json!({
+                "feature_id":obj.id, "name":obj.name, "previous_feature_id":h.previous,
+                "profile":h.profile,"axis":h.axis,"operation":h.operation,
+                "left_handed":h.left_handed,"reversed":h.reversed,
+                "pitch":{"expression":h.pitch,"display_value":display_value(h.pitch.value(),unit),
+                         "display_unit":unit.symbol()},
+                "turns":{"expression":h.turns,"display_value":h.turns.value(),"display_unit":""},
+            }))
+        })
+        .collect()
 }
 
 pub(super) fn loft_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {

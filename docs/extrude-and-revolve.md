@@ -121,8 +121,9 @@ Use `add_body` for a new Body or `add_feature` for a subsequent sweep. Both take
 angle, or `by_angle` with an expression). A ByAngle of exactly one turn is full.
 Use `set_operation`, `set_end_condition`, `set_reversed`, `set_revolve_axis` and
 `set_revolve_extent` to edit them. The `set_operation` change also applies to
-[Loft](loft.md). [Edit transactions](edit-transactions.md) gives the request
-envelope and publication rules.
+[Loft](loft.md) and [Helix](helix.md). Helix also accepts `set_reversed`.
+[Edit transactions](edit-transactions.md) gives the request envelope and
+publication rules.
 
 See [sweep creation](decisions/0015-sweep-commands.md),
 [saved sweep editing](decisions/0020-edit-saved-sweeps.md) and

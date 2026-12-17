@@ -170,6 +170,8 @@ impl Candidate {
                 || matches!(&row.payload,
                     ObjectPayload::Revolve(r) if r.operation == crate::SolidOperation::NewBody)
                 || matches!(&row.payload,
+                    ObjectPayload::Helix(h) if h.operation == crate::SolidOperation::NewBody)
+                || matches!(&row.payload,
                     ObjectPayload::Loft(l) if l.operation == crate::SolidOperation::NewBody);
             if next.is_none() && !starts_body {
                 conflicts.push(format!(
@@ -236,6 +238,7 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::Extrude(feature) => feature.previous = previous,
         ObjectPayload::Revolve(feature) => feature.previous = previous,
         ObjectPayload::Loft(feature) => feature.previous = previous,
+        ObjectPayload::Helix(feature) => feature.previous = previous,
         ObjectPayload::Fillet(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Chamfer(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Hole(hole) => hole.previous = previous.expect("predecessor"),
