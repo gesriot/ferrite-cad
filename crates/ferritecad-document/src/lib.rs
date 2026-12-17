@@ -78,10 +78,10 @@ pub use envelope::Envelope;
 pub use graph::{Dependency, DependencyRole, evaluation_order};
 pub use model::{
     Body, Chamfer, DatumPlane, Draft, EndCondition, Expression, Extrude, Fillet,
-    ImportedDefinitionRef, ImportedStep, ImporterIdentity, ObjectKind, ObjectPayload, Parameter,
-    Point2, Revolve, RevolveAngle, RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT, Shell, Sketch,
-    SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef,
-    SketchPointSelector, SketchSegmentRef, SolidOperation,
+    ImportedDefinitionRef, ImportedStep, ImporterIdentity, Loft, ObjectKind, ObjectPayload,
+    Parameter, Point2, Revolve, RevolveAngle, RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT,
+    Shell, Sketch, SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry,
+    SketchPointRef, SketchPointSelector, SketchSegmentRef, SolidOperation,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
 pub use validate::{Diagnostic, Severity, ValidationReport};

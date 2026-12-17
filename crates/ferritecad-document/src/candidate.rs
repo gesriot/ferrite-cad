@@ -181,11 +181,16 @@ impl Candidate {
             if edge.role == DependencyRole::Profile
                 && matches!(
                     self.objects[&edge.dependent].payload,
-                    ObjectPayload::Hole(_)
+                    ObjectPayload::Hole(_) | ObjectPayload::Loft(_)
                 )
             {
+                let kind = self.objects[&edge.dependent]
+                    .payload
+                    .kind()
+                    .expect("feature")
+                    .label();
                 return Err(CadError::input(format!(
-                    "Hole {} requires a sketch, got {}",
+                    "{kind} {} requires a sketch, got {}",
                     edge.dependent, edge.dependency
                 )));
             }
@@ -299,7 +304,10 @@ impl Candidate {
         ordered.sort_by_key(|o| o.ordinal);
         for o in ordered {
             o.payload.validate().map_err(|error| {
-                if matches!(o.payload, ObjectPayload::Hole(_) | ObjectPayload::Draft(_)) {
+                if matches!(
+                    o.payload,
+                    ObjectPayload::Hole(_) | ObjectPayload::Draft(_) | ObjectPayload::Loft(_)
+                ) {
                     CadError::Context {
                         kind: error.kind(),
                         message: format!(

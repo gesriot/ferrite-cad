@@ -80,6 +80,7 @@ pub struct ModelNaming {
     lineage: BTreeMap<ObjectId, (usize, usize)>,
     pub(crate) operations: BTreeMap<ObjectId, NamingOperation>,
     pub(crate) planes: BTreeMap<ObjectId, ObjectId>,
+    loft_planes: BTreeMap<ObjectId, Vec<ObjectId>>,
     hole_points: BTreeMap<ObjectId, BTreeSet<ferritecad_types::StableEntityId>>,
     pattern_counts: BTreeMap<ObjectId, u16>,
     sweeps: BTreeMap<ObjectId, NamingOperation>,
@@ -174,40 +175,56 @@ impl ModelNaming {
 
     pub fn prepare(&mut self, objects: &BTreeMap<ObjectId, ObjectRecord>) -> Result<()> {
         for object in objects.values() {
-            let profile = match &object.payload {
-                ObjectPayload::Extrude(e) => Some(e.profile),
-                ObjectPayload::Revolve(r) => Some(r.profile),
-                ObjectPayload::KeepSolids(_) => None,
-                _ => None,
+            let sections: &[ObjectId] = match &object.payload {
+                ObjectPayload::Extrude(e) => std::slice::from_ref(&e.profile),
+                ObjectPayload::Revolve(r) => std::slice::from_ref(&r.profile),
+                ObjectPayload::Loft(loft) => &loft.profiles,
+                _ => &[],
             };
-            if let Some(profile) = profile {
-                let Some(ObjectPayload::Sketch(sketch)) = objects.get(&profile).map(|o| &o.payload)
+            let multiple = sections.len() > 1;
+            for profile in sections {
+                let Some(ObjectPayload::Sketch(sketch)) = objects.get(profile).map(|o| &o.payload)
                 else {
                     return Err(CadError::input("feature profile has no plane"));
                 };
-                self.planes.insert(object.id, sketch.plane);
-                let mut roots = BTreeSet::new();
+                if multiple {
+                    self.loft_planes
+                        .entry(object.id)
+                        .or_default()
+                        .push(sketch.plane);
+                } else {
+                    self.planes.insert(object.id, sketch.plane);
+                }
+                let roots = self.roots.entry(object.id).or_default();
                 for curve in sketch.curves.iter().filter(|curve| curve.bounds_profile()) {
-                    roots.insert(NamingInput::Curve(curve.id));
+                    let root = |end| match end {
+                        _ if multiple => NamingInput::Section {
+                            plane: sketch.plane,
+                            curve: curve.id,
+                            end,
+                        },
+                        None => NamingInput::Curve(curve.id),
+                        Some(end) => NamingInput::CurveEnd {
+                            curve: curve.id,
+                            end,
+                        },
+                    };
+                    roots.insert(root(None));
                     if !matches!(
                         curve.geometry,
                         ferritecad_document::SketchGeometry::Circle { .. }
                     ) {
-                        roots.insert(NamingInput::CurveEnd {
-                            curve: curve.id,
-                            end: false,
-                        });
-                        roots.insert(NamingInput::CurveEnd {
-                            curve: curve.id,
-                            end: true,
-                        });
+                        roots.insert(root(Some(false)));
+                        roots.insert(root(Some(true)));
                     }
                 }
-                self.roots.insert(object.id, roots);
             }
             match &object.payload {
                 ObjectPayload::Extrude(_) => {
                     self.sweeps.insert(object.id, NamingOperation::Extrude);
+                }
+                ObjectPayload::Loft(_) => {
+                    self.sweeps.insert(object.id, NamingOperation::Loft);
                 }
                 ObjectPayload::Revolve(_) => {
                     self.sweeps.insert(object.id, NamingOperation::Revolve);
@@ -220,6 +237,8 @@ impl ModelNaming {
                     boolean_operation(e.operation)?
                 }
                 ObjectPayload::Extrude(_) => NamingOperation::Extrude,
+                ObjectPayload::Loft(l) if l.previous.is_some() => boolean_operation(l.operation)?,
+                ObjectPayload::Loft(_) => NamingOperation::Loft,
                 ObjectPayload::Revolve(r) if r.previous.is_some() => {
                     boolean_operation(r.operation)?
                 }
@@ -400,15 +419,22 @@ impl ModelNaming {
                     "incomplete or foreign profile provenance",
                 ));
             }
-            if history.operation == Some(NamingOperation::Extrude)
-                && [false, true].iter().any(|end| {
-                    !history
-                        .relations
-                        .iter()
-                        .any(|(i, _, _)| *i == NamingInput::Cap { end: *end })
-                })
-            {
-                return Err(CadError::topology("extrusion provenance is missing a cap"));
+            if matches!(
+                history.operation,
+                Some(NamingOperation::Extrude | NamingOperation::Loft)
+            ) && [false, true].iter().any(|end| {
+                !history
+                    .relations
+                    .iter()
+                    .any(|(i, _, _)| *i == NamingInput::Cap { end: *end })
+            }) {
+                return Err(CadError::topology(
+                    if history.operation == Some(NamingOperation::Loft) {
+                        "Loft provenance is missing a cap"
+                    } else {
+                        "extrusion provenance is missing a cap"
+                    },
+                ));
             }
         }
         derive(shape, owner, self, inputs, kernel, history)
@@ -489,16 +515,25 @@ impl ModelNaming {
                 }
                 Derivation::Curve(owner, curve, plane) => {
                     self.in_lineage(producer, *owner)
-                        && self.planes.get(owner).copied() == *plane
-                        && self
-                            .roots
-                            .get(owner)
-                            .is_some_and(|r| r.contains(&NamingInput::Curve(*curve)))
+                        && self.roots.get(owner).is_some_and(|roots| {
+                            if let Some(plane) = plane
+                                && self.loft_planes.contains_key(owner)
+                            {
+                                roots.contains(&NamingInput::Section {
+                                    plane: *plane,
+                                    curve: *curve,
+                                    end: None,
+                                })
+                            } else {
+                                self.planes.get(owner).copied() == *plane
+                                    && roots.contains(&NamingInput::Curve(*curve))
+                            }
+                        })
                 }
-                Derivation::Cap(owner, _, plane) => {
+                Derivation::Cap(owner, end, plane) => {
                     self.in_lineage(producer, *owner)
                         && self.roots.contains_key(owner)
-                        && self.planes.get(owner).copied() == *plane
+                        && self.cap_plane(*owner, *end) == *plane
                 }
                 Derivation::Expression {
                     feature,
@@ -558,11 +593,23 @@ impl ModelNaming {
         }
     }
 
+    fn cap_plane(&self, owner: ObjectId, end: bool) -> Option<ObjectId> {
+        if let Some(planes) = self.loft_planes.get(&owner) {
+            return if end { planes.last() } else { planes.first() }.copied();
+        }
+        self.planes.get(&owner).copied()
+    }
+
     pub fn cache_key(&self, owner: ObjectId, geometry: ContentHash) -> ContentHash {
         let mut h = CanonicalHasher::new("naming.archive");
         h.algorithm_version(1)
             .hash(&geometry)
             .bytes(&owner.to_bytes());
+        if let Some(planes) = self.loft_planes.get(&owner) {
+            for plane in planes {
+                h.bytes(&plane.to_bytes());
+            }
+        }
         if let Some(plane) = self.planes.get(&owner) {
             h.bytes(&plane.to_bytes());
         }
@@ -691,6 +738,10 @@ fn derive(
                 "history points outside the result inventory",
             ));
         }
+        let plane = match input {
+            NamingInput::Section { plane, .. } => Some(*plane),
+            _ => plane,
+        };
         let (root, source) = match input {
             NamingInput::SubShape(sub) | NamingInput::Instance { source: sub, .. } => {
                 let source = derived
@@ -715,7 +766,10 @@ fn derive(
                 )?,
                 None,
             ),
-            NamingInput::Curve(curve) => (
+            NamingInput::Curve(curve)
+            | NamingInput::Section {
+                curve, end: None, ..
+            } => (
                 derivation::intern(
                     &mut derivations,
                     inherited,
@@ -723,7 +777,12 @@ fn derive(
                 )?,
                 None,
             ),
-            NamingInput::CurveEnd { curve, end } => {
+            NamingInput::CurveEnd { curve, end }
+            | NamingInput::Section {
+                curve,
+                end: Some(end),
+                ..
+            } => {
                 let root = derivation::intern(
                     &mut derivations,
                     inherited,
@@ -746,7 +805,7 @@ fn derive(
                 derivation::intern(
                     &mut derivations,
                     inherited,
-                    Derivation::Cap(owner, *end, plane),
+                    Derivation::Cap(owner, *end, model.cap_plane(owner, *end)),
                 )?,
                 None,
             ),

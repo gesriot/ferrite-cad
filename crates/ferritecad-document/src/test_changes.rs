@@ -33,6 +33,8 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetDatumFace { .. }
             | crate::EditChange::AddBody { .. }
             | crate::EditChange::SetRegions { .. }
+            | crate::EditChange::SetLoftProfiles { .. }
+            | crate::EditChange::SetLoftRuled { .. }
             | crate::EditChange::SetOperation { .. }
             | crate::EditChange::SetReversed { .. }
             | crate::EditChange::SetRevolveAxis { .. }

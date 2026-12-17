@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare the measured ThroughAll, Shell, Pattern, Hole and Draft corpora, independently of test names and IDs."""
+"""Compare the measured ThroughAll, Shell, Pattern, Hole, Draft and Loft corpora, independently of test names and IDs."""
 import csv
 import math
 from pathlib import Path
@@ -58,14 +58,18 @@ def compare(root, corpus, keys, numbers):
 
 
 def main():
+    # The ten-section ruled Loft carries over a thousand entity histories
+    # in one field. Compare every binding, including its full descendant set.
+    csv.field_size_limit(4 * 1024 * 1024)
     root = Path(sys.argv[1])
     compare(root, "through-all", KEYS, NUMBERS)
     compare(root, "shell", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "pattern", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "hole", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "draft", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "loft", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
-          "and Shell, Pattern, Hole and Draft measurements and named topology agree across platforms and runtimes")
+          "and Shell, Pattern, Hole, Draft and Loft measurements and named topology agree across platforms and runtimes")
 
 
 if __name__ == "__main__":

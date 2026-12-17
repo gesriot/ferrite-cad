@@ -76,6 +76,12 @@ pub enum NamingInput {
         source: SubShapeHandle,
         index: u16,
     },
+    /// A Loft curve or stored endpoint, qualified by its own sketch plane.
+    Section {
+        plane: ferritecad_types::ObjectId,
+        curve: StableEntityId,
+        end: Option<bool>,
+    },
     SubShape(SubShapeHandle),
     Curve(StableEntityId),
     CurveEnd {
@@ -113,6 +119,8 @@ pub enum NamingOperation {
     Hole,
     /// Tapered faces about a neutral plane.
     Draft,
+    /// A solid through ordered sketch sections.
+    Loft,
 }
 
 impl NamingOperation {
@@ -130,6 +138,7 @@ impl NamingOperation {
             Self::Pattern => 9,
             Self::Hole => 10,
             Self::Draft => 11,
+            Self::Loft => 12,
         }
     }
 
@@ -148,6 +157,7 @@ impl NamingOperation {
             Self::Pattern,
             Self::Hole,
             Self::Draft,
+            Self::Loft,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

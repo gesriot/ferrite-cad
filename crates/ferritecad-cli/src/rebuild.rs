@@ -64,6 +64,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         Ok(serde_json::json!({
             "rebuild":built.report(),"feature_results":results,
             "holes":crate::json::hole_rows(&document,&objects),
+            "lofts":crate::json::loft_rows(&objects),
             "drafts":crate::json::draft_rows(&document,&objects),
         }))
     })();
@@ -262,6 +263,7 @@ fn report(
                     .expect("writing to a String cannot fail");
                 }
             }
+            ObjectPayload::Loft(loft) => line.push_str(&crate::render::loft_detail(loft)),
             ObjectPayload::Draft(d) => {
                 line.push_str(&crate::render::draft_detail(d, document.meta()));
             }

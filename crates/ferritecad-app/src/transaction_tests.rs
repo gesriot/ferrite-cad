@@ -48,6 +48,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetDatumFace { .. }
             | EditChange::AddBody { .. }
             | EditChange::SetRegions { .. }
+            | EditChange::SetLoftProfiles { .. }
+            | EditChange::SetLoftRuled { .. }
             | EditChange::SetOperation { .. }
             | EditChange::SetReversed { .. }
             | EditChange::SetRevolveAxis { .. }
@@ -193,6 +195,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetDatumFace { .. }
             | EditChange::AddBody { .. }
             | EditChange::SetRegions { .. }
+            | EditChange::SetLoftProfiles { .. }
+            | EditChange::SetLoftRuled { .. }
             | EditChange::SetOperation { .. }
             | EditChange::SetReversed { .. }
             | EditChange::SetRevolveAxis { .. }
@@ -308,6 +312,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetDatumFace { .. }
                     | EditChange::AddBody { .. }
                     | EditChange::SetRegions { .. }
+                    | EditChange::SetLoftProfiles { .. }
+                    | EditChange::SetLoftRuled { .. }
                     | EditChange::SetOperation { .. }
                     | EditChange::SetReversed { .. }
                     | EditChange::SetRevolveAxis { .. }
@@ -391,6 +397,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetDatumFace { .. }
                     | EditChange::AddBody { .. }
                     | EditChange::SetRegions { .. }
+                    | EditChange::SetLoftProfiles { .. }
+                    | EditChange::SetLoftRuled { .. }
                     | EditChange::SetOperation { .. }
                     | EditChange::SetReversed { .. }
                     | EditChange::SetRevolveAxis { .. }

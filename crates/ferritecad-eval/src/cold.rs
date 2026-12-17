@@ -452,6 +452,25 @@ fn run<K: GeometryKernel + ?Sized>(
             state.statuses.insert(*id, RebuildStatus::Failed { error });
             continue;
         }
+        if !object.suppressed
+            && let ObjectPayload::Loft(loft) = &object.payload
+        {
+            let missing = loft
+                .profiles
+                .iter()
+                .find(|p| !state.presentations.contains_key(p))
+                .map(|p| format!("sketch {p}"))
+                .or_else(|| {
+                    loft.previous
+                        .filter(|p| state.shape(*p).is_none())
+                        .map(|p| format!("predecessor {p}"))
+                });
+            if let Some(missing) = missing {
+                let error = CadError::topology(format!("Loft {id} {missing} is not built"));
+                state.statuses.insert(*id, RebuildStatus::Failed { error });
+                continue;
+            }
+        }
         let cause = graph
             .dependencies()
             .iter()
@@ -596,36 +615,8 @@ fn run<K: GeometryKernel + ?Sized>(
                     }
                 }
 
-                ObjectPayload::Extrude(_) | ObjectPayload::Revolve(_) => {
-                    let (profile_id, operation, through_all) = match &object.payload {
-                        ObjectPayload::Extrude(e) => (
-                            e.profile,
-                            e.operation,
-                            matches!(e.end_condition, EndCondition::ThroughAll),
-                        ),
-                        ObjectPayload::Revolve(r) => (r.profile, r.operation, false),
-                        _ => unreachable!("sweep branch"),
-                    };
+                ObjectPayload::Extrude(_) | ObjectPayload::Revolve(_) | ObjectPayload::Loft(_) => {
                     let previous = object.payload.previous_feature();
-                    let profile = state.profiles.get(&profile_id).ok_or_else(|| {
-                        if let Some(reason) = state.profile_failures.get(&profile_id) {
-                            CadError::input_because(
-                                format!("sketch {profile_id} gives no profile: {reason}"),
-                                std::sync::Arc::clone(reason),
-                            )
-                        } else {
-                            CadError::input(format!(
-                                "feature {id} reads {profile_id}, which produced no profile"
-                            ))
-                        }
-                    })?;
-                    let selected = match &object.payload {
-                        ObjectPayload::Extrude(e) => &e.regions,
-                        ObjectPayload::Revolve(r) => &r.regions,
-                        _ => unreachable!("sweep branch"),
-                    };
-                    let profile = profile.select(selected)?;
-                    state.topology.select_profile(*id, &profile)?;
                     let target = previous
                         .map(|p| {
                             state.shapes.get(&p).copied().ok_or_else(|| {
@@ -635,67 +626,103 @@ fn run<K: GeometryKernel + ?Sized>(
                             })
                         })
                         .transpose()?;
-                    let request = match &object.payload {
-                        ObjectPayload::Extrude(e) if e.end_condition == EndCondition::UpToNext => {
-                            let previous = previous
-                                .ok_or_else(|| CadError::input("up to next needs a target"))?;
-                            SweepRequest::UpTo {
-                                profile,
-                                reversed: e.reversed,
-                                end: SurfaceEnd::Next(
-                                    target.ok_or_else(|| {
+                    let (request, operation, through_all) = if let ObjectPayload::Loft(loft) =
+                        &object.payload
+                    {
+                        let request = loft_request(*id, loft, &objects, state, scoped.tolerance())?;
+                        (SweepRequest::Loft(request), loft.operation, false)
+                    } else {
+                        let (profile_id, selected, operation, through_all) = match &object.payload {
+                            ObjectPayload::Extrude(e) => (
+                                e.profile,
+                                &e.regions,
+                                e.operation,
+                                matches!(e.end_condition, EndCondition::ThroughAll),
+                            ),
+                            ObjectPayload::Revolve(r) => {
+                                (r.profile, &r.regions, r.operation, false)
+                            }
+                            _ => unreachable!("single-profile sweep"),
+                        };
+                        let profile = state.profiles.get(&profile_id).ok_or_else(|| {
+                            if let Some(reason) = state.profile_failures.get(&profile_id) {
+                                CadError::input_because(
+                                    format!("sketch {profile_id} gives no profile: {reason}"),
+                                    std::sync::Arc::clone(reason),
+                                )
+                            } else {
+                                CadError::input(format!(
+                                    "feature {id} reads {profile_id}, which produced no profile"
+                                ))
+                            }
+                        })?;
+                        let profile = profile.select(selected)?;
+                        state.topology.select_profile(*id, &profile)?;
+                        let request = match &object.payload {
+                            ObjectPayload::Extrude(e)
+                                if e.end_condition == EndCondition::UpToNext =>
+                            {
+                                let previous = previous
+                                    .ok_or_else(|| CadError::input("up to next needs a target"))?;
+                                SweepRequest::UpTo {
+                                    profile,
+                                    reversed: e.reversed,
+                                    end: SurfaceEnd::Next(target.ok_or_else(|| {
                                         CadError::input("up to next needs a target")
-                                    })?,
-                                ),
-                                support_key: state.keys[&previous],
-                                payload_key: e.cache_key(scoped.tolerance()),
-                            }
-                        }
-                        ObjectPayload::Extrude(e) if through_all => SweepRequest::ThroughAll {
-                            profile,
-                            reversed: e.reversed,
-                            target: target.ok_or_else(|| {
-                                CadError::input("ThroughAll has no target to go through")
-                            })?,
-                        },
-                        ObjectPayload::Extrude(e) if e.end_condition.support().is_some() => {
-                            let (result, reference) = match &e.end_condition {
-                                EndCondition::UpToFace { result, face, .. } => (*result, face),
-                                EndCondition::UpToVertex { result, vertex } => (*result, vertex),
-                                _ => unreachable!("supported end condition"),
-                            };
-                            let kind = match &e.end_condition {
-                                EndCondition::UpToFace { .. } => {
-                                    ferritecad_document::EntityKind::Face
+                                    })?),
+                                    support_key: state.keys[&previous],
+                                    payload_key: e.cache_key(scoped.tolerance()),
                                 }
-                                _ => ferritecad_document::EntityKind::Vertex,
-                            };
-                            let entities =
-                                state.topology.resolve(kind, *id, result, &[*reference])?;
-                            let end = match &e.end_condition {
-                                EndCondition::UpToFace { offset_mm, .. } => SurfaceEnd::Face {
-                                    faces: entities,
-                                    offset: offset_mm.value(),
-                                },
-                                _ => SurfaceEnd::Vertex(entities[0]),
-                            };
-                            SweepRequest::UpTo {
+                            }
+                            ObjectPayload::Extrude(e) if through_all => SweepRequest::ThroughAll {
                                 profile,
                                 reversed: e.reversed,
-                                end,
-                                support_key: state.keys[&result],
-                                payload_key: e.cache_key(scoped.tolerance()),
+                                target: target.ok_or_else(|| {
+                                    CadError::input("ThroughAll has no target to go through")
+                                })?,
+                            },
+                            ObjectPayload::Extrude(e) if e.end_condition.support().is_some() => {
+                                let (result, reference) = match &e.end_condition {
+                                    EndCondition::UpToFace { result, face, .. } => (*result, face),
+                                    EndCondition::UpToVertex { result, vertex } => {
+                                        (*result, vertex)
+                                    }
+                                    _ => unreachable!("supported end condition"),
+                                };
+                                let kind = match &e.end_condition {
+                                    EndCondition::UpToFace { .. } => {
+                                        ferritecad_document::EntityKind::Face
+                                    }
+                                    _ => ferritecad_document::EntityKind::Vertex,
+                                };
+                                let entities =
+                                    state.topology.resolve(kind, *id, result, &[*reference])?;
+                                let end = match &e.end_condition {
+                                    EndCondition::UpToFace { offset_mm, .. } => SurfaceEnd::Face {
+                                        faces: entities,
+                                        offset: offset_mm.value(),
+                                    },
+                                    _ => SurfaceEnd::Vertex(entities[0]),
+                                };
+                                SweepRequest::UpTo {
+                                    profile,
+                                    reversed: e.reversed,
+                                    end,
+                                    support_key: state.keys[&result],
+                                    payload_key: e.cache_key(scoped.tolerance()),
+                                }
                             }
-                        }
-                        ObjectPayload::Extrude(e) => {
-                            SweepRequest::Extrude(extrude_request(e, profile, None)?)
-                        }
-                        ObjectPayload::Revolve(r) => SweepRequest::Revolve(revolve_request(
-                            r,
-                            profile,
-                            &state.presentations[&profile_id],
-                        )?),
-                        _ => unreachable!("sweep branch"),
+                            ObjectPayload::Extrude(e) => {
+                                SweepRequest::Extrude(extrude_request(e, profile, None)?)
+                            }
+                            ObjectPayload::Revolve(r) => SweepRequest::Revolve(revolve_request(
+                                r,
+                                profile,
+                                &state.presentations[&profile_id],
+                            )?),
+                            _ => unreachable!("sweep branch"),
+                        };
+                        (request, operation, through_all)
                     };
                     let tool_key = request.key(source.identity(kernel), &scoped);
                     let key = if let Some(previous) = previous {
@@ -1065,6 +1092,17 @@ fn run<K: GeometryKernel + ?Sized>(
                 state.profile_failures.remove(id);
                 state.keys.remove(id);
                 state.topology.remove_feature(*id);
+                let error = if matches!(object.payload, ObjectPayload::Loft(_))
+                    && error.kind() == ferritecad_types::ErrorKind::Kernel
+                {
+                    CadError::Context {
+                        kind: error.kind(),
+                        message: format!("Loft {id}: {error}"),
+                        source: Box::new(error),
+                    }
+                } else {
+                    error
+                };
                 state.statuses.insert(*id, RebuildStatus::Failed { error });
             }
         }
@@ -1285,6 +1323,109 @@ fn ensure_rebuildable(document: &Document) -> Result<()> {
     Ok(())
 }
 
+fn loft_request(
+    id: ObjectId,
+    loft: &ferritecad_document::Loft,
+    objects: &BTreeMap<ObjectId, ObjectRecord>,
+    state: &RebuildResult,
+    tolerance: ferritecad_types::Tolerance,
+) -> Result<ferritecad_kernel::LoftRequest> {
+    let mut profiles = Vec::with_capacity(loft.profiles.len());
+    let mut centres = Vec::with_capacity(loft.profiles.len());
+    let mut previous: Option<(ObjectId, SketchPlane)> = None;
+    for &sketch in &loft.profiles {
+        let ObjectPayload::Sketch(drawing) = &objects[&sketch].payload else {
+            return Err(CadError::input(format!(
+                "Loft {id} requires a sketch, got {sketch}"
+            )));
+        };
+        let profile = state.profile(sketch).ok_or_else(|| {
+            let message = format!("Loft {id} sketch {sketch} gives no profile");
+            if let Some(reason) = state.profile_failures.get(&sketch) {
+                CadError::input_because(
+                    format!("{message}: {reason}"),
+                    std::sync::Arc::clone(reason),
+                )
+            } else {
+                CadError::input(message)
+            }
+        })?;
+        if profile.regions().len() != 1 {
+            return Err(CadError::input(format!(
+                "Loft {id} sketch {sketch} has multiple regions; \
+                 each Loft profile needs its own sketch"
+            )));
+        }
+        if !profile.inner().is_empty() {
+            return Err(CadError::input(format!(
+                "Loft {id} sketch {sketch} has an inner contour"
+            )));
+        }
+        let plane = *profile.plane();
+        if let Some((other, from)) = previous {
+            let a = from.origin();
+            let b = plane.origin();
+            let delta = ferritecad_types::Vec3::new(b.x - a.x, b.y - a.y, b.z - a.z)?;
+            if from.normal().cross(plane.normal())?.length() <= tolerance.angular()
+                && from.normal().dot(delta).abs() <= tolerance.linear()
+            {
+                return Err(CadError::input(format!(
+                    "Loft {id} adjacent sketches {other} and {sketch} lie in the same plane"
+                )));
+            }
+        }
+        previous = Some((sketch, plane));
+        centres.push(section_centre(profile)?);
+        profiles.push((drawing.plane, profile.clone()));
+    }
+    // OCCT builds a sequence that turns back into a self-intersecting solid
+    // that passes the analyzer with cancelling volume, so refuse it here.
+    for i in 1..profiles.len().saturating_sub(1) {
+        let plane = profiles[i].1.plane();
+        let side = |p: ferritecad_types::Point3| -> Result<f64> {
+            let o = plane.origin();
+            Ok(plane.normal().dot(ferritecad_types::Vec3::new(
+                p.x - o.x,
+                p.y - o.y,
+                p.z - o.z,
+            )?))
+        };
+        let (before, after) = (side(centres[i - 1])?, side(centres[i + 1])?);
+        if before.abs() <= tolerance.linear()
+            || after.abs() <= tolerance.linear()
+            || (before > 0.) == (after > 0.)
+        {
+            return Err(CadError::input(format!(
+                "Loft {id} turns back at sketch {}: sketches {} and {} \
+                 are not on opposite sides of its plane",
+                loft.profiles[i],
+                loft.profiles[i - 1],
+                loft.profiles[i + 1]
+            )));
+        }
+    }
+    Ok(ferritecad_kernel::LoftRequest {
+        profiles,
+        ruled: loft.ruled,
+    })
+}
+
+/// The mean of an outer loop's corners, or a circle's centre, in model space.
+fn section_centre(profile: &ferritecad_kernel::Profile) -> Result<ferritecad_types::Point3> {
+    let segments = profile.outer().segments();
+    let mut sum = [0.; 3];
+    for segment in segments {
+        let point = match segment.geometry {
+            ferritecad_kernel::SegmentGeometry::Circle { center, .. } => center,
+            geometry => geometry.start()?,
+        };
+        let p = profile.plane().to_model(point)?;
+        sum = [sum[0] + p.x, sum[1] + p.y, sum[2] + p.z];
+    }
+    let n = segments.len() as f64;
+    ferritecad_types::Point3::new(sum[0] / n, sum[1] / n, sum[2] / n)
+}
+
 fn boolean_kind(
     operation: ferritecad_document::SolidOperation,
 ) -> Result<ferritecad_kernel::BooleanKind> {
@@ -1326,6 +1467,7 @@ enum SweepRequest {
     },
     Extrude(ferritecad_kernel::ExtrudeRequest),
     Revolve(ferritecad_kernel::RevolveRequest),
+    Loft(ferritecad_kernel::LoftRequest),
 }
 impl SweepRequest {
     fn key(
@@ -1352,6 +1494,20 @@ impl SweepRequest {
                 profile, reversed, ..
             } => through_all_profile_key(profile, *reversed),
             Self::Extrude(r) => extrude_archive_key(kernel, r, context),
+            Self::Loft(request) => {
+                // A bare tool starts a Body. The common boolean key supplies
+                // the operation and predecessor for Add, Cut and Intersect.
+                let mut h = ferritecad_types::CanonicalHasher::new("feature.loft");
+                h.algorithm_version(1);
+                kernel.feed(&mut h);
+                context.tolerance().feed(&mut h);
+                h.u64(request.profiles.len() as u64);
+                for (_, profile) in &request.profiles {
+                    profile.feed(&mut h);
+                }
+                h.bool(request.ruled);
+                h.finish()
+            }
             Self::Revolve(r) => revolve_archive_key(kernel, r, context),
         }
     }
@@ -1395,6 +1551,7 @@ impl SweepRequest {
                 through_all_request(profile, reversed, bounds)?
             }
             Self::Extrude(r) => r,
+            Self::Loft(r) => return kernel.loft(&r, context),
             Self::Revolve(r) => return kernel.revolve(&r, context),
         };
         let request = if boolean_tool {

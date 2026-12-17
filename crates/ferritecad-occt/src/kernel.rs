@@ -58,6 +58,7 @@ pub struct OcctKernel {
     session: ffi::Session,
     session_id: SessionId,
     holes: BTreeMap<ShapeHandle, HoleTool>,
+    section_planes: BTreeMap<ShapeHandle, Vec<ferritecad_types::ObjectId>>,
     naming_curves: BTreeMap<ShapeHandle, Vec<ferritecad_kernel::ProfileSegment>>,
     naming_operations: BTreeMap<ShapeHandle, ferritecad_kernel::NamingOperation>,
 }
@@ -120,6 +121,7 @@ impl OcctKernel {
             session: ffi::Session::new()?,
             session_id: SessionId::new(),
             holes: BTreeMap::new(),
+            section_planes: BTreeMap::new(),
             naming_curves: BTreeMap::new(),
             naming_operations: BTreeMap::new(),
         })
@@ -652,7 +654,13 @@ impl GeometryKernel for OcctKernel {
                         .ok_or_else(|| {
                             CadError::kernel("history names an unknown profile curve")
                         })?;
-                    if row[2] == 3 {
+                    if let Some(planes) = self.section_planes.get(&shape) {
+                        NamingInput::Section {
+                            plane: planes[row[1] as usize],
+                            curve: curve.label,
+                            end: (row[2] != 3).then(|| curve.stored_end(row[2] == 5)),
+                        }
+                    } else if row[2] == 3 {
                         NamingInput::Curve(curve.label)
                     } else {
                         NamingInput::CurveEnd {
@@ -685,6 +693,53 @@ impl GeometryKernel for OcctKernel {
             history.relations.insert((input, relation, output));
         }
         Ok(history)
+    }
+
+    fn loft(
+        &mut self,
+        request: &ferritecad_kernel::LoftRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let mut planes = Vec::new();
+        let mut lengths = Vec::new();
+        let mut curves = Vec::new();
+        let mut roots = Vec::new();
+        for (plane, profile) in &request.profiles {
+            if profile.regions().len() != 1 || !profile.inner().is_empty() {
+                return Err(CadError::input(
+                    "each Loft section needs one outer wire and no holes",
+                ));
+            }
+            planes.push(plane_of(profile.plane()));
+            let segments = profile.outer().segments();
+            lengths.push(segments.len());
+            curves.extend_from_slice(segments);
+            roots.extend(std::iter::repeat_n(*plane, segments.len()));
+        }
+        let segments: Vec<_> = curves.iter().map(|s| segment_of(&s.geometry)).collect();
+        context.progress().report(0.);
+        let raw = self.session.loft(
+            &planes,
+            &segments,
+            &lengths,
+            request.ruled,
+            context.cancel(),
+        )?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Loft);
+        self.naming_curves.insert(shape, curves);
+        self.section_planes.insert(shape, roots);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
     }
 
     fn revolve(
@@ -953,6 +1008,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Hole) => "hole",
             Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
+            Some(NamingOperation::Loft) => "Loft",
             Some(NamingOperation::Draft) => "Draft",
             None => "restored operation",
         };
@@ -1350,6 +1406,7 @@ impl GeometryKernel for OcctKernel {
 
     fn release(&mut self, shape: ShapeHandle) {
         self.holes.remove(&shape);
+        self.section_planes.remove(&shape);
         self.naming_curves.remove(&shape);
         self.naming_operations.remove(&shape);
         // A handle from another session names nothing here, and releasing what

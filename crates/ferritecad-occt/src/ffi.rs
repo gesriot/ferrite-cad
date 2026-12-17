@@ -356,6 +356,20 @@ unsafe extern "C" {
         out_shape: *mut u64,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_loft(
+        session: *mut RawSession,
+        planes: *const Plane,
+        segments: *const Segment,
+        segment_count: usize,
+        section_lengths: *const usize,
+        section_count: usize,
+        ruled: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
     fn fc_occt_revolve(
         session: *mut RawSession,
         plane: *const Plane,
@@ -1061,6 +1075,39 @@ impl Session {
             )
         };
         interpret(status, &error, "extruding a profile")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn loft(
+        &mut self,
+        planes: &[Plane],
+        segments: &[Segment],
+        lengths: &[usize],
+        ruled: bool,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        if planes.len() != lengths.len() {
+            return Err(CadError::input("each Loft section needs its own plane"));
+        }
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: one length per plane, arrays and token live for the call.
+        let status = unsafe {
+            fc_occt_loft(
+                self.raw,
+                planes.as_ptr(),
+                segments.as_ptr(),
+                segments.len(),
+                lengths.as_ptr(),
+                planes.len(),
+                i32::from(ruled),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building a loft")?;
         Ok(shape)
     }
 

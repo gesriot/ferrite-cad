@@ -73,6 +73,16 @@ pub(super) enum Change {
         object: ObjectId,
         regions: Vec<StableEntityId>,
     },
+    /// Replace every section, retaining the supplied order.
+    SetLoftProfiles {
+        object: ObjectId,
+        profiles: Vec<ObjectId>,
+    },
+    /// Switch between linear spans and smooth interpolation.
+    SetLoftRuled {
+        object: ObjectId,
+        ruled: bool,
+    },
     SetOperation {
         object: ObjectId,
         operation: ferritecad_document::SolidOperation,
@@ -248,6 +258,10 @@ impl Change {
                     .collect::<Result<_>>()?,
             },
             Self::SetRegions { object, regions } => EditChange::SetRegions { object, regions },
+            Self::SetLoftProfiles { object, profiles } => {
+                EditChange::SetLoftProfiles { object, profiles }
+            }
+            Self::SetLoftRuled { object, ruled } => EditChange::SetLoftRuled { object, ruled },
             Self::SetOperation { object, operation } => {
                 EditChange::SetOperation { object, operation }
             }
@@ -695,6 +709,13 @@ pub(super) enum Feature {
         reversed: bool,
         operation: ferritecad_document::SolidOperation,
     },
+    /// Build a solid through the ordered sections.
+    Loft {
+        profiles: Vec<ObjectId>,
+        #[serde(default)]
+        ruled: bool,
+        operation: ferritecad_document::SolidOperation,
+    },
     Revolve {
         profile: ObjectId,
         #[serde(default)]
@@ -753,6 +774,15 @@ impl Feature {
                 regions,
                 end_condition: end_condition.into_end()?,
                 reversed,
+                operation,
+            },
+            Self::Loft {
+                profiles,
+                ruled,
+                operation,
+            } => F::Loft {
+                profiles,
+                ruled,
                 operation,
             },
             Self::Revolve {

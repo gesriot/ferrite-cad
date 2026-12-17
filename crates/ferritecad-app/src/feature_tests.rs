@@ -55,6 +55,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
+                | EditChange::SetLoftProfiles { .. }
+                | EditChange::SetLoftRuled { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }
@@ -117,6 +119,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
+                | EditChange::SetLoftProfiles { .. }
+                | EditChange::SetLoftRuled { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }
@@ -170,6 +174,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
+                | EditChange::SetLoftProfiles { .. }
+                | EditChange::SetLoftRuled { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }
@@ -223,6 +229,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
+                | EditChange::SetLoftProfiles { .. }
+                | EditChange::SetLoftRuled { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }
@@ -265,6 +273,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
+                | EditChange::SetLoftProfiles { .. }
+                | EditChange::SetLoftRuled { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
                 | EditChange::SetRevolveAxis { .. }

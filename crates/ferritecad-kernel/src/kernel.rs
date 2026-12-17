@@ -280,6 +280,19 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Build a solid through the ordered section wires.
+    fn loft(
+        &mut self,
+        request: &crate::LoftRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not build a Loft",
+            self.identity().id()
+        )))
+    }
+
     /// Taper selected faces while preserving their neutral section.
     fn draft_faces(
         &mut self,

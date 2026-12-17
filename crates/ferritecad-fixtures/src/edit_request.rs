@@ -118,6 +118,12 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRegions { object, regions } => json!({
             "kind":"set_regions", "object":object, "regions":regions,
         }),
+        EditChange::SetLoftProfiles { object, profiles } => json!({
+            "kind":"set_loft_profiles", "object":object, "profiles":profiles,
+        }),
+        EditChange::SetLoftRuled { object, ruled } => json!({
+            "kind":"set_loft_ruled", "object":object, "ruled":ruled,
+        }),
         EditChange::SetOperation { object, operation } => json!({
             "kind":"set_operation", "object":object, "operation":operation,
         }),
@@ -284,6 +290,13 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             "kind":"extrude", "profile":profile, "regions":regions,
             "end_condition":end_json(end_condition),
             "reversed":reversed, "operation":operation,
+        }),
+        F::Loft {
+            profiles,
+            ruled,
+            operation,
+        } => json!({
+            "kind":"loft", "profiles":profiles, "ruled":ruled, "operation":operation,
         }),
         F::Revolve {
             profile,
