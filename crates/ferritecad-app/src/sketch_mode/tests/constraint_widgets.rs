@@ -995,14 +995,19 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     let refusal =
         ferritecad_eval::solve_sketch(&candidate, f.sketch).expect_err("inconsistent lengths");
     let blame = ferritecad_eval::SketchConflict::of(&refusal).expect("typed conflict");
-    let mut expected = refusal.to_string();
-    for c in blame.constraints() {
-        expected.push_str(&format!(
-            "\n{}: {}",
-            c.id(),
-            crate::describe_constraint(c.rule())
-        ));
-    }
+    assert_eq!(
+        blame
+            .constraints()
+            .iter()
+            .map(|c| c.id())
+            .collect::<Vec<_>>(),
+        candidate
+            .constraints
+            .iter()
+            .map(|c| c.id)
+            .collect::<Vec<_>>()
+    );
+    let expected = "constraint problem: Sketch \"Drawing\" has constraints that disagree: Distance 10 mm between Line 1.start and Line 1.end, Distance 12 mm between Line 1.start and Line 1.end";
     ui.type_value(&mut w, "10", "12");
     ui.press(&mut w, "Set", false);
     let d = w
