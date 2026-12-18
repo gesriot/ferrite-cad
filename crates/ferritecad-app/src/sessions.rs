@@ -1820,6 +1820,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn failed_yes_no_cancel_keeps_unsaved_work() {
+        let f = fixture();
+        let mut sessions = open(&f);
+        accept(&mut sessions, f.feature, 25.0);
+        // A failed YesNoCancel call on Linux yields Cancel in rfd.
+        let ask = || rfd::MessageDialogResult::Cancel;
+        let choice = crate::dialogs::unsaved_choice(&ask());
+        assert_eq!(choice, UnsavedChoice::Cancel);
+        assert_eq!(sessions.replacing(Some(choice)), Replace::Stay);
+        assert!(sessions.dirty());
+        assert_eq!(
+            height_of(&sessions.export_path().expect("current document")),
+            25.
+        );
+    }
+
+    #[test]
     fn replacing_the_document_asks_only_when_something_would_be_lost() {
         let f = fixture();
         let mut sessions = open(&f);

@@ -150,6 +150,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
     };
     let (form, sketch) = w.creates.forms();
     let sections = Sections {
+        path_entry: None,
         dialog_failure: (content.loud || content.outcomes).then_some(token.as_str()),
         sketch,
         creating: false,

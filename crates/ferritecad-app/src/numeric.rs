@@ -2,13 +2,13 @@
 use std::path::PathBuf;
 
 use crate::{App, AppEvent, Loads, creates::Creates, dialogs, edits, exports::Exports, sessions};
-use ferritecad_document::{DOCUMENT_EXTENSION, DocumentVersion, EditChange};
+use ferritecad_document::{DocumentVersion, EditChange};
 use ferritecad_jobs::EditRequest;
 
 pub(crate) const EXPRESSION_REFUSAL: &str =
     "This value is an expression; edit its text in Parameters → Values.";
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Form {
     Cut,
     Fillet,
@@ -177,9 +177,6 @@ impl App {
             self.input.request_redraw();
             return;
         }
-        let Some(live) = &self.live else {
-            return;
-        };
         let name = match form {
             Form::Cut => "cut.fcad",
             Form::Fillet => "fillet.fcad",
@@ -187,18 +184,21 @@ impl App {
             Form::Radius => "edited-fillet.fcad",
             Form::Distance => "edited-chamfer.fcad",
         };
-        let Some(destination) = self.dialogs.choose(
-            dialogs::Action::Edit,
-            rfd::FileDialog::new()
-                .add_filter("FerriteCAD document", &[DOCUMENT_EXTENSION])
-                .set_directory(self.sessions.suggested_directory())
-                .set_file_name(name)
-                .set_parent(live.window.as_ref()),
-            &mut self.input,
-            self.sessions.private_directory(),
-        ) else {
-            return;
-        };
+        self.ask_file(
+            dialogs::Task::Edit(form, source, expected, changes),
+            &self.sessions.suggested_directory(),
+            Some(name.to_owned()),
+        );
+    }
+
+    pub(crate) fn start_edited_copy(
+        &mut self,
+        form: Form,
+        source: PathBuf,
+        expected: DocumentVersion,
+        changes: Vec<EditChange>,
+        destination: PathBuf,
+    ) {
         let request = EditRequest {
             source,
             expected,
