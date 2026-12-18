@@ -50,7 +50,12 @@ window gives the reason instead of inferring an order. Selection and expansion
 follow object identities within their tab. They survive a rebuild when the
 object still exists. Selecting a tree row does not highlight its geometry in reverse.
 
-Hover over the picture to inspect a corner, edge, face or definition. A click
+Hover and click use the same circular search in logical screen points. A
+visible corner closer than 7 points takes priority over an edge closer than
+6 points, then the face and definition directly under the pointer. The nearest
+eligible sample wins within each kind. A silhouette edge can be picked from
+either side when a face it bounds is visible in the same circle. A corner must
+touch a visible face there and end the candidate edge, if there is one. A click
 selects the most specific durable identity available. The inspector shows its
 feature, type and derivation. Topology highlights appear in every placement of
 the definition. A unique producer selects its tree row and expands its ancestors.

@@ -1248,16 +1248,8 @@ fn finish_answer(
     }
 }
 
-/// What a click on one pixel chooses.
-///
-/// All four identities of the pixel are read from one frame and decided
-/// together, by the scene, which is the only place that knows what the
-/// document calls a face, edge or vertex and is therefore the only place that
-/// can decide.
-///
-/// A pixel that names nothing chooses nothing: clicking the background is how
-/// a person unchooses, and a pick left over from a document that has since
-/// been replaced names a definition of a picture nobody is looking at.
+/// Resolve the same neighbourhood as hover against durable document names.
+/// A silhouette candidate carries its own supporting face and definition.
 fn selection_at(
     hit: Hit,
     snapshot: &RenderSnapshot,
@@ -1265,7 +1257,6 @@ fn selection_at(
     edges: &EdgeNames,
     vertices: &VertexNames,
 ) -> Selection {
-    // All four answers about one pixel, from one frame, decided together.
     Selection::at(
         hit.definition(),
         hit.face(),
@@ -2325,25 +2316,9 @@ fn frame_scene(
     camera.frame_extent(visibility.bounds(snapshot))
 }
 
-/// What one pixel of the model is a question about.
-///
-/// Most specific first, and from one hit rather than separate reads: a vertex
-/// is the corner a person aimed at, an edge is the line beneath it, a face is
-/// the surface behind that, and a definition is what is left when the picture
-/// cannot say which subshape. Every arm comes from the same pixel of the same
-/// frame, so the answer cannot describe one thing and be resolved against
-/// another.
-///
-/// The edge arm is already coherent: [`Hit::edge`] gives nothing where the
-/// edge target and the definition target disagree, which is exactly the outer
-/// silhouette, where a line lands on a pixel the fill did not reach. So the
-/// silhouette answers with the face or with nothing, never with an edge whose
-/// definition is not there.
+/// Highlight the pointer candidate in click order. A supporting face may
+/// be beside the cursor when the chosen edge lies on the silhouette.
 fn hovered_at(hit: Hit) -> Hovered {
-    // The corner first, and only the coherent one. `Hit::vertex` is where the
-    // aperture is checked against the definition, the face and the edge under
-    // the same sample; the raw target deliberately reaches past the surface
-    // and must never be read here.
     if hit.vertex() != ferritecad_viewport::VertexPickId::NOTHING {
         return Hovered::Vertex(hit.vertex());
     }
@@ -5509,12 +5484,7 @@ impl App {
         }
     }
 
-    /// Reads one pixel and all four answers about it.
-    ///
-    /// The definition, face, edge and vertex come from one pixel of one frame,
-    /// so they cannot describe different geometry. The click and hover
-    /// decisions consume the same coherent answers with their own precedence
-    /// and lifetime rules.
+    /// Hover and click both resolve the same logical radii from one readback.
     fn hit_at(live: &mut Live, camera: &Camera, x: f32, y: f32) -> Result<Hit> {
         let (Ok(x), Ok(y)) = (
             u32::try_from(x.round() as i64),
@@ -5522,14 +5492,12 @@ impl App {
         ) else {
             return Ok(Hit::NOTHING);
         };
-        let frame = live.renderer.render(
+        let frame = live.renderer.render_for_picking(
             &live.scene.prepared,
             camera,
-            Marked::Nothing,
-            Hovered::Nothing,
             &live.scene.visibility,
         )?;
-        Ok(frame.hit_at(x, y))
+        Ok(frame.pointer_hit(x, y, live.egui.pixels_per_point()))
     }
 
     /// Chooses the definition a list row names, if the picture has one there.
@@ -8354,6 +8322,92 @@ mod tests {
             })
             .expect("the document names an edge at a cap");
         edge_with_bounding_face(picture, edge)
+    }
+
+    #[test]
+    fn aperture_box_selects_six_outlines_and_three_creases_without_rotation() {
+        let Some((_directory, scene)) = native_plate_with_named_sweep_edges() else {
+            return;
+        };
+        let mut renderer = renderer_or_skip!();
+        let picture = std::sync::Arc::new(scene.snapshot);
+        let prepared = renderer
+            .prepare(std::sync::Arc::clone(&picture))
+            .expect("uploads");
+        let visibility = Visibility::new(&picture);
+        let (lo, hi) = picture.bounds().expect("plate bounds");
+        let far = [lo[0], hi[1], lo[2]];
+        assert_eq!(picture.edge_count(), 12);
+        for scale in [1u32, 2] {
+            let side = 640 * scale;
+            let mut camera = ferritecad_viewport::Camera::new();
+            camera.resize(side, side);
+            camera.frame((lo, hi)).expect("frames");
+            camera.look_from(ferritecad_viewport::StandardView::Isometric);
+            let frame = renderer
+                .render_for_picking(&prepared, &camera, &visibility)
+                .expect("renders");
+            let mut samples = vec![Vec::new(); 12];
+            let mut corners = std::collections::BTreeSet::new();
+            for y in 0..side {
+                for x in 0..side {
+                    let vertex = frame.vertex_at(x, y);
+                    if vertex != ferritecad_viewport::VertexPickId::NOTHING {
+                        let hit = frame.pointer_hit(x, y, scale as f32);
+                        assert_eq!(hovered_at(hit), Hovered::Vertex(vertex));
+                        assert_eq!(
+                            selection_at(
+                                hit,
+                                &picture,
+                                &scene.faces,
+                                &scene.edges,
+                                &scene.vertices
+                            )
+                            .marked(),
+                            Marked::Vertex(vertex)
+                        );
+                        corners.insert(vertex.to_raw());
+                    }
+                    let id = frame.edge_at(x, y);
+                    if id != EdgePickId::NOTHING {
+                        samples[id.to_raw() as usize - 1].push((x, y));
+                    }
+                }
+            }
+            let mut counts = [0; 3];
+            for (ordinal, pixels) in samples.iter().enumerate() {
+                let edge = picture.edge_of(0, ordinal).expect("plate edge");
+                let (a, b) = picture.bounds_of_edge(edge).expect("edge bounds");
+                // The three edges incident on the far corner are behind the box.
+                if (0..3).all(|i| a[i] == far[i] || b[i] == far[i]) {
+                    assert!(pixels.is_empty(), "hidden {edge:?} at {scale}x: {pixels:?}");
+                    counts[0] += 1;
+                    continue;
+                }
+                assert!(!pixels.is_empty(), "missing {edge:?} at {scale}x");
+                let (x, y) = pixels[pixels.len() / 2];
+                let offset = 3 * scale;
+                let mut outside = false;
+                for (px, py) in [
+                    (x - offset, y),
+                    (x + offset, y),
+                    (x, y - offset),
+                    (x, y + offset),
+                ] {
+                    outside |= frame.pick_at(px, py) == PickId::NOTHING;
+                    let hit = frame.pointer_hit(px, py, scale as f32);
+                    assert_eq!(hovered_at(hit), Hovered::Edge(edge));
+                    assert_eq!(
+                        selection_at(hit, &picture, &scene.faces, &scene.edges, &scene.vertices)
+                            .marked(),
+                        Marked::Edge(edge)
+                    );
+                }
+                counts[if outside { 1 } else { 2 }] += 1;
+            }
+            assert_eq!(counts, [3, 6, 3]);
+            assert_eq!(corners.len(), 7, "{scale}x {corners:?}");
+        }
     }
 
     #[test]

@@ -27,7 +27,7 @@ use ferritecad_viewport::{
     SnapshotBuilder, StandardView, VERTEX_FLOATS, Visibility,
 };
 use ferritecad_viewport_gpu::{
-    Frame, Renderer, VERTEX_MARK_RADIUS_PIXELS, VERTEX_PICK_RADIUS_PIXELS,
+    Frame, INSPECTION_VERTEX_HALF_WIDTH_PIXELS, Renderer, VERTEX_MARK_RADIUS_PIXELS,
 };
 
 /// A renderer, or a reason to stop.
@@ -6348,8 +6348,8 @@ fn every_corner_of_the_picture_can_be_had_as_its_own_identity() {
                     )
                 })
                 .any(|(cx, cy)| {
-                    x.abs_diff(cx) <= VERTEX_PICK_RADIUS_PIXELS as u32 + 1
-                        && y.abs_diff(cy) <= VERTEX_PICK_RADIUS_PIXELS as u32 + 1
+                    x.abs_diff(cx) <= INSPECTION_VERTEX_HALF_WIDTH_PIXELS as u32 + 1
+                        && y.abs_diff(cy) <= INSPECTION_VERTEX_HALF_WIDTH_PIXELS as u32 + 1
                 });
             assert!(
                 near,
@@ -6682,7 +6682,7 @@ fn the_aperture_is_the_declared_radius_and_sits_on_the_shared_projection() {
 
     // A square of the declared radius about a centre, so its span is twice the
     // radius, to within the pixel the rasteriser rounds to.
-    let want = (VERTEX_PICK_RADIUS_PIXELS * 2.0).round() as u32;
+    let want = (INSPECTION_VERTEX_HALF_WIDTH_PIXELS * 2.0).round() as u32;
     for (axis, span) in [("x", max_x - min_x), ("y", max_y - min_y)] {
         assert!(
             span.abs_diff(want) <= 1,
