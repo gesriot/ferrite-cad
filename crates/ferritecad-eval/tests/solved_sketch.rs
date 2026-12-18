@@ -755,7 +755,7 @@ fn a_build_with_no_solver_refuses_before_the_kernel() {
 }
 
 #[test]
-fn a_conflict_is_named_in_the_documents_own_constraint_identifiers() {
+fn a_conflict_names_the_widths_and_preserves_the_stored_identifiers() {
     solver_or_skip!();
 
     let dir = tempfile::tempdir().expect("temp dir");
@@ -792,23 +792,15 @@ fn a_conflict_is_named_in_the_documents_own_constraint_identifiers() {
     );
 
     let message = error.to_string();
-    // Whichever of the two widths the solver blames, it must blame it by the
-    // identifier the document stores, and one of them must be the new one or
-    // the one it contradicts.
-    let named = [ids[9], contradiction]
-        .iter()
-        .any(|id| message.contains(&id.to_string()));
-    assert!(
-        named,
-        "the conflict must name a stored constraint identifier: {message}"
+    let conflict = ferritecad_eval::SketchConflict::of(&error).expect("stored conflict");
+    let blamed: Vec<_> = conflict.constraints().iter().map(|c| c.id()).collect();
+    assert_eq!(blamed, [ids[9], contradiction]);
+    assert_eq!(
+        message,
+        "constraint problem: Sketch \"Profile\" has constraints that disagree: \
+         Distance 60 mm between Line 1.start and Line 1.end, \
+         Distance 75 mm between Line 1.start and Line 1.end"
     );
-
-    for forbidden in ["PointId", "ConstraintId", "ordinal", "session"] {
-        assert!(
-            !message.contains(forbidden),
-            "the diagnosis published {forbidden}, which means nothing outside one solve: {message}"
-        );
-    }
 
     assert_eq!(
         kernel.extrude_count(),
