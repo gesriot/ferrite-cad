@@ -120,3 +120,36 @@ pub(super) fn controls(
         }
     }
 }
+
+pub(super) fn rectangle(
+    ui: &mut egui::Ui,
+    draft: &mut Draft,
+    first: ferritecad_document::Point2,
+    fields: &mut Option<[String; 2]>,
+) {
+    ui.label("Pick the opposite corner or enter sizes.");
+    let focus = fields.is_none();
+    let sizes = fields.get_or_insert_with(Default::default);
+    let mut enter = false;
+    for (i, label) in ["Width", "Height"].iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.add_sized([45., 18.], egui::Label::new(*label));
+            let input = ui.add(
+                egui::TextEdit::singleline(&mut sizes[i])
+                    .desired_width(80.)
+                    .interactive(ui.is_enabled()),
+            );
+            if focus && i == 0 && ui.is_enabled() {
+                input.request_focus();
+            }
+            enter |= input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.label("mm");
+        });
+    }
+    if (ui.button("Place rectangle").clicked() || enter) && ui.is_enabled() {
+        draft.sized_rectangle(first, sizes);
+        if draft.pending.is_none() {
+            *fields = None;
+        }
+    }
+}

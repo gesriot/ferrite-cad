@@ -8,6 +8,7 @@ mod integration;
 mod paint;
 mod prediction;
 mod rules;
+mod shapes;
 mod snapping;
 #[cfg(test)]
 pub(crate) use integration::apply_viewport_input;
@@ -40,6 +41,7 @@ pub(crate) struct Editor {
     snapped: Option<Point2>,
     hovered: Option<Selection>,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
+    rectangle_fields: Option<[String; 2]>,
     value_field: Option<(StableEntityId, f64, String)>,
     status: String,
     can_apply: bool,
@@ -222,7 +224,8 @@ impl Editor {
         };
         let pending = match draft.pending {
             Some(Pending::Line { first, last, .. }) => vec![first, last],
-            Some(Pending::Circle(center)) => vec![center],
+            Some(Pending::Circle(center) | Pending::Rectangle(center)) => vec![center],
+            Some(Pending::Arc { first, second }) => std::iter::once(first).chain(second).collect(),
             None => Vec::new(),
         };
         let object = geometry::snap(
@@ -242,7 +245,7 @@ impl Editor {
         if click {
             match draft.tool {
                 Tool::Select => draft.select(self.hovered, shift),
-                Tool::Line | Tool::Circle | Tool::Point => draft.click(point),
+                _ => draft.click(point),
             }
         }
     }
@@ -293,31 +296,59 @@ impl Editor {
                 ui.label(format!("Plane: {}", draft.planes[draft.plane].name));
             }
             ui.horizontal_wrapped(|ui| {
-                for tool in [Tool::Select, Tool::Line, Tool::Circle, Tool::Point] {
+                for tool in [
+                    Tool::Select,
+                    Tool::Line,
+                    Tool::Circle,
+                    Tool::Point,
+                    Tool::Rectangle,
+                    Tool::ThreePointArc,
+                    Tool::CenterArc,
+                ] {
                     if ui
                         .selectable_value(&mut draft.tool, tool, tool.label())
                         .changed()
                     {
                         draft.pending = None;
+                        draft.message.clear();
                     }
                 }
             });
-            egui::ComboBox::from_label("Grid")
-                .selected_text(self.snapping.grid.label())
-                .show_ui(ui, |ui| {
-                    for (value, label) in crate::sketch::grid::Snap::CHOICES {
-                        ui.selectable_value(&mut self.snapping.grid, value, label);
-                    }
-                });
-            egui::ComboBox::from_label("Guides")
-                .selected_text(self.snapping.guides.label())
-                .show_ui(ui, |ui| {
-                    for (value, label) in crate::sketch::guide::Mode::CHOICES {
-                        ui.selectable_value(&mut self.snapping.guides, value, label);
-                    }
-                });
-            constraint_panel::controls(ui, draft, &mut self.value_field);
-            ui.checkbox(&mut draft.construction, "Construction");
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_label("Grid")
+                    .width(75.)
+                    .selected_text(self.snapping.grid.label())
+                    .show_ui(ui, |ui| {
+                        for (value, label) in crate::sketch::grid::Snap::CHOICES {
+                            ui.selectable_value(&mut self.snapping.grid, value, label);
+                        }
+                    });
+                egui::ComboBox::from_label("Guides")
+                    .width(100.)
+                    .selected_text(self.snapping.guides.label())
+                    .show_ui(ui, |ui| {
+                        for (value, label) in crate::sketch::guide::Mode::CHOICES {
+                            ui.selectable_value(&mut self.snapping.guides, value, label);
+                        }
+                    });
+            });
+            let placing = if let Some(Pending::Rectangle(first)) = draft.pending {
+                constraint_panel::rectangle(ui, draft, first, &mut self.rectangle_fields);
+                true
+            } else {
+                self.rectangle_fields = None;
+                if let Some(prompt) = draft.prompt() {
+                    ui.label(prompt);
+                }
+                constraint_panel::controls(ui, draft, &mut self.value_field);
+                false
+            };
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut draft.construction, "Construction");
+                if ui.button("Look at sketch").clicked() {
+                    self.look = true;
+                }
+            });
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
@@ -355,15 +386,13 @@ impl Editor {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                     draft.escape();
                 }
-                if [egui::Key::Delete, egui::Key::Backspace]
-                    .iter()
-                    .any(|key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, *key)))
+                if !placing
+                    && [egui::Key::Delete, egui::Key::Backspace]
+                        .iter()
+                        .any(|key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, *key)))
                 {
                     draft.delete();
                 }
-            }
-            if ui.button("Look at sketch").clicked() {
-                self.look = true;
             }
             let (added, removed, changed) = draft.counts();
             let count = draft.state.curves.len();
@@ -392,7 +421,12 @@ impl Editor {
             }
             ui.horizontal(|ui| {
                 finish = ui
-                    .add_enabled(self.can_apply, egui::Button::new("Finish"))
+                    .add_enabled(
+                        self.can_apply
+                            && !placing
+                            && !matches!(draft.pending, Some(Pending::Arc { .. })),
+                        egui::Button::new("Finish"),
+                    )
                     .clicked();
                 cancel = ui.button("Cancel").clicked();
             });

@@ -773,6 +773,14 @@ fn existing_arcs_can_be_selected_toggled_deleted_and_undone_through_widgets() {
     enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
     let mut ui = Ui::new(&mut w);
     click(&mut w, point(10., 0.), false);
+    assert_eq!(
+        draft(&w).state.selected,
+        vec![Selection::Point(SketchPointRef::new(
+            arc.id,
+            ferritecad_document::SketchPointSelector::Start,
+        ))]
+    );
+    click(&mut w, geometry::polar(point(0., 0.), 10., -1.), false);
     assert_eq!(draft(&w).state.selected, vec![Selection::Curve(arc.id)]);
     ui.press(&mut w, "Construction", true);
     assert_eq!(
