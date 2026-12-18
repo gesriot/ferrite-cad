@@ -45,6 +45,8 @@
 //! circle and arc geometry.
 
 mod names;
+use ferritecad_document::SketchUnits;
+pub use names::Names as SketchLabels;
 use names::Names;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,19 +81,20 @@ use ferritecad_types::{CadError, ObjectId, Result, StableEntityId, Tolerance, no
 /// and nothing downstream gets a second chance to build it: a conflict makes
 /// no profile, no solid and no scene for it to travel in.
 pub(crate) fn solved(sketch: &Sketch, id: ObjectId) -> Result<Option<(Sketch, SketchSolveReport)>> {
-    solved_at(sketch, id, Tolerance::default())
+    solved_at(sketch, id, Tolerance::default(), SketchUnits::default())
 }
 
 pub(crate) fn solved_at(
     sketch: &Sketch,
     id: ObjectId,
     tolerance: Tolerance,
+    units: SketchUnits,
 ) -> Result<Option<(Sketch, SketchSolveReport)>> {
     if sketch.constraints.is_empty() {
         return Ok(None);
     }
 
-    let translation = Translation::read_at(sketch, tolerance)?;
+    let translation = Translation::read_at(sketch, tolerance, units)?;
     let outcome =
         solver::solve(translation.stated()).map_err(|error| translation.refusal(&error))?;
     translation.interpret(sketch, id, outcome).map(Some)
@@ -109,7 +112,16 @@ pub struct SketchDrag {
 impl SketchDrag {
     /// Capture the drawing at press time and diagnose its constraints before the first sample.
     pub fn begin(sketch: Sketch, id: ObjectId, point: SketchPointRef) -> Result<Self> {
-        let translation = Translation::read(&sketch)?;
+        Self::begin_with_units(sketch, id, point, SketchUnits::default())
+    }
+
+    pub fn begin_with_units(
+        sketch: Sketch,
+        id: ObjectId,
+        point: SketchPointRef,
+        units: SketchUnits,
+    ) -> Result<Self> {
+        let translation = Translation::read_at(&sketch, Tolerance::default(), units)?;
         let solver_point = translation.point_of.get(&point).copied().ok_or_else(|| {
             CadError::constraint(format!(
                 "This sketch has no draggable point {}",
@@ -155,9 +167,15 @@ impl SketchDrag {
 pub struct SketchSolveReport {
     degrees_of_freedom: usize,
     redundant: Vec<StableEntityId>,
+    redundant_labels: Vec<String>,
 }
 
 impl SketchSolveReport {
+    /// Display labels in the same order as the stable constraint IDs.
+    pub fn redundant_labels(&self) -> &[String] {
+        &self.redundant_labels
+    }
+
     /// How much freedom the drawing has left. Zero means it cannot move.
     pub fn degrees_of_freedom(&self) -> usize {
         self.degrees_of_freedom
@@ -494,13 +512,14 @@ impl Translation {
     /// deciding that the user meant them to be coincident, which is a thing
     /// the user says with a constraint and which this file must never say on
     /// their behalf. It is also why `Coincident` exists.
+    #[cfg(test)]
     fn read(sketch: &Sketch) -> Result<Self> {
-        Self::read_at(sketch, Tolerance::default())
+        Self::read_at(sketch, Tolerance::default(), SketchUnits::default())
     }
 
-    fn read_at(sketch: &Sketch, tolerance: Tolerance) -> Result<Self> {
+    fn read_at(sketch: &Sketch, tolerance: Tolerance, units: SketchUnits) -> Result<Self> {
         let mut arc_of = BTreeMap::new();
-        let names = Names::new(sketch);
+        let names = Names::from_parts(&sketch.curves, &sketch.constraints, units);
         let mut stated = solver::Sketch::new();
         let mut point_of = BTreeMap::new();
         let mut point_ref = BTreeMap::new();
@@ -757,9 +776,14 @@ impl Translation {
             // sketch fully constrained, because nothing here says so at all;
             // it says how much freedom is left, and lets a reader conclude it.
             solver::Outcome::Solved(solution) => {
+                let redundant = self.named_in_document_order(sketch, solution.redundant())?;
                 let report = SketchSolveReport {
                     degrees_of_freedom: solution.degrees_of_freedom(),
-                    redundant: self.named_in_document_order(sketch, solution.redundant())?,
+                    redundant_labels: redundant
+                        .iter()
+                        .map(|id| self.names.constraint(*id).to_owned())
+                        .collect(),
+                    redundant,
                 };
                 Ok((self.apply(sketch, &solution)?, report))
             }
@@ -1190,9 +1214,80 @@ mod tests {
             labels,
             [
                 "Horizontal on Line 3",
-                "Coincident Point 1 and Line 3.start",
-                "Parallel on Line 3.end to Line 3.start and Line 2"
+                "Coincident: Point 1, Line 3 start",
+                "Parallel on Line 3 end to Line 3 start and Line 2"
             ]
+        );
+    }
+
+    #[test]
+    fn deleting_line_two_renumbers_the_third_without_retargeting_or_moving_it() {
+        use SketchPointSelector::{End, Start};
+        let [a, b, c, d] = std::array::from_fn(|_| StableEntityId::new());
+        let mut drawing = sketch(
+            vec![
+                line(a, (0., 0.), (1., 0.)),
+                line(b, (1., 0.), (1., 1.)),
+                line(c, (1., 1.), (0., 2.)),
+                line(d, (0., 1.), (0., 0.)),
+            ],
+            vec![rule(SketchConstraintRule::Horizontal {
+                a: at(c, Start),
+                b: at(c, End),
+            })],
+        );
+        let original = drawing.clone();
+        let constraint = drawing.constraints[0].id;
+        assert_eq!(
+            Names::new(&drawing).constraint(constraint),
+            "Horizontal on Line 3"
+        );
+        drawing.curves.remove(1);
+        assert_eq!(
+            Names::new(&drawing).constraint(constraint),
+            "Horizontal on Line 2"
+        );
+        assert_eq!(drawing.constraints, original.constraints);
+        if solver::is_available() {
+            let id = ObjectId::new();
+            let solve = |s| solved(s, id).expect("solves").expect("constrained").0;
+            let mut expected = solve(&original);
+            assert_ne!(expected.curves[2], original.curves[2]);
+            expected.curves.remove(1);
+            assert_eq!(solve(&drawing), expected);
+        }
+    }
+
+    #[test]
+    fn dimensions_use_the_same_short_values_as_the_drawing() {
+        let [a, b] = std::array::from_fn(|_| StableEntityId::new());
+        let segment = |id| {
+            SketchSegmentRef::new(
+                at(id, SketchPointSelector::Start),
+                at(id, SketchPointSelector::End),
+            )
+        };
+        let drawing = sketch(
+            vec![line(a, (0., 0.), (1., 0.)), line(b, (0., 0.), (1., 1.))],
+            vec![],
+        );
+        let names = Names::new(&drawing);
+        assert_eq!(
+            names.rule(&SketchConstraintRule::DirectedAngle {
+                a: segment(a),
+                b: segment(b),
+                angle: ferritecad_document::Expression::constant(30_f64.to_radians())
+                    .expect("angle")
+            }),
+            "Directed angle 30° from Line 1 to Line 2"
+        );
+        assert_eq!(
+            names.rule(&SketchConstraintRule::Distance {
+                a: segment(a).from,
+                b: segment(a).to,
+                distance: ferritecad_document::Expression::constant(0.1 + 0.2).expect("distance")
+            }),
+            "Distance 0.3 mm between Line 1 start and Line 1 end"
         );
     }
 
@@ -2294,6 +2389,7 @@ mod tests {
     fn the_debug_of_a_report_publishes_no_transient_identifier() {
         let (sketch, translation, ids) = four_constraints();
         let report = SketchSolveReport {
+            redundant_labels: Vec::new(),
             degrees_of_freedom: 3,
             redundant: translation
                 .named_in_document_order(&sketch, &[stated_at(&translation, 1)])
@@ -2310,10 +2406,12 @@ mod tests {
     #[test]
     fn under_constrained_is_read_from_the_freedom_and_not_stored_beside_it() {
         let none = SketchSolveReport {
+            redundant_labels: Vec::new(),
             degrees_of_freedom: 0,
             redundant: Vec::new(),
         };
         let some = SketchSolveReport {
+            redundant_labels: Vec::new(),
             degrees_of_freedom: 1,
             redundant: Vec::new(),
         };

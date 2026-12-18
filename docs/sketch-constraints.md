@@ -4,6 +4,9 @@ Choose **Edit sketch…** in Model. Select geometry in the drawing, using Shift-
 for the second operand. A disabled button explains which selection it needs. Adding
 a constraint selects its marker or dimension. Select the operands again to add another.
 
+Details shows the selected item’s label above its UUID. Labels follow storage order
+within each curve kind and can shift after a deletion, so always use UUIDs for references.
+
 ## Rules and CLI fields
 
 The table lists the buttons and the matching `rule` object in an `add_constraint`
@@ -58,9 +61,9 @@ prevent the sketch from solving. Independent objects keep building.
 
 ## Values and solver feedback
 
-Select a dimension label, enter **Value** and press **Set** or Enter. Lengths use
-millimetres and angles use degrees. A new dimension starts with the measured draft
-value. Submit the field before changing selection. **Diameter (Ø)** changes how a
+Dimension labels use the document’s display units. Select a label, enter **Value**
+in millimetres or degrees as marked and press **Set** or Enter. A new dimension
+starts with the measured draft value. Submit the field before changing selection. **Diameter (Ø)** changes how a
 radius is displayed and entered. Reopening reads the stored radius in **Radius (R)**.
 A parameter expression is read-only here. Edit its source in [Parameters](expressions.md#in-the-window).
 

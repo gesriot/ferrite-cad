@@ -910,14 +910,8 @@ fn solve_page_input(
 #[test]
 fn sketch_report_pages_keep_the_original_columns_rows_and_glyph_positions() {
     let reasons = [
-        crate::RedundantExplanation {
-            identifier: "one repeated constraint",
-            says: "First repetition",
-        },
-        crate::RedundantExplanation {
-            identifier: "second redundant constraint",
-            says: "Second repetition",
-        },
+        "First repetition".to_owned(),
+        "Second repetition".to_owned(),
     ];
     let names: Vec<_> = (0..18)
         .map(|n| format!("Sketch {n} on a separate work plane\nwith a second line"))

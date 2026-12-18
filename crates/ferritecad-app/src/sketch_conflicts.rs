@@ -27,7 +27,10 @@ pub(crate) fn attach(source: &mut Source, conflicts: &[SketchConflict]) {
             let constraints: Vec<_> = conflict
                 .constraints()
                 .iter()
-                .map(|c| ConstraintWords::of(c.id(), c.rule()))
+                .map(|c| ConstraintWords {
+                    identifier: c.id().to_string(),
+                    says: c.label().to_owned(),
+                })
                 .collect();
             Conflict {
                 sketch: conflict.sketch(),

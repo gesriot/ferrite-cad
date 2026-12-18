@@ -378,6 +378,89 @@ fn check_rectangle(starts: &[[f64; 2]], ends: &[[f64; 2]], width: f64, height: f
 }
 
 #[test]
+fn inspect_labels_follow_document_units_without_changing_ids() -> ferritecad_types::Result<()> {
+    use ferritecad_types::{Transform, Unit};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("inches.fcad");
+    let mut doc = Document::create_with(&path, Unit::Inch, Unit::Degree)?;
+    let plane = ObjectId::new();
+    let sketch = ObjectId::new();
+    let id = StableEntityId::new();
+    let constraint = StableEntityId::new();
+    doc.write(|w| {
+        w.put_object(
+            plane,
+            None,
+            0,
+            Some("XY"),
+            &ObjectPayload::DatumPlane(DatumPlane::Fixed {
+                placement: Transform::IDENTITY,
+            }),
+        )?;
+        w.put_object(
+            sketch,
+            None,
+            1,
+            Some("Drawing"),
+            &ObjectPayload::Sketch(Sketch {
+                plane,
+                curves: vec![SketchCurve {
+                    id,
+                    construction: false,
+                    geometry: SketchGeometry::Line {
+                        start: Point2::new(0., 0.)?,
+                        end: Point2::new(25.4, 0.)?,
+                    },
+                }],
+                constraints: [(constraint, 25.4), (StableEntityId::new(), 50.8)]
+                    .into_iter()
+                    .map(|(id_constraint, value)| SketchConstraint {
+                        id: id_constraint,
+                        rule: SketchConstraintRule::Distance {
+                            a: SketchPointRef::new(id, SketchPointSelector::Start),
+                            b: SketchPointRef::new(id, SketchPointSelector::End),
+                            distance: constant(value),
+                        },
+                    })
+                    .collect(),
+            }),
+        )?;
+        w.add_dependency(Dependency {
+            dependent: sketch,
+            dependency: plane,
+            role: DependencyRole::Plane,
+        })
+    })?;
+    doc.close()?;
+    let before = std::fs::read(&path)?;
+    let inspection = inspect(&path);
+    let drawing = &inspection["sketches"][0];
+    assert_eq!(drawing["curves"][0]["label"], "Line 1");
+    assert_eq!(drawing["curves"][0]["curve_id"], id.to_string());
+    assert_eq!(
+        drawing["constraints"][0]["label"],
+        "Distance 1 in between Line 1 start and Line 1 end"
+    );
+    assert_eq!(
+        drawing["constraints"][0]["constraint_id"],
+        constraint.to_string()
+    );
+    if native() {
+        let message = inspection["rebuild"]["failed"][0]["message"]
+            .as_str()
+            .expect("conflict");
+        for c in drawing["constraints"].as_array().expect("constraints") {
+            assert!(
+                message.contains(c["label"].as_str().expect("label")),
+                "{message}"
+            );
+        }
+    }
+    assert_eq!(before, std::fs::read(path)?);
+    Ok(())
+}
+
+#[test]
 fn native_dimension_pin_and_equality_replacements_publish_the_solved_geometry() {
     if !native() {
         return;
@@ -818,8 +901,8 @@ fn native_conflicting_constraints_fail_the_sketch_and_skip_its_dependents_atomic
     let message = refusal["error"]["message"].as_str().expect("diagnosis");
     assert!(
         message.contains("Sketch \"Profile\" has constraints that disagree:")
-            && message.contains("Distance 60 mm between Line 1.start and Line 1.end")
-            && message.contains("Distance 30 mm between Line 1.start and Line 1.end"),
+            && message.contains("Distance 60 mm between Line 1 start and Line 1 end")
+            && message.contains("Distance 30 mm between Line 1 start and Line 1 end"),
         "{message}"
     );
     assert!(

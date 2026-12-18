@@ -46,6 +46,22 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn draw_details(&self, ui: &mut egui::Ui) {
+        let Some(draft) = &self.draft else { return };
+        let state = &draft.state;
+        let Some(&selection) = state.selected.last() else {
+            return;
+        };
+        let labels = draft.labels();
+        let (label, id) = match selection {
+            Selection::Curve(id) => (labels.curve(id).to_owned(), id),
+            Selection::Point(p) => (labels.point(p), p.curve),
+            Selection::Constraint(id) => (labels.constraint(id).to_owned(), id),
+        };
+        ui.label(label);
+        ui.monospace(id.to_string());
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.draft.is_some()
     }
@@ -99,6 +115,7 @@ impl Editor {
                     stored,
                     id,
                     object.name.as_deref().unwrap_or("Sketch"),
+                    source.sketch_units,
                 ) {
                     Ok(answer) => (answer.map(|(_, report)| report), String::new()),
                     Err(reason) => (None, reason),
@@ -127,7 +144,7 @@ impl Editor {
         draft.state.constraints = stored.constraints.clone();
         draft.original = Some(stored.clone());
         draft.open_curves(curves);
-        self.open(path, source.version, draft);
+        self.open(path, source, draft);
         true
     }
 
@@ -146,7 +163,7 @@ impl Editor {
         }
         self.open(
             path,
-            source.version,
+            source,
             Draft::new(
                 crate::object_names::next(&source.objects, "Sketch"),
                 planes,
@@ -156,7 +173,9 @@ impl Editor {
         true
     }
 
-    fn open(&mut self, path: &Path, version: DocumentVersion, draft: Draft) {
+    fn open(&mut self, path: &Path, source: &Source, mut draft: Draft) {
+        draft.units = source.sketch_units;
+        let version = source.version;
         *self = Self {
             draft: Some(draft),
             source: path.to_path_buf(),

@@ -53,7 +53,9 @@ pub use dirty::{DependentIndex, dirty_set};
 pub use document_graph::DocumentGraph;
 pub use plan::{RebuildPlan, plan_full_rebuild, plan_rebuild};
 pub use presentation::{PresentedCurve, SketchPresentation};
-pub use solve::{ConflictingConstraint, SketchConflict, SketchDrag, SketchSolveReport};
+pub use solve::{
+    ConflictingConstraint, SketchConflict, SketchDrag, SketchLabels, SketchSolveReport,
+};
 
 /// Solve a draft with the same translation and diagnostics as a rebuild.
 /// A drawing without constraints needs no solve and returns `Ok(None)`.
@@ -62,6 +64,15 @@ pub fn solve_sketch(
     id: ferritecad_types::ObjectId,
 ) -> ferritecad_types::Result<Option<(ferritecad_document::Sketch, SketchSolveReport)>> {
     solve::solved(sketch, id)
+}
+
+/// Solve a draft using its document's display units for diagnostics.
+pub fn solve_sketch_with_units(
+    sketch: &ferritecad_document::Sketch,
+    id: ferritecad_types::ObjectId,
+    units: ferritecad_document::SketchUnits,
+) -> ferritecad_types::Result<Option<(ferritecad_document::Sketch, SketchSolveReport)>> {
+    solve::solved_at(sketch, id, ferritecad_types::Tolerance::default(), units)
 }
 
 /// Whether this build can solve a constrained sketch at all.

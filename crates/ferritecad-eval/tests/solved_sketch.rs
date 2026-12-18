@@ -798,8 +798,8 @@ fn a_conflict_names_the_widths_and_preserves_the_stored_identifiers() {
     assert_eq!(
         message,
         "constraint problem: Sketch \"Profile\" has constraints that disagree: \
-         Distance 60 mm between Line 1.start and Line 1.end, \
-         Distance 75 mm between Line 1.start and Line 1.end"
+         Distance 60 mm between Line 1 start and Line 1 end, \
+         Distance 75 mm between Line 1 start and Line 1 end"
     );
 
     assert_eq!(

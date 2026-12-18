@@ -11,6 +11,7 @@ pub struct DocumentVersion {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExtrudeEditSource {
+    pub sketch_units: crate::SketchUnits,
     pub objects: Vec<ObjectRecord>,
     /// Saved parameter dependency rows, with their stated input slots.
     pub parameter_consumers: std::result::Result<Vec<ParameterConsumer>, String>,
@@ -39,6 +40,7 @@ impl ExtrudeEditSource {
     pub fn read(document: &Document) -> Result<Self> {
         let objects = document.objects()?;
         Ok(Self {
+            sketch_units: document.meta().into(),
             parameter_consumers: document
                 .dependencies()
                 .and_then(|edges| crate::parameters::consumers(&objects, &edges))

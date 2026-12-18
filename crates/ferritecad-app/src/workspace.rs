@@ -457,6 +457,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     // What is in the picture and what is chosen in it.
     ui.separator();
     ui.heading("Details");
+    sections.sketch.viewport.draw_details(ui);
     if let Some((_, navigation)) = &sections.model
         && let Some(key) = navigation.selected
         && let Some(row) = scene

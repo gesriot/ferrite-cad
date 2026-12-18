@@ -255,24 +255,14 @@ fn native_conflicting_sketch_opens_with_named_rules_and_an_unbuilt_dependent() {
         let EditChange::AddConstraint { constraint, .. } = change else {
             unreachable!();
         };
-        let words = crate::ConstraintWords::of(constraint.id, &constraint.rule);
-        assert_eq!(
-            words.says,
-            format!("Radius: curve {} has radius {radius} mm", circle)
-        );
-        assert!(
-            row.note
-                .contains(&format!("Radius {radius} mm on Circle 1")),
-            "{}",
-            row.note
-        );
-        for expected in [&words.says, &words.identifier] {
-            assert!(!row.note.contains(expected), "{}", row.note);
-            assert!(text.contains(expected), "{text} lacks {expected}");
-        }
+        let label = format!("Radius {radius} mm on Circle 1");
+        assert!(row.note.contains(&label), "{}", row.note);
+        assert!(!row.note.contains(&constraint.id.to_string()));
+        assert!(text.contains(&label), "{text} lacks {label}");
+        assert!(text.contains(&constraint.id.to_string()));
     }
     assert!(text.contains(&sketch.to_string()));
-    assert!(text.contains(&circle.to_string()));
+    assert!(!text.contains(&circle.to_string()));
     assert!(!text.contains("No solved constrained sketches"));
     assert_eq!(
         ferritecad_sketch_solver::native_solves(),
