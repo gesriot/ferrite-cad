@@ -262,6 +262,7 @@ fn slot_and_complementary_caps_keep_their_stored_ends_after_set_expression() -> 
             writeln!(table, "{row}")?;
         }
     }
+    writeln!(table, "{}", relations::slot_row()?)?;
     if let Some(dir) = std::env::var_os("FCAD_SWEEP_ARTIFACTS") {
         use std::io::Write as _;
         fs::File::create_new(Path::new(&dir).join("sketch-arcs.tsv"))?
@@ -537,3 +538,6 @@ fn cli_accepts_arc_point_references_across_the_angle_seam() -> TestResult {
     assert!((end_angle - TAU + 0.08f64.asin()).abs() < 1e-9);
     Ok(())
 }
+
+#[path = "relations.rs"]
+mod relations;

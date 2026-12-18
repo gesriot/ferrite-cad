@@ -69,7 +69,19 @@ enum {
    * refused. */
   FC_GCS_COLLINEAR = 10,
   /* Index into the separate arc array in circles[0]. */
-  FC_GCS_ARC_RADIUS = 11
+  FC_GCS_ARC_RADIUS = 11,
+  /* A line through points[0..1] touches circles[0]. */
+  FC_GCS_TANGENT_LINE = 12,
+  /* The two supporting circles touch on the initial branch. */
+  FC_GCS_TANGENT_CIRCLES = 13,
+  /* Both joints join points[0] and points[2]. Each pair of points gives
+   * the direction of a line or an arc radius at its end. */
+  FC_GCS_JOINT_PERPENDICULAR = 14,
+  FC_GCS_JOINT_PARALLEL = 15,
+  /* Reflect points[0] to points[1] across the axis through points[2..3]. */
+  FC_GCS_SYMMETRIC = 16,
+  /* Put points[0] halfway between points[1] and points[2]. */
+  FC_GCS_MIDPOINT = 17
 };
 
 /* One circle of the sketch: a centre that is one of the sketch's points, and a
@@ -96,12 +108,10 @@ typedef struct FcGcsArc {
 
 /* One constraint, fixed width so the layout is trivially stable.
  *
- * `points` holds up to four point indices and `circles` up to two circle
- * or arc indices according to kind; unused entries of either are -1. The two arrays are separate and
- * never stand in for one another: an index into one array read as an index
- * into the other would name real geometry of the wrong kind, and the system
- * would build and solve and be wrong. Every kind uses one array or the other
- * and the shim checks that the array it does not use is empty.
+ * `points` holds up to four point indices. `circles` holds up to two
+ * curve indices. Radius addresses the array specified by its kind. Tangency
+ * addresses circles followed by arcs, with a separate pair of point indices
+ * for a line. The shim requires -1 for every unused slot in both arrays.
  *
  * `value` carries a distance, a radius, an angle in radians, or the x of a Fixed;
  * `value2` the y of a Fixed. Every other kind leaves `value2` zero, and a

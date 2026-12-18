@@ -42,8 +42,8 @@ mod prepared;
 mod residual;
 
 pub use contract::{
-    Arc, ArcId, Circle, CircleId, Constraint, ConstraintId, Diagnosis, Outcome, PointId, Position,
-    Sketch, Solution,
+    Arc, ArcId, Circle, CircleId, CircularCurve, Constraint, ConstraintId, Diagnosis, Outcome,
+    PointId, Position, Sketch, Solution,
 };
 pub use error::{NativeFailure, NotFinite, SolverError, Unavailable};
 pub use planegcs::Drag;

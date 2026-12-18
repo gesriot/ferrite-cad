@@ -30,12 +30,28 @@ refuses the edit and names the arc. Arc points remain snap targets in the window
 | Collinear | Two lines, **Collinear** | Hold both lines on the same infinite line. Separate finite segments can stay apart. | `collinear`: segments `a`, `b` |
 | Radius | One circle, **Radius** or **Diameter** | Hold its radius. Diameter input of 17 mm stores a radius of 8.5 mm under the same rule. | `radius`: circle or arc UUID `curve`, length `radius` |
 | DirectedAngle | Two lines in order, **Angle** | Turn counterclockwise in sketch XY from the first directed segment to the second. | `directed_angle`: segments `a`, `b`, quantity `angle` |
+| Tangent | CLI only for now | Make two supporting curves tangent or join two ends smoothly. | `tangent` with curve UUIDs `curve_a`, `curve_b` or end points `a`, `b` |
+| Symmetric | CLI only for now | Reflect one point into the other across the line through the axis. | `symmetric` with points `a`, `b` and segment `axis` |
+| Midpoint | CLI only for now | Place a point halfway between the ends of a segment. | `midpoint` with `point` and `segment` |
 
 The viewport uses each line's stored direction. The CLI can reverse either segment
 by exchanging its ends. Swapping the operands negates the angle; reversing one vector
 changes it by half a turn. The signed angle is stored in radians in (−π, π]. An input of
 −180° means +180°. Values beyond a half turn in either direction and degenerate vectors
 are refused. A directed sketch angle and the extent of a Revolve are separate dimensions.
+
+Use curve UUIDs for a line with a circle or arc, or for any pair of circles and
+arcs. This form uses the infinite line and the full supporting circles. The point
+of contact can fall outside the drawn portion. For two circular curves, the solver
+chooses internal tangency if the initial centre distance is less than the larger
+radius. Equality and greater distances select external tangency. The solution must
+keep that choice.
+
+For a joint, name `start` or `end` on each of two different lines or arcs.
+The joint already includes coincidence. A line meets an arc at right angles
+to its radius. Two arcs have parallel radii at the joint, and two lines share
+a direction up to reversal. Use just one pair of operands per `tangent` rule.
+The point references in `inspect --json` use `curve_id` where edit requests use `curve`.
 
 Inspect a sketch with `ferritecad inspect source.fcad --json`. Send the change with
 `ferritecad edit source.fcad --expect-version HASH --request changes.json -o copy.fcad`.
