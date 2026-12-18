@@ -628,11 +628,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 let ferritecad_document::ObjectPayload::Sketch(sketch) = object.payload else {
                     return None;
                 };
-                let labels = ferritecad_eval::SketchLabels::from_parts(
-                    &sketch.curves,
-                    &sketch.constraints,
-                    source.sketch_units,
-                );
+                let labels = ferritecad_document::SketchLabels::new(&sketch, source.sketch_units);
                 Some(Sketch {
                     sketch_id: object.id,
                     plane_id: sketch.plane,

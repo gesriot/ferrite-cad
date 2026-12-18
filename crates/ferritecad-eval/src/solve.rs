@@ -44,16 +44,11 @@
 //! across untouched. Only the temporary clone receives the solved point,
 //! circle and arc geometry.
 
-mod names;
-use ferritecad_document::SketchUnits;
-pub use names::Names as SketchLabels;
-use names::Names;
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferritecad_document::{
-    Point2, Sketch, SketchConstraint, SketchConstraintRule, SketchGeometry, SketchPointRef,
-    SketchPointSelector, SketchSegmentRef, SketchTangency,
+    Point2, Sketch, SketchConstraint, SketchConstraintRule, SketchGeometry, SketchLabels as Names,
+    SketchPointRef, SketchPointSelector, SketchSegmentRef, SketchTangency, SketchUnits,
 };
 use ferritecad_sketch_solver as solver;
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId, Tolerance, normalize_f64};
@@ -513,7 +508,7 @@ impl Translation {
 
     fn read_at(sketch: &Sketch, tolerance: Tolerance, units: SketchUnits) -> Result<Self> {
         let mut arc_of = BTreeMap::new();
-        let names = Names::from_parts(&sketch.curves, &sketch.constraints, units);
+        let names = Names::new(sketch, units);
         let mut stated = solver::Sketch::new();
         let mut point_of = BTreeMap::new();
         let mut point_ref = BTreeMap::new();
@@ -680,8 +675,8 @@ impl Translation {
                     },
                     (None, None) => {
                         return Err(CadError::constraint(format!(
-                            "constraint {} needs at least one circle or arc for tangency",
-                            constraint.id
+                            "{}. Tangency requires at least one circle or arc",
+                            self.names.constraint(constraint.id)
                         )));
                     }
                 }
@@ -1010,6 +1005,14 @@ impl Translation {
                 "this sketch carries {} constraint(s) and {unavailable}",
                 self.constraint_ref.len()
             )),
+            solver::SolverError::UnknownCircle { constraint, .. } => CadError::constraint(format!(
+                "{}. The circle is missing from the solver input",
+                self.name(*constraint)
+            )),
+            solver::SolverError::UnknownArc { constraint, .. } => CadError::constraint(format!(
+                "{}. The arc is missing from the solver input",
+                self.name(*constraint)
+            )),
             solver::SolverError::UnknownPoint { constraint, point } => {
                 CadError::constraint(format!(
                     "constraint {} names {}, which the solver was not told about",
@@ -1042,8 +1045,7 @@ impl Translation {
                 self.name(*constraint)
             )),
             solver::SolverError::DegenerateVector(constraint) => CadError::constraint(format!(
-                "constraint {} is measured against a vector of no length, which has no \
-                 direction (a directed angle and a collinearity both need one)",
+                "{}. The selected vector has no length and cannot define a direction",
                 self.name(*constraint)
             )),
             solver::SolverError::Native(failure) => {
@@ -1257,7 +1259,7 @@ mod tests {
                 }),
             ],
         );
-        let names = Names::new(&s);
+        let names = Names::new(&s, SketchUnits::default());
         let labels: Vec<_> = s
             .constraints
             .iter()
@@ -1292,12 +1294,12 @@ mod tests {
         let original = drawing.clone();
         let constraint = drawing.constraints[0].id;
         assert_eq!(
-            Names::new(&drawing).constraint(constraint),
+            Names::new(&drawing, SketchUnits::default()).constraint(constraint),
             "Horizontal on Line 3"
         );
         drawing.curves.remove(1);
         assert_eq!(
-            Names::new(&drawing).constraint(constraint),
+            Names::new(&drawing, SketchUnits::default()).constraint(constraint),
             "Horizontal on Line 2"
         );
         assert_eq!(drawing.constraints, original.constraints);
@@ -1324,7 +1326,7 @@ mod tests {
             vec![line(a, (0., 0.), (1., 0.)), line(b, (0., 0.), (1., 1.))],
             vec![],
         );
-        let names = Names::new(&drawing);
+        let names = Names::new(&drawing, SketchUnits::default());
         assert_eq!(
             names.rule(&SketchConstraintRule::DirectedAngle {
                 a: segment(a),
@@ -1342,6 +1344,63 @@ mod tests {
             }),
             "Distance 0.3 mm between Line 1 start and Line 1 end"
         );
+    }
+
+    #[test]
+    fn tangency_refusals_name_the_circular_operand_without_solver_ids() {
+        let [a, b, c] = std::array::from_fn(|_| StableEntityId::new());
+        let circle = |id, x| SketchCurve {
+            id,
+            construction: true,
+            geometry: SketchGeometry::Circle {
+                center: Point2::new(x, 2.).expect("finite"),
+                radius: 2.,
+            },
+        };
+        let arc = SketchCurve {
+            id: c,
+            construction: true,
+            geometry: SketchGeometry::Arc {
+                center: Point2::new(3., 2.).expect("finite"),
+                radius: 2.,
+                start_angle: 0.,
+                end_angle: std::f64::consts::PI,
+            },
+        };
+        for (round, label, reason) in [
+            (circle(c, 3.), "Circle 2", "The circle"),
+            (arc, "Arc 1", "The arc"),
+        ] {
+            let is_arc = matches!(round.geometry, SketchGeometry::Arc { .. });
+            let drawing = sketch(
+                vec![circle(a, 0.), line(b, (0., 0.), (1., 0.)), round],
+                vec![rule(SketchConstraintRule::Tangent(
+                    SketchTangency::Curves {
+                        curve_a: b,
+                        curve_b: c,
+                    },
+                ))],
+            );
+            let translation = Translation::read(&drawing).expect("translates");
+            let constraint = stated_at(&translation, 0);
+            let error = if is_arc {
+                solver::SolverError::UnknownArc {
+                    constraint,
+                    arc: solver::ArcId(42),
+                }
+            } else {
+                solver::SolverError::UnknownCircle {
+                    constraint,
+                    circle: solver::CircleId(42),
+                }
+            };
+            assert_eq!(
+                translation.refusal(&error).to_string(),
+                format!(
+                    "constraint problem: Tangent: Line 1 and {label}. {reason} is missing from the solver input"
+                )
+            );
+        }
     }
 
     /// The solver's name for a point, looked up the way the answer will be.
@@ -1707,17 +1766,20 @@ mod tests {
         }
         // And the two new refusals are said about the document's own constraint.
         let (_, translation, _) = four_constraints();
-        for refusal in [
-            translation.refusal(&solver::SolverError::AngleOutOfRange(solver::ConstraintId(
-                0,
-            ))),
-            translation.refusal(&solver::SolverError::DegenerateVector(
-                solver::ConstraintId(0),
-            )),
+        for (error, reason) in [
+            (
+                solver::SolverError::AngleOutOfRange(solver::ConstraintId(0)),
+                "directed angle",
+            ),
+            (
+                solver::SolverError::DegenerateVector(solver::ConstraintId(0)),
+                "no length",
+            ),
         ] {
+            let refusal = translation.refusal(&error);
             let message = refusal.to_string();
             assert!(
-                !message.contains("cannot restate") && message.contains("angle"),
+                message.contains("Horizontal on Line 1") && message.contains(reason),
                 "{message}"
             );
             assert!(SketchConflict::of(&refusal).is_none());
@@ -2131,8 +2193,9 @@ mod tests {
     #[test]
     fn every_blamed_identifier_carries_the_rule_stored_under_exactly_it() {
         let (sketch, _, ids) = four_constraints();
-        let joined = conflicting_constraints(&sketch, &ids, &Names::new(&sketch))
-            .expect("all four are stored here");
+        let joined =
+            conflicting_constraints(&sketch, &ids, &Names::new(&sketch, SketchUnits::default()))
+                .expect("all four are stored here");
 
         assert_eq!(joined.len(), 4);
         for (entry, stored) in joined.iter().zip(&sketch.constraints) {
@@ -2148,8 +2211,12 @@ mod tests {
         // the ones stored first and third, so a join by index would answer
         // with the wrong two and still hand back a list of the right length.
         let asked = [ids[1], ids[3]];
-        let joined = conflicting_constraints(&sketch, &asked, &Names::new(&sketch))
-            .expect("both are stored here");
+        let joined = conflicting_constraints(
+            &sketch,
+            &asked,
+            &Names::new(&sketch, SketchUnits::default()),
+        )
+        .expect("both are stored here");
 
         assert_eq!(joined.len(), 2);
         assert_eq!(joined[0].id(), ids[1]);
@@ -2168,8 +2235,12 @@ mod tests {
         let (sketch, _, ids) = four_constraints();
         // The first and the third say exactly the same thing.
         assert_eq!(sketch.constraints[0].rule, sketch.constraints[2].rule);
-        let joined = conflicting_constraints(&sketch, &[ids[0], ids[2]], &Names::new(&sketch))
-            .expect("both are stored here");
+        let joined = conflicting_constraints(
+            &sketch,
+            &[ids[0], ids[2]],
+            &Names::new(&sketch, SketchUnits::default()),
+        )
+        .expect("both are stored here");
 
         assert_eq!(joined.len(), 2, "two constraints became one report");
         assert_eq!(joined[0].id(), ids[0]);
@@ -2182,8 +2253,12 @@ mod tests {
     fn an_identifier_this_sketch_does_not_store_is_refused() {
         let (sketch, _, ids) = four_constraints();
         let stranger = StableEntityId::new();
-        let error = conflicting_constraints(&sketch, &[ids[0], stranger], &Names::new(&sketch))
-            .expect_err("a sketch cannot be told about a constraint it does not hold");
+        let error = conflicting_constraints(
+            &sketch,
+            &[ids[0], stranger],
+            &Names::new(&sketch, SketchUnits::default()),
+        )
+        .expect_err("a sketch cannot be told about a constraint it does not hold");
 
         assert_eq!(error.kind(), ErrorKind::Constraint);
         assert!(
@@ -2213,7 +2288,7 @@ mod tests {
         let error = conflicting_constraints(
             &sketch,
             &[neighbour.constraints[0].id],
-            &Names::new(&sketch),
+            &Names::new(&sketch, SketchUnits::default()),
         )
         .expect_err("a constraint of another sketch is not a constraint of this one");
 

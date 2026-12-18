@@ -231,7 +231,7 @@ fn redundant_constraints(
     if reported.is_empty() {
         return Ok(Vec::new());
     }
-    let labels = ferritecad_eval::SketchLabels::from_parts(&sketch.curves, &[], units);
+    let labels = ferritecad_document::SketchLabels::from_parts(&sketch.curves, &[], units);
     reported
         .iter()
         .map(|id| {

@@ -36,6 +36,7 @@ mod cache;
 mod document;
 mod edit;
 mod expression_edit;
+mod sketch_labels;
 mod sketch_units;
 pub use expression_edit::{EditChange, ExpressionSlot, ExpressionSlotValue, FeatureAddition};
 mod height_edit;
@@ -86,6 +87,7 @@ pub use model::{
     SolidOperation, VariableFillet,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
+pub use sketch_labels::SketchLabels;
 pub use sketch_units::{SketchUnits, editable_degrees};
 pub use validate::{Diagnostic, Severity, ValidationReport};
 

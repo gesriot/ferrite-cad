@@ -150,8 +150,8 @@ pub(super) struct Draft {
 }
 
 impl Draft {
-    pub fn labels(&self) -> ferritecad_eval::SketchLabels {
-        ferritecad_eval::SketchLabels::from_parts(
+    pub fn labels(&self) -> ferritecad_document::SketchLabels {
+        ferritecad_document::SketchLabels::from_parts(
             &self.state.curves,
             &self.state.constraints,
             self.units,

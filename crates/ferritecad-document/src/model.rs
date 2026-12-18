@@ -782,9 +782,10 @@ impl Sketch {
                 };
                 if !valid {
                     return Err(CadError::input(format!(
-                        "constraint {} needs a line and a circular curve, two circular curves, \
-                         or the ends of two different curves for tangency",
-                        constraint.id
+                        "{}. For tangency, select a line and a circular curve, two circular curves, \
+                         or the ends of two different curves",
+                        crate::SketchLabels::from_parts(&self.curves, &[], Default::default())
+                            .rule(&constraint.rule)
                     )));
                 }
             }

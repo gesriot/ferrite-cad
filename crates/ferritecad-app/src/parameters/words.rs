@@ -51,7 +51,7 @@ pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> S
         && let Some(constraint) = sketch.constraints.iter().find(|c| c.id == id)
     {
         let labels =
-            ferritecad_eval::SketchLabels::from_parts(&sketch.curves, &[], source.sketch_units);
+            ferritecad_document::SketchLabels::from_parts(&sketch.curves, &[], source.sketch_units);
         return format!("{label} · {id} · {}", labels.rule(&constraint.rule));
     }
     format!("{label} · {id}")

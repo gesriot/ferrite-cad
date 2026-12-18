@@ -1,23 +1,27 @@
 // SPDX-License-Identifier: MIT
 //! Display names follow the order of each kind in the current drawing.
 
-use super::*;
+use crate::{
+    Sketch, SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef,
+    SketchPointSelector, SketchSegmentRef, SketchTangency, SketchUnits,
+};
+use ferritecad_types::StableEntityId;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Default)]
-pub struct Names {
+pub struct SketchLabels {
     units: SketchUnits,
     curves: BTreeMap<StableEntityId, String>,
     constraints: BTreeMap<StableEntityId, String>,
 }
 
-impl Names {
-    #[cfg(test)]
-    pub(super) fn new(sketch: &Sketch) -> Self {
-        Self::from_parts(&sketch.curves, &sketch.constraints, SketchUnits::default())
+impl SketchLabels {
+    pub fn new(sketch: &Sketch, units: SketchUnits) -> Self {
+        Self::from_parts(&sketch.curves, &sketch.constraints, units)
     }
 
     pub fn from_parts(
-        curves: &[ferritecad_document::SketchCurve],
+        curves: &[SketchCurve],
         constraints: &[SketchConstraint],
         units: SketchUnits,
     ) -> Self {
@@ -32,7 +36,6 @@ impl Names {
                 SketchGeometry::Line { .. } => "Line",
                 SketchGeometry::Circle { .. } => "Circle",
                 SketchGeometry::Arc { .. } => "Arc",
-                _ => "Curve",
             };
             let index = counts.entry(kind).or_insert(0usize);
             *index += 1;
@@ -81,6 +84,7 @@ impl Names {
     pub fn rule(&self, rule: &SketchConstraintRule) -> String {
         use SketchConstraintRule::*;
         let segment = |s: SketchSegmentRef| self.span(s.from, s.to);
+        let pair = |kind: &str, a, b| format!("{kind} on {} and {}", segment(a), segment(b));
         match *rule {
             Coincident { a, b } => format!("Coincident: {}, {}", self.point(a), self.point(b)),
             Fixed {
@@ -114,19 +118,28 @@ impl Names {
                 segment(a),
                 segment(b)
             ),
-            EqualLength { a, b }
-            | Parallel { a, b }
-            | Perpendicular { a, b }
-            | Collinear { a, b } => {
-                let kind = match rule {
-                    EqualLength { .. } => "Equal length",
-                    Parallel { .. } => "Parallel",
-                    Perpendicular { .. } => "Perpendicular",
-                    _ => "Collinear",
-                };
-                format!("{kind} on {} and {}", segment(a), segment(b))
+            EqualLength { a, b } => pair("Equal length", a, b),
+            Parallel { a, b } => pair("Parallel", a, b),
+            Perpendicular { a, b } => pair("Perpendicular", a, b),
+            Collinear { a, b } => pair("Collinear", a, b),
+            Tangent(SketchTangency::Curves { curve_a, curve_b }) => format!(
+                "Tangent: {} and {}",
+                self.curve(curve_a),
+                self.curve(curve_b)
+            ),
+            Tangent(SketchTangency::Ends { a, b }) => {
+                format!("Tangent joint: {} and {}", self.point(a), self.point(b))
             }
-            _ => "Unknown constraint".to_owned(),
+            Symmetric { a, b, axis } => format!(
+                "Symmetric: {} and {} about {}",
+                self.point(a),
+                self.point(b),
+                segment(axis)
+            ),
+            Midpoint {
+                point,
+                segment: line,
+            } => format!("Midpoint: {} on {}", self.point(point), segment(line)),
         }
     }
 }

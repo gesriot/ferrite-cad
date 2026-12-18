@@ -16268,9 +16268,9 @@ mod tests {
     fn line_labels(
         first: ferritecad_types::StableEntityId,
         second: ferritecad_types::StableEntityId,
-    ) -> ferritecad_eval::SketchLabels {
+    ) -> ferritecad_document::SketchLabels {
         let curves = [first, second].map(|id| solve_line(id, (0., 0.), (1., 0.)));
-        ferritecad_eval::SketchLabels::from_parts(&curves, &[], Default::default())
+        ferritecad_document::SketchLabels::from_parts(&curves, &[], Default::default())
     }
 
     /// Two curve identities of the shape a document actually stores.
