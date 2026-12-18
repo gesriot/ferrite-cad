@@ -1,11 +1,25 @@
 # Navigate the window
 
-The toolbar and document tabs run across the top. **Model** on the left lists
-stored objects and Body history. On the right, **Actions** contains operations,
-questions and results; **Details** contains definitions, selection and sketch
-solve reports. Progress, cancellation and the document's status occupy the bottom
-strip. Panels scroll independently. The remaining rectangle is the 3D viewport.
-A modal form decision keeps the panels in place and disables competing actions.
+The toolbar, modelling commands and document tabs run across the top. **Model**
+on the left lists stored objects and Body history. On the right, **Actions**
+contains saved feature fields, questions and results. **Details** contains
+definitions, selection and sketch solve reports. Progress, cancellation and the
+document's status occupy the bottom strip. Panels scroll independently. The
+remaining rectangle is the 3D viewport. A modal decision keeps the panels in
+place and disables competing actions.
+
+## Modelling commands
+
+Start a sketch, sweep it, work on the resulting solid, repeat features or open
+the parameter table from the top row. In a narrow window scroll the row sideways.
+Hover over a disabled button to see what it needs. Press it to read the same
+reason in the status strip.
+
+Choose a Body or one of its features in Model, or pick a face, edge or vertex
+in the viewport. Each command uses the current result of that Body, including
+at a rollback position. A later tree click takes precedence over the picture
+pick. With several bodies, select the one to change. With a single sketch and
+nothing selected, **Extrude…** and **Revolve…** use that sketch directly.
 
 ## Viewing a document
 
@@ -61,7 +75,9 @@ feature, type and derivation. Topology highlights appear in every placement of
 the definition. A unique producer selects its tree row and expands its ancestors.
 An absent or ambiguous producer leaves the tree selection alone and explains why.
 Imported entities use their stored import object. Right-click a picked entity for
-the same model commands as its tree row; click elsewhere or press Escape to dismiss.
+the commands of its tree row. A named edge also offers **Fillet…** and **Chamfer…**,
+and a named face offers **Shell…**. These open the same forms with the same
+selection as the top buttons. Click elsewhere or press Escape to dismiss.
 
 | Command | Result |
 | --- | --- |
@@ -80,11 +96,10 @@ deliberate rollback and later features outside the displayed result. A rebuild
 warning takes precedence in the note. See [history rollback](decisions/0012-history-rollback.md)
 for insertion at the shown position.
 
-A row offers editors for its stored inputs. Start [sketch editing](sketch-mode.md),
-[edit a sweep](extrude-and-revolve.md), [hollow a Body or edit its Shell](shell.md),
-or use [parameters and expressions](expressions.md).
-The button and context menu use the same availability checks. An open form,
-gesture or pending operation can disable a command; the UI explains why.
+A feature row offers editors for its stored inputs. Select a row to
+[edit a sweep](extrude-and-revolve.md) or [edit a Shell](shell.md). Use the top
+row for [sketch editing](sketch-mode.md) and [parameters](expressions.md).
+An open form, gesture or pending operation can disable a command.
 The parameter form permits the two deletion commands for a selected parameter.
 
 ## Sketch drawings and solve reports

@@ -3,7 +3,7 @@ use ferritecad_document::ObjectPayload;
 use ferritecad_ui::{ModelAction, ModelNavigation};
 
 use super::{Draft, EditChange, Editor, Field, ObjectId, Request, Source, parameter, words};
-use crate::commands::{self, Access, Availability, Command};
+use crate::commands::{self, Availability, Command};
 
 impl Editor {
     pub(crate) fn draw(
@@ -15,14 +15,6 @@ impl Editor {
         available: Availability,
         chosen: &mut commands::Chosen,
     ) {
-        let open = available == Ok(Access::Idle) && source.refusal.is_none();
-        let button = ui.add_enabled(open, egui::Button::new("Parameters…"));
-        if button.clicked() {
-            self.begin(source);
-        }
-        if let Some(reason) = source.refusal.as_deref().or_else(|| available.err()) {
-            button.on_disabled_hover_text(reason);
-        }
         self.document_arrived(Some(source));
         let Some(draft) = &mut self.draft else { return };
         draft.select(navigation.selected, source);
@@ -111,6 +103,7 @@ impl Draft {
                                 && let Some(row) =
                                     source.model_tree.rows.iter().find(|r| r.id.0 == id)
                             {
+                                navigation.picture = false;
                                 commands::select_row(source, navigation, row.id);
                             }
                             ui.label(&parameter.expression.source);

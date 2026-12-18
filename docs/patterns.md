@@ -5,10 +5,11 @@ Repeat an earlier operation to drill a row of holes, cut a bolt circle or
 reflect a boss. To mirror a complete half of a part, use the whole Body as
 the source. Each pattern occupies one step in the Body's history.
 
-In the Model tree, choose **Pattern…** or **Mirror…** on a Body showing a
-solid. Select a feature in Model and choose **Add selected feature**. Repeat
-in the order to apply the tools. Use **Remove feature** beside a source to
-remove it, or choose **Whole body** to copy the preceding result instead.
+Select a solid Body, its geometry or a feature in its history. Choose **Pattern…**
+or **Mirror…** in the top bar. Select a feature in Model and choose
+**Add selected feature**. Repeat in the order to apply the tools. Use
+**Remove feature** beside a source to remove it, or choose **Whole body**
+to copy the preceding result instead.
 
 For **Linear**, choose **X**, **Y** or **Z** and enter the spacing in mm.
 For **Circular**, choose an axis through a point in mm and enter the angle

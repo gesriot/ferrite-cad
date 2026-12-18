@@ -61,10 +61,10 @@ fn frame(
             answer = Menu {
                 tab: 7,
                 epoch: navigation.epoch,
-                row,
+                row: Some(row),
                 position: egui::pos2(20., 20.),
             }
-            .draw(ui.ctx(), source, idle)
+            .draw(ui.ctx(), source, idle, |_| {})
             .0;
         } else {
             egui::CentralPanel::default().show(ui, |ui| {
@@ -317,19 +317,16 @@ fn the_entity_menu_uses_the_same_parameter_form_exception_and_operation_guard() 
         );
     }
     let output = frame(&ctx, vec![], &source, row, &mut navigation, true, available).0;
-    let at = rect(&output, "Edit…", false).center();
+    assert!(
+        !output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape,egui::Shape::Text(t)
+        if t.galley.text()=="Edit…"))
+    );
     assert_eq!(
-        frame(
-            &ctx,
-            clicks(at, egui::PointerButton::Primary),
-            &source,
-            row,
-            &mut navigation,
-            true,
-            available
-        )
-        .1,
-        None
+        super::super::editing_available(&source, available),
+        Err("Close the Parameters form before another command.".into())
     );
 }
 
@@ -340,7 +337,7 @@ fn the_entity_menu_closes_on_its_button_a_click_elsewhere_and_escape_only() {
     let menu = Menu {
         tab: 7,
         epoch: 0,
-        row: (saved.feature, Some(saved.body), None),
+        row: Some((saved.feature, Some(saved.body), None)),
         position: egui::pos2(20., 20.),
     };
     let ctx = egui::Context::default();
@@ -355,7 +352,7 @@ fn the_entity_menu_closes_on_its_button_a_click_elsewhere_and_escape_only() {
         };
         let mut answer = (None, false);
         let mut output = ctx.run_ui(input, |ui| {
-            answer = menu.draw(ui.ctx(), &source, Ok(Access::Idle))
+            answer = menu.draw(ui.ctx(), &source, Ok(Access::Idle), |_| {})
         });
         output.textures_delta.clear();
         (output, answer)

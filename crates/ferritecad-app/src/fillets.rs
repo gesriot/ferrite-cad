@@ -168,11 +168,22 @@ impl Editor {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn begin(
         &mut self,
         path: &Path,
         source: &ExtrudeEditSource,
         body: ObjectId,
+    ) -> bool {
+        self.begin_selected(path, source, body, None)
+    }
+
+    pub(crate) fn begin_selected(
+        &mut self,
+        path: &Path,
+        source: &ExtrudeEditSource,
+        body: ObjectId,
+        edge: Option<PickedEdge>,
     ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
@@ -184,19 +195,22 @@ impl Editor {
         else {
             return false;
         };
+        let typed = Typed {
+            edges: edge.into_iter().collect(),
+            ..Default::default()
+        };
         self.draft = Some(Draft {
             source: path.to_path_buf(),
             version: source.version,
             choice: choice.clone(),
-            typed: Typed::default(),
+            typed,
             applied: None,
             refusal: None,
         });
         true
     }
 
-    /// One button per Body the document says can be filleted, with the reason
-    /// on the ones it says cannot.
+    /// Edit the fields of a saved feature.
     pub(crate) fn choices(
         &mut self,
         ui: &mut egui::Ui,
@@ -211,25 +225,6 @@ impl Editor {
             return;
         };
         let rows = ferritecad_ui::ScrollRows::clipped(ui);
-        for choice in &source.fillet_bodies {
-            let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-            // §30J: the Add form adds into the open document, so it may be opened
-            // with unsaved changes whenever the session is idle.
-            if rows.choice(
-                ui,
-                format!(
-                    "Fillet edge of {} — {}…",
-                    choice.name.as_deref().unwrap_or("Unnamed body"),
-                    choice.body
-                ),
-                can_begin || self.can_begin_radius,
-                refusal.map(String::as_str),
-            ) {
-                self.begin(path, source, choice.body);
-            }
-        }
-        // §28B: one per saved Fillet, with the shared domain reason on the
-        // ones this build cannot edit.
         for choice in source
             .expression_slots
             .iter()

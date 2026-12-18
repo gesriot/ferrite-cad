@@ -1,11 +1,13 @@
 # Fillet and Chamfer
 
-To round an edge or cut an equal-distance bevel, select a named edge in the viewport.
-In the Body's edge form, choose **Add selected edge**. Repeat for other edges, or use
-**Remove edge** to drop one from the list. Enter one radius for the fillet or one
-distance for the chamfer, then choose **Add fillet** or **Add chamfer**. A stale scene or
-an edge with several stored meanings cannot supply a reference. To change a saved
-amount, select the feature and choose **Edit Fillet radius…** or **Edit Chamfer distance…**.
+Select a named edge in the viewport. Choose **Fillet…** or **Chamfer…** in the
+top bar or the edge menu. The edge is already in the list. For each additional
+edge, select it and choose **Add selected edge**. Use **Remove edge** to drop
+one from the list. Enter one radius for the fillet or one distance for the
+chamfer, then choose **Add fillet** or **Add chamfer**. A stale scene or an
+edge with several stored meanings cannot supply a reference. To change a saved
+amount, select the feature and choose **Edit Fillet radius…** or
+**Edit Chamfer distance…**.
 
 ## Name the edges
 

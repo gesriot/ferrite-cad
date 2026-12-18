@@ -188,6 +188,8 @@ pub(in crate::sessions::tests::tabs) fn frame(
         sections,
         scene: Scene {
             document: w.scene.document.as_deref(),
+            sketches: Some(&w.scene.sketches),
+            pick: Default::default(),
             edit_source: w.scene.edit_source.as_ref(),
             definitions: &definitions,
             chosen_row: None,

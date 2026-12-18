@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! One command catalogue for existing model objects.
 
+pub(crate) mod bar;
+
 #[cfg(test)]
 mod tests;
 
@@ -202,28 +204,33 @@ pub(crate) type Action = ModelAction<Command>;
 pub(crate) struct Menu {
     tab: u64,
     epoch: u64,
-    row: ModelKey,
+    row: Option<ModelKey>,
     position: egui::Pos2,
 }
 impl Menu {
     pub(crate) fn new(
         sessions: &Sessions,
         tabs: &mut Tabs,
-        row: ModelKey,
+        row: impl Into<Option<ModelKey>>,
         position: egui::Pos2,
     ) -> Self {
         Self {
             tab: sessions.tab().key(),
             epoch: tabs.model_navigation(sessions.tab()).epoch,
-            row,
+            row: row.into(),
             position,
         }
     }
+    pub(crate) fn current(&self, tab: u64, nav: &ferritecad_ui::ModelNavigation) -> bool {
+        self.tab == tab && self.epoch == nav.epoch
+    }
+
     pub(crate) fn draw(
         &self,
         ctx: &egui::Context,
         source: &ExtrudeEditSource,
         idle: Availability,
+        tools: impl FnOnce(&mut egui::Ui),
     ) -> (Option<Action>, bool) {
         let mut asked = None;
         let mut close = false;
@@ -232,13 +239,15 @@ impl Menu {
             .fixed_pos(self.position)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    if let Some(edit) =
-                        ferritecad_ui::model_commands(ui, &offers(source, self.row, idle))
+                    tools(ui);
+                    if let Some(row) = self.row
+                        && let Some(edit) =
+                            ferritecad_ui::model_commands(ui, &offers(source, row, idle))
                     {
                         asked = Some(ModelAction {
                             tab: self.tab,
                             epoch: self.epoch,
-                            row: self.row,
+                            row,
                             edit,
                         });
                     }
@@ -342,7 +351,7 @@ pub(crate) struct Chosen {
     pub(crate) model: Option<Action>,
     /// One text field submitted by the Parameters form this frame.
     pub(crate) parameter: Option<crate::parameters::Request>,
-    pub(crate) new_sketch: bool,
+    pub(crate) tool_refusal: Option<String>,
     pub(crate) confirm_delete: Option<bool>,
 }
 impl std::ops::Deref for Chosen {
@@ -475,7 +484,7 @@ impl Command {
     }
 }
 
-pub(crate) fn new_sketch_available(
+pub(crate) fn editing_available(
     source: &ExtrudeEditSource,
     idle: Availability,
 ) -> std::result::Result<(), String> {
@@ -507,6 +516,19 @@ pub(crate) fn offers(
 ) -> Vec<ModelCommand<Command>> {
     actions(source, row)
         .into_iter()
+        .filter(|edit| {
+            matches!(
+                edit,
+                ModelEdit::EditExtrude
+                    | ModelEdit::EditRevolve
+                    | ModelEdit::EditPattern
+                    | ModelEdit::EditMirror
+                    | ModelEdit::EditShell
+                    | ModelEdit::Cut
+                    | ModelEdit::Fillet
+                    | ModelEdit::Chamfer
+            )
+        })
         .map(Command::Edit)
         .chain([
             Command::Delete,
@@ -684,18 +706,20 @@ pub(crate) fn launch(
 }
 
 impl crate::App {
-    /// Answers "what is under this point", chooses it and selects the Model row
-    /// of its producer, which is the row returned.
+    /// Choose under the pointer. Open a menu only on a fresh hit. A body may
+    /// own the entity even when no single producer can address a tree row.
     ///
     /// One offscreen frame at the camera the window is already using, because
     /// identities are not written on the path a window takes: paying for them
     /// on every frame would be paying continuously for something wanted when
     /// somebody clicks.
-    pub(crate) fn choose_at(&mut self, x: f32, y: f32) -> Option<ModelKey> {
+    pub(crate) fn choose_at(&mut self, x: f32, y: f32, context: bool) {
         if self.creates.sketch.viewport.active() {
-            return None;
+            return;
         }
-        let live = self.live.as_mut()?;
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
         // Rounded rather than truncated, and refused outside the picture: a
         // pointer position is a float in window coordinates and the frame is a
         // grid of pixels.
@@ -703,7 +727,7 @@ impl crate::App {
             u32::try_from(x.round() as i64),
             u32::try_from(y.round() as i64),
         ) else {
-            return None;
+            return;
         };
         let hit = match Self::hit_at(live, self.input.camera(), x as f32, y as f32) {
             Ok(hit) => hit,
@@ -712,7 +736,7 @@ impl crate::App {
             // unanswered.
             Err(error) => {
                 crate::journal::report(format_args!("ferritecad: {error}"));
-                return None;
+                return;
             }
         };
         let snapshot = live.scene.prepared.snapshot();
@@ -724,8 +748,11 @@ impl crate::App {
             &live.scene.vertices,
         );
         self.input.request_redraw();
-        let source = live.scene.edit_source.as_ref()?;
-        match picked_row(
+        let Some(source) = live.scene.edit_source.as_ref() else {
+            return;
+        };
+        self.tabs.model_navigation(self.sessions.tab()).picture = true;
+        let row = match picked_row(
             source,
             &live.scene.selection,
             &live.scene.catalogue,
@@ -735,11 +762,26 @@ impl crate::App {
                 select_row(source, self.tabs.model_navigation(self.sessions.tab()), row);
                 Some(row)
             }
-            Ok(None) => None,
+            Ok(None) => return,
             Err(reason) => {
                 self.sessions.status = reason;
                 None
             }
+        };
+        if context
+            && (row.is_some()
+                || matches!(
+                    live.scene.selection,
+                    ferritecad_scene::Selection::Face(_) | ferritecad_scene::Selection::Edge(_)
+                ))
+        {
+            let at = self.input.region().window((x as f32, y as f32));
+            self.model_menu = Some(Menu::new(
+                &self.sessions,
+                &mut self.tabs,
+                row,
+                egui::pos2(at.0, at.1) / live.egui.pixels_per_point(),
+            ));
         }
     }
     pub(crate) fn run_model_command(&mut self, asked: Action) {

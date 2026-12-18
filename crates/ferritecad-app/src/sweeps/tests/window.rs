@@ -341,7 +341,6 @@ fn open_polyline_keeps_both_commands_disabled_with_the_accepted_complete_reason(
         .find(|r| r.id.0 == f.sketch)
         .expect("fixture operation")
         .id;
-    let offers = commands::offers(source, row, Ok(commands::Access::Idle));
     let reason = format!(
         "sketch 'Drawing' gives no profile: invalid input: the profile does not close: \
          curve {curve_id} has a free end at (10, 0)"
@@ -355,11 +354,7 @@ fn open_polyline_keeps_both_commands_disabled_with_the_accepted_complete_reason(
         (ModelEdit::Revolve, Kind::Revolve),
     ] {
         assert_eq!(
-            offers
-                .iter()
-                .find(|o| o.command == commands::Command::Edit(edit))
-                .expect("fixture operation")
-                .available,
+            commands::bar::tests::sweep(&w, row, Ok(commands::Access::Idle), edit),
             Err(reason.clone())
         );
         assert!(!w.creates.sketch.sweeps.begin_with(
@@ -560,11 +555,7 @@ fn sweep_lifecycle(editing: bool) {
         .id;
     for edit in [ModelEdit::Extrude, ModelEdit::Revolve] {
         assert_eq!(
-            commands::offers(source, row, idle)
-                .into_iter()
-                .find(|c| c.command == commands::Command::Edit(edit))
-                .expect("fixture operation")
-                .available,
+            commands::bar::tests::sweep(&w, row, idle, edit),
             Err("Apply or Cancel the open form before opening another editor.".into())
         );
     }

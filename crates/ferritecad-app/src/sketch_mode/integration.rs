@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Routes the form through the existing window owners.
-use crate::{App, commands, sketch::accepted::Accepted};
+use crate::{App, sketch::accepted::Accepted};
 use crate::{claimed_by_interface, translate};
 use ferritecad_types::Result;
 use ferritecad_ui::{ViewportEvent, ViewportInput};
@@ -32,38 +32,6 @@ pub(crate) fn input_editable(
 }
 
 impl App {
-    pub(crate) fn new_sketch(&mut self) {
-        let idle = commands::availability(
-            &self.creates,
-            &self.edits,
-            &self.sessions,
-            &self.tabs,
-            &self.loads,
-            &self.exports,
-            &self.input,
-            self.model_confirmation.is_some(),
-        );
-        let Some(source) = self
-            .live
-            .as_ref()
-            .and_then(|live| live.scene.edit_source.as_ref())
-        else {
-            return;
-        };
-        match commands::new_sketch_available(source, idle) {
-            Err(reason) => self.sessions.status = reason,
-            Ok(()) => {
-                if let Some(snapshot) = self.sessions.export_source() {
-                    self.creates
-                        .sketch
-                        .viewport
-                        .begin_new(snapshot.path(), source, None);
-                }
-            }
-        }
-        self.input.request_redraw();
-    }
-
     pub(crate) fn draw_or_pick(&mut self, x: f32, y: f32) {
         let editable = input_editable(&self.creates, &self.edits, &self.sessions);
         if !self.creates.sketch.viewport.take_click(
@@ -72,7 +40,7 @@ impl App {
             self.modifiers.shift_key(),
             editable,
         ) {
-            self.choose_at(x, y);
+            self.choose_at(x, y, false);
         }
     }
 
