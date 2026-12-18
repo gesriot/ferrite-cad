@@ -424,7 +424,7 @@ mod tests {
         g.sample(&mut draft, Point2 { x: f64::NAN, y: 4. });
         assert_eq!(
             draft.message,
-            "constraint problem: Line 1.end has a coordinate that is not a number"
+            "constraint problem: Sketch \"Line\": Line 1.end has a coordinate that is not a number"
         );
         assert_eq!(draft.state, last);
         assert!(draft.undo.is_empty());
