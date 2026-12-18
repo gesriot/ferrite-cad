@@ -18,8 +18,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    Arc, ArcId, Circle, CircleId, Constraint, ConstraintId, NotFinite, PointId, Position, Sketch,
-    SolverError,
+    Arc, ArcId, Circle, CircleId, CircularCurve, Constraint, ConstraintId, NotFinite, PointId,
+    Position, Sketch, SolverError,
 };
 
 pub(crate) struct Prepared {
@@ -167,21 +167,22 @@ impl Prepared {
                     });
                 }
             }
-            for circle in constraint.circles() {
-                if !circle_index_of.contains_key(&circle) {
-                    return Err(SolverError::UnknownCircle {
-                        constraint: id,
-                        circle,
-                    });
+            for curve in constraint.circular_curves() {
+                match curve {
+                    CircularCurve::Circle(circle) if !circle_index_of.contains_key(&circle) => {
+                        return Err(SolverError::UnknownCircle {
+                            constraint: id,
+                            circle,
+                        });
+                    }
+                    CircularCurve::Arc(arc) if !arc_index_of.contains_key(&arc) => {
+                        return Err(SolverError::UnknownArc {
+                            constraint: id,
+                            arc,
+                        });
+                    }
+                    _ => {}
                 }
-            }
-            if let Constraint::ArcRadius { arc, .. } = constraint
-                && !arc_index_of.contains_key(&arc)
-            {
-                return Err(SolverError::UnknownArc {
-                    constraint: id,
-                    arc,
-                });
             }
             if constraint.parameters().iter().any(|v| !v.is_finite()) {
                 return Err(NotFinite::ConstraintParameter(id).into());
@@ -202,11 +203,17 @@ impl Prepared {
             {
                 return Err(SolverError::AngleOutOfRange(id));
             }
-            // An angle and a collinearity both need two vectors that have a
-            // direction to measure.
-            if let Constraint::DirectedAngle { a, b, .. } | Constraint::Collinear { a, b } =
-                constraint
-            {
+            // These directions must exist before the solver takes a gradient.
+            let directions = match constraint {
+                Constraint::DirectedAngle { a, b, .. }
+                | Constraint::Collinear { a, b }
+                | Constraint::Joint { a, b, .. } => [Some(a), Some(b)],
+                Constraint::TangentLine { line, .. }
+                | Constraint::Symmetric { axis: line, .. }
+                | Constraint::Midpoint { segment: line, .. } => [Some(line), None],
+                _ => [None, None],
+            };
+            for direction in directions.into_iter().flatten() {
                 let length = |(from, to): (PointId, PointId)| {
                     let slot = |point: PointId| {
                         *index_of
@@ -217,7 +224,7 @@ impl Prepared {
                     let (from, to) = (slot(from), slot(to));
                     (state[to] - state[from]).hypot(state[to + 1] - state[from + 1])
                 };
-                if length(a) <= crate::MIN_ANGLE_VECTOR || length(b) <= crate::MIN_ANGLE_VECTOR {
+                if length(direction) <= crate::MIN_ANGLE_VECTOR {
                     return Err(SolverError::DegenerateVector(id));
                 }
             }

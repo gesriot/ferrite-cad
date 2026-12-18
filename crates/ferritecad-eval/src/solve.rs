@@ -48,7 +48,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ferritecad_document::{
     Point2, Sketch, SketchConstraint, SketchConstraintRule, SketchGeometry, SketchPointRef,
-    SketchPointSelector, SketchSegmentRef,
+    SketchPointSelector, SketchSegmentRef, SketchTangency,
 };
 use ferritecad_sketch_solver as solver;
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId, Tolerance, normalize_f64};
@@ -244,7 +244,7 @@ impl SketchConflict {
 ///
 /// Names the sketch and the identifiers, because those are what a reader of a
 /// log can look up. What each constraint *says* is deliberately absent: a
-/// vocabulary for the eight families is the interface's to choose, and one
+/// vocabulary for the rules is the interface's to choose, and one
 /// written here would be a second one to disagree with it.
 impl std::fmt::Display for SketchConflict {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -568,12 +568,6 @@ impl Translation {
         for reference in constraint.rule.points() {
             self.point(reference, constraint.id)?;
         }
-        for curve in constraint.rule.curves() {
-            if !self.arc_of.contains_key(&curve) {
-                self.circle(curve, constraint.id)?;
-            }
-        }
-
         let point = |reference| self.point(reference, constraint.id);
         let segment = |segment: SketchSegmentRef| -> Result<(solver::PointId, solver::PointId)> {
             Ok((point(segment.from)?, point(segment.to)?))
@@ -592,6 +586,73 @@ impl Translation {
                     circle: self.circle(curve, constraint.id)?,
                     radius: radius.value(),
                 },
+            },
+            SketchConstraintRule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
+                use solver::CircularCurve::{Arc, Circle};
+                let round = |id| {
+                    self.arc_of
+                        .get(&id)
+                        .copied()
+                        .map(Arc)
+                        .or_else(|| self.circle_of.get(&id).copied().map(Circle))
+                };
+                let line = |curve| {
+                    segment(SketchSegmentRef::new(
+                        SketchPointRef::new(curve, SketchPointSelector::Start),
+                        SketchPointRef::new(curve, SketchPointSelector::End),
+                    ))
+                };
+                match (round(curve_a), round(curve_b)) {
+                    (Some(a), Some(b)) => solver::Constraint::TangentCircles { a, b },
+                    (Some(curve), None) => solver::Constraint::TangentLine {
+                        line: line(curve_b)?,
+                        curve,
+                    },
+                    (None, Some(curve)) => solver::Constraint::TangentLine {
+                        line: line(curve_a)?,
+                        curve,
+                    },
+                    (None, None) => {
+                        return Err(CadError::constraint(format!(
+                            "constraint {} needs at least one circle or arc for tangency",
+                            constraint.id
+                        )));
+                    }
+                }
+            }
+            SketchConstraintRule::Tangent(SketchTangency::Ends { a, b }) => {
+                use SketchPointSelector::{Center, End, Start};
+                let arc = |p: SketchPointRef| self.arc_of.contains_key(&p.curve);
+                let vector = |p: SketchPointRef| {
+                    let other = if arc(p) {
+                        Center
+                    } else if p.at == Start {
+                        End
+                    } else {
+                        Start
+                    };
+                    segment(SketchSegmentRef::new(
+                        p,
+                        SketchPointRef::new(p.curve, other),
+                    ))
+                };
+                solver::Constraint::Joint {
+                    a: vector(a)?,
+                    b: vector(b)?,
+                    perpendicular: arc(a) != arc(b),
+                }
+            }
+            SketchConstraintRule::Symmetric { a, b, axis } => solver::Constraint::Symmetric {
+                a: point(a)?,
+                b: point(b)?,
+                axis: segment(axis)?,
+            },
+            SketchConstraintRule::Midpoint {
+                point: at,
+                segment: line,
+            } => solver::Constraint::Midpoint {
+                point: point(at)?,
+                segment: segment(line)?,
             },
             SketchConstraintRule::Coincident { a, b } => solver::Constraint::Coincident {
                 a: point(a)?,
@@ -1062,6 +1123,9 @@ fn rule_name(rule: &SketchConstraintRule) -> &'static str {
         SketchConstraintRule::Parallel { .. } => "parallel",
         SketchConstraintRule::DirectedAngle { .. } => "directed angle",
         SketchConstraintRule::Collinear { .. } => "collinear",
+        SketchConstraintRule::Tangent(_) => "tangent",
+        SketchConstraintRule::Symmetric { .. } => "symmetric",
+        SketchConstraintRule::Midpoint { .. } => "midpoint",
         _ => "kind this build does not name",
     }
 }

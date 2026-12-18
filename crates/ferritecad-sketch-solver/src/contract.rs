@@ -101,6 +101,15 @@ impl Position {
     }
 }
 
+/// A supporting circle with its original identity, including for an arc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CircularCurve {
+    /// A complete circle.
+    Circle(CircleId),
+    /// The circle carrying an arc.
+    Arc(ArcId),
+}
+
 /// One relationship a solved sketch has to satisfy.
 ///
 /// Arc endpoints and centres have ordinary point identities. A radius
@@ -172,6 +181,31 @@ pub enum Constraint {
         a: (PointId, PointId),
         b: (PointId, PointId),
     },
+    /// An infinite line tangent to a supporting circle.
+    TangentLine {
+        line: (PointId, PointId),
+        curve: CircularCurve,
+    },
+    /// The initial centres and radii select internal or external tangency.
+    TangentCircles { a: CircularCurve, b: CircularCurve },
+    /// Each vector runs from the joint end to the opposite end or arc centre.
+    /// They are perpendicular for one arc and parallel for zero or two.
+    Joint {
+        a: (PointId, PointId),
+        b: (PointId, PointId),
+        perpendicular: bool,
+    },
+    /// Reflection in the line through the two axis points.
+    Symmetric {
+        a: PointId,
+        b: PointId,
+        axis: (PointId, PointId),
+    },
+    /// Both ends are equally far from the point in opposite directions.
+    Midpoint {
+        point: PointId,
+        segment: (PointId, PointId),
+    },
 }
 
 impl Constraint {
@@ -182,7 +216,12 @@ impl Constraint {
     /// references and solved against another.
     pub(crate) fn points(&self) -> Vec<PointId> {
         match *self {
-            Self::Radius { .. } | Self::ArcRadius { .. } => Vec::new(),
+            Self::Radius { .. } | Self::ArcRadius { .. } | Self::TangentCircles { .. } => {
+                Vec::new()
+            }
+            Self::Symmetric { a, b, axis } => vec![a, b, axis.0, axis.1],
+            Self::Midpoint { point, segment } => vec![point, segment.0, segment.1],
+            Self::TangentLine { line, .. } => vec![line.0, line.1],
             Self::Fixed { point, .. } => vec![point],
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
@@ -192,19 +231,18 @@ impl Constraint {
             | Self::Perpendicular { a, b }
             | Self::Parallel { a, b }
             | Self::DirectedAngle { a, b, .. }
+            | Self::Joint { a, b, .. }
             | Self::Collinear { a, b } => vec![a.0, a.1, b.0, b.1],
         }
     }
 
-    /// Every circle this constraint refers to, in the order it names them.
-    ///
-    /// The counterpart of [`Constraint::points`], kept apart from it for the
-    /// reason the two identifier types are kept apart: a list that mixed them
-    /// would have to be read with a rule about which entries meant which, and
-    /// the rule is exactly what a validation pass must not have to guess.
-    pub(crate) fn circles(&self) -> Vec<CircleId> {
+    /// All references to circular curves, in the order the rule names them.
+    pub(crate) fn circular_curves(&self) -> Vec<CircularCurve> {
         match *self {
-            Self::Radius { circle, .. } => vec![circle],
+            Self::Radius { circle, .. } => vec![CircularCurve::Circle(circle)],
+            Self::ArcRadius { arc, .. } => vec![CircularCurve::Arc(arc)],
+            Self::TangentLine { curve, .. } => vec![curve],
+            Self::TangentCircles { a, b } => vec![a, b],
             _ => Vec::new(),
         }
     }
