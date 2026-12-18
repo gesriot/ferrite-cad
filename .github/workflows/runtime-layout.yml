@@ -458,7 +458,7 @@ jobs:
           import os, shutil
           from pathlib import Path
           for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix",
-                         "variable-fillet", "shell-offset"):
+                         "variable-fillet", "shell-offset", "sketch-arcs"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-1-${{ matrix.name }}.tsv")
           PY
@@ -477,6 +477,7 @@ jobs:
             loft-*-${{ matrix.name }}.tsv
             helix-*-${{ matrix.name }}.tsv
             variable-fillet-*-${{ matrix.name }}.tsv
+            sketch-arcs-1-${{ matrix.name }}.tsv
           if-no-files-found: error
 
       - name: Build the real application and the command line tool against both
@@ -1151,7 +1152,7 @@ jobs:
           pattern: sweep-corpus-*
           path: sweep-corpora
 
-      - name: Compare ThroughAll, Shell, Pattern, Hole, Draft and Loft geometry on all platforms
+      - name: Compare measured geometry and names on all platforms
         run: python3 tools/occt/compare-sweep-corpus.py sweep-corpora
 
       - name: Download every summary

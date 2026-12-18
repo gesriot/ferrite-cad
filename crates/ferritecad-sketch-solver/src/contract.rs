@@ -33,6 +33,30 @@ pub struct ConstraintId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CircleId(pub u64);
 
+/// An arc named independently of points and circles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ArcId(pub u64);
+
+/// A circular arc with continuous angles in radians. Its points also take
+/// ordinary point constraints. The native rules tie them to the scalars.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Arc {
+    /// The caller's identifier.
+    pub arc: ArcId,
+    /// Centre of the supporting circle.
+    pub center: PointId,
+    /// First endpoint in solver order.
+    pub start: PointId,
+    /// Last endpoint in solver order.
+    pub end: PointId,
+    /// Radius in sketch units.
+    pub radius: f64,
+    /// Continuous angle at `start`.
+    pub start_angle: f64,
+    /// Continuous angle at `end`.
+    pub end_angle: f64,
+}
+
 /// A circle: a centre that is an addressable point, and a radius of its own.
 ///
 /// Three unknowns, said as what they are. The centre is a [`PointId`] because
@@ -79,20 +103,15 @@ impl Position {
 
 /// One relationship a solved sketch has to satisfy.
 ///
-/// The eight the solver comparison measured, plus the radius of a circle, the
-/// directed angle between two vectors and the collinearity of two segments.
-/// Arcs, tangency and symmetry are what planegcs was chosen for and are still
-/// not here.
-///
-/// A circle's *centre* takes no family of its own: it is a [`PointId`], so
-/// [`Constraint::Fixed`] and everything else that names a point already names
-/// it. Only the radius needed a word, because only the radius is a quantity no
-/// point can stand for.
+/// Arc endpoints and centres have ordinary point identities. A radius
+/// constraint names its circle or arc directly.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Constraint {
     /// A circle has the radius it is told.
     Radius { circle: CircleId, radius: f64 },
+    /// An arc has the given radius.
+    ArcRadius { arc: ArcId, radius: f64 },
     /// Two points occupy the same place.
     Coincident { a: PointId, b: PointId },
     /// A point is pinned where it is told.
@@ -163,7 +182,7 @@ impl Constraint {
     /// references and solved against another.
     pub(crate) fn points(&self) -> Vec<PointId> {
         match *self {
-            Self::Radius { .. } => Vec::new(),
+            Self::Radius { .. } | Self::ArcRadius { .. } => Vec::new(),
             Self::Fixed { point, .. } => vec![point],
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
@@ -195,7 +214,7 @@ impl Constraint {
         match *self {
             Self::Fixed { x, y, .. } => vec![x, y],
             Self::Distance { distance, .. } => vec![distance],
-            Self::Radius { radius, .. } => vec![radius],
+            Self::Radius { radius, .. } | Self::ArcRadius { radius, .. } => vec![radius],
             Self::DirectedAngle { angle, .. } => vec![angle],
             _ => Vec::new(),
         }
@@ -212,6 +231,7 @@ impl Constraint {
 pub struct Sketch {
     points: Vec<Position>,
     circles: Vec<Circle>,
+    arcs: Vec<Arc>,
     constraints: Vec<(ConstraintId, Constraint)>,
 }
 
@@ -222,6 +242,12 @@ impl Sketch {
 
     pub fn add_point(&mut self, id: PointId, x: f64, y: f64) -> &mut Self {
         self.points.push(Position::new(id, x, y));
+        self
+    }
+
+    /// Add an arc whose three points belong to the sketch.
+    pub fn add_arc(&mut self, arc: Arc) -> &mut Self {
+        self.arcs.push(arc);
         self
     }
 
@@ -243,6 +269,11 @@ impl Sketch {
 
     pub fn points(&self) -> &[Position] {
         &self.points
+    }
+
+    /// Arcs in the order the caller supplied them.
+    pub fn arcs(&self) -> &[Arc] {
+        &self.arcs
     }
 
     pub fn circles(&self) -> &[Circle] {
@@ -316,6 +347,7 @@ impl Diagnosis {
 pub struct Solution {
     positions: Vec<Position>,
     circles: Vec<Circle>,
+    arcs: Vec<Arc>,
     degrees_of_freedom: usize,
     redundant: Vec<ConstraintId>,
     worst_residual: f64,
@@ -325,6 +357,7 @@ impl Solution {
     pub(crate) fn new(
         positions: Vec<Position>,
         circles: Vec<Circle>,
+        arcs: Vec<Arc>,
         degrees_of_freedom: usize,
         redundant: Vec<ConstraintId>,
         worst_residual: f64,
@@ -332,6 +365,7 @@ impl Solution {
         Self {
             positions,
             circles,
+            arcs,
             degrees_of_freedom,
             redundant,
             worst_residual,
@@ -355,6 +389,11 @@ impl Solution {
     /// which one.
     pub fn circles(&self) -> &[Circle] {
         &self.circles
+    }
+
+    /// Solved arc parameters in the caller's numbering.
+    pub fn arc(&self, id: ArcId) -> Option<Arc> {
+        self.arcs.iter().copied().find(|a| a.arc == id)
     }
 
     pub fn circle(&self, circle: CircleId) -> Option<Circle> {

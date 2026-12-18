@@ -7,7 +7,7 @@
 //! cannot act on those, and a message containing one invites somebody to
 //! depend on it.
 
-use crate::{CircleId, ConstraintId, PointId};
+use crate::{ArcId, CircleId, ConstraintId, PointId};
 
 /// Why there is no solver to call.
 ///
@@ -38,6 +38,9 @@ pub enum NotFinite {
     /// not small circles; they are not circles.
     #[error("circle {0:?} has a radius that is not a positive finite length")]
     CircleRadius(CircleId),
+    /// An invalid starting radius or a non-finite angle.
+    #[error("arc {0:?} needs a positive finite radius and finite angles")]
+    ArcParameters(ArcId),
 }
 
 /// A refusal from the native solver itself.
@@ -89,6 +92,18 @@ pub enum SolverError {
     /// The same circle identifier was used twice.
     #[error("{0:?} appears more than once in this sketch")]
     DuplicateCircle(CircleId),
+    /// Two arcs with one identity.
+    #[error("arc {0:?} occurs twice")]
+    DuplicateArc(ArcId),
+    /// The centre or one endpoint was omitted.
+    #[error("arc {arc:?} names unknown point {point:?}")]
+    UnknownArcPoint { arc: ArcId, point: PointId },
+    /// A radius rule refers to a missing arc.
+    #[error("constraint {constraint:?} names unknown arc {arc:?}")]
+    UnknownArc {
+        constraint: ConstraintId,
+        arc: ArcId,
+    },
 
     /// The same constraint identifier was used twice.
     ///
