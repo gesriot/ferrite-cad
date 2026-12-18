@@ -61,6 +61,7 @@
   - [26. Build a solid through ordered sketch sections](decisions/0026-loft.md)
   - [27. Sweep a section along a cylindrical helix](decisions/0027-helix.md)
   - [28. Vary a fillet radius along one named edge](decisions/0028-variable-fillet.md)
+  - [29. Grow a wall outward or enclose a cavity](decisions/0029-shell-outward.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)

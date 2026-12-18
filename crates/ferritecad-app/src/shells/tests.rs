@@ -66,6 +66,7 @@ impl Fixture {
             object,
             name: Some("Shell".into()),
             feature: FeatureAddition::Shell {
+                direction: ferritecad_document::ShellDirection::Inward,
                 faces,
                 thickness_mm,
             },

@@ -67,6 +67,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetDraftPlane { .. }
             | EditChange::SetPatternSource { .. }
             | EditChange::SetPatternGeometry { .. }
+            | EditChange::SetShellDirection { .. }
             | EditChange::SetFaces { .. }
             | EditChange::SetEndCondition { .. }
             | EditChange::SetExpression { .. } => None,
@@ -217,6 +218,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetDraftPlane { .. }
             | EditChange::SetPatternSource { .. }
             | EditChange::SetPatternGeometry { .. }
+            | EditChange::SetShellDirection { .. }
             | EditChange::SetFaces { .. }
             | EditChange::SetEndCondition { .. }
             | EditChange::SetExpression { .. }
@@ -337,6 +339,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
                     | EditChange::SetPatternGeometry { .. }
+                    | EditChange::SetShellDirection { .. }
                     | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }
@@ -425,6 +428,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
                     | EditChange::SetPatternGeometry { .. }
+                    | EditChange::SetShellDirection { .. }
                     | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }

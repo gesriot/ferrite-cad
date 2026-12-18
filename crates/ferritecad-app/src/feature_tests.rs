@@ -73,6 +73,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
+                | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
@@ -145,6 +146,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
+                | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
@@ -203,6 +205,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
+                | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
@@ -261,6 +264,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
+                | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
@@ -308,6 +312,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
                 | EditChange::SetPatternGeometry { .. }
+                | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }

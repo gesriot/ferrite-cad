@@ -177,6 +177,9 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetDraftDirection { object, reversed } => json!({
             "kind":"set_draft_direction","object":object,"reversed":reversed
         }),
+        EditChange::SetShellDirection { object, direction } => json!({
+            "kind":"set_shell_direction","object":object,"direction":direction
+        }),
         EditChange::SetFaces { object, faces } => json!({
             "kind":"set_faces", "object":object, "faces":references_json(faces),
         }),
@@ -404,9 +407,10 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             "angle":{"expression":angle.source}
         }),
         F::Shell {
+            direction,
             faces,
             thickness_mm,
-        } => json!({"kind":"shell", "faces":references_json(faces),
+        } => json!({"kind":"shell", "direction":direction,"faces":references_json(faces),
             "thickness":{"value":thickness_mm.value(),"unit":"mm"}}),
     }
 }

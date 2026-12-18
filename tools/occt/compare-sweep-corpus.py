@@ -75,6 +75,7 @@ def main():
     compare(root, "loft", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "helix", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "variable-fillet", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "shell-offset", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
           "and Shell, Pattern, Hole, Draft, Loft, Helix and variable fillet measurements and named topology agree across platforms and runtimes")
 

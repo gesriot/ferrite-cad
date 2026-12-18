@@ -134,7 +134,7 @@ pub struct Inspection {
     holes: Vec<serde_json::Value>,
     /// Source tools, placement, expressions and values in display units.
     patterns: Vec<serde_json::Value>,
-    /// Saved Shell openings and inward wall thickness.
+    /// Saved Shell openings, direction and wall thickness.
     shells: Vec<serde_json::Value>,
     /// Saved datum definitions with their computed frames, when built.
     datum_planes: Vec<serde_json::Value>,
@@ -491,14 +491,17 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         .collect();
     let mut chamfers = Vec::new();
     let mut patterns = Vec::new();
-    let mut shells = Vec::new();
-    for object in document.objects()? {
+    for object in &source.objects {
         use ferritecad_document::ObjectPayload;
         let unit = document.meta().display_length_unit;
-        let mut row = serde_json::json!({});
-        let (rows, previous, key, references, value) = match object.payload {
+        match &object.payload {
             ObjectPayload::Chamfer(c) => {
-                (&mut chamfers, c.previous, "edges", c.edges, c.distance_mm)
+                chamfers.push(serde_json::json!({
+                    "feature_id":object.id, "name":object.name, "previous_feature_id":c.previous,
+                    "edges":c.edges.iter().map(reference_json).collect::<Vec<_>>(),
+                    "display_value":display_value(c.distance_mm.value(),unit),
+                    "display_unit":unit.symbol(), "expression":c.distance_mm,
+                }));
             }
             ObjectPayload::Pattern(p) => {
                 use ferritecad_document::PatternTransform as T;
@@ -515,25 +518,14 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                     "feature_id":object.id,"name":object.name,"previous_feature_id":p.previous,
                     "source":p.source,"transform":transform,"instances":p.count(),
                 });
-                if let Some((_, value, unit)) = crate::render::pattern_measure(&p, document.meta())
-                {
+                if let Some((_, value, unit)) = crate::render::pattern_measure(p, document.meta()) {
                     row["display_value"] = value.into();
                     row["display_unit"] = unit.into();
                 }
                 patterns.push(row);
-                continue;
             }
-            ObjectPayload::Shell(s) => (&mut shells, s.previous, "faces", s.faces, s.thickness_mm),
             _ => continue,
-        };
-        row["feature_id"] = serde_json::json!(object.id);
-        row["name"] = object.name.into();
-        row["previous_feature_id"] = serde_json::json!(previous);
-        row[key] = references.iter().map(reference_json).collect();
-        row["display_value"] = display_value(value.value(), unit).into();
-        row["display_unit"] = unit.symbol().into();
-        row["expression"] = serde_json::json!(value);
-        rows.push(row);
+        }
     }
     let datum_planes = document
         .objects()?
@@ -740,7 +732,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         lofts: loft_rows(&source.objects),
         holes: hole_rows(&document, &source.objects),
         patterns,
-        shells,
+        shells: shell_rows(&document, &source.objects),
         datum_planes,
         feature_results,
         keep_solids: document
@@ -899,6 +891,24 @@ pub(super) fn fillet_rows(
             Some(row)
         })
         .collect()
+}
+
+pub(super) fn shell_rows(
+    document: &Document,
+    objects: &[ferritecad_document::ObjectRecord],
+) -> Vec<serde_json::Value> {
+    let unit = document.meta().display_length_unit;
+    objects.iter().filter_map(|obj|{
+        let ferritecad_document::ObjectPayload::Shell(s) = &obj.payload else {
+            return None;
+        };
+        Some(serde_json::json!({
+            "feature_id":obj.id, "name":obj.name, "previous_feature_id":s.previous,
+            "direction":s.direction, "faces":s.faces.iter().map(reference_json).collect::<Vec<_>>(),
+            "expression":s.thickness_mm,"display_value":display_value(s.thickness_mm.value(),unit),
+            "display_unit":unit.symbol(),
+        }))
+    }).collect()
 }
 
 pub(super) fn draft_rows(

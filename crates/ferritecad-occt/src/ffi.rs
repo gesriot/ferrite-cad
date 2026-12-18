@@ -546,6 +546,7 @@ unsafe extern "C" {
     fn fc_occt_check_shell_member(
         solid_count: usize,
         opening_kept: i32,
+        require_loss: i32,
         removed_volume: f64,
         error: *mut RawError,
     ) -> i32;
@@ -571,6 +572,7 @@ unsafe extern "C" {
         session: *mut RawSession,
         shape: u64,
         thickness: f64,
+        outward: i32,
         open_faces: *const u64,
         open_face_count: usize,
         cancel: Option<CancelFn>,
@@ -1740,6 +1742,7 @@ impl Session {
         &mut self,
         shape: u64,
         thickness: f64,
+        outward: bool,
         open_faces: &[u64],
         cancel: &CancelToken,
     ) -> Result<(u64, f64)> {
@@ -1754,6 +1757,7 @@ impl Session {
                 self.raw,
                 shape,
                 thickness,
+                i32::from(outward),
                 open_faces.as_ptr(),
                 open_faces.len(),
                 Some(cancel_trampoline),
@@ -2011,7 +2015,7 @@ mod tests {
         for (kept, expected) in [(0, STATUS_OK), (1, STATUS_KERNEL)] {
             let mut error = RawError::empty();
             // SAFETY: this validation takes scalar facts and one writable error record.
-            let status = unsafe { fc_occt_check_shell_member(1, kept, 128., &mut error) };
+            let status = unsafe { fc_occt_check_shell_member(1, kept, 1, 128., &mut error) };
             assert_eq!(status, expected);
             if kept == 1 {
                 assert_eq!(
@@ -2045,7 +2049,7 @@ mod tests {
         ] {
             let mut error = RawError::empty();
             // SAFETY: all inputs are scalars and the error record is writable.
-            let status = unsafe { fc_occt_check_shell_member(solids, 0, loss, &mut error) };
+            let status = unsafe { fc_occt_check_shell_member(solids, 0, 1, loss, &mut error) };
             assert_eq!(status, STATUS_KERNEL);
             assert_eq!(error.text(), text);
         }

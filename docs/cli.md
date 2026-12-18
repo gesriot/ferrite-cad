@@ -88,6 +88,7 @@ parameter table, and tree commands. It keeps accepted versions in the active
 document session. See [edit transactions](edit-transactions.md) for units,
 selectors, curve and constraint changes, suppression, removal and rollback.
 See [patterns and mirrors](patterns.md) for repeating a tool or a whole Body.
+Use [Shell](shell.md#edit-requests) to grow a wall inward or outward and choose openings.
 Use [Draft](draft.md#edit-requests) to taper faces about a neutral plane.
 Use [Loft](loft.md#edit-requests) to join a series of closed sections.
 Use [Helix](helix.md#edit-requests) to turn a section while advancing along an axis.

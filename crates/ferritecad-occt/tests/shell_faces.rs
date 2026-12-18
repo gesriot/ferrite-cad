@@ -25,6 +25,7 @@ impl Model {
             body: self.body,
             name: Some("Shell".into()),
             feature: FeatureAddition::Shell {
+                direction: ferritecad_document::ShellDirection::Inward,
                 faces,
                 thickness_mm: Expression::constant(thickness)?,
             },
@@ -273,6 +274,15 @@ fn a_wall_that_does_not_fit_is_a_kernel_failure() -> Result<()> {
 
 #[test]
 fn a_fillet_consumes_the_named_inner_edge_between_floor_and_wall_after_reopening() -> Result<()> {
+    round_offset_edge(false)
+}
+
+#[test]
+fn a_fillet_follows_the_outer_wall_of_a_closed_shell_after_reopening() -> Result<()> {
+    round_offset_edge(true)
+}
+
+fn round_offset_edge(closed_outward: bool) -> Result<()> {
     if !available() {
         return Ok(());
     }
@@ -280,18 +290,23 @@ fn a_fillet_consumes_the_named_inner_edge_between_floor_and_wall_after_reopening
     let path = root.path().join("inside.fcad");
     let mut kernel = OcctKernel::new()?;
     let mut m = Model::new(&path, &mut kernel, Blank::Box)?;
-    let shell = m.hollow(vec![m.top], 2.)?;
+    let shell = if closed_outward {
+        shell_offsets::add(&mut m, ferritecad_document::ShellDirection::Outward, 0, 2.)?;
+        shell_model::id(20)
+    } else {
+        m.hollow(vec![m.top], 2.)?
+    };
     let ctx = OperationContext::default();
     let b = rebuild_cold(&m.document, &mut kernel, &ctx)?;
     let history = kernel.naming_history(b.shape(shell).expect("shell"))?;
     let topology = b.topology();
-    let inner = |face| -> Result<_> {
-        let outer = topology.resolve(EntityKind::Face, shell, m.base, &[face])?[0];
+    let offset = |face| -> Result<_> {
+        let original = topology.resolve(EntityKind::Face, shell, m.base, &[face])?[0];
         let generated: Vec<_> = history
             .relations
             .iter()
             .filter_map(|(source, rel, dest)| {
-                (*source == NamingInput::SubShape(outer) && *rel == NamingRelation::Generated)
+                (*source == NamingInput::SubShape(original) && *rel == NamingRelation::Generated)
                     .then_some(*dest)
                     .flatten()
                     .filter(|h| h.kind() == SubShapeKind::Face)
@@ -300,8 +315,8 @@ fn a_fillet_consumes_the_named_inner_edge_between_floor_and_wall_after_reopening
         assert_eq!(generated.len(), 1);
         Ok(generated[0])
     };
-    let floor = inner(m.bottom)?;
-    let wall = inner(m.side)?;
+    let floor = offset(m.bottom)?;
+    let wall = offset(m.side)?;
     let names = &topology.features[&shell];
     let edges: Vec<_> = names
         .topology
@@ -336,11 +351,19 @@ fn a_fillet_consumes_the_named_inner_edge_between_floor_and_wall_after_reopening
     let doc = Document::open_read_only(&path)?;
     let b = rebuild_cold(&doc, &mut kernel, &ctx)?;
     assert!(b.all_built(), "{:?}", b.report());
-    let tip = b.shape(fillet).expect("rounded inside edge");
+    let tip = b.shape(fillet).expect("rounded offset edge");
     assert!(kernel.is_valid(tip)?);
     let (faces, volume) = kernel.shape_stats(tip)?;
-    assert_eq!(faces, 12);
-    close_to(volume, 7152. + 36. * (1. - PI / 4.));
+    if closed_outward {
+        assert_eq!(faces, 13);
+        close_to(
+            volume,
+            44. * 34. * 24. - 40. * 30. * 20. - 44. * (1. - PI / 4.),
+        );
+    } else {
+        assert_eq!(faces, 12);
+        close_to(volume, 7152. + 36. * (1. - PI / 4.));
+    }
     b.release_all(&mut kernel);
     Ok(())
 }
@@ -409,8 +432,12 @@ fn a_shell_in_a_two_member_body_leaves_the_other_cube_and_its_names_intact() -> 
     Ok(())
 }
 
+#[path = "support/measurement.rs"]
+mod measurement;
 #[path = "support/shell_measurements.rs"]
 mod shell_measurements;
+#[path = "support/shell_offsets.rs"]
+mod shell_offsets;
 
 #[test]
 fn cancellation_during_shell_releases_any_unpublished_result() -> Result<()> {

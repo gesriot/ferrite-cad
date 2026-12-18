@@ -52,6 +52,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetDraftPlane { .. }
             | crate::EditChange::SetPatternSource { .. }
             | crate::EditChange::SetPatternGeometry { .. }
+            | crate::EditChange::SetShellDirection { .. }
             | crate::EditChange::SetFaces { .. }
             | crate::EditChange::SetEndCondition { .. }
             | crate::EditChange::SetExpression { .. }

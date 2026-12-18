@@ -458,7 +458,9 @@ keeping:
 - `rounded-tall` rounded at its full nominal limit, so the nominal figure is a
   sweep scale, not a prediction.
 
-The [Shell feature](shell.md) uses the same inward offset as the original corpus.
+The open inward mode of [Shell](shell.md) uses the same offset as the
+original corpus. The additional wall cases compare outward offsets and
+closed cavities across systems, including the resulting names and bounds.
 
 **Shells are robust on sharp-cornered parts and weaker on cylindrical ones.**
 Blocks and L-shapes hollowed to walls well past their nominal limit – the real

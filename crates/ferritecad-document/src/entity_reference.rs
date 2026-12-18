@@ -162,9 +162,6 @@ pub(crate) fn validate_draft_faces(faces: &[EntityReference]) -> Result<()> {
 }
 
 pub(crate) fn validate_faces(faces: &[EntityReference]) -> Result<()> {
-    if faces.is_empty() {
-        return Err(CadError::input("a shell needs at least one opening face"));
-    }
     validate_meanings(faces, EntityKind::Face, "a face")
 }
 

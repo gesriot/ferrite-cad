@@ -56,6 +56,7 @@ impl Form {
         match &self.target {
             Target::Add(target) => target.addition(
                 FeatureAddition::Shell {
+                    direction: ferritecad_document::ShellDirection::Inward,
                     faces: self.faces(),
                     thickness_mm: Expression::constant(value()?)?,
                 },

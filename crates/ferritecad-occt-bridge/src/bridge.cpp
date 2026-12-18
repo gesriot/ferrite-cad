@@ -42,6 +42,7 @@
 #include <BinTools.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -100,6 +101,7 @@
 #include <gp_Pnt2d.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
+#include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepMesh_Context.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
@@ -124,6 +126,7 @@
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
+#include <TopoDS_Shell.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Iterator.hxx>
@@ -3269,7 +3272,7 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
 }
 
 FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept,
-    double removed_volume, FcOcctError *error) noexcept {
+    int32_t require_loss, double removed_volume, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     if (solid_count != 1) {
       write_error(error, "hollowing a solid must produce exactly one solid");
@@ -3279,7 +3282,7 @@ FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept
       write_error(error, "an opening face remains in the hollowed solid");
       return FC_OCCT_KERNEL;
     }
-    if (!std::isfinite(removed_volume) || removed_volume <= 0.) {
+    if (require_loss && (!std::isfinite(removed_volume) || removed_volume <= 0.)) {
       write_error(error, "hollowing did not reduce the volume of the selected solid");
       return FC_OCCT_KERNEL;
     }
@@ -3358,15 +3361,51 @@ FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
   });
 }
 
+// With no openings MakeThickSolidByJoin returns just the offset boundary.
+// Keep the original shell too, reversing the one that bounds the void.
+static FcOcctStatus enclose_cavity(const TopoDS_Shape &input, const TopoDS_Shape &offset,
+    bool outward, double original_volume, TopoDS_Shape &result, FcOcctError *error) {
+  TopTools_IndexedMapOfShape original, shifted;
+  TopExp::MapShapes(input, TopAbs_SHELL, original);
+  TopExp::MapShapes(offset, TopAbs_SHELL, shifted);
+  if (original.Extent() != 1 || shifted.Extent() != 1) {
+    write_error(error, "a closed wall needs one original shell and one offset shell");
+    return FC_OCCT_KERNEL;
+  }
+  const auto &outer = TopoDS::Shell(outward ? shifted(1) : original(1));
+  auto inner = TopoDS::Shell(outward ? original(1) : shifted(1));
+  inner.Reverse();
+  result = BRepBuilderAPI_MakeSolid(outer, inner).Solid();
+  TopTools_IndexedMapOfShape shells;
+  TopExp::MapShapes(result, TopAbs_SHELL, shells);
+  const double volume = volume_integral(shifted(1));
+  if (!ferritecad::closed_wall_offset(shells.Extent(), outward, original_volume, volume)) {
+    write_error(error, "the offset shell does not enclose a valid cavity in this direction");
+    return FC_OCCT_KERNEL;
+  }
+  return FC_OCCT_OK;
+}
+
+static bool reversed_walls(const TopoDS_Shape &input,
+                           const TopTools_IndexedMapOfShape &remaining) {
+  TopTools_IndexedMapOfShape original;
+  TopExp::MapShapes(input, TopAbs_FACE, original);
+  for (const auto &face : original) {
+    const int index = remaining.FindIndex(face);
+    if (index && !face.Reversed().IsEqual(remaining(index))) return false;
+  }
+  return true;
+}
+
 FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
-                           double thickness, const uint64_t *open_faces,
+                           double thickness, int32_t outward, const uint64_t *open_faces,
                            size_t open_face_count, FcOcctCancelFn cancel,
                            void *cancel_context, uint64_t *out_shape,
                            double *out_removed_volume, FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
-    if (!session || !out_shape || !out_removed_volume || !open_faces || !open_face_count ||
+    if (!session || !out_shape || !out_removed_volume || (open_face_count && !open_faces) ||
         !std::isfinite(thickness) || thickness <= 0.) {
-      write_error(out_error, "a shell needs opening faces and a positive finite wall thickness");
+      write_error(out_error, "a shell needs a positive finite wall thickness and valid opening data");
       return FC_OCCT_INVALID_INPUT;
     }
     const auto found = session->shapes.find(shape);
@@ -3378,6 +3417,14 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
     naming_inventory(source);
     TopTools_IndexedMapOfShape solids;
     TopExp::MapShapes(source.shape, TopAbs_SOLID, solids);
+    const bool closed = open_face_count == 0;
+    if (closed && solids.Extent() != 1) {
+      write_error(out_error, "a closed shell needs exactly one solid, found " +
+                             std::to_string(solids.Extent()));
+      return FC_OCCT_TOPOLOGY;
+    }
+    const double distance = outward ? thickness : -thickness;
+    const auto join = outward ? GeomAbs_Intersection : GeomAbs_Arc;
     TopTools_IndexedDataMapOfShapeListOfShape owners;
     TopExp::MapShapesAndUniqueAncestors(source.shape, TopAbs_FACE, TopAbs_SOLID, owners);
     std::vector<TopTools_ListOfShape> openings(solids.Extent());
@@ -3416,30 +3463,52 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
       if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
       const auto &input = solids(i);
       const auto &faces = openings[i - 1];
-      if (faces.IsEmpty()) {
+      if (!closed && faces.IsEmpty()) {
         assemble.Add(members, input);
         remember_member(input_volume(source, session->input_integral, i));
         members_facts.geometry_checked = false;
         continue;
       }
-      BRepOffsetAPI_MakeThickSolid maker;
-      maker.MakeThickSolidByJoin(input, faces, -thickness, Precision::Confusion(),
-                                 BRepOffset_Skin, false, false, GeomAbs_Arc, false,
-                                 indicator->Start());
+      BRepOffsetAPI_MakeOffsetShape offset;
+      BRepOffsetAPI_MakeThickSolid wall;
+      BRepOffsetAPI_MakeOffsetShape &maker = closed ? offset : wall;
+      if (closed) {
+        offset.PerformByJoin(input, distance, Precision::Confusion(), BRepOffset_Skin,
+                             false, false, join, false, indicator->Start());
+      } else {
+        wall.MakeThickSolidByJoin(input, faces, distance, Precision::Confusion(),
+                                  BRepOffset_Skin, false, false, join, false,
+                                  indicator->Start());
+      }
       if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
-      if (!maker.IsDone()) {
-        write_error(out_error, "Open CASCADE could not build the inward wall");
+      if (!maker.IsDone() || maker.Shape().IsNull()) {
+        write_error(out_error, outward ? "Open CASCADE could not build the outward wall"
+                                       : "Open CASCADE could not build the inward wall");
         return FC_OCCT_KERNEL;
       }
-      const auto &hollow = maker.Shape();
+      const double before = input_volume(source, session->input_integral, i);
+      TopoDS_Shape hollow;
+      if (closed) {
+        const auto status = enclose_cavity(input, maker.Shape(), outward, before, hollow, out_error);
+        if (status != FC_OCCT_OK) return status;
+      } else {
+        hollow = maker.Shape();
+      }
       const auto facts = result_properties(hollow, true, true);
-      const double change = input_volume(source, session->input_integral, i) - facts.volume;
+      const double change = before - facts.volume;
       TopTools_IndexedMapOfShape remaining;
       TopExp::MapShapes(hollow, TopAbs_FACE, remaining);
       bool opening_kept = false;
       for (const auto &face : faces) opening_kept |= remaining.Contains(face);
-      const auto member = fc_occt_check_shell_member(facts.count, opening_kept, change, out_error);
+      const auto member = fc_occt_check_shell_member(facts.count, opening_kept,
+                                                      !closed && !outward, change, out_error);
       if (member != FC_OCCT_OK) return member;
+      // A retained exterior face must now bound the inside of the wall.
+      // Flipping a negative result could also hide a folded wall.
+      if (outward && !closed && !reversed_walls(input, remaining)) {
+        write_error(out_error, "the outward wall has a retained face with the wrong orientation");
+        return FC_OCCT_KERNEL;
+      }
       const auto status = check_result(facts, "shell", out_error);
       if (status != FC_OCCT_OK) return status;
       removed += change;

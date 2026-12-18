@@ -255,6 +255,11 @@ pub enum EditChange {
         object: ObjectId,
         reversed: bool,
     },
+    /// Grow a Shell wall on the other side or restore its original side.
+    SetShellDirection {
+        object: ObjectId,
+        direction: crate::ShellDirection,
+    },
     SetFaces {
         object: ObjectId,
         faces: Vec<crate::EntityReference>,
@@ -372,6 +377,7 @@ pub enum FeatureAddition {
         angle: Expression,
     },
     Shell {
+        direction: crate::ShellDirection,
         faces: Vec<crate::EntityReference>,
         thickness_mm: Expression,
     },
@@ -490,9 +496,11 @@ impl FeatureAddition {
                 angle: angle.clone(),
             }),
             Self::Shell {
+                direction,
                 faces,
                 thickness_mm,
             } => ObjectPayload::Shell(crate::Shell {
+                direction: *direction,
                 previous: previous.ok_or_else(|| CadError::input("Shell needs a predecessor"))?,
                 faces: faces.clone(),
                 thickness_mm: thickness_mm.clone(),
@@ -536,6 +544,7 @@ impl EditChange {
             | Self::SetDraftPlane { .. }
             | Self::SetPatternSource { .. }
             | Self::SetPatternGeometry { .. }
+            | Self::SetShellDirection { .. }
             | Self::SetFaces { .. }
             | Self::SetEndCondition { .. }
             | Self::AddCurve { .. }
@@ -576,6 +585,7 @@ impl EditChange {
             | Self::SetDraftPlane { object, .. }
             | Self::SetPatternSource { object, .. }
             | Self::SetPatternGeometry { object, .. }
+            | Self::SetShellDirection { object, .. }
             | Self::SetFaces { object, .. }
             | Self::SetRegions { object, .. }
             | Self::SetLoftProfiles { object, .. }
@@ -725,6 +735,13 @@ impl EditChange {
                     return Err(CadError::input("only a Draft has a pull direction"));
                 };
                 d.reversed = *reversed;
+                return Ok(());
+            }
+            Self::SetShellDirection { direction, .. } => {
+                let ObjectPayload::Shell(shell) = payload else {
+                    return Err(CadError::input("only a Shell has a wall direction"));
+                };
+                shell.direction = *direction;
                 return Ok(());
             }
             Self::SetFaces { faces, .. } => {
@@ -943,6 +960,7 @@ impl EditChange {
             | Self::SetDraftPlane { .. }
             | Self::SetPatternSource { .. }
             | Self::SetPatternGeometry { .. }
+            | Self::SetShellDirection { .. }
             | Self::SetFaces { .. }
             | Self::SetRegions { .. }
             | Self::SetLoftProfiles { .. }
@@ -1282,6 +1300,7 @@ impl Document {
                     | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
                     | EditChange::SetPatternGeometry { .. }
+                    | EditChange::SetShellDirection { .. }
                     | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }

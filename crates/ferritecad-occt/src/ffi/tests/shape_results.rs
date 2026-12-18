@@ -5,6 +5,13 @@ use ferritecad_kernel::{
 };
 
 unsafe extern "C" {
+    fn fc_test_closed_wall_offset(shells: i32, outward: i32, original: f64, offset: f64) -> i32;
+    fn fc_test_shell_boundary(
+        session: *const RawSession,
+        shape: u64,
+        point: *const f64,
+        inside: *mut i32,
+    ) -> i32;
     fn fc_test_planar_uses(
         session: *const RawSession,
         shape: u64,
@@ -114,7 +121,9 @@ fn fillet_chamfer_and_shell_return_prepared_planar_faces() {
             .0,
         s.chamfer_edges(a, &[edge], 0.5, &token).expect("bevel").0,
         s.fillet_all(a, 0.5, &token).expect("round all edges"),
-        s.shell(a, 0.5, &[face], &token).expect("open shell").0,
+        s.shell(a, 0.5, false, &[face], &token)
+            .expect("open shell")
+            .0,
         s.keep_solids(a, &[vec![face]]).expect("kept member").0,
     ] {
         all_stored(&s, shape);
@@ -242,4 +251,62 @@ fn preparing_a_nested_step_assembly_preserves_its_four_placements_of_one_part() 
     all_stored(&s, part);
     // SAFETY: both handles were decoded from this session's own import report.
     assert_eq!(unsafe { fc_test_placed_parts(s.raw, root, part) }, 4);
+}
+
+#[test]
+fn closed_wall_checks_the_number_of_shells_and_the_signed_offset_volume() {
+    let input = 40. * 30. * 20.;
+    for (outward, valid, wrong) in [
+        (0, 36. * 26. * 16., 44. * 34. * 24.),
+        (1, 44. * 34. * 24., 36. * 26. * 16.),
+    ] {
+        // SAFETY: only scalar facts cross the test boundary.
+        let check =
+            |count, offset| unsafe { fc_test_closed_wall_offset(count, outward, input, offset) };
+        assert_eq!(check(2, valid), 1);
+        assert_eq!(check(1, valid), 0);
+        assert_eq!(check(3, valid), 0);
+        for invalid in [0., -valid, f64::NAN, f64::INFINITY, input, wrong] {
+            assert_eq!(check(2, invalid), 0, "outward={outward}, volume={invalid}");
+        }
+    }
+}
+
+#[test]
+fn one_solid_has_two_boundaries_only_when_closed_and_the_void_is_outside() {
+    let mut s = Session::new().expect("native session");
+    let token = CancelToken::new();
+    let slab = plate(&mut s, 0., 8.);
+    let circle = s
+        .extrude(
+            &plane(0.),
+            &[whole_circle(0., 0., 10.)],
+            ProfilePartition {
+                loops: &[1],
+                regions: &[1],
+            },
+            0.,
+            8.,
+            false,
+            &token,
+        )
+        .expect("cylinder");
+    for input in [slab, circle] {
+        let top = cap(&mut s, input, true);
+        for outward in [false, true] {
+            for faces in [top.as_slice(), &[]] {
+                let (wall, _) = s.shell(input, 1., outward, faces, &token).expect("wall");
+                let middle = if outward { -0.5 } else { 0.5 };
+                for (z, expected) in [(4., 0), (middle, 1), (-2., 0)] {
+                    let point = [4., 2., z];
+                    let mut inside = -1;
+                    // SAFETY: the point has three coordinates and the session owns the wall.
+                    let count =
+                        unsafe { fc_test_shell_boundary(s.raw, wall, point.as_ptr(), &mut inside) };
+                    assert_eq!(count, if faces.is_empty() { 2 } else { 1 });
+                    assert_eq!(inside, expected);
+                }
+            }
+        }
+    }
 }
