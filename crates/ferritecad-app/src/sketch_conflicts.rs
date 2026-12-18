@@ -10,6 +10,7 @@ pub(crate) struct Conflict {
     identifier: String,
     name: String,
     constraints: Vec<ConstraintWords>,
+    summary: String,
 }
 
 pub(crate) fn attach(source: &mut Source, conflicts: &[SketchConflict]) {
@@ -33,6 +34,12 @@ pub(crate) fn attach(source: &mut Source, conflicts: &[SketchConflict]) {
                 identifier: conflict.sketch().to_string(),
                 name,
                 constraints,
+                summary: conflict
+                    .constraints()
+                    .iter()
+                    .map(|c| c.label())
+                    .collect::<Vec<_>>()
+                    .join("; "),
             }
         })
         .collect::<Vec<_>>();
@@ -51,16 +58,10 @@ pub(crate) fn follow(previous: Option<&mut Source>, next: &mut Source) {
 
 fn notes(tree: &mut ferritecad_document::ModelTree, conflicts: &[Conflict]) {
     for conflict in conflicts {
-        let words = conflict
-            .constraints
-            .iter()
-            .map(|c| format!("{} ({})", c.says, c.identifier))
-            .collect::<Vec<_>>()
-            .join("; ");
         for row in &mut tree.rows {
             if row.id.0 == conflict.sketch {
                 row.name = format!("⚠ {}", conflict.name);
-                row.note = format!("Constraint conflict: {words}");
+                row.note = format!("Constraint conflict: {}", conflict.summary);
             }
         }
     }

@@ -95,7 +95,11 @@ impl Editor {
                 (drawing.plane(), curves, report, String::new())
             }
             SketchStart::Stored(frame) => {
-                let (report, message) = match draft::solve_drawing(stored, id) {
+                let (report, message) = match draft::solve_drawing(
+                    stored,
+                    id,
+                    object.name.as_deref().unwrap_or("Sketch"),
+                ) {
                     Ok(answer) => (answer.map(|(_, report)| report), String::new()),
                     Err(reason) => (None, reason),
                 };

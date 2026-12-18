@@ -100,7 +100,7 @@ impl Gesture {
         self.motion = match SketchDrag::begin(sketch, draft.sketch, point) {
             Ok(drag) => Motion::Constrained(Box::new(drag)),
             Err(e) => {
-                draft.message = solve_message(&e);
+                draft.message = solve_message(e, &draft.name);
                 Motion::Stationary
             }
         };
@@ -144,7 +144,7 @@ impl Gesture {
                         draft.state.curves = solved.curves;
                         draft.message.clear();
                     }
-                    Err(e) => draft.message = solve_message(&e),
+                    Err(e) => draft.message = solve_message(e, &draft.name),
                 }
             }
             Motion::Armed | Motion::Stationary => {}

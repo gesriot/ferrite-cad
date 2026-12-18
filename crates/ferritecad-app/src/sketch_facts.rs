@@ -38,6 +38,20 @@ impl std::ops::DerefMut for Source {
     }
 }
 impl Source {
+    pub(crate) fn body_label(&self, id: ObjectId, name: Option<&str>) -> String {
+        let name = name.unwrap_or("Unnamed body");
+        let duplicate = self.objects.iter().any(|other| {
+            other.id != id
+                && matches!(other.payload, ObjectPayload::Body(_))
+                && other.name.as_deref().unwrap_or("Unnamed body") == name
+        });
+        if duplicate {
+            format!("{name} — {:.8}", id.to_string())
+        } else {
+            name.to_owned()
+        }
+    }
+
     pub(crate) fn sketch_start(&self, id: ObjectId) -> Option<SketchStart> {
         if self.refusal.is_some() {
             return None;

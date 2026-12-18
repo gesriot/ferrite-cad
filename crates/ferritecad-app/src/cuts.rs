@@ -288,9 +288,8 @@ impl Editor {
                     if rows.choice(
                         ui,
                         format!(
-                            "Cut circle into {} — {}…",
-                            choice.name.as_deref().unwrap_or("Unnamed body"),
-                            choice.body
+                            "Cut circle into {}…",
+                            source.body_label(choice.body, choice.name.as_deref())
                         ),
                         can_begin || self.can_begin_edit,
                         refusal.map(String::as_str),

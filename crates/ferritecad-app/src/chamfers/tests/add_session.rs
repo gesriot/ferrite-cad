@@ -51,10 +51,10 @@ fn corner_at(e: &mut Editor, at: [f64; 2]) -> (usize, crate::feature_tests::Fixt
     let reading = crate::sketch_facts::read(&e.draft.as_ref().expect("draft").source)
         .expect("fixture reading");
     let corner = crate::feature_tests::fixture_corner(&reading, at);
-    e.set_selected(Ok(crate::feature_facts::PickedEdge {
+    e.set_selected(Some(Ok(crate::feature_facts::PickedEdge {
         reference: corner.reference,
         description: "Fixture edge".into(),
-    }));
+    })));
     (0, corner, "Add selected edge".into())
 }
 
@@ -306,9 +306,8 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
     let reading = crate::sketch_facts::read(&current).expect("reading");
     let choice = &reading.chamfer_bodies[0];
     let label = format!(
-        "Chamfer edge of {} — {}…",
-        choice.name.as_deref().unwrap_or("Unnamed body"),
-        choice.body
+        "Chamfer edge of {}…",
+        choice.name.as_deref().unwrap_or("Unnamed body")
     );
     // Opens on a dirty document only when the window says the session is idle;
     // the form is on the accepted snapshot, not the user's file.

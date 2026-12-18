@@ -815,6 +815,36 @@ fn native_conflicting_constraints_fail_the_sketch_and_skip_its_dependents_atomic
         OP,
         2,
     );
+    let message = refusal["error"]["message"].as_str().expect("diagnosis");
+    assert!(
+        message.contains("Sketch \"Profile\" has constraints that disagree:")
+            && message.contains("Distance 60 mm between Line 1.start and Line 1.end")
+            && message.contains("Distance 30 mm between Line 1.start and Line 1.end"),
+        "{message}"
+    );
+    assert!(
+        !message
+            .as_bytes()
+            .windows(36)
+            .any(|w| w
+                .iter()
+                .enumerate()
+                .all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) {
+                    *b == b'-'
+                } else {
+                    b.is_ascii_hexdigit()
+                })),
+        "{message}"
+    );
+    let conflict = &refusal["error"]["constraint_conflict"];
+    assert_eq!(conflict["sketch_id"], f.id.to_string());
+    assert_eq!(
+        conflict["constraints"][0]["constraint_id"]
+            .as_str()
+            .expect("constraint UUID")
+            .len(),
+        36
+    );
     assert!(!output.exists());
     let rebuild = &refusal["error"]["rebuild"];
     assert_eq!(rebuild["failed"][0]["id"], f.id.to_string(), "{refusal}");

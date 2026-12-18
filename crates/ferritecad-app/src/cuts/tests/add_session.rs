@@ -353,9 +353,8 @@ fn add_cut_dirty_discovery_refusals_keep_text_status_dismissal_and_unsupported_b
     let reading = crate::sketch_facts::read(&current).expect("reading");
     let choice = &reading.cut_bodies[0];
     let label = format!(
-        "Cut circle into {} — {}…",
-        choice.name.as_deref().unwrap_or("Unnamed body"),
-        choice.body
+        "Cut circle into {}…",
+        choice.name.as_deref().unwrap_or("Unnamed body")
     );
     // Opens on a dirty document only when the window says the session is idle.
     for (session_idle, opens) in [(false, false), (true, true)] {

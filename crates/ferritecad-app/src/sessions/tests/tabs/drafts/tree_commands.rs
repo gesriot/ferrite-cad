@@ -260,8 +260,14 @@ fn native_conflicting_sketch_opens_with_named_rules_and_an_unbuilt_dependent() {
             words.says,
             format!("Radius: curve {} has radius {radius} mm", circle)
         );
+        assert!(
+            row.note
+                .contains(&format!("Radius {radius} mm on Circle 1")),
+            "{}",
+            row.note
+        );
         for expected in [&words.says, &words.identifier] {
-            assert!(row.note.contains(expected), "{} lacks {expected}", row.note);
+            assert!(!row.note.contains(expected), "{}", row.note);
             assert!(text.contains(expected), "{text} lacks {expected}");
         }
     }

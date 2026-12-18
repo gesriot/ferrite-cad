@@ -37,7 +37,8 @@ struct Form {
     faces: Vec<PickedEntity>,
     thickness: String,
     selected: Option<std::result::Result<PickedEntity, String>>,
-    describe_saved: bool,
+    labels: edge_selection::Labels,
+    dismissed: Option<String>,
     refusal: Option<String>,
 }
 
@@ -149,10 +150,7 @@ impl Editor {
                     .iter()
                     .map(|reference| PickedEntity {
                         reference: *reference,
-                        description: format!(
-                            "{} · {}",
-                            reference.meaning.producer, reference.meaning.digest
-                        ),
+                        description: String::new(),
                     })
                     .collect();
                 (target, faces, number)
@@ -163,7 +161,8 @@ impl Editor {
             path: path.into(),
             version: source.version,
             target,
-            describe_saved: !faces.is_empty(),
+            labels: edge_selection::Labels::new(source),
+            dismissed: None,
             faces,
             thickness,
             selected: None,
@@ -183,43 +182,26 @@ impl Editor {
         let Some(form) = self.form.as_mut() else {
             return;
         };
-        form.selected = Some(Kind::Face.pick(
-            shown,
-            current,
-            match marked {
-                Marked::Face(face) => Some(names.of(face, picture)),
-                _ => None,
-            },
-        ));
-        if form.describe_saved && shown == Some(form.version) && shown == current {
-            for (definition, mesh) in picture.meshes().iter().enumerate() {
-                for ordinal in 0..mesh.face_count() {
-                    let Some(face) = picture.face_of(definition, ordinal) else {
-                        continue;
-                    };
-                    for name in names.of(face, picture) {
-                        for entry in &mut form.faces {
-                            let m = entry.reference.meaning;
-                            if (m.producer, m.digest) == (name.producer, name.digest) {
-                                entry.description.clone_from(&name.description);
-                            }
-                        }
-                    }
-                }
+        form.selected = match marked {
+            Marked::Face(face) => {
+                Some(Kind::Face.pick(shown, current, Some(names.of(face, picture))))
             }
-            form.describe_saved = false;
-        }
+            _ => None,
+        };
     }
 
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
         let Some(form) = &mut self.form else {
             return;
         };
+        if form.dismissed.as_deref() != Some(outcome) {
+            form.dismissed = None;
+        }
         let adding = matches!(form.target, Target::Add(_));
         ui.heading(if adding { "Shell" } else { "Edit Shell" });
         let mut cancel = false;
         ui.add_enabled_ui(!running, |ui| {
-            egui::ScrollArea::vertical()
+            let changed = egui::ScrollArea::vertical()
                 .id_salt("shell openings")
                 .max_height(160.)
                 .show(ui, |ui| {
@@ -229,8 +211,13 @@ impl Editor {
                         &mut form.faces,
                         form.selected.as_ref(),
                         &mut form.refusal,
+                        &form.labels,
                     )
-                });
+                })
+                .inner;
+            if changed {
+                form.dismissed = Some(outcome.to_owned());
+            }
             if let Target::Edit { thickness, .. } = &form.target
                 && let Some(formula) = thickness.formula()
             {
@@ -239,7 +226,10 @@ impl Editor {
                 ));
             } else {
                 ui.label("Thickness (mm)");
-                ui.text_edit_singleline(&mut form.thickness);
+                if ui.text_edit_singleline(&mut form.thickness).changed() {
+                    form.refusal = None;
+                    form.dismissed = Some(outcome.to_owned());
+                }
             }
             let button = if adding { "Add shell" } else { "Apply" };
             ui.horizontal(|ui| {
@@ -253,6 +243,7 @@ impl Editor {
                     match form.changes() {
                         Ok(changes) => {
                             form.refusal = None;
+                            form.dismissed = None;
                             self.pending = Some(EditRequest {
                                 source: form.path.clone(),
                                 expected: form.version,
@@ -269,7 +260,9 @@ impl Editor {
         if let Some(reason) = &form.refusal {
             ui.label(reason);
         }
-        ui.label(outcome);
+        if form.dismissed.is_none() {
+            ui.label(outcome);
+        }
         if cancel {
             *self = Self::default();
         }

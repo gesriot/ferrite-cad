@@ -38,6 +38,18 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, f.body, ModelEdit::Shell);
     let mut ui = Ui::new(&mut w);
+    assert!(text(&ui.settle(&mut w)).contains(&"Click a face in the viewport".into()));
+    ui.press(&mut w, "Add selected face", false);
+    assert!(
+        w.creates
+            .sketch
+            .shells
+            .form
+            .as_ref()
+            .expect("Shell draft")
+            .refusal
+            .is_none()
+    );
     let scene = w.picture(&path(&w)).expect("visible picture");
     let mut renderer = match crate::Renderer::new() {
         Ok(renderer) => renderer,
@@ -114,6 +126,12 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
     ui.press(&mut w, "Add selected face", false);
     assert!(
         text(&ui.settle(&mut w)).contains(&"this face meaning is already in the list".to_owned())
+    );
+    let label = format!("Extrude · face {:.6}", meaning.digest.to_string());
+    assert!(text(&ui.settle(&mut w)).contains(&label));
+    ui.type_value(&mut w, "1", "2");
+    assert!(
+        !text(&ui.settle(&mut w)).contains(&"this face meaning is already in the list".to_owned())
     );
     let req = request(&mut w, &mut ui, "Add shell");
     let [
