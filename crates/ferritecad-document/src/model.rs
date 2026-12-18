@@ -421,9 +421,25 @@ impl SketchSegmentRef {
     }
 }
 
+/// Tangency of supporting curves or a smooth joint at two stored ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum SketchTangency {
+    /// A line and a circular curve, or two circular curves.
+    Curves {
+        curve_a: StableEntityId,
+        curve_b: StableEntityId,
+    },
+    /// The joint includes coincidence of the two ends.
+    Ends {
+        a: SketchPointRef,
+        b: SketchPointRef,
+    },
+}
+
 /// What one constraint says.
 ///
-/// The eight families the solver comparison measured, in the document's own
+/// The supported families in the document's own
 /// words. Nothing here is wider than the sketch solver's contract, and nothing
 /// here is that crate's types: a document that imported them would make its
 /// stored meaning depend on which solver was chosen, and which solver was
@@ -504,6 +520,19 @@ pub enum SketchConstraintRule {
         a: SketchSegmentRef,
         b: SketchSegmentRef,
     },
+    /// Tangency with or without an explicit joint.
+    Tangent(SketchTangency),
+    /// Reflection of two points about the line through the axis segment.
+    Symmetric {
+        a: SketchPointRef,
+        b: SketchPointRef,
+        axis: SketchSegmentRef,
+    },
+    /// The point bisects the segment.
+    Midpoint {
+        point: SketchPointRef,
+        segment: SketchSegmentRef,
+    },
 }
 
 impl SketchConstraintRule {
@@ -515,7 +544,10 @@ impl SketchConstraintRule {
     /// Each new family must declare its point references here.
     pub fn points(&self) -> Vec<SketchPointRef> {
         match *self {
-            Self::Radius { .. } => Vec::new(),
+            Self::Radius { .. } | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
+            Self::Tangent(SketchTangency::Ends { a, b }) => vec![a, b],
+            Self::Symmetric { a, b, axis } => vec![a, b, axis.from, axis.to],
+            Self::Midpoint { point, segment } => vec![point, segment.from, segment.to],
             Self::Fixed { point, .. } => vec![point],
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
@@ -533,6 +565,7 @@ impl SketchConstraintRule {
     ///
     /// Radius reads the circle's own scalar. Point and segment rules can refer
     /// only to its centre, whose coordinates are independent of that scalar.
+    /// Tangency relates the radius to other geometry without setting its value.
     /// Every new rule family must decide whether it constrains the radius here.
     pub fn holds_radius_of(&self, circle: StableEntityId) -> bool {
         match *self {
@@ -546,7 +579,10 @@ impl SketchConstraintRule {
             | Self::Perpendicular { .. }
             | Self::Parallel { .. }
             | Self::DirectedAngle { .. }
-            | Self::Collinear { .. } => false,
+            | Self::Collinear { .. }
+            | Self::Tangent(_)
+            | Self::Symmetric { .. }
+            | Self::Midpoint { .. } => false,
         }
     }
 
@@ -560,6 +596,7 @@ impl SketchConstraintRule {
     pub fn curves(&self) -> Vec<StableEntityId> {
         match *self {
             Self::Radius { curve, .. } => vec![curve],
+            Self::Tangent(SketchTangency::Curves { curve_a, curve_b }) => vec![curve_a, curve_b],
             _ => Vec::new(),
         }
     }
@@ -572,6 +609,8 @@ impl SketchConstraintRule {
             | Self::Parallel { a, b }
             | Self::DirectedAngle { a, b, .. }
             | Self::Collinear { a, b } => vec![a, b],
+            Self::Symmetric { axis, .. } => vec![axis],
+            Self::Midpoint { segment, .. } => vec![segment],
             _ => Vec::new(),
         }
     }
@@ -708,14 +747,44 @@ impl Sketch {
                         constraint.id
                     )));
                 };
-                if !matches!(
-                    geometry,
-                    SketchGeometry::Circle { .. } | SketchGeometry::Arc { .. }
-                ) {
+                if matches!(constraint.rule, SketchConstraintRule::Radius { .. })
+                    && !matches!(
+                        geometry,
+                        SketchGeometry::Circle { .. } | SketchGeometry::Arc { .. }
+                    )
+                {
                     return Err(CadError::input(format!(
                         "constraint {} gives a radius to {curve}, which is a {} and has none",
                         constraint.id,
                         geometry.kind_name(),
+                    )));
+                }
+            }
+            if let SketchConstraintRule::Tangent(tangent) = constraint.rule {
+                use SketchPointSelector::{End, Start};
+                let valid = match tangent {
+                    SketchTangency::Curves { curve_a, curve_b } => {
+                        use SketchGeometry::{Arc, Circle, Line};
+                        curve_a != curve_b
+                            && matches!(
+                                (geometry_of[&curve_a], geometry_of[&curve_b]),
+                                (
+                                    Arc { .. } | Circle { .. },
+                                    Arc { .. } | Circle { .. } | Line { .. }
+                                ) | (Line { .. }, Arc { .. } | Circle { .. })
+                            )
+                    }
+                    SketchTangency::Ends { a, b } => {
+                        a.curve != b.curve
+                            && matches!(a.at, Start | End)
+                            && matches!(b.at, Start | End)
+                    }
+                };
+                if !valid {
+                    return Err(CadError::input(format!(
+                        "constraint {} needs a line and a circular curve, two circular curves, \
+                         or the ends of two different curves for tangency",
+                        constraint.id
                     )));
                 }
             }
@@ -2076,6 +2145,15 @@ mod tests {
                 b: second,
                 angle: value(),
             },
+            Rule::Symmetric { a, b, axis: second },
+            Rule::Midpoint {
+                point: a,
+                segment: second,
+            },
+            Rule::Tangent(SketchTangency::Curves {
+                curve_a: circle,
+                curve_b: b.curve,
+            }),
             Rule::Collinear {
                 a: first,
                 b: second,

@@ -82,8 +82,8 @@ pub use model::{
     ImportedDefinitionRef, ImportedStep, ImporterIdentity, Loft, ObjectKind, ObjectPayload,
     Parameter, Point2, Revolve, RevolveAngle, RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT,
     Shell, ShellDirection, Sketch, SketchConstraint, SketchConstraintRule, SketchCurve,
-    SketchGeometry, SketchPointRef, SketchPointSelector, SketchSegmentRef, SolidOperation,
-    VariableFillet,
+    SketchGeometry, SketchPointRef, SketchPointSelector, SketchSegmentRef, SketchTangency,
+    SolidOperation, VariableFillet,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
 pub use sketch_units::{SketchUnits, editable_degrees};

@@ -50,7 +50,12 @@ window gives the reason instead of inferring an order. Selection and expansion
 follow object identities within their tab. They survive a rebuild when the
 object still exists. Selecting a tree row does not highlight its geometry in reverse.
 
-Hover over the picture to inspect a corner, edge, face or definition. A click
+Hover and click use the same circular search in logical screen points. A
+visible corner closer than 7 points takes priority over an edge closer than
+6 points, then the face and definition directly under the pointer. The nearest
+eligible sample wins within each kind. A silhouette edge can be picked from
+either side when a face it bounds is visible in the same circle. A corner must
+touch a visible face there and end the candidate edge, if there is one. A click
 selects the most specific durable identity available. The inspector shows its
 feature, type and derivation. Topology highlights appear in every placement of
 the definition. A unique producer selects its tree row and expands its ancestors.
@@ -100,7 +105,21 @@ cannot construct the Open or Save panel, the window shows a separate error
 line and keeps the accepted picture, selection, form and job status. You can
 retry. The next successfully opened chooser clears the error even if you cancel it.
 This handling covers the known null panel constructor. Other panics propagate;
-Windows and Linux use their native backend's reported choice or cancellation.
+Windows uses the native backend's reported choice or cancellation.
+
+On Linux, install xdg-desktop-portal with a FileChooser backend or zenity.
+The window checks the portal descriptors in XDG_DATA_DIRS (by default
+`/usr/local/share:/usr/share`) and looks for an executable `zenity` in PATH.
+If neither is installed, the window explains the missing chooser and opens
+a path field with the suggested directory and filename. This works for Open,
+Save As (including the first Save), edited copies, FBX and STL.
+
+An installed chooser can return no file after cancellation or a startup
+failure. No operation starts. Click **Type a path…** in the status strip to
+enter a path, or take another action to dismiss the offer. The same file
+checks apply to typed and selected paths. The window asks before replacing
+an existing export. Save As still requires a new file.
+
 The [memory measurements](viewer-memory.md#the-september-incident) describe the
 separate memory incident and what was observed.
 

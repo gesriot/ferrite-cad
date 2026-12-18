@@ -105,6 +105,12 @@ mod linked {
     const DIRECTED_ANGLE: i32 = 9;
     const COLLINEAR: i32 = 10;
     const ARC_RADIUS: i32 = 11;
+    const TANGENT_LINE: i32 = 12;
+    const TANGENT_CIRCLES: i32 = 13;
+    const JOINT_PERPENDICULAR: i32 = 14;
+    const JOINT_PARALLEL: i32 = 15;
+    const SYMMETRIC: i32 = 16;
+    const MIDPOINT: i32 = 17;
 
     #[repr(C)]
     pub(super) struct RawArc {
@@ -136,10 +142,8 @@ mod linked {
     pub(super) struct RawConstraint {
         pub(super) kind: i32,
         pub(super) points: [i32; 4],
-        /// Circle or arc references according to kind. The shim checks that
-        /// whichever array a kind does not use is left empty, so an index put
-        /// in the wrong one is refused rather than resolved against the wrong
-        /// geometry.
+        /// Radius uses the relevant circle or arc array. Tangency addresses
+        /// the two arrays in sequence, circles first. Unused slots stay -1.
         pub(super) circles: [i32; 2],
         pub(super) temporary: i32,
         pub(super) value: f64,
@@ -198,6 +202,12 @@ mod linked {
         };
         // The shim indexes points; a slot is two doubles, so it halves back.
         let at = |point: PointId| (prepared.slot_of(point) / 2) as i32;
+        let circular = |curve| match curve {
+            crate::CircularCurve::Circle(id) => prepared.circle_slot(id) as i32,
+            crate::CircularCurve::Arc(id) => {
+                (prepared.circle_count() + prepared.arc_slot(id)) as i32
+            }
+        };
         let circle_at = |circle: CircleId| prepared.circle_slot(circle) as i32;
         prepared
             .constraints
@@ -266,6 +276,40 @@ mod linked {
                     kind: DIRECTED_ANGLE,
                     points: [at(a.0), at(a.1), at(b.0), at(b.1)],
                     value: angle,
+                    ..blank
+                },
+                Constraint::TangentLine { line, curve } => RawConstraint {
+                    kind: TANGENT_LINE,
+                    points: [at(line.0), at(line.1), -1, -1],
+                    circles: [circular(curve), -1],
+                    ..blank
+                },
+                Constraint::TangentCircles { a, b } => RawConstraint {
+                    kind: TANGENT_CIRCLES,
+                    circles: [circular(a), circular(b)],
+                    ..blank
+                },
+                Constraint::Joint {
+                    a,
+                    b,
+                    perpendicular,
+                } => RawConstraint {
+                    kind: if perpendicular {
+                        JOINT_PERPENDICULAR
+                    } else {
+                        JOINT_PARALLEL
+                    },
+                    points: [at(a.0), at(a.1), at(b.0), at(b.1)],
+                    ..blank
+                },
+                Constraint::Symmetric { a, b, axis } => RawConstraint {
+                    kind: SYMMETRIC,
+                    points: [at(a), at(b), at(axis.0), at(axis.1)],
+                    ..blank
+                },
+                Constraint::Midpoint { point, segment } => RawConstraint {
+                    kind: MIDPOINT,
+                    points: [at(point), at(segment.0), at(segment.1), -1],
                     ..blank
                 },
                 // No number crosses: the shim states two PointOnLine equations

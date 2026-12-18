@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: MIT
+//! A chooser and a typed path feed the same command with the same operands.
+use super::{Action, Dialogs, Outcome, invoke};
+use crate::{App, exports, numeric, sessions};
+use std::path::{Path, PathBuf};
+
+const MISSING: &str = "No system file chooser is installed (xdg-desktop-portal with a FileChooser backend, or zenity). Type a path instead.";
+const OFFER: &str = "No file chosen. If no file chooser appeared, type a path instead.";
+
+#[derive(Debug)]
+pub(crate) enum Task {
+    Open,
+    SaveAs(Option<sessions::Continuation>),
+    Fbx,
+    Stl(exports::StlIntent),
+    Edit(
+        numeric::Form,
+        PathBuf,
+        ferritecad_document::DocumentVersion,
+        Vec<ferritecad_document::EditChange>,
+    ),
+}
+
+impl Task {
+    fn action(&self) -> Action {
+        match self {
+            Self::Open => Action::Open,
+            Self::SaveAs(_) => Action::SaveAs,
+            Self::Fbx => Action::ExportFbx,
+            Self::Stl(_) => Action::ExportStl,
+            Self::Edit(..) => Action::Edit,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Entry {
+    task: Task,
+    text: String,
+    offer: bool,
+    focus: bool,
+    result: Option<Outcome>,
+}
+
+impl Entry {
+    pub(crate) fn active(&self) -> bool {
+        !self.offer
+    }
+
+    pub(crate) fn status(&mut self, ui: &mut egui::Ui) {
+        if !self.offer {
+            return;
+        }
+        let button = ui
+            .horizontal_wrapped(|ui| {
+                ui.label(OFFER);
+                ui.button("Type a path…")
+            })
+            .inner;
+        if button.clicked() {
+            self.offer = false;
+        } else if ui.input(|i| {
+            i.pointer.any_pressed()
+                || i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+        }) && !button.contains_pointer()
+        {
+            self.result = Some(Outcome::Cancelled);
+        }
+    }
+
+    pub(crate) fn show(&mut self, ctx: &egui::Context, failure: Option<&str>) {
+        if self.offer {
+            return;
+        }
+        let title = self.task.action().title();
+        let modal = egui::Modal::new(egui::Id::new("document-path")).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 64.).clamp(160., 480.));
+            ui.heading(title);
+            if let Some(reason) = failure {
+                ui.colored_label(ui.visuals().error_fg_color, reason);
+            }
+            ui.label("File path");
+            let field =
+                ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(f32::INFINITY));
+            if std::mem::take(&mut self.focus) {
+                field.request_focus();
+            }
+            let submit = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let label = match self.task.action() {
+                Action::Open => "Open",
+                Action::Edit | Action::SaveAs => "Save As",
+                _ => title,
+            };
+            ui.horizontal(|ui| {
+                let path = Path::new(&self.text);
+                let valid = !self.text.trim().is_empty()
+                    && path.file_name().is_some()
+                    && !self.text.ends_with('/');
+                if ui.add_enabled(valid, egui::Button::new(label)).clicked() || (valid && submit) {
+                    self.result = Some(Outcome::Selected(path.to_owned()));
+                }
+                if ui.button("Cancel").clicked() {
+                    self.result = Some(Outcome::Cancelled);
+                }
+            });
+        });
+        if modal.should_close() {
+            self.result = Some(Outcome::Cancelled);
+        }
+    }
+}
+
+fn installed() -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(super::chooser::installed(
+            std::env::var_os("PATH").as_deref(),
+            std::env::var_os("XDG_DATA_DIRS").as_deref(),
+        ))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+impl Dialogs {
+    pub(crate) fn active(&self) -> bool {
+        self.entry.as_ref().is_some_and(Entry::active)
+    }
+
+    pub(crate) fn view(&mut self) -> (Option<&str>, Option<&mut Entry>) {
+        (self.failure.as_deref(), self.entry.as_mut())
+    }
+
+    /// None means the platform has no Linux preflight. A Linux panel that
+    /// returned no file is ambiguous, so only offer an alternative.
+    fn choose(
+        &mut self,
+        mut task: Task,
+        suggestion: PathBuf,
+        backend: Option<bool>,
+        panel: impl FnOnce() -> Option<PathBuf> + std::panic::UnwindSafe,
+        input: &mut ferritecad_ui::ViewportInput,
+        private: Option<&Path>,
+    ) -> Option<(Task, PathBuf)> {
+        self.entry = None;
+        let action = task.action();
+        let outcome = if backend == Some(false) {
+            Outcome::Failed
+        } else {
+            invoke(action, panel)
+        };
+        let offer = outcome == Outcome::Cancelled;
+        if backend == Some(false) || (backend == Some(true) && offer) {
+            self.failure = (!offer).then(|| MISSING.to_owned());
+            // Cancelling the native picker already aborted any pending close.
+            if offer && let Task::SaveAs(after) = &mut task {
+                *after = None;
+            }
+            self.entry = Some(Entry {
+                task,
+                text: suggestion.to_string_lossy().into_owned(),
+                offer,
+                focus: true,
+                result: None,
+            });
+            input.request_redraw();
+            return None;
+        }
+        self.receive(action, outcome, input, private)
+            .map(|path| (task, path))
+    }
+}
+
+impl App {
+    pub(crate) fn ask_file(&mut self, task: Task, dir: &Path, name: Option<String>) -> bool {
+        let Some(live) = &self.live else { return false };
+        let action = task.action();
+        let (kind, extension) = match action {
+            Action::ExportFbx => ("FBX", crate::FBX_EXTENSION),
+            Action::ExportStl => ("Binary STL", "stl"),
+            _ => (
+                "FerriteCAD document",
+                ferritecad_document::DOCUMENT_EXTENSION,
+            ),
+        };
+        let suggestion = dir.join(name.as_deref().unwrap_or(""));
+        let window = live.window.as_ref();
+        let answer = self.dialogs.choose(
+            task,
+            suggestion,
+            installed(),
+            std::panic::AssertUnwindSafe(|| {
+                let mut panel = rfd::FileDialog::new()
+                    .add_filter(kind, &[extension])
+                    .set_directory(dir);
+                if let Some(name) = name {
+                    panel = panel.set_file_name(name);
+                }
+                let panel = panel.set_parent(window).set_title(action.title());
+                match action {
+                    Action::Open => panel.pick_file(),
+                    _ => panel.save_file(),
+                }
+            }),
+            &mut self.input,
+            self.sessions.private_directory(),
+        );
+        match answer {
+            Some((task, path)) => self.start_file(task, path),
+            None => self.dialogs.active(),
+        }
+    }
+
+    fn start_file(&mut self, task: Task, path: PathBuf) -> bool {
+        match task {
+            Task::Open => self.open_chosen(path),
+            Task::SaveAs(after) => {
+                return self.start_save(ferritecad_jobs::SaveTarget::As(path), after);
+            }
+            Task::Fbx => self.export_to(Some(path)),
+            Task::Stl(intent) => {
+                exports::begin_stl_export(
+                    &mut self.exports,
+                    &mut self.input,
+                    &intent,
+                    Some(path),
+                    crate::stl_spawner(intent.clone(), self.proxy.clone()),
+                );
+            }
+            Task::Edit(form, source, expected, changes) => {
+                self.start_edited_copy(form, source, expected, changes, path)
+            }
+        }
+        true
+    }
+
+    /// An open path field owns the frame. Restore a suspended close on
+    /// Cancel or a rejected destination just like a cancelled native panel.
+    pub(crate) fn path_frame(&mut self) -> bool {
+        let Some(entry) = &mut self.dialogs.entry else {
+            return false;
+        };
+        let active = entry.active();
+        let Some(result) = entry.result.take() else {
+            return active;
+        };
+        let Some(entry) = self.dialogs.entry.take() else {
+            return active;
+        };
+        let after = match &entry.task {
+            Task::SaveAs(after) => *after,
+            _ => None,
+        };
+        let path = self.dialogs.receive(
+            entry.task.action(),
+            result,
+            &mut self.input,
+            self.sessions.private_directory(),
+        );
+        if !path.is_some_and(|p| self.start_file(entry.task, p)) {
+            match after {
+                Some(sessions::Continuation::Quit(_)) => self.abort_quit(),
+                Some(sessions::Continuation::CloseForm(id)) => self.return_close_form(id),
+                _ => {}
+            }
+        }
+        self.input.request_redraw();
+        active
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ferritecad_ui::ViewportInput;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn no_chooser_opens_prefilled_entry_without_calling_the_panel() {
+        let calls = AtomicUsize::new(0);
+        for (task, path, label) in [
+            (Task::Open, "/tmp/", "Open"),
+            (Task::SaveAs(None), "/tmp/Untitled.fcad", "Save As"),
+            (Task::Fbx, "/tmp/Plate.fbx", "Export FBX"),
+        ] {
+            let mut dialogs = Dialogs::default();
+            let mut input = ViewportInput::new();
+            let answer = dialogs.choose(
+                task,
+                path.into(),
+                Some(false),
+                || {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    None
+                },
+                &mut input,
+                None,
+            );
+            assert_eq!(calls.load(Ordering::Relaxed), 0);
+            assert!(answer.is_none());
+            assert_eq!(
+                dialogs.failure(),
+                Some(
+                    "No system file chooser is installed (xdg-desktop-portal with a FileChooser backend, or zenity). Type a path instead."
+                )
+            );
+            assert!(dialogs.active());
+            let (reason, entry) = dialogs.view();
+            let entry = entry.expect("path field");
+            assert_eq!(entry.text, path);
+            let ctx = egui::Context::default();
+            let mut frame = || ctx.run_ui(Default::default(), |ui| entry.show(ui.ctx(), reason));
+            frame().textures_delta.clear();
+            let mut output = frame();
+            output.textures_delta.clear();
+            let words = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(words.contains(&label), "{words:?}");
+            assert!(words.contains(&"Cancel"));
+            assert!(entry.result.is_none());
+        }
+    }
+
+    #[test]
+    fn empty_linux_response_offers_a_path_without_starting_work() {
+        let mut dialogs = Dialogs::default();
+        let mut input = ViewportInput::new();
+        assert!(
+            dialogs
+                .choose(
+                    Task::SaveAs(Some(sessions::Continuation::Close)),
+                    "plate.fcad".into(),
+                    Some(true),
+                    || None,
+                    &mut input,
+                    None
+                )
+                .is_none()
+        );
+        assert_eq!(dialogs.failure(), None);
+        assert!(!dialogs.active());
+        let entry = dialogs.entry.as_mut().expect("optional offer");
+        assert!(matches!(entry.task, Task::SaveAs(None)));
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(Default::default(), |ui| entry.status(ui));
+        output.textures_delta.clear();
+        assert!(output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="No file chosen. If no file chooser appeared, type a path instead.")));
+        let raw = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos: egui::pos2(12., 144.),
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            }],
+            ..Default::default()
+        };
+        ctx.run_ui(raw, |ui| entry.status(ui))
+            .textures_delta
+            .clear();
+        assert_eq!(entry.result, Some(Outcome::Cancelled));
+    }
+
+    #[test]
+    fn native_cancel_is_silent_and_an_installed_chooser_can_return_a_path() {
+        let mut d = Dialogs::default();
+        let mut input = ViewportInput::new();
+        assert!(
+            d.choose(Task::Open, ".".into(), None, || None, &mut input, None)
+                .is_none()
+        );
+        assert!(d.entry.is_none() && d.failure().is_none());
+        let path = PathBuf::from("my drawing.fcad");
+        let (_, selected) = d
+            .choose(
+                Task::Open,
+                ".".into(),
+                Some(true),
+                || Some(path.clone()),
+                &mut input,
+                None,
+            )
+            .expect("native selection");
+        assert_eq!(selected, path);
+        assert!(d.entry.is_none() && d.failure().is_none());
+    }
+}

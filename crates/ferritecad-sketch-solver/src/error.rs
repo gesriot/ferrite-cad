@@ -121,7 +121,7 @@ pub enum SolverError {
     #[error("constraint {0:?} asks for a directed angle outside (-pi, pi] radians")]
     AngleOutOfRange(ConstraintId),
 
-    /// A directed angle or a collinearity measured against a vector that has
+    /// A constraint measured against a vector that has
     /// no direction: it names one point twice, or its ends coincide at the
     /// start.
     #[error("constraint {0:?} is measured against a vector of zero length")]
