@@ -352,11 +352,7 @@ fn add_cut_dirty_discovery_refusals_keep_text_status_dismissal_and_unsupported_b
     let current = s.export_path().expect("current");
     let reading = crate::sketch_facts::read(&current).expect("reading");
     let choice = &reading.cut_bodies[0];
-    let label = format!(
-        "Cut circle into {} — {}…",
-        choice.name.as_deref().unwrap_or("Unnamed body"),
-        choice.body
-    );
+    let label = "Cut…".to_owned();
     // Opens on a dirty document only when the window says the session is idle.
     for (session_idle, opens) in [(false, false), (true, true)] {
         let mut c = creates::Creates::default();
@@ -373,9 +369,14 @@ fn add_cut_dirty_discovery_refusals_keep_text_status_dismissal_and_unsupported_b
                     ..Default::default()
                 },
                 |ui| {
-                    c.sketch
-                        .cuts
-                        .choices(ui, false, Some(&current), Some(&reading))
+                    crate::commands::bar::tests::add_entry(
+                        ui,
+                        &mut c.sketch,
+                        &current,
+                        &reading,
+                        choice.body,
+                        session_idle,
+                    )
                 },
             );
             out.textures_delta.clear();

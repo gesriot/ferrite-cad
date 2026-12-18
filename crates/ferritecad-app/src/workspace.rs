@@ -7,11 +7,11 @@
 //! is" is not a number two layouts could disagree about.
 //!
 //! * **Top**: the file and view actions, wrapping into two rows and scrolling
-//!   beyond that, and the tabs, likewise. Bounded whatever the window's width.
+//!   beyond that, a horizontal strip of modelling commands, then the tabs.
 //! * **Left**: the Model tree, scrolling.
 //! * **Right**: Actions and Details, scrolling: the questions that need an
 //!   answer and what the last operations said, recovery and checkpoints, the
-//!   Create/Add/Edit routes with their forms, then the definitions, the
+//!   saved feature fields and floating forms, then the definitions, the
 //!   topology inspector and the sketch solve status.
 //! * **Bottom**: what the window is doing, in a strip of one fixed height that
 //!   scrolls rather than growing, so a long sentence is read in it, never over
@@ -82,6 +82,8 @@ pub(crate) fn central_of(ctx: &egui::Context) -> Option<egui::Rect> {
 /// What the picture and the document say this frame, in the words the panels
 /// show. Borrowed from the scene; nothing here is worked out again per frame.
 pub(crate) struct Scene<'a> {
+    pub(crate) sketches: Option<&'a crate::sketch::accepted::Accepted>,
+    pub(crate) pick: commands::bar::Pick<'a>,
     pub(crate) document: Option<&'a Path>,
     pub(crate) edit_source: Option<&'a ExtrudeEditSource>,
     pub(crate) definitions: &'a [Selected<'a>],
@@ -204,6 +206,7 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
             .is_some_and(crate::dialogs::Entry::active);
     let activity = view.activity;
     let window = ui.available_width();
+    let mut pressed = None;
 
     // The order panels are added in is the order they are nested in: the first
     // is outermost. The strips span the window; the sides share what is left.
@@ -218,6 +221,12 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
                     .show(ui, |ui| {
                         answers.chosen.window = ferritecad_ui::toolbar_actions(ui, activity);
                     });
+                pressed = commands::bar::Context::new(
+                    &view.scene,
+                    view.sections.model.as_ref().map(|(_, nav)| &**nav),
+                    view.sections.model_available,
+                )
+                .bar(ui);
                 let tabs = view.sections.tabs;
                 egui::ScrollArea::vertical()
                     .id_salt("ferritecad tab rows")
@@ -287,13 +296,27 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
         && let Some(menu) = view.sections.model_menu.as_ref()
         && let Some(source) = view.scene.edit_source
     {
-        let (asked, close) = menu.draw(ui.ctx(), source, view.sections.model_available);
+        let idle = view.sections.model_available;
+        let (asked, close) = menu.draw(ui.ctx(), source, idle, |ui| {
+            if let Some((tab, nav)) = &view.sections.model
+                && menu.current(*tab, nav)
+                && let Some(command) =
+                    commands::bar::Context::new(&view.scene, Some(nav), idle).menu(ui)
+            {
+                pressed = Some(command);
+            }
+        });
         if let Some(action) = asked {
             answers.chosen.model = Some(action);
         }
-        if close || asked.is_some() {
+        if close || asked.is_some() || pressed.is_some() {
             *view.sections.model_menu = None;
         }
+    }
+
+    if let Some(command) = pressed {
+        answers.chosen.tool_refusal = command.open(&view.scene, view.sections.sketch).err();
+        ui.ctx().request_repaint();
     }
 
     // What no panel covers. Deliberately not a panel of its own: see the module
@@ -316,15 +339,6 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         return;
     };
     let source = view.scene.edit_source;
-    if let Some(source) = source {
-        let answer = commands::new_sketch_available(source, available);
-        let button = ui.add_enabled(answer.is_ok(), egui::Button::new("New sketch…"));
-        answers.chosen.new_sketch = button.clicked();
-        if let Err(reason) = answer {
-            button.on_disabled_hover_text(reason);
-        }
-    }
-
     let rows = model_rows(source);
     answers.chosen.model = ferritecad_ui::model_panel(ui, *tab, &rows, navigation, |key| {
         source
@@ -413,8 +427,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         }
     });
 
-    // Every route that makes or changes a document. The forms themselves float
-    // in front of the viewport; their buttons are here.
+    // Saved feature fields and the floating forms for the current tab.
     group(ui, "editors", |ui| {
         if sections.held_back {
             ui.label(
@@ -554,6 +567,8 @@ pub(crate) fn quiet_layout(
         sections,
         scene: Scene {
             document: None,
+            sketches: None,
+            pick: Default::default(),
             edit_source: None,
             definitions: &[],
             chosen_row: None,

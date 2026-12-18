@@ -71,10 +71,10 @@ including tests that exercise them, use the memory watchdog described in
 
 1. Choose **Open…** for an existing `.fcad`, or **New…**, **Empty document**, then
    **Create document** for a new one.
-2. Choose **New sketch…** above the **Model** tree and choose the XY plane.
+2. Choose **New sketch…** in the top command bar and choose the XY plane.
 3. With **Line**, click four corners of a rectangle, then click its snapped start
    to close it. Choose **Finish** to accept the sketch.
-4. Select the sketch in **Model**, choose **Extrude…**, keep **New body**, enter a
+4. Choose **Extrude…** in the same bar, keep **New body**, enter a
    distance in millimetres and choose **Apply**. **Save** writes the accepted model
    and asks for a path when the document has none.
 

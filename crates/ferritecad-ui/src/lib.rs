@@ -71,6 +71,6 @@ mod model;
 mod scroll_rows;
 pub use model::{
     ModelAction, ModelCommand, ModelEdit, ModelKey, ModelNavigation, ModelRow, model_commands,
-    model_panel,
+    model_panel, modelling_bar,
 };
 pub use scroll_rows::ScrollRows;

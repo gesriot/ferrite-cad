@@ -261,8 +261,7 @@ impl Editor {
         true
     }
 
-    /// One button per body the document says can be cut, with the reason on
-    /// the ones it says cannot.
+    /// Edit the fields of a saved feature.
     pub(crate) fn choices(
         &mut self,
         ui: &mut egui::Ui,
@@ -281,23 +280,6 @@ impl Editor {
             .max_height(190.)
             .show(ui, |ui| {
                 let rows = ferritecad_ui::ScrollRows::clipped(ui);
-                for choice in &source.cut_bodies {
-                    let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-                    // §30I: the Add form adds into the open document, so it may be
-                    // opened with unsaved changes when the session is idle.
-                    if rows.choice(
-                        ui,
-                        format!(
-                            "Cut circle into {} — {}…",
-                            choice.name.as_deref().unwrap_or("Unnamed body"),
-                            choice.body
-                        ),
-                        can_begin || self.can_begin_edit,
-                        refusal.map(String::as_str),
-                    ) {
-                        self.begin(path, source, choice.body);
-                    }
-                }
                 // And one per cut already in a history, with the reason on the features
                 // whose numbers this slice cannot change — which includes the
                 // extrusion that started the body, whose distance `edit with extrude_distance` owns.

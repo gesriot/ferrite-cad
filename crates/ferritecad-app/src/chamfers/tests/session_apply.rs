@@ -379,6 +379,14 @@ fn distance_dirty_discovery_copy_reason_refusal_retains_text_and_acceptance_clos
                 ..Default::default()
             },
             |ui| {
+                crate::commands::bar::tests::add_entry(
+                    ui,
+                    &mut c.sketch,
+                    file,
+                    source,
+                    source.chamfer_bodies[0].body,
+                    can_begin,
+                );
                 c.sketch
                     .chamfers
                     .choices(ui, can_begin, Some(file), Some(source))
@@ -418,7 +426,7 @@ fn distance_dirty_discovery_copy_reason_refusal_retains_text_and_acceptance_clos
     // §30K: Add Chamfer adds into the open document, so it opens while dirty when
     // the session is idle (it was shut here before §30K).
     let (_plain_root, plain, plain_reading) = crate::fillets::tests::plate();
-    press(&mut c, &plain_reading, &plain, true, "Chamfer edge of");
+    press(&mut c, &plain_reading, &plain, true, "Chamfer…");
     assert!(c.sketch.chamfers.adding(), "Add opens while dirty and idle");
     c.sketch.chamfers.dismiss();
     // The existing Chamfer's form opens though the copy workflows' gate is shut.
