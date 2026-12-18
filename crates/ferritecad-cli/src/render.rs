@@ -277,8 +277,9 @@ fn describe(
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
-                "previous {}, wall thickness {} {}, opening faces [{}]",
+                "previous {}, {} wall thickness {} {}, opening faces [{}]",
                 shell.previous,
+                shell.direction.as_str(),
                 crate::json::display_value(shell.thickness_mm.value(), unit),
                 unit.symbol(),
                 openings

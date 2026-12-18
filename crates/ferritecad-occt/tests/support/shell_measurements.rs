@@ -93,6 +93,7 @@ fn shell_corpus_compares_semantic_names_bounds_and_surfaces_and_times_cold_rebui
             body: m.body,
             name: None,
             feature: FeatureAddition::Shell {
+                direction: ferritecad_document::ShellDirection::Inward,
                 faces,
                 thickness_mm: Expression::constant(wall)?,
             },

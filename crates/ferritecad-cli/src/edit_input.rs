@@ -70,6 +70,10 @@ pub(super) enum Change {
         object: ObjectId,
         reversed: bool,
     },
+    SetShellDirection {
+        object: ObjectId,
+        direction: ferritecad_document::ShellDirection,
+    },
     SetFaces {
         object: ObjectId,
         faces: Vec<Reference>,
@@ -266,6 +270,9 @@ impl Change {
             Self::SetDraftPlane { object, plane } => EditChange::SetDraftPlane { object, plane },
             Self::SetDraftDirection { object, reversed } => {
                 EditChange::SetDraftDirection { object, reversed }
+            }
+            Self::SetShellDirection { object, direction } => {
+                EditChange::SetShellDirection { object, direction }
             }
             Self::SetFaces { object, faces } => EditChange::SetFaces {
                 object,
@@ -792,6 +799,8 @@ pub(super) enum Feature {
         angle: Measure,
     },
     Shell {
+        #[serde(default)]
+        direction: ferritecad_document::ShellDirection,
         faces: Vec<Reference>,
         thickness: Number,
     },
@@ -919,7 +928,12 @@ impl Feature {
                 reversed,
                 angle: angle.read(Dimension::Angle)?,
             },
-            Self::Shell { faces, thickness } => F::Shell {
+            Self::Shell {
+                direction,
+                faces,
+                thickness,
+            } => F::Shell {
+                direction,
                 faces: faces
                     .into_iter()
                     .map(Reference::into_reference)

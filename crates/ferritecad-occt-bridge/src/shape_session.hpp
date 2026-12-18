@@ -5,6 +5,7 @@
 #include <TopoDS_Shape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <atomic>
+#include <cmath>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -29,6 +30,13 @@ struct BufferLifetime {
 inline bool parallel_boolean(int tools) {
   constexpr int minimum_tools = 8;
   return tools >= minimum_tools;
+}
+
+// Compare the offset boundary with the source before reversing the inner shell.
+// The material volume alone does not identify the direction of a closed wall.
+inline bool closed_wall_offset(int shells, bool outward, double original, double offset) {
+  return shells == 2 && std::isfinite(offset) && offset > 0. &&
+         (outward ? offset > original : offset < original);
 }
 
 struct PassCounts {

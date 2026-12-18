@@ -4,7 +4,7 @@ mod document_edit;
 #[path = "../../ferritecad-fixtures/tests/support/shell_model.rs"]
 mod shell_model;
 
-use document_edit::{edit, inspect};
+use document_edit::{edit, edit_json, inspect};
 use ferritecad_document::*;
 use ferritecad_eval::{RebuildResult, rebuild_cold};
 use ferritecad_fixtures::datum_planes::circle;
@@ -61,6 +61,7 @@ impl Fixture {
             body: self.body,
             name: Some("Shell".into()),
             feature: FeatureAddition::Shell {
+                direction: ShellDirection::Inward,
                 faces,
                 thickness_mm: Expression::constant(wall)?,
             },
@@ -509,6 +510,7 @@ fn shell_units_and_named_openings_match_in_inspect_and_rebuild() -> Result<()> {
                 body: m.body,
                 name: Some("Housing".into()),
                 feature: FeatureAddition::Shell {
+                    direction: ShellDirection::Inward,
                     faces: vec![m.top],
                     thickness_mm: Expression::constant(2.)?,
                 },
@@ -517,6 +519,7 @@ fn shell_units_and_named_openings_match_in_inspect_and_rebuild() -> Result<()> {
         );
         let facts = inspect(&housing);
         let row = &facts["shells"][0];
+        assert_eq!(row["direction"], "inward");
         assert_eq!(row["display_value"], expected);
         assert_eq!(row["display_unit"], unit.symbol());
         assert_eq!(row["faces"][0]["producer"], m.base.to_string());
@@ -558,6 +561,21 @@ fn each_shell_edit_and_deletion_has_one_reversible_revision() -> Result<()> {
     )?;
     for (step, expected) in [
         (f.shell()?, 7152.),
+        (
+            direction(ShellDirection::Outward),
+            44. * 34. * 22. - 40. * 30. * 20.,
+        ),
+        (
+            EditChange::SetFaces {
+                object: id(20),
+                faces: vec![],
+            },
+            44. * 34. * 24. - 40. * 30. * 20.,
+        ),
+        (
+            direction(ShellDirection::Inward),
+            40. * 30. * 20. - 36. * 26. * 16.,
+        ),
         (
             EditChange::SetFaces {
                 object: id(20),
@@ -607,14 +625,6 @@ fn shell_edits_reject_invalid_faces_and_thickness_before_publication() -> Result
     let mut unknown = f.top;
     unknown.meaning.digest = ferritecad_types::ContentHash::of_bytes(b"absent");
     for (i, (change, kind, reason)) in [
-        (
-            EditChange::SetFaces {
-                object: id(20),
-                faces: vec![],
-            },
-            "input",
-            "a shell needs at least one opening face".to_string(),
-        ),
         (
             EditChange::SetFaces {
                 object: id(20),
@@ -697,6 +707,7 @@ fn shell_requires_one_split_face_or_the_explicit_set_of_all_descendants() -> Res
                 body: p.body,
                 name: Some("Housing".into()),
                 feature: FeatureAddition::Shell {
+                    direction: ShellDirection::Inward,
                     faces: vec![face],
                     thickness_mm: Expression::constant(1.)?,
                 },
@@ -724,5 +735,315 @@ fn shell_requires_one_split_face_or_the_explicit_set_of_all_descendants() -> Res
             })?;
         }
     }
+    Ok(())
+}
+
+fn direction(direction: ShellDirection) -> EditChange {
+    EditChange::SetShellDirection {
+        object: id(20),
+        direction,
+    }
+}
+
+fn sealed(body: ObjectId) -> Result<EditChange> {
+    Ok(EditChange::AddFeature {
+        body,
+        object: id(20),
+        name: Some("Cover".into()),
+        feature: FeatureAddition::Shell {
+            direction: ShellDirection::Outward,
+            faces: vec![],
+            thickness_mm: Expression::constant(2.)?,
+        },
+    })
+}
+
+#[test]
+fn inspect_and_cold_rebuild_show_the_same_closed_wall_in_both_units() -> Result<()> {
+    use ferritecad_types::Unit;
+    use std::process::Command;
+    if !native() {
+        return Ok(());
+    }
+    for unit in [Unit::Millimeter, Unit::Inch] {
+        let root = tempfile::tempdir()?;
+        let from = root.path().join("base.fcad");
+        let wall = root.path().join("wall.fcad");
+        let m = Model::with_document(
+            Document::create_with(&from, unit, Unit::Degree)?,
+            &mut OcctKernel::new()?,
+            Blank::Box,
+        )?;
+        m.document.close()?;
+        edit(&from, &wall, &[sealed(m.body)?], 0);
+        let facts = inspect(&wall);
+        let row = &facts["shells"][0];
+        assert_eq!(row["faces"], serde_json::json!([]));
+        assert_eq!(row["direction"], "outward");
+        let t = if unit == Unit::Inch { 2. / 25.4 } else { 2. };
+        assert_eq!(row["display_value"], t);
+        assert_eq!(row["display_unit"], unit.symbol());
+        let report = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+            .args(["rebuild", "--cold", "--json"])
+            .arg(&wall)
+            .output()?;
+        assert!(report.status.success());
+        let json = serde_json::from_slice::<Value>(&report.stdout).expect("rebuild");
+        for key in ["shells", "feature_results", "rebuild"] {
+            assert_eq!(json["result"][key], facts[key]);
+        }
+        let report = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+            .args(["rebuild", "--cold"])
+            .arg(&wall)
+            .output()?;
+        assert!(report.status.success());
+        let text = String::from_utf8_lossy(&report.stdout);
+        let line = text
+            .lines()
+            .find(|l| l.contains("wall thickness"))
+            .expect("wall");
+        let expected = format!(
+            "12 named faces; outward wall thickness {t} {}, closed; 1 solid",
+            unit.symbol()
+        );
+        assert!(line.ends_with(&expected), "{line}");
+    }
+    Ok(())
+}
+
+#[test]
+fn unknown_direction_on_creation_and_edit_refuses_the_whole_request() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let f = Fixture::new(Blank::Box)?;
+    let housing = f.apply(&f.source, "shell", &[f.shell()?]);
+    let mut add = ferritecad_fixtures::edit_request_json(&[sealed(f.body)?]);
+    add["changes"][0]["feature"]["direction"] = "both".into();
+    let mut set = ferritecad_fixtures::edit_request_json(&[direction(ShellDirection::Inward)]);
+    set["changes"][0]["direction"] = "both".into();
+    for (source, request) in [(&f.source, add), (&housing, set)] {
+        let reply = edit_json(source, &f.dir.path().join("reject.fcad"), &request, 2);
+        let err = &reply["error"];
+        assert_eq!(err["kind"], "input", "{err}");
+        assert_eq!(err["message"], "invalid input: invalid edit request JSON");
+        let cause = err["causes"][0].as_str().expect("JSON parse error");
+        assert_eq!(
+            cause.split(" at line ").next(),
+            Some("unknown variant `both`, expected `inward` or `outward`")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn only_shell_accepts_an_empty_selection_and_a_wall_direction() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let f = Fixture::new(Blank::Box)?;
+    let draft = f.apply(
+        &f.source,
+        "draft",
+        &[EditChange::AddFeature {
+            object: id(20),
+            body: f.body,
+            name: None,
+            feature: FeatureAddition::Draft {
+                faces: vec![f.side],
+                plane: id(1),
+                reversed: false,
+                angle: Expression::constant(0.05)?,
+            },
+        }],
+    );
+    for (request, reason) in [
+        (
+            EditChange::SetFaces {
+                object: id(20),
+                faces: vec![],
+            },
+            "a draft needs 1 to 1000 faces, found 0",
+        ),
+        (
+            direction(ShellDirection::Outward),
+            "only a Shell has a wall direction",
+        ),
+    ] {
+        let reply = edit(&draft, &f.dir.path().join("bad.fcad"), &[request], 2);
+        assert_eq!(reply["error"]["kind"], "input");
+        assert_eq!(
+            reply["error"]["message"],
+            format!("cannot edit object {}: invalid input: {reason}", id(20))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_closed_wall_requires_one_member_and_accepts_an_upstream_selection() -> Result<()> {
+    use ferritecad_fixtures::result_sets::{extrusion, rectangle};
+    if !native() {
+        return Ok(());
+    }
+    let f = Fixture::new(Blank::Box)?;
+    let two = f.apply(
+        &f.source,
+        "two",
+        &[
+            EditChange::AddSketch {
+                object: id(30),
+                name: None,
+                sketch: rectangle(id(1), [50., 0.], [55., 5.])?,
+            },
+            EditChange::AddFeature {
+                object: id(31),
+                body: f.body,
+                name: None,
+                feature: extrusion(id(30), SolidOperation::Add, 5.)?,
+            },
+        ],
+    );
+    let reply = edit(&two, &f.dir.path().join("bad.fcad"), &[sealed(f.body)?], 2);
+    let error = &reply["error"];
+    assert_eq!(error["kind"], "topology", "{error}");
+    let failed = &error["rebuild"]["failed"][0];
+    assert_eq!(failed["id"], id(20).to_string());
+    assert_eq!(
+        failed["message"],
+        "unresolved topology reference: hollowing a solid: \
+         a closed shell needs exactly one solid, found 2"
+    );
+    let selected = f.apply(
+        &two,
+        "one",
+        &[
+            EditChange::AddFeature {
+                object: id(32),
+                body: f.body,
+                name: None,
+                feature: FeatureAddition::KeepSolids {
+                    selection: KeepSelection::ContainingFaces(vec![f.top]),
+                },
+            },
+            sealed(f.body)?,
+        ],
+    );
+    near(
+        measure(&selected, id(20))?.0,
+        44. * 34. * 24. - 40. * 30. * 20.,
+    );
+    Ok(())
+}
+
+#[test]
+fn suppress_rollback_and_insert_before_a_closed_shell() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let f = Fixture::new(Blank::Box)?;
+    let wall = f.apply(&f.source, "wall", &[sealed(f.body)?]);
+    let hidden = f.apply(
+        &wall,
+        "hide",
+        &[EditChange::SetSuppressed {
+            object: id(20),
+            suppressed: true,
+        }],
+    );
+    let back = f.apply(
+        &wall,
+        "back",
+        &[EditChange::SetRollback {
+            object: f.body,
+            feature: Some(f.base),
+        }],
+    );
+    for file in [&hidden, &back] {
+        cold(file, |b, k| {
+            near(
+                k.shape_stats(b.shape(f.body).expect("solid"))?.1,
+                40. * 30. * 20.,
+            );
+            if file == &hidden {
+                assert_eq!(b.report().suppressed, [id(20)]);
+                assert_eq!(b.shape(id(20)), b.shape(f.base));
+            } else {
+                assert!(b.report().suppressed.is_empty());
+                assert_eq!(b.shape(f.body), b.shape(f.base));
+            }
+            Ok(())
+        })?;
+    }
+    let inserted = f.apply(
+        &back,
+        "new",
+        &[
+            EditChange::AddFeature {
+                object: id(30),
+                body: f.body,
+                name: None,
+                feature: FeatureAddition::KeepSolids {
+                    selection: KeepSelection::All,
+                },
+            },
+            EditChange::SetRollback {
+                object: f.body,
+                feature: None,
+            },
+        ],
+    );
+    assert_eq!(
+        inspect(&inserted)["shells"][0]["previous_feature_id"],
+        id(30).to_string()
+    );
+    near(
+        measure(&inserted, id(20))?.0,
+        44. * 34. * 24. - 40. * 30. * 20.,
+    );
+    Ok(())
+}
+
+#[test]
+fn refuse_the_inverted_disk_and_allow_repair_of_the_saved_failure() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let f = Fixture::new(Blank::Cylinder)?;
+    let disk = f.apply(&f.source, "disk", &[f.shell()?]);
+    let change = direction(ShellDirection::Outward);
+    let reply = edit(
+        &disk,
+        &f.dir.path().join("bad.fcad"),
+        std::slice::from_ref(&change),
+        2,
+    );
+    assert_eq!(reply["error"]["kind"], "kernel");
+    let failed = &reply["error"]["rebuild"]["failed"];
+    let message = format!(
+        "geometry kernel failure: Shell {} at wall thickness 1 mm: geometry kernel failure: \
+         hollowing a solid: the outward wall has a retained face with the wrong orientation",
+        id(20)
+    );
+    assert_eq!(
+        failed,
+        &serde_json::json!([{"id":id(20),"kind":"kernel","message":message}])
+    );
+    let mut doc = Document::open(&disk)?;
+    doc.write_changes(&[change])?;
+    doc.close()?;
+    assert_eq!(&inspect(&disk)["rebuild"]["failed"], failed);
+    let repaired = f.apply(
+        &disk,
+        "fixed",
+        &[EditChange::SetFaces {
+            object: id(20),
+            faces: vec![f.top],
+        }],
+    );
+    near(
+        measure(&repaired, id(20))?.0,
+        PI * (11. * 11. * 21. - 10. * 10. * 20.),
+    );
     Ok(())
 }

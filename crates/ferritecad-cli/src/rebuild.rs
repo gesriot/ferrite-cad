@@ -67,6 +67,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
             "holes":crate::json::hole_rows(&document,&objects),
             "helices":crate::json::helix_rows(&document,&objects),
             "lofts":crate::json::loft_rows(&objects),
+            "shells":crate::json::shell_rows(&document,&objects),
             "drafts":crate::json::draft_rows(&document,&objects),
         }))
     })();
@@ -288,31 +289,38 @@ fn report(
             }
             ObjectPayload::Shell(shell) => {
                 if let Some(names) = built.topology().feature(*id) {
-                    let face_count = built
-                        .topology()
-                        .resolve(
-                            ferritecad_document::EntityKind::Face,
-                            *id,
-                            shell.previous,
-                            &shell.faces,
-                        )?
-                        .len();
+                    let unit = document.meta().display_length_unit;
                     write!(
                         line,
-                        "{} named faces; wall thickness {} {} on {} face{} \
-                         from {} face reference{}",
+                        "{} named faces; {} wall thickness {} {}",
                         names.named_face_count(),
-                        crate::json::display_value(
-                            shell.thickness_mm.value(),
-                            document.meta().display_length_unit,
-                        ),
-                        document.meta().display_length_unit.symbol(),
-                        face_count,
-                        if face_count == 1 { "" } else { "s" },
-                        shell.faces.len(),
-                        if shell.faces.len() == 1 { "" } else { "s" }
+                        shell.direction.as_str(),
+                        crate::json::display_value(shell.thickness_mm.value(), unit),
+                        unit.symbol(),
                     )
                     .expect("writing to a String cannot fail");
+                    if shell.faces.is_empty() {
+                        line.push_str(", closed");
+                    } else {
+                        let count = built
+                            .topology()
+                            .resolve(
+                                ferritecad_document::EntityKind::Face,
+                                *id,
+                                shell.previous,
+                                &shell.faces,
+                            )?
+                            .len();
+                        write!(
+                            line,
+                            " on {} face{} from {} face reference{}",
+                            count,
+                            if count == 1 { "" } else { "s" },
+                            shell.faces.len(),
+                            if shell.faces.len() == 1 { "" } else { "s" }
+                        )
+                        .expect("writing to a String cannot fail");
+                    }
                 }
             }
             ObjectPayload::KeepSolids(keep) => {

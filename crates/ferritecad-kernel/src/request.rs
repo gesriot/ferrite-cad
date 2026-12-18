@@ -708,20 +708,18 @@ impl std::fmt::Debug for DraftRequest<'_> {
     }
 }
 
-/// Hollows selected solid members inward through faces of their current result.
+/// Grow a wall on the selected members or enclose a cavity in a single solid.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShellRequest {
     target: ShapeHandle,
     faces: Vec<SubShapeHandle>,
     thickness_mm: f64,
+    outward: bool,
 }
 
 impl ShellRequest {
     /// Check the face handles and wall thickness before entering a kernel session.
     pub fn new(target: ShapeHandle, faces: &[SubShapeHandle], thickness_mm: f64) -> Result<Self> {
-        if faces.is_empty() {
-            return Err(CadError::input("a shell needs at least one opening face"));
-        }
         if !thickness_mm.is_finite() || thickness_mm <= 0.0 {
             return Err(CadError::input(
                 "a wall thickness must be positive and finite",
@@ -739,7 +737,19 @@ impl ShellRequest {
             target,
             faces,
             thickness_mm,
+            outward: false,
         })
+    }
+
+    /// Choose which side of the retained faces receives material.
+    pub fn with_outward(mut self, outward: bool) -> Self {
+        self.outward = outward;
+        self
+    }
+
+    /// Whether to offset the original surface outwards.
+    pub fn outward(&self) -> bool {
+        self.outward
     }
 
     /// The complete input solid set.
@@ -747,12 +757,12 @@ impl ShellRequest {
         self.target
     }
 
-    /// Distinct opening faces resolved on that set.
+    /// Distinct openings on that set, empty for a closed cavity.
     pub fn faces(&self) -> &[SubShapeHandle] {
         &self.faces
     }
 
-    /// The inward wall thickness in millimetres.
+    /// The wall thickness in millimetres.
     pub fn thickness_mm(&self) -> f64 {
         self.thickness_mm
     }

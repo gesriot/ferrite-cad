@@ -1126,9 +1126,13 @@ impl GeometryKernel for OcctKernel {
         let target = self.raw(request.target())?;
         let faces: Vec<_> = request.faces().iter().map(|face| face.index()).collect();
         context.progress().report(0.0);
-        let (raw, removed_volume) =
-            self.session
-                .shell(target, request.thickness_mm(), &faces, context.cancel())?;
+        let (raw, removed_volume) = self.session.shell(
+            target,
+            request.thickness_mm(),
+            request.outward(),
+            &faces,
+            context.cancel(),
+        )?;
         let shape = ShapeHandle::new(self.session_id, raw);
         context.progress().report(1.0);
         if let Err(error) = context.check_cancelled() {

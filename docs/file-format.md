@@ -153,12 +153,17 @@ selection `one`. The existing `radius_mm` applies at that vertex. The version 1
 key also includes the start meaning and the evaluated end radius. A constant
 fillet omits the entire field and retains its original encoding and key inputs.
 
-A `feature.shell` payload stores `previous`, a nonempty `faces` list of unique
-face meanings, and `thickness_mm: Expression`. Each face uses the
-`EntityReference` encoding above. The feature's own cache key uses the
-`feature.shell` domain, algorithm version 1, document tolerance, predecessor
-UUID, sorted set of face meanings and wall thickness expression. The rebuild
-combines this key with the predecessor's result key and the kernel identity.
+A [`feature.shell`](shell.md) payload stores `previous`, a `faces` list of unique
+face meanings, `thickness_mm: Expression` and an optional `direction`. An empty
+list encloses a cavity in one solid. Each face uses the `EntityReference`
+encoding above. Omit `direction` for the default `inward` wall. Store `outward`
+when the original surface bounds the cavity.
+
+The operation key uses the `feature.shell` domain, algorithm version 1,
+document tolerance, predecessor UUID, sorted set of face meanings and
+evaluated thickness. Only an outward wall adds the direction field. The
+rebuild combines this key with the predecessor's result key and the kernel
+identity.
 
 A [`feature.draft`](draft.md) payload stores `previous`, 1 to 1000 distinct
 `faces` references, the neutral datum `plane`, the pull flag `reversed`

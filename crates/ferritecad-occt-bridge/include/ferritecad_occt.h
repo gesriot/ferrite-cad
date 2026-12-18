@@ -52,7 +52,7 @@ enum {
   FC_OCCT_INTERNAL = 6,
   /* A tessellation has at least one face without usable triangles. */
   FC_OCCT_INCOMPLETE_FACE_TESSELLATION = 7,
-  /* A shell opening has no unique solid owner in the input shape. */
+  /* The operation cannot identify exactly one solid for a required selection. */
   FC_OCCT_TOPOLOGY = 8
 };
 
@@ -638,20 +638,16 @@ FcOcctStatus fc_occt_fillet_all(FcOcctSession *session, uint64_t shape,
 
 /* Checks the measured solid count, opening membership and volume loss of one member. */
 FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept,
-    double removed_volume, FcOcctError *error) FC_OCCT_NOEXCEPT;
+    int32_t require_loss, double removed_volume, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /*
- * Hollows a solid, leaving the named faces open.
- *
- * `thickness` is the wall thickness in millimetres, always positive; the wall
- * is grown inwards. The faces are sub-shape identifiers of this session, so a
- * caller opens the face it already has a name for rather than one it found by
- * looking.
- *
- * Checked in the same way and for the same reason as the fillet above.
+ * Grow a wall of positive thickness in millimetres. A nonzero outward
+ * selects sharp outward offsets. Open the named faces on their owning
+ * solids or pass zero faces to enclose a cavity in a single solid.
+ * The signed volume change is input minus output and may be negative.
  */
 FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
-                           double thickness, const uint64_t *open_faces,
+                           double thickness, int32_t outward, const uint64_t *open_faces,
                            size_t open_face_count, FcOcctCancelFn cancel,
                            void *cancel_context, uint64_t *out_shape,
                            double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;

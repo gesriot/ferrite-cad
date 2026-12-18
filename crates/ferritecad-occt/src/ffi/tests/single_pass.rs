@@ -285,7 +285,7 @@ fn build_corpus(session: &mut Session) -> Vec<(&'static str, u64)> {
     let shell_base = make_box(session, 40.0, 30.0, 20.0);
     let top = cap(session, shell_base, true)[0];
     let (shelled, _) = session
-        .shell(shell_base, 2.0, &[top], &never)
+        .shell(shell_base, 2.0, false, &[top], &never)
         .expect("shell");
     session.release(shell_base);
     cases.push(("shell", shelled));

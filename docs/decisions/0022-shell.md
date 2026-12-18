@@ -127,3 +127,5 @@ refuses the edit and preserves the accepted version. Without that dependency,
 the valid Shell builds. The generated inner faces have Shell as their producer
 and can be selected for later operations. A closed void, an outward wall and
 thickening a surface require separate modelling decisions.
+
+[ADR 0029](0029-shell-outward.md) adds outward walls and closed cavities.

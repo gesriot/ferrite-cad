@@ -35,18 +35,28 @@ impl Model {
     }
 
     pub fn with_document(
-        mut document: Document,
+        document: Document,
         kernel: &mut OcctKernel,
         blank: Blank,
     ) -> Result<Self> {
         let plane = id(1);
-        let body = id(2);
-        let base = id(3);
-        let sketch = id(4);
-        let mut profile = match blank {
+        let profile = match blank {
             Blank::Cylinder => circle(plane, [0., 0.], 10.)?,
             Blank::Box => rectangle(plane, [0., 0.], [40., 30.])?,
         };
+        Self::prism(document, kernel, profile, 20.)
+    }
+
+    pub fn prism(
+        mut document: Document,
+        kernel: &mut OcctKernel,
+        mut profile: ferritecad_document::Sketch,
+        height: f64,
+    ) -> Result<Self> {
+        let plane = profile.plane;
+        let body = id(2);
+        let base = id(3);
+        let sketch = id(4);
         for (i, c) in profile.curves.iter_mut().enumerate() {
             c.id = StableEntityId::from_bytes(id(10 + i).to_bytes())?;
         }
@@ -69,7 +79,7 @@ impl Model {
                 name: None,
                 feature_object: base,
                 feature_name: None,
-                feature: extrusion(sketch, SolidOperation::NewBody, 20.)?,
+                feature: extrusion(sketch, SolidOperation::NewBody, height)?,
             },
         ])?;
         let initial = rebuild_cold(&document, kernel, &OperationContext::default())?;

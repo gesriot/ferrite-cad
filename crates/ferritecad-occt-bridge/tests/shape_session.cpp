@@ -8,6 +8,7 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <Geom2d_Curve.hxx>
 #include <BinTools.hxx>
 #include <Geom_Plane.hxx>
@@ -318,5 +319,29 @@ extern "C" FcOcctStatus fc_test_legacy_encode_shape_named(
     return FC_OCCT_OK;
   } catch (...) {
     return FC_OCCT_KERNEL;
+  }
+}
+
+extern "C" int fc_test_closed_wall_offset(int shells, int outward,
+                                           double original, double offset) noexcept {
+  return ferritecad::closed_wall_offset(shells, outward, original, offset);
+}
+
+// Observe the actual oriented solid before tessellation or serialization.
+extern "C" int fc_test_shell_boundary(const FcOcctSession *session, uint64_t id,
+                                     const double *point, int *inside) noexcept {
+  try {
+    const auto &shape = session->shapes.at(id).shape;
+    TopExp_Explorer solid(shape, TopAbs_SOLID);
+    if (!solid.More()) return -1;
+    BRepClass3d_SolidClassifier classifier(solid.Current(),
+        gp_Pnt(point[0], point[1], point[2]), Precision::Confusion());
+    *inside = classifier.State() == TopAbs_IN ? 1 : classifier.State() == TopAbs_OUT ? 0 : -1;
+    int count = 0;
+    for (TopExp_Explorer shell(solid.Current(), TopAbs_SHELL); shell.More(); shell.Next()) ++count;
+    solid.Next();
+    return solid.More() ? -1 : count;
+  } catch (...) {
+    return -1;
   }
 }

@@ -36,7 +36,9 @@ mod pattern;
 pub use live::LiveModel;
 use live::Source;
 
-use ferritecad_document::{CacheStore, Document, EndCondition, ObjectPayload, ObjectRecord};
+use ferritecad_document::{
+    CacheStore, Document, EndCondition, ObjectPayload, ObjectRecord, ShellDirection,
+};
 use ferritecad_kernel::{
     BooleanRequest, ChamferRequest, FilletRequest, GeometryKernel, OperationContext, Profile,
     ProgressSink, ShapeHandle, ShellRequest, SketchPlane,
@@ -977,7 +979,13 @@ fn run<K: GeometryKernel + ?Sized>(
                             "feature {id} consumes an unavailable result {previous}"
                         ))
                     })?;
-                    let selected = state.topology.resolve(kind, *id, previous, references)?;
+                    let selected = if matches!(&object.payload, ObjectPayload::Shell(_))
+                        && references.is_empty()
+                    {
+                        Vec::new()
+                    } else {
+                        state.topology.resolve(kind, *id, previous, references)?
+                    };
                     let variable = if let ObjectPayload::Fillet(fillet) = &object.payload
                         && let Some(variable) = &fillet.variable
                     {
@@ -1035,9 +1043,10 @@ fn run<K: GeometryKernel + ?Sized>(
                                         source: Box::new(error),
                                     }
                                 })?,
-                            ObjectPayload::Shell(_) => kernel
+                            ObjectPayload::Shell(shell) => kernel
                                 .shell_faces(
-                                    &ShellRequest::new(target, &selected, amount)?,
+                                    &ShellRequest::new(target, &selected, amount)?
+                                        .with_outward(shell.direction == ShellDirection::Outward),
                                     &scoped,
                                 )
                                 .map_err(|error| {

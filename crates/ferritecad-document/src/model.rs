@@ -41,7 +41,7 @@ pub enum ObjectKind {
     /// One edge of an earlier feature's result, cut away at equal distances
     /// along its two faces (§29A).
     Chamfer,
-    /// A solid set hollowed inward through selected faces.
+    /// A solid set with an open or closed wall.
     Shell,
     /// A set of faces tapered about a neutral plane.
     Draft,
@@ -1160,15 +1160,43 @@ impl Draft {
     }
 }
 
-/// Hollows selected members of the predecessor by opening named faces.
+/// Side of the original surface occupied by the wall.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShellDirection {
+    /// Keep the original exterior.
+    #[default]
+    Inward,
+    /// Keep the original surface on the cavity side.
+    Outward,
+}
+
+impl ShellDirection {
+    fn is_inward(&self) -> bool {
+        *self == Self::Inward
+    }
+
+    /// The direction as written in an edit request.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Inward => "inward",
+            Self::Outward => "outward",
+        }
+    }
+}
+
+/// Hollow the selected members, or enclose a cavity in one solid.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shell {
     /// The feature whose solid set supplies the openings.
     pub previous: ObjectId,
-    /// Faces to open, resolved on the predecessor.
+    /// Openings on the predecessor. An empty list encloses the cavity.
     pub faces: Vec<crate::EntityReference>,
-    /// Inward wall thickness in millimetres.
+    /// Side on which to grow the wall. Preserve the original encoding for inward walls.
+    #[serde(default, skip_serializing_if = "ShellDirection::is_inward")]
+    pub direction: ShellDirection,
+    /// Wall thickness in millimetres.
     pub thickness_mm: Expression,
 }
 
@@ -1191,6 +1219,9 @@ impl Shell {
         }
         hasher.field("thickness_mm");
         self.thickness_mm.feed(&mut hasher);
+        if self.direction == ShellDirection::Outward {
+            hasher.field("direction").bytes(b"outward");
+        }
         hasher.finish()
     }
 }
@@ -1540,7 +1571,7 @@ pub enum ObjectPayload {
     Fillet(Fillet),
     /// One cut edge of an earlier result (§29A).
     Chamfer(Chamfer),
-    /// An inward shell through the named opening faces.
+    /// A wall with optional openings.
     Shell(Shell),
     /// A taper on named faces.
     Draft(Draft),

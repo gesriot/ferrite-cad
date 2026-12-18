@@ -531,12 +531,9 @@ fn an_impossible_request_is_refused_rather_than_approximated() {
             .unwrap_or_else(|| panic!("wall {thickness} is not a wall"));
         assert_eq!(err.kind(), ErrorKind::Input);
     }
-    assert_eq!(
-        ShellRequest::new(result.shape, &[], 1.0)
-            .expect_err("a shell with nothing open is the solid it came from")
-            .kind(),
-        ErrorKind::Input
-    );
+    let closed = ShellRequest::new(result.shape, &[], 1.0).expect("closed cavity");
+    assert!(closed.faces().is_empty());
+    assert!(!closed.outward());
 
     kernel.release(result.shape);
     kernel.release(solid);
