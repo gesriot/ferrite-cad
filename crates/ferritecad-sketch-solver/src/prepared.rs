@@ -18,7 +18,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    Circle, CircleId, Constraint, ConstraintId, NotFinite, PointId, Position, Sketch, SolverError,
+    Arc, ArcId, Circle, CircleId, Constraint, ConstraintId, NotFinite, PointId, Position, Sketch,
+    SolverError,
 };
 
 pub(crate) struct Prepared {
@@ -29,6 +30,8 @@ pub(crate) struct Prepared {
     /// Circles in storage order; the native radius block is one double per
     /// entry, in this order, and sits after the point block.
     circles: Vec<Circle>,
+    pub(crate) arcs: Vec<Arc>,
+    arc_index_of: BTreeMap<ArcId, usize>,
     circle_index_of: BTreeMap<CircleId, usize>,
     /// Two values per point, x then y.
     pub(crate) state: Vec<f64>,
@@ -129,6 +132,26 @@ impl Prepared {
             circles.push(*circle);
         }
 
+        let mut arc_index_of = BTreeMap::new();
+        for (index, a) in sketch.arcs().iter().enumerate() {
+            let arc = a.arc;
+            if arc_index_of.insert(arc, index).is_some() {
+                return Err(SolverError::DuplicateArc(arc));
+            }
+            for point in [a.center, a.start, a.end] {
+                if !index_of.contains_key(&point) {
+                    return Err(SolverError::UnknownArcPoint { arc, point });
+                }
+            }
+            if !a.radius.is_finite()
+                || a.radius <= 0.0
+                || !a.start_angle.is_finite()
+                || !a.end_angle.is_finite()
+            {
+                return Err(NotFinite::ArcParameters(arc).into());
+            }
+        }
+
         let mut caller_ids = Vec::with_capacity(sketch.constraints().len());
         let mut constraints = Vec::with_capacity(sketch.constraints().len());
         let mut named = BTreeSet::new();
@@ -152,13 +175,22 @@ impl Prepared {
                     });
                 }
             }
+            if let Constraint::ArcRadius { arc, .. } = constraint
+                && !arc_index_of.contains_key(&arc)
+            {
+                return Err(SolverError::UnknownArc {
+                    constraint: id,
+                    arc,
+                });
+            }
             if constraint.parameters().iter().any(|v| !v.is_finite()) {
                 return Err(NotFinite::ConstraintParameter(id).into());
             }
             // A radius constraint asking for nothing or for less than nothing
             // is refused here rather than handed over: planegcs would accept
             // the equation and solve towards a circle that cannot exist.
-            if let Constraint::Radius { radius, .. } = constraint
+            if let Constraint::Radius { radius, .. } | Constraint::ArcRadius { radius, .. } =
+                constraint
                 && radius <= 0.0
             {
                 return Err(NotFinite::ConstraintParameter(id).into());
@@ -198,6 +230,8 @@ impl Prepared {
             index_of,
             circles,
             circle_index_of,
+            arcs: sketch.arcs().to_vec(),
+            arc_index_of,
             state,
             constraints,
             caller_ids,
@@ -206,6 +240,10 @@ impl Prepared {
 
     pub(crate) fn points(&self) -> usize {
         self.point_ids.len()
+    }
+
+    pub(crate) fn arc_slot(&self, arc: ArcId) -> usize {
+        self.arc_index_of[&arc]
     }
 
     pub(crate) fn circle_count(&self) -> usize {

@@ -69,9 +69,9 @@ pub struct RebuildRefusal {
 }
 impl std::fmt::Display for RebuildRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // A conflict already names the sketch and each operand. The report
+        // A solver diagnosis already names the sketch and each operand. The report
         // retains the IDs of all downstream features for inspection.
-        if self.only_sketch_conflicts() {
+        if self.only_sketch_diagnoses() {
             for failure in &self.report.failed {
                 writeln!(f, "{}", failure.message)?;
             }
@@ -115,13 +115,14 @@ impl std::error::Error for RebuildRefusal {
     }
 }
 impl RebuildRefusal {
-    pub fn only_sketch_conflicts(&self) -> bool {
+    pub fn only_sketch_diagnoses(&self) -> bool {
         !self.report.failed.is_empty()
             && self.report.failed.iter().all(|failure| {
-                self.errors
-                    .get(&failure.id)
-                    .and_then(crate::SketchConflict::of)
-                    .is_some()
+                self.errors.get(&failure.id).is_some_and(|error| {
+                    crate::SketchConflict::of(error).is_some()
+                        || std::error::Error::source(error)
+                            .is_some_and(|cause| cause.is::<crate::solve::SketchDiagnosis>())
+                })
             })
     }
     pub fn from_error(error: &CadError) -> Option<&Self> {

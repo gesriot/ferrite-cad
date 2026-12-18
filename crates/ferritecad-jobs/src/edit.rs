@@ -227,7 +227,7 @@ pub(crate) fn describe_rebuild_refusal(document: &Document, error: CadError) -> 
     let Some(refusal) = ferritecad_eval::RebuildRefusal::from_error(&error) else {
         return error;
     };
-    if refusal.only_sketch_conflicts() {
+    if refusal.only_sketch_diagnoses() {
         return error;
     }
     let failed = refusal.report.unbuilt();

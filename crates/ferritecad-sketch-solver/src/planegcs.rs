@@ -104,6 +104,24 @@ mod linked {
     const CIRCLE_RADIUS: i32 = 8;
     const DIRECTED_ANGLE: i32 = 9;
     const COLLINEAR: i32 = 10;
+    const ARC_RADIUS: i32 = 11;
+
+    #[repr(C)]
+    pub(super) struct RawArc {
+        points: [i32; 3],
+        parameters: [f64; 3],
+    }
+
+    pub(super) fn encode_arcs(prepared: &Prepared) -> Vec<RawArc> {
+        prepared
+            .arcs
+            .iter()
+            .map(|a| RawArc {
+                points: [a.center, a.start, a.end].map(|p| (prepared.slot_of(p) / 2) as i32),
+                parameters: [a.radius, a.start_angle, a.end_angle],
+            })
+            .collect()
+    }
 
     /// One circle as the shim reads it: a centre by point index, and a radius.
     #[repr(C)]
@@ -118,7 +136,7 @@ mod linked {
     pub(super) struct RawConstraint {
         pub(super) kind: i32,
         pub(super) points: [i32; 4],
-        /// Circle references, never point references. The shim checks that
+        /// Circle or arc references according to kind. The shim checks that
         /// whichever array a kind does not use is left empty, so an index put
         /// in the wrong one is refused rather than resolved against the wrong
         /// geometry.
@@ -142,6 +160,10 @@ mod linked {
         assert_eq!(std::mem::offset_of!(RawConstraint, temporary), 28);
         assert_eq!(std::mem::offset_of!(RawConstraint, value), 32);
         assert_eq!(std::mem::offset_of!(RawConstraint, value2), 40);
+        assert_eq!(std::mem::size_of::<RawArc>(), 40);
+        assert_eq!(std::mem::align_of::<RawArc>(), 8);
+        assert_eq!(std::mem::offset_of!(RawArc, points), 0);
+        assert_eq!(std::mem::offset_of!(RawArc, parameters), 16);
         assert_eq!(std::mem::size_of::<RawCircle>(), 16);
         assert_eq!(std::mem::align_of::<RawCircle>(), 8);
         assert_eq!(std::mem::offset_of!(RawCircle, center), 0);
@@ -182,6 +204,12 @@ mod linked {
             .iter()
             .enumerate()
             .map(|(index, constraint)| match *constraint {
+                Constraint::ArcRadius { arc, radius } => RawConstraint {
+                    kind: ARC_RADIUS,
+                    circles: [prepared.arc_slot(arc) as i32, -1],
+                    value: radius,
+                    ..blank
+                },
                 Constraint::Radius { circle, radius } => RawConstraint {
                     kind: CIRCLE_RADIUS,
                     circles: [circle_at(circle), -1],
@@ -257,6 +285,8 @@ mod linked {
             point_count: usize,
             circles: *const RawCircle,
             circle_count: usize,
+            arcs: *const RawArc,
+            arc_count: usize,
             constraints: *const RawConstraint,
             constraint_count: usize,
             dragging: i32,
@@ -283,6 +313,11 @@ mod linked {
             session: *const c_void,
             out: *mut f64,
             count: usize,
+        ) -> i32;
+        pub(super) fn fc_gcs_session_arc_parameters(
+            session: *const c_void,
+            out: *mut f64,
+            arc_count: usize,
         ) -> i32;
         pub(super) fn fc_gcs_session_radii(
             session: *const c_void,
@@ -381,7 +416,8 @@ impl Session {
         linked::assert_abi_layout();
         let encoded = linked::encode(&prepared);
         let circles = linked::encode_circles(&prepared);
-        // SAFETY: all three slices live across the call and their lengths
+        let arcs = linked::encode_arcs(&prepared);
+        // SAFETY: all four slices live across the call and their lengths
         // travel with them; the shim range-checks every reference again.
         let raw = unsafe {
             linked::fc_gcs_session_create(
@@ -389,6 +425,8 @@ impl Session {
                 prepared.points(),
                 circles.as_ptr(),
                 circles.len(),
+                arcs.as_ptr(),
+                arcs.len(),
                 encoded.as_ptr(),
                 encoded.len(),
                 i32::from(encoded.len() > prepared.caller_constraints().len()),
@@ -514,6 +552,32 @@ impl Session {
         Ok(out)
     }
 
+    fn arcs(&self) -> Result<Vec<crate::Arc>, SolverError> {
+        let count = self.prepared.arcs.len();
+        let mut values = vec![[0.0; 3]; count];
+        // SAFETY: the shim copies three scalars per arc and checks the count.
+        let status = unsafe {
+            linked::fc_gcs_session_arc_parameters(
+                self.raw,
+                values.as_flattened_mut().as_mut_ptr(),
+                count,
+            )
+        };
+        linked::ok(status, crate::NativeFailure::Refused)?;
+        Ok(self
+            .prepared
+            .arcs
+            .iter()
+            .zip(values)
+            .map(|(&arc, v)| crate::Arc {
+                radius: v[0],
+                start_angle: v[1],
+                end_angle: v[2],
+                ..arc
+            })
+            .collect())
+    }
+
     /// Solves an already diagnosed and partitioned system, and judges it.
     ///
     /// No positions leave this function unless every constraint the caller
@@ -542,7 +606,8 @@ impl Session {
         // solver says about itself. planegcs reports "minimised the error
         // function" for a sketch that has no solution, and that status alone
         // would call the 10-10-40 triangle solved.
-        let worst = crate::residual::worst(&self.prepared, &state, &radii);
+        let arcs = self.arcs()?;
+        let worst = crate::residual::worst(&self.prepared, &state, &radii, &arcs);
         // Finiteness is tested by name rather than left to a negated
         // comparison: a state carrying NaN produces a NaN residual, which
         // compares false against every limit, and the reader should see that
@@ -555,6 +620,7 @@ impl Session {
         Ok(Outcome::Solved(crate::Solution::new(
             self.prepared.positions(&state),
             self.prepared.solved_circles(&radii),
+            arcs,
             diagnosed.degrees_of_freedom,
             diagnosed.redundant.clone(),
             worst,
@@ -843,6 +909,8 @@ mod tests {
                     start.len() / 2,
                     std::ptr::null::<RawCircle>(),
                     0,
+                    std::ptr::null(),
+                    0,
                     constraints.as_ptr(),
                     constraints.len(),
                     0,
@@ -980,6 +1048,8 @@ mod tests {
                     start.as_ptr(),
                     start.len() / 2,
                     std::ptr::null::<RawCircle>(),
+                    0,
+                    std::ptr::null(),
                     0,
                     constraints.as_ptr(),
                     constraints.len(),
@@ -1127,6 +1197,8 @@ mod tests {
                 let raw = linked::fc_gcs_session_create(
                     coords.as_ptr(),
                     2,
+                    std::ptr::null(),
+                    0,
                     std::ptr::null(),
                     0,
                     constraints.as_ptr(),

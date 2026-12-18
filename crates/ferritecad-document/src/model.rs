@@ -327,28 +327,8 @@ pub struct SketchCurve {
     pub geometry: SketchGeometry,
 }
 
-/// Which stored point of a curve a constraint names.
-///
-/// Only the points that are a stored coordinate pair of their own, because
-/// only those have somewhere for an answer to be written back to. Measured
-/// against all four [`SketchGeometry`] variants:
-///
-/// - `Point { at }` has one, [`Self::At`].
-/// - `Line { start, end }` has two, [`Self::Start`] and [`Self::End`].
-/// - `Circle { center, radius }` stores a centre, but a circle *is* its centre
-///   and its radius together, and the solver contract has no radius parameter
-///   and no relationship that names one. Constraining the centre alone would
-///   let a solve move a circle while everything that met its rim quietly
-///   stopped meeting it.
-/// - `Arc` is worse: the two points a profile chain actually joins at are its
-///   endpoints, and those are derived from a centre, a radius and two angles
-///   rather than stored. There is no durable pair to name, and no angle the
-///   contract could read or write.
-///
-/// So a reference into a circle or an arc has no selector at all, and
-/// validation says so by name. A `Center` variant that every path refused
-/// would be vocabulary this build cannot honour, written down as though it
-/// could.
+/// Which point of a curve a constraint names. Arc ends are derived from
+/// the stored angles and keep their identities in either sweep direction.
 // Ordered so that a point reference can key a map. The order itself carries no
 // meaning and nothing stored depends on it; what is stored is the name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -357,11 +337,11 @@ pub struct SketchCurve {
 pub enum SketchPointSelector {
     /// The position of a [`SketchGeometry::Point`].
     At,
-    /// The start of a [`SketchGeometry::Line`].
+    /// The start of a line or arc.
     Start,
-    /// The end of a [`SketchGeometry::Line`].
+    /// The end of a line or arc.
     End,
-    /// The centre of a [`SketchGeometry::Circle`].
+    /// The centre of a circle or arc.
     ///
     /// Its own word rather than `At` or `Start` borrowed for the occasion. A
     /// centre is not the position of a point and not an endpoint of a line;
@@ -389,6 +369,10 @@ impl SketchPointSelector {
             (Self::At, SketchGeometry::Point { .. })
                 | (Self::Start | Self::End, SketchGeometry::Line { .. })
                 | (Self::Center, SketchGeometry::Circle { .. })
+                | (
+                    Self::Start | Self::End | Self::Center,
+                    SketchGeometry::Arc { .. }
+                )
         )
     }
 }
@@ -490,13 +474,10 @@ pub enum SketchConstraintRule {
         a: SketchSegmentRef,
         b: SketchSegmentRef,
     },
-    /// A circle has the radius it is told, in millimetres.
+    /// A circle or arc has the radius it is told, in millimetres.
     ///
-    /// Names a curve rather than a point reference, because a radius is not a
-    /// point of anything: it is the circle's own scalar. The centre is said
-    /// the ordinary way, as a [`SketchPointRef`] with
-    /// [`SketchPointSelector::Center`], so `Fixed` pins it with no second
-    /// vocabulary.
+    /// A radius belongs to the curve. Use [`SketchPointSelector::Center`]
+    /// to constrain the centre independently.
     Radius {
         curve: StableEntityId,
         radius: Expression,
@@ -727,7 +708,10 @@ impl Sketch {
                         constraint.id
                     )));
                 };
-                if !matches!(geometry, SketchGeometry::Circle { .. }) {
+                if !matches!(
+                    geometry,
+                    SketchGeometry::Circle { .. } | SketchGeometry::Arc { .. }
+                ) {
                     return Err(CadError::input(format!(
                         "constraint {} gives a radius to {curve}, which is a {} and has none",
                         constraint.id,

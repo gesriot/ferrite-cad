@@ -15,7 +15,7 @@
 
 #include "GCS.h"
 
-// The Rust side declares these same two structs and asserts the same numbers.
+// The Rust side declares these same structs and asserts the same numbers.
 // A header that still lists every field cannot detect a reorder or a different
 // compiler layout; these can.
 static_assert(sizeof(FcGcsConstraint) == 48, "FcGcsConstraint ABI size changed");
@@ -26,6 +26,10 @@ static_assert(offsetof(FcGcsConstraint, circles) == 20, "FcGcsConstraint.circles
 static_assert(offsetof(FcGcsConstraint, temporary) == 28, "FcGcsConstraint.temporary moved");
 static_assert(offsetof(FcGcsConstraint, value) == 32, "FcGcsConstraint.value moved");
 static_assert(offsetof(FcGcsConstraint, value2) == 40, "FcGcsConstraint.value2 moved");
+static_assert(sizeof(FcGcsArc) == 40, "FcGcsArc ABI size changed");
+static_assert(alignof(FcGcsArc) == 8, "FcGcsArc ABI alignment changed");
+static_assert(offsetof(FcGcsArc, points) == 0, "FcGcsArc.points moved");
+static_assert(offsetof(FcGcsArc, parameters) == 16, "FcGcsArc.parameters moved");
 static_assert(sizeof(FcGcsCircle) == 16, "FcGcsCircle ABI size changed");
 static_assert(alignof(FcGcsCircle) == 8, "FcGcsCircle ABI alignment changed");
 static_assert(offsetof(FcGcsCircle, center) == 0, "FcGcsCircle.center moved");
@@ -54,8 +58,8 @@ bool is_point(size_t point_count, int32_t index) {
   return index >= 0 && static_cast<size_t>(index) < point_count;
 }
 
-bool is_circle(size_t circle_count, int32_t index) {
-  return index >= 0 && static_cast<size_t>(index) < circle_count;
+bool is_curve(size_t curve_count, int32_t index) {
+  return index >= 0 && static_cast<size_t>(index) < curve_count;
 }
 
 /// Checks a constraint names the geometry it is allowed to name, and no other.
@@ -65,7 +69,7 @@ bool is_circle(size_t circle_count, int32_t index) {
 /// left in `points`, would name real geometry of the wrong kind, and a system
 /// built from it would solve and be wrong rather than fail.
 bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
-                          size_t circle_count) {
+                          size_t circle_count, size_t arc_count) {
   int points_used = 0;
   int circles_used = 0;
   switch (constraint.kind) {
@@ -86,6 +90,7 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
       points_used = 4;
       break;
     case FC_GCS_CIRCLE_RADIUS:
+    case FC_GCS_ARC_RADIUS:
       circles_used = 1;
       break;
     default:
@@ -102,7 +107,8 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
     }
   }
   for (int i = 0; i < circles_used; ++i) {
-    if (!is_circle(circle_count, constraint.circles[i])) {
+    const size_t count = constraint.kind == FC_GCS_ARC_RADIUS ? arc_count : circle_count;
+    if (!is_curve(count, constraint.circles[i])) {
       return false;
     }
   }
@@ -128,6 +134,8 @@ struct Session {
   // address, not the number.
   std::vector<double> radii;
   std::vector<GCS::Circle> circles;
+  std::vector<FcGcsArc> arc_data;
+  std::vector<GCS::Arc> arcs;
   // Held by pointer inside planegcs, so this must never reallocate and the
   // slots must stay put for the session's whole life.
   std::vector<double> values;
@@ -143,9 +151,11 @@ struct Session {
 
 extern "C" FcGcsSession *fc_gcs_session_create(
     const double *start, size_t point_count, const FcGcsCircle *circles,
-    size_t circle_count, const FcGcsConstraint *constraints,
+    size_t circle_count, const FcGcsArc *arcs, size_t arc_count,
+    const FcGcsConstraint *constraints,
     size_t constraint_count, int32_t dragging) noexcept {
   if ((dragging != 0 && dragging != 1) || (point_count > 0 && start == nullptr) ||
+      (arc_count > 0 && arcs == nullptr) ||
       (circle_count > 0 && circles == nullptr) ||
       (constraint_count > 0 && constraints == nullptr)) {
     return nullptr;
@@ -159,7 +169,7 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       session->state.assign(start, start + point_count * 2);
     }
     session->points.reserve(point_count);
-    session->parameters.reserve(point_count * 2 + circle_count);
+    session->parameters.reserve(point_count * 2 + circle_count + 3 * arc_count);
     session->radii.reserve(circle_count);
     session->circles.reserve(circle_count);
     session->values.reserve(constraint_count * 2);
@@ -190,6 +200,37 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       session->parameters.push_back(circle.rad);
     }
 
+    // Both arrays own addresses retained for the lifetime of the system.
+    session->arcs.resize(arc_count);
+    session->arc_data.resize(arc_count);
+    for (size_t i = 0; i < arc_count; ++i) {
+      auto &data = session->arc_data[i];
+      data = arcs[i];
+      for (auto index : data.points) {
+        if (!is_point(point_count, index)) {
+          return nullptr;
+        }
+      }
+      for (auto &value : data.parameters) {
+        if (!std::isfinite(value)) {
+          return nullptr;
+        }
+        session->parameters.push_back(&value);
+      }
+      if (data.parameters[0] <= 0.0) {
+        return nullptr;
+      }
+      auto &arc = session->arcs[i];
+      arc.center = session->points[data.points[0]];
+      arc.start = session->points[data.points[1]];
+      arc.end = session->points[data.points[2]];
+      arc.rad = &data.parameters[0];
+      arc.startAngle = &data.parameters[1];
+      arc.endAngle = &data.parameters[2];
+      // Tag zero reserves these equations for the geometry itself.
+      session->system.addConstraintArcRules(arc, 0);
+    }
+
     for (size_t i = 0; i < constraint_count; ++i) {
       const FcGcsConstraint &c = constraints[i];
       if (c.temporary != 0 &&
@@ -200,7 +241,7 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       }
       const int tag = c.temporary ? GCS::DefaultTemporaryConstraint
                                   : static_cast<int>(i) + 1;
-      if (!has_valid_references(c, point_count, circle_count)) {
+      if (!has_valid_references(c, point_count, circle_count, arc_count)) {
         return nullptr;
       }
       // The start length of a vector the angle and collinear kinds are
@@ -311,15 +352,21 @@ extern "C" FcGcsSession *fc_gcs_session_create(
               session->points[c.points[3]], tag);
           break;
         }
+        case FC_GCS_ARC_RADIUS:
         case FC_GCS_CIRCLE_RADIUS: {
           if (!std::isfinite(c.value) || c.value <= 0.0) {
             return nullptr;
           }
           const size_t slot = session->values.size();
           session->values.push_back(c.value);
-          session->system.addConstraintCircleRadius(
-              session->circles[static_cast<size_t>(c.circles[0])],
-              &session->values[slot], tag);
+          const size_t index = static_cast<size_t>(c.circles[0]);
+          if (c.kind == FC_GCS_ARC_RADIUS) {
+            session->system.addConstraintArcRadius(session->arcs[index],
+                                                    &session->values[slot], tag);
+          } else {
+            session->system.addConstraintCircleRadius(session->circles[index],
+                                                       &session->values[slot], tag);
+          }
           break;
         }
         default:
@@ -502,6 +549,18 @@ extern "C" int32_t fc_gcs_session_radii(const FcGcsSession *handle, double *out,
   }
   if (count > 0) {
     std::memcpy(out, session->radii.data(), count * sizeof(double));
+  }
+  return FC_GCS_SUCCESS;
+}
+
+extern "C" int32_t fc_gcs_session_arc_parameters(const FcGcsSession *handle,
+                                                  double *out, size_t count) noexcept {
+  const auto *session = reinterpret_cast<const Session *>(handle);
+  if (!session || count != session->arc_data.size() || (count && !out)) {
+    return FC_GCS_INVALID_INPUT;
+  }
+  for (size_t i = 0; i < count; ++i) {
+    std::memcpy(out + 3 * i, session->arc_data[i].parameters, 3 * sizeof(double));
   }
   return FC_GCS_SUCCESS;
 }

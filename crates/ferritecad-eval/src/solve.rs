@@ -41,9 +41,8 @@
 //! Nothing in the document. The answer is applied to a clone, which is handed
 //! to the profile arithmetic and dropped. Constraints, identifiers,
 //! construction flags, the plane and the order of the curves are carried
-//! across untouched. Solved `Point.At`, `Line.Start`, `Line.End` and
-//! `Circle.Center` coordinates and each circle's solved radius replace only
-//! the temporary clone's geometry.
+//! across untouched. Only the temporary clone receives the solved point,
+//! circle and arc geometry.
 
 mod names;
 use names::Names;
@@ -55,7 +54,7 @@ use ferritecad_document::{
     SketchPointSelector, SketchSegmentRef,
 };
 use ferritecad_sketch_solver as solver;
-use ferritecad_types::{CadError, ObjectId, Result, StableEntityId};
+use ferritecad_types::{CadError, ObjectId, Result, StableEntityId, Tolerance, normalize_f64};
 
 /// Solves `sketch` if it has anything to solve.
 ///
@@ -80,11 +79,19 @@ use ferritecad_types::{CadError, ObjectId, Result, StableEntityId};
 /// and nothing downstream gets a second chance to build it: a conflict makes
 /// no profile, no solid and no scene for it to travel in.
 pub(crate) fn solved(sketch: &Sketch, id: ObjectId) -> Result<Option<(Sketch, SketchSolveReport)>> {
+    solved_at(sketch, id, Tolerance::default())
+}
+
+pub(crate) fn solved_at(
+    sketch: &Sketch,
+    id: ObjectId,
+    tolerance: Tolerance,
+) -> Result<Option<(Sketch, SketchSolveReport)>> {
     if sketch.constraints.is_empty() {
         return Ok(None);
     }
 
-    let translation = Translation::read(sketch)?;
+    let translation = Translation::read_at(sketch, tolerance)?;
     let outcome =
         solver::solve(translation.stated()).map_err(|error| translation.refusal(&error))?;
     translation.interpret(sketch, id, outcome).map(Some)
@@ -206,10 +213,32 @@ pub struct SketchConflict {
     constraints: Vec<ConflictingConstraint>,
 }
 
+/// A solver diagnosis without a conflict set, such as a collapsed arc.
+#[derive(Debug)]
+pub(crate) struct SketchDiagnosis(String);
+
+impl std::fmt::Display for SketchDiagnosis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for SketchDiagnosis {}
+
 impl SketchConflict {
     /// Attach the tree name where the document or draft is available. A
     /// standalone sketch has no name of its own. Keep the structured cause.
     pub fn in_sketch(error: CadError, name: &str) -> CadError {
+        if let CadError::Constraint {
+            message,
+            source: None,
+        } = &error
+        {
+            return CadError::constraint_because(
+                format!("Sketch {name:?}: {message}"),
+                SketchDiagnosis(message.clone()),
+            );
+        }
         let Some(mut conflict) = Self::of(&error).cloned() else {
             return error;
         };
@@ -348,16 +377,8 @@ fn conflicting_constraints(
         .collect()
 }
 
-/// The stored points of one piece of geometry, in the order the document
-/// stores them.
-///
-/// Circles and arcs have none. A circle *is* its centre and its radius
-/// together and the solver contract has no radius parameter; an arc's
-/// endpoints are derived from a centre, a radius and two angles rather than
-/// stored, so there is no durable pair to write an answer back into. This
-/// agrees with [`SketchPointSelector`], which for the same reasons offers no
-/// way to name either — a reference into one cannot be built, so none can be
-/// resolved here.
+/// Addressable points in stored order. Arc ends are derived from their
+/// respective angles and solved together with the centre and radius.
 ///
 /// A geometry this build does not know is treated as having no stored points.
 /// A constraint that reached into one would then fail to resolve and be
@@ -373,7 +394,7 @@ fn stored_points(geometry: &SketchGeometry) -> &'static [SketchPointSelector] {
         // vocabulary. Its radius is not a point and is carried separately; see
         // [`Translation::read`].
         SketchGeometry::Circle { .. } => &[Center],
-        SketchGeometry::Arc { .. } => &[],
+        SketchGeometry::Arc { .. } => &[Center, Start, End],
         _ => &[],
     }
 }
@@ -438,6 +459,8 @@ struct Translation {
     /// than by a point reference: its centre has one of those already, and the
     /// two would be two names for different things under one key.
     circle_of: BTreeMap<StableEntityId, solver::CircleId>,
+    arc_of: BTreeMap<StableEntityId, solver::ArcId>,
+    tolerance: Tolerance,
     /// The solver's word for a constraint back to the document's.
     ///
     /// Only this direction is kept. The forward one is the act of allocating,
@@ -455,6 +478,7 @@ impl std::fmt::Debug for Translation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Translation")
             .field("points", &self.point_of.len())
+            .field("arcs", &self.arc_of.len())
             .field("circles", &self.circle_of.len())
             .field("constraints", &self.constraint_ref.len())
             .finish()
@@ -471,6 +495,11 @@ impl Translation {
     /// the user says with a constraint and which this file must never say on
     /// their behalf. It is also why `Coincident` exists.
     fn read(sketch: &Sketch) -> Result<Self> {
+        Self::read_at(sketch, Tolerance::default())
+    }
+
+    fn read_at(sketch: &Sketch, tolerance: Tolerance) -> Result<Self> {
+        let mut arc_of = BTreeMap::new();
         let names = Names::new(sketch);
         let mut stated = solver::Sketch::new();
         let mut point_of = BTreeMap::new();
@@ -508,6 +537,33 @@ impl Translation {
                 point_ref.insert(id, reference);
                 stated.add_point(id, at.x, at.y);
             }
+            if let SketchGeometry::Arc {
+                radius,
+                start_angle,
+                end_angle,
+                ..
+            } = curve.geometry
+            {
+                use SketchPointSelector::{Center, End, Start};
+                let at = |selector| point_of[&SketchPointRef::new(curve.id, selector)];
+                let arc = solver::ArcId(arc_of.len() as u64);
+                arc_of.insert(curve.id, arc);
+                // Only native traversal changes. A stored Start always names at(Start).
+                let (start, end) = if end_angle < start_angle {
+                    ((at(End), end_angle), (at(Start), start_angle))
+                } else {
+                    ((at(Start), start_angle), (at(End), end_angle))
+                };
+                stated.add_arc(solver::Arc {
+                    arc,
+                    center: at(Center),
+                    radius,
+                    start: start.0,
+                    start_angle: start.1,
+                    end: end.0,
+                    end_angle: end.1,
+                });
+            }
         }
 
         for (curve, center, radius) in circles {
@@ -532,6 +588,8 @@ impl Translation {
             point_of,
             point_ref,
             circle_of,
+            arc_of,
+            tolerance,
             constraint_ref: BTreeMap::new(),
         };
 
@@ -564,7 +622,9 @@ impl Translation {
             self.point(reference, constraint.id)?;
         }
         for curve in constraint.rule.curves() {
-            self.circle(curve, constraint.id)?;
+            if !self.arc_of.contains_key(&curve) {
+                self.circle(curve, constraint.id)?;
+            }
         }
 
         let point = |reference| self.point(reference, constraint.id);
@@ -574,12 +634,17 @@ impl Translation {
 
         // Directions and values cross unchanged. `from` stays `from`, `a`
         // stays `a`, and a distance in millimetres stays a distance in
-        // millimetres, because the two contracts were written to say the same
-        // eight things in the same units.
+        // millimetres on both sides.
         Ok(match constraint.rule.clone() {
-            SketchConstraintRule::Radius { curve, radius } => solver::Constraint::Radius {
-                circle: self.circle(curve, constraint.id)?,
-                radius: radius.value(),
+            SketchConstraintRule::Radius { curve, radius } => match self.arc_of.get(&curve) {
+                Some(&arc) => solver::Constraint::ArcRadius {
+                    arc,
+                    radius: radius.value(),
+                },
+                None => solver::Constraint::Radius {
+                    circle: self.circle(curve, constraint.id)?,
+                    radius: radius.value(),
+                },
             },
             SketchConstraintRule::Coincident { a, b } => solver::Constraint::Coincident {
                 a: point(a)?,
@@ -740,12 +805,29 @@ impl Translation {
     fn apply(&self, sketch: &Sketch, solution: &solver::Solution) -> Result<Sketch> {
         let mut solved = sketch.clone();
         for curve in &mut solved.curves {
-            // A radius is the one answer that is not a coordinate, so it is
-            // written from the circle the solver answered for rather than
-            // through the point table. A circle whose radius came back as
-            // nothing is refused rather than stored: the solver contract
-            // already refuses one, and a second opinion here that disagreed
-            // would be the one that published it.
+            if let SketchGeometry::Arc {
+                start_angle,
+                end_angle,
+                ..
+            } = curve.geometry
+            {
+                let id = self.arc_of[&curve.id];
+                let name = self.names.curve(curve.id);
+                let arc = solution.arc(id).ok_or_else(|| {
+                    CadError::constraint(format!("the solver returned no arc for {name}"))
+                })?;
+                let center = solution.position(arc.center).ok_or_else(|| {
+                    CadError::constraint(format!("the solver returned no centre for {name}"))
+                })?;
+                curve.geometry = solved_arc(
+                    name,
+                    end_angle < start_angle,
+                    arc,
+                    Point2::new(center.x, center.y)?,
+                    self.tolerance,
+                )?;
+                continue;
+            }
             if let Some(&id) = self.circle_of.get(&curve.id) {
                 let answered = solution.circle(id).ok_or_else(|| {
                     CadError::constraint(format!(
@@ -929,13 +1011,78 @@ impl Translation {
     }
 }
 
+/// Restore the stored order before judging the continuous sweep. Endpoint
+/// directions alone lose whole turns and cannot distinguish complementary arcs.
+fn solved_arc(
+    name: &str,
+    clockwise: bool,
+    arc: solver::Arc,
+    center: Point2,
+    tolerance: Tolerance,
+) -> Result<SketchGeometry> {
+    let (start, end) = if clockwise {
+        (arc.end_angle, arc.start_angle)
+    } else {
+        (arc.start_angle, arc.end_angle)
+    };
+    let sweep = end - start;
+    let radius = arc.radius;
+    let refuse = |reason: &str| CadError::constraint(format!("{name} {reason}"));
+    if radius <= tolerance.linear() {
+        return Err(refuse(
+            "collapsed to a radius at or below the linear tolerance",
+        ));
+    }
+    if sweep.abs() * radius <= tolerance.linear() {
+        return Err(refuse(
+            "collapsed to a length at or below the linear tolerance",
+        ));
+    }
+    if sweep.is_sign_negative() != clockwise {
+        return Err(refuse("changed sweep direction"));
+    }
+    if sweep.abs() >= std::f64::consts::TAU {
+        return Err(refuse("reached or exceeded a full turn"));
+    }
+    let start_angle = normalize_f64(start)?;
+    Ok(SketchGeometry::Arc {
+        center,
+        radius,
+        start_angle,
+        end_angle: normalize_f64(start_angle + sweep)?,
+    })
+}
+
 /// Where a stored point is now.
 fn stored_coordinate(geometry: &SketchGeometry, selector: SketchPointSelector) -> Option<Point2> {
     match (selector, geometry) {
         (SketchPointSelector::At, SketchGeometry::Point { at }) => Some(*at),
         (SketchPointSelector::Start, SketchGeometry::Line { start, .. }) => Some(*start),
         (SketchPointSelector::End, SketchGeometry::Line { end, .. }) => Some(*end),
-        (SketchPointSelector::Center, SketchGeometry::Circle { center, .. }) => Some(*center),
+        (
+            SketchPointSelector::Center,
+            SketchGeometry::Circle { center, .. } | SketchGeometry::Arc { center, .. },
+        ) => Some(*center),
+        (
+            SketchPointSelector::Start | SketchPointSelector::End,
+            SketchGeometry::Arc {
+                center,
+                radius,
+                start_angle,
+                end_angle,
+            },
+        ) => {
+            let angle = if selector == SketchPointSelector::Start {
+                start_angle
+            } else {
+                end_angle
+            };
+            let (sin, cos) = angle.sin_cos();
+            Some(Point2 {
+                x: center.x + radius * cos,
+                y: center.y + radius * sin,
+            })
+        }
         _ => None,
     }
 }

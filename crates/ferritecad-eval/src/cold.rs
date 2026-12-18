@@ -54,7 +54,7 @@ use crate::cache::{
     boolean_archive_key, edge_archive_key, extrude_archive_key, load_feature_archive,
     revolve_archive_key, store_feature_archive, through_all_profile_key,
 };
-use crate::convert::{extrude_request, profile_from_sketch, revolve_request, through_all_request};
+use crate::convert::{extrude_request, profile_at, revolve_request, through_all_request};
 use crate::document_graph::DocumentGraph;
 use crate::presentation::SketchPresentation;
 use crate::solve::SketchSolveReport;
@@ -600,12 +600,13 @@ fn run<K: GeometryKernel + ?Sized>(
                     })?;
                     // One solve supplies the drawing and the strict profile reading.
                     // A missing profile belongs to its consumer, not to the drawing.
-                    let evaluated = profile_from_sketch(sketch, *id, plane).map_err(|error| {
-                        crate::SketchConflict::in_sketch(
-                            error,
-                            object.name.as_deref().unwrap_or("Unnamed sketch"),
-                        )
-                    })?;
+                    let evaluated =
+                        profile_at(sketch, *id, plane, scoped.tolerance()).map_err(|error| {
+                            crate::SketchConflict::in_sketch(
+                                error,
+                                object.name.as_deref().unwrap_or("Unnamed sketch"),
+                            )
+                        })?;
                     match evaluated.profile {
                         Ok(profile) => {
                             state.profiles.insert(*id, profile);

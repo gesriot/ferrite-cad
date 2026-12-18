@@ -21,10 +21,24 @@ use crate::prepared::Prepared;
 /// In the units of whichever constraint produced it: lengths for distances,
 /// squared quantities for equal-length and perpendicularity. That is why the
 /// limit it is judged against is a number and not a tolerance in millimetres.
-pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64]) -> f64 {
+pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[crate::Arc]) -> f64 {
     let at = |slot: usize| (state[slot], state[slot + 1]);
     let mut worst = 0.0f64;
     let mut note = |value: f64| worst = worst.max(value.abs());
+
+    // Reconstruct both endpoints independently of the native equations.
+    for arc in arcs {
+        let (x, y) = at(prepared.slot_of(arc.center));
+        for (point, angle) in [(arc.start, arc.start_angle), (arc.end, arc.end_angle)] {
+            let (px, py) = at(prepared.slot_of(point));
+            let (sin, cos) = angle.sin_cos();
+            let error = (px - x - arc.radius * cos).hypot(py - y - arc.radius * sin);
+            if !error.is_finite() {
+                return f64::INFINITY;
+            }
+            note(error);
+        }
+    }
 
     for constraint in prepared.caller_constraints() {
         let slot = |point| prepared.slot_of(point);
@@ -33,6 +47,9 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64]) -> f64 {
             // point: planegcs reports "minimised" for a system it could not
             // satisfy, and the number it was asked for is the one thing that
             // would agree with itself no matter what it returned.
+            Constraint::ArcRadius { arc, radius } => {
+                note(arcs[prepared.arc_slot(arc)].radius - radius);
+            }
             Constraint::Radius { circle, radius } => {
                 note(radii[prepared.circle_slot(circle)] - radius);
             }
@@ -157,6 +174,43 @@ fn collinear_error(a: ((f64, f64), (f64, f64)), b: ((f64, f64), (f64, f64))) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn arc_residual_checks_both_ends_and_the_requested_radius() {
+        use crate::{Arc, ArcId, Constraint, ConstraintId, PointId, Sketch};
+        let arc = Arc {
+            arc: ArcId(7),
+            center: PointId(0),
+            start: PointId(1),
+            end: PointId(2),
+            radius: 2.,
+            start_angle: 0.,
+            end_angle: std::f64::consts::FRAC_PI_2,
+        };
+        let mut sketch = Sketch::new();
+        sketch
+            .add_point(arc.center, 1., 1.)
+            .add_point(arc.start, 3., 1.)
+            .add_point(arc.end, 1., 3.)
+            .add_arc(arc);
+        let prepared = super::Prepared::new(&sketch, None).expect("arc");
+        let check = |state: &[f64]| super::worst(&prepared, state, &[], &[arc]);
+        assert!(check(&prepared.state) < 1e-12);
+        for i in 0..6 {
+            let mut moved = prepared.state.clone();
+            moved[i] += 0.5;
+            assert!((check(&moved) - 0.5).abs() < 1e-12);
+        }
+        sketch.add_constraint(
+            ConstraintId(12),
+            Constraint::ArcRadius {
+                arc: arc.arc,
+                radius: 3.,
+            },
+        );
+        let sized = super::Prepared::new(&sketch, None).expect("arc radius");
+        assert_eq!(super::worst(&sized, &sized.state, &[], &[arc]), 1.);
+    }
+
     use super::collinear_error;
     use super::directed_angle_error as error;
     use std::f64::consts::PI;
