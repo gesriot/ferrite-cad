@@ -38,7 +38,10 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, f.body, ModelEdit::Shell);
     let mut ui = Ui::new(&mut w);
-    assert!(text(&ui.settle(&mut w)).contains(&"Click a face in the viewport".into()));
+    use crate::sketch_mode::tests::widgets::rect;
+    let before = ui.settle(&mut w);
+    assert!(text(&before).contains(&"Click a face in the viewport".into()));
+    let add = rect(&before, "Add selected face", false);
     ui.press(&mut w, "Add selected face", false);
     assert!(
         w.creates
@@ -102,6 +105,9 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
         .sketch
         .shells
         .update(Some(stale), Some(current), marked, &scene.faces, &picture);
+    let after = ui.settle(&mut w);
+    assert!(!text(&after).contains(&"Click a face in the viewport".into()));
+    assert_eq!(add, rect(&after, "Add selected face", false));
     ui.press(&mut w, "Add selected face", false);
     assert!(
         text(&ui.settle(&mut w)).contains(

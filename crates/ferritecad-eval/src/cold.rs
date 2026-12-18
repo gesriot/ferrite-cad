@@ -1359,8 +1359,8 @@ fn ensure_rebuildable(document: &Document) -> Result<()> {
                 && !sketch.constraints.is_empty()
             {
                 return Err(CadError::unsupported(format!(
-                    "sketch {} carries {} constraint(s) and {unavailable}",
-                    object.id,
+                    "Sketch {:?} carries {} constraint(s) and {unavailable}",
+                    object.name.as_deref().unwrap_or("Unnamed sketch"),
                     sketch.constraints.len()
                 )));
             }

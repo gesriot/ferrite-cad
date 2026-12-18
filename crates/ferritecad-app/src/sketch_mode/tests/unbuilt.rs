@@ -95,11 +95,9 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
         };
         assert_eq!(
             message,
-            &format!(
-                "unsupported: sketch {sketch} carries 3 constraint(s) and this build did not \
+            "unsupported: Sketch \"Drawing\" carries 3 constraint(s) and this build did not \
                  link planegcs, so FerriteCAD has no sketch solver; build it with \
                  tools/build-planegcs.sh and point FCAD_PLANEGCS_DIR at the result"
-            )
         );
         assert_eq!(w.sessions.tab(), tab);
         assert_eq!(w.tabs.count(), count);

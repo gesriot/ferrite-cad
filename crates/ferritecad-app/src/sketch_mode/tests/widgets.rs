@@ -184,7 +184,7 @@ fn clicks(at: egui::Pos2) -> Vec<egui::Event> {
     ]
 }
 
-fn rect(output: &egui::FullOutput, words: &str, last: bool) -> egui::Rect {
+pub(crate) fn rect(output: &egui::FullOutput, words: &str, last: bool) -> egui::Rect {
     let matches: Vec<_> = output
         .shapes
         .iter()

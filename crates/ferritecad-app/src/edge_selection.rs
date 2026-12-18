@@ -148,12 +148,15 @@ pub(crate) fn draw(
         Kind::Edge => ("Add selected edge", "Remove edge"),
         Kind::Face => ("Add selected face", "Remove face"),
     };
-    if selected.is_none() {
-        ui.small(match kind {
-            Kind::Face => "Click a face in the viewport",
-            Kind::Edge => "Click an edge in the viewport",
-        });
-    }
+    // Keep the button under the pointer when the hint disappears.
+    let hint = match kind {
+        Kind::Face => "Click a face in the viewport",
+        Kind::Edge => "Click an edge in the viewport",
+    };
+    ui.add_visible(
+        selected.is_none(),
+        egui::Label::new(egui::RichText::new(hint).small()),
+    );
     if ui
         .add_enabled(selected.is_some(), egui::Button::new(add))
         .clicked()
