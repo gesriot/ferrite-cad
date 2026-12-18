@@ -3,6 +3,7 @@
 use super::*;
 mod curve_edits;
 mod native;
+mod owner;
 mod rollback;
 mod widgets;
 

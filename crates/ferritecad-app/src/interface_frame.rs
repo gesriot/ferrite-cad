@@ -44,6 +44,8 @@ pub(super) fn prepare<P, R>(
 
     frame(workspace::Scene {
         document: scene.document.as_deref(),
+        sketches: Some(&scene.sketches),
+        pick: commands::bar::Pick::read(&scene.selection, &scene.catalogue, snapshot),
         edit_source: scene.edit_source.as_ref(),
         definitions: &definitions,
         chosen_row,

@@ -3,7 +3,9 @@ use crate::commands;
 use crate::sessions::tests::tabs::Window;
 
 pub(crate) struct Ui {
-    ctx: egui::Context,
+    pub(crate) ctx: egui::Context,
+    pub(crate) picture: Option<std::sync::Arc<ferritecad_viewport::RenderSnapshot>>,
+    pub(crate) menu: Option<commands::Menu>,
     confirmation: Option<commands::Confirmation>,
     size: egui::Vec2,
 }
@@ -12,6 +14,8 @@ impl Ui {
     pub(crate) fn new(window: &mut Window) -> Self {
         let mut result = Self {
             ctx: egui::Context::default(),
+            picture: None,
+            menu: None,
             confirmation: None,
             size: egui::vec2(988., 768.),
         };
@@ -44,11 +48,18 @@ impl Ui {
             &w.edits,
             &w.sessions,
         );
+        let fillet = crate::numeric::can_add_fillet(
+            &w.creates,
+            &Default::default(),
+            &Default::default(),
+            &w.edits,
+            &w.sessions,
+        );
+        w.creates.sketch.fillets.set_add(fillet);
         w.creates.sketch.set_model_apply(apply);
         let tab = w.sessions.tab().key();
         let creating = w.creates.running() || w.sessions.busy();
         let (form, sketch) = w.creates.forms();
-        let mut menu = None;
         let mut view = crate::workspace::View {
             activity: ferritecad_ui::Activity::default(),
             sections: crate::Sections {
@@ -79,11 +90,19 @@ impl Ui {
                 forms_scope: tab,
                 model: Some((tab, w.tabs.model_navigation(w.sessions.tab()))),
                 model_confirmation: self.confirmation.as_ref(),
-                model_menu: &mut menu,
+                model_menu: &mut self.menu,
                 model_available: available,
             },
             scene: crate::workspace::Scene {
                 document: w.scene.document.as_deref(),
+                sketches: Some(&w.scene.sketches),
+                pick: self
+                    .picture
+                    .as_deref()
+                    .map(|snapshot| {
+                        commands::bar::Pick::read(&w.scene.selection, &w.scene.catalogue, snapshot)
+                    })
+                    .unwrap_or_default(),
                 edit_source: w.scene.edit_source.as_ref(),
                 definitions: &[],
                 chosen_row: None,
@@ -149,6 +168,13 @@ impl Ui {
         self.frame(w, clicks(egui::pos2(label.right() + 18., label.center().y)));
         self.frame(w, vec![key(egui::Key::A, egui::Modifiers::COMMAND)]);
         self.key(w, egui::Key::Backspace);
+        self.frame(w, vec![egui::Event::Text(value.into())]);
+    }
+
+    pub(crate) fn type_beside(&mut self, w: &mut Window, label: &str, value: &str) {
+        let out = self.settle(w);
+        let label = rect(&out, label, true);
+        self.frame(w, clicks(egui::pos2(label.right() + 18., label.center().y)));
         self.frame(w, vec![egui::Event::Text(value.into())]);
     }
 

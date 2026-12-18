@@ -1,6 +1,6 @@
 # Sketch a profile
 
-Choose **New sketch…** above the Model tree or on a datum plane. Choose an existing plane
+Choose **New sketch…** in the top bar. Choose an existing plane
 or a standard XY, XZ or YZ plane. You can change planes while the draft is empty.
 **Finish** creates a missing standard plane and the sketch in one edit. To change a
 saved drawing, select its sketch in Model and choose **Edit sketch…**.

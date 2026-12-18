@@ -133,10 +133,10 @@ fn press(window: &mut Window, object: ObjectId, command: Command, surface: u8) -
                     action = Menu {
                         tab: tab.key(),
                         epoch: navigation.epoch,
-                        row,
+                        row: Some(row),
                         position: egui::pos2(20., 20.),
                     }
-                    .draw(ui.ctx(), source, Ok(Access::Idle))
+                    .draw(ui.ctx(), source, Ok(Access::Idle), |_| {})
                     .0;
                 } else {
                     action = ferritecad_ui::model_panel(

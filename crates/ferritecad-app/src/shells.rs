@@ -120,6 +120,15 @@ impl Editor {
     }
 
     pub(crate) fn begin(&mut self, path: &Path, source: &Source, id: ObjectId) -> bool {
+        self.begin_selected(path, source, id, None)
+    }
+    pub(crate) fn begin_selected(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        id: ObjectId,
+        face: Option<PickedEntity>,
+    ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
         }
@@ -136,7 +145,11 @@ impl Editor {
                 else {
                     return false;
                 };
-                (Target::Add(target.clone()), Vec::new(), "1".to_owned())
+                (
+                    Target::Add(target.clone()),
+                    face.into_iter().collect::<Vec<_>>(),
+                    "1".to_owned(),
+                )
             }
             ObjectPayload::Shell(shell) => {
                 let number = shell.thickness_mm.value().to_string();

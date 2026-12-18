@@ -84,6 +84,7 @@ impl Subject {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    body_label: String,
     source: PathBuf,
     version: DocumentVersion,
     subject: Subject,
@@ -199,6 +200,7 @@ impl Editor {
         self.open(
             path,
             source,
+            body,
             Subject::Add(Box::new(choice.clone())),
             Numbers::default(),
         )
@@ -235,13 +237,20 @@ impl Editor {
                 .unwrap_or_default(),
             through_all: saved.extent == CutExtent::ThroughAll,
         };
-        self.open(path, source, Subject::Edit(Box::new(choice.clone())), typed)
+        self.open(
+            path,
+            source,
+            saved.body,
+            Subject::Edit(Box::new(choice.clone())),
+            typed,
+        )
     }
 
     fn open(
         &mut self,
         path: &Path,
         source: &ExtrudeEditSource,
+        body: ObjectId,
         subject: Subject,
         typed: Numbers,
     ) -> bool {
@@ -251,6 +260,7 @@ impl Editor {
         self.draft = Some(Draft {
             source: path.to_path_buf(),
             version: source.version,
+            body_label: source.body_label(body),
             subject,
             initial: typed.clone(),
             typed,
@@ -261,8 +271,7 @@ impl Editor {
         true
     }
 
-    /// One button per body the document says can be cut, with the reason on
-    /// the ones it says cannot.
+    /// Edit the fields of a saved feature.
     pub(crate) fn choices(
         &mut self,
         ui: &mut egui::Ui,
@@ -281,22 +290,6 @@ impl Editor {
             .max_height(190.)
             .show(ui, |ui| {
                 let rows = ferritecad_ui::ScrollRows::clipped(ui);
-                for choice in &source.cut_bodies {
-                    let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-                    // §30I: the Add form adds into the open document, so it may be
-                    // opened with unsaved changes when the session is idle.
-                    if rows.choice(
-                        ui,
-                        format!(
-                            "Cut circle into {}…",
-                            source.body_label(choice.body, choice.name.as_deref())
-                        ),
-                        can_begin || self.can_begin_edit,
-                        refusal.map(String::as_str),
-                    ) {
-                        self.begin(path, source, choice.body);
-                    }
-                }
                 // And one per cut already in a history, with the reason on the features
                 // whose numbers this slice cannot change — which includes the
                 // extrusion that started the body, whose distance `edit with extrude_distance` owns.
@@ -347,7 +340,7 @@ impl Editor {
                 );
                 ui.small(format!(
                     "Body {} · plane {} · {}",
-                    shown.body,
+                    draft.body_label,
                     shown.plane,
                     crate::sessions::shown_as(&draft.source)
                 ));
@@ -563,7 +556,6 @@ pub(crate) fn part_outline(boundary: &[[f64; 2]]) -> String {
 /// never recomputed here.
 #[derive(Debug, Clone)]
 struct Shown {
-    body: ObjectId,
     plane: ObjectId,
     boundary: Vec<[f64; 2]>,
     height_mm: f64,
@@ -590,7 +582,6 @@ impl Subject {
             Self::Add(choice) => {
                 let target = choice.target.as_ref()?;
                 Some(Shown {
-                    body: target.body,
                     plane: target.plane,
                     boundary: target.boundary.clone(),
                     height_mm: target.height_mm,
@@ -601,7 +592,6 @@ impl Subject {
             Self::Edit(choice) => {
                 let saved = choice.saved.as_ref()?;
                 Some(Shown {
-                    body: saved.body,
                     plane: saved.plane,
                     boundary: saved.boundary.clone(),
                     height_mm: saved.height_mm,

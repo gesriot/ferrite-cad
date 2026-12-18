@@ -7,7 +7,8 @@ same accepted version.
 
 ## In the window
 
-Open **Parameters…** in Actions, or choose **Edit…** on a parameter in Model.
+Open **Parameters…** in the top bar. Select a parameter in Model first to
+open its fields directly.
 Add a length, angle or scalar and enter its expression. The table sorts names
 bytewise and shows source text, accepted value and consumer count. Select a
 row to see the consumers by object, kind and slot. Rename a parameter here to

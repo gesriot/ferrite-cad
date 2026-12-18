@@ -1,6 +1,7 @@
 # Sketch constraints and dimensions
 
-Choose **Edit sketch…** in Model. Select geometry in the drawing, using Shift-click
+Select a sketch in Model and choose **Edit sketch…** in the top bar.
+Select geometry in the drawing, using Shift-click
 for the second operand. A disabled button explains which selection it needs. Adding
 a constraint selects its marker or dimension. Select the operands again to add another.
 

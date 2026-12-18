@@ -460,7 +460,9 @@ fn native_picked_face_context_suppresses_the_same_feature_as_the_tree() {
                 ..Default::default()
             },
             |ui| {
-                action = menu.draw(ui.ctx(), facts, Ok(commands::Access::Idle)).0;
+                action = menu
+                    .draw(ui.ctx(), facts, Ok(commands::Access::Idle), |_| {})
+                    .0;
             },
         );
         out.textures_delta.clear();

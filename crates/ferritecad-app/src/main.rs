@@ -3289,6 +3289,15 @@ impl ApplicationHandler<AppEvent> for App {
                 // §30N: the current version's checkpoints, read when the version
                 // was made; nothing is read from disk for this frame.
                 let checkpoint_source = self.sessions.export_source();
+                let model_available = if live.scene.edit_source.as_ref().is_some_and(|source| {
+                    checkpoint_source
+                        .as_ref()
+                        .is_none_or(|snapshot| snapshot.version() != source.version)
+                }) {
+                    Err("Wait for the current document view.")
+                } else {
+                    model_available
+                };
                 let checkpoint_allowed = checkpoints::availability(
                     settled && live.scene.document.is_some(),
                     form_open(&self.edits, &self.creates.sketch),
@@ -3543,8 +3552,9 @@ impl ApplicationHandler<AppEvent> for App {
                         if let Some(request) = chosen.parameter.take() {
                             self.apply_parameter(request);
                         }
-                        if chosen.new_sketch {
-                            self.new_sketch();
+                        if let Some(reason) = chosen.tool_refusal.take() {
+                            self.sessions.status = reason;
+                            self.input.request_redraw();
                         }
                         if let Some(asked) = chosen.model {
                             self.run_model_command(asked);
@@ -3741,18 +3751,8 @@ impl ApplicationHandler<AppEvent> for App {
                         if let Some((x, y)) = self.input.take_pick() {
                             self.draw_or_pick(x, y);
                         }
-                        if let Some((x, y)) = self.input.take_context_pick()
-                            && let Some(row) = self.choose_at(x, y)
-                            && let Some(live) = &self.live
-                        {
-                            let at = self.input.region().window((x, y));
-                            self.model_menu = Some(commands::Menu::new(
-                                &self.sessions,
-                                &mut self.tabs,
-                                row,
-                                egui::pos2(at.0, at.1) / live.egui.pixels_per_point(),
-                            ));
-                            self.input.request_redraw();
+                        if let Some((x, y)) = self.input.take_context_pick() {
+                            self.choose_at(x, y, true);
                         }
                         // What the pointer is over. A row of the list answers
                         // for itself through the picture, and anywhere else it
@@ -5321,6 +5321,7 @@ impl App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
+        self.tabs.model_navigation(self.sessions.tab()).picture = true;
         select_definition_row(
             &mut live.scene.selection,
             live.scene.prepared.snapshot(),

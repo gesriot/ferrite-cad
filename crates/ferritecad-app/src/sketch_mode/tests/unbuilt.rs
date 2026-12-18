@@ -104,7 +104,14 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
         assert!(w.scene.document.is_none() && w.scene.edit_source.is_none());
         assert!(w.creates.sketch.viewport.draft.is_none());
         let mut ui = Ui::new(&mut w);
-        assert!(!text(&ui.settle(&mut w)).iter().any(|s| s == "Edit sketch…"));
+        // The command stays on the bar even when Open could not install a document.
+        let pressed = ui.press(&mut w, "Edit sketch…", false);
+        assert_eq!(
+            pressed.tool_refusal.as_deref(),
+            Some("Open or create a document first.")
+        );
+        assert!(w.creates.sketch.viewport.draft.is_none());
+        assert!(w.scene.document.is_none() && w.scene.edit_source.is_none());
         return;
     }
     let saved = f.saved();

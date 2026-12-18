@@ -280,10 +280,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     let current = s.export_path().expect("current");
     let reading = crate::sketch_facts::read(&current).expect("reading");
     let choice = &reading.fillet_bodies[0];
-    let label = format!(
-        "Fillet edge of {}…",
-        choice.name.as_deref().unwrap_or("Unnamed body")
-    );
+    let label = "Fillet…".to_owned();
     // Opens on a dirty document only when the window says the session is idle;
     // the form is on the accepted snapshot, not the user's file.
     for (session_idle, opens) in [(false, false), (true, true)] {
@@ -301,9 +298,14 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
                     ..Default::default()
                 },
                 |ui| {
-                    c.sketch
-                        .fillets
-                        .choices(ui, false, Some(&current), Some(&reading))
+                    crate::commands::bar::tests::add_entry(
+                        ui,
+                        &mut c.sketch,
+                        &current,
+                        &reading,
+                        choice.body,
+                        session_idle,
+                    )
                 },
             );
             out.textures_delta.clear();
@@ -419,25 +421,4 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
 /// The Add form's whole draft (corner, radius text, confirmed draft, refusal).
 pub(crate) fn add_draft_state(e: &crate::sketch::Editor) -> String {
     format!("{:?}", e.fillets.draft)
-}
-
-#[test]
-fn body_names_disambiguate_only_matching_bodies() {
-    let (_dir, _path, mut source) = fixture(1);
-    let id = source.fillet_bodies[0].body;
-    let mut other = source
-        .objects
-        .iter()
-        .find(|o| o.id == id)
-        .expect("body")
-        .clone();
-    assert_eq!(source.body_label(id, Some("Plate")), "Plate");
-    other.id = ferritecad_types::ObjectId::new();
-    other.name = Some("Plate".into());
-    source.objects.push(other);
-    assert_eq!(
-        source.body_label(id, Some("Plate")),
-        format!("Plate — {:.8}", id.to_string())
-    );
-    assert_eq!(source.body_label(id, Some("Bracket")), "Bracket");
 }

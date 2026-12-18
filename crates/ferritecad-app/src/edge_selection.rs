@@ -40,13 +40,22 @@ impl Kind {
         if shown != current {
             return Err("the scene is older than the document; wait for the current scene".into());
         }
-        let [meaning] = meanings.ok_or(self.missing())? else {
+        Ok(self.reference(self.unique(meanings.ok_or(self.missing())?)?))
+    }
+
+    pub(crate) fn unique(self, names: &[EntityMeaning]) -> Result<&EntityMeaning, String> {
+        let [meaning] = names else {
             return Err(format!(
                 "the selected {} has no single stored meaning",
                 self.entity().as_str()
             ));
         };
-        Ok(PickedEntity {
+        Ok(meaning)
+    }
+
+    /// Allocate a fresh use of the chosen name only when it enters an editor.
+    pub(crate) fn reference(self, meaning: &EntityMeaning) -> PickedEntity {
+        PickedEntity {
             reference: EntityReference::new(ReferenceMeaning {
                 producer: meaning.producer,
                 kind: self.entity(),
@@ -54,7 +63,7 @@ impl Kind {
                 selection: Selection::One,
             }),
             description: meaning.description.clone(),
-        })
+        }
     }
 }
 

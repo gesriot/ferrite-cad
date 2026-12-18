@@ -65,6 +65,8 @@ impl Ui {
             },
             scene: crate::workspace::Scene {
                 document: w.scene.document.as_deref(),
+                sketches: Some(&w.scene.sketches),
+                pick: Default::default(),
                 edit_source: w.scene.edit_source.as_ref(),
                 definitions: &[],
                 chosen_row: None,
@@ -254,19 +256,11 @@ fn empty_document_opens_parameters_adds_all_dimensions_and_reopens_the_selected_
         .expect("tree selection");
     ui.press(&mut w, "Close", true);
     assert!(!w.creates.sketch.parameters.active());
-    let asked = ui
-        .press(&mut w, "Edit…", false)
-        .model
-        .expect("parameter Edit route");
-    assert_eq!(asked.row, selected);
+    assert_eq!(ui.press(&mut w, "Parameters…", false).tool_refusal, None);
     assert_eq!(
-        asked.edit,
-        Command::Edit(ferritecad_ui::ModelEdit::Parameters)
+        w.tabs.model_navigation(w.sessions.tab()).selected,
+        Some(selected)
     );
-    assert!(matches!(
-        launch(&mut w, asked.edit).expect("idle catalogue"),
-        Launch::Opened(true)
-    ));
     ui.settle(&mut w);
     let draft = w.creates.sketch.parameters.draft.as_ref().expect("form");
     assert_eq!(

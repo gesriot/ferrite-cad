@@ -74,7 +74,10 @@ and side of a cylinder to leave just the bottom can invert an outward wall.
 Use Extrude for a solid disk. A saved failure opens for repair. Reduce the
 thickness, replace the openings or change direction, then rebuild.
 
-Window commands follow in part 2.
+For an inward shell with an opening, select a face and choose **Shell…** in
+the top bar or the face menu. The face is already listed. Use **Add selected
+face** for further openings, enter the thickness and choose **Add shell**.
+Outward and closed shells currently require the CLI.
 
 ## Executable recipe
 

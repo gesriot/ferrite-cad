@@ -14,6 +14,8 @@ pub type ModelKey = (ObjectId, Option<ObjectId>, Option<ObjectId>);
 
 #[derive(Debug, Default)]
 pub struct ModelNavigation {
+    /// A picture pick takes precedence over its producer highlight until a tree click.
+    pub picture: bool,
     pub selected: Option<ModelKey>,
     pub collapsed: HashSet<ModelKey>,
     pub epoch: u64,
@@ -316,11 +318,9 @@ pub fn model_panel<C: Copy>(
                         let response = ui
                             .selectable_label(navigation.selected == Some(row.key), row.label())
                             .on_hover_text(format!("{}\n{}", row.note, row.key.0));
-                        if response.clicked() {
+                        if response.clicked() || response.secondary_clicked() {
                             navigation.selected = Some(row.key);
-                        }
-                        if response.secondary_clicked() {
-                            navigation.selected = Some(row.key);
+                            navigation.picture = false;
                         }
                         response.context_menu(|ui| {
                             if let Some(edit) = model_commands(ui, &commands_for(row.key)) {
@@ -420,4 +420,17 @@ pub fn model_commands<C: Copy>(ui: &mut egui::Ui, commands: &[ModelCommand<C>]) 
         }
     }
     asked
+}
+
+/// One unwrapped row with a draggable scrollbar when the groups exceed the window.
+pub fn modelling_bar(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
+    let mut style = ui.style().spacing.scroll;
+    style.floating = false;
+    ui.scope(|ui| {
+        ui.spacing_mut().scroll = style;
+        egui::ScrollArea::horizontal()
+            .id_salt("modelling commands")
+            .auto_shrink([false, true])
+            .show(ui, |ui| ui.horizontal(buttons));
+    });
 }

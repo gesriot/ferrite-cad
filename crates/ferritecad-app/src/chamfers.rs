@@ -64,6 +64,7 @@ impl<T: Clone + PartialEq> History<T> {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    body_label: String,
     labels: crate::edge_selection::Labels,
     source: PathBuf,
     version: DocumentVersion,
@@ -240,11 +241,22 @@ impl Editor {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn begin(
         &mut self,
         path: &Path,
         source: &ExtrudeEditSource,
         body: ObjectId,
+    ) -> bool {
+        self.begin_selected(path, source, body, None)
+    }
+
+    pub(crate) fn begin_selected(
+        &mut self,
+        path: &Path,
+        source: &ExtrudeEditSource,
+        body: ObjectId,
+        edge: Option<PickedEdge>,
     ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
@@ -256,20 +268,24 @@ impl Editor {
         else {
             return false;
         };
+        let typed = Typed {
+            edges: edge.into_iter().collect(),
+            ..Default::default()
+        };
         self.draft = Some(Draft {
+            body_label: source.body_label(body),
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
             choice: choice.clone(),
-            typed: Typed::default(),
-            history: History::new(Typed::default()),
+            history: History::new(typed.clone()),
+            typed,
             refusal: None,
         });
         true
     }
 
-    /// One button per Body the document says can be chamfered, with the reason
-    /// on the ones it says cannot, and one per saved Chamfer.
+    /// Edit the fields of a saved feature.
     pub(crate) fn choices(
         &mut self,
         ui: &mut egui::Ui,
@@ -284,22 +300,6 @@ impl Editor {
             return;
         };
         let rows = ferritecad_ui::ScrollRows::clipped(ui);
-        for choice in &source.chamfer_bodies {
-            let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-            // §30K: the Add form adds into the open document, so it may be opened
-            // with unsaved changes whenever the session is idle.
-            if rows.choice(
-                ui,
-                format!(
-                    "Chamfer edge of {}…",
-                    source.body_label(choice.body, choice.name.as_deref())
-                ),
-                can_begin || self.can_begin_distance,
-                refusal.map(String::as_str),
-            ) {
-                self.begin(path, source, choice.body);
-            }
-        }
         for choice in source
             .expression_slots
             .iter()
@@ -516,7 +516,7 @@ impl Editor {
                 ui.label("Select an edge in the viewport, then add it to this list.");
                 ui.small(format!(
                     "Body {} · {}",
-                    target.body,
+                    draft.body_label,
                     crate::sessions::shown_as(&draft.source)
                 ));
                 ui.add_enabled_ui(!running, |ui| {

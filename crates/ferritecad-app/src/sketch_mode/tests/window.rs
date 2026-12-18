@@ -54,17 +54,8 @@ pub(crate) fn enter(w: &mut Window, id: ObjectId, edit: ferritecad_ui::ModelEdit
 }
 
 pub(crate) fn start_new(w: &mut Window, ui: &mut Ui) {
-    assert!(ui.press(w, "New sketch…", false).new_sketch);
-    let source = w.scene.edit_source.as_ref().expect("source");
-    assert_eq!(
-        commands::new_sketch_available(source, Ok(commands::Access::Idle)),
-        Ok(())
-    );
-    assert!(w.creates.sketch.viewport.begin_new(
-        w.sessions.export_source().expect("shown").path(),
-        source,
-        None,
-    ));
+    assert_eq!(ui.press(w, "New sketch…", false).tool_refusal, None);
+    assert!(w.creates.sketch.viewport.active());
     w.creates.sketch.viewport.look(&mut w.input);
 }
 
@@ -622,7 +613,7 @@ fn mode_uses_existing_availability_tab_parking_close_and_quit_questions() {
     assert_eq!(available, Err(expected));
     let source = w.scene.edit_source.as_ref().expect("source");
     assert_eq!(
-        commands::new_sketch_available(source, available),
+        commands::editing_available(source, available),
         Err(expected.into())
     );
     w.open(&b.path);
