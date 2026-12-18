@@ -101,6 +101,15 @@ impl Position {
     }
 }
 
+/// A supporting circle with its original identity, including for an arc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CircularCurve {
+    /// A complete circle.
+    Circle(CircleId),
+    /// The circle carrying an arc.
+    Arc(ArcId),
+}
+
 /// One relationship a solved sketch has to satisfy.
 ///
 /// Arc endpoints and centres have ordinary point identities. A radius
@@ -108,6 +117,16 @@ impl Position {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Constraint {
+    /// The infinite line through two distinct points contains the point.
+    PointOnLine {
+        point: PointId,
+        line: (PointId, PointId),
+    },
+    /// The point lies on a circle, including the full circle carrying an arc.
+    PointOnCircle {
+        point: PointId,
+        curve: CircularCurve,
+    },
     /// A circle has the radius it is told.
     Radius { circle: CircleId, radius: f64 },
     /// An arc has the given radius.
@@ -183,7 +202,8 @@ impl Constraint {
     pub(crate) fn points(&self) -> Vec<PointId> {
         match *self {
             Self::Radius { .. } | Self::ArcRadius { .. } => Vec::new(),
-            Self::Fixed { point, .. } => vec![point],
+            Self::PointOnLine { point, line } => vec![point, line.0, line.1],
+            Self::Fixed { point, .. } | Self::PointOnCircle { point, .. } => vec![point],
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
             | Self::Horizontal { a, b }
@@ -196,15 +216,12 @@ impl Constraint {
         }
     }
 
-    /// Every circle this constraint refers to, in the order it names them.
-    ///
-    /// The counterpart of [`Constraint::points`], kept apart from it for the
-    /// reason the two identifier types are kept apart: a list that mixed them
-    /// would have to be read with a rule about which entries meant which, and
-    /// the rule is exactly what a validation pass must not have to guess.
-    pub(crate) fn circles(&self) -> Vec<CircleId> {
+    /// All references to circular curves, in the order the rule names them.
+    pub(crate) fn circular_curves(&self) -> Vec<CircularCurve> {
         match *self {
-            Self::Radius { circle, .. } => vec![circle],
+            Self::Radius { circle, .. } => vec![CircularCurve::Circle(circle)],
+            Self::ArcRadius { arc, .. } => vec![CircularCurve::Arc(arc)],
+            Self::PointOnCircle { curve, .. } => vec![curve],
             _ => Vec::new(),
         }
     }

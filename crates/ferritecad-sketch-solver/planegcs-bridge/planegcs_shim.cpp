@@ -72,6 +72,7 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
                           size_t circle_count, size_t arc_count) {
   int points_used = 0;
   int circles_used = 0;
+  size_t curve_count = circle_count;
   switch (constraint.kind) {
     case FC_GCS_FIXED:
       points_used = 1;
@@ -82,6 +83,14 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
     case FC_GCS_VERTICAL:
       points_used = 2;
       break;
+    case FC_GCS_POINT_ON_CIRCLE:
+      points_used = 1;
+      circles_used = 1;
+      curve_count += arc_count;
+      break;
+    case FC_GCS_POINT_ON_LINE:
+      points_used = 3;
+      break;
     case FC_GCS_EQUAL_LENGTH:
     case FC_GCS_PERPENDICULAR:
     case FC_GCS_PARALLEL:
@@ -89,8 +98,11 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
     case FC_GCS_COLLINEAR:
       points_used = 4;
       break;
-    case FC_GCS_CIRCLE_RADIUS:
     case FC_GCS_ARC_RADIUS:
+      curve_count = arc_count;
+      circles_used = 1;
+      break;
+    case FC_GCS_CIRCLE_RADIUS:
       circles_used = 1;
       break;
     default:
@@ -107,8 +119,7 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
     }
   }
   for (int i = 0; i < circles_used; ++i) {
-    const size_t count = constraint.kind == FC_GCS_ARC_RADIUS ? arc_count : circle_count;
-    if (!is_curve(count, constraint.circles[i])) {
+    if (!is_curve(curve_count, constraint.circles[i])) {
       return false;
     }
   }
@@ -254,7 +265,25 @@ extern "C" FcGcsSession *fc_gcs_session_create(
                 session->state[static_cast<size_t>(from) * 2 + 1]);
       };
 
+      const auto circular = [&](size_t index) -> GCS::Circle & {
+        if (index < circle_count) {
+          return session->circles[index];
+        }
+        return session->arcs[index - circle_count];
+      };
+      auto &points = session->points;
       switch (c.kind) {
+        case FC_GCS_POINT_ON_LINE:
+          if (!(length(c.points[1], c.points[2]) > 0.0)) {
+            return nullptr;
+          }
+          session->system.addConstraintPointOnLine(
+              points[c.points[0]], points[c.points[1]], points[c.points[2]], tag);
+          break;
+        case FC_GCS_POINT_ON_CIRCLE:
+          session->system.addConstraintPointOnCircle(
+              points[c.points[0]], circular(c.circles[0]), tag);
+          break;
         case FC_GCS_COINCIDENT:
           session->system.addConstraintP2PCoincident(
               session->points[c.points[0]], session->points[c.points[1]], tag);

@@ -537,3 +537,6 @@ fn cli_accepts_arc_point_references_across_the_angle_seam() -> TestResult {
     assert!((end_angle - TAU + 0.08f64.asin()).abs() < 1e-9);
     Ok(())
 }
+
+#[path = "point_on_curve.rs"]
+mod point_on_curve;

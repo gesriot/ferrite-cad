@@ -33,6 +33,10 @@ impl From<ferritecad_document::SketchSegmentRef> for Segment {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Rule {
+    PointOnCurve {
+        point: Point,
+        curve_id: StableEntityId,
+    },
     Coincident {
         a: Point,
         b: Point,
@@ -96,6 +100,10 @@ impl Rule {
         angle_unit: ferritecad_types::Unit,
     ) -> Self {
         match r {
+            SketchConstraintRule::PointOnCurve { point, curve } => Self::PointOnCurve {
+                point: point.into(),
+                curve_id: curve,
+            },
             SketchConstraintRule::Coincident { a, b } => Self::Coincident {
                 a: a.into(),
                 b: b.into(),

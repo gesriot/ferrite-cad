@@ -568,15 +568,24 @@ impl Translation {
         for reference in constraint.rule.points() {
             self.point(reference, constraint.id)?;
         }
-        for curve in constraint.rule.curves() {
-            if !self.arc_of.contains_key(&curve) {
-                self.circle(curve, constraint.id)?;
-            }
-        }
-
         let point = |reference| self.point(reference, constraint.id);
         let segment = |segment: SketchSegmentRef| -> Result<(solver::PointId, solver::PointId)> {
             Ok((point(segment.from)?, point(segment.to)?))
+        };
+
+        use solver::CircularCurve::{Arc, Circle};
+        let round = |id| {
+            self.arc_of
+                .get(&id)
+                .copied()
+                .map(Arc)
+                .or_else(|| self.circle_of.get(&id).copied().map(Circle))
+        };
+        let line = |curve| {
+            segment(SketchSegmentRef::new(
+                SketchPointRef::new(curve, SketchPointSelector::Start),
+                SketchPointRef::new(curve, SketchPointSelector::End),
+            ))
         };
 
         // Directions and values cross unchanged. `from` stays `from`, `a`
@@ -593,6 +602,16 @@ impl Translation {
                     radius: radius.value(),
                 },
             },
+            SketchConstraintRule::PointOnCurve { point: at, curve } => {
+                let point = point(at)?;
+                match round(curve) {
+                    Some(curve) => solver::Constraint::PointOnCircle { point, curve },
+                    None => solver::Constraint::PointOnLine {
+                        point,
+                        line: line(curve)?,
+                    },
+                }
+            }
             SketchConstraintRule::Coincident { a, b } => solver::Constraint::Coincident {
                 a: point(a)?,
                 b: point(b)?,
@@ -1062,6 +1081,7 @@ fn rule_name(rule: &SketchConstraintRule) -> &'static str {
         SketchConstraintRule::Parallel { .. } => "parallel",
         SketchConstraintRule::DirectedAngle { .. } => "directed angle",
         SketchConstraintRule::Collinear { .. } => "collinear",
+        SketchConstraintRule::PointOnCurve { .. } => "point on curve",
         _ => "kind this build does not name",
     }
 }

@@ -24,7 +24,14 @@ use crate::prepared::Prepared;
 pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[crate::Arc]) -> f64 {
     let at = |slot: usize| (state[slot], state[slot + 1]);
     let mut worst = 0.0f64;
-    let mut note = |value: f64| worst = worst.max(value.abs());
+    let mut note = |value: f64| {
+        // max alone ignores a NaN, including one from overflowing differences.
+        worst = if value.is_finite() {
+            worst.max(value.abs())
+        } else {
+            f64::INFINITY
+        };
+    };
 
     // Reconstruct both endpoints independently of the native equations.
     for arc in arcs {
@@ -40,6 +47,23 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[c
         }
     }
 
+    let circular = |curve| match curve {
+        crate::CircularCurve::Circle(id) => {
+            let i = prepared.circle_slot(id);
+            let c = prepared.circles()[i];
+            (prepared.slot_of(c.center), radii[i])
+        }
+        crate::CircularCurve::Arc(id) => {
+            let i = prepared.arc_slot(id);
+            let a = prepared.arcs[i];
+            (prepared.slot_of(a.center), arcs[i].radius)
+        }
+    };
+    let unit = |(a, b)| {
+        let (x, y) = delta(state, prepared.slot_of(b), prepared.slot_of(a));
+        let length = x.hypot(y);
+        (length > crate::MIN_ANGLE_VECTOR && length.is_finite()).then(|| (x / length, y / length))
+    };
     for constraint in prepared.caller_constraints() {
         let slot = |point| prepared.slot_of(point);
         match *constraint {
@@ -52,6 +76,18 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[c
             }
             Constraint::Radius { circle, radius } => {
                 note(radii[prepared.circle_slot(circle)] - radius);
+            }
+            Constraint::PointOnLine { point, line } => {
+                let Some((ux, uy)) = unit(line) else {
+                    return f64::INFINITY;
+                };
+                let (x, y) = delta(state, slot(point), slot(line.0));
+                note(x * uy - y * ux);
+            }
+            Constraint::PointOnCircle { point, curve } => {
+                let (center, radius) = circular(curve);
+                let (x, y) = delta(state, slot(point), center);
+                note(x.hypot(y) - radius);
             }
             Constraint::Coincident { a, b } => {
                 let ((ax, ay), (bx, by)) = (at(slot(a)), at(slot(b)));
@@ -174,6 +210,42 @@ fn collinear_error(a: ((f64, f64), (f64, f64)), b: ((f64, f64), (f64, f64))) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn point_on_curve_measures_normal_and_radial_distance_in_length_units() {
+        use crate::{CircleId, CircularCurve, Constraint, ConstraintId, PointId, Sketch};
+        let (a, b, point) = (PointId(3), PointId(7), PointId(9));
+        let mut s = Sketch::new();
+        s.add_point(a, 2., 1.)
+            .add_point(b, 5., 5.)
+            .add_point(point, 2., 6.);
+        s.add_constraint(
+            ConstraintId(1),
+            Constraint::PointOnLine {
+                point,
+                line: (a, b),
+            },
+        );
+        let line = super::Prepared::new(&s, None).expect("line");
+        assert_eq!(super::worst(&line, &line.state, &[], &[]), 3.);
+        assert!(super::worst(&line, &[2., 1., 2., 1., 2., 6.], &[], &[]).is_infinite());
+
+        let mut s = Sketch::new();
+        let circle = CircleId(29);
+        s.add_point(a, 2., 1.)
+            .add_point(point, 5., 5.)
+            .add_circle(circle, a, 5.);
+        s.add_constraint(
+            ConstraintId(2),
+            Constraint::PointOnCircle {
+                point,
+                curve: CircularCurve::Circle(circle),
+            },
+        );
+        let round = super::Prepared::new(&s, None).expect("circle");
+        assert_eq!(super::worst(&round, &round.state, &[7.], &[]), 2.);
+        assert_eq!(super::worst(&round, &[5., 1., 5., 5.], &[4.], &[]), 0.);
+    }
+
     #[test]
     fn arc_residual_checks_both_ends_and_the_requested_radius() {
         use crate::{Arc, ArcId, Constraint, ConstraintId, PointId, Sketch};
