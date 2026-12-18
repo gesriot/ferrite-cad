@@ -86,7 +86,7 @@ fn arc(center: Point2, radius: f64, start: f64, end: f64) -> Vec<Point2> {
         .collect()
 }
 
-fn polar(center: Point2, radius: f64, angle: f64) -> Point2 {
+pub(super) fn polar(center: Point2, radius: f64, angle: f64) -> Point2 {
     Point2 {
         x: center.x + radius * angle.cos(),
         y: center.y + radius * angle.sin(),
@@ -147,24 +147,10 @@ pub(super) fn targets_except<'a>(
     exclude: &'a [ferritecad_document::SketchPointRef],
 ) -> impl Iterator<Item = Point2> + 'a {
     curves.iter().flat_map(move |curve| {
-        if let SketchGeometry::Arc {
-            center,
-            radius,
-            start_angle,
-            end_angle,
-        } = curve.geometry
-        {
-            return vec![
-                polar(center, radius, start_angle),
-                polar(center, radius, end_angle),
-                center,
-            ];
-        }
         super::rules::handles(curve)
             .into_iter()
             .filter(|(handle, _)| !exclude.contains(handle))
             .map(|(_, at)| at)
-            .collect()
     })
 }
 
@@ -211,7 +197,9 @@ pub(super) fn selection(
     if let Some(&(first, d)) = points.first() {
         let choice = points
             .iter()
-            .take_while(|(_, dist)| *dist == d)
+            // Evaluating an arc end with sin/cos can move a shared point by a
+            // fraction of a pixel even when both ends solve to the same place.
+            .take_while(|(_, dist)| *dist - d < 0.01)
             .find(|(p, _)| extend && !selected.contains(&Selection::Point(*p)))
             .map_or(first, |(p, _)| *p);
         return Some(Selection::Point(choice));

@@ -1,9 +1,9 @@
 # Sketch constraints and dimensions
 
 Select a sketch in Model and choose **Edit sketch…** in the top bar.
-Select geometry in the drawing, using Shift-click
-for the second operand. A disabled button explains which selection it needs. Adding
-a constraint selects its marker or dimension. Select the operands again to add another.
+Select geometry in the drawing, using Shift-click for each additional operand.
+A disabled button explains which selection it needs. Adding a constraint selects
+its marker or dimension. Select the operands again to add another.
 
 ## Rules and CLI fields
 
@@ -13,10 +13,11 @@ change. Each point reference gives a `curve` UUID and an `at` selector. A line h
 segment reference has two point references, `from` and `to`. A numeric field
 has `value` and `unit`.
 
-The CLI also accepts `start`, `end` and `center` on an arc. The ends follow the
+Both the window and CLI accept `start`, `end` and `center` on an arc. The ends follow the
 stored angles in both directions. A solve that reverses the sweep, collapses the
 radius or arc length to the linear tolerance or below, or reaches a full turn
-refuses the edit and names the arc. Arc points remain snap targets in the window.
+refuses the edit and names the arc. Click a handle for a point rule or click the
+arc between its ends for a radius.
 
 | Rule | Window selection and button | Meaning | CLI kind and fields |
 | --- | --- | --- | --- |
@@ -29,11 +30,11 @@ refuses the edit and names the arc. Arc points remain snap targets in the window
 | Parallel | Two lines, **Parallel** | Keep directions parallel, including opposite directions. Offset remains free. | `parallel`: segments `a`, `b` |
 | Perpendicular | Two lines, **Perpendicular** | Hold a right angle between the directions. | `perpendicular`: segments `a`, `b` |
 | Collinear | Two lines, **Collinear** | Hold both lines on the same infinite line. Separate finite segments can stay apart. | `collinear`: segments `a`, `b` |
-| Radius | One circle, **Radius** or **Diameter** | Hold its radius. Diameter input of 17 mm stores a radius of 8.5 mm under the same rule. | `radius`: circle or arc UUID `curve`, length `radius` |
+| Radius | One circle or arc, **Radius** or **Diameter** | Hold its radius. Diameter input of 17 mm stores a radius of 8.5 mm under the same rule. | `radius`: circle or arc UUID `curve`, length `radius` |
 | DirectedAngle | Two lines in order, **Angle** | Turn counterclockwise in sketch XY from the first directed segment to the second. | `directed_angle`: segments `a`, `b`, quantity `angle` |
-| Tangent | CLI only for now | Make two supporting curves tangent or join two ends smoothly. | `tangent` with curve UUIDs `curve_a`, `curve_b` or end points `a`, `b` |
-| Symmetric | CLI only for now | Reflect one point into the other across the line through the axis. | `symmetric` with points `a`, `b` and segment `axis` |
-| Midpoint | CLI only for now | Place a point halfway between the ends of a segment. | `midpoint` with `point` and `segment` |
+| Tangent | Two supporting curves or two endpoints, **Tangent** | Make two supporting curves tangent or join two ends smoothly. | `tangent` with curve UUIDs `curve_a`, `curve_b` or end points `a`, `b` |
+| Symmetric | Two points and an axis line, **Symmetric** | Reflect one point into the other across the line through the axis. | `symmetric` with points `a`, `b` and segment `axis` |
+| Midpoint | A point and a line, **Midpoint** | Place a point halfway between the ends of a segment. | `midpoint` with `point` and `segment` |
 
 The viewport uses each line's stored direction. The CLI can reverse either segment
 by exchanging its ends. Swapping the operands negates the angle; reversing one vector
@@ -47,6 +48,11 @@ of contact can fall outside the drawn portion. For two circular curves, the solv
 chooses internal tangency if the initial centre distance is less than the larger
 radius. Equality and greater distances select external tangency. The solution must
 keep that choice.
+
+In the window, click a shared endpoint and Shift-click it again to select
+both ends. **Tangent** replaces a Coincident rule on that pair in one step.
+Undo restores the original rule. To constrain the supporting curves instead,
+pick each curve away from its handles.
 
 For a joint, name `start` or `end` on each of two different lines or arcs.
 The joint already includes coincidence. A line meets an arc at right angles
@@ -113,8 +119,8 @@ Nearby geometry has first priority for snapping. During a point drag, its own ha
 the group that moves with it are excluded. Next come **Guides** (Orthogonal or Polar 45°),
 then **Grid** (0.1, 1, 5 or 10 mm), then the unrounded point on the plane. Guides use the
 previous line vertex or the grabbed point's original position as an anchor. A circle
-rim can snap to geometry or the grid. Snaps alone move coordinates. Only a rule such as
-Coincident makes points stay together.
+rim can snap to geometry or the grid. Snaps normally set coordinates only. With PlaneGCS a
+new arc also joins its snapped ends to existing handles with Coincident rules.
 
 **Finish** predicts the rebuild from saved coordinates with the final rules, adding
 geometry writes where needed to preserve the displayed drawing. A CLI transaction

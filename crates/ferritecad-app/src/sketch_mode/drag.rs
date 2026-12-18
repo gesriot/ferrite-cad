@@ -271,6 +271,15 @@ impl Editor {
                     &self.labels,
                 );
                 let (handle, anchor, carried) = match hit {
+                    // Arc handles select rule operands on click. They do not own
+                    // a free drag: an arc's endpoints are angles, not XY slots.
+                    Some(Selection::Point(p))
+                        if draft.state.curves.iter().any(|c| {
+                            c.id == p.curve && matches!(c.geometry, SketchGeometry::Arc { .. })
+                        }) =>
+                    {
+                        return false;
+                    }
                     Some(Selection::Point(point)) => (
                         Handle::Point(point),
                         rules::position(&draft.state.curves, point).expect("selected handle"),
