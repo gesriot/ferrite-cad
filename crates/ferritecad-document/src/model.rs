@@ -1195,11 +1195,13 @@ impl Shell {
     }
 }
 
-/// Rounds named edges in an earlier feature's result at one radius.
+/// Rounds named edges in an earlier feature's result at one radius, or one
+/// edge with a radius that varies linearly from a start vertex (ADR 0028).
 ///
 /// Modifies a result, so it names the feature it consumes, exactly as a Cut
 /// does (ADR 0004): the Body names its tip and ownership is derived. The
-/// radius is an expression in millimetres.
+/// radius is an expression in millimetres; with `variable` it holds at the
+/// start vertex.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fillet {
