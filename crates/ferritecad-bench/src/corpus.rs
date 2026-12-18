@@ -78,6 +78,7 @@ pub fn generate(root: &Path, smoke: bool) -> Result<Vec<Case>> {
                 body: chain.body,
                 name: Some("Fillet".into()),
                 feature: FeatureAddition::Fillet {
+                    variable: None,
                     edges: vec![edge],
                     radius_mm: Expression::constant(2.0)?,
                 },

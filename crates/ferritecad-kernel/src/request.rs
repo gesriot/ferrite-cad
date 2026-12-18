@@ -596,12 +596,13 @@ impl BooleanRequest {
     }
 }
 
-/// Rounds a nonempty set of named target edges at one constant radius.
+/// Rounds named target edges, optionally varying the radius along a single edge.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FilletRequest {
     target: ShapeHandle,
     edges: Vec<SubShapeHandle>,
     radius_mm: f64,
+    variable: Option<(SubShapeHandle, f64)>,
 }
 
 impl FilletRequest {
@@ -638,7 +639,32 @@ impl FilletRequest {
                 .into_iter()
                 .collect(),
             radius_mm,
+            variable: None,
         })
+    }
+
+    /// Start at this exact vertex and vary linearly to the opposite end.
+    pub fn with_end_radius(mut self, start: SubShapeHandle, end_radius: f64) -> Result<Self> {
+        if self.edges.len() != 1 {
+            return Err(CadError::input("a variable fillet needs exactly one edge"));
+        }
+        if start.shape() != self.target || start.kind() != crate::SubShapeKind::Vertex {
+            return Err(CadError::input(
+                "a variable fillet starts at a vertex of the target",
+            ));
+        }
+        if !end_radius.is_finite() || end_radius <= 0.0 {
+            return Err(CadError::input(
+                "a fillet end radius must be finite and positive",
+            ));
+        }
+        self.variable = Some((start, end_radius));
+        Ok(self)
+    }
+
+    /// Start vertex and opposite radius in millimetres, if requested.
+    pub fn variable(&self) -> Option<(SubShapeHandle, f64)> {
+        self.variable
     }
 
     pub fn target(&self) -> ShapeHandle {

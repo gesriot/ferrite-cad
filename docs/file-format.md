@@ -147,6 +147,12 @@ Fillet and Chamfer require unique edge meanings. Their keys contain the predeces
 key, sorted meanings and amount. Reordering references or changing diagnostic UUIDs
 does not invalidate geometry.
 
+A variable `feature.fillet` adds `variable` with a `start` vertex reference and
+an `end_radius_mm` length expression. The single edge and vertex each use
+selection `one`. The existing `radius_mm` applies at that vertex. The version 1
+key also includes the start meaning and the evaluated end radius. A constant
+fillet omits the entire field and retains its original encoding and key inputs.
+
 A `feature.shell` payload stores `previous`, a nonempty `faces` list of unique
 face meanings, and `thickness_mm: Expression`. Each face uses the
 `EntityReference` encoding above. The feature's own cache key uses the

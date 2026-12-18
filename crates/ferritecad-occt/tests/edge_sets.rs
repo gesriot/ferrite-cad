@@ -160,6 +160,7 @@ fn fixture_references_round_all_four_plate_edges_in_one_feature() {
             body,
             name: None,
             feature: ferritecad_document::FeatureAddition::Fillet {
+                variable: None,
                 edges,
                 radius_mm: ferritecad_document::Expression::constant(2.).expect("radius"),
             },
@@ -211,6 +212,7 @@ fn append_edge_feature(
                 }
             } else {
                 FeatureAddition::Fillet {
+                    variable: None,
                     edges,
                     radius_mm: amount,
                 }

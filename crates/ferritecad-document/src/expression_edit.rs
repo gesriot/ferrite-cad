@@ -18,6 +18,8 @@ pub enum ExpressionSlot {
     ExtrudeEndOffset,
     DatumOffset,
     FilletRadius,
+    /// Radius at the other end of a variable fillet.
+    FilletEndRadius,
     ChamferDistance,
     HoleDiameter,
     HoleDepth,
@@ -75,6 +77,7 @@ impl std::fmt::Display for ExpressionSlot {
             Self::ExtrudeEndOffset => ("extrude_end_offset", None),
             Self::ExtrudeDistance => ("extrude_distance", None),
             Self::FilletRadius => ("fillet_radius", None),
+            Self::FilletEndRadius => ("fillet_end_radius", None),
             Self::ChamferDistance => ("chamfer_distance", None),
             Self::HoleDiameter => ("hole_diameter", None),
             Self::HoleDepth => ("hole_depth", None),
@@ -210,6 +213,11 @@ pub enum EditChange {
         name: Option<String>,
         feature: FeatureAddition,
     },
+    /// Replace the start and end radius together, or restore a constant fillet.
+    SetFilletVariable {
+        object: ObjectId,
+        variable: Option<crate::VariableFillet>,
+    },
     SetEdges {
         object: ObjectId,
         edges: Vec<crate::EntityReference>,
@@ -335,6 +343,8 @@ pub enum FeatureAddition {
         operation: crate::SolidOperation,
     },
     Fillet {
+        /// Additional endpoint data for a variable radius.
+        variable: Option<crate::VariableFillet>,
         edges: Vec<crate::EntityReference>,
         radius_mm: Expression,
     },
@@ -431,7 +441,12 @@ impl FeatureAddition {
                 operation: *operation,
                 previous,
             }),
-            Self::Fillet { edges, radius_mm } => ObjectPayload::Fillet(crate::Fillet {
+            Self::Fillet {
+                edges,
+                radius_mm,
+                variable,
+            } => ObjectPayload::Fillet(crate::Fillet {
+                variable: variable.clone(),
                 previous: previous
                     .ok_or_else(|| CadError::input("edge feature needs a predecessor"))?,
                 edges: edges.clone(),
@@ -513,6 +528,7 @@ impl EditChange {
             | Self::AddSketch { .. }
             | Self::AddFeature { .. }
             | Self::SetEdges { .. }
+            | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
             | Self::SetHoleDirection { .. }
@@ -552,6 +568,7 @@ impl EditChange {
             | Self::SetDatumFace { object, .. }
             | Self::AddBody { object, .. }
             | Self::SetEdges { object, .. }
+            | Self::SetFilletVariable { object, .. }
             | Self::SetHoleExtent { object, .. }
             | Self::SetHoleHead { object, .. }
             | Self::SetHoleDirection { object, .. }
@@ -721,6 +738,13 @@ impl EditChange {
                     return Err(CadError::input("opening faces belong to a Shell"));
                 };
                 shell.faces = faces.clone();
+                return Ok(());
+            }
+            Self::SetFilletVariable { variable, .. } => {
+                let ObjectPayload::Fillet(fillet) = payload else {
+                    return Err(CadError::input("a variable radius belongs to a Fillet"));
+                };
+                fillet.variable = variable.clone();
                 return Ok(());
             }
             Self::SetEdges { edges, .. } => {
@@ -911,6 +935,7 @@ impl EditChange {
             Self::SetKeepSelection { .. }
             | Self::SetDatumFace { .. }
             | Self::SetEdges { .. }
+            | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
             | Self::SetHoleDirection { .. }
@@ -981,8 +1006,15 @@ macro_rules! visit_slots {
                 | EndCondition::UpToNext
                 | EndCondition::UpToVertex { .. } => {}
             },
-            ObjectPayload::Fillet(crate::Fillet { radius_mm, .. }) => {
-                $visit(S::FilletRadius, radius_mm)
+            ObjectPayload::Fillet(crate::Fillet {
+                radius_mm,
+                variable,
+                ..
+            }) => {
+                $visit(S::FilletRadius, radius_mm);
+                if let Some(crate::VariableFillet { end_radius_mm, .. }) = variable {
+                    $visit(S::FilletEndRadius, end_radius_mm);
+                }
             }
             ObjectPayload::Chamfer(crate::Chamfer { distance_mm, .. }) => {
                 $visit(S::ChamferDistance, distance_mm)
@@ -1090,6 +1122,14 @@ fn set_expression(
     expression: Expression,
     literal_only: bool,
 ) -> Result<()> {
+    if slot == ExpressionSlot::FilletEndRadius
+        && matches!(
+            payload,
+            ObjectPayload::Fillet(crate::Fillet { variable: None, .. })
+        )
+    {
+        return Err(CadError::input("a constant fillet has no end radius"));
+    }
     let mut replace = Some(expression);
     let mut result = Err(CadError::input(format!(
         "object has no expression slot {slot}"
@@ -1234,6 +1274,7 @@ impl Document {
                     | EditChange::SetRevolveAxis { .. }
                     | EditChange::SetRevolveExtent { .. }
                     | EditChange::SetEdges { .. }
+                    | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetHoleDirection { .. }

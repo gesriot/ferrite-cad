@@ -1260,6 +1260,7 @@ fn requested_circles(
                     | ferritecad_document::EditChange::AddSketch { .. }
                     | ferritecad_document::EditChange::AddFeature { .. }
                     | ferritecad_document::EditChange::SetEdges { .. }
+                    | ferritecad_document::EditChange::SetFilletVariable { .. }
                     | ferritecad_document::EditChange::SetHoleExtent { .. }
                     | ferritecad_document::EditChange::SetHoleHead { .. }
                     | ferritecad_document::EditChange::SetHoleDirection { .. }

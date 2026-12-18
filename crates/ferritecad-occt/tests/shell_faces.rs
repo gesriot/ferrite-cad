@@ -327,6 +327,7 @@ fn a_fillet_consumes_the_named_inner_edge_between_floor_and_wall_after_reopening
         body: m.body,
         name: None,
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges: vec![edge],
             radius_mm: Expression::constant(1.)?,
         },

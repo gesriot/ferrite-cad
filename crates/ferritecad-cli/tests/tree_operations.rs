@@ -613,6 +613,7 @@ fn native_consumed_names_refuse_removal_and_suppression_with_every_new_failure()
         body,
         name: Some("Round the pocket floor".into()),
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges: vec![reference],
             radius_mm: Expression::constant(0.5)?,
         },

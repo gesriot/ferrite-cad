@@ -109,7 +109,9 @@ fn fillet_chamfer_and_shell_return_prepared_planar_faces() {
     let face = cap(&mut s, a, true)[0];
     let token = CancelToken::new();
     for shape in [
-        s.fillet_edges(a, &[edge], 0.5, &token).expect("round").0,
+        s.fillet_edges(a, &[edge], 0.5, None, &token)
+            .expect("round")
+            .0,
         s.chamfer_edges(a, &[edge], 0.5, &token).expect("bevel").0,
         s.fillet_all(a, 0.5, &token).expect("round all edges"),
         s.shell(a, 0.5, &[face], &token).expect("open shell").0,
@@ -167,7 +169,7 @@ fn fillet_reuses_validated_input_volume() {
     let a = plate(&mut s, 0.0, 4.0);
     let edge = corner(&mut s, a, 0)[0];
     count_input_integrals(&mut s);
-    s.fillet_edges(a, &[edge], 0.5, &CancelToken::new())
+    s.fillet_edges(a, &[edge], 0.5, None, &CancelToken::new())
         .expect("fillet");
     assert_eq!(integrals(), 0, "fillet integrated the validated input");
 }

@@ -1195,11 +1195,13 @@ impl Shell {
     }
 }
 
-/// Rounds named edges in an earlier feature's result at one radius.
+/// Rounds named edges in an earlier feature's result at one radius, or one
+/// edge with a radius that varies linearly from a start vertex (ADR 0028).
 ///
 /// Modifies a result, so it names the feature it consumes, exactly as a Cut
 /// does (ADR 0004): the Body names its tip and ownership is derived. The
-/// radius is an expression in millimetres.
+/// radius is an expression in millimetres; with `variable` it holds at the
+/// start vertex.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fillet {
@@ -1207,6 +1209,19 @@ pub struct Fillet {
     pub previous: ObjectId,
     pub edges: Vec<crate::EntityReference>,
     pub radius_mm: Expression,
+    /// A start vertex and second radius for a linear transition along one edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable: Option<VariableFillet>,
+}
+
+/// The first radius belongs to this vertex. The second belongs to the other end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VariableFillet {
+    /// Exact vertex in the predecessor.
+    pub start: crate::EntityReference,
+    /// Length at the opposite endpoint.
+    pub end_radius_mm: Expression,
 }
 
 impl Fillet {
@@ -1228,6 +1243,12 @@ impl Fillet {
         }
         hasher.field("radius_mm");
         self.radius_mm.feed(&mut hasher);
+        if let Some(variable) = &self.variable {
+            hasher.field("start");
+            variable.start.meaning.feed(&mut hasher);
+            hasher.field("end_radius_mm");
+            variable.end_radius_mm.feed(&mut hasher);
+        }
         hasher.finish()
     }
 }
@@ -1736,7 +1757,13 @@ impl ObjectPayload {
                 | RevolveExtent::ByAngle { .. }
                 | RevolveExtent::FullTurn => Ok(()),
             },
-            Self::Fillet(f) => validate_amount(f.radius_mm.value(), "a fillet radius", " mm"),
+            Self::Fillet(f) => {
+                validate_amount(f.radius_mm.value(), "a fillet radius", " mm")?;
+                if let Some(variable) = &f.variable {
+                    validate_amount(variable.end_radius_mm.value(), "a fillet end radius", " mm")?;
+                }
+                Ok(())
+            }
             Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
             Self::Draft(d) => {
                 let a = d.angle.value();
@@ -1857,7 +1884,12 @@ impl ObjectPayload {
                 validate_sweep_history(loft.operation, loft.previous)
             }
             Self::Helix(h) => validate_sweep_history(h.operation, h.previous),
-            Self::Fillet(f) => crate::entity_reference::validate_edges(&f.edges),
+            Self::Fillet(f) => {
+                if let Some(variable) = &f.variable {
+                    variable.validate(&f.edges)?;
+                }
+                crate::entity_reference::validate_edges(&f.edges)
+            }
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
             Self::Draft(d) => crate::entity_reference::validate_draft_faces(&d.faces),
             Self::Hole(_) => Ok(()),
@@ -2085,6 +2117,62 @@ mod tests {
     }
 
     #[test]
+    fn constant_fillet_preserves_the_three_field_payload_and_key() -> Result<()> {
+        #[derive(Serialize)]
+        struct Original {
+            previous: ObjectId,
+            edges: Vec<crate::EntityReference>,
+            radius_mm: Expression,
+        }
+        let previous = ObjectId::new();
+        let edge = crate::EntityReference::new(crate::ReferenceMeaning {
+            producer: previous,
+            kind: crate::EntityKind::Edge,
+            digest: ContentHash::of_bytes(b"edge"),
+            selection: crate::Selection::One,
+        });
+        let old = Original {
+            previous,
+            edges: vec![edge],
+            radius_mm: Expression::constant(2.)?,
+        };
+        let bytes = Envelope::encode("feature.fillet", &old)?.to_bytes()?;
+        let payload = ObjectPayload::from_storage_bytes(&bytes)?;
+        assert_eq!(payload.to_storage_bytes()?, bytes);
+        let ObjectPayload::Fillet(mut f) = payload else {
+            unreachable!("feature.fillet")
+        };
+        assert_eq!(f.variable, None);
+        let tolerance = ferritecad_types::Tolerance::default();
+        let mut key = CanonicalHasher::new("feature.fillet");
+        key.algorithm_version(1);
+        tolerance.feed(&mut key);
+        key.field("previous").bytes(&previous.to_bytes());
+        key.field("edges");
+        edge.meaning.feed(&mut key);
+        key.field("radius_mm");
+        old.radius_mm.feed(&mut key);
+        assert_eq!(f.cache_key(tolerance), key.finish());
+
+        let start = crate::EntityReference::new(crate::ReferenceMeaning {
+            producer: previous,
+            kind: crate::EntityKind::Vertex,
+            digest: ContentHash::of_bytes(b"vertex"),
+            selection: crate::Selection::One,
+        });
+        f.variable = Some(VariableFillet {
+            start,
+            end_radius_mm: Expression::new("1 mm + 2 mm", 3.)?,
+        });
+        let variable_key = f.cache_key(tolerance);
+        let v = f.variable.as_mut().expect("endpoint");
+        v.start = crate::EntityReference::new(start.meaning);
+        v.end_radius_mm = Expression::constant(3.)?;
+        assert_eq!(f.cache_key(tolerance), variable_key);
+        Ok(())
+    }
+
+    #[test]
     fn persistence_rejects_nonfinite_expression_values_in_every_dimension() {
         let point = SketchPointRef::new(StableEntityId::new(), SketchPointSelector::Start);
         let other = SketchPointRef::new(point.curve, SketchPointSelector::End);
@@ -2130,6 +2218,7 @@ mod tests {
             }
             for payload in [
                 ObjectPayload::Fillet(Fillet {
+                    variable: None,
                     previous: edge.meaning.producer,
                     edges: vec![edge],
                     radius_mm: invalid.clone(),

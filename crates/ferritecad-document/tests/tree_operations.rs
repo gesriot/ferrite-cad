@@ -161,6 +161,7 @@ fn dependent_closure_distinguishes_inputs_roots_and_spliceable_history() -> Test
         body: c.body,
         name: Some("Distant edge consumer".into()),
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges: vec![ferritecad_document::EntityReference::new(
                 ferritecad_document::ReferenceMeaning {
                     producer: c.middle,

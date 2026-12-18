@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 #[path = "../../ferritecad-fixtures/tests/support/helix_model.rs"]
 mod helix_model;
+#[path = "support/measurement.rs"]
+mod measurement;
+
 use ferritecad_document::*;
 use ferritecad_eval::{RebuildResult, rebuild_cold};
 use ferritecad_kernel::{GeometryKernel, OperationContext, SubShapeKind as Kind};
 use ferritecad_occt::OcctKernel;
 use ferritecad_topology::generative::Name;
-use ferritecad_types::{Result, Vec3};
+use ferritecad_types::Result;
 use helix_model::*;
 use std::{collections::BTreeSet, f64::consts::PI, path::Path};
 
@@ -484,6 +487,7 @@ fn fillet_on_named_lower_rim_survives_reopen() -> Result<()> {
         body: id(2),
         name: None,
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges: vec![edge],
             radius_mm: Expression::constant(0.2)?,
         },
@@ -518,10 +522,7 @@ fn measure_helix_and_compare_semantic_bindings() -> Result<()> {
         return Ok(());
     }
     let ctx = OperationContext::default();
-    let mut table = String::from(
-        "case\tvolume\txmin\txmax\tymin\tymax\tzmin\tzmax\t\
-         faces\tedges\tvertices\tambiguous\tsolids\tnames\n",
-    );
+    let mut table = measurement::header();
     for (case, volume, faces) in [
         ("one", square(1.), 6),
         ("fraction", square(2.5), 4 * 3 + 2),
@@ -547,27 +548,7 @@ fn measure_helix_and_compare_semantic_bindings() -> Result<()> {
             let b = rebuild_cold(&doc, &mut k, &ctx)?;
             times.push(start.elapsed());
             check(&b, &mut k, volume, faces)?;
-            let n = &b.topology().features[&id(7)];
-            let h = b.shape(id(7)).expect("helix");
-            let mut line = format!("{case}\t{:.12}", k.shape_stats(h)?.1);
-            for v in [Vec3::X, Vec3::Y, Vec3::Z] {
-                let [lo, hi] = k.projected_bounds(h, v)?;
-                write!(line, "\t{lo:.12}\t{hi:.12}").expect("string");
-            }
-            for kind in [Kind::Face, Kind::Edge, Kind::Vertex] {
-                write!(line, "\t{}", n.topology.entities(kind).count()).expect("string");
-            }
-            write!(line, "\t{}\t{}\t", n.ambiguous().count(), k.solid_count(h)?).expect("string");
-            for (name, set) in &n.ancestry {
-                let owner = b.topology().producer(&name.digest).expect("producer");
-                let mut members: Vec<_> = set.iter().map(|h| n.entities[h].digest).collect();
-                members.sort();
-                write!(line, "{owner}:{}:{}=", name.kind, name.digest).expect("string");
-                for digest in members {
-                    write!(line, "{digest},").expect("string");
-                }
-                line.push(';');
-            }
+            let line = measurement::row(case, &b, &mut k, id(7))?;
             if let Some(row) = &first {
                 assert_eq!(row, &line);
             } else {

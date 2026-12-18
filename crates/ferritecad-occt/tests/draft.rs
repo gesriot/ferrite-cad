@@ -422,6 +422,7 @@ fn fillet_on_the_drafted_top_edge_survives_cold_open() -> Result<()> {
         body: id(2),
         name: None,
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges: vec![edge],
             radius_mm: number(1.),
         },
@@ -483,6 +484,7 @@ fn rounded(all: bool) -> Result<()> {
         body: id(2),
         name: None,
         feature: FeatureAddition::Fillet {
+            variable: None,
             edges,
             radius_mm: number(3.),
         },

@@ -276,7 +276,7 @@ fn build_corpus(session: &mut Session) -> Vec<(&'static str, u64)> {
     let fillet_base = make_box(session, 60.0, 40.0, 10.0);
     let edges: Vec<u64> = (0..4).map(|i| corner(session, fillet_base, i)[0]).collect();
     let (filleted, _) = session
-        .fillet_edges(fillet_base, &edges, 2.0, &never)
+        .fillet_edges(fillet_base, &edges, 2.0, None, &never)
         .expect("fillet");
     session.release(fillet_base);
     cases.push(("fillet", filleted));

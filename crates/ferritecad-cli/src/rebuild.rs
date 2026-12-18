@@ -63,6 +63,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         let objects = document.objects()?;
         Ok(serde_json::json!({
             "rebuild":built.report(),"feature_results":results,
+            "fillets":crate::json::fillet_rows(&document,&objects),
             "holes":crate::json::hole_rows(&document,&objects),
             "helices":crate::json::helix_rows(&document,&objects),
             "lofts":crate::json::loft_rows(&objects),
@@ -227,10 +228,18 @@ fn report(
                         .len();
                     write!(
                         line,
-                        "{} named faces; radius {} mm on {} edge{} \
-                         from {} edge reference{}",
+                        "{} named faces; radius {} mm",
                         names.named_face_count(),
-                        fillet.radius_mm.value(),
+                        fillet.radius_mm.value()
+                    )
+                    .expect("writing to a String cannot fail");
+                    if let Some(variable) = &fillet.variable {
+                        write!(line, " to {} mm", variable.end_radius_mm.value())
+                            .expect("writing to a String cannot fail");
+                    }
+                    write!(
+                        line,
+                        " on {} edge{} from {} edge reference{}",
                         edge_count,
                         if edge_count == 1 { "" } else { "s" },
                         fillet.edges.len(),

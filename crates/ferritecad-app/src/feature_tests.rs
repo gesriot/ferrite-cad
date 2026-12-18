@@ -65,6 +65,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
@@ -85,7 +86,12 @@ impl RequestFacts for EditRequest {
             .expect("feature addition")
     }
     fn fillet(&self) -> EdgeFillet {
-        let FeatureAddition::Fillet { edges, radius_mm } = self.addition().2 else {
+        let FeatureAddition::Fillet {
+            edges,
+            radius_mm,
+            variable: None,
+        } = self.addition().2
+        else {
             panic!("Fillet request")
         };
         EdgeFillet {
@@ -131,6 +137,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddFeature { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
@@ -188,6 +195,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
@@ -245,6 +253,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddSketch { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }
@@ -291,6 +300,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRevolveExtent { .. }
                 | EditChange::AddFeature { .. }
                 | EditChange::SetEdges { .. }
+                | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetHoleDirection { .. }

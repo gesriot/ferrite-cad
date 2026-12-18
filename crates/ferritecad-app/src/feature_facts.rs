@@ -190,6 +190,7 @@ pub(crate) struct EdgeChamfer {
 impl EdgeFillet {
     pub fn feature(&self) -> Result<FeatureAddition> {
         Ok(FeatureAddition::Fillet {
+            variable: None,
             edges: self.edges.clone(),
             radius_mm: Expression::constant(self.radius_mm)?,
         })

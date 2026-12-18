@@ -278,6 +278,7 @@ fn edge_additions_reconcile_names_after_mixed_geometry_changes() {
                 }
             } else {
                 FeatureAddition::Fillet {
+                    variable: None,
                     edges: vec![edge],
                     radius_mm: Expression::constant(value).expect("number"),
                 }
@@ -322,6 +323,7 @@ fn edge_additions_reconcile_names_after_mixed_geometry_changes() {
                     body: b,
                     name: None,
                     feature: FeatureAddition::Fillet {
+                        variable: None,
                         edges: vec![edge],
                         radius_mm: Expression::constant(3.).expect("radius"),
                     },
@@ -789,6 +791,7 @@ fn deleting_a_consumed_pocket_rim_refuses_atomically_and_the_broken_file_can_be_
             body,
             name: Some("Round pocket floor".into()),
             feature: FeatureAddition::Fillet {
+                variable: None,
                 edges: vec![floor],
                 radius_mm: Expression::constant(0.5).expect("radius"),
             },

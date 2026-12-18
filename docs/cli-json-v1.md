@@ -78,7 +78,7 @@ error fields. `rebuild_error` is omitted when absent.
 | `bodies` | `body_id`, nullable `name`, ordered `history` UUIDs and an optional `rollback` feature UUID, omitted without a saved marker. |
 | `features` | Extrudes only. `feature_id`, nullable `name`, `operation`, `profile_sketch_id`, `regions`, nullable `previous_feature_id`, tagged `end_condition` and boolean `reversed`. |
 | `revolves` | `feature_id`, nullable `name` and `body_id`, `profile_sketch_id`, `regions`, nullable `plane_id`, `axis`, `axis_curve_id`, `extent`, `angle_deg`, `operation`, `profile`. |
-| `fillets`, `chamfers` | `feature_id`, nullable `name`, `previous_feature_id`, `edges` (semantic references), saved `expression`, `display_value` and `display_unit`. The expression value is in mm. The display value is in the document's display length unit. |
+| `fillets`, `chamfers` | `feature_id`, nullable `name`, `previous_feature_id`, `edges` (semantic references), saved `expression`, `display_value` and `display_unit`. The expression value is in mm. The display value is in the document's display length unit. Fillets also report `start` (vertex reference) and `end_radius` (`expression`, `display_value`, `display_unit`). Both are null for a constant radius. |
 | `patterns` | `feature_id`, nullable `name`, `previous_feature_id`, `source`, `transform` (including placement and saved expressions), `instances`. Linear spacing and circular span also have `display_value` and `display_unit`. See [patterns and mirrors](patterns.md). |
 | `holes` | `feature_id`, nullable `name`, `previous_feature_id`, `sketch`, main point count `points`, `reversed`, `diameter`, `extent` and `head`. Each dimension gives the source text in `expression`, base `value` in mm or radians, `display_value` and `display_unit`. See [holes](holes.md). |
 | `drafts` | `feature_id`, nullable `name`, `previous_feature_id`, neutral `plane`, `reversed`, `face_count`, `faces` (semantic references including diagnostic IDs), angle `expression` (source and value in radians), `display_value` and `display_unit`. See [Draft](draft.md). |
@@ -91,7 +91,7 @@ error fields. `rebuild_error` is omitted when absent.
 | `feature_results` | Built result `feature_id` and `solid_count`. Stub inspection returns an empty array. Counts serve no purpose as selection addresses. |
 
 The `rebuild --cold --json` result contains `rebuild`, `feature_results`,
-`holes`, `drafts`, `lofts` and `helices` with the same fields as inspection. An incomplete
+`fillets`, `holes`, `drafts`, `lofts` and `helices` with the same fields as inspection. An incomplete
 rebuild exits 2 and carries the report in `error.rebuild`.
 
 ### Sweeps and references

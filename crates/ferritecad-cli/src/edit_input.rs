@@ -33,6 +33,11 @@ pub(super) enum Change {
         feature_name: Option<String>,
         feature: Feature,
     },
+    SetFilletVariable {
+        object: ObjectId,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        variable: Option<Variable>,
+    },
     SetEdges {
         object: ObjectId,
         edges: Vec<Reference>,
@@ -228,6 +233,10 @@ impl Change {
                 feature_object,
                 feature_name,
                 feature: feature.into_feature(SolidOperation::NewBody)?,
+            },
+            Self::SetFilletVariable { object, variable } => EditChange::SetFilletVariable {
+                object,
+                variable: variable.map(Variable::into_variable).transpose()?,
             },
             Self::SetEdges { object, edges } => EditChange::SetEdges {
                 object,
@@ -754,6 +763,10 @@ pub(super) enum Feature {
     Fillet {
         edges: Vec<Reference>,
         radius: Number,
+        #[serde(default, deserialize_with = "present")]
+        start: Option<Reference>,
+        #[serde(default, deserialize_with = "present")]
+        end_radius: Option<Measure>,
     },
     Chamfer {
         edges: Vec<Reference>,
@@ -845,7 +858,23 @@ impl Feature {
                 extent: extent.into_extent()?,
                 operation,
             },
-            Self::Fillet { edges, radius } => F::Fillet {
+            Self::Fillet {
+                edges,
+                radius,
+                start,
+                end_radius,
+            } => F::Fillet {
+                variable: match (start, end_radius) {
+                    (None, None) => None,
+                    (Some(start), Some(end_radius)) => {
+                        Some(Variable { start, end_radius }.into_variable()?)
+                    }
+                    _ => {
+                        return Err(CadError::input(
+                            "a variable fillet needs both start and end_radius",
+                        ));
+                    }
+                },
                 edges: edges
                     .into_iter()
                     .map(Reference::into_reference)
@@ -897,6 +926,22 @@ impl Feature {
                     .collect::<Result<_>>()?,
                 thickness_mm: thickness.expression(Dimension::Length)?,
             },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Variable {
+    start: Reference,
+    end_radius: Measure,
+}
+
+impl Variable {
+    fn into_variable(self) -> Result<ferritecad_document::VariableFillet> {
+        Ok(ferritecad_document::VariableFillet {
+            start: self.start.into_reference()?,
+            end_radius_mm: self.end_radius.read(Dimension::Length)?,
         })
     }
 }

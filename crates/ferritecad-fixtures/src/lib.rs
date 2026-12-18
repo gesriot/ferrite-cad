@@ -515,6 +515,7 @@ pub fn write_fillet_chain(path: &Path, radius: f64) -> Result<FilletChain> {
                 4,
                 Some(name),
                 &ObjectPayload::Fillet(Fillet {
+                    variable: None,
                     previous,
                     edges: vec![edge],
                     radius_mm: ferritecad_document::Expression::constant(r)?,
@@ -697,6 +698,7 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::AddSketch { .. }
             | ferritecad_document::EditChange::AddFeature { .. }
             | ferritecad_document::EditChange::SetEdges { .. }
+            | ferritecad_document::EditChange::SetFilletVariable { .. }
             | ferritecad_document::EditChange::SetHoleExtent { .. }
             | ferritecad_document::EditChange::SetHoleHead { .. }
             | ferritecad_document::EditChange::SetHoleDirection { .. }

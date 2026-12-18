@@ -350,6 +350,7 @@ fn named_edge_sets_add_replace_round_trip_and_refuse_atomically() {
                 }
             } else {
                 FeatureAddition::Fillet {
+                    variable: None,
                     edges: references[..1].to_vec(),
                     radius_mm: amount,
                 }

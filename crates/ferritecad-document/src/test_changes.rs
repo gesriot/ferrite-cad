@@ -44,6 +44,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::AddSketch { .. }
             | crate::EditChange::AddFeature { .. }
             | crate::EditChange::SetEdges { .. }
+            | crate::EditChange::SetFilletVariable { .. }
             | crate::EditChange::SetHoleExtent { .. }
             | crate::EditChange::SetHoleHead { .. }
             | crate::EditChange::SetHoleDirection { .. }

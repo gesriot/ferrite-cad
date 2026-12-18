@@ -1206,6 +1206,7 @@ fn native_fillet_refusals_and_cancellation_are_atomic() {
             changes: vec![addition(
                 f.body_id().parse().expect("UUID"),
                 ferritecad_document::FeatureAddition::Fillet {
+                    variable: None,
                     edges: vec![entity(corner_edge)],
                     radius_mm: ferritecad_document::Expression::constant(2.0).expect("number"),
                 },
@@ -5020,6 +5021,7 @@ mod sequential {
         // Cancellation, before the job and at its last barrier.
         let e = &g.at(second)["edges"][0];
         let fillet = ferritecad_document::FeatureAddition::Fillet {
+            variable: None,
             edges: vec![entity(e)],
             radius_mm: ferritecad_document::Expression::constant(1.5).expect("number"),
         };

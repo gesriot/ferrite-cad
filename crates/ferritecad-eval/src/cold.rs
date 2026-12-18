@@ -978,6 +978,19 @@ fn run<K: GeometryKernel + ?Sized>(
                         ))
                     })?;
                     let selected = state.topology.resolve(kind, *id, previous, references)?;
+                    let variable = if let ObjectPayload::Fillet(fillet) = &object.payload
+                        && let Some(variable) = &fillet.variable
+                    {
+                        let vertices = state.topology.resolve(
+                            ferritecad_document::EntityKind::Vertex,
+                            *id,
+                            previous,
+                            std::slice::from_ref(&variable.start),
+                        )?;
+                        Some((vertices[0], variable.end_radius_mm.value()))
+                    } else {
+                        None
+                    };
                     let key = edge_archive_key(source.identity(kernel), target_key, payload_key);
                     let key = state.topology.cache_key(*id, key);
                     let restored = source.feature(kernel, &scoped, key, *id, state, events)?;
@@ -991,10 +1004,13 @@ fn run<K: GeometryKernel + ?Sized>(
                                 &ChamferRequest::new(target, &selected, amount)?,
                                 &scoped,
                             )?,
-                            ObjectPayload::Fillet(_) => kernel.fillet_edges(
-                                &FilletRequest::new(target, &selected, amount)?,
-                                &scoped,
-                            )?,
+                            ObjectPayload::Fillet(_) => {
+                                let mut request = FilletRequest::new(target, &selected, amount)?;
+                                if let Some((start, end_radius)) = variable {
+                                    request = request.with_end_radius(start, end_radius)?;
+                                }
+                                kernel.fillet_edges(&request, &scoped)?
+                            }
                             ObjectPayload::Draft(d) => kernel
                                 .draft_faces(
                                     &ferritecad_kernel::DraftRequest {

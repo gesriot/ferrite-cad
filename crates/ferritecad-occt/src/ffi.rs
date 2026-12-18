@@ -23,6 +23,14 @@ pub(crate) enum EndLimit<'a> {
     Next,
 }
 
+/// Optional endpoint data borrowed by the bridge during a fillet build.
+#[repr(C)]
+pub(crate) struct VariableFillet {
+    pub start: u64,
+    pub end_radius: f64,
+    pub linear_tolerance: f64,
+}
+
 pub(crate) struct ProfilePartition<'a> {
     pub loops: &'a [usize],
     pub regions: &'a [usize],
@@ -502,6 +510,7 @@ unsafe extern "C" {
         edges: *const u64,
         edge_count: usize,
         radius: f64,
+        variable: *const VariableFillet,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_shape: *mut u64,
@@ -1583,6 +1592,7 @@ impl Session {
         target: u64,
         edges: &[u64],
         radius: f64,
+        variable: Option<VariableFillet>,
         cancel: &CancelToken,
     ) -> Result<(u64, f64)> {
         let mut shape = 0u64;
@@ -1598,6 +1608,9 @@ impl Session {
                 edges.as_ptr(),
                 edges.len(),
                 radius,
+                variable
+                    .as_ref()
+                    .map_or(std::ptr::null(), std::ptr::from_ref),
                 Some(cancel_trampoline),
                 context,
                 &mut shape,
@@ -3016,6 +3029,7 @@ mod tests {
                     "const uint64_t *edges",
                     "size_t edge_count",
                     "double radius",
+                    "const FcOcctVariableFillet *variable",
                     "FcOcctCancelFn cancel",
                     "void *cancel_context",
                     "uint64_t *out_shape",
@@ -3110,24 +3124,32 @@ mod tests {
         let edge = corner(&mut session, shape, 0)[0];
         assert!(
             session
-                .fillet_edges(shape, &[u64::MAX], 2.5, &never)
+                .fillet_edges(shape, &[u64::MAX], 2.5, None, &never)
                 .is_err()
         );
-        assert!(session.fillet_edges(shape, &[side], 2.5, &never).is_err());
         assert!(
             session
-                .fillet_edges(u64::MAX, &[edge], 2.5, &never)
+                .fillet_edges(shape, &[side], 2.5, None, &never)
+                .is_err()
+        );
+        assert!(
+            session
+                .fillet_edges(u64::MAX, &[edge], 2.5, None, &never)
                 .is_err()
         );
         let cancelled = CancelToken::new();
         cancelled.cancel();
         assert!(
             session
-                .fillet_edges(shape, &[edge], 2.5, &cancelled)
+                .fillet_edges(shape, &[edge], 2.5, None, &cancelled)
                 .is_err()
         );
         // A radius the kernel cannot build is refused, never clamped.
-        assert!(session.fillet_edges(shape, &[edge], d, &never).is_err());
+        assert!(
+            session
+                .fillet_edges(shape, &[edge], d, None, &never)
+                .is_err()
+        );
         assert_eq!(session.live_shape_count(), 1, "a refusal kept nothing");
 
         let r = 2.375;
@@ -3135,7 +3157,7 @@ mod tests {
         for joint in 0..4 {
             let edge = corner(&mut session, shape, joint)[0];
             let (rounded, removed) = session
-                .fillet_edges(shape, &[edge], r, &never)
+                .fillet_edges(shape, &[edge], r, None, &never)
                 .expect("a real fillet");
             let expected = (1.0 - std::f64::consts::PI / 4.0) * r * r * h;
             assert!(

@@ -21,6 +21,7 @@ pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> S
         ExpressionSlot::ExtrudeEndOffset => ("Extrude end offset", None),
         ExpressionSlot::DatumOffset => ("Datum plane offset", None),
         ExpressionSlot::FilletRadius => ("Fillet radius", None),
+        ExpressionSlot::FilletEndRadius => ("Fillet end radius", None),
         ExpressionSlot::HoleDiameter => ("Hole diameter", None),
         ExpressionSlot::HoleDepth => ("Hole depth", None),
         ExpressionSlot::HoleTipAngle => ("Hole tip angle", None),

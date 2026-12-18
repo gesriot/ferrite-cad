@@ -127,6 +127,7 @@ fn overlapping_holes_keep_every_indistinguishable_descendant() -> Result<()> {
     doc.write_changes(&[add(
         9,
         FeatureAddition::Fillet {
+            variable: None,
             edges: vec![r],
             radius_mm: Expression::constant(0.1)?,
         },
@@ -504,6 +505,7 @@ fn fillet_on_second_instance_survives_reducing_count_and_cold_open() -> Result<(
     doc.write_changes(&[add(
         9,
         FeatureAddition::Fillet {
+            variable: None,
             edges: vec![edge],
             radius_mm: Expression::constant(0.5)?,
         },

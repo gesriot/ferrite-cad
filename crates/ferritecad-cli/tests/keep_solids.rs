@@ -202,6 +202,7 @@ fn edge_sets_publish_both_members_report_counts_and_refuse_a_partial_edit() {
                     }
                 } else {
                     FeatureAddition::Fillet {
+                        variable: None,
                         edges: edges.to_vec(),
                         radius_mm: amount,
                     }
