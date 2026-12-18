@@ -44,22 +44,13 @@ pub const EDGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
 /// What the vertex identity target holds, one `u32` per pixel.
 pub const VERTEX_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
 
-/// How far, in pixels, a corner answers from its own projected centre.
-///
-/// A B-Rep vertex is a point and covers no pixel, so it is given an aperture:
-/// an axis-aligned square in screen space, centred on where the shared
-/// view-projection puts the corner, reaching this many pixels along each axis.
-/// A sample inside that square is a sample of the corner.
-///
-/// It is a hit area and nothing else. It is not drawn, it is not a tolerance
-/// on the topology, and it does not move the model: the square is built in the
-/// vertex shader after the same world transform the picture uses, so the
-/// geometry that produced it is the geometry that was already there.
-///
-/// Two ordinary triangles rasterise it, which is why it is the same size on
-/// every backend: nothing here asks for a point size or any optional
-/// capability that Metal, Vulkan and DX12 might each answer differently.
-pub const VERTEX_PICK_RADIUS_PIXELS: f32 = 3.0;
+/// Pointer reach in logical points, measured to a depth-tested sample.
+pub const EDGE_PICK_RADIUS_POINTS: f32 = 6.0;
+pub const VERTEX_PICK_RADIUS_POINTS: f32 = 7.0;
+
+/// The footprint for pixel-level inspection of an offscreen image. Pointer
+/// frames use only the samples bracketing the projection.
+pub const INSPECTION_VERTEX_HALF_WIDTH_PIXELS: f32 = 3.0;
 
 /// How wide a sketch curve is drawn, in screen pixels.
 ///
@@ -226,10 +217,8 @@ struct GlobalsUniform {
     /// because a choice and a question about one corner are two states and are
     /// drawn differently.
     selected_vertex: u32,
-    /// Two scalars of padding, spelled out. WGSL rounds a sixteen-byte-aligned
-    /// struct up to a multiple of sixteen; both sides are 112 and the
-    /// assertion checks it.
-    padding: [u32; 2],
+    corner_half_width: f32,
+    padding: u32,
 }
 
 // One hundred and twelve bytes, matching `Globals` in `shader.wgsl` exactly. A change to
@@ -707,6 +696,7 @@ impl Renderer {
         selected: Marked,
         hovered: Hovered,
         viewport: [f32; 2],
+        corner_half_width: f32,
     ) {
         // Every identity asked of the picture about to be drawn, and by the
         // same question. A number that named a definition of some other
@@ -797,7 +787,8 @@ impl Renderer {
                 viewport,
                 hovered_vertex,
                 selected_vertex,
-                padding: [0; 2],
+                corner_half_width,
+                padding: 0,
             }),
         );
     }
@@ -894,7 +885,14 @@ impl Renderer {
         let viewport = [region.width() as f32, region.height() as f32];
         let drawn = !region.is_empty();
         if drawn {
-            self.write_globals(camera, prepared, selected, hovered, viewport);
+            self.write_globals(
+                camera,
+                prepared,
+                selected,
+                hovered,
+                viewport,
+                INSPECTION_VERTEX_HALF_WIDTH_PIXELS,
+            );
         }
         let grid = drawn && self.write_grid(camera, prepared.snapshot());
         if drawn {
@@ -1750,6 +1748,44 @@ impl Renderer {
         hovered: Hovered,
         visibility: &Visibility,
     ) -> Result<Frame> {
+        self.render_frame(
+            prepared,
+            camera,
+            selected,
+            hovered,
+            visibility,
+            INSPECTION_VERTEX_HALF_WIDTH_PIXELS,
+        )
+    }
+
+    /// Read the same targets once. Keep the two samples bracketing each
+    /// coordinate: the nearest pixel centre alone can lie behind the
+    /// incident sloping face and lose a visible vertex to the depth test.
+    pub fn render_for_picking(
+        &mut self,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        visibility: &Visibility,
+    ) -> Result<Frame> {
+        self.render_frame(
+            prepared,
+            camera,
+            Marked::Nothing,
+            Hovered::Nothing,
+            visibility,
+            1.0,
+        )
+    }
+
+    fn render_frame(
+        &mut self,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        selected: Marked,
+        hovered: Hovered,
+        visibility: &Visibility,
+        corner_half_width: f32,
+    ) -> Result<Frame> {
         self.require_own(prepared)?;
 
         let snapshot = Arc::clone(&prepared.snapshot);
@@ -1800,6 +1836,7 @@ impl Renderer {
             selected,
             hovered,
             [width as f32, height as f32],
+            corner_half_width,
         );
         let grid = self.write_grid(camera, prepared.snapshot());
         self.write_sketch(camera, [width as f32, height as f32]);
@@ -2811,7 +2848,7 @@ fn sketch_vertex_buffer_layout() -> [Option<wgpu::VertexBufferLayout<'static>>; 
 
 /// How large the drawn corner mark is, in pixels.
 ///
-/// Deliberately smaller than [`VERTEX_PICK_RADIUS_PIXELS`], and the difference
+/// Deliberately smaller than [`INSPECTION_VERTEX_HALF_WIDTH_PIXELS`], and the difference
 /// is the decision rather than an accident of rasterisation: what answers is a
 /// little larger than what is drawn, so a corner is easy to hit without the
 /// dot looking coarse. Both numbers are stated here and both are gated.
@@ -2822,7 +2859,7 @@ pub const VERTEX_MARK_RADIUS_PIXELS: f32 = 2.0;
 /// The drawn dot is smaller than the area that answers, and the compiler keeps
 /// it that way: swapping the two numbers is the one way this decision could be
 /// reversed by accident.
-const _: () = assert!(VERTEX_MARK_RADIUS_PIXELS < VERTEX_PICK_RADIUS_PIXELS);
+const _: () = assert!(VERTEX_MARK_RADIUS_PIXELS < INSPECTION_VERTEX_HALF_WIDTH_PIXELS);
 
 /// The pipeline that marks the one topological vertex under the pointer.
 ///
@@ -3287,13 +3324,8 @@ pub struct Frame {
     vertices: Vec<u32>,
 }
 
-/// What one pixel turned out to be: a definition, its face and any topological
-/// edge and vertex rasterised over it.
-///
-/// All four together, because they were read from the same pixel of the same
-/// frame and are only true of each other there. None is readable as a number
-/// and none is stored anywhere. The constructor below refuses a face, edge or
-/// vertex whose ownership or adjacency disagrees at that sample.
+/// Coherent identities from one frame. A pointer hit carries the supporting
+/// surface of the winning vertex or edge, even just outside the silhouette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hit {
     definition: PickId,
@@ -3311,7 +3343,7 @@ impl Hit {
         vertex: VertexPickId::NOTHING,
     };
 
-    /// Which definition, exactly as [`Frame::pick_at`] would answer.
+    /// Definition of the supporting surface, or the central definition.
     pub fn definition(self) -> PickId {
         self.definition
     }
@@ -3377,13 +3409,8 @@ impl Frame {
         }
     }
 
-    /// What was drawn at one pixel, which face of it and which topological edge
-    /// and vertex were rasterised over that surface.
-    ///
-    /// Beside [`Self::pick_at`] rather than instead of it: what a click means
-    /// is a settled question, and a hover asks a different one. Outside the
-    /// frame, over the grid and over the background this is
-    /// [`Hit::NOTHING`].
+    /// Inspect a single raster sample. For a pointer use [`Self::pointer_hit`],
+    /// which can recover a silhouette edge from an adjacent surface sample.
     pub fn hit_at(&self, x: u32, y: u32) -> Hit {
         let Some(at) = self.index(x, y) else {
             return Hit::NOTHING;
@@ -3451,6 +3478,138 @@ impl Frame {
         }
     }
 
+    /// Resolve both hover and click in a [`Renderer::render_for_picking`] frame.
+    /// The centre supplies the fallback surface. Edges and corners may use
+    /// any incident surface in their own open disk, including across a silhouette.
+    pub fn pointer_hit(&self, x: u32, y: u32, pixels_per_point: f32) -> Hit {
+        if self.index(x, y).is_none() || !pixels_per_point.is_finite() || pixels_per_point <= 0.0 {
+            return Hit::NOTHING;
+        }
+        let edge_radius = EDGE_PICK_RADIUS_POINTS * pixels_per_point;
+        let vertex_radius = VERTEX_PICK_RADIUS_POINTS * pixels_per_point;
+        let reach = vertex_radius.max(edge_radius).ceil() as u32;
+        let mut faces = Vec::new();
+        let mut edges = Vec::new();
+        let mut vertices = Vec::new();
+        for py in y.saturating_sub(reach)..=y.saturating_add(reach).min(self.height - 1) {
+            for px in x.saturating_sub(reach)..=x.saturating_add(reach).min(self.width - 1) {
+                let d = u64::from(x.abs_diff(px)).pow(2) + u64::from(y.abs_diff(py)).pow(2);
+                let in_edge = (d as f32) < edge_radius * edge_radius;
+                let in_vertex = (d as f32) < vertex_radius * vertex_radius;
+                if !in_edge && !in_vertex {
+                    continue;
+                }
+                let i = (py as usize) * self.width as usize + px as usize;
+                let raw = |a: &[u32]| a.get(i).copied().unwrap_or(0);
+                if in_edge {
+                    record_sample(&mut edges, raw(&self.edges), d);
+                }
+                if in_vertex {
+                    record_sample(&mut vertices, raw(&self.vertices), d);
+                }
+                let face = raw(&self.faces);
+                if face != 0
+                    && self
+                        .snapshot
+                        .definition(self.pick_at(px, py))
+                        .is_some_and(|owner| {
+                            self.snapshot
+                                .definition_of_face(FacePickId::from_raw(face, &self.snapshot))
+                                == Some(owner)
+                        })
+                {
+                    record_sample(&mut faces, face, d);
+                }
+            }
+        }
+        // Equal distances follow submission order: the last primitive wins
+        // the depth tie in the ID pass. Within a mesh IDs follow stream order.
+        let order = |id: u32, owner: Option<usize>| {
+            (
+                self.snapshot
+                    .draws()
+                    .iter()
+                    .rposition(|item| Some(item.mesh) == owner),
+                id,
+            )
+        };
+        faces.sort_unstable();
+        let support = |radius: f32, accepts: &dyn Fn(FacePickId) -> bool| {
+            faces.iter().find_map(|&(d, raw)| {
+                let face = FacePickId::from_raw(raw, &self.snapshot);
+                if (d as f32) >= radius * radius || !accepts(face) {
+                    return None;
+                }
+                let definition = self
+                    .snapshot
+                    .pick_of(self.snapshot.definition_of_face(face)?)?;
+                Some(Hit {
+                    definition,
+                    face,
+                    ..Hit::NOTHING
+                })
+            })
+        };
+        let edge_hit = edges
+            .into_iter()
+            .filter_map(|(d, raw)| {
+                let edge = EdgePickId::from_raw(raw, &self.snapshot);
+                let base = support(edge_radius, &|f| self.snapshot.edge_bounds_face(edge, f))?;
+                Some((d, Hit { edge, ..base }))
+            })
+            .min_by(|(da, a), (db, b)| {
+                da.cmp(db).then_with(|| {
+                    order(b.edge.to_raw(), self.snapshot.definition_of_edge(b.edge)).cmp(&order(
+                        a.edge.to_raw(),
+                        self.snapshot.definition_of_edge(a.edge),
+                    ))
+                })
+            })
+            .map(|(_, hit)| hit);
+        let edge = edge_hit.map_or(EdgePickId::NOTHING, |hit| hit.edge);
+        vertices
+            .into_iter()
+            .filter_map(|(d, raw)| {
+                let vertex = VertexPickId::from_raw(raw, &self.snapshot);
+                if edge != EdgePickId::NOTHING && !self.snapshot.vertex_ends_edge(vertex, edge) {
+                    return None;
+                }
+                let base = support(vertex_radius, &|f| {
+                    self.snapshot.vertex_touches_face(vertex, f)
+                })?;
+                Some((
+                    d,
+                    Hit {
+                        vertex,
+                        edge,
+                        ..base
+                    },
+                ))
+            })
+            .min_by(|(da, a), (db, b)| {
+                da.cmp(db).then_with(|| {
+                    order(
+                        b.vertex.to_raw(),
+                        self.snapshot.definition_of_vertex(b.vertex),
+                    )
+                    .cmp(&order(
+                        a.vertex.to_raw(),
+                        self.snapshot.definition_of_vertex(a.vertex),
+                    ))
+                })
+            })
+            .map(|(_, hit)| hit)
+            .or(edge_hit)
+            .unwrap_or_else(|| {
+                let centre = self.hit_at(x, y);
+                Hit {
+                    definition: centre.definition,
+                    face: centre.face,
+                    ..Hit::NOTHING
+                }
+            })
+    }
+
     /// Which topological edge of the model was drawn at one pixel.
     ///
     /// Resolved against this frame's own snapshot, exactly as a pick is.
@@ -3480,7 +3639,7 @@ impl Frame {
     ///
     /// Resolved against this frame's own snapshot, exactly as a pick is. A
     /// corner covers no pixel by itself, so each is drawn with a square
-    /// aperture of [`VERTEX_PICK_RADIUS_PIXELS`] around its own projection;
+    /// aperture of [`INSPECTION_VERTEX_HALF_WIDTH_PIXELS`] around its own projection;
     /// this reports the corner whose aperture covers the sample.
     ///
     /// The raw answer for the pixel and nothing more. [`Self::hit_at`] is
@@ -3505,6 +3664,18 @@ impl Frame {
 }
 
 /// Little-endian `u32` per pixel, as an `R32Uint` target lands.
+/// Keep the closest pixel of each nonzero identity in the small cursor region.
+fn record_sample(samples: &mut Vec<(u64, u32)>, id: u32, distance: u64) {
+    if id == 0 {
+        return;
+    }
+    if let Some(sample) = samples.iter_mut().find(|s| s.1 == id) {
+        sample.0 = sample.0.min(distance);
+    } else {
+        samples.push((distance, id));
+    }
+}
+
 fn unpack(bytes: &[u8]) -> Vec<u32> {
     bytes
         .as_chunks::<4>()
@@ -4625,3 +4796,6 @@ mod tests {
         assert_eq!(frame.hit_at(0, 0).edge(), EdgePickId::NOTHING);
     }
 }
+
+#[cfg(test)]
+mod aperture_tests;

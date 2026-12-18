@@ -35,8 +35,7 @@ struct Globals {
     // Which topological vertex has been chosen, or zero. Taken out of the
     // padding beside it, so neither side's 112 bytes moved.
     selected_vertex: u32,
-    // Two scalars of padding, spelled out, so both sides are 112 bytes.
-    padding_0: u32,
+    corner_half_width: f32,
     padding_1: u32,
 };
 
@@ -298,10 +297,8 @@ fn vertex_corner(
     var out: CornerOut;
     out.vertex = draw.vertex_base + vertex;
     let centre = globals.view_projection * (draw.transform * vec4<f32>(position, 1.0));
-    // Kept equal to VERTEX_PICK_RADIUS_PIXELS on the Rust side. WGSL cannot
-    // read that constant, so a gate measures the footprint this produces and
-    // compares it against the constant rather than trusting the two to agree.
-    let radius = 3.0;
+    // Only the raster footprint. The CPU applies the logical radius.
+    let radius = globals.corner_half_width;
     let per_pixel = vec2<f32>(2.0 / globals.viewport.x, 2.0 / globals.viewport.y);
     out.clip = vec4<f32>(
         centre.x + offset.x * radius * per_pixel.x * centre.w,
