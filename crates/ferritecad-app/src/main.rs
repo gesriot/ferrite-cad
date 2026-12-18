@@ -1172,6 +1172,7 @@ fn can_create(
 #[derive(Debug)]
 struct Sections<'a> {
     dialog_failure: Option<&'a str>,
+    path_entry: Option<&'a mut dialogs::Entry>,
     sketch: &'a mut sketch::Editor,
     creating: bool,
     edits: &'a mut edits::Edits,
@@ -3148,6 +3149,19 @@ impl ApplicationHandler<AppEvent> for App {
         // wanted it. What that answer means is the reducer's business.
         let response = live.egui_state.on_window_event(&live.window, &event);
         request_interface_redraw(&mut self.input, &event, response.repaint);
+        if self.dialogs.active()
+            && matches!(
+                event,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::CursorMoved { .. }
+                    | WindowEvent::CloseRequested
+                    | WindowEvent::DroppedFile(_)
+            )
+        {
+            return;
+        }
 
         match event {
             WindowEvent::CloseRequested => {
@@ -3503,6 +3517,7 @@ impl ApplicationHandler<AppEvent> for App {
                     )
                 });
                 let (form, sketch) = self.creates.forms();
+                let (dialog_failure, path_entry) = self.dialogs.view();
                 match live.draw(
                     &mut self.input,
                     activity,
@@ -3511,7 +3526,8 @@ impl ApplicationHandler<AppEvent> for App {
                         model_available,
                         model_confirmation: self.model_confirmation.as_ref(),
                         model_menu: &mut self.model_menu,
-                        dialog_failure: self.dialogs.failure(),
+                        dialog_failure,
+                        path_entry,
                         can_edit,
                         held_back: self.sessions.dirty() && !self.sessions.busy(),
                         document_outcome: &self.sessions.status,
@@ -3586,6 +3602,9 @@ impl ApplicationHandler<AppEvent> for App {
                     // A button pressed during this frame reaches the camera
                     // the same way a keystroke does, through the reducer.
                     Ok((mut chosen, replace, asked, pointed_row, interface_has_pointer)) => {
+                        if self.path_frame() {
+                            return;
+                        }
                         if let Some(id) = quit_new_question
                             && answer_window_quit_new(
                                 &mut self.tabs,
@@ -4034,32 +4053,14 @@ impl App {
         if !self.can_open() {
             return;
         }
-        // A toolbar cannot be drawn without a live window, so reaching this
-        // without one would be a wiring error. Do not silently turn that into
-        // an unowned top-level dialog: its parent is what keeps it in front of
-        // this viewer and gives the XDG portal a non-empty window identifier.
-        let Some(live) = &self.live else {
-            return;
-        };
-        let Some(chosen) = self.dialogs.choose(
-            dialogs::Action::Open,
-            rfd::FileDialog::new()
-                .add_filter("FerriteCAD document", &[DOCUMENT_EXTENSION])
-                .set_directory(
-                    self.document
-                        .as_deref()
-                        .and_then(Path::parent)
-                        .filter(|parent| !parent.as_os_str().is_empty())
-                        .unwrap_or(Path::new(".")),
-                )
-                .set_parent(live.window.as_ref()),
-            &mut self.input,
-            self.sessions.private_directory(),
-        ) else {
-            return;
-        };
-
-        self.open_chosen(chosen);
+        let dir = self
+            .document
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+            .to_owned();
+        self.ask_file(dialogs::Task::Open, &dir, None);
     }
 
     /// §30Q: whether the person may Open now: [`can_open`], the predicate the
@@ -4152,27 +4153,15 @@ impl App {
         // model is read from.
         let document = self.sessions.suggestion().unwrap_or(shown);
 
-        let Some(chosen) = self.dialogs.choose(
-            dialogs::Action::ExportFbx,
-            rfd::FileDialog::new()
-                .add_filter("FBX", &[FBX_EXTENSION])
-                // Beside the document being exported, which is where a person
-                // looking for the thing they just made will look for it.
-                .set_directory(
-                    document
-                        .parent()
-                        .filter(|parent| !parent.as_os_str().is_empty())
-                        .unwrap_or(Path::new(".")),
-                )
-                .set_file_name(suggested_export_name(&document))
-                .set_parent(live.window.as_ref()),
-            &mut self.input,
-            self.sessions.private_directory(),
-        ) else {
-            return;
-        };
-
-        self.export_to(Some(chosen));
+        let dir = document
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        self.ask_file(
+            dialogs::Task::Fbx,
+            dir,
+            Some(suggested_export_name(&document)),
+        );
     }
 
     fn begin_stl(&mut self) {
@@ -4207,35 +4196,16 @@ impl App {
             self.input.request_redraw();
             return;
         };
-        let Some(live) = &self.live else {
-            return;
-        };
-        let Some(chosen) = self.dialogs.choose(
-            dialogs::Action::ExportStl,
-            rfd::FileDialog::new()
-                .add_filter("Binary STL", &["stl"])
-                .set_directory(intent.alias.parent().unwrap_or(Path::new(".")))
-                .set_file_name(format!(
-                    "{}.stl",
-                    intent
-                        .alias
-                        .file_stem()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                ))
-                .set_parent(live.window.as_ref()),
-            &mut self.input,
-            self.sessions.private_directory(),
-        ) else {
-            return;
-        };
-        exports::begin_stl_export(
-            &mut self.exports,
-            &mut self.input,
-            &intent,
-            Some(chosen),
-            stl_spawner(intent.clone(), self.proxy.clone()),
+        let name = format!(
+            "{}.stl",
+            intent
+                .alias
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
         );
+        let dir = intent.alias.parent().unwrap_or(Path::new(".")).to_owned();
+        self.ask_file(dialogs::Task::Stl(intent), &dir, Some(name));
     }
 
     /// Open New over the shown tab, whose open forms are set aside as its
@@ -4858,10 +4828,7 @@ impl App {
         if !self.sessions.untitled() {
             return self.start_save(ferritecad_jobs::SaveTarget::InPlace, after);
         }
-        match self.choose_save_as_path() {
-            Some(chosen) => self.start_save(ferritecad_jobs::SaveTarget::As(chosen), after),
-            None => false,
-        }
+        self.choose_save_as_path(after)
     }
 
     /// What the user was on their way to when they chose Save: now that the file is
@@ -4939,17 +4906,14 @@ impl App {
         {
             return;
         }
-        if let Some(chosen) = self.choose_save_as_path() {
-            self.start_save(ferritecad_jobs::SaveTarget::As(chosen), None);
-        }
+        self.choose_save_as_path(None);
     }
 
-    /// The Save As dialog: beside the document's own file, or for an untitled one
-    /// in the folder dialogs start in, named `Untitled.fcad`. Never the private
-    /// folder. `None` is a cancelled (or unavailable) dialog.
-    fn choose_save_as_path(&mut self) -> Option<PathBuf> {
-        let live = self.live.as_ref()?;
-        let suggestion = self.sessions.suggestion()?;
+    /// Keep the close continuation while an untitled document waits for a path.
+    fn choose_save_as_path(&mut self, after: Option<sessions::Continuation>) -> bool {
+        let Some(suggestion) = self.sessions.suggestion() else {
+            return false;
+        };
         let name = if self.sessions.untitled() {
             format!(
                 "{}.{DOCUMENT_EXTENSION}",
@@ -4958,21 +4922,11 @@ impl App {
         } else {
             self.sessions.name().unwrap_or_default()
         };
-        self.dialogs.choose(
-            dialogs::Action::SaveAs,
-            rfd::FileDialog::new()
-                .add_filter("FerriteCAD document", &[DOCUMENT_EXTENSION])
-                .set_directory(
-                    suggestion
-                        .parent()
-                        .filter(|parent| !parent.as_os_str().is_empty())
-                        .unwrap_or(Path::new(".")),
-                )
-                .set_file_name(name)
-                .set_parent(live.window.as_ref()),
-            &mut self.input,
-            self.sessions.private_directory(),
-        )
+        let dir = suggestion
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        self.ask_file(dialogs::Task::SaveAs(after), dir, Some(name))
     }
 
     /// One accepted change back or forward. The version becomes current only when

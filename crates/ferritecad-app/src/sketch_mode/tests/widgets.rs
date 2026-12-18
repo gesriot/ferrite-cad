@@ -52,6 +52,7 @@ impl Ui {
         let mut view = crate::workspace::View {
             activity: ferritecad_ui::Activity::default(),
             sections: crate::Sections {
+                path_entry: None,
                 dialog_failure: None,
                 sketch,
                 creating,

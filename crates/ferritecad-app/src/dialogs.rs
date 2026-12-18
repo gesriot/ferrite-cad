@@ -3,6 +3,11 @@
 
 use std::path::PathBuf;
 
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod chooser;
+mod paths;
+pub(crate) use paths::{Entry, Task};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Open,
@@ -77,30 +82,13 @@ fn invoke(
 #[derive(Default)]
 pub(crate) struct Dialogs {
     failure: Option<String>,
+    entry: Option<Entry>,
 }
 
 impl Dialogs {
+    #[cfg(test)]
     pub(crate) fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
-    }
-
-    /// The caller may only start work with the selected path. A failure is
-    /// retained separately from a cancellation, without rewriting job status.
-    pub(crate) fn choose(
-        &mut self,
-        action: Action,
-        builder: rfd::FileDialog,
-        input: &mut ferritecad_ui::ViewportInput,
-        private: Option<&std::path::Path>,
-    ) -> Option<PathBuf> {
-        let answer = invoke(action, || {
-            let builder = builder.set_title(action.title());
-            match action {
-                Action::Open => builder.pick_file(),
-                _ => builder.save_file(),
-            }
-        });
-        self.receive(action, answer, input, private)
     }
 
     /// Asks what to do with unsaved changes before something replaces the document.

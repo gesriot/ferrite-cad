@@ -195,7 +195,13 @@ fn width_range(
 /// Lays the whole interface out and draws it, and returns what was asked for.
 pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
     let mut answers = Answers::default();
-    let modal = view.sections.closing_form || view.sections.model_confirmation.is_some();
+    let modal = view.sections.closing_form
+        || view.sections.model_confirmation.is_some()
+        || view
+            .sections
+            .path_entry
+            .as_deref()
+            .is_some_and(crate::dialogs::Entry::active);
     let activity = view.activity;
     let window = ui.available_width();
 
@@ -234,6 +240,9 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
                     .max_height(STATUS_HEIGHT)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        if let Some(entry) = view.sections.path_entry.as_deref_mut() {
+                            entry.status(ui);
+                        }
                         if let Some(source) = view.scene.edit_source {
                             match source.model_tree.unbuilt_features {
                                 0 => {}
@@ -292,6 +301,9 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
     answers.central = ui.available_rect_before_wrap();
     ui.ctx()
         .data_mut(|data| data.insert_temp(central_id(), answers.central));
+    if let Some(entry) = view.sections.path_entry.as_deref_mut() {
+        entry.show(ui.ctx(), view.sections.dialog_failure);
+    }
     answers
 }
 
@@ -503,6 +515,7 @@ pub(crate) fn quiet_layout(
     let mut edits = crate::edits::Edits::default();
     let (form, sketch) = creates.forms();
     let sections = Sections {
+        path_entry: None,
         dialog_failure: None,
         sketch,
         creating: false,
