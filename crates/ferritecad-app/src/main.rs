@@ -2491,7 +2491,11 @@ fn solve_words_of(solves: &[SketchSolveFacts]) -> Vec<SolveWords> {
             name: facts.name().map(str::to_owned),
             object: facts.sketch().to_string(),
             degrees_of_freedom: facts.report().degrees_of_freedom(),
-            redundant: facts.report().redundant_labels().to_vec(),
+            redundant: facts
+                .redundant()
+                .iter()
+                .map(|c| c.label().to_owned())
+                .collect(),
         })
         .collect()
 }

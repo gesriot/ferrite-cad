@@ -167,15 +167,9 @@ impl SketchDrag {
 pub struct SketchSolveReport {
     degrees_of_freedom: usize,
     redundant: Vec<StableEntityId>,
-    redundant_labels: Vec<String>,
 }
 
 impl SketchSolveReport {
-    /// Display labels in the same order as the stable constraint IDs.
-    pub fn redundant_labels(&self) -> &[String] {
-        &self.redundant_labels
-    }
-
     /// How much freedom the drawing has left. Zero means it cannot move.
     pub fn degrees_of_freedom(&self) -> usize {
         self.degrees_of_freedom
@@ -776,14 +770,9 @@ impl Translation {
             // sketch fully constrained, because nothing here says so at all;
             // it says how much freedom is left, and lets a reader conclude it.
             solver::Outcome::Solved(solution) => {
-                let redundant = self.named_in_document_order(sketch, solution.redundant())?;
                 let report = SketchSolveReport {
                     degrees_of_freedom: solution.degrees_of_freedom(),
-                    redundant_labels: redundant
-                        .iter()
-                        .map(|id| self.names.constraint(*id).to_owned())
-                        .collect(),
-                    redundant,
+                    redundant: self.named_in_document_order(sketch, solution.redundant())?,
                 };
                 Ok((self.apply(sketch, &solution)?, report))
             }
@@ -2389,7 +2378,6 @@ mod tests {
     fn the_debug_of_a_report_publishes_no_transient_identifier() {
         let (sketch, translation, ids) = four_constraints();
         let report = SketchSolveReport {
-            redundant_labels: Vec::new(),
             degrees_of_freedom: 3,
             redundant: translation
                 .named_in_document_order(&sketch, &[stated_at(&translation, 1)])
@@ -2406,12 +2394,10 @@ mod tests {
     #[test]
     fn under_constrained_is_read_from_the_freedom_and_not_stored_beside_it() {
         let none = SketchSolveReport {
-            redundant_labels: Vec::new(),
             degrees_of_freedom: 0,
             redundant: Vec::new(),
         };
         let some = SketchSolveReport {
-            redundant_labels: Vec::new(),
             degrees_of_freedom: 1,
             redundant: Vec::new(),
         };
