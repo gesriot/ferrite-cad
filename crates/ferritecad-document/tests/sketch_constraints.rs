@@ -485,6 +485,29 @@ fn a_duplicate_constraint_id_is_refused() {
 }
 
 #[test]
+fn an_arc_accepts_both_stored_ends_and_the_centre() {
+    let arc = arc((0., 0.), 5.);
+    let constraints = [
+        SketchPointSelector::Start,
+        SketchPointSelector::End,
+        SketchPointSelector::Center,
+    ]
+    .map(|selector| {
+        constrain(SketchConstraintRule::Horizontal {
+            a: at(&arc, selector),
+            b: at(&arc, SketchPointSelector::Center),
+        })
+    });
+    ObjectPayload::Sketch(Sketch {
+        plane: ObjectId::new(),
+        curves: vec![arc],
+        constraints: constraints.into(),
+    })
+    .to_storage_bytes()
+    .expect("valid arc references");
+}
+
+#[test]
 fn a_selector_the_geometry_does_not_have_is_refused() {
     // Every selector against every geometry it does not belong to, so no arm
     // of the table can be widened without a gate noticing.
@@ -504,8 +527,6 @@ fn a_selector_the_geometry_does_not_have_is_refused() {
         ),
         (circle((0.0, 0.0), 5.0), SketchPointSelector::End, "circle"),
         (arc((0.0, 0.0), 5.0), SketchPointSelector::At, "arc"),
-        (arc((0.0, 0.0), 5.0), SketchPointSelector::Start, "arc"),
-        (arc((0.0, 0.0), 5.0), SketchPointSelector::End, "arc"),
     ];
 
     for (curve, selector, expected) in cases {

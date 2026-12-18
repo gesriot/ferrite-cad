@@ -7,10 +7,15 @@ a constraint selects its marker or dimension. Select the operands again to add a
 ## Rules and CLI fields
 
 The table lists the buttons and the matching `rule` object in an `add_constraint`
-change. A point reference has `curve` (UUID) and `at`: use `start` or `end` for a
-line, `center` for a circle and `at` for a standalone point. Arc ends and centres
-are snap targets only. Each segment reference has two point references, `from` and
-`to`. A numeric field has `value` and `unit`.
+change. Each point reference gives a `curve` UUID and an `at` selector. A line has
+`start` and `end`, a circle has `center`, and a standalone point has `at`. Each
+segment reference has two point references, `from` and `to`. A numeric field
+has `value` and `unit`.
+
+The CLI also accepts `start`, `end` and `center` on an arc. The ends follow the
+stored angles in both directions. A solve that reverses the sweep, collapses the
+radius or arc length to the linear tolerance or below, or reaches a full turn
+refuses the edit and names the arc. Arc points remain snap targets in the window.
 
 | Rule | Window selection and button | Meaning | CLI kind and fields |
 | --- | --- | --- | --- |
@@ -23,7 +28,7 @@ are snap targets only. Each segment reference has two point references, `from` a
 | Parallel | Two lines, **Parallel** | Keep directions parallel, including opposite directions. Offset remains free. | `parallel`: segments `a`, `b` |
 | Perpendicular | Two lines, **Perpendicular** | Hold a right angle between the directions. | `perpendicular`: segments `a`, `b` |
 | Collinear | Two lines, **Collinear** | Hold both lines on the same infinite line. Separate finite segments can stay apart. | `collinear`: segments `a`, `b` |
-| Radius | One circle, **Radius** or **Diameter** | Hold its radius. Diameter input of 17 mm stores a radius of 8.5 mm under the same rule. | `radius`: circle UUID `curve`, length `radius` |
+| Radius | One circle, **Radius** or **Diameter** | Hold its radius. Diameter input of 17 mm stores a radius of 8.5 mm under the same rule. | `radius`: circle or arc UUID `curve`, length `radius` |
 | DirectedAngle | Two lines in order, **Angle** | Turn counterclockwise in sketch XY from the first directed segment to the second. | `directed_angle`: segments `a`, `b`, quantity `angle` |
 
 The viewport uses each line's stored direction. The CLI can reverse either segment

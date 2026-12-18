@@ -76,6 +76,13 @@ pub struct Drawing {
 }
 impl Drawing {
     pub fn new(curves: Vec<SketchCurve>, consumed: bool) -> Self {
+        Self::with_ids(curves, consumed, std::array::from_fn(|_| ObjectId::new()))
+    }
+    pub fn with_ids(
+        curves: Vec<SketchCurve>,
+        consumed: bool,
+        [plane, sketch, feature, body]: [ObjectId; 4],
+    ) -> Self {
         let root = tempfile::tempdir().expect("fixture directory");
         let path = root.path().join("drawing.fcad");
         let doc = Document::create(&path).expect("document");
@@ -83,10 +90,10 @@ impl Drawing {
             root,
             path,
             doc,
-            plane: ObjectId::new(),
-            sketch: ObjectId::new(),
-            feature: ObjectId::new(),
-            body: ObjectId::new(),
+            plane,
+            sketch,
+            feature,
+            body,
         };
         put(
             &mut f.doc,

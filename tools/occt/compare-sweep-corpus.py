@@ -33,16 +33,16 @@ def read(path, keys, numbers):
     return rows
 
 
-def compare(root, corpus, keys, numbers):
+def compare(root, corpus, keys, numbers, modes=(0, 1)):
     measurements = {}
-    for mode in (0, 1):
+    for mode in modes:
         for platform in ("linux", "macos", "windows"):
             name = f"{corpus}-{mode}-{platform}.tsv"
             files = list(root.rglob(name))
             if len(files) != 1:
                 raise ValueError(f"expected one {name}, found {len(files)}")
             measurements[(mode, platform)] = read(files[0], keys, numbers)
-    reference = measurements[(0, "linux")]
+    reference = measurements[(modes[0], "linux")]
     for identity, rows in measurements.items():
         if rows.keys() != reference.keys():
             raise ValueError(f"{identity}: corpus cases differ")
@@ -76,8 +76,12 @@ def main():
     compare(root, "helix", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "variable-fillet", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "shell-offset", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    # Only the solver build can rebuild sketches with dimensions on arcs.
+    compare(root, "sketch-arcs", ("case",),
+            ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"), modes=(1,))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
-          "and Shell, Pattern, Hole, Draft, Loft, Helix and variable fillet measurements and named topology agree across platforms and runtimes")
+          "and Shell, Pattern, Hole, Draft, Loft, Helix and variable fillet measurements and named topology agree across platforms and runtimes. "
+          "Constrained arcs agree across solver builds.")
 
 
 if __name__ == "__main__":

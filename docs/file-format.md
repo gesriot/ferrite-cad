@@ -86,10 +86,14 @@ using geometry or cache entries. A Revolve driven by an expression stores a `by_
 extent with its `angle` expression, including when its value makes exactly one full turn.
 See [Expressions and parameters](expressions.md).
 
-Sketch curve coordinates, circle radii and arc angles remain `f64`: they describe
-solver state and the initial approximation, rather than editable dimensions.
-An Arc runs from `start_angle` to `end_angle`; the sign of their difference is its
-direction. A built Sketch means its drawing was built on its plane and its solver,
+Sketch curve coordinates, circle and arc radii and arc angles remain `f64`.
+These values seed the solver. An Arc runs from `start_angle` to `end_angle`
+in the direction given by the sign of their difference. Constraints can name
+either derived end or the centre, and Radius can name the arc. Solving
+[preserves the direction](decisions/0030-sketch-arc-constraints.md) and leaves
+the stored geometry unchanged.
+
+A built Sketch means its drawing was built on its plane and its solver,
 if needed, succeeded. Empty drawings, open drawings, points and construction-only
 drawings are valid. A profile reads only main Lines, Arcs and Circles, all in closed
 boundaries; points and construction geometry are ignored. Stored curve direction

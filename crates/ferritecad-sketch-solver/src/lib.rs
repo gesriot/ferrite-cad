@@ -9,9 +9,7 @@
 //!
 //! A document stores constraints in its own durable vocabulary. The evaluator
 //! translates them into this crate's transient identifiers, solves them and
-//! builds geometry from the answer without rewriting the document. No
-//! interface creates or edits a constraint yet, and no published release is
-//! offered.
+//! builds geometry from the answer without rewriting the document.
 //!
 //! # Without planegcs
 //!
@@ -44,8 +42,8 @@ mod prepared;
 mod residual;
 
 pub use contract::{
-    Circle, CircleId, Constraint, ConstraintId, Diagnosis, Outcome, PointId, Position, Sketch,
-    Solution,
+    Arc, ArcId, Circle, CircleId, Constraint, ConstraintId, Diagnosis, Outcome, PointId, Position,
+    Sketch, Solution,
 };
 pub use error::{NativeFailure, NotFinite, SolverError, Unavailable};
 pub use planegcs::Drag;
