@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use ferritecad_document::{
     EditChange, Expression, ExpressionSlot, Point2, SketchConstraint, SketchConstraintRule,
-    SketchGeometry, SketchPointRef, SketchPointSelector, SketchSegmentRef,
+    SketchGeometry, SketchPointRef, SketchPointSelector, SketchSegmentRef, SketchTangency,
 };
 use ferritecad_document::{
     HoleExtent, HoleHead, HoleTip, PatternAxis, PatternDirection, PatternGeometry, PatternPlane,
@@ -542,11 +542,33 @@ pub(super) struct Constraint {
     rule: Rule,
 }
 #[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Tangency {
+    Curves {
+        curve_a: StableEntityId,
+        curve_b: StableEntityId,
+    },
+    Ends {
+        a: PointRef,
+        b: PointRef,
+    },
+}
+#[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Rule {
     PointOnCurve {
         point: PointRef,
         curve: StableEntityId,
+    },
+    Tangent(Tangency),
+    Symmetric {
+        a: PointRef,
+        b: PointRef,
+        axis: Segment,
+    },
+    Midpoint {
+        point: PointRef,
+        segment: Segment,
     },
     Coincident {
         a: PointRef,
@@ -600,6 +622,24 @@ impl Rule {
     fn into_rule(self) -> Result<SketchConstraintRule> {
         use SketchConstraintRule as R;
         Ok(match self {
+            Self::Tangent(t) => R::Tangent(match t {
+                Tangency::Curves { curve_a, curve_b } => {
+                    SketchTangency::Curves { curve_a, curve_b }
+                }
+                Tangency::Ends { a, b } => SketchTangency::Ends {
+                    a: a.into(),
+                    b: b.into(),
+                },
+            }),
+            Self::Symmetric { a, b, axis } => R::Symmetric {
+                a: a.into(),
+                b: b.into(),
+                axis: axis.into(),
+            },
+            Self::Midpoint { point, segment } => R::Midpoint {
+                point: point.into(),
+                segment: segment.into(),
+            },
             Self::PointOnCurve { point, curve } => R::PointOnCurve {
                 point: point.into(),
                 curve,

@@ -70,6 +70,18 @@ enum {
   FC_GCS_COLLINEAR = 10,
   /* Index into the separate arc array in circles[0]. */
   FC_GCS_ARC_RADIUS = 11,
+  /* A line through points[0..1] touches circles[0]. */
+  FC_GCS_TANGENT_LINE = 12,
+  /* The two supporting circles touch on the initial branch. */
+  FC_GCS_TANGENT_CIRCLES = 13,
+  /* Both joints join points[0] and points[2]. Each pair of points gives
+   * the direction of a line or an arc radius at its end. */
+  FC_GCS_JOINT_PERPENDICULAR = 14,
+  FC_GCS_JOINT_PARALLEL = 15,
+  /* Reflect points[0] to points[1] across the axis through points[2..3]. */
+  FC_GCS_SYMMETRIC = 16,
+  /* Put points[0] halfway between points[1] and points[2]. */
+  FC_GCS_MIDPOINT = 17,
   /* Put points[0] on the infinite line through points[1..2]. */
   FC_GCS_POINT_ON_LINE = 18,
   /* Put points[0] on circles[0], including the support of an arc. */
@@ -101,8 +113,8 @@ typedef struct FcGcsArc {
 /* One constraint, fixed width so the layout is trivially stable.
  *
  * `points` holds up to four point indices. `circles` holds up to two
- * curve indices. Radius addresses the array specified by its kind. Point-on-circle
- * addresses circles followed by arcs.
+ * curve indices. Radius addresses the array specified by its kind. Tangency
+ * and point-on-circle address circles followed by arcs.
  * The shim requires -1 for every unused slot in both arrays.
  *
  * `value` carries a distance, a radius, an angle in radians, or the x of a Fixed;

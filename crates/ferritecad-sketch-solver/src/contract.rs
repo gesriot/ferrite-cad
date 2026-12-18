@@ -191,6 +191,31 @@ pub enum Constraint {
         a: (PointId, PointId),
         b: (PointId, PointId),
     },
+    /// An infinite line tangent to a supporting circle.
+    TangentLine {
+        line: (PointId, PointId),
+        curve: CircularCurve,
+    },
+    /// The initial centres and radii select internal or external tangency.
+    TangentCircles { a: CircularCurve, b: CircularCurve },
+    /// Each vector runs from the joint end to the opposite end or arc centre.
+    /// They are perpendicular for one arc and parallel for zero or two.
+    Joint {
+        a: (PointId, PointId),
+        b: (PointId, PointId),
+        perpendicular: bool,
+    },
+    /// Reflection in the line through the two axis points.
+    Symmetric {
+        a: PointId,
+        b: PointId,
+        axis: (PointId, PointId),
+    },
+    /// Both ends are equally far from the point in opposite directions.
+    Midpoint {
+        point: PointId,
+        segment: (PointId, PointId),
+    },
 }
 
 impl Constraint {
@@ -201,7 +226,12 @@ impl Constraint {
     /// references and solved against another.
     pub(crate) fn points(&self) -> Vec<PointId> {
         match *self {
-            Self::Radius { .. } | Self::ArcRadius { .. } => Vec::new(),
+            Self::Radius { .. } | Self::ArcRadius { .. } | Self::TangentCircles { .. } => {
+                Vec::new()
+            }
+            Self::Symmetric { a, b, axis } => vec![a, b, axis.0, axis.1],
+            Self::Midpoint { point, segment } => vec![point, segment.0, segment.1],
+            Self::TangentLine { line, .. } => vec![line.0, line.1],
             Self::PointOnLine { point, line } => vec![point, line.0, line.1],
             Self::Fixed { point, .. } | Self::PointOnCircle { point, .. } => vec![point],
             Self::Coincident { a, b }
@@ -212,6 +242,7 @@ impl Constraint {
             | Self::Perpendicular { a, b }
             | Self::Parallel { a, b }
             | Self::DirectedAngle { a, b, .. }
+            | Self::Joint { a, b, .. }
             | Self::Collinear { a, b } => vec![a.0, a.1, b.0, b.1],
         }
     }
@@ -221,7 +252,8 @@ impl Constraint {
         match *self {
             Self::Radius { circle, .. } => vec![CircularCurve::Circle(circle)],
             Self::ArcRadius { arc, .. } => vec![CircularCurve::Arc(arc)],
-            Self::PointOnCircle { curve, .. } => vec![curve],
+            Self::TangentLine { curve, .. } | Self::PointOnCircle { curve, .. } => vec![curve],
+            Self::TangentCircles { a, b } => vec![a, b],
             _ => Vec::new(),
         }
     }

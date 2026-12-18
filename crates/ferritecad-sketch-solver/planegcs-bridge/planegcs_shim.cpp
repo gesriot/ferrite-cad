@@ -83,18 +83,31 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
     case FC_GCS_VERTICAL:
       points_used = 2;
       break;
+    case FC_GCS_TANGENT_LINE:
+      points_used = 2;
+      circles_used = 1;
+      curve_count += arc_count;
+      break;
+    case FC_GCS_TANGENT_CIRCLES:
+      circles_used = 2;
+      curve_count += arc_count;
+      break;
     case FC_GCS_POINT_ON_CIRCLE:
       points_used = 1;
       circles_used = 1;
       curve_count += arc_count;
       break;
     case FC_GCS_POINT_ON_LINE:
+    case FC_GCS_MIDPOINT:
       points_used = 3;
       break;
     case FC_GCS_EQUAL_LENGTH:
     case FC_GCS_PERPENDICULAR:
     case FC_GCS_PARALLEL:
     case FC_GCS_DIRECTED_ANGLE:
+    case FC_GCS_SYMMETRIC:
+    case FC_GCS_JOINT_PERPENDICULAR:
+    case FC_GCS_JOINT_PARALLEL:
     case FC_GCS_COLLINEAR:
       points_used = 4;
       break;
@@ -283,6 +296,39 @@ extern "C" FcGcsSession *fc_gcs_session_create(
         case FC_GCS_POINT_ON_CIRCLE:
           session->system.addConstraintPointOnCircle(
               points[c.points[0]], circular(c.circles[0]), tag);
+          break;
+        case FC_GCS_TANGENT_LINE: {
+          auto line = line_of(points, c.points[0], c.points[1]);
+          session->system.addConstraintTangent(line, circular(c.circles[0]), tag);
+          break;
+        }
+        case FC_GCS_TANGENT_CIRCLES:
+          session->system.addConstraintTangent(circular(c.circles[0]),
+                                               circular(c.circles[1]), tag);
+          break;
+        case FC_GCS_JOINT_PERPENDICULAR:
+        case FC_GCS_JOINT_PARALLEL: {
+          // The first point of each vector is the stored end at the joint.
+          // Curve tangency here would repeat a condition at the common point.
+          auto a = line_of(points, c.points[0], c.points[1]);
+          auto b = line_of(points, c.points[2], c.points[3]);
+          session->system.addConstraintP2PCoincident(a.p1, b.p1, tag);
+          if (c.kind == FC_GCS_JOINT_PERPENDICULAR) {
+            session->system.addConstraintPerpendicular(a, b, tag);
+          } else {
+            session->system.addConstraintParallel(a, b, tag);
+          }
+          break;
+        }
+        case FC_GCS_SYMMETRIC: {
+          auto axis = line_of(points, c.points[2], c.points[3]);
+          session->system.addConstraintP2PSymmetric(points[c.points[0]], points[c.points[1]],
+                                                    axis, tag);
+          break;
+        }
+        case FC_GCS_MIDPOINT:
+          session->system.addConstraintP2PSymmetric(points[c.points[1]], points[c.points[2]],
+                                                    points[c.points[0]], tag);
           break;
         case FC_GCS_COINCIDENT:
           session->system.addConstraintP2PCoincident(

@@ -205,10 +205,13 @@ impl Prepared {
             }
             // These directions must exist before the solver takes a gradient.
             let directions = match constraint {
-                Constraint::DirectedAngle { a, b, .. } | Constraint::Collinear { a, b } => {
-                    [Some(a), Some(b)]
-                }
-                Constraint::PointOnLine { line, .. } => [Some(line), None],
+                Constraint::DirectedAngle { a, b, .. }
+                | Constraint::Collinear { a, b }
+                | Constraint::Joint { a, b, .. } => [Some(a), Some(b)],
+                Constraint::PointOnLine { line, .. }
+                | Constraint::TangentLine { line, .. }
+                | Constraint::Symmetric { axis: line, .. }
+                | Constraint::Midpoint { segment: line, .. } => [Some(line), None],
                 _ => [None, None],
             };
             for direction in directions.into_iter().flatten() {

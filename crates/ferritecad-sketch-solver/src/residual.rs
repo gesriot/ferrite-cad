@@ -47,16 +47,18 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[c
         }
     }
 
+    // Keep the starting radii alongside the solved ones. The choice of
+    // internal or external tangency was made before any point moved.
     let circular = |curve| match curve {
         crate::CircularCurve::Circle(id) => {
             let i = prepared.circle_slot(id);
             let c = prepared.circles()[i];
-            (prepared.slot_of(c.center), radii[i])
+            (prepared.slot_of(c.center), c.radius, radii[i])
         }
         crate::CircularCurve::Arc(id) => {
             let i = prepared.arc_slot(id);
             let a = prepared.arcs[i];
-            (prepared.slot_of(a.center), arcs[i].radius)
+            (prepared.slot_of(a.center), a.radius, arcs[i].radius)
         }
     };
     let unit = |(a, b)| {
@@ -85,9 +87,60 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[c
                 note(x * uy - y * ux);
             }
             Constraint::PointOnCircle { point, curve } => {
-                let (center, radius) = circular(curve);
+                let (center, _, radius) = circular(curve);
                 let (x, y) = delta(state, slot(point), center);
                 note(x.hypot(y) - radius);
+            }
+            Constraint::TangentCircles { a, b } => {
+                let (i, ra0, ra) = circular(a);
+                let (j, rb0, rb) = circular(b);
+                let (x, y) = delta(&prepared.state, i, j);
+                // Same strict boundary as PlaneGCS, including the equality case.
+                let internal = (x * x + y * y).sqrt() < ra0.max(rb0);
+                let (x, y) = delta(state, i, j);
+                let distance = x.hypot(y);
+                if distance == 0. || internal != (distance < ra.max(rb)) {
+                    return f64::INFINITY;
+                }
+                note(distance - if internal { (ra - rb).abs() } else { ra + rb });
+            }
+            Constraint::TangentLine { line, curve } => {
+                let Some((ux, uy)) = unit(line) else {
+                    return f64::INFINITY;
+                };
+                let (center, _, radius) = circular(curve);
+                let (x, y) = delta(state, center, slot(line.0));
+                note((x * uy - y * ux).abs() - radius);
+            }
+            Constraint::Joint {
+                a,
+                b,
+                perpendicular,
+            } => {
+                let (Some((ax, ay)), Some((bx, by))) = (unit(a), unit(b)) else {
+                    return f64::INFINITY;
+                };
+                let (x, y) = delta(state, slot(a.0), slot(b.0));
+                note(x.hypot(y));
+                note(if perpendicular {
+                    ax * bx + ay * by
+                } else {
+                    ax * by - ay * bx
+                });
+            }
+            Constraint::Symmetric { a, b, axis } => {
+                let Some((ux, uy)) = unit(axis) else {
+                    return f64::INFINITY;
+                };
+                let (x, y) = delta(state, slot(a), slot(axis.0));
+                let (bx, by) = delta(state, slot(b), slot(axis.0));
+                let projection = x * ux + y * uy;
+                note((2. * projection * ux - x - bx).hypot(2. * projection * uy - y - by));
+            }
+            Constraint::Midpoint { point, segment } => {
+                let (x, y) = delta(state, slot(segment.0), slot(point));
+                let (bx, by) = delta(state, slot(segment.1), slot(point));
+                note((x + bx).hypot(y + by) / 2.);
             }
             Constraint::Coincident { a, b } => {
                 let ((ax, ay), (bx, by)) = (at(slot(a)), at(slot(b)));
@@ -281,6 +334,71 @@ mod tests {
         );
         let sized = super::Prepared::new(&sketch, None).expect("arc radius");
         assert_eq!(super::worst(&sized, &sized.state, &[], &[arc]), 1.);
+    }
+
+    #[test]
+    fn tangency_keeps_the_initial_branch_even_below_the_residual_limit() {
+        use crate::{CircleId, CircularCurve::Circle, Constraint, ConstraintId, PointId, Sketch};
+        for (seed, expected, wrong) in [(4.99, 3., 7.), (5., 7., 3.)] {
+            let mut s = Sketch::new();
+            s.add_point(PointId(9), 0., 0.)
+                .add_point(PointId(4), seed, 0.)
+                .add_circle(CircleId(2), PointId(9), 5.)
+                .add_circle(CircleId(1), PointId(4), 2.)
+                .add_constraint(
+                    ConstraintId(7),
+                    Constraint::TangentCircles {
+                        a: Circle(CircleId(1)),
+                        b: Circle(CircleId(2)),
+                    },
+                );
+            let p = super::Prepared::new(&s, None).expect("two circles");
+            let check = |d, r| super::worst(&p, &[0., 0., d, 0.], &[5., r], &[]);
+            assert_eq!(check(expected, 2.), 0.);
+            assert!(check(wrong, 2.).is_infinite());
+            assert!(check(5. + (wrong - 5.) * 1e-8, 2e-8).is_infinite());
+            assert_eq!(check(expected + 0.5, 2.), 0.5);
+        }
+    }
+
+    #[test]
+    fn independent_residual_checks_both_conditions_of_each_point_relation() {
+        use crate::{Constraint, ConstraintId, PointId, Sketch};
+        let [a, b, c, d] = [0, 1, 2, 3].map(PointId);
+        let check = |rule, positions: [(f64, f64); 4]| {
+            let mut s = Sketch::new();
+            for (p, (x, y)) in [a, b, c, d].into_iter().zip(positions) {
+                s.add_point(p, x, y);
+            }
+            s.add_constraint(ConstraintId(1), rule);
+            let p = super::Prepared::new(&s, None).expect("points");
+            let error = |state: &[f64]| super::worst(&p, state, &[], &[]);
+            assert_eq!(error(&p.state), 0.);
+            for i in 0..2 {
+                let mut moved = p.state.clone();
+                moved[i] += 0.5;
+                assert!(error(&moved) >= 0.5);
+            }
+        };
+        check(
+            Constraint::Symmetric { a, b, axis: (c, d) },
+            [(-1., 0.), (1., 0.), (0., 0.), (0., 1.)],
+        );
+        check(
+            Constraint::Midpoint {
+                point: a,
+                segment: (b, c),
+            },
+            [(0., 0.), (-1., 0.), (1., 0.), (0., 1.)],
+        );
+        check(
+            Constraint::Joint {
+                a: (a, b),
+                b: (c, d),
+                perpendicular: true,
+            },
+            [(0., 0.), (1., 0.), (0., 0.), (0., 1.)],
+        );
     }
 
     use super::collinear_error;

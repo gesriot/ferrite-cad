@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Explicit CLI projections, never serialization of evolving document structs.
-use ferritecad_document::{SketchConstraint, SketchConstraintRule, SketchGeometry, SketchPointRef};
+use ferritecad_document::{
+    SketchConstraint, SketchConstraintRule, SketchGeometry, SketchPointRef, SketchTangency,
+};
 use ferritecad_types::{ObjectId, StableEntityId};
 use serde::Serialize;
 
@@ -36,6 +38,25 @@ enum Rule {
     PointOnCurve {
         point: Point,
         curve_id: StableEntityId,
+    },
+    #[serde(rename = "tangent")]
+    TangentCurves {
+        curve_a: StableEntityId,
+        curve_b: StableEntityId,
+    },
+    #[serde(rename = "tangent")]
+    TangentEnds {
+        a: Point,
+        b: Point,
+    },
+    Symmetric {
+        a: Point,
+        b: Point,
+        axis: Segment,
+    },
+    Midpoint {
+        point: Point,
+        segment: Segment,
     },
     Coincident {
         a: Point,
@@ -100,6 +121,22 @@ impl Rule {
         angle_unit: ferritecad_types::Unit,
     ) -> Self {
         match r {
+            SketchConstraintRule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
+                Self::TangentCurves { curve_a, curve_b }
+            }
+            SketchConstraintRule::Tangent(SketchTangency::Ends { a, b }) => Self::TangentEnds {
+                a: a.into(),
+                b: b.into(),
+            },
+            SketchConstraintRule::Symmetric { a, b, axis } => Self::Symmetric {
+                a: a.into(),
+                b: b.into(),
+                axis: axis.into(),
+            },
+            SketchConstraintRule::Midpoint { point, segment } => Self::Midpoint {
+                point: point.into(),
+                segment: segment.into(),
+            },
             SketchConstraintRule::PointOnCurve { point, curve } => Self::PointOnCurve {
                 point: point.into(),
                 curve_id: curve,
