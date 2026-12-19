@@ -14,7 +14,7 @@ mod native {
     )]
     unsafe extern "C" {
         fn order_begin(points: usize, arcs: usize, values: usize);
-        fn order_end() -> bool;
+        fn order_end() -> u32;
     }
 
     #[allow(
@@ -57,10 +57,8 @@ mod native {
         unsafe { order_begin(points, arcs, values) };
         let result = solve(&sketch);
         // SAFETY: paired with order_begin on this thread.
-        assert!(
-            unsafe { order_end() },
-            "some allocation ranges were bypassed"
-        );
+        let ranges = unsafe { order_end() };
+        assert_eq!(ranges, 0b111, "some allocation ranges were bypassed");
         let outcome = result.expect("solve the free arc");
         let solved = outcome.solution().expect("applied solution");
         assert_eq!(solved.degrees_of_freedom(), 14);

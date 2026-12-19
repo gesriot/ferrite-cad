@@ -4,8 +4,6 @@
 // and dimension buffers for this sketch land in distinct ranges, regardless
 // of heap history. Use ordinary malloc blocks so the shared library can free
 // anything that crosses its boundary with the same runtime.
-#include "planegcs_shim.h"
-
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
@@ -39,17 +37,22 @@ extern "C" void order_begin(size_t points, size_t arcs, size_t values) {
   active = true;
 }
 
-extern "C" bool order_end() {
+extern "C" unsigned order_end() {
   active = false;
   for (auto p : pool) {
     std::free(p);
   }
-  return used[0] && used[1] && used[2];
+  return (used[0] ? 1u : 0u) | (used[1] ? 2u : 0u) | (used[2] ? 4u : 0u);
 }
 
 void *operator new(size_t size) {
   if (active && size <= block) {
-    const size_t group = size >= 16 * sizeof(double) ? 0 : size >= sizeof(FcGcsArc) ? 1 : 2;
+    // The old buffers held 16 coordinates, one FcGcsArc and two values.
+    // The bridge still allocates the points, arc and 19 unknown pointers.
+    // Use the pointer table in the third range too. The shared library
+    // can have its own allocator, so we cannot count on its small requests.
+    const bool dimension = size == 2 * sizeof(double) || size == 19 * sizeof(double *);
+    const size_t group = dimension ? 2 : size >= 16 * sizeof(double) ? 0 : 1;
     if (used[group] < slots) {
       const size_t index = base[group] + used[group]++;
       void *p = pool[index];
