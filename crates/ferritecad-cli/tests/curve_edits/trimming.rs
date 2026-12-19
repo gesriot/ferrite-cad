@@ -100,17 +100,26 @@ pub(super) fn round_end_rows() -> Result<Vec<String>, Box<dyn std::error::Error>
         ),
         0,
     );
+    let reports = &out["result"]["curve_edits"];
+    assert_eq!(reports[0]["curve_label"], "Line 2");
     assert_eq!(
-        out["result"]["curve_edits"][0]["removed_constraints"],
-        json!([id(21), id(22)])
+        reports[0]["removed_constraints"],
+        json!([
+            {"constraint_id":id(21),"label":"Coincident: Line 1 end, Line 2 start"},
+            {"constraint_id":id(22),"label":"Coincident: Line 2 end, Line 3 start"}
+        ])
     );
     assert_eq!(
-        out["result"]["curve_edits"][0]["written_curves"],
-        json!([id(0), id(2)])
+        reports[0]["written_curves"],
+        json!([
+            {"curve_id":id(0),"label":"Line 1"},
+            {"curve_id":id(2),"label":"Line 2"}
+        ])
     );
+    assert_eq!(reports[1]["curve_label"], "Circle 1");
     assert_eq!(
-        out["result"]["curve_edits"][1]["written_curves"],
-        json!([id(4)])
+        reports[1]["written_curves"],
+        json!([{"curve_id":id(4),"label":"Arc 1"}])
     );
     let before = f.saved();
     let cut = saved(&f, &solid);
@@ -193,9 +202,17 @@ fn apply(f: &Drawing, change: EditChange, removed: &[usize]) -> Sketch {
         0,
     );
     let report = &reply["result"]["curve_edits"][0];
+    let before = SketchLabels::new(&f.saved(), SketchUnits::default());
+    assert_eq!(report["sketch_name"], "Drawing");
+    assert_eq!(report["curve_label"], before.curve(id(0)));
     assert_eq!(
         report["removed_constraints"],
-        json!(removed.iter().copied().map(id).collect::<Vec<_>>())
+        json!(
+            removed
+                .iter()
+                .map(|&i| json!({"constraint_id":id(i),"label":before.constraint(id(i))}))
+                .collect::<Vec<_>>()
+        )
     );
     assert_eq!(report["sketch_id"], json!(f.sketch));
     assert_eq!(report["curve_id"], json!(id(0)));
@@ -205,9 +222,15 @@ fn apply(f: &Drawing, change: EditChange, removed: &[usize]) -> Sketch {
         .expect("constraints");
     assert_eq!(solved.curves.len(), s.curves.len());
     let count = s.curves.len() + 1 - f.saved().curves.len();
+    let after = SketchLabels::new(&s, SketchUnits::default());
     assert_eq!(
         report["written_curves"],
-        json!(s.curves[..count].iter().map(|c| c.id).collect::<Vec<_>>())
+        json!(
+            s.curves[..count]
+                .iter()
+                .map(|c| json!({"curve_id":c.id,"label":after.curve(c.id)}))
+                .collect::<Vec<_>>()
+        )
     );
     s
 }
@@ -532,6 +555,16 @@ fn invalid_picks_targets_and_curve_kinds_leave_no_output() {
     );
     let out = f.root.path().join("bad.fcad");
     for (change, message) in [
+        (trim(&f, 99, 3., 0.), "cannot trim a missing curve"),
+        (extend(&f, 99, Start), "cannot extend a missing curve"),
+        (
+            EditChange::ExtendCurve {
+                sketch: f.plane,
+                curve: id(0),
+                end: End,
+            },
+            "datum plane \"XY\" is not a sketch",
+        ),
         (trim(&f, 0, 3., 0.), "no intersection"),
         (trim(&f, 0, 3., 1.), "point on the drawn curve"),
         (trim(&f, 0, 14., 0.), "point on the drawn curve"),
@@ -551,13 +584,9 @@ fn invalid_picks_targets_and_curve_kinds_leave_no_output() {
             ),
             2,
         );
-        assert!(
-            info["error"]["message"]
-                .as_str()
-                .expect("message")
-                .contains(message),
-            "{info}"
-        );
+        let text = info["error"]["message"].as_str().expect("message");
+        assert!(text.contains(message), "{info}");
+        assert!(!text.contains("0198f34f-"), "{text}");
     }
 }
 
@@ -585,8 +614,20 @@ fn released_point_keeps_its_visible_position_and_gains_two_degrees_of_freedom() 
     let request = ferritecad_fixtures::edit_request_json(&[trim(&f, 0, 11., 0.)]);
     let info = response(edit(&f.path, &out, &request), 0);
     let report = &info["result"]["curve_edits"][0];
-    assert_eq!(report["removed_constraints"], json!([id(10), id(11)]));
-    assert_eq!(report["written_curves"], json!([id(0), id(2)]));
+    assert_eq!(
+        report["removed_constraints"],
+        json!([
+            {"constraint_id":id(10),"label":"Fixed Line 1 end at x 12 mm, y 0 mm"},
+            {"constraint_id":id(11),"label":"Coincident: Line 1 end, Point 1"}
+        ])
+    );
+    assert_eq!(
+        report["written_curves"],
+        json!([
+            {"curve_id":id(0),"label":"Line 1"},
+            {"curve_id":id(2),"label":"Point 1"}
+        ])
+    );
     assert_eq!(report["degrees_of_freedom_before"], 6);
     assert_eq!(report["degrees_of_freedom_after"], 8);
     let cut = saved(&f, &out);
@@ -624,8 +665,21 @@ fn released_point_keeps_its_visible_position_and_gains_two_degrees_of_freedom() 
         .expect("edit");
     assert!(readable.status.success());
     let text = String::from_utf8(readable.stdout).expect("CLI text");
-    for fragment in ["from 6 to 8", &uuid(10), &uuid(11), &uuid(0), &uuid(2)] {
-        assert!(text.contains(fragment), "{text}");
+    assert!(
+        text.contains("Sketch \"Drawing\", Line 1 changed degrees of freedom from 6 to 8"),
+        "{text}"
+    );
+    for item in ["removed_constraints", "written_curves"] {
+        let key = if item == "removed_constraints" {
+            "constraint_id"
+        } else {
+            "curve_id"
+        };
+        for entry in report[item].as_array().expect("entries") {
+            let label = entry["label"].as_str().expect("label");
+            let id = entry[key].as_str().expect("ID");
+            assert!(text.contains(&format!("{label} ({id})")), "{text}");
+        }
     }
 }
 
@@ -680,4 +734,52 @@ fn an_unsolved_sketch_cannot_be_cut_or_extended() {
             "{info}"
         );
     }
+}
+
+#[test]
+fn removed_rule_label_matches_inspection_in_document_units() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    use ferritecad_types::Unit;
+    let f = drawing(
+        vec![line([0., 0.], [25.4, 0.]), line([30., -1.], [30., 1.])],
+        vec![fixed(at(0, End), 25.4, 0.)],
+        false,
+    );
+    let source = f.root.path().join("inches.fcad");
+    let mut d = Document::create_with(&source, Unit::Inch, Unit::Degree)?;
+    put(
+        &mut d,
+        f.plane,
+        "XY",
+        f.doc.object(f.plane)?.expect("plane").payload,
+    );
+    put(&mut d, f.sketch, "Rail", ObjectPayload::Sketch(f.saved()));
+    d.close()?;
+    let inspected = response(
+        crate::cli()
+            .arg("inspect")
+            .arg(&source)
+            .arg("--json")
+            .output()?,
+        0,
+    );
+    let original = &inspected["result"]["sketches"][0]["constraints"][0];
+    let out = f.root.path().join("extended.fcad");
+    let info = response(
+        edit(
+            &source,
+            &out,
+            &ferritecad_fixtures::edit_request_json(&[extend(&f, 0, End)]),
+        ),
+        0,
+    );
+    let report = &info["result"]["curve_edits"][0];
+    assert_eq!(report["sketch_name"], "Rail");
+    let removed = &report["removed_constraints"][0];
+    assert_eq!(removed["constraint_id"], original["constraint_id"]);
+    assert_eq!(removed["label"], original["label"]);
+    assert_eq!(removed["label"], "Fixed Line 1 end at x 1 in, y 0 in");
+    Ok(())
 }

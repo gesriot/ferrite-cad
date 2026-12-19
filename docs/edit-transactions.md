@@ -104,7 +104,9 @@ follow their pieces. Curves that lose a rule keep their [last visible
 coordinates](decisions/0032-trim-and-extend.md). An unsolved sketch cannot
 be trimmed or extended. The result lists each operation under `curve_edits`
 with removed rules, written curves and the sketch's degrees of freedom
-before and after. Undo restores the whole request in one step.
+before and after. Removed rules keep their original labels. Written curves
+use their labels after the operation. Both lists include IDs for subsequent
+edits. Undo restores the whole request in one step.
 
 ## Features and named inputs
 

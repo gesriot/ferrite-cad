@@ -5,17 +5,28 @@ mod cuts;
 mod geometry;
 mod transfer;
 
-use crate::{EditChange, Sketch, SketchGeometry as Geometry};
+use crate::{EditChange, Sketch, SketchGeometry as Geometry, SketchLabels, SketchUnits};
 use ferritecad_types::{CadError, Result, StableEntityId};
 use geometry::{Path, distance};
+
+/// Identity for follow-up edits and the label shown at the time of the edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurveEditItem {
+    pub id: StableEntityId,
+    pub label: String,
+}
 
 /// One trim or extension, including the change in freedom of the whole sketch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurveEditReport {
     pub sketch_id: ferritecad_types::ObjectId,
+    pub sketch_name: String,
     pub curve_id: StableEntityId,
-    pub removed_constraints: Vec<StableEntityId>,
-    pub written_curves: Vec<StableEntityId>,
+    pub curve_label: String,
+    /// Labels from the drawing before the edit.
+    pub removed_constraints: Vec<CurveEditItem>,
+    /// Labels in the resulting drawing, including any new pieces.
+    pub written_curves: Vec<CurveEditItem>,
     pub degrees_of_freedom_before: usize,
     pub degrees_of_freedom_after: usize,
 }
@@ -47,20 +58,25 @@ impl EditChange {
     pub(crate) fn edit_curve(
         &self,
         sketch: &Sketch,
+        sketch_name: &str,
+        units: SketchUnits,
         eps: f64,
         mut solve: impl FnMut(&Sketch) -> Result<Option<(Sketch, usize)>>,
     ) -> Result<(Sketch, CurveEditReport)> {
-        let id = match self {
-            Self::TrimCurve { curve, .. } | Self::ExtendCurve { curve, .. } => *curve,
+        let (id, action) = match self {
+            Self::TrimCurve { curve, .. } => (*curve, "trim"),
+            Self::ExtendCurve { curve, .. } => (*curve, "extend"),
             _ => unreachable!("expected a trim or extension"),
         };
         sketch.validate()?;
-        let (mut drawing, degrees_of_freedom_before) = solved_drawing(sketch, solve(sketch)?)?;
-        let index = drawing
+        let before = SketchLabels::new(sketch, units);
+        let curve_label = before.curve(id).to_owned();
+        let index = sketch
             .curves
             .iter()
             .position(|c| c.id == id)
-            .ok_or_else(|| CadError::input(format!("sketch has no curve {id}")))?;
+            .ok_or_else(|| CadError::input(format!("cannot {action} a {curve_label}")))?;
+        let (mut drawing, degrees_of_freedom_before) = solved_drawing(sketch, solve(sketch)?)?;
         let curve = &drawing.curves[index];
         let path = Path::new(&curve.geometry, eps)
             .ok_or_else(|| CadError::input("choose a nondegenerate line, circle or arc"))?;
@@ -75,13 +91,13 @@ impl EditChange {
             transfer::transfer(&mut edited, &drawing, id, &pieces, eps);
         // Do this before splicing. Only the subject can change identity or
         // ordering, and its replacement pieces already use solved geometry.
-        let mut written_curves = Vec::new();
+        let mut written = Vec::new();
         for (saved, shown) in edited.curves.iter_mut().zip(&drawing.curves) {
             if saved.id == id {
-                written_curves.extend(pieces.iter().map(|p| p.curve.id));
+                written.extend(pieces.iter().map(|p| p.curve.id));
             } else if released.contains(&saved.id) {
                 saved.geometry.clone_from(&shown.geometry);
-                written_curves.push(saved.id);
+                written.push(saved.id);
             }
         }
         edited
@@ -91,20 +107,37 @@ impl EditChange {
             .curves
             .splice(index..=index, pieces.into_iter().map(|p| p.curve));
         edited.validate()?;
+        let after = SketchLabels::from_parts(&edited.curves, &[], units);
         let (actual, degrees_of_freedom_after) = solved_drawing(&edited, solve(&edited)?)?;
         for (expected, found) in drawing.curves.iter().zip(&actual.curves) {
             if !matches_geometry(&expected.geometry, &found.geometry, eps) {
                 return Err(CadError::input(format!(
-                    "the edit would move curve {} when solved",
-                    expected.id
+                    "the edit would move {} when solved",
+                    after.curve(expected.id)
                 )));
             }
         }
+        let removed_constraints = removed_constraints
+            .into_iter()
+            .map(|id| CurveEditItem {
+                id,
+                label: before.constraint(id).to_owned(),
+            })
+            .collect();
+        let written_curves = written
+            .into_iter()
+            .map(|id| CurveEditItem {
+                id,
+                label: after.curve(id).to_owned(),
+            })
+            .collect();
         Ok((
             edited,
             CurveEditReport {
                 sketch_id: self.object(),
+                sketch_name: sketch_name.to_owned(),
                 curve_id: id,
+                curve_label,
                 removed_constraints,
                 written_curves,
                 degrees_of_freedom_before,

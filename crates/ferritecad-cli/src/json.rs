@@ -358,11 +358,25 @@ struct Feature {
 }
 
 #[derive(Serialize)]
+struct RemovedConstraint {
+    constraint_id: StableEntityId,
+    label: String,
+}
+
+#[derive(Serialize)]
+struct WrittenCurve {
+    curve_id: StableEntityId,
+    label: String,
+}
+
+#[derive(Serialize)]
 struct CurveEdit {
     sketch_id: ObjectId,
+    sketch_name: String,
     curve_id: StableEntityId,
-    removed_constraints: Vec<StableEntityId>,
-    written_curves: Vec<StableEntityId>,
+    curve_label: String,
+    removed_constraints: Vec<RemovedConstraint>,
+    written_curves: Vec<WrittenCurve>,
     degrees_of_freedom_before: usize,
     degrees_of_freedom_after: usize,
 }
@@ -372,8 +386,24 @@ impl From<ferritecad_document::CurveEditReport> for CurveEdit {
         Self {
             sketch_id: report.sketch_id,
             curve_id: report.curve_id,
-            removed_constraints: report.removed_constraints,
-            written_curves: report.written_curves,
+            sketch_name: report.sketch_name,
+            curve_label: report.curve_label,
+            removed_constraints: report
+                .removed_constraints
+                .into_iter()
+                .map(|item| RemovedConstraint {
+                    constraint_id: item.id,
+                    label: item.label,
+                })
+                .collect(),
+            written_curves: report
+                .written_curves
+                .into_iter()
+                .map(|item| WrittenCurve {
+                    curve_id: item.id,
+                    label: item.label,
+                })
+                .collect(),
             degrees_of_freedom_before: report.degrees_of_freedom_before,
             degrees_of_freedom_after: report.degrees_of_freedom_after,
         }

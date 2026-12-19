@@ -446,7 +446,21 @@ fn trim_and_extend_each_undo_in_one_step_to_identical_bytes() -> TestResult {
     ] {
         let pending = live.apply(live.session().current().version(), vec![change], &context)?;
         assert_eq!(pending.curve_edits().len(), 1);
-        assert_eq!(pending.curve_edits()[0].removed_constraints, removed);
+        let report = &pending.curve_edits()[0];
+        assert_eq!(report.curve_label, "Line 1");
+        assert_eq!(report.written_curves[0].id, curve);
+        assert_eq!(report.written_curves[0].label, "Line 1");
+        assert_eq!(
+            report
+                .removed_constraints
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            removed
+        );
+        if let Some(rule) = report.removed_constraints.first() {
+            assert_eq!(rule.label, "Fixed Line 1 end at x 12 mm, y 0 mm");
+        }
         assert_eq!(
             pending.commit_step()?,
             ferritecad_jobs::StepCommit::Accepted

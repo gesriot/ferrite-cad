@@ -902,6 +902,8 @@ impl EditChange {
             Self::TrimCurve { .. } | Self::ExtendCurve { .. } => {
                 (*sketch, _) = self.edit_curve(
                     sketch,
+                    "Unnamed",
+                    crate::SketchUnits::default(),
                     ferritecad_types::Tolerance::default().linear(),
                     |_| Ok(None),
                 )?;
@@ -1219,25 +1221,23 @@ impl Document {
     /// Apply in request order and write each changed object once in one SQLite transaction.
     /// Use [Self::write_changes_with_solver] to trim or extend constrained geometry.
     pub fn write_changes(&mut self, changes: &[EditChange]) -> Result<()> {
-        self.write_changes_with_solver(
-            changes,
-            ferritecad_types::Tolerance::default(),
-            |_, _| Ok(None),
-            |_, _, _| {},
-        )
+        self.write_changes_with_solver(changes, ferritecad_types::Tolerance::default(), |_, _| {
+            Ok(None)
+        })
+        .map(|_| ())
     }
 
     /// Solve before and after each trim or extension in request order.
-    /// The report callback sees both sketches so it can name removed rules and new pieces.
-    /// Publish these reports only after the transaction succeeds.
+    /// Return the labelled results only after the transaction succeeds.
     pub fn write_changes_with_solver(
         &mut self,
         changes: &[EditChange],
         tolerance: ferritecad_types::Tolerance,
         mut solve: impl FnMut(ObjectId, &crate::Sketch) -> Result<Option<(crate::Sketch, usize)>>,
-        mut report: impl FnMut(&crate::Sketch, &crate::Sketch, crate::CurveEditReport),
-    ) -> Result<()> {
+    ) -> Result<Vec<crate::CurveEditReport>> {
         self.write_reading(|document, writer| {
+            let mut reports = Vec::new();
+            let units = crate::SketchUnits::from(document.meta());
             let mut candidate = Candidate::read(document)?;
             for change in changes {
                 let id = change.object();
@@ -1313,14 +1313,15 @@ impl Document {
                     }
                     EditChange::TrimCurve { .. } | EditChange::ExtendCurve { .. } => {
                         candidate.evaluate_parameters()?;
-                        let object = candidate.edit(id)?;
-                        let ObjectPayload::Sketch(sketch) = &mut object.payload else {
-                            return Err(CadError::input(format!("object {id} is not a Sketch")));
-                        };
+                        let (name, sketch) = candidate.edit_sketch(id)?;
                         let (edited, outcome) = change
-                            .edit_curve(sketch, tolerance.linear(), |s| solve(id, s))
-                            .map_err(cannot_edit)?;
-                        report(sketch, &edited, outcome);
+                            .edit_curve(sketch, name, units, tolerance.linear(), |s| solve(id, s))
+                            .map_err(|source| CadError::Context {
+                                kind: source.kind(),
+                                message: format!("Sketch {name:?}: {source}"),
+                                source: Box::new(source),
+                            })?;
+                        reports.push(outcome);
                         *sketch = edited;
                     }
                     EditChange::AddCurve { .. }
@@ -1368,7 +1369,8 @@ impl Document {
                     }
                 }
             }
-            candidate.write(document, writer)
+            candidate.write(document, writer)?;
+            Ok(reports)
         })
     }
 }

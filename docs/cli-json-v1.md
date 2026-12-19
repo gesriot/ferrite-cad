@@ -60,10 +60,17 @@ a partial export. A document operation that did not rebuild can report null.
 | `create-annular-extrude` | The same fields plus `sketch_id`, `extrude_id`, `body_id`, `outer_curve_id` and `inner_curve_id` for the newly created objects and circles. |
 | `edit` | `destination`, preserved `document_id`, the copy's complete `content_version`, and `rebuild`. [Trim and extend](edit-transactions.md#trim-and-extend) include `curve_edits` in request order. |
 
-Each `curve_edits` entry names the `sketch_id` and original `curve_id`.
-`removed_constraints` lists the UUIDs of lost rules in drawing order.
-`written_curves` lists the UUIDs of the resulting pieces and curves that
-lost a rule, in the order of the resulting drawing. The integer fields
+Each `curve_edits` entry includes `sketch_id`, `sketch_name`, the original
+`curve_id` and its `curve_label`. The two lists pair stable IDs with labels
+from the same drawing state as the corresponding inspection.
+
+- `removed_constraints` lists `{constraint_id, label}` entries in the original
+  drawing order. Dimensions use the document's display units.
+- `written_curves` lists `{curve_id, label}` entries for the resulting pieces
+  and curves that lost a rule, in the order after this operation. Trimming
+  `Circle 1` can produce `Arc 1` with the same ID.
+
+The integer fields
 `degrees_of_freedom_before` and `degrees_of_freedom_after` describe the
 entire sketch. Other edit kinds add no entries. The field is omitted
 for requests without trims or extensions.

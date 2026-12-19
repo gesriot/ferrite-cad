@@ -95,17 +95,17 @@ pub fn run(args: EditArgs) -> Result<ExitCode> {
         );
         for report in &edited.curve_edits {
             println!(
-                "curve {} in sketch {} changed degrees of freedom from {} to {}",
-                report.curve_id,
-                report.sketch_id,
+                "Sketch {:?}, {} changed degrees of freedom from {} to {}",
+                report.sketch_name,
+                report.curve_label,
                 report.degrees_of_freedom_before,
                 report.degrees_of_freedom_after
             );
-            for id in &report.removed_constraints {
-                println!("removed constraint {id}");
+            for item in &report.removed_constraints {
+                println!("removed constraint {} ({})", item.label, item.id);
             }
-            for id in &report.written_curves {
-                println!("wrote displayed geometry for curve {id}");
+            for item in &report.written_curves {
+                println!("wrote displayed geometry for {} ({})", item.label, item.id);
             }
         }
         for id in &edited.rebuild.suppressed {

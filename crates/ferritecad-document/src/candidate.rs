@@ -77,6 +77,21 @@ impl Candidate {
         Ok(obj)
     }
 
+    pub(crate) fn edit_sketch(&mut self, id: ObjectId) -> Result<(&str, &mut crate::Sketch)> {
+        if !self.objects.contains_key(&id) {
+            return Err(CadError::input("the selected sketch is missing"));
+        }
+        let object = self.edit(id)?;
+        let name = object.name.as_deref().unwrap_or("Unnamed");
+        match &mut object.payload {
+            ObjectPayload::Sketch(sketch) => Ok((name, sketch)),
+            payload => {
+                let kind = payload.kind().expect("decoded object kind").label();
+                Err(CadError::input(format!("{kind} {name:?} is not a sketch")))
+            }
+        }
+    }
+
     pub(crate) fn check_name(&self, id: ObjectId, name: &str) -> Result<()> {
         check_name(name)?;
         if self.objects.values().any(|o| {

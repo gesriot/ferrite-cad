@@ -132,19 +132,14 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
     context.progress().report(0.4);
     context.check_cancelled()?;
     let units = ferritecad_document::SketchUnits::from(document.meta());
-    let mut curve_edits = Vec::new();
-    document.write_changes_with_solver(
-        changes,
-        context.tolerance(),
-        |id, sketch| {
+    let curve_edits =
+        document.write_changes_with_solver(changes, context.tolerance(), |id, sketch| {
             context.check_cancelled()?;
             Ok(
                 ferritecad_eval::solve_sketch_at(sketch, id, context.tolerance(), units)?
                     .map(|(drawing, report)| (drawing, report.degrees_of_freedom())),
             )
-        },
-        |_, _, outcome| curve_edits.push(outcome),
-    )?;
+        })?;
     let evaluating = phase(context, 0.4, 0.9);
     let mut checked = if let Some(evaluate) = run.evaluate.as_deref_mut() {
         let scene = evaluate(&document, kernel, &evaluating)?;
