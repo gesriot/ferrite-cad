@@ -79,12 +79,9 @@ mod native {
 
 #[test]
 fn a_free_arc_keeps_the_same_solution_in_every_allocation_order() {
-    if !ferritecad_fixtures::native_dependencies(&[(
-        ferritecad_sketch_solver::is_available(),
-        "PLANEGCS",
-    )]) {
-        return;
-    }
+    #[cfg(not(planegcs_linked))]
+    ferritecad_fixtures::native_dependencies(&[(false, "PLANEGCS")]);
+
     #[cfg(planegcs_linked)]
     {
         let expected = native::solution([0, 1, 2]);
