@@ -18,8 +18,12 @@ reason in the status strip.
 Choose a Body or one of its features in Model, or pick a face, edge or vertex
 in the viewport. Each command uses the current result of that Body, including
 at a rollback position. A later tree click takes precedence over the picture
-pick. With several bodies, select the one to change. With a single sketch and
-nothing selected, **Extrude…** and **Revolve…** use that sketch directly.
+pick. With several bodies, select the one to change. Hover over an available
+**Fillet…**, **Chamfer…** or **Cut…** button to see the target Body. The form
+shows the same name. Bodies with matching names show the last eight characters
+of their UUIDs. If those also match, the full UUIDs appear.
+
+With a single sketch and nothing selected, **Extrude…** and **Revolve…** use that sketch directly.
 
 ## Viewing a document
 

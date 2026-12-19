@@ -1252,8 +1252,8 @@ fn annulus_discovery_lists_both_saved_circles_with_their_identities() {
     assert_eq!(
         sketch["curves"],
         json!([
-            {"curve_id":saved.outer.0,"construction":false,"geometry":{"kind":"circle","center_mm":[12.,-7.],"radius_mm":10.}},
-            {"curve_id":saved.inner.0,"construction":false,"geometry":{"kind":"circle","center_mm":[12.,-7.],"radius_mm":4.}}
+            {"curve_id":saved.outer.0,"label":"Circle 1","construction":false,"geometry":{"kind":"circle","center_mm":[12.,-7.],"radius_mm":10.}},
+            {"curve_id":saved.inner.0,"label":"Circle 2","construction":false,"geometry":{"kind":"circle","center_mm":[12.,-7.],"radius_mm":4.}}
         ])
     );
     assert_eq!(

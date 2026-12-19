@@ -74,6 +74,13 @@ fn check(f: &Drawing, rule: Rule, dof: [usize; 2], impossible: Rule) -> Sketch {
     let error = solve_sketch(&s, f.sketch).expect_err("contradictory dimension");
     let facts = SketchConflict::of(&error).expect("typed conflict");
     assert_eq!(facts.sketch(), f.sketch);
+    let labels = SketchLabels::new(&s, Default::default());
+    let description = error.to_string();
+    for c in facts.constraints() {
+        assert_eq!(c.label(), labels.constraint(c.id()));
+        assert!(description.contains(c.label()), "{description}");
+        assert!(!description.contains(&c.id().to_string()));
+    }
     let named: Vec<_> = facts
         .constraints()
         .iter()
@@ -360,6 +367,8 @@ fn edit_and_inspect_distinguish_curves_ends_axis_and_segment() -> TestResult {
             arc(5., 2., 2., -FRAC_PI_2, 0.),
             dot(2., 2.),
             dot(2., -2.),
+            circle(9., 2., 1.),
+            circle(0., 2., 2.),
         ],
         vec![],
         false,
@@ -371,23 +380,32 @@ fn edit_and_inspect_distinguish_curves_ends_axis_and_segment() -> TestResult {
     let q = json!({"curve_id":id(3),"at":"at"});
     let segment = SketchSegmentRef::new(at(0, Start), at(0, End));
     let whole = json!({"kind":"tangent","curve_a":id(0),"curve_b":id(1)});
-    for (i, (raw, expected)) in [
-        (whole.clone(), whole),
+    for (i, (raw, expected, label)) in [
+        (whole.clone(), whole, "Tangent: Line 1 and Arc 1"),
         (
             json!({"kind":"point_on_curve","point":at(0,End),"curve":id(1)}),
             json!({"kind":"point_on_curve","point":b,"curve_id":id(1)}),
+            "Point on curve: Line 1 end on Arc 1",
+        ),
+        (
+            json!({"kind":"point_on_curve","point":at(0,Start),"curve":id(5)}),
+            json!({"kind":"point_on_curve","point":a,"curve_id":id(5)}),
+            "Point on curve: Line 1 start on Circle 2",
         ),
         (
             json!({"kind":"tangent","a":at(0,End),"b":at(1,Start)}),
             json!({"kind":"tangent","a":b,"b":{"curve_id":id(1),"at":"start"}}),
+            "Tangent joint: Line 1 end and Arc 1 start",
         ),
         (
             json!({"kind":"symmetric","a":at(2,At),"b":at(3,At),"axis":segment}),
             json!({"kind":"symmetric","a":p,"b":q,"axis":axis}),
+            "Symmetric: Point 1 and Point 2 about Line 1",
         ),
         (
             json!({"kind":"midpoint","point":at(2,At),"segment":segment}),
             json!({"kind":"midpoint","point":p,"segment":axis}),
+            "Midpoint: Point 1 on Line 1",
         ),
     ]
     .into_iter()
@@ -408,7 +426,7 @@ fn edit_and_inspect_distinguish_curves_ends_axis_and_segment() -> TestResult {
         );
         assert_eq!(
             info["result"]["sketches"][0]["constraints"],
-            json!([{"constraint_id":id(40),"rule":expected}])
+            json!([{"constraint_id":id(40),"label":label,"rule":expected}])
         );
     }
     Ok(())
@@ -441,21 +459,79 @@ fn edit_rejects_mixed_and_mistyped_tangent_operands() {
     if !super::super::native() {
         return;
     }
-    for rule in [
-        curves(0, 1),
-        curves(2, 2),
-        curves(2, 3),
-        joint(at(0, Start), at(0, End)),
-        joint(at(0, Start), at(2, Center)),
+    for (rule, label) in [
+        (curves(0, 1), "Tangent: Line 1 and Line 2"),
+        (curves(2, 2), "Tangent: Circle 1 and Circle 1"),
+        (curves(2, 3), "Tangent: Circle 1 and Point 1"),
+        (
+            joint(at(0, Start), at(0, End)),
+            "Tangent joint: Line 1 start and Line 1 end",
+        ),
+        (
+            joint(at(0, Start), at(2, Center)),
+            "Tangent joint: Line 1 start and Circle 1 center",
+        ),
     ] {
         let raw = serde_json::to_value(rule).expect("rule");
         let info = response(edit(&f.path, &out, &input(f.sketch, raw)), 2);
         let message = format!(
-            "invalid input: constraint {} needs a line and a \
-            circular curve, two circular curves, or the ends of two different curves for tangency",
-            id(40)
+            "invalid input: {label}. For tangency, select a line and a \
+            circular curve, two circular curves, or the ends of two different curves"
         );
         assert_eq!(info["error"]["message"], message);
+    }
+}
+
+#[test]
+fn rejected_relations_name_the_operands_and_the_bad_direction() {
+    let f = drawing(
+        vec![
+            line([0., 0.], [1., 0.]),
+            line([0., 1.], [1., 1.]),
+            circle(0., 2., 2.),
+            dot(0., 0.),
+        ],
+        vec![],
+        false,
+    );
+    let mut s = f.saved();
+    let mut reject = |rule| {
+        s.constraints = vec![SketchConstraint { id: id(40), rule }];
+        solve_sketch(&s, f.sketch)
+            .expect_err("invalid operands")
+            .to_string()
+    };
+    assert_eq!(
+        reject(curves(0, 1)),
+        "constraint problem: Tangent: Line 1 and Line 2. Tangency requires at least one circle or arc"
+    );
+    if !solver_available() {
+        return;
+    }
+    let collapsed = SketchSegmentRef::new(at(0, Start), at(3, At));
+    for (rule, label) in [
+        (
+            Rule::Symmetric {
+                a: at(1, Start),
+                b: at(1, End),
+                axis: collapsed,
+            },
+            "Symmetric: Line 2 start and Line 2 end about Line 1 start to Point 1",
+        ),
+        (
+            Rule::Midpoint {
+                point: at(1, Start),
+                segment: collapsed,
+            },
+            "Midpoint: Line 2 start on Line 1 start to Point 1",
+        ),
+    ] {
+        let reason = reject(rule);
+        assert!(
+            reason.contains(label) && reason.contains("no length"),
+            "{reason}"
+        );
+        assert!(!reason.contains(&id(40).to_string()));
     }
 }
 
@@ -642,21 +718,27 @@ fn point_on_curve_follows_the_solved_radius_outside_either_arc_sweep() {
 #[test]
 fn point_on_curve_rejects_a_standalone_target_and_dangling_references() {
     let mut f = drawing(vec![line([0., 0.], [1., 1.]), dot(1., 1.)], vec![], false);
-    for (point, curve) in [
-        (at(0, End), id(1)),
-        (at(1, At), id(2)),
-        (at(2, At), id(0)),
-        (at(1, Start), id(0)),
-    ] {
+    let mut reject = |point, curve| {
         let mut s = f.saved();
         s.constraints.push(SketchConstraint {
             id: id(40),
             rule: Rule::PointOnCurve { point, curve },
         });
-        let error = f
-            .doc
+        f.doc
             .write(|w| w.put_object(f.sketch, None, 0, None, &ObjectPayload::Sketch(s)))
-            .expect_err("invalid reference");
-        assert!(error.to_string().contains(&uuid(40)), "{error}");
+            .expect_err("invalid reference")
+            .to_string()
+    };
+    assert_eq!(
+        reject(at(0, End), id(1)),
+        "invalid input: Point on curve: Line 1 end on Point 1. Select a line, circle or arc as the target"
+    );
+    for (point, curve) in [
+        (at(1, At), id(2)),
+        (at(2, At), id(0)),
+        (at(1, Start), id(0)),
+    ] {
+        let error = reject(point, curve);
+        assert!(error.contains(&uuid(40)), "{error}");
     }
 }

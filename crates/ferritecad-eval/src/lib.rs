@@ -64,6 +64,15 @@ pub fn solve_sketch(
     solve::solved(sketch, id)
 }
 
+/// Solve a draft using its document's display units for diagnostics.
+pub fn solve_sketch_with_units(
+    sketch: &ferritecad_document::Sketch,
+    id: ferritecad_types::ObjectId,
+    units: ferritecad_document::SketchUnits,
+) -> ferritecad_types::Result<Option<(ferritecad_document::Sketch, SketchSolveReport)>> {
+    solve::solved_at(sketch, id, ferritecad_types::Tolerance::default(), units)
+}
+
 /// Whether this build can solve a constrained sketch at all.
 ///
 /// Forwarded rather than re-derived, so a caller that depends on the evaluator

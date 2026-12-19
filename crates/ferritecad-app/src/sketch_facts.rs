@@ -38,6 +38,33 @@ impl std::ops::DerefMut for Source {
     }
 }
 impl Source {
+    pub(crate) fn body_label(&self, id: ObjectId) -> String {
+        let name = self
+            .objects
+            .iter()
+            .find(|o| o.id == id)
+            .and_then(|o| o.name.as_deref())
+            .unwrap_or("Unnamed");
+        // UUIDv7 starts with a timestamp shared by bodies created in quick succession.
+        let suffix = |id: ObjectId| id.as_uuid().as_u128() & 0xffff_ffff;
+        let mut duplicate = false;
+        for other in self.objects.iter().filter(|other| {
+            other.id != id
+                && matches!(other.payload, ObjectPayload::Body(_))
+                && other.name.as_deref().unwrap_or("Unnamed") == name
+        }) {
+            if suffix(other.id) == suffix(id) {
+                return format!("{name} — {id}");
+            }
+            duplicate = true;
+        }
+        if duplicate {
+            format!("{name} — {:08x}", suffix(id))
+        } else {
+            name.to_owned()
+        }
+    }
+
     pub(crate) fn sketch_start(&self, id: ObjectId) -> Option<SketchStart> {
         if self.refusal.is_some() {
             return None;

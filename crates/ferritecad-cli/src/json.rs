@@ -628,17 +628,23 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 let ferritecad_document::ObjectPayload::Sketch(sketch) = object.payload else {
                     return None;
                 };
+                let labels = ferritecad_document::SketchLabels::new(&sketch, source.sketch_units);
                 Some(Sketch {
                     sketch_id: object.id,
                     plane_id: sketch.plane,
                     name: object.name,
-                    curves: sketch.curves.iter().map(constraints::Curve::from).collect(),
+                    curves: sketch
+                        .curves
+                        .iter()
+                        .map(|c| constraints::Curve::display(c, labels.curve(c.id)))
+                        .collect(),
                     constraints: sketch
                         .constraints
                         .iter()
                         .map(|c| {
                             constraints::Constraint::display(
                                 c,
+                                labels.constraint(c.id),
                                 document.meta().display_length_unit,
                                 document.meta().display_angle_unit,
                             )

@@ -97,10 +97,10 @@ impl Gesture {
             curves: draft.state.curves.clone(),
             constraints: draft.state.constraints.clone(),
         };
-        self.motion = match SketchDrag::begin(sketch, draft.sketch, point) {
+        self.motion = match SketchDrag::begin_with_units(sketch, draft.sketch, point, draft.units) {
             Ok(drag) => Motion::Constrained(Box::new(drag)),
             Err(e) => {
-                draft.message = solve_message(&e);
+                draft.message = solve_message(e, &draft.name);
                 Motion::Stationary
             }
         };
@@ -144,7 +144,7 @@ impl Gesture {
                         draft.state.curves = solved.curves;
                         draft.message.clear();
                     }
-                    Err(e) => draft.message = solve_message(&e),
+                    Err(e) => draft.message = solve_message(e, &draft.name),
                 }
             }
             Motion::Armed | Motion::Stationary => {}
@@ -424,7 +424,7 @@ mod tests {
         g.sample(&mut draft, Point2 { x: f64::NAN, y: 4. });
         assert_eq!(
             draft.message,
-            format!("constraint problem: {b} has a coordinate that is not a number")
+            "constraint problem: Sketch \"Line\": Line 1 end has a coordinate that is not a number"
         );
         assert_eq!(draft.state, last);
         assert!(draft.undo.is_empty());

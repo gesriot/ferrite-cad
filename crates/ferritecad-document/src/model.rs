@@ -739,6 +739,10 @@ impl Sketch {
                 )));
             }
             constraint.rule.validate_segments()?;
+            let label = || {
+                crate::SketchLabels::from_parts(&self.curves, &[], Default::default())
+                    .rule(&constraint.rule)
+            };
 
             // Construction geometry is reached through exactly this lookup and
             // is never filtered out of it. A construction line is what most
@@ -762,9 +766,8 @@ impl Sketch {
                     )
                 {
                     return Err(CadError::input(format!(
-                        "constraint {} needs a line, circle or arc for point_on_curve, found {} {curve}",
-                        constraint.id,
-                        geometry.kind_name()
+                        "{}. Select a line, circle or arc as the target",
+                        label()
                     )));
                 }
                 if matches!(constraint.rule, SketchConstraintRule::Radius { .. })
@@ -802,9 +805,9 @@ impl Sketch {
                 };
                 if !valid {
                     return Err(CadError::input(format!(
-                        "constraint {} needs a line and a circular curve, two circular curves, \
-                         or the ends of two different curves for tangency",
-                        constraint.id
+                        "{}. For tangency, select a line and a circular curve, two circular curves, \
+                         or the ends of two different curves",
+                        label()
                     )));
                 }
             }

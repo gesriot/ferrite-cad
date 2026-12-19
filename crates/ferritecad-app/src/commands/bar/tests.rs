@@ -179,14 +179,7 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
     let other = second.scene.edit_source.as_ref().expect("second");
     let other_id = other.fillet_bodies[0].body;
     assert_ne!(body, other_id);
-    let mut both = source.clone();
-    both.objects.extend_from_slice(&other.objects);
-    both.model_tree
-        .rows
-        .extend_from_slice(&other.model_tree.rows);
-    both.cut_bodies.extend_from_slice(&other.cut_bodies);
-    both.fillet_bodies.extend_from_slice(&other.fillet_bodies);
-    both.chamfer_bodies.extend_from_slice(&other.chamfer_bodies);
+    let both = paired(source, other);
     let mut view = scene(&path, &both);
     check("two bodies", &Context::new(&view, None, ready), EMPTY);
     let mut nav = ModelNavigation {
@@ -203,6 +196,103 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
         Context::new(&view, Some(&nav), ready).resolve(Shell),
         Ok(Start::Shell(body, None))
     );
+}
+
+fn paired(source: &Source, other: &Source) -> Source {
+    let mut both = source.clone();
+    both.objects.extend_from_slice(&other.objects);
+    both.model_tree
+        .rows
+        .extend_from_slice(&other.model_tree.rows);
+    both.cut_bodies.extend_from_slice(&other.cut_bodies);
+    both.fillet_bodies.extend_from_slice(&other.fillet_bodies);
+    both.chamfer_bodies.extend_from_slice(&other.chamfer_bodies);
+    both
+}
+
+#[test]
+fn hover_and_form_name_the_selected_body_even_when_names_match() {
+    let (_root, path, _) = fixture(0);
+    let (_second, other, _) = fixture(0);
+    let a = open(&path, Drawn::Mock);
+    let b = open(&other, Drawn::Mock);
+    let mut both = paired(
+        a.scene.edit_source.as_ref().expect("first"),
+        b.scene.edit_source.as_ref().expect("second"),
+    );
+    let bodies = [both.fillet_bodies[0].body, both.fillet_bodies[1].body];
+    for names in [["Plate", "Bracket"], ["Plate", "Plate"]] {
+        for (id, name) in bodies.into_iter().zip(names) {
+            both.objects
+                .iter_mut()
+                .find(|o| o.id == id)
+                .expect("body")
+                .name = Some(name.into());
+            both.model_tree
+                .rows
+                .iter_mut()
+                .find(|r| r.id == (id, None, None))
+                .expect("row")
+                .name = name.into();
+        }
+        assert_ne!(both.body_label(bodies[0]), both.body_label(bodies[1]));
+        for (id, name) in bodies.into_iter().zip(names) {
+            let expected = if names[0] == names[1] {
+                format!("Body {name} — {}", &id.to_string()[28..])
+            } else {
+                format!("Body {name}")
+            };
+            for tool in [Fillet, Chamfer, Cut] {
+                let mut w = open(&path, Drawn::Mock);
+                w.scene.edit_source = Some(both.clone());
+                w.tabs.model_navigation(w.sessions.tab()).selected = Some((id, None, None));
+                let mut ui = Ui::new(&mut w);
+                ui.ctx.global_style_mut(|s| {
+                    s.interaction.tooltip_delay = 0.;
+                    s.interaction.tooltip_grace_time = 0.;
+                });
+                let at = crate::sketch_mode::tests::widgets::rect(
+                    &ui.settle(&mut w),
+                    tool.label(),
+                    false,
+                )
+                .center();
+                ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
+                let hover = text(&ui.settle(&mut w));
+                assert!(hover.contains(&expected), "{tool:?} {expected}: {hover:?}");
+                assert_eq!(ui.press(&mut w, tool.label(), false).tool_refusal, None);
+                let form = text(&ui.settle(&mut w));
+                let prefix = format!("{expected} · ");
+                assert!(
+                    form.iter().any(|s| s.starts_with(&prefix)),
+                    "{tool:?} {expected}: {form:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn equal_names_and_equal_uuid_suffixes_require_the_full_ids() {
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_mut().expect("first");
+    let id = source.fillet_bodies[0].body;
+    let body = source
+        .objects
+        .iter_mut()
+        .find(|o| o.id == id)
+        .expect("body");
+    body.name = Some("Plate".into());
+    let mut other = body.clone();
+    let mut bytes = id.to_bytes();
+    bytes[0] ^= 1;
+    let second = ObjectId::from_bytes(bytes).expect("different timestamp");
+    other.id = second;
+    source.objects.push(other);
+    for body in [id, second] {
+        assert_eq!(source.body_label(body), format!("Plate — {body}"));
+    }
 }
 
 fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 11]) {
