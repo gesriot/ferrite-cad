@@ -82,3 +82,6 @@ generator=${CMAKE_GENERATOR}
 cxx_compiler_id=${CMAKE_CXX_COMPILER_ID}
 cxx_compiler_version=${CMAKE_CXX_COMPILER_VERSION}
 ")
+
+# Only the parameter_order integration test links the replacement allocator.
+add_library(parameter_order_test STATIC parameter_order_test.cpp)

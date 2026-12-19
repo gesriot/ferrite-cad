@@ -226,6 +226,12 @@ One crate owns the whole boundary:
 contract a caller states a sketch in, the Rust FFI, the MIT bridge, the
 build-time detection and required mode, and the lifetime of the native session.
 
+PlaneGCS orders subsystem columns by parameter address. The bridge allocates
+one block per session for point coordinates, circle radii, arc radii and
+angles, then constraint values, in sketch order within each group. Moving
+the whole block leaves that order intact. With separate allocations, changing
+a free arc's diameter could move its centre differently on two rebuilds.
+
 `ferritecad-solver-lab` is a *client* of it. It keeps the neutral corpus and
 the reference Levenberg–Marquardt implementation, and it reaches planegcs only
 by calling the product crate: no shim, no build script, no C ABI, no
