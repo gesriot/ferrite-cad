@@ -117,6 +117,14 @@ pub(in crate::sessions::tests::tabs) fn frame(
     } else {
         Vec::new()
     };
+    let available = crate::tab_availability(
+        &w.creates,
+        &Loads::default(),
+        &Exports::default(),
+        &w.edits,
+        &w.sessions,
+        &w.input,
+    );
     let tab_rows = w.tabs.labels(&w.sessions);
     let labels: Vec<TabLabel<'_>> = tab_rows
         .iter()
@@ -175,7 +183,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
         checkpoints: None,
         tabs: TabStrip {
             tabs: &labels,
-            available: Ok(()),
+            available,
         },
         forms_scope,
         model,
@@ -585,7 +593,11 @@ fn deliver(
 ) {
     let tell = |w: &mut Window, event: ViewportEvent, consumed: bool, wants: bool| {
         let claimed = claimed_by_interface(&event, consumed, wants);
-        w.input.handle(event, claimed);
+        let editable = crate::sketch_mode::input_editable(&w.creates, &w.edits, &w.sessions);
+        w.creates
+            .sketch
+            .viewport
+            .route(&mut w.input, event, claimed, editable, false);
     };
     let x = at.x * pixels_per_point;
     let y = at.y * pixels_per_point;
@@ -603,7 +615,29 @@ fn deliver(
         ViewportEvent::PointerReleased(button)
     };
     tell(w, event, wants, wants);
-    let _ = frame(w, ctx, SCREEN, pixels_per_point, pointer(at, down), QUIET);
+    let laid = frame(w, ctx, SCREEN, pixels_per_point, pointer(at, down), QUIET);
+    w.input.set_region(region(&laid, SCREEN, pixels_per_point));
+}
+
+impl Window {
+    /// A real frame between press and release can invalidate the pending click.
+    pub(crate) fn viewport_click(&mut self, ctx: &egui::Context, offset: egui::Vec2) -> [f32; 2] {
+        let laid = settle(self, ctx, SCREEN, 1., QUIET);
+        let before = region(&laid, SCREEN, 1.);
+        self.input.set_region(before);
+        let at = laid.answers.central.center() + offset;
+        deliver(self, ctx, 1., at, Some(true));
+        assert!(!self.can_leave());
+        assert_eq!(self.input.region(), before, "a press moved the viewport");
+        deliver(self, ctx, 1., at, Some(false));
+        assert!(self.can_leave());
+        let pick = self
+            .input
+            .take_pick()
+            .expect("viewport click survived layout");
+        assert_eq!(pick, before.local((at.x, at.y)));
+        [pick.0, pick.1]
+    }
 }
 
 #[test]
