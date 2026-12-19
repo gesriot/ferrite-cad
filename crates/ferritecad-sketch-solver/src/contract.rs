@@ -117,6 +117,16 @@ pub enum CircularCurve {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Constraint {
+    /// The infinite line through two distinct points contains the point.
+    PointOnLine {
+        point: PointId,
+        line: (PointId, PointId),
+    },
+    /// The point lies on a circle, including the full circle carrying an arc.
+    PointOnCircle {
+        point: PointId,
+        curve: CircularCurve,
+    },
     /// A circle has the radius it is told.
     Radius { circle: CircleId, radius: f64 },
     /// An arc has the given radius.
@@ -222,7 +232,8 @@ impl Constraint {
             Self::Symmetric { a, b, axis } => vec![a, b, axis.0, axis.1],
             Self::Midpoint { point, segment } => vec![point, segment.0, segment.1],
             Self::TangentLine { line, .. } => vec![line.0, line.1],
-            Self::Fixed { point, .. } => vec![point],
+            Self::PointOnLine { point, line } => vec![point, line.0, line.1],
+            Self::Fixed { point, .. } | Self::PointOnCircle { point, .. } => vec![point],
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
             | Self::Horizontal { a, b }
@@ -241,7 +252,7 @@ impl Constraint {
         match *self {
             Self::Radius { circle, .. } => vec![CircularCurve::Circle(circle)],
             Self::ArcRadius { arc, .. } => vec![CircularCurve::Arc(arc)],
-            Self::TangentLine { curve, .. } => vec![curve],
+            Self::TangentLine { curve, .. } | Self::PointOnCircle { curve, .. } => vec![curve],
             Self::TangentCircles { a, b } => vec![a, b],
             _ => Vec::new(),
         }

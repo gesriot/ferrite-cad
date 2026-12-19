@@ -448,6 +448,11 @@ pub enum SketchTangency {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SketchConstraintRule {
+    /// The point lies on the infinite line or supporting circle of the curve.
+    PointOnCurve {
+        point: SketchPointRef,
+        curve: StableEntityId,
+    },
     /// Two points occupy the same place.
     Coincident {
         a: SketchPointRef,
@@ -548,7 +553,7 @@ impl SketchConstraintRule {
             Self::Tangent(SketchTangency::Ends { a, b }) => vec![a, b],
             Self::Symmetric { a, b, axis } => vec![a, b, axis.from, axis.to],
             Self::Midpoint { point, segment } => vec![point, segment.from, segment.to],
-            Self::Fixed { point, .. } => vec![point],
+            Self::Fixed { point, .. } | Self::PointOnCurve { point, .. } => vec![point],
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
             | Self::Horizontal { a, b }
@@ -570,7 +575,8 @@ impl SketchConstraintRule {
     pub fn holds_radius_of(&self, circle: StableEntityId) -> bool {
         match *self {
             Self::Radius { curve, .. } => curve == circle,
-            Self::Coincident { .. }
+            Self::PointOnCurve { .. }
+            | Self::Coincident { .. }
             | Self::Fixed { .. }
             | Self::Distance { .. }
             | Self::Horizontal { .. }
@@ -595,7 +601,7 @@ impl SketchConstraintRule {
     /// be read with a rule about which entries meant which.
     pub fn curves(&self) -> Vec<StableEntityId> {
         match *self {
-            Self::Radius { curve, .. } => vec![curve],
+            Self::Radius { curve, .. } | Self::PointOnCurve { curve, .. } => vec![curve],
             Self::Tangent(SketchTangency::Curves { curve_a, curve_b }) => vec![curve_a, curve_b],
             _ => Vec::new(),
         }
@@ -747,6 +753,20 @@ impl Sketch {
                         constraint.id
                     )));
                 };
+                if matches!(constraint.rule, SketchConstraintRule::PointOnCurve { .. })
+                    && !matches!(
+                        geometry,
+                        SketchGeometry::Line { .. }
+                            | SketchGeometry::Circle { .. }
+                            | SketchGeometry::Arc { .. }
+                    )
+                {
+                    return Err(CadError::input(format!(
+                        "constraint {} needs a line, circle or arc for point_on_curve, found {} {curve}",
+                        constraint.id,
+                        geometry.kind_name()
+                    )));
+                }
                 if matches!(constraint.rule, SketchConstraintRule::Radius { .. })
                     && !matches!(
                         geometry,

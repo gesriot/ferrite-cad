@@ -79,6 +79,18 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[c
             Constraint::Radius { circle, radius } => {
                 note(radii[prepared.circle_slot(circle)] - radius);
             }
+            Constraint::PointOnLine { point, line } => {
+                let Some((ux, uy)) = unit(line) else {
+                    return f64::INFINITY;
+                };
+                let (x, y) = delta(state, slot(point), slot(line.0));
+                note(x * uy - y * ux);
+            }
+            Constraint::PointOnCircle { point, curve } => {
+                let (center, _, radius) = circular(curve);
+                let (x, y) = delta(state, slot(point), center);
+                note(x.hypot(y) - radius);
+            }
             Constraint::TangentCircles { a, b } => {
                 let (i, ra0, ra) = circular(a);
                 let (j, rb0, rb) = circular(b);
@@ -251,6 +263,42 @@ fn collinear_error(a: ((f64, f64), (f64, f64)), b: ((f64, f64), (f64, f64))) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn point_on_curve_measures_normal_and_radial_distance_in_length_units() {
+        use crate::{CircleId, CircularCurve, Constraint, ConstraintId, PointId, Sketch};
+        let (a, b, point) = (PointId(3), PointId(7), PointId(9));
+        let mut s = Sketch::new();
+        s.add_point(a, 2., 1.)
+            .add_point(b, 5., 5.)
+            .add_point(point, 2., 6.);
+        s.add_constraint(
+            ConstraintId(1),
+            Constraint::PointOnLine {
+                point,
+                line: (a, b),
+            },
+        );
+        let line = super::Prepared::new(&s, None).expect("line");
+        assert_eq!(super::worst(&line, &line.state, &[], &[]), 3.);
+        assert!(super::worst(&line, &[2., 1., 2., 1., 2., 6.], &[], &[]).is_infinite());
+
+        let mut s = Sketch::new();
+        let circle = CircleId(29);
+        s.add_point(a, 2., 1.)
+            .add_point(point, 5., 5.)
+            .add_circle(circle, a, 5.);
+        s.add_constraint(
+            ConstraintId(2),
+            Constraint::PointOnCircle {
+                point,
+                curve: CircularCurve::Circle(circle),
+            },
+        );
+        let round = super::Prepared::new(&s, None).expect("circle");
+        assert_eq!(super::worst(&round, &round.state, &[7.], &[]), 2.);
+        assert_eq!(super::worst(&round, &[5., 1., 5., 5.], &[4.], &[]), 0.);
+    }
+
     #[test]
     fn arc_residual_checks_both_ends_and_the_requested_radius() {
         use crate::{Arc, ArcId, Constraint, ConstraintId, PointId, Sketch};

@@ -111,6 +111,8 @@ mod linked {
     const JOINT_PARALLEL: i32 = 15;
     const SYMMETRIC: i32 = 16;
     const MIDPOINT: i32 = 17;
+    const POINT_ON_LINE: i32 = 18;
+    const POINT_ON_CIRCLE: i32 = 19;
 
     #[repr(C)]
     pub(super) struct RawArc {
@@ -224,6 +226,17 @@ mod linked {
                     kind: CIRCLE_RADIUS,
                     circles: [circle_at(circle), -1],
                     value: radius,
+                    ..blank
+                },
+                Constraint::PointOnLine { point, line } => RawConstraint {
+                    kind: POINT_ON_LINE,
+                    points: [at(point), at(line.0), at(line.1), -1],
+                    ..blank
+                },
+                Constraint::PointOnCircle { point, curve } => RawConstraint {
+                    kind: POINT_ON_CIRCLE,
+                    points: [at(point), -1, -1, -1],
+                    circles: [circular(curve), -1],
                     ..blank
                 },
                 Constraint::Coincident { a, b } => RawConstraint {

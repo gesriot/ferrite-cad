@@ -208,7 +208,8 @@ impl Prepared {
                 Constraint::DirectedAngle { a, b, .. }
                 | Constraint::Collinear { a, b }
                 | Constraint::Joint { a, b, .. } => [Some(a), Some(b)],
-                Constraint::TangentLine { line, .. }
+                Constraint::PointOnLine { line, .. }
+                | Constraint::TangentLine { line, .. }
                 | Constraint::Symmetric { axis: line, .. }
                 | Constraint::Midpoint { segment: line, .. } => [Some(line), None],
                 _ => [None, None],
