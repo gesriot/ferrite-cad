@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use super::constraint_widgets::{click_label, press_rule};
+use super::constraint_widgets::{click_label, details, press_rule};
 use super::widgets::{Ui, text};
 use super::window::{apply, click, draft, enter, finish, open, start_new};
 use super::*;
@@ -303,13 +303,17 @@ fn slot(w: &mut Window, ui: &mut Ui) {
         ui.press(w, "Tangent", false);
         let d = draft(w);
         assert_eq!(d.state.constraints.len(), 4);
-        let rule = &d.state.constraints.last().expect("joint").rule;
+        let joint = d.state.constraints.last().expect("joint");
+        let rule = &joint.rule;
         assert!(
             matches!(rule, R::Tangent(Contact::Ends{a:p,b:q}) if
             (*p==a && *q==b)||(*p==b && *q==a)),
             "{}",
             d.message
         );
+        let joint_id = joint.id;
+        let caption = d.labels().rule(rule);
+        assert_eq!(details(ui, w, joint_id), caption);
         ui.press(w, "Undo", true);
         assert_eq!(draft(w).state, before);
         ui.press(w, "Redo", true);
@@ -443,6 +447,7 @@ fn native_arc_handles_and_new_buttons_match_the_cli() {
     let cases = [
         (
             "Fix",
+            "Fixed Arc 1 center at x 0 mm, y 0 mm",
             vec![origin],
             R::Fixed {
                 point: c,
@@ -450,10 +455,21 @@ fn native_arc_handles_and_new_buttons_match_the_cli() {
                 y: size(0.),
             },
         ),
-        ("Horizontal", vec![from, origin], R::Horizontal { a, b: c }),
-        ("Vertical", vec![to, origin], R::Vertical { a: b, b: c }),
+        (
+            "Horizontal",
+            "Horizontal on Arc 1 start to Arc 1 center",
+            vec![from, origin],
+            R::Horizontal { a, b: c },
+        ),
+        (
+            "Vertical",
+            "Vertical on Arc 1 end to Arc 1 center",
+            vec![to, origin],
+            R::Vertical { a: b, b: c },
+        ),
         (
             "Distance",
+            "Distance 5 mm between Arc 1 center and Arc 1 start",
             vec![origin, from],
             R::Distance {
                 a: c,
@@ -461,9 +477,15 @@ fn native_arc_handles_and_new_buttons_match_the_cli() {
                 distance: size(5.),
             },
         ),
-        ("Coincident", vec![to, far], R::Coincident { a: b, b: p }),
+        (
+            "Coincident",
+            "Coincident: Arc 1 end, Point 1",
+            vec![to, far],
+            R::Coincident { a: b, b: p },
+        ),
         (
             "Radius",
+            "Radius 5 mm on Arc 1",
             vec![rim],
             R::Radius {
                 curve: arc.id,
@@ -472,15 +494,22 @@ fn native_arc_handles_and_new_buttons_match_the_cli() {
         ),
         (
             "Diameter",
+            "Radius 6 mm on Arc 1",
             vec![rim],
             R::Radius {
                 curve: arc.id,
                 radius: size(5.),
             },
         ),
-        ("Tangent", vec![rim, point(7., 5.)], contact),
+        (
+            "Tangent",
+            "Tangent: Arc 1 and Line 2",
+            vec![rim, point(7., 5.)],
+            contact,
+        ),
         (
             "Symmetric",
+            "Symmetric: Arc 1 end and Point 1 about Line 1",
             vec![to, far, line_hit],
             R::Symmetric {
                 a: b,
@@ -490,12 +519,13 @@ fn native_arc_handles_and_new_buttons_match_the_cli() {
         ),
         (
             "Midpoint",
+            "Midpoint: Arc 1 center on Line 1",
             vec![origin, line_hit],
             R::Midpoint { point: c, segment },
         ),
     ];
     let f = fixtures::Drawing::new(vec![arc, axis, top, other], false);
-    for (label, picks, expected) in cases {
+    for (label, description, picks, expected) in cases {
         let mut w = open(&f.path, Drawn::Native);
         enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
         let mut ui = Ui::new(&mut w);
@@ -518,6 +548,7 @@ fn native_arc_handles_and_new_buttons_match_the_cli() {
             );
         }
         click_label(&mut w, &mut ui, id);
+        assert_eq!(details(&mut ui, &mut w, id), description, "{label}");
         let request = finish(&mut w, &mut ui);
         parity(&mut w, request);
     }
