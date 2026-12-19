@@ -281,6 +281,12 @@ impl Candidate {
         Ok(())
     }
 
+    pub(crate) fn evaluate_parameters(&mut self) -> Result<ParameterEdges> {
+        let edges = references(self.objects.iter().map(|(id, o)| (*id, &o.payload)))?;
+        self.evaluate(&edges)?;
+        Ok(edges)
+    }
+
     pub(crate) fn write(
         mut self,
         document: &Document,
@@ -292,8 +298,7 @@ impl Candidate {
                 p.check_sources(|id| self.objects.get(&id).map(|o| &o.payload))?;
             }
         }
-        let new_parameters = references(self.objects.iter().map(|(id, o)| (*id, &o.payload)))?;
-        self.evaluate(&new_parameters)?;
+        let new_parameters = self.evaluate_parameters()?;
         let mut old: BTreeSet<_> = document
             .dependencies()?
             .into_iter()

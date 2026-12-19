@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: MIT
+//! Distance along the stored direction is the common parameter, in millimetres.
+//! Only the curve being extended can meet a target beyond its drawn extent.
+use crate::{Point2, SketchGeometry as Geometry};
+use std::f64::consts::TAU;
+
+#[derive(Clone, Copy)]
+enum Support {
+    Line {
+        start: Point2,
+        unit: Point2,
+    },
+    Round {
+        center: Point2,
+        radius: f64,
+        start: f64,
+        sign: f64,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Path {
+    support: Support,
+    pub length: f64,
+    pub closed: bool,
+}
+
+fn delta(a: Point2, b: Point2) -> Point2 {
+    Point2 {
+        x: a.x - b.x,
+        y: a.y - b.y,
+    }
+}
+
+fn along(origin: Point2, unit: Point2, length: f64) -> Point2 {
+    Point2 {
+        x: origin.x + unit.x * length,
+        y: origin.y + unit.y * length,
+    }
+}
+
+fn cross(a: Point2, b: Point2) -> f64 {
+    a.x * b.y - a.y * b.x
+}
+
+pub(super) fn distance(a: Point2, b: Point2) -> f64 {
+    (a.x - b.x).hypot(a.y - b.y)
+}
+
+impl Path {
+    pub fn new(g: &Geometry, eps: f64) -> Option<Self> {
+        use Support::*;
+        let (support, length) = match *g {
+            Geometry::Point { .. } => return None,
+            Geometry::Line { start, end } => {
+                let length = distance(start, end);
+                if length <= eps {
+                    return None;
+                }
+                let v = delta(end, start);
+                let unit = Point2 {
+                    x: v.x / length,
+                    y: v.y / length,
+                };
+                (Line { start, unit }, length)
+            }
+            Geometry::Circle { center, radius } if radius > eps => (
+                Round {
+                    center,
+                    radius,
+                    start: 0.,
+                    sign: 1.,
+                },
+                TAU * radius,
+            ),
+            Geometry::Arc {
+                center,
+                radius,
+                start_angle,
+                end_angle,
+            } if radius > eps => {
+                let sweep = end_angle - start_angle;
+                if sweep.abs() >= TAU {
+                    return None;
+                }
+                (
+                    Round {
+                        center,
+                        radius,
+                        start: start_angle,
+                        sign: sweep.signum(),
+                    },
+                    radius * sweep.abs(),
+                )
+            }
+            _ => return None,
+        };
+        (length.is_finite() && length > eps).then_some(Self {
+            support,
+            length,
+            closed: matches!(g, Geometry::Circle { .. }),
+        })
+    }
+
+    pub fn period(self) -> Option<f64> {
+        match self.support {
+            Support::Round { radius, .. } => Some(TAU * radius),
+            Support::Line { .. } => None,
+        }
+    }
+
+    pub fn point(self, t: f64) -> Point2 {
+        match self.support {
+            Support::Line { start, unit } => along(start, unit, t),
+            Support::Round {
+                center,
+                radius,
+                start,
+                sign,
+            } => {
+                let (y, x) = (start + sign * t / radius).sin_cos();
+                along(center, Point2 { x, y }, radius)
+            }
+        }
+    }
+
+    pub fn piece(self, a: f64, b: f64) -> Geometry {
+        match self.support {
+            Support::Line { .. } => Geometry::Line {
+                start: self.point(a),
+                end: self.point(b),
+            },
+            Support::Round {
+                center,
+                radius,
+                start,
+                sign,
+            } => Geometry::Arc {
+                center,
+                radius,
+                start_angle: start + sign * a / radius,
+                end_angle: start + sign * b / radius,
+            },
+        }
+    }
+
+    // Snap to an end before taking a periodic angle across the seam.
+    pub fn parameter(self, p: Point2, eps: f64) -> Option<f64> {
+        if distance(p, self.point(0.)) <= eps {
+            return Some(0.);
+        }
+        if !self.closed && distance(p, self.point(self.length)) <= eps {
+            return Some(self.length);
+        }
+        let t = match self.support {
+            Support::Line { start, unit } => {
+                let d = delta(p, start);
+                d.x * unit.x + d.y * unit.y
+            }
+            Support::Round {
+                center,
+                radius,
+                start,
+                sign,
+            } => {
+                let v = delta(p, center);
+                ((v.y.atan2(v.x) - start) * sign).rem_euclid(TAU) * radius
+            }
+        };
+        (distance(p, self.point(t)) <= eps).then_some(t)
+    }
+
+    pub fn contains(self, t: f64) -> bool {
+        (0. ..=self.length).contains(&t)
+    }
+
+    pub fn intersections(self, other: Self, eps: f64) -> Vec<Point2> {
+        use Support::*;
+        match (self.support, other.support) {
+            (Line { start: p, unit: u }, Line { start: q, unit: v }) => {
+                let det = cross(u, v);
+                if det == 0. {
+                    return vec![];
+                }
+                vec![along(p, u, cross(delta(q, p), v) / det)]
+            }
+            (Line { start, unit }, Round { center, radius, .. })
+            | (Round { center, radius, .. }, Line { start, unit }) => {
+                let v = delta(center, start);
+                let foot = along(start, unit, v.x * unit.x + v.y * unit.y);
+                chord(foot, unit, radius, cross(v, unit).abs(), eps)
+            }
+            (
+                Round {
+                    center: a,
+                    radius: r,
+                    ..
+                },
+                Round {
+                    center: b,
+                    radius: s,
+                    ..
+                },
+            ) => {
+                let d = distance(a, b);
+                if d <= eps || d > r + s + eps || d < (r - s).abs() - eps {
+                    return vec![];
+                }
+                let v = delta(b, a);
+                let unit = Point2 {
+                    x: v.x / d,
+                    y: v.y / d,
+                };
+                let offset = 0.5 * (d + (r - s) * (r + s) / d);
+                chord(
+                    along(a, unit, offset),
+                    Point2 {
+                        x: -unit.y,
+                        y: unit.x,
+                    },
+                    r,
+                    offset.abs(),
+                    eps,
+                )
+            }
+        }
+    }
+}
+
+fn chord(mid: Point2, unit: Point2, r: f64, offset: f64, eps: f64) -> Vec<Point2> {
+    if offset > r + eps {
+        return vec![];
+    }
+    let half = ((r - offset).max(0.) * (r + offset)).sqrt();
+    if half <= eps / 2. {
+        vec![mid]
+    } else {
+        vec![along(mid, unit, -half), along(mid, unit, half)]
+    }
+}

@@ -824,6 +824,7 @@ impl StepTicket {
             ));
         }
         Ok(ProducedStep {
+            curve_edits: Vec::new(),
             generation: self.generation,
             base: self.source,
             snapshot,
@@ -836,6 +837,7 @@ impl StepTicket {
 /// file and changes nothing else.
 #[derive(Debug)]
 pub struct ProducedStep {
+    pub(crate) curve_edits: Vec<ferritecad_document::CurveEditReport>,
     pub(crate) scene: Option<Box<ferritecad_scene::LoadedScene>>,
     generation: u64,
     base: Arc<Snapshot>,
@@ -843,6 +845,10 @@ pub struct ProducedStep {
 }
 
 impl ProducedStep {
+    pub fn curve_edits(&self) -> &[ferritecad_document::CurveEditReport] {
+        &self.curve_edits
+    }
+
     pub fn scene(&self) -> Option<&ferritecad_scene::LoadedScene> {
         self.scene.as_deref()
     }

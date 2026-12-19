@@ -58,7 +58,15 @@ a partial export. A document operation that did not rebuild can report null.
 | `create` | `destination`, `document_id`, `rebuild`. Empty and sample creation require no rebuild and return null there. |
 | `create-sketch-extrude`, `create-circle-extrude`, `create-sketch-revolve` | `destination`, `document_id`, `rebuild` for the checked creation. |
 | `create-annular-extrude` | The same fields plus `sketch_id`, `extrude_id`, `body_id`, `outer_curve_id` and `inner_curve_id` for the newly created objects and circles. |
-| `edit` | `destination`, preserved `document_id`, the copy's complete `content_version`, and `rebuild`. |
+| `edit` | `destination`, preserved `document_id`, the copy's complete `content_version`, and `rebuild`. [Trim and extend](edit-transactions.md#trim-and-extend) include `curve_edits` in request order. |
+
+Each `curve_edits` entry names the `sketch_id` and original `curve_id`.
+`removed_constraints` lists the UUIDs of lost rules in drawing order.
+`written_curves` lists the UUIDs of the resulting pieces and curves that
+lost a rule, in the order of the resulting drawing. The integer fields
+`degrees_of_freedom_before` and `degrees_of_freedom_after` describe the
+entire sketch. Other edit kinds add no entries. The field is omitted
+for requests without trims or extensions.
 
 The version of a [request file](edit-transactions.md) is independent of this
 response format. Obtain a created document's content version with inspection.

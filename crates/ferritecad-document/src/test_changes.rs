@@ -57,6 +57,8 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetEndCondition { .. }
             | crate::EditChange::SetExpression { .. }
             | crate::EditChange::AddCurve { .. }
+            | crate::EditChange::TrimCurve { .. }
+            | crate::EditChange::ExtendCurve { .. }
             | crate::EditChange::RemoveCurve { .. }
             | crate::EditChange::SetConstruction { .. }
             | crate::EditChange::SetCurveGeometry { .. }

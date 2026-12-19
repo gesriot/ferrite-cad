@@ -204,6 +204,18 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::AddCurve { sketch, curve } => json!({
             "kind":"add_curve", "sketch":sketch, "curve":curve_json(curve),
         }),
+        EditChange::TrimCurve {
+            sketch,
+            curve,
+            point,
+        } => {
+            let mut point = json!(point);
+            geometry_units(&mut point, "mm");
+            json!({"kind":"trim_curve","sketch":sketch,"curve":curve,"point":point})
+        }
+        EditChange::ExtendCurve { sketch, curve, end } => json!({
+            "kind":"extend_curve","sketch":sketch,"curve":curve,"end":end,
+        }),
         EditChange::RemoveCurve { sketch, curve } => json!({
             "kind":"remove_curve", "sketch":sketch, "curve":curve,
         }),

@@ -175,6 +175,16 @@ pub(super) enum Change {
         sketch: ObjectId,
         curve: Curve,
     },
+    TrimCurve {
+        sketch: ObjectId,
+        curve: StableEntityId,
+        point: Point,
+    },
+    ExtendCurve {
+        sketch: ObjectId,
+        curve: StableEntityId,
+        end: SketchPointSelector,
+    },
     RemoveCurve {
         sketch: ObjectId,
         curve: StableEntityId,
@@ -396,6 +406,18 @@ impl Change {
                 sketch,
                 curve: curve.into_curve()?,
             },
+            Self::TrimCurve {
+                sketch,
+                curve,
+                point,
+            } => EditChange::TrimCurve {
+                sketch,
+                curve,
+                point: point.into_point()?,
+            },
+            Self::ExtendCurve { sketch, curve, end } => {
+                EditChange::ExtendCurve { sketch, curve, end }
+            }
             Self::RemoveCurve { sketch, curve } => EditChange::RemoveCurve { sketch, curve },
             Self::SetConstruction {
                 sketch,
