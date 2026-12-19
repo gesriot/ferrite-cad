@@ -74,7 +74,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::{sync::Arc, time::Instant};
 
-use ferritecad_document::{DOCUMENT_EXTENSION, SketchConstraintRule, SketchSegmentRef};
+use ferritecad_document::DOCUMENT_EXTENSION;
 use ferritecad_jobs::NewDocument;
 use ferritecad_kernel::{CancelToken, OperationContext, ProgressSink};
 use ferritecad_scene::{
@@ -2443,53 +2443,14 @@ struct SolveWords {
     name: Option<String>,
     object: String,
     degrees_of_freedom: usize,
-    redundant: Vec<ConstraintWords>,
+    redundant: Vec<String>,
 }
 
-/// One constraint, in the words a person will read.
-///
-/// The identifier exactly as the document stores it, and one sentence saying
-/// what the constraint is. Both are made here, from the durable rule whoever
-/// had the document open carried out of it, and neither is a value formatted
-/// for a programmer: the window has no `{:?}` to fall back on because there is
-/// nothing here that could be missing.
-///
-/// One type for both places a constraint is named – a repeated one beside the
-/// sketch it repeats in, and a conflicting one beside the failed sketch
-/// over it – because they are the same two halves of the same thing. Two
-/// types would be two vocabularies, and the first time either was changed a
-/// window would say one rule two ways.
+/// A conflicting constraint retains its stable ID beside the shared display label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ConstraintWords {
     identifier: String,
     says: String,
-}
-
-impl ConstraintWords {
-    /// What one stored constraint is called and what it says.
-    ///
-    /// The one road from a durable rule to a sentence, taken by everything
-    /// that shows a constraint. A second one would be a second vocabulary for
-    /// the eight families the document can store.
-    fn of(id: ferritecad_types::StableEntityId, rule: &SketchConstraintRule) -> Self {
-        Self {
-            identifier: id.to_string(),
-            says: describe_constraint(rule),
-        }
-    }
-}
-
-impl SolveWords {
-    /// Each repeated constraint, borrowed, in the order it arrived in.
-    fn repeated(&self) -> Vec<ferritecad_ui::RedundantExplanation<'_>> {
-        self.redundant
-            .iter()
-            .map(|constraint| ferritecad_ui::RedundantExplanation {
-                identifier: &constraint.identifier,
-                says: &constraint.says,
-            })
-            .collect()
-    }
 }
 
 /// What the window has to say about the sketches behind the picture.
@@ -2509,126 +2470,22 @@ fn solve_words_of(solves: &[SketchSolveFacts]) -> Vec<SolveWords> {
             redundant: facts
                 .redundant()
                 .iter()
-                .map(|constraint| ConstraintWords::of(constraint.id(), constraint.rule()))
+                .map(|c| c.label().to_owned())
                 .collect(),
         })
         .collect()
 }
 
-/// The rows the section shows this frame, borrowed from this frame's words.
-///
-/// The repeated constraints arrive alongside rather than inside `words`
-/// because a panel is given borrowed text and the owner of that text is the
-/// frame. Both lists are built from one slice in one order, so the row a
-/// person reads and the identifiers under it belong to the same sketch.
-fn solved_sketches<'a>(
-    words: &'a [SolveWords],
-    repeated: &'a [Vec<ferritecad_ui::RedundantExplanation<'a>>],
-) -> Vec<SolvedSketch<'a>> {
+fn solved_sketches(words: &[SolveWords]) -> Vec<SolvedSketch<'_>> {
     words
         .iter()
-        .zip(repeated)
-        .map(|(sketch, repeated)| SolvedSketch {
+        .map(|sketch| SolvedSketch {
             name: sketch.name.as_deref(),
             object: &sketch.object,
             degrees_of_freedom: sketch.degrees_of_freedom,
-            redundant: repeated,
+            redundant: &sketch.redundant,
         })
         .collect()
-}
-
-/// What one repeated constraint says, as a sentence.
-///
-/// The document's own vocabulary, spelled out: which kind of relationship it
-/// is, which parts of the drawing it holds together, and the size it asks for
-/// when it asks for one. Every part of that is durable – a curve by the
-/// identifier the document stores it under, a point of that curve by which
-/// point of it it is – so the sentence still means the same thing after the
-/// sketch has been reordered, edited or opened by another build.
-///
-/// The order the rule names its parts in is the order it is read out in.
-/// `Coincident` says the same thing either way round, but a document that
-/// stored one order and a window that printed the other would be a window
-/// making its own decisions about what is written down, and the families that
-/// do care about order sit in the same match arm as the ones that do not.
-///
-/// Every family the document can store is written out. `SketchConstraintRule`
-/// is `#[non_exhaustive]`, so one more arm is unavoidable, and it says in
-/// words that this build has no words rather than printing the value: an
-/// explanation that could degrade into a `{:?}` is not an explanation, and the
-/// one thing worse than "no words for it" is a line of punctuation offered as
-/// though it were a sentence. Adding a family means adding an arm above.
-fn describe_constraint(rule: &SketchConstraintRule) -> String {
-    match rule.clone() {
-        SketchConstraintRule::Coincident { a, b } => {
-            format!("Coincident: {a} and {b} are the same point")
-        }
-        SketchConstraintRule::Fixed { point, x, y } => {
-            format!(
-                "Fixed: {point} is pinned at x {} mm, y {} mm",
-                mm(x.value()),
-                mm(y.value())
-            )
-        }
-        SketchConstraintRule::Distance { a, b, distance } => {
-            format!(
-                "Distance: {a} and {b} are {} mm apart",
-                mm(distance.value())
-            )
-        }
-        SketchConstraintRule::Horizontal { a, b } => {
-            format!("Horizontal: {a} and {b} share a y coordinate")
-        }
-        SketchConstraintRule::Vertical { a, b } => {
-            format!("Vertical: {a} and {b} share an x coordinate")
-        }
-        SketchConstraintRule::EqualLength { a, b } => {
-            format!("Equal length: {} is as long as {}", segment(a), segment(b))
-        }
-        SketchConstraintRule::Perpendicular { a, b } => {
-            format!(
-                "Perpendicular: {} meets {} at a right angle",
-                segment(a),
-                segment(b)
-            )
-        }
-        SketchConstraintRule::Parallel { a, b } => {
-            format!(
-                "Parallel: {} runs in the same direction as {}",
-                segment(a),
-                segment(b)
-            )
-        }
-        SketchConstraintRule::Collinear { a, b } => {
-            format!(
-                "Collinear: {} and {} lie on one infinite line",
-                segment(a),
-                segment(b)
-            )
-        }
-        SketchConstraintRule::DirectedAngle { a, b, angle } => {
-            format!(
-                "Directed angle: from {} to {} is {}° counter-clockwise",
-                segment(a),
-                segment(b),
-                ferritecad_document::DirectedAngle::from_radians(angle.value())
-                    .map_or(f64::NAN, ferritecad_document::DirectedAngle::degrees)
-            )
-        }
-        SketchConstraintRule::Radius { curve, radius } => {
-            format!("Radius: curve {curve} has radius {} mm", mm(radius.value()))
-        }
-        _ => "A kind of relationship this build has no words for".to_owned(),
-    }
-}
-
-/// One straight run between two named points, read out end to end.
-///
-/// From and to in the order the document stores them. A segment is not a
-/// curve and has no identifier of its own, so its two ends are the whole of
-/// what there is to say about it.
-fn segment(segment: SketchSegmentRef) -> String {
-    format!("{} to {}", segment.from, segment.to)
 }
 
 /// What the read-only inspector shows about what is chosen.
@@ -16368,9 +16225,7 @@ mod tests {
     /// went in: this is a gate about what a person reads.
     fn section_words(solves: &[SketchSolveFacts]) -> Vec<String> {
         let words = solve_words_of(solves);
-        let repeated: Vec<Vec<ferritecad_ui::RedundantExplanation<'_>>> =
-            words.iter().map(SolveWords::repeated).collect();
-        let sketches = solved_sketches(&words, &repeated);
+        let sketches = solved_sketches(&words);
         laid_out(|ui| ferritecad_ui::sketch_solves_panel(ui, &sketches, &[]))
     }
 
@@ -16411,6 +16266,14 @@ mod tests {
         section_words(solves).join("\n")
     }
 
+    fn line_labels(
+        first: ferritecad_types::StableEntityId,
+        second: ferritecad_types::StableEntityId,
+    ) -> ferritecad_document::SketchLabels {
+        let curves = [first, second].map(|id| solve_line(id, (0., 0.), (1., 0.)));
+        ferritecad_document::SketchLabels::from_parts(&curves, &[], Default::default())
+    }
+
     /// Two curve identities of the shape a document actually stores.
     ///
     /// Made rather than written down, so nothing here can quietly depend on
@@ -16425,13 +16288,8 @@ mod tests {
         )
     }
 
-    /// The eight families the document stores, each with the one sentence the
-    /// window is to say for it.
-    ///
-    /// One list, read by every gate that checks those words, wherever the
-    /// window says them. Two lists would be two vocabularies, and the gate
-    /// that was not updated would be the one certifying the wrong one.
-    fn eight_families(
+    /// Representative relations using the same pair of lines.
+    fn label_cases(
         first: ferritecad_types::StableEntityId,
         second: ferritecad_types::StableEntityId,
     ) -> Vec<(ferritecad_document::SketchConstraintRule, String)> {
@@ -16449,7 +16307,7 @@ mod tests {
                     a: point(first, End),
                     b: point(second, Start),
                 },
-                format!("Coincident: {first}.end and {second}.start are the same point"),
+                "Coincident: Line 1 end, Line 2 start".to_owned(),
             ),
             (
                 Rule::Fixed {
@@ -16457,7 +16315,7 @@ mod tests {
                     x: ferritecad_document::Expression::constant(-4.5).expect("finite constant"),
                     y: ferritecad_document::Expression::constant(12.0).expect("finite constant"),
                 },
-                format!("Fixed: {first}.at is pinned at x -4.5 mm, y 12 mm"),
+                "Fixed Line 1 at x -4.5 mm, y 12 mm".to_owned(),
             ),
             (
                 Rule::Distance {
@@ -16466,65 +16324,57 @@ mod tests {
                     distance: ferritecad_document::Expression::constant(12.7)
                         .expect("finite constant"),
                 },
-                format!("Distance: {first}.start and {first}.end are 12.7 mm apart"),
+                "Distance 12.7 mm between Line 1 start and Line 1 end".to_owned(),
             ),
             (
                 Rule::Horizontal {
                     a: point(first, Start),
                     b: point(second, End),
                 },
-                format!("Horizontal: {first}.start and {second}.end share a y coordinate"),
+                "Horizontal on Line 1 start to Line 2 end".to_owned(),
             ),
             (
                 Rule::Vertical {
                     a: point(first, Start),
                     b: point(second, End),
                 },
-                format!("Vertical: {first}.start and {second}.end share an x coordinate"),
+                "Vertical on Line 1 start to Line 2 end".to_owned(),
             ),
             (
                 Rule::EqualLength {
                     a: segment(point(first, Start), point(first, End)),
                     b: segment(point(second, Start), point(second, End)),
                 },
-                format!(
-                    "Equal length: {first}.start to {first}.end is as long as {second}.start to \
-                     {second}.end"
-                ),
+                "Equal length on Line 1 and Line 2".to_owned(),
             ),
             (
                 Rule::Perpendicular {
                     a: segment(point(first, Start), point(first, End)),
                     b: segment(point(second, Start), point(second, End)),
                 },
-                format!(
-                    "Perpendicular: {first}.start to {first}.end meets {second}.start to \
-                     {second}.end at a right angle"
-                ),
+                "Perpendicular on Line 1 and Line 2".to_owned(),
             ),
             (
                 Rule::Parallel {
                     a: segment(point(first, Start), point(first, End)),
                     b: segment(point(second, Start), point(second, End)),
                 },
-                format!(
-                    "Parallel: {first}.start to {first}.end runs in the same direction as \
-                     {second}.start to {second}.end"
-                ),
+                "Parallel on Line 1 and Line 2".to_owned(),
             ),
         ];
-        assert_eq!(families.len(), 8, "the document stores eight families");
+        assert_eq!(families.len(), 8);
         families
     }
 
     #[test]
-    fn every_family_the_document_can_store_is_said_as_a_finished_sentence() {
+    fn constraint_labels_include_the_kind_and_operands() {
         let (first, second) = two_curves();
-        let cases = eight_families(first, second);
+        let names = line_labels(first, second);
+        let cases = label_cases(first, second);
 
         let mut said: Vec<String> = Vec::new();
         for (rule, expected) in cases {
-            let sentence = describe_constraint(&rule);
+            let sentence = names.rule(&rule);
             assert_eq!(sentence, expected);
             said.push(sentence);
         }
@@ -16564,8 +16414,7 @@ mod tests {
         }
     }
 
-    /// §31F: a directed angle is said with both directions as stored and its
-    /// value in degrees, never as the radians the document holds.
+    /// Directed angles preserve both directions and use the display unit.
     #[test]
     fn a_directed_angle_is_said_with_both_directions_and_its_value_in_degrees() {
         use ferritecad_document::SketchConstraintRule as Rule;
@@ -16573,6 +16422,7 @@ mod tests {
         use ferritecad_document::{DirectedAngle, SketchPointRef, SketchSegmentRef};
 
         let (first, second) = two_curves();
+        let names = line_labels(first, second);
         let point = SketchPointRef::new;
         let rule = |a: SketchSegmentRef, b: SketchSegmentRef, degrees: f64| Rule::DirectedAngle {
             a,
@@ -16586,21 +16436,18 @@ mod tests {
         };
         let forward = |c| SketchSegmentRef::new(point(c, Start), point(c, End));
         let backward = |c| SketchSegmentRef::new(point(c, End), point(c, Start));
-        let said = describe_constraint(&rule(forward(first), backward(second), -30.));
+        let said = names.rule(&rule(forward(first), backward(second), -30.));
         assert_eq!(
             said,
-            format!(
-                "Directed angle: from {first}.start to {first}.end to {second}.end to \
-                 {second}.start is -30° counter-clockwise"
-            )
+            "Directed angle -30° from Line 1 to Line 2 end to Line 2 start"
         );
         // The directions are what is written down: turning either one changes the
         // sentence, and the value is not the radians (-0.5235987755982988).
         for other in [
-            describe_constraint(&rule(backward(first), backward(second), -30.)),
-            describe_constraint(&rule(forward(first), forward(second), -30.)),
-            describe_constraint(&rule(forward(second), backward(first), -30.)),
-            describe_constraint(&rule(forward(first), backward(second), 30.)),
+            names.rule(&rule(backward(first), backward(second), -30.)),
+            names.rule(&rule(forward(first), forward(second), -30.)),
+            names.rule(&rule(forward(second), backward(first), -30.)),
+            names.rule(&rule(forward(first), backward(second), 30.)),
         ] {
             assert_ne!(other, said);
         }
@@ -16617,36 +16464,31 @@ mod tests {
         use ferritecad_document::{SketchPointRef, SketchSegmentRef};
 
         let (first, second) = two_curves();
+        let names = line_labels(first, second);
         let point = SketchPointRef::new;
         let forward = |c| SketchSegmentRef::new(point(c, Start), point(c, End));
         let backward = |c| SketchSegmentRef::new(point(c, End), point(c, Start));
-        let said = describe_constraint(&Rule::Collinear {
+        let said = names.rule(&Rule::Collinear {
             a: forward(first),
             b: forward(second),
         });
-        assert_eq!(
-            said,
-            format!(
-                "Collinear: {first}.start to {first}.end and {second}.start to {second}.end \
-                 lie on one infinite line"
-            )
-        );
+        assert_eq!(said, "Collinear on Line 1 and Line 2");
         // What is written down is what is said, in the order stored.
         assert_ne!(
-            describe_constraint(&Rule::Collinear {
+            names.rule(&Rule::Collinear {
                 a: forward(second),
                 b: forward(first),
             }),
             said
         );
         assert_ne!(
-            describe_constraint(&Rule::Collinear {
+            names.rule(&Rule::Collinear {
                 a: backward(first),
                 b: forward(second),
             }),
             said
         );
-        let parallel = describe_constraint(&Rule::Parallel {
+        let parallel = names.rule(&Rule::Parallel {
             a: forward(first),
             b: forward(second),
         });
@@ -16664,16 +16506,17 @@ mod tests {
         use ferritecad_document::{SketchPointRef, SketchSegmentRef};
 
         let (first, second) = two_curves();
+        let names = line_labels(first, second);
         let point = SketchPointRef::new;
 
         // Coincident says the same thing either way round. The document does
         // not, and neither may the window: the order stored is the order read
         // out, or the window has started editing what it was given.
-        let forwards = describe_constraint(&Rule::Coincident {
+        let forwards = names.rule(&Rule::Coincident {
             a: point(first, End),
             b: point(second, Start),
         });
-        let backwards = describe_constraint(&Rule::Coincident {
+        let backwards = names.rule(&Rule::Coincident {
             a: point(second, Start),
             b: point(first, End),
         });
@@ -16681,31 +16524,31 @@ mod tests {
             forwards, backwards,
             "the two arguments of a constraint were reordered into a house style"
         );
-        assert!(forwards.find(&format!("{first}.end")) < forwards.find(&format!("{second}.start")));
+        assert!(forwards == "Coincident: Line 1 end, Line 2 start");
 
         // The two ends of one segment, likewise: start then end, because that
         // is what is written down.
-        let run = describe_constraint(&Rule::Parallel {
+        let run = names.rule(&Rule::Parallel {
             a: SketchSegmentRef::new(point(first, Start), point(first, End)),
             b: SketchSegmentRef::new(point(second, End), point(second, Start)),
         });
         assert!(
-            run.contains(&format!("{first}.start to {first}.end"))
-                && run.contains(&format!("{second}.end to {second}.start")),
+            run == "Parallel on Line 1 and Line 2 end to Line 2 start",
             "a segment was read out from whichever end looked tidier: {run}"
         );
     }
 
     #[test]
-    fn a_size_is_said_exactly_as_it_was_stored_and_with_its_unit() {
+    fn dimension_labels_include_the_value_and_unit() {
         use ferritecad_document::SketchConstraintRule as Rule;
         use ferritecad_document::SketchPointRef;
         use ferritecad_document::SketchPointSelector::{At, End, Start};
 
-        let (first, _) = two_curves();
+        let (first, second) = two_curves();
+        let names = line_labels(first, second);
         let point = SketchPointRef::new;
         for (distance, expected) in [(60.0, "60 mm"), (12.5, "12.5 mm"), (0.125, "0.125 mm")] {
-            let said = describe_constraint(&Rule::Distance {
+            let said = names.rule(&Rule::Distance {
                 a: point(first, Start),
                 b: point(first, End),
                 distance: ferritecad_document::Expression::constant(distance)
@@ -16717,7 +16560,7 @@ mod tests {
             );
         }
         // The other family that carries numbers, and both of its numbers.
-        let pinned = describe_constraint(&Rule::Fixed {
+        let pinned = names.rule(&Rule::Fixed {
             point: point(first, At),
             x: ferritecad_document::Expression::constant(3.25).expect("finite constant"),
             y: ferritecad_document::Expression::constant(-7.0).expect("finite constant"),
@@ -16754,19 +16597,19 @@ mod tests {
         let page = section_page(&scene.sketch_solves);
 
         assert!(
-            page.contains(&repeated.to_string()),
-            "the repeated constraint the document stores was not named:\n{page}"
+            !page.contains(&repeated.to_string()),
+            "a redundant constraint leaked its ID:\n{page}"
         );
         assert!(
             page.contains("Distance"),
             "the window says something repeats without saying what kind of thing it is:\n{page}"
         );
         assert!(
-            page.contains(&format!("{}.start", edges[0])),
+            page.contains("Line 1 start"),
             "the window does not say which points the repeated constraint is about:\n{page}"
         );
         assert!(
-            page.contains(&format!("{}.end", edges[0])),
+            page.contains("Line 1 end"),
             "the window does not say which points the repeated constraint is about:\n{page}"
         );
         assert!(
@@ -16826,8 +16669,8 @@ mod tests {
             "the exact number of degrees of freedom was not shown:\n{page}"
         );
         assert!(
-            page.contains(&repeated.to_string()),
-            "the repeated constraint the document stores was not named:\n{page}"
+            !page.contains(&repeated.to_string()),
+            "a redundant constraint leaked its ID:\n{page}"
         );
 
         // And no solver was asked anything to put them there.
@@ -17726,7 +17569,7 @@ mod tests {
         );
         assert!(section_page(&one.sketch_solves).contains("None"));
         let said = section_page(&two.sketch_solves);
-        assert!(said.contains(&two.sketch_solves[0].report().redundant()[0].to_string()));
+        assert!(!said.contains(&two.sketch_solves[0].report().redundant()[0].to_string()));
         // The explanation is the other half of the same statement: two
         // documents that draw one picture are told apart by what is said about
         // them, and one of them says something the picture cannot show.
@@ -17822,8 +17665,8 @@ mod tests {
         let loose_freedom = at("2");
         let tight_freedom = at("1");
         let repeats_nothing = at("None");
-        let first_at = at(&first_repeated.to_string());
-        let second_at = at(&second_repeated.to_string());
+        let first_at = at("Distance 60 mm between Line 1 start and Line 1 end");
+        let second_at = at("Horizontal on Line 3");
         for (what, found) in [
             ("the first sketch's name", named),
             ("the second sketch, which nobody named", unnamed),
@@ -17906,29 +17749,11 @@ mod tests {
         let page = drawn.join("\n");
         let at = |needle: &str| drawn.iter().position(|word| word == needle);
 
-        let sized_says = format!(
-            "Distance: {}.start and {}.end are 60 mm apart",
-            edges[0], edges[0]
-        );
-        let levelled_says = format!(
-            "Horizontal: {}.start and {}.end share a y coordinate",
-            edges[2], edges[2]
-        );
-        for (what, found) in [
-            ("the first repeated constraint", at(&sized.to_string())),
-            ("what the first one says", at(&sized_says)),
-            ("the second repeated constraint", at(&levelled.to_string())),
-            ("what the second one says", at(&levelled_says)),
-        ] {
-            assert!(found.is_some(), "{what} never reached the screen:\n{page}");
-        }
-        assert!(
-            at(&sized.to_string()) < at(&sized_says)
-                && at(&sized_says) < at(&levelled.to_string())
-                && at(&levelled.to_string()) < at(&levelled_says),
-            "the explanations are not under the identifiers they belong to, or not in the \
-             document's order: {drawn:?}"
-        );
+        assert!(!page.contains(&sized.to_string()));
+        assert!(!page.contains(&levelled.to_string()));
+        let sized_at = at("Distance 60 mm between Line 1 start and Line 1 end").expect("size");
+        let levelled_at = at("Horizontal on Line 3").expect("horizontal");
+        assert!(sized_at < levelled_at, "{page}");
         assert!(
             !page.contains("None"),
             "a sketch repeating two constraints also said it repeats none:\n{page}"
@@ -17993,19 +17818,19 @@ mod tests {
             for constraint in &mine.redundant {
                 for curve in theirs {
                     assert!(
-                        !constraint.says.contains(&curve.to_string()),
+                        !constraint.contains(&curve.to_string()),
                         "a sketch was described using a curve of the sketch beside it: {}",
-                        constraint.says
+                        constraint
                     );
                 }
             }
         }
         assert!(
-            words[0].redundant[0].says.contains("Distance")
-                && words[1].redundant[0].says.contains("Horizontal"),
+            words[0].redundant[0].contains("Distance")
+                && words[1].redundant[0].contains("Horizontal"),
             "the two sketches were given each other's families: {:?} and {:?}",
-            words[0].redundant[0].says,
-            words[1].redundant[0].says
+            words[0].redundant[0],
+            words[1].redundant[0]
         );
     }
 

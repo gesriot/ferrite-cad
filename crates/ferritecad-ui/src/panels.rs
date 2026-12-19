@@ -580,25 +580,7 @@ pub struct SolvedSketch<'a> {
     pub degrees_of_freedom: usize,
     /// The constraints that repeat what the rest already said, named as the
     /// document names them and in the order the document stores them.
-    pub redundant: &'a [RedundantExplanation<'a>],
-}
-
-/// One repeated constraint, as a person reads it.
-///
-/// Both halves, because either alone is useless. The identifier is what a
-/// person can find the constraint by and is shown whole; the sentence is what
-/// it says, already written by whoever had the document open. Nothing here is
-/// a shape a programmer prints – no rule value, no variant name, no list –
-/// because a panel that fell back on one would be showing its own internals
-/// the moment anything else was missing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RedundantExplanation<'a> {
-    /// The identifier the document stores this constraint under, whole.
-    pub identifier: &'a str,
-    /// What it says: one finished sentence naming the kind of relationship,
-    /// the parts of the drawing it is about, and the size it asks for when it
-    /// asks for one.
-    pub says: &'a str,
+    pub redundant: &'a [String],
 }
 
 /// One sketch of the open document whose constraints cannot all hold.
@@ -1034,12 +1016,7 @@ impl SolvedSketch<'_> {
             rows.push(("Redundant", "None".to_owned()));
         }
         for constraint in self.redundant {
-            // Two lines rather than one: the identifier is what a person
-            // searches their document for, and the sentence is what tells them
-            // whether they want to. Running them together would leave neither
-            // readable once a row is narrow enough to be truncated.
-            rows.push(("Redundant", constraint.identifier.to_owned()));
-            rows.push(("Says", constraint.says.to_owned()));
+            rows.push(("Redundant", constraint.clone()));
         }
         rows
     }
@@ -3447,30 +3424,11 @@ mod tests {
     /// stand-in would be shown whole by a panel that truncates.
     const SKETCH_ID: &str = "01930f2c-1a2b-7c3d-8e4f-0a1b2c3d4e5f";
     const FIRST_REDUNDANT: &str = "01930f2c-1a2b-7c3d-8e4f-111111111111";
-    const SECOND_REDUNDANT: &str = "01930f2c-1a2b-7c3d-8e4f-222222222222";
+    const FIRST_SAYS: &str = "Coincident: Line 1 end, Line 2 start";
+    const SECOND_SAYS: &str = "Distance 60 mm between Line 1 start and Line 1 end";
 
-    /// What each of those two constraints says, already written by the caller.
-    ///
-    /// Finished sentences rather than fragments, because this panel neither
-    /// composes them nor inspects them: what is checked here is that a whole
-    /// one reaches a person, beside the whole identifier it belongs to.
-    const FIRST_SAYS: &str = "Coincident: 01930f2c-1a2b-7c3d-8e4f-333333333333.end and \
-                              01930f2c-1a2b-7c3d-8e4f-444444444444.start are the same point";
-    const SECOND_SAYS: &str = "Distance: 01930f2c-1a2b-7c3d-8e4f-333333333333.start and \
-                               01930f2c-1a2b-7c3d-8e4f-333333333333.end are 60 mm apart";
-
-    /// Two repeated constraints, each with its identifier and its sentence.
-    fn repeats() -> [RedundantExplanation<'static>; 2] {
-        [
-            RedundantExplanation {
-                identifier: FIRST_REDUNDANT,
-                says: FIRST_SAYS,
-            },
-            RedundantExplanation {
-                identifier: SECOND_REDUNDANT,
-                says: SECOND_SAYS,
-            },
-        ]
+    fn repeats() -> [String; 2] {
+        [FIRST_SAYS.into(), SECOND_SAYS.into()]
     }
 
     /// Every word this panel actually drew, in the order it drew them.
@@ -3676,8 +3634,8 @@ mod tests {
             redundant: &redundant,
         }]);
         let page = rows.join("\n");
-        let first = page.find(FIRST_REDUNDANT);
-        let second = page.find(SECOND_REDUNDANT);
+        let first = page.find(FIRST_SAYS);
+        let second = page.find(SECOND_SAYS);
         assert!(
             first.is_some(),
             "the first repeated constraint was not named:\n{page}"
@@ -3698,11 +3656,7 @@ mod tests {
     }
 
     #[test]
-    fn every_repeated_constraint_carries_its_explanation_beside_its_identifier() {
-        // The defect this closes was a list of identifiers and nothing else.
-        // Both halves have to be on screen, and each pair has to belong to the
-        // constraint above it: an identifier under the wrong sentence is worse
-        // than no sentence at all.
+    fn every_repeated_constraint_shows_one_complete_label() {
         let redundant = repeats();
         let drawn = words_drawn(&[SolvedSketch {
             name: Some("Profile"),
@@ -3710,34 +3664,11 @@ mod tests {
             degrees_of_freedom: 0,
             redundant: &redundant,
         }]);
-        let page = drawn.join("\n");
-        let at = |needle: &str| drawn.iter().position(|word| word == needle);
-        for (what, found) in [
-            ("the first identifier", at(FIRST_REDUNDANT)),
-            ("what the first constraint says", at(FIRST_SAYS)),
-            ("the second identifier", at(SECOND_REDUNDANT)),
-            ("what the second constraint says", at(SECOND_SAYS)),
-        ] {
-            assert!(found.is_some(), "{what} never reached the screen:\n{page}");
+        for label in &redundant {
+            assert_eq!(drawn.iter().filter(|word| *word == label).count(), 1);
         }
-        assert!(
-            at(FIRST_REDUNDANT) < at(FIRST_SAYS)
-                && at(FIRST_SAYS) < at(SECOND_REDUNDANT)
-                && at(SECOND_REDUNDANT) < at(SECOND_SAYS),
-            "an explanation does not sit under the identifier it belongs to: {drawn:?}"
-        );
-        // Whole, not shortened to fit. The sentence names two curves by the
-        // identifiers a document stores, and half of one of those is not
-        // something a person can look up.
-        assert!(
-            drawn.iter().any(|word| word == FIRST_SAYS),
-            "the first explanation reached the screen cut short:\n{page}"
-        );
-        assert_eq!(
-            drawn.iter().filter(|word| *word == "Says").count(),
-            2,
-            "two repeated constraints were explained some other number of times: {drawn:?}"
-        );
+        assert_eq!(drawn.iter().filter(|word| *word == "Redundant").count(), 2);
+        assert!(!drawn.iter().any(|word| word == "Says"));
     }
 
     #[test]
@@ -3748,10 +3679,7 @@ mod tests {
             degrees_of_freedom: 2,
             redundant: &[],
         };
-        let second_redundant = [RedundantExplanation {
-            identifier: SECOND_REDUNDANT,
-            says: SECOND_SAYS,
-        }];
+        let second_redundant = [SECOND_SAYS.to_owned()];
         let second = SolvedSketch {
             name: Some("Sized"),
             object: FIRST_REDUNDANT,
@@ -3770,7 +3698,7 @@ mod tests {
         // sketch's name and not after the first's, which is what makes this a
         // statement about whose facts these are.
         let repeated = page
-            .find(SECOND_REDUNDANT)
+            .find(SECOND_SAYS)
             .expect("the repeated constraint was drawn");
         assert!(
             repeated > sized,

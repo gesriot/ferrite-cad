@@ -131,6 +131,7 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
     let baseline_unbuilt = &facts.unbuilt;
     context.progress().report(0.4);
     context.check_cancelled()?;
+    let units = ferritecad_document::SketchUnits::from(document.meta());
     let mut curve_edits = Vec::new();
     document.write_changes_with_solver(
         changes,
@@ -138,7 +139,7 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
         |id, sketch| {
             context.check_cancelled()?;
             Ok(
-                ferritecad_eval::solve_sketch_at(sketch, id, context.tolerance())?
+                ferritecad_eval::solve_sketch_at(sketch, id, context.tolerance(), units)?
                     .map(|(drawing, report)| (drawing, report.degrees_of_freedom())),
             )
         },
@@ -242,6 +243,9 @@ pub(crate) fn describe_rebuild_refusal(document: &Document, error: CadError) -> 
     let Some(refusal) = ferritecad_eval::RebuildRefusal::from_error(&error) else {
         return error;
     };
+    if refusal.only_sketch_diagnoses() {
+        return error;
+    }
     let failed = refusal.report.unbuilt();
     let names = document
         .objects()

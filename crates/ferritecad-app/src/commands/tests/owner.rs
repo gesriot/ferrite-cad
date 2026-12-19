@@ -140,7 +140,18 @@ fn native_gpu_rectangle_to_shell_and_fillet_without_a_tree_click() -> Result<()>
     let Selection::Edge(picked) = &w.scene.selection else {
         panic!("missing selection")
     };
-    let label = picked.meanings()[0].description.clone();
+    let name = &picked.meanings()[0];
+    let producer = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("source")
+        .objects
+        .iter()
+        .find(|o| o.id == name.producer)
+        .and_then(|o| o.name.as_deref())
+        .expect("named producer");
+    let label = format!("{producer} · edge {:.6}", name.digest.to_string());
     opened(&mut w, &mut ui, "Fillet…", &label);
     ui.type_beside(&mut w, "Radius (mm):", "3");
     ui.press(&mut w, "Add fillet", true);

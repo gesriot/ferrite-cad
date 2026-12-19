@@ -25,11 +25,11 @@ pub use panels::{
     EMPTY_DOCUMENT, EXPORT_FBX, EdgeName, ExportOutcome, FRAME_ALL_KEY, FRAME_KEY, FaceName,
     GeometryUnavailable, HIDE_KEY, ISOLATE_KEY, LENGTH_UNIT, NEW_DOCUMENT, NEW_DOCUMENT_TITLE,
     NewChoice, NewContent, NewDocumentForm, OmittedDefinition, PROJECTION_KEY, PublishedFile,
-    REDO_DOCUMENT, REPLACE_EXISTING, RedundantExplanation, ReplaceChoice, RowVisibility, Rows,
-    SAMPLE_PLATE, SAVE, SAVE_AS, SHORTCUT_PRIMARY, SHOW_ALL_KEY, Selected, SolvedSketch,
-    TopologyName, UNDO_DOCUMENT, VIEWS, VertexName, activity_lines, create_panel,
-    definitions_panel, export_panel, new_document_form, replace_confirmation, selection_inspector,
-    sketch_solves_panel, toolbar, toolbar_actions,
+    REDO_DOCUMENT, REPLACE_EXISTING, ReplaceChoice, RowVisibility, Rows, SAMPLE_PLATE, SAVE,
+    SAVE_AS, SHORTCUT_PRIMARY, SHOW_ALL_KEY, Selected, SolvedSketch, TopologyName, UNDO_DOCUMENT,
+    VIEWS, VertexName, activity_lines, create_panel, definitions_panel, export_panel,
+    new_document_form, replace_confirmation, selection_inspector, sketch_solves_panel, toolbar,
+    toolbar_actions,
 };
 
 mod checkpoint;

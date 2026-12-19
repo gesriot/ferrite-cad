@@ -69,6 +69,21 @@ pub struct RebuildRefusal {
 }
 impl std::fmt::Display for RebuildRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A solver diagnosis already names the sketch and each operand. The report
+        // retains the IDs of all downstream features for inspection.
+        if self.only_sketch_diagnoses() {
+            for failure in &self.report.failed {
+                writeln!(f, "{}", failure.message)?;
+            }
+            if !self.report.skipped.is_empty() {
+                writeln!(
+                    f,
+                    "Dependent features skipped: {}",
+                    self.report.skipped.len()
+                )?;
+            }
+            return Ok(());
+        }
         for failure in &self.report.failed {
             writeln!(f, "{}: {}", failure.id, failure.message)?;
         }
@@ -100,6 +115,16 @@ impl std::error::Error for RebuildRefusal {
     }
 }
 impl RebuildRefusal {
+    pub fn only_sketch_diagnoses(&self) -> bool {
+        !self.report.failed.is_empty()
+            && self.report.failed.iter().all(|failure| {
+                self.errors.get(&failure.id).is_some_and(|error| {
+                    crate::SketchConflict::of(error).is_some()
+                        || std::error::Error::source(error)
+                            .is_some_and(|cause| cause.is::<crate::solve::SketchDiagnosis>())
+                })
+            })
+    }
     pub fn from_error(error: &CadError) -> Option<&Self> {
         let mut source = std::error::Error::source(error);
         while let Some(cause) = source {

@@ -178,11 +178,11 @@ impl SketchSolveFacts {
 /// happening to say the same thing. Two identical rules stored under two
 /// identifiers are two of these, because they are two constraints.
 ///
-/// The rule is carried whole rather than turned into a sentence: a scene has
-/// no business choosing anybody's words, and the document's own vocabulary is
-/// the smallest durable thing that can be explained later.
+/// The label belongs to this view of the sketch. Its positional numbers can
+/// change independently of the stored rule and the solver report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RedundantConstraint {
+    label: String,
     /// The identifier the document stores this constraint under.
     id: StableEntityId,
     /// What it says.
@@ -190,6 +190,10 @@ pub struct RedundantConstraint {
 }
 
 impl RedundantConstraint {
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
     /// The identifier the document stores this constraint under.
     pub fn id(&self) -> StableEntityId {
         self.id
@@ -222,7 +226,12 @@ impl RedundantConstraint {
 fn redundant_constraints(
     sketch: &Sketch,
     reported: &[StableEntityId],
+    units: ferritecad_document::SketchUnits,
 ) -> Result<Vec<RedundantConstraint>> {
+    if reported.is_empty() {
+        return Ok(Vec::new());
+    }
+    let labels = ferritecad_document::SketchLabels::from_parts(&sketch.curves, &[], units);
     reported
         .iter()
         .map(|id| {
@@ -232,6 +241,7 @@ fn redundant_constraints(
                 .find(|constraint| constraint.id == *id)
                 .map(|constraint| RedundantConstraint {
                     id: *id,
+                    label: labels.rule(&constraint.rule),
                     rule: constraint.rule.clone(),
                 })
                 .ok_or_else(|| {
@@ -1100,7 +1110,11 @@ impl prepare::LoadSink for Picture<'_> {
             self.sketch_solves.push(SketchSolveFacts {
                 sketch: object.id,
                 name: object.name.clone(),
-                redundant: redundant_constraints(sketch, report.redundant())?,
+                redundant: redundant_constraints(
+                    sketch,
+                    report.redundant(),
+                    document.meta().into(),
+                )?,
                 report: report.clone(),
             });
         }
@@ -5915,17 +5929,19 @@ mod tests {
         // Two constraints that say exactly the same thing, stored under two
         // identifiers, reported in the order the document stores them. They
         // are two constraints, and each is answered with its own entry.
-        let joined = redundant_constraints(&sketch, &[first.id, second.id])
+        let joined = redundant_constraints(&sketch, &[first.id, second.id], Default::default())
             .expect("both identifiers are stored in this sketch");
         assert_eq!(
             joined,
             vec![
                 RedundantConstraint {
                     id: first.id,
+                    label: "Horizontal on Line 1".to_owned(),
                     rule: first.rule,
                 },
                 RedundantConstraint {
                     id: second.id,
+                    label: "Horizontal on Line 1".to_owned(),
                     rule: second.rule,
                 },
             ],
@@ -5951,12 +5967,13 @@ mod tests {
         // The second constraint reported first. Answering by position would
         // hand back the first, which says something else entirely and would
         // read perfectly.
-        let joined = redundant_constraints(&sketch, &[pinned.id])
+        let joined = redundant_constraints(&sketch, &[pinned.id], Default::default())
             .expect("the identifier is stored in this sketch");
         assert_eq!(
             joined,
             vec![RedundantConstraint {
                 id: pinned.id,
+                label: "Fixed Line 2 end at x 3 mm, y 4 mm".to_owned(),
                 rule: pinned.rule
             }]
         );
@@ -5973,7 +5990,7 @@ mod tests {
         second.constraints = vec![stored(level(&second))];
         let reported = first.constraints[0].id;
 
-        let refused = redundant_constraints(&second, &[reported])
+        let refused = redundant_constraints(&second, &[reported], Default::default())
             .expect_err("a report about another sketch must not be answered from this one");
         assert_eq!(
             refused.kind(),
@@ -5999,7 +6016,7 @@ mod tests {
         let mut sketch = constrained(Vec::new());
         sketch.constraints = vec![stored(level(&sketch))];
         assert_eq!(
-            redundant_constraints(&sketch, &[]).expect("nothing to look up"),
+            redundant_constraints(&sketch, &[], Default::default()).expect("nothing to look up"),
             Vec::new(),
             "a sketch that repeats nothing was given an entry anyway"
         );

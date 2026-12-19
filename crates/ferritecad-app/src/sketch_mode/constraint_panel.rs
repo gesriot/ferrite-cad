@@ -32,12 +32,11 @@ pub(super) fn controls(
             1 => "1 degree of freedom".into(),
             n => format!("{n} degrees of freedom"),
         });
-        for id in report.redundant() {
-            if let Some(c) = draft.state.constraints.iter().find(|c| c.id == *id) {
-                ui.label(format!(
-                    "Redundant: {} ({id})",
-                    crate::describe_constraint(&c.rule)
-                ));
+        // Removing an unrelated curve can renumber operands without a new solve.
+        if !report.redundant().is_empty() {
+            let labels = draft.labels();
+            for &id in report.redundant() {
+                ui.label(format!("Redundant: {}", labels.constraint(id)));
             }
         }
     }

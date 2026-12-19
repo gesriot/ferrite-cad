@@ -131,6 +131,8 @@ description is independent of whether the solid can rebuild.
 
 ### Sketch geometry and constraints
 
+Each inspected curve and constraint includes a derived `label` for display. Its UUID remains the stable reference.
+
 Every curve has `curve_id`, `construction` and tagged `geometry`:
 
 | Geometry kind | Fields |

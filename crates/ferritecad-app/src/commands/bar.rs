@@ -319,8 +319,20 @@ impl<'frame, 'a> Context<'frame, 'a> {
             }
             if button.clicked() || refused {
                 *pressed = Some(Press(answer));
-            } else if let Err(reason) = answer {
-                button.on_disabled_hover_text(reason);
+            } else {
+                match answer {
+                    Err(reason) => {
+                        button.on_disabled_hover_text(reason);
+                    }
+                    Ok(Start::Fillet(id, _) | Start::Chamfer(id, _) | Start::Cut(id)) => {
+                        button.on_hover_ui(|ui| {
+                            if let Some(source) = self.scene.edit_source {
+                                ui.label(format!("Body {}", source.body_label(id)));
+                            }
+                        });
+                    }
+                    _ => {}
+                }
             }
         }
     }
