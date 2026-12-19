@@ -35,6 +35,10 @@ impl From<ferritecad_document::SketchSegmentRef> for Segment {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Rule {
+    PointOnCurve {
+        point: Point,
+        curve_id: StableEntityId,
+    },
     #[serde(rename = "tangent")]
     TangentCurves {
         curve_a: StableEntityId,
@@ -132,6 +136,10 @@ impl Rule {
             SketchConstraintRule::Midpoint { point, segment } => Self::Midpoint {
                 point: point.into(),
                 segment: segment.into(),
+            },
+            SketchConstraintRule::PointOnCurve { point, curve } => Self::PointOnCurve {
+                point: point.into(),
+                curve_id: curve,
             },
             SketchConstraintRule::Coincident { a, b } => Self::Coincident {
                 a: a.into(),

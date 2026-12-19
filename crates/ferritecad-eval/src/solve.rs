@@ -634,6 +634,21 @@ impl Translation {
             Ok((point(segment.from)?, point(segment.to)?))
         };
 
+        use solver::CircularCurve::{Arc, Circle};
+        let round = |id| {
+            self.arc_of
+                .get(&id)
+                .copied()
+                .map(Arc)
+                .or_else(|| self.circle_of.get(&id).copied().map(Circle))
+        };
+        let line = |curve| {
+            segment(SketchSegmentRef::new(
+                SketchPointRef::new(curve, SketchPointSelector::Start),
+                SketchPointRef::new(curve, SketchPointSelector::End),
+            ))
+        };
+
         // Directions and values cross unchanged. `from` stays `from`, `a`
         // stays `a`, and a distance in millimetres stays a distance in
         // millimetres on both sides.
@@ -648,21 +663,17 @@ impl Translation {
                     radius: radius.value(),
                 },
             },
+            SketchConstraintRule::PointOnCurve { point: at, curve } => {
+                let point = point(at)?;
+                match round(curve) {
+                    Some(curve) => solver::Constraint::PointOnCircle { point, curve },
+                    None => solver::Constraint::PointOnLine {
+                        point,
+                        line: line(curve)?,
+                    },
+                }
+            }
             SketchConstraintRule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
-                use solver::CircularCurve::{Arc, Circle};
-                let round = |id| {
-                    self.arc_of
-                        .get(&id)
-                        .copied()
-                        .map(Arc)
-                        .or_else(|| self.circle_of.get(&id).copied().map(Circle))
-                };
-                let line = |curve| {
-                    segment(SketchSegmentRef::new(
-                        SketchPointRef::new(curve, SketchPointSelector::Start),
-                        SketchPointRef::new(curve, SketchPointSelector::End),
-                    ))
-                };
                 match (round(curve_a), round(curve_b)) {
                     (Some(a), Some(b)) => solver::Constraint::TangentCircles { a, b },
                     (Some(curve), None) => solver::Constraint::TangentLine {
@@ -1179,6 +1190,7 @@ fn rule_name(rule: &SketchConstraintRule) -> &'static str {
         SketchConstraintRule::Tangent(_) => "tangent",
         SketchConstraintRule::Symmetric { .. } => "symmetric",
         SketchConstraintRule::Midpoint { .. } => "midpoint",
+        SketchConstraintRule::PointOnCurve { .. } => "point on curve",
         _ => "kind this build does not name",
     }
 }

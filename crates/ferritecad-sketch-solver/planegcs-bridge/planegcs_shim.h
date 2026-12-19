@@ -81,7 +81,11 @@ enum {
   /* Reflect points[0] to points[1] across the axis through points[2..3]. */
   FC_GCS_SYMMETRIC = 16,
   /* Put points[0] halfway between points[1] and points[2]. */
-  FC_GCS_MIDPOINT = 17
+  FC_GCS_MIDPOINT = 17,
+  /* Put points[0] on the infinite line through points[1..2]. */
+  FC_GCS_POINT_ON_LINE = 18,
+  /* Put points[0] on circles[0], including the support of an arc. */
+  FC_GCS_POINT_ON_CIRCLE = 19
 };
 
 /* One circle of the sketch: a centre that is one of the sketch's points, and a
@@ -110,8 +114,8 @@ typedef struct FcGcsArc {
  *
  * `points` holds up to four point indices. `circles` holds up to two
  * curve indices. Radius addresses the array specified by its kind. Tangency
- * addresses circles followed by arcs, with a separate pair of point indices
- * for a line. The shim requires -1 for every unused slot in both arrays.
+ * and point-on-circle address circles followed by arcs.
+ * The shim requires -1 for every unused slot in both arrays.
  *
  * `value` carries a distance, a radius, an angle in radians, or the x of a Fixed;
  * `value2` the y of a Fixed. Every other kind leaves `value2` zero, and a

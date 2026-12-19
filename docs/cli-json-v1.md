@@ -142,6 +142,7 @@ contains `curve_id` and `at`. A segment contains point selectors `from` and
 | Rule kind | Fields |
 | --- | --- |
 | `coincident`, `horizontal`, `vertical` | Point selectors `a`, `b` |
+| `point_on_curve` | Point selector `point` and target `curve_id` |
 | `fixed` | `point`, `x`, `y` |
 | `distance` | Points `a`, `b` and `distance` |
 | `radius` | `curve_id`, `radius` |

@@ -92,6 +92,12 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
       circles_used = 2;
       curve_count += arc_count;
       break;
+    case FC_GCS_POINT_ON_CIRCLE:
+      points_used = 1;
+      circles_used = 1;
+      curve_count += arc_count;
+      break;
+    case FC_GCS_POINT_ON_LINE:
     case FC_GCS_MIDPOINT:
       points_used = 3;
       break;
@@ -280,6 +286,17 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       };
       auto &points = session->points;
       switch (c.kind) {
+        case FC_GCS_POINT_ON_LINE:
+          if (!(length(c.points[1], c.points[2]) > 0.0)) {
+            return nullptr;
+          }
+          session->system.addConstraintPointOnLine(
+              points[c.points[0]], points[c.points[1]], points[c.points[2]], tag);
+          break;
+        case FC_GCS_POINT_ON_CIRCLE:
+          session->system.addConstraintPointOnCircle(
+              points[c.points[0]], circular(c.circles[0]), tag);
+          break;
         case FC_GCS_TANGENT_LINE: {
           auto line = line_of(points, c.points[0], c.points[1]);
           session->system.addConstraintTangent(line, circular(c.circles[0]), tag);

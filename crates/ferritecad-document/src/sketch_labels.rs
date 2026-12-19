@@ -122,6 +122,11 @@ impl SketchLabels {
             Parallel { a, b } => pair("Parallel", a, b),
             Perpendicular { a, b } => pair("Perpendicular", a, b),
             Collinear { a, b } => pair("Collinear", a, b),
+            PointOnCurve { point, curve } => format!(
+                "Point on curve: {} on {}",
+                self.point(point),
+                self.curve(curve)
+            ),
             Tangent(SketchTangency::Curves { curve_a, curve_b }) => format!(
                 "Tangent: {} and {}",
                 self.curve(curve_a),

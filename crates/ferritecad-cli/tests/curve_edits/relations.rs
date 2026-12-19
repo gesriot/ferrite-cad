@@ -367,6 +367,8 @@ fn edit_and_inspect_distinguish_curves_ends_axis_and_segment() -> TestResult {
             arc(5., 2., 2., -FRAC_PI_2, 0.),
             dot(2., 2.),
             dot(2., -2.),
+            circle(9., 2., 1.),
+            circle(0., 2., 2.),
         ],
         vec![],
         false,
@@ -380,6 +382,16 @@ fn edit_and_inspect_distinguish_curves_ends_axis_and_segment() -> TestResult {
     let whole = json!({"kind":"tangent","curve_a":id(0),"curve_b":id(1)});
     for (i, (raw, expected, label)) in [
         (whole.clone(), whole, "Tangent: Line 1 and Arc 1"),
+        (
+            json!({"kind":"point_on_curve","point":at(0,End),"curve":id(1)}),
+            json!({"kind":"point_on_curve","point":b,"curve_id":id(1)}),
+            "Point on curve: Line 1 end on Arc 1",
+        ),
+        (
+            json!({"kind":"point_on_curve","point":at(0,Start),"curve":id(5)}),
+            json!({"kind":"point_on_curve","point":a,"curve_id":id(5)}),
+            "Point on curve: Line 1 start on Circle 2",
+        ),
         (
             json!({"kind":"tangent","a":at(0,End),"b":at(1,Start)}),
             json!({"kind":"tangent","a":b,"b":{"curve_id":id(1),"at":"start"}}),
@@ -547,6 +559,10 @@ fn missing_solver_reports_the_same_reason_as_radius_for_every_relation() {
     };
     let message = failure(size(1, 2.));
     for rule in [
+        Rule::PointOnCurve {
+            point: at(0, End),
+            curve: id(1),
+        },
         curves(0, 1),
         joint(at(0, End), at(1, Start)),
         Rule::Symmetric {
@@ -616,5 +632,113 @@ fn arc_arc_and_line_line_joints_align_parallel_vectors() {
         near(a.x, b.x);
         near(a.y, b.y);
         near((a.x - c.x) * (b.y - d.y) - (a.y - c.y) * (b.x - d.x), 0.);
+    }
+}
+
+#[test]
+fn point_on_curve_uses_the_infinite_construction_line() {
+    if !ferritecad_fixtures::native_dependencies(&[(solver_available(), "PLANEGCS")]) {
+        return;
+    }
+    let mut guide = line([1., 2.], [4., 6.]);
+    guide.construction = true;
+    let f = drawing(
+        vec![guide, dot(7., 9.)],
+        vec![fixed(at(0, Start), 1., 2.), fixed(at(0, End), 4., 6.)],
+        false,
+    );
+    let point = at(1, At);
+    let solved = check(
+        &f,
+        Rule::PointOnCurve {
+            point,
+            curve: id(0),
+        },
+        [2, 1],
+        fixed(point, 7., 9.),
+    );
+    let SketchGeometry::Point { at: p } = solved.curves[1].geometry else {
+        panic!("point")
+    };
+    assert!(p.x > 4.);
+    near((p.x - 1.) * 4., (p.y - 2.) * 3.);
+}
+
+#[test]
+fn point_on_curve_follows_the_solved_radius_outside_either_arc_sweep() {
+    if !ferritecad_fixtures::native_dependencies(&[(solver_available(), "PLANEGCS")]) {
+        return;
+    }
+    for target in [
+        circle(1., 2., 5.),
+        arc(1., 2., 5., 0., FRAC_PI_2),
+        arc(1., 2., 5., 0., -FRAC_PI_2),
+    ] {
+        // Circle zero also checks the offset of the arc in the native table.
+        let f = drawing(
+            vec![circle(10., 10., 3.), target, line([-10., 2.], [-3., 2.])],
+            vec![
+                fixed(at(1, Center), 1., 2.),
+                size(1, 5.),
+                Rule::Horizontal {
+                    a: at(1, Center),
+                    b: at(2, End),
+                },
+                Rule::PointOnCurve {
+                    point: at(2, End),
+                    curve: id(1),
+                },
+            ],
+            false,
+        );
+        let mut s = f.saved();
+        for radius in [5., 7.] {
+            s.constraints[1].rule = size(1, radius);
+            let (solved, report) = solve_sketch(&s, f.sketch)
+                .expect("solve")
+                .expect("constraints");
+            assert!(report.redundant().is_empty());
+            let SketchGeometry::Line { end, .. } = solved.curves[2].geometry else {
+                panic!("line end")
+            };
+            near(end.x, 1. - radius);
+            near(end.y, 2.);
+            if let SketchGeometry::Arc {
+                start_angle,
+                end_angle,
+                ..
+            } = solved.curves[1].geometry
+            {
+                assert!(start_angle.abs() < FRAC_PI_2 && end_angle.abs() < PI);
+            }
+        }
+    }
+}
+
+#[test]
+fn point_on_curve_rejects_a_standalone_target_and_dangling_references() {
+    let mut f = drawing(vec![line([0., 0.], [1., 1.]), dot(1., 1.)], vec![], false);
+    let mut reject = |point, curve| {
+        let mut s = f.saved();
+        s.constraints.push(SketchConstraint {
+            id: id(40),
+            rule: Rule::PointOnCurve { point, curve },
+        });
+        f.doc
+            .write(|w| w.put_object(f.sketch, None, 0, None, &ObjectPayload::Sketch(s)))
+            .expect_err("invalid reference")
+            .to_string()
+    };
+    assert_eq!(
+        reject(at(0, End), id(1)),
+        "invalid input: Point on curve: Line 1 end on Point 1. Select a line, circle or arc as the target"
+    );
+    for (point, curve) in [
+        (at(1, At), id(2)),
+        (at(2, At), id(0)),
+        (at(1, Start), id(0)),
+    ] {
+        let error = reject(point, curve);
+        assert!(error.contains(&uuid(40)), "{error}");
     }
 }
