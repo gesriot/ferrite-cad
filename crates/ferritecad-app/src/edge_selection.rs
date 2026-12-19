@@ -95,6 +95,7 @@ pub(crate) fn update(
             .update(shown, current, marked, &scene.faces, snapshot);
     }
     editor.patterns.set_selected(&selected);
+    let selected = matches!(marked, Marked::Edge(_)).then_some(selected);
     editor.fillets.set_selected(selected.clone());
     editor.chamfers.set_selected(selected);
     editor
@@ -107,19 +108,68 @@ pub(crate) fn update(
     editor.chamfers.set_add(add[1]);
 }
 
+/// Freeze producer labels with the version the form edits.
+#[derive(Debug, Clone)]
+pub(crate) struct Labels(std::collections::BTreeMap<ferritecad_types::ObjectId, String>);
+
+impl Labels {
+    pub(crate) fn new(source: &crate::sketch_facts::Source) -> Self {
+        Self(
+            source
+                .objects
+                .iter()
+                .map(|o| {
+                    (
+                        o.id,
+                        o.name.clone().unwrap_or_else(|| {
+                            o.payload
+                                .kind()
+                                .map_or("Unnamed", |kind| kind.label())
+                                .to_owned()
+                        }),
+                    )
+                })
+                .collect(),
+        )
+    }
+    fn describe(&self, entry: &PickedEntity) -> String {
+        let m = entry.reference.meaning;
+        let name = self
+            .0
+            .get(&m.producer)
+            .map_or("Unknown feature", String::as_str);
+        format!("{name} · {} {:.6}", m.kind.as_str(), m.digest.to_string())
+    }
+}
+
+/// Returns whether the list changed. A rejected addition keeps its reason.
 pub(crate) fn draw(
     ui: &mut egui::Ui,
     kind: Kind,
     entries: &mut Vec<PickedEntity>,
     selected: Option<&Result<PickedEntity, String>>,
     refusal: &mut Option<String>,
-) {
+    labels: &Labels,
+) -> bool {
+    let mut changed = false;
     let noun = kind.entity().as_str();
     let (add, remove) = match kind {
         Kind::Edge => ("Add selected edge", "Remove edge"),
         Kind::Face => ("Add selected face", "Remove face"),
     };
-    if ui.button(add).clicked() {
+    // Keep the button under the pointer when the hint disappears.
+    let hint = match kind {
+        Kind::Face => "Click a face in the viewport",
+        Kind::Edge => "Click an edge in the viewport",
+    };
+    ui.add_visible(
+        selected.is_none(),
+        egui::Label::new(egui::RichText::new(hint).small()),
+    );
+    if ui
+        .add_enabled(selected.is_some(), egui::Button::new(add))
+        .clicked()
+    {
         match selected {
             Some(Ok(picked)) => {
                 if entries
@@ -129,6 +179,7 @@ pub(crate) fn draw(
                     *refusal = Some(format!("this {noun} meaning is already in the list"));
                 } else {
                     entries.push(picked.clone());
+                    changed = true;
                     *refusal = None;
                 }
             }
@@ -138,20 +189,24 @@ pub(crate) fn draw(
     }
     let mut removed = None;
     for (index, entry) in entries.iter().enumerate() {
+        let description = labels.describe(entry);
         ui.horizontal(|ui| {
             if matches!(kind, Kind::Edge) {
-                ui.label(&entry.description);
+                ui.label(&description);
             }
             if ui.push_id(index, |ui| ui.button(remove)).inner.clicked() {
                 removed = Some(index);
             }
             if matches!(kind, Kind::Face) {
-                ui.add(egui::Label::new(&entry.description).truncate())
-                    .on_hover_text(&entry.description);
+                ui.add(egui::Label::new(&description).truncate())
+                    .on_hover_text(&description);
             }
         });
     }
     if let Some(index) = removed {
         entries.remove(index);
+        *refusal = None;
+        changed = true;
     }
+    changed
 }

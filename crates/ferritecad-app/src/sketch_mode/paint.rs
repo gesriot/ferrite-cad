@@ -108,6 +108,7 @@ impl Editor {
                 c,
                 &draft.state.curves,
                 draft.state.diameters.contains(&c.id),
+                draft.units,
             ) else {
                 continue;
             };
@@ -182,8 +183,8 @@ fn caption(
     c: &ferritecad_document::SketchConstraint,
     curves: &[ferritecad_document::SketchCurve],
     diameter: bool,
+    units: ferritecad_document::SketchUnits,
 ) -> Option<(ferritecad_document::Point2, String, bool)> {
-    use crate::sketch::dimension;
     use ferritecad_document::{Point2, SketchConstraintRule as R};
     let points = c.rule.points();
     let mut locations = points
@@ -220,11 +221,7 @@ fn caption(
         R::EqualLength { .. } => "Eq",
         R::Coincident { .. } => return Some((anchor, "Coincident".into(), true)),
         R::Distance { distance, .. } => {
-            return Some((
-                anchor,
-                format!("{} mm", dimension::compact(distance.value())),
-                false,
-            ));
+            return Some((anchor, units.length(distance.value()), false));
         }
         R::Radius { radius, .. } => {
             let (prefix, value) = if diameter {
@@ -232,19 +229,10 @@ fn caption(
             } else {
                 ("R", radius.value())
             };
-            return Some((
-                anchor,
-                format!("{prefix} {} mm", dimension::compact(value)),
-                false,
-            ));
+            return Some((anchor, format!("{prefix} {}", units.length(value)), false));
         }
         R::DirectedAngle { angle, .. } => {
-            let angle = ferritecad_document::DirectedAngle::from_radians(angle.value()).ok()?;
-            return Some((
-                anchor,
-                format!("A>B {}°", dimension::compact_degrees(angle)),
-                false,
-            ));
+            return Some((anchor, format!("A>B {}", units.angle(angle.value())), false));
         }
         _ => return None,
     };

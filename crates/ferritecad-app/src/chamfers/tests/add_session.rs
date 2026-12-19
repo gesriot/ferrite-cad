@@ -51,10 +51,10 @@ fn corner_at(e: &mut Editor, at: [f64; 2]) -> (usize, crate::feature_tests::Fixt
     let reading = crate::sketch_facts::read(&e.draft.as_ref().expect("draft").source)
         .expect("fixture reading");
     let corner = crate::feature_tests::fixture_corner(&reading, at);
-    e.set_selected(Ok(crate::feature_facts::PickedEdge {
+    e.set_selected(Some(Ok(crate::feature_facts::PickedEdge {
         reference: corner.reference,
         description: "Fixture edge".into(),
-    }));
+    })));
     (0, corner, "Add selected edge".into())
 }
 

@@ -16,6 +16,8 @@ struct Typed {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    body_label: String,
+    labels: crate::edge_selection::Labels,
     source: PathBuf,
     version: DocumentVersion,
     choice: FilletChoice,
@@ -83,11 +85,15 @@ pub(crate) struct Editor {
     can_apply: bool,
     unsaved: bool,
     outcome: String,
+    dismissed: bool,
 }
 
 impl Editor {
-    pub(crate) fn set_selected(&mut self, selected: std::result::Result<PickedEdge, String>) {
-        self.selected = Some(selected);
+    pub(crate) fn set_selected(
+        &mut self,
+        selected: Option<std::result::Result<PickedEdge, String>>,
+    ) {
+        self.selected = selected;
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -134,6 +140,9 @@ impl Editor {
         (self.can_begin_radius, self.can_apply, self.unsaved)
     }
     pub(crate) fn set_outcome(&mut self, outcome: &str) {
+        if self.outcome != outcome {
+            self.dismissed = false;
+        }
         self.outcome = outcome.to_owned();
     }
     pub(crate) fn take_apply_request(&mut self) -> Option<EditRequest> {
@@ -200,6 +209,8 @@ impl Editor {
             ..Default::default()
         };
         self.draft = Some(Draft {
+            body_label: source.body_label(body),
+            labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
             choice: choice.clone(),
@@ -257,7 +268,7 @@ impl Editor {
             .default_width(600.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() {
+                if !self.outcome.is_empty() && !self.dismissed {
                     ui.label(format!("Document: {}", self.outcome));
                 }
                 ui.label(
@@ -272,17 +283,21 @@ impl Editor {
                     }
                     ui.horizontal(|ui| {
                         ui.label("New radius (mm):");
-                        ui.add(
+                        if ui.add(
                             egui::TextEdit::singleline(&mut draft.typed)
                                 .id_salt("fillet-new-radius")
                                 .char_limit(32)
                                 .desired_width(110.),
-                        );
+                        ).changed() {
+                            draft.refusal = None;
+                            self.dismissed = true;
+                        }
                     });
                     let valid = draft.radius(&draft.typed);
                     let differs = valid.as_ref().is_ok_and(|r| *r != saved.expression.value());
                     if ui.add_enabled(self.can_apply && differs && valid.is_ok(),
                         egui::Button::new("Apply radius")).clicked() {
+                        self.dismissed = false;
                         self.pending_apply = Some(EditRequest {
                             source: draft.source.clone(),
                             expected: draft.version,
@@ -365,34 +380,43 @@ impl Editor {
             .default_width(600.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() {
+                if !self.outcome.is_empty() && !self.dismissed {
                     ui.label(format!("Document: {}", self.outcome));
                 }
                 ui.label("Select an edge in the viewport, then add it to this list.");
                 ui.small(format!(
                     "Body {} · {}",
-                    target.body,
+                    draft.body_label,
                     crate::sessions::shown_as(&draft.source)
                 ));
                 ui.add_enabled_ui(!running, |ui| {
                     if ui.button("Cancel fillet draft").clicked() {
                         cancel = true;
                     }
-                    crate::edge_selection::draw(
+                    if crate::edge_selection::draw(
                         ui,
                         crate::edge_selection::Kind::Edge,
                         &mut draft.typed.edges,
                         self.selected.as_ref(),
                         &mut draft.refusal,
-                    );
+                        &draft.labels,
+                    ) {
+                        self.dismissed = true;
+                    }
                     ui.horizontal(|ui| {
                         ui.label("Radius (mm):");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut draft.typed.radius)
-                                .id_salt("fillet-radius")
-                                .char_limit(32)
-                                .desired_width(110.),
-                        );
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut draft.typed.radius)
+                                    .id_salt("fillet-radius")
+                                    .char_limit(32)
+                                    .desired_width(110.),
+                            )
+                            .changed()
+                        {
+                            draft.refusal = None;
+                            self.dismissed = true;
+                        }
                     });
                     // §30J: into the open document, no file name; the current
                     // selected edges and valid radius, even before confirming the draft.
@@ -405,6 +429,7 @@ impl Editor {
                         .clicked()
                     {
                         let fillet = valid.as_ref().expect("validated draft");
+                        self.dismissed = false;
                         self.pending_add = Some(EditRequest {
                             source: draft.source.clone(),
                             expected: draft.version,

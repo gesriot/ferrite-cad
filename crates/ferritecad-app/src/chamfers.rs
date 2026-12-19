@@ -64,6 +64,8 @@ impl<T: Clone + PartialEq> History<T> {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    body_label: String,
+    labels: crate::edge_selection::Labels,
     source: PathBuf,
     version: DocumentVersion,
     choice: ChamferChoice,
@@ -144,11 +146,15 @@ pub(crate) struct Editor {
     can_apply: bool,
     unsaved: bool,
     outcome: String,
+    dismissed: bool,
 }
 
 impl Editor {
-    pub(crate) fn set_selected(&mut self, selected: std::result::Result<PickedEdge, String>) {
-        self.selected = Some(selected);
+    pub(crate) fn set_selected(
+        &mut self,
+        selected: Option<std::result::Result<PickedEdge, String>>,
+    ) {
+        self.selected = selected;
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -188,6 +194,9 @@ impl Editor {
         (self.can_begin_distance, self.can_apply, self.unsaved)
     }
     pub(crate) fn set_outcome(&mut self, outcome: &str) {
+        if self.outcome != outcome {
+            self.dismissed = false;
+        }
         self.outcome = outcome.to_owned();
     }
     pub(crate) fn take_apply_request(&mut self) -> Option<EditRequest> {
@@ -264,6 +273,8 @@ impl Editor {
             ..Default::default()
         };
         self.draft = Some(Draft {
+            body_label: source.body_label(body),
+            labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
             choice: choice.clone(),
@@ -321,7 +332,7 @@ impl Editor {
             .default_width(600.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() {
+                if !self.outcome.is_empty() && !self.dismissed {
                     ui.label(format!("Document: {}", self.outcome));
                 }
                 ui.label(
@@ -340,12 +351,18 @@ impl Editor {
                     }
                     ui.horizontal(|ui| {
                         ui.label("New distance (mm):");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut draft.typed)
-                                .id_salt("chamfer-new-distance")
-                                .char_limit(32)
-                                .desired_width(110.),
-                        );
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut draft.typed)
+                                    .id_salt("chamfer-new-distance")
+                                    .char_limit(32)
+                                    .desired_width(110.),
+                            )
+                            .changed()
+                        {
+                            draft.refusal = None;
+                            self.dismissed = true;
+                        }
                     });
                     // §30H: the current text, judged by the document's own rule,
                     // applied to the open document without a prior confirmation.
@@ -359,6 +376,7 @@ impl Editor {
                         .clicked()
                         && let Ok(distance_mm) = valid.as_ref()
                     {
+                        self.dismissed = false;
                         self.pending_apply = Some(EditRequest {
                             source: draft.source.clone(),
                             expected: draft.version,
@@ -402,6 +420,7 @@ impl Editor {
                             && let Some(state) = draft.history.undo()
                         {
                             draft.typed = state.clone();
+                            self.dismissed = true;
                             draft.refusal = None;
                         }
                         if ui
@@ -413,6 +432,7 @@ impl Editor {
                             && let Some(state) = draft.history.redo()
                         {
                             draft.typed = state.clone();
+                            self.dismissed = true;
                             draft.refusal = None;
                         }
                     });
@@ -490,34 +510,43 @@ impl Editor {
             .default_width(600.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() {
+                if !self.outcome.is_empty() && !self.dismissed {
                     ui.label(format!("Document: {}", self.outcome));
                 }
                 ui.label("Select an edge in the viewport, then add it to this list.");
                 ui.small(format!(
                     "Body {} · {}",
-                    target.body,
+                    draft.body_label,
                     crate::sessions::shown_as(&draft.source)
                 ));
                 ui.add_enabled_ui(!running, |ui| {
                     if ui.button("Cancel chamfer draft").clicked() {
                         cancel = true;
                     }
-                    crate::edge_selection::draw(
+                    if crate::edge_selection::draw(
                         ui,
                         crate::edge_selection::Kind::Edge,
                         &mut draft.typed.edges,
                         self.selected.as_ref(),
                         &mut draft.refusal,
-                    );
+                        &draft.labels,
+                    ) {
+                        self.dismissed = true;
+                    }
                     ui.horizontal(|ui| {
                         ui.label("Distance (mm):");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut draft.typed.distance)
-                                .id_salt("chamfer-distance")
-                                .char_limit(32)
-                                .desired_width(110.),
-                        );
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut draft.typed.distance)
+                                    .id_salt("chamfer-distance")
+                                    .char_limit(32)
+                                    .desired_width(110.),
+                            )
+                            .changed()
+                        {
+                            draft.refusal = None;
+                            self.dismissed = true;
+                        }
                     });
                     // Into the open document, no file name; the current selection
                     // and valid distance, whether or not the draft was confirmed.
@@ -530,6 +559,7 @@ impl Editor {
                         .clicked()
                     {
                         let chamfer = valid.as_ref().expect("validated draft");
+                        self.dismissed = false;
                         self.pending_add = Some(EditRequest {
                             source: draft.source.clone(),
                             expected: draft.version,
@@ -561,6 +591,7 @@ impl Editor {
                             && let Some(state) = draft.history.undo()
                         {
                             draft.typed = state.clone();
+                            self.dismissed = true;
                             draft.refusal = None;
                         }
                         if ui
@@ -572,6 +603,7 @@ impl Editor {
                             && let Some(state) = draft.history.redo()
                         {
                             draft.typed = state.clone();
+                            self.dismissed = true;
                             draft.refusal = None;
                         }
                     });

@@ -313,10 +313,8 @@ fn assert_refusal(f: &Drawing, change: EditChange, reason: &str) {
     assert_eq!(
         result["error"]["message"],
         format!(
-            "Drawing ({0}): edit would leave features unbuilt:\n\
-             {0}: constraint problem: arc {1} {reason}\n",
-            f.sketch,
-            id(0)
+            "edit would leave features unbuilt:\n\
+             constraint problem: Sketch \"Drawing\": Arc 1 {reason}\n"
         )
     );
 }
@@ -393,8 +391,7 @@ fn the_rebuild_uses_the_documents_linear_tolerance() -> TestResult {
         let report = built.report();
         assert_eq!(report.failed.len(), 1);
         let message = format!(
-            "constraint problem: arc {} collapsed to a {reason} at or below the linear tolerance",
-            id(0)
+            "constraint problem: Sketch \"Drawing\": Arc 1 collapsed to a {reason} at or below the linear tolerance"
         );
         assert_eq!(report.failed[0].message, message);
         built.release_all(&mut k);

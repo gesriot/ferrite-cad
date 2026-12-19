@@ -84,6 +84,7 @@ impl Subject {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    body_label: String,
     source: PathBuf,
     version: DocumentVersion,
     subject: Subject,
@@ -199,6 +200,7 @@ impl Editor {
         self.open(
             path,
             source,
+            body,
             Subject::Add(Box::new(choice.clone())),
             Numbers::default(),
         )
@@ -235,13 +237,20 @@ impl Editor {
                 .unwrap_or_default(),
             through_all: saved.extent == CutExtent::ThroughAll,
         };
-        self.open(path, source, Subject::Edit(Box::new(choice.clone())), typed)
+        self.open(
+            path,
+            source,
+            saved.body,
+            Subject::Edit(Box::new(choice.clone())),
+            typed,
+        )
     }
 
     fn open(
         &mut self,
         path: &Path,
         source: &ExtrudeEditSource,
+        body: ObjectId,
         subject: Subject,
         typed: Numbers,
     ) -> bool {
@@ -251,6 +260,7 @@ impl Editor {
         self.draft = Some(Draft {
             source: path.to_path_buf(),
             version: source.version,
+            body_label: source.body_label(body),
             subject,
             initial: typed.clone(),
             typed,
@@ -330,7 +340,7 @@ impl Editor {
                 );
                 ui.small(format!(
                     "Body {} · plane {} · {}",
-                    shown.body,
+                    draft.body_label,
                     shown.plane,
                     crate::sessions::shown_as(&draft.source)
                 ));
@@ -546,7 +556,6 @@ pub(crate) fn part_outline(boundary: &[[f64; 2]]) -> String {
 /// never recomputed here.
 #[derive(Debug, Clone)]
 struct Shown {
-    body: ObjectId,
     plane: ObjectId,
     boundary: Vec<[f64; 2]>,
     height_mm: f64,
@@ -573,7 +582,6 @@ impl Subject {
             Self::Add(choice) => {
                 let target = choice.target.as_ref()?;
                 Some(Shown {
-                    body: target.body,
                     plane: target.plane,
                     boundary: target.boundary.clone(),
                     height_mm: target.height_mm,
@@ -584,7 +592,6 @@ impl Subject {
             Self::Edit(choice) => {
                 let saved = choice.saved.as_ref()?;
                 Some(Shown {
-                    body: saved.body,
                     plane: saved.plane,
                     boundary: saved.boundary.clone(),
                     height_mm: saved.height_mm,

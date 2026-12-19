@@ -95,11 +95,9 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
         };
         assert_eq!(
             message,
-            &format!(
-                "unsupported: sketch {sketch} carries 3 constraint(s) and this build did not \
+            "unsupported: Sketch \"Drawing\" carries 3 constraint(s) and this build did not \
                  link planegcs, so FerriteCAD has no sketch solver; build it with \
                  tools/build-planegcs.sh and point FCAD_PLANEGCS_DIR at the result"
-            )
         );
         assert_eq!(w.sessions.tab(), tab);
         assert_eq!(w.tabs.count(), count);
@@ -123,7 +121,6 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     let row = (sketch, None, None);
     assert_eq!(actions(source, row), [ModelEdit::Sketch]);
     assert!(w.scene.sketches.presentation(source, sketch).is_none());
-    let words = |r| format!("Radius: curve {circle_id} has radius {r} mm");
     let note = &source
         .model_tree
         .rows
@@ -133,19 +130,9 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
         .note;
     assert_eq!(
         note,
-        &format!(
-            "Constraint conflict: {} ({three}); {} ({four})",
-            words(3),
-            words(4)
-        )
+        "Constraint conflict: Radius 3 mm on Circle 1; Radius 4 mm on Circle 1"
     );
-    let diagnosis = format!(
-        "constraint problem: this sketch's constraints cannot all hold at once; the solver \
-         cannot satisfy constraint {three}, constraint {four} together with the rest\n\
-         {three}: {}\n{four}: {}",
-        words(3),
-        words(4)
-    );
+    let diagnosis = "constraint problem: Sketch \"Drawing\" has constraints that disagree: Radius 3 mm on Circle 1, Radius 4 mm on Circle 1";
     let calls = || draft::SOLVES.with(|n| n.get());
     let before_open = calls();
     enter(&mut w, sketch, ModelEdit::Sketch);
@@ -160,7 +147,7 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     assert!(d.state.report.is_none() && d.undo.is_empty() && d.redo.is_empty());
     assert_eq!(d.message, diagnosis);
     let mut ui = Ui::new(&mut w);
-    assert!(text(&ui.settle(&mut w)).contains(&diagnosis));
+    assert!(text(&ui.settle(&mut w)).contains(&diagnosis.to_owned()));
     assert_eq!(calls(), before_open + 1);
     click_label(&mut w, &mut ui, horizontal);
     let state = draft(&w).state.clone();

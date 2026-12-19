@@ -374,8 +374,8 @@ fn native_edit_shell_repairs_an_unknown_saved_face() {
     let mut w = f.saved(unknown, constant(2.));
     let mut ui = Ui::new(&mut w);
     assert!(text(&ui.settle(&mut w)).contains(&format!(
-        "{} · {}",
-        unknown.meaning.producer, unknown.meaning.digest
+        "Extrude · face {:.6}",
+        unknown.meaning.digest.to_string()
     )));
     ui.press(&mut w, "Remove face", false);
     pick(&mut w, &mut ui, f.top);
@@ -410,6 +410,9 @@ fn native_too_thick_wall_shows_the_exact_cli_refusal_and_keeps_the_form() {
     let shown = format!("Could not apply the change: {reason}");
     assert_eq!(w.sessions.status, shown);
     assert!(text(&ui.settle(&mut w)).contains(&shown));
+    assert!(w.creates.sketch.shells.active());
+    ui.type_value(&mut w, "16", "2");
+    assert!(!text(&ui.settle(&mut w)).contains(&shown));
     assert!(w.creates.sketch.shells.active());
     assert_eq!(version(&w), old);
 }

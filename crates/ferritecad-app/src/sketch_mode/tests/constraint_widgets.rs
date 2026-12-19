@@ -728,7 +728,13 @@ fn angle_is_measured_in_pick_order_and_set_accepts_degrees() {
     };
     assert_eq!(angle.value(), 30.0_f64.to_radians());
     // The field reads the stored radians back as the degrees typed, not 29.999999999999996.
-    assert!(text(&ui.settle(&mut w)).iter().any(|s| s == "30"));
+    let words = text(&ui.settle(&mut w));
+    assert!(words.iter().any(|s| s == "30"));
+    assert!(
+        words
+            .iter()
+            .any(|s| s == "Directed angle 30° from Line 2 to Line 1")
+    );
     let ask = finish(&mut w, &mut ui);
     assert!(apply(&mut w, ask));
 }
@@ -826,6 +832,45 @@ fn draft_history_restores_each_saved_marker_removal_and_cancel_discards_both() {
     assert_eq!(super::window::version(&w), accepted);
     assert_eq!(std::fs::read(&f.path).expect("source bytes"), original);
     assert!(!w.sessions.can_undo());
+}
+
+#[test]
+fn deleting_an_unconstrained_line_renumbers_the_repeated_dimension_without_a_solve() {
+    if !native() {
+        return;
+    }
+    let lines = [0., 6., 12., 18.].map(|y| line([-20., y], [20., y]));
+    let third = lines[2].id;
+    let mut f = fixtures::Drawing::new(Vec::from(lines), false);
+    let changes = [(); 2].map(|_| EditChange::AddConstraint {
+        sketch: f.sketch,
+        constraint: SketchConstraint {
+            id: StableEntityId::new(),
+            rule: SketchConstraintRule::Distance {
+                a: SketchPointRef::new(third, SketchPointSelector::Start),
+                b: SketchPointRef::new(third, SketchPointSelector::End),
+                distance: ferritecad_document::Expression::constant(40.).expect("width"),
+            },
+        },
+    });
+    f.doc.write_changes(&changes).expect("save dimension twice");
+    let mut w = open(&f.path, Drawn::Native);
+    enter(&mut w, f.sketch, ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    let mut expected = super::window::draft(&w).state.clone();
+    let label = |n| format!("Redundant: Distance 40 mm between Line {n} start and Line {n} end");
+    assert!(text(&ui.settle(&mut w)).contains(&label(3)));
+    click(&mut w, point(0., 6.), false);
+    let calls = draft::SOLVES.with(|n| n.get());
+    ui.press(&mut w, "Delete", true);
+    assert_eq!(draft::SOLVES.with(|n| n.get()), calls);
+    expected.curves.remove(1);
+    let after = &super::window::draft(&w).state;
+    assert_eq!(after.curves, expected.curves);
+    assert_eq!(after.constraints, expected.constraints);
+    assert!(text(&ui.settle(&mut w)).contains(&label(2)));
+    ui.press(&mut w, "Undo", true);
+    assert!(text(&ui.settle(&mut w)).contains(&label(3)));
 }
 
 #[test]
@@ -968,8 +1013,26 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, f.sketch, ModelEdit::Sketch);
     let mut ui = Ui::new(&mut w);
+    let details = |ui: &mut Ui, w: &mut Window, id: StableEntityId| {
+        let words = text(&ui.settle(w));
+        let row = words
+            .iter()
+            .position(|word| word == "Details")
+            .expect("Details");
+        assert_eq!(words[row + 2], id.to_string(), "{words:?}");
+        words[row + 1].clone()
+    };
+    click(&mut w, point(-5., 0.), false);
+    assert_eq!(details(&mut ui, &mut w, a.curve), "Line 1 start");
     click(&mut w, point(0., 0.), false);
+    assert_eq!(details(&mut ui, &mut w, a.curve), "Line 1");
     press_rule(&mut ui, &mut w, "Distance");
+    let repeated = "Distance 10 mm between Line 1 start and Line 1 end";
+    let words = text(&ui.settle(&mut w));
+    assert!(
+        words.contains(&format!("Redundant: {repeated}")),
+        "{words:?}"
+    );
     let before = w
         .creates
         .sketch
@@ -988,6 +1051,8 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
         .expect("open draft")
         .undo
         .clone();
+    let label = details(&mut ui, &mut w, before.constraints[1].id);
+    assert_eq!(label, repeated);
     // Read the exact diagnostic and typed blame from the evaluator for these rule UUIDs.
     let mut candidate = f.saved();
     candidate.constraints = before.constraints.clone();
@@ -995,14 +1060,19 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     let refusal =
         ferritecad_eval::solve_sketch(&candidate, f.sketch).expect_err("inconsistent lengths");
     let blame = ferritecad_eval::SketchConflict::of(&refusal).expect("typed conflict");
-    let mut expected = refusal.to_string();
-    for c in blame.constraints() {
-        expected.push_str(&format!(
-            "\n{}: {}",
-            c.id(),
-            crate::describe_constraint(c.rule())
-        ));
-    }
+    assert_eq!(
+        blame
+            .constraints()
+            .iter()
+            .map(|c| c.id())
+            .collect::<Vec<_>>(),
+        candidate
+            .constraints
+            .iter()
+            .map(|c| c.id)
+            .collect::<Vec<_>>()
+    );
+    let expected = "constraint problem: Sketch \"Drawing\" has constraints that disagree: Distance 10 mm between Line 1 start and Line 1 end, Distance 12 mm between Line 1 start and Line 1 end";
     ui.type_value(&mut w, "10", "12");
     ui.press(&mut w, "Set", false);
     let d = w
@@ -1013,6 +1083,7 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
         .as_ref()
         .expect("open draft");
     assert_eq!(d.message, expected);
+    assert!(d.message.contains(&label));
     assert_eq!(d.state, before);
     assert_eq!(d.undo, history);
     ui.press(&mut w, "Undo", true);

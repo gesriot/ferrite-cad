@@ -577,7 +577,7 @@ fn a_contradictory_drawing_reports_the_same_named_rules_at_drag_start_as_on_rebu
         ferritecad_eval::solve_sketch(&stated, draft.sketch).expect_err("conflicting fixes");
     let facts = ferritecad_eval::SketchConflict::of(&failure).expect("named conflicting rules");
     assert!(!facts.constraints().is_empty());
-    let expected = draft::solve_message(&failure);
+    let expected = draft::solve_message(failure, &draft.name);
     let before = draft.state.clone();
     reset();
     press(&mut w, point(10., 0.));
