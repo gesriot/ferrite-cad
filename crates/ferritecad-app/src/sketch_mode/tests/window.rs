@@ -240,6 +240,7 @@ fn widgets_circle_point_construction_selection_delete_and_draft_history_own_keys
         assert_eq!(
             crate::document_command(
                 &winit::keyboard::Key::Character("z".into()),
+                winit::keyboard::KeyCode::KeyZ.into(),
                 Some("z"),
                 primary,
                 false,

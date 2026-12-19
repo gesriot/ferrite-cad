@@ -61,9 +61,11 @@ mod recoveries;
 mod restores;
 mod sessions;
 mod shells;
+mod shortcuts;
 mod sketch;
 mod sketch_facts;
 mod sketch_mode;
+use shortcuts::{Shortcut, Stroke};
 mod sweeps;
 mod tabs;
 mod workspace;
@@ -3003,33 +3005,51 @@ impl ApplicationHandler<AppEvent> for App {
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
             }
-            // The document's own commands. Matched before the single-letter view
-            // keys so a Ctrl/Cmd chord is never also a view command, and with the
-            // interface's claim on the keyboard passed in so Undo in a text field
-            // stays the field's.
             WindowEvent::KeyboardInput { ref event, .. }
-                if event.state == ElementState::Pressed
-                    && !self.tabs.closing_form()
-                    && !self.tabs.quitting()
-                    && self.model_confirmation.is_none()
-                    && document_command(
-                        &event.logical_key,
-                        event.text_with_all_modifiers(),
-                        self.modifiers,
-                        response.consumed,
-                    )
-                    .is_some() =>
+                if event.state == ElementState::Pressed =>
             {
-                match document_command(
-                    &event.logical_key,
-                    event.text_with_all_modifiers(),
-                    self.modifiers,
-                    response.consumed,
+                let stroke = Stroke {
+                    logical: &event.logical_key,
+                    physical: event.physical_key,
+                    text: event.text_with_all_modifiers(),
+                    modifiers: self.modifiers,
+                    claimed: response.consumed,
+                };
+                match stroke.resolve(
+                    &self.tabs,
+                    self.model_confirmation.is_some(),
+                    self.can_open(),
+                    self.can_leave_tab(),
+                    &self.sessions,
                 ) {
-                    Some(DocumentCommand::Save) => self.save_document(),
-                    Some(DocumentCommand::SaveAs) => self.ask_where_to_save_as(),
-                    Some(DocumentCommand::Undo) => self.move_document(true),
-                    Some(DocumentCommand::Redo) => self.move_document(false),
+                    Some(Shortcut::Document(command)) => match command {
+                        DocumentCommand::New => self.begin_new(),
+                        DocumentCommand::Open => self.ask_for_a_document(),
+                        DocumentCommand::Close => self.close_tab(self.sessions.tab()),
+                        DocumentCommand::Save => self.save_document(),
+                        DocumentCommand::SaveAs => self.ask_where_to_save_as(),
+                        DocumentCommand::Undo => self.move_document(true),
+                        DocumentCommand::Redo => self.move_document(false),
+                    },
+                    Some(Shortcut::View(action)) => match action {
+                        Requested::FrameSelection => self.frame_selection(),
+                        Requested::FrameScene => self.frame_whole_scene(),
+                        Requested::Hide => self.hide_chosen(),
+                        Requested::Isolate => self.isolate_chosen(),
+                        Requested::ShowAll => self.show_everything(),
+                        Requested::Projection => self.swap_projection(),
+                    },
+                    Some(Shortcut::Look(view)) => {
+                        let editable =
+                            sketch_mode::input_editable(&self.creates, &self.edits, &self.sessions);
+                        self.creates.sketch.viewport.route(
+                            &mut self.input,
+                            ViewportEvent::Look(view),
+                            false,
+                            editable,
+                            self.modifiers.shift_key(),
+                        );
+                    }
                     None => {}
                 }
             }
@@ -3765,27 +3785,6 @@ impl ApplicationHandler<AppEvent> for App {
                     }
                 }
             }
-            // Asked for by name rather than translated into a camera event:
-            // where to go depends on what the picture says is chosen, and the
-            // reducer is handed the answer rather than asked to find it.
-            WindowEvent::KeyboardInput { ref event, .. }
-                if event.state == ElementState::Pressed
-                    && requested(&event.logical_key, response.consumed).is_some() =>
-            {
-                // Which action a key asks for is decided by `requested`, where
-                // it can be exercised without a window; this arm only carries
-                // out the answer.
-                match requested(&event.logical_key, response.consumed) {
-                    Some(Requested::FrameSelection) => self.frame_selection(),
-                    Some(Requested::FrameScene) => self.frame_whole_scene(),
-                    Some(Requested::Hide) => self.hide_chosen(),
-                    Some(Requested::Isolate) => self.isolate_chosen(),
-                    Some(Requested::ShowAll) => self.show_everything(),
-                    Some(Requested::Projection) => self.swap_projection(),
-                    None => {}
-                }
-            }
-
             other => {
                 // A double tap is the one gesture that has to know what is on
                 // screen before it can say where to look, so it takes the
@@ -5706,11 +5705,6 @@ fn translate(event: &WindowEvent) -> Vec<ViewportEvent> {
                 radians: delta.to_radians(),
             }]
         }
-        WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-            named_view(&event.logical_key)
-                .map(|view| vec![ViewportEvent::Look(view)])
-                .unwrap_or_default()
-        }
         WindowEvent::Focused(false) => vec![ViewportEvent::GestureCancelled],
         // The pointer is somewhere else entirely, so nothing is under it. A
         // highlight left behind would claim it still was.
@@ -5831,6 +5825,9 @@ fn button_of(button: MouseButton) -> Option<PointerButton> {
 /// A command on the open document, reached by a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DocumentCommand {
+    New,
+    Open,
+    Close,
     Save,
     SaveAs,
     Undo,
@@ -5839,13 +5836,10 @@ enum DocumentCommand {
 
 /// Which document command a key chord asks for, if any.
 ///
-/// The platform's usual chords: Cmd on macOS, Ctrl elsewhere, with S for Save,
-/// Shift+S for Save As, Z for Undo and Shift+Z (or Ctrl+Y off macOS) for Redo.
-/// Undo and Redo are not taken while the interface has the keyboard, because a
-/// focused text field has an Undo of its own and the user typing in it means that
-/// one. Save and Save As are not text commands and are taken regardless.
+/// Text fields own Undo and Redo while focused. File commands still reach the window.
 fn document_command(
     key: &Key,
+    physical: winit::keyboard::PhysicalKey,
     text_with_modifiers: Option<&str>,
     modifiers: winit::keyboard::ModifiersState,
     claimed_by_ui: bool,
@@ -5858,38 +5852,27 @@ fn document_command(
     if !primary || modifiers.alt_key() {
         return None;
     }
-    let Key::Character(logical_text) = key else {
-        return None;
-    };
-    // macOS maps Command chords through the active layout's command mapping.
-    // For example, Russian logical ы/я have Command text s/z. Respect the OS's
-    // mapping (also for Dvorak) rather than guessing a US physical-key location.
-    // Ctrl text on other platforms can be a control character, so keep their
-    // logical key path unchanged.
-    let text = if cfg!(target_os = "macos") {
-        text_with_modifiers.unwrap_or(logical_text.as_str())
-    } else {
-        logical_text.as_str()
-    };
+    let text = shortcuts::document_letter(key, physical, text_with_modifiers)?;
     let shift = modifiers.shift_key();
-    if text.eq_ignore_ascii_case("s") {
-        return Some(if shift {
-            DocumentCommand::SaveAs
-        } else {
-            DocumentCommand::Save
-        });
+    match (text, shift) {
+        ('n', false) => return Some(DocumentCommand::New),
+        ('o', false) => return Some(DocumentCommand::Open),
+        ('w', false) => return Some(DocumentCommand::Close),
+        ('s', false) => return Some(DocumentCommand::Save),
+        ('s', true) => return Some(DocumentCommand::SaveAs),
+        _ => {}
     }
     if claimed_by_ui {
         return None;
     }
-    if text.eq_ignore_ascii_case("z") {
+    if text == 'z' {
         return Some(if shift {
             DocumentCommand::Redo
         } else {
             DocumentCommand::Undo
         });
     }
-    if !cfg!(target_os = "macos") && !shift && text.eq_ignore_ascii_case("y") {
+    if !cfg!(target_os = "macos") && !shift && text == 'y' {
         return Some(DocumentCommand::Redo);
     }
     None
@@ -18271,6 +18254,16 @@ mod tests {
             Mods::CONTROL
         } else {
             Mods::SUPER
+        };
+        // An unrelated physical key keeps these checks about logical and Command text.
+        let document_command = |key: &Key, text: Option<&str>, modifiers, claimed| {
+            super::document_command(
+                key,
+                winit::keyboard::KeyCode::KeyB.into(),
+                text,
+                modifiers,
+                claimed,
+            )
         };
         let key = |c: &str| Key::Character(c.into());
 
