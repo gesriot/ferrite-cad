@@ -280,6 +280,18 @@ pub enum EditChange {
         /// Saved geometry and identity to append.
         curve: crate::SketchCurve,
     },
+    /// Remove the portion between the intersections enclosing this sketch-space pick.
+    TrimCurve {
+        sketch: ObjectId,
+        curve: StableEntityId,
+        point: crate::Point2,
+    },
+    /// Continue one end to the nearest target in the drawing.
+    ExtendCurve {
+        sketch: ObjectId,
+        curve: StableEntityId,
+        end: crate::SketchPointSelector,
+    },
     /// Remove exactly one curve; final sketch validation protects its constraints.
     RemoveCurve {
         /// Sketch containing the curve.
@@ -548,6 +560,8 @@ impl EditChange {
             | Self::SetFaces { .. }
             | Self::SetEndCondition { .. }
             | Self::AddCurve { .. }
+            | Self::TrimCurve { .. }
+            | Self::ExtendCurve { .. }
             | Self::RemoveCurve { .. }
             | Self::SetConstruction { .. }
             | Self::SetCurveGeometry { .. }
@@ -601,6 +615,8 @@ impl EditChange {
             | Self::AddSketch { object, .. }
             | Self::AddFeature { object, .. } => *object,
             Self::AddCurve { sketch, .. }
+            | Self::TrimCurve { sketch, .. }
+            | Self::ExtendCurve { sketch, .. }
             | Self::RemoveCurve { sketch, .. }
             | Self::SetConstruction { sketch, .. }
             | Self::SetCurveGeometry { sketch, .. }
@@ -859,6 +875,8 @@ impl EditChange {
             | Self::SetEndCondition { .. }
             | Self::SetExpression { .. }
             | Self::AddCurve { .. }
+            | Self::TrimCurve { .. }
+            | Self::ExtendCurve { .. }
             | Self::RemoveCurve { .. }
             | Self::SetConstruction { .. }
             | Self::SetCurveGeometry { .. }
@@ -880,6 +898,13 @@ impl EditChange {
                     )));
                 }
                 sketch.curves.push(curve.clone());
+            }
+            Self::TrimCurve { .. } | Self::ExtendCurve { .. } => {
+                (*sketch, _) = self.edit_curve(
+                    sketch,
+                    ferritecad_types::Tolerance::default().linear(),
+                    |_| Ok(None),
+                )?;
             }
             Self::RemoveCurve { curve, .. } => {
                 let index = sketch
@@ -1192,7 +1217,26 @@ impl Document {
     }
 
     /// Apply in request order and write each changed object once in one SQLite transaction.
+    /// Use [Self::write_changes_with_solver] to trim or extend constrained geometry.
     pub fn write_changes(&mut self, changes: &[EditChange]) -> Result<()> {
+        self.write_changes_with_solver(
+            changes,
+            ferritecad_types::Tolerance::default(),
+            |_, _| Ok(None),
+            |_, _, _| {},
+        )
+    }
+
+    /// Solve before and after each trim or extension in request order.
+    /// The report callback sees both sketches so it can name removed rules and new pieces.
+    /// Publish these reports only after the transaction succeeds.
+    pub fn write_changes_with_solver(
+        &mut self,
+        changes: &[EditChange],
+        tolerance: ferritecad_types::Tolerance,
+        mut solve: impl FnMut(ObjectId, &crate::Sketch) -> Result<Option<(crate::Sketch, usize)>>,
+        mut report: impl FnMut(&crate::Sketch, &crate::Sketch, crate::CurveEditReport),
+    ) -> Result<()> {
         self.write_reading(|document, writer| {
             let mut candidate = Candidate::read(document)?;
             for change in changes {
@@ -1266,6 +1310,18 @@ impl Document {
                         ..
                     } => {
                         candidate.add_feature(id, *body, name, feature)?;
+                    }
+                    EditChange::TrimCurve { .. } | EditChange::ExtendCurve { .. } => {
+                        candidate.evaluate_parameters()?;
+                        let object = candidate.edit(id)?;
+                        let ObjectPayload::Sketch(sketch) = &mut object.payload else {
+                            return Err(CadError::input(format!("object {id} is not a Sketch")));
+                        };
+                        let (edited, outcome) = change
+                            .edit_curve(sketch, tolerance.linear(), |s| solve(id, s))
+                            .map_err(cannot_edit)?;
+                        report(sketch, &edited, outcome);
+                        *sketch = edited;
                     }
                     EditChange::AddCurve { .. }
                     | EditChange::RemoveCurve { .. }

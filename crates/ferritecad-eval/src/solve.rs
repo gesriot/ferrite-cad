@@ -79,7 +79,7 @@ pub(crate) fn solved(sketch: &Sketch, id: ObjectId) -> Result<Option<(Sketch, Sk
     solved_at(sketch, id, Tolerance::default())
 }
 
-pub(crate) fn solved_at(
+pub fn solved_at(
     sketch: &Sketch,
     id: ObjectId,
     tolerance: Tolerance,

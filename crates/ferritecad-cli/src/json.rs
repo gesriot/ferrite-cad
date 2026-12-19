@@ -358,7 +358,32 @@ struct Feature {
 }
 
 #[derive(Serialize)]
+struct CurveEdit {
+    sketch_id: ObjectId,
+    curve_id: StableEntityId,
+    removed_constraints: Vec<StableEntityId>,
+    written_curves: Vec<StableEntityId>,
+    degrees_of_freedom_before: usize,
+    degrees_of_freedom_after: usize,
+}
+
+impl From<ferritecad_document::CurveEditReport> for CurveEdit {
+    fn from(report: ferritecad_document::CurveEditReport) -> Self {
+        Self {
+            sketch_id: report.sketch_id,
+            curve_id: report.curve_id,
+            removed_constraints: report.removed_constraints,
+            written_curves: report.written_curves,
+            degrees_of_freedom_before: report.degrees_of_freedom_before,
+            degrees_of_freedom_after: report.degrees_of_freedom_after,
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub struct Edited {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    curve_edits: Vec<CurveEdit>,
     rebuild: ferritecad_eval::RebuildReport,
     destination: PathBuf,
     document_id: DocumentId,
@@ -367,6 +392,11 @@ pub struct Edited {
 impl From<ferritecad_jobs::EditedDocument> for Edited {
     fn from(edited: ferritecad_jobs::EditedDocument) -> Self {
         Self {
+            curve_edits: edited
+                .curve_edits
+                .into_iter()
+                .map(CurveEdit::from)
+                .collect(),
             rebuild: edited.rebuild,
             destination: edited.destination,
             document_id: edited.version.document_id,

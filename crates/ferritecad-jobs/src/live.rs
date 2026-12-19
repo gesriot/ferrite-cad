@@ -98,6 +98,7 @@ where
         context.check_cancelled()?;
         let mut meshes = None;
         let mut scene = None;
+        let mut curve_edits = Vec::new();
         let step = ticket.run_from_snapshot(|source, destination| {
             let baseline = source.rebuild_facts().ok_or_else(|| {
                 CadError::input("load the session picture before editing its model")
@@ -133,11 +134,12 @@ where
                 &mut run,
             );
             scene = run.scene.take();
-            result.map(|_| ())
+            result.map(|edited| curve_edits = edited.curve_edits)
         });
         let mut step = step.inspect_err(|_| self.discard())?;
         let scene = scene.expect("prepared candidate scene");
         self.stage(step.snapshot(), &scene, meshes.expect("prepared meshes"))?;
+        step.curve_edits = curve_edits;
         step.scene = Some(Box::new(scene));
         Ok(step)
     }
@@ -299,6 +301,13 @@ pub struct PendingRevision<'a, K: GeometryKernel, R> {
 impl<K: GeometryKernel, R> PendingRevision<'_, K, R> {
     pub fn scene(&self) -> &LoadedScene {
         &self.next.as_ref().expect("pending revision").1
+    }
+
+    pub fn curve_edits(&self) -> &[ferritecad_document::CurveEditReport] {
+        match &self.next.as_ref().expect("pending revision").0 {
+            Change::Edit(step) => step.curve_edits(),
+            Change::Move(_) => &[],
+        }
     }
 
     pub fn snapshot(&self) -> &crate::Snapshot {
