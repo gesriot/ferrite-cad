@@ -5,6 +5,9 @@ Select geometry in the drawing, using Shift-click for each additional operand.
 A disabled button explains which selection it needs. Adding a constraint selects
 its marker or dimension. Select the operands again to add another.
 
+Details shows the selected item’s label above its UUID. Labels follow storage order
+within each curve kind and can shift after a deletion, so always use UUIDs for references.
+
 ## Rules and CLI fields
 
 The table lists the buttons and the matching `rule` object in an `add_constraint`
@@ -22,6 +25,7 @@ arc between its ends for a radius.
 | Rule | Window selection and button | Meaning | CLI kind and fields |
 | --- | --- | --- | --- |
 | Coincident | Two handles, **Coincident** | Keep the two positions together. Two circle centres can be concentric. | `coincident`: points `a`, `b` |
+| PointOnCurve | CLI only | Keep the point on the infinite line or full supporting circle. | `point_on_curve` with point reference `point` and target UUID `curve` |
 | Fixed | One handle, **Fix** | Hold the point at its current solved X and Y. Fixing a circle centre leaves its radius free. | `fixed`: `point`, lengths `x`, `y` |
 | Distance | Two handles or one line, **Distance** | Hold their Euclidean distance. One line supplies its own start and end. | `distance`: points `a`, `b`, length `distance` |
 | Horizontal | Two handles or one line, **Horizontal** | Keep the same sketch Y. | `horizontal`: points `a`, `b` |
@@ -35,6 +39,14 @@ arc between its ends for a radius.
 | Tangent | Two supporting curves or two endpoints, **Tangent** | Make two supporting curves tangent or join two ends smoothly. | `tangent` with curve UUIDs `curve_a`, `curve_b` or end points `a`, `b` |
 | Symmetric | Two points and an axis line, **Symmetric** | Reflect one point into the other across the line through the axis. | `symmetric` with points `a`, `b` and segment `axis` |
 | Midpoint | A point and a line, **Midpoint** | Place a point halfway between the ends of a segment. | `midpoint` with `point` and `segment` |
+
+For example, the following rule lets a line end slide on a construction arc's
+[full circle](decisions/0031-point-on-curve.md), even past either end of the arc.
+Use `coincident` to keep two specific ends together.
+
+```json
+{"kind":"point_on_curve","point":{"curve":"<line UUID>","at":"end"},"curve":"<arc UUID>"}
+```
 
 The viewport uses each line's stored direction. The CLI can reverse either segment
 by exchanging its ends. Swapping the operands negates the angle; reversing one vector
@@ -81,9 +93,9 @@ prevent the sketch from solving. Independent objects keep building.
 
 ## Values and solver feedback
 
-Select a dimension label, enter **Value** and press **Set** or Enter. Lengths use
-millimetres and angles use degrees. A new dimension starts with the measured draft
-value. Submit the field before changing selection. **Diameter (Ø)** changes how a
+Dimension labels use the document’s display units. Select a label, enter **Value**
+in millimetres or degrees as marked and press **Set** or Enter. A new dimension
+starts with the measured draft value. Submit the field before changing selection. **Diameter (Ø)** changes how a
 radius is displayed and entered. Reopening reads the stored radius in **Radius (R)**.
 A parameter expression is read-only here. Edit its source in [Parameters](expressions.md#in-the-window).
 

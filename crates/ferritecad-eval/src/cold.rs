@@ -600,7 +600,19 @@ fn run<K: GeometryKernel + ?Sized>(
                     })?;
                     // One solve supplies the drawing and the strict profile reading.
                     // A missing profile belongs to its consumer, not to the drawing.
-                    let evaluated = profile_at(sketch, *id, plane, scoped.tolerance())?;
+                    let evaluated = profile_at(
+                        sketch,
+                        *id,
+                        plane,
+                        scoped.tolerance(),
+                        document.meta().into(),
+                    )
+                    .map_err(|error| {
+                        crate::SketchConflict::in_sketch(
+                            error,
+                            object.name.as_deref().unwrap_or("Unnamed sketch"),
+                        )
+                    })?;
                     match evaluated.profile {
                         Ok(profile) => {
                             state.profiles.insert(*id, profile);
@@ -1353,8 +1365,8 @@ fn ensure_rebuildable(document: &Document) -> Result<()> {
                 && !sketch.constraints.is_empty()
             {
                 return Err(CadError::unsupported(format!(
-                    "sketch {} carries {} constraint(s) and {unavailable}",
-                    object.id,
+                    "Sketch {:?} carries {} constraint(s) and {unavailable}",
+                    object.name.as_deref().unwrap_or("Unnamed sketch"),
                     sketch.constraints.len()
                 )));
             }

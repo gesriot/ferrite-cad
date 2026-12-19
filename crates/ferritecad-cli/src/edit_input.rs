@@ -556,6 +556,10 @@ pub(super) enum Tangency {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Rule {
+    PointOnCurve {
+        point: PointRef,
+        curve: StableEntityId,
+    },
     Tangent(Tangency),
     Symmetric {
         a: PointRef,
@@ -635,6 +639,10 @@ impl Rule {
             Self::Midpoint { point, segment } => R::Midpoint {
                 point: point.into(),
                 segment: segment.into(),
+            },
+            Self::PointOnCurve { point, curve } => R::PointOnCurve {
+                point: point.into(),
+                curve,
             },
             Self::Coincident { a, b } => R::Coincident {
                 a: a.into(),

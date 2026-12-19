@@ -143,6 +143,7 @@ pub(super) struct State {
 
 #[derive(Debug)]
 pub(super) struct Draft {
+    pub units: ferritecad_document::SketchUnits,
     pub sketch: ObjectId,
     pub name: String,
     pub message: String,
@@ -160,11 +161,20 @@ pub(super) struct Draft {
 }
 
 impl Draft {
+    pub fn labels(&self) -> ferritecad_document::SketchLabels {
+        ferritecad_document::SketchLabels::from_parts(
+            &self.state.curves,
+            &self.state.constraints,
+            self.units,
+        )
+    }
+
     pub fn new(name: String, planes: Vec<Plane>, chosen: Option<ObjectId>) -> Self {
         let plane = chosen
             .and_then(|id| planes.iter().position(|p| p.id == id))
             .unwrap_or(0);
         Self {
+            units: Default::default(),
             sketch: ObjectId::new(),
             name,
             message: String::new(),
@@ -397,7 +407,7 @@ impl Draft {
                 curves: std::mem::take(&mut next.curves),
                 constraints: std::mem::take(&mut next.constraints),
             };
-            match solve_drawing(&sketch, self.sketch) {
+            match solve_drawing(&sketch, self.sketch, &self.name, self.units) {
                 Ok(answer) => {
                     let (drawing, report) = match answer {
                         Some((solved, report)) => (solved, Some(report)),
@@ -458,7 +468,10 @@ impl Draft {
 
     /// Assemble the request only after verifying its rebuilt geometry.
     pub fn changes(&self) -> Result<Vec<EditChange>, String> {
-        self.changes_with(|s| solve_drawing(s, self.sketch).map(|r| r.map(|(solved, _)| solved)))
+        self.changes_with(|s| {
+            solve_drawing(s, self.sketch, &self.name, self.units)
+                .map(|r| r.map(|(solved, _)| solved))
+        })
     }
 
     pub fn changes_with(
@@ -596,23 +609,18 @@ pub(super) fn dimension(
 pub(super) fn solve_drawing(
     sketch: &Sketch,
     id: ObjectId,
+    name: &str,
+    units: ferritecad_document::SketchUnits,
 ) -> Result<Option<(Sketch, ferritecad_eval::SketchSolveReport)>, String> {
     #[cfg(test)]
     if !sketch.constraints.is_empty() {
         SOLVES.with(|n| n.set(n.get() + 1));
     }
-    ferritecad_eval::solve_sketch(sketch, id).map_err(|e| solve_message(&e))
+    ferritecad_eval::solve_sketch_with_units(sketch, id, units).map_err(|e| solve_message(e, name))
 }
 
-pub(super) fn solve_message(e: &ferritecad_types::CadError) -> String {
-    let mut message = e.to_string();
-    if let Some(conflict) = ferritecad_eval::SketchConflict::of(e) {
-        for c in conflict.constraints() {
-            let words = crate::ConstraintWords::of(c.id(), c.rule());
-            message.push_str(&format!("\n{}: {}", words.identifier, words.says));
-        }
-    }
-    message
+pub(super) fn solve_message(e: ferritecad_types::CadError, name: &str) -> String {
+    ferritecad_eval::SketchConflict::in_sketch(e, name).to_string()
 }
 #[cfg(test)]
 thread_local! {

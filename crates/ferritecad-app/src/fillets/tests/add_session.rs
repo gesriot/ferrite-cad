@@ -41,10 +41,10 @@ fn corner_at(e: &mut Editor, at: [f64; 2]) -> (usize, crate::feature_tests::Fixt
     let reading = crate::sketch_facts::read(&e.draft.as_ref().expect("draft").source)
         .expect("fixture reading");
     let corner = crate::feature_tests::fixture_corner(&reading, at);
-    e.set_selected(Ok(crate::feature_facts::PickedEdge {
+    e.set_selected(Some(Ok(crate::feature_facts::PickedEdge {
         reference: corner.reference,
         description: "Fixture edge".into(),
-    }));
+    })));
     (0, corner, "Add selected edge".into())
 }
 
@@ -108,6 +108,7 @@ fn add_fillet_reads_current_selection_confirm_is_draft_only_and_copy_is_clean_on
     let out = frame(&ctx, e, false);
     for label in [
         "Add fillet",
+        "Click an edge in the viewport",
         "Confirm draft edge and radius",
         "Fillet selected edges",
         "This document changes with Add fillet",

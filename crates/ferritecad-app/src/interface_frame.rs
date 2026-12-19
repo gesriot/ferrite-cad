@@ -31,9 +31,7 @@ pub(super) fn prepare<P, R>(
     // and from nothing else: no solver is asked, and the document is not
     // opened again.
     let solve_words = solve_words_of(&scene.sketch_solves);
-    let repeated: Vec<Vec<ferritecad_ui::RedundantExplanation<'_>>> =
-        solve_words.iter().map(SolveWords::repeated).collect();
-    let solves = solved_sketches(&solve_words, &repeated);
+    let solves = solved_sketches(&solve_words);
     let described = inspected(
         &scene.selection,
         &scene.catalogue,

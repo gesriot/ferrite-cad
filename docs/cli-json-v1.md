@@ -123,6 +123,8 @@ description is independent of whether the solid can rebuild.
 
 ### Sketch geometry and constraints
 
+Each inspected curve and constraint includes a derived `label` for display. Its UUID remains the stable reference.
+
 Every curve has `curve_id`, `construction` and tagged `geometry`:
 
 | Geometry kind | Fields |
@@ -140,6 +142,7 @@ contains `curve_id` and `at`. A segment contains point selectors `from` and
 | Rule kind | Fields |
 | --- | --- |
 | `coincident`, `horizontal`, `vertical` | Point selectors `a`, `b` |
+| `point_on_curve` | Point selector `point` and target `curve_id` |
 | `fixed` | `point`, `x`, `y` |
 | `distance` | Points `a`, `b` and `distance` |
 | `radius` | `curve_id`, `radius` |

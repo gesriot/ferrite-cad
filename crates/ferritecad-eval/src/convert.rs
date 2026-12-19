@@ -92,7 +92,13 @@ pub fn profile_from_sketch(
     id: ObjectId,
     plane: SketchPlane,
 ) -> Result<SketchEvaluation> {
-    profile_at(sketch, id, plane, ferritecad_types::Tolerance::default())
+    profile_at(
+        sketch,
+        id,
+        plane,
+        ferritecad_types::Tolerance::default(),
+        Default::default(),
+    )
 }
 
 pub(crate) fn profile_at(
@@ -100,8 +106,9 @@ pub(crate) fn profile_at(
     id: ObjectId,
     plane: SketchPlane,
     tolerance: ferritecad_types::Tolerance,
+    units: ferritecad_document::SketchUnits,
 ) -> Result<SketchEvaluation> {
-    match crate::solve::solved_at(sketch, id, tolerance)? {
+    match crate::solve::solved_at(sketch, id, tolerance, units)? {
         Some((solved, report)) => evaluation_of(&solved, id, plane, Some(report)),
         None => evaluation_of(sketch, id, plane, None),
     }

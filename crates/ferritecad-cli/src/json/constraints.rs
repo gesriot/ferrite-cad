@@ -35,6 +35,10 @@ impl From<ferritecad_document::SketchSegmentRef> for Segment {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Rule {
+    PointOnCurve {
+        point: Point,
+        curve_id: StableEntityId,
+    },
     #[serde(rename = "tangent")]
     TangentCurves {
         curve_a: StableEntityId,
@@ -133,6 +137,10 @@ impl Rule {
                 point: point.into(),
                 segment: segment.into(),
             },
+            SketchConstraintRule::PointOnCurve { point, curve } => Self::PointOnCurve {
+                point: point.into(),
+                curve_id: curve,
+            },
             SketchConstraintRule::Coincident { a, b } => Self::Coincident {
                 a: a.into(),
                 b: b.into(),
@@ -199,6 +207,8 @@ impl Number {
 }
 #[derive(Serialize)]
 pub(crate) struct Constraint {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
     constraint_id: StableEntityId,
     rule: Rule,
 }
@@ -206,6 +216,7 @@ impl From<&SketchConstraint> for Constraint {
     fn from(c: &SketchConstraint) -> Self {
         Self {
             constraint_id: c.id,
+            label: None,
             rule: Rule::display(
                 c.rule.clone(),
                 ferritecad_types::Unit::Millimeter,
@@ -217,17 +228,20 @@ impl From<&SketchConstraint> for Constraint {
 impl Constraint {
     pub(crate) fn display(
         c: &SketchConstraint,
+        label: &str,
         length: ferritecad_types::Unit,
         angle: ferritecad_types::Unit,
     ) -> Self {
         Self {
             constraint_id: c.id,
+            label: Some(label.to_owned()),
             rule: Rule::display(c.rule.clone(), length, angle),
         }
     }
 }
 #[derive(Serialize)]
 pub(crate) struct Curve {
+    label: String,
     curve_id: StableEntityId,
     construction: bool,
     geometry: Geometry,
@@ -254,11 +268,12 @@ enum Geometry {
     },
     Unknown,
 }
-impl From<&ferritecad_document::SketchCurve> for Curve {
-    fn from(c: &ferritecad_document::SketchCurve) -> Self {
+impl Curve {
+    pub(crate) fn display(c: &ferritecad_document::SketchCurve, label: &str) -> Self {
         use ferritecad_types::display_degrees;
         Self {
             curve_id: c.id,
+            label: label.to_owned(),
             construction: c.construction,
             geometry: match c.geometry {
                 SketchGeometry::Point { at } => Geometry::Point {
@@ -302,6 +317,7 @@ impl From<&ferritecad_eval::SketchConflict> for Conflict {
                 .constraints()
                 .iter()
                 .map(|c| Constraint {
+                    label: None,
                     constraint_id: c.id(),
                     rule: Rule::display(
                         c.rule().clone(),
