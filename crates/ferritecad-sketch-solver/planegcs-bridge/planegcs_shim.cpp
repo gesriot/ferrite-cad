@@ -150,20 +150,22 @@ namespace {
 
 /// A system that outlives one solve, so dragging can be measured honestly.
 struct Session {
+  // SubSystem::initialize intersects sets of double pointers. Their address
+  // order determines the columns of the solve, even after declareUnknowns.
+  // Keep every scalar in one allocation, in sketch order within each group.
+  Session(size_t unknowns, size_t constraints)
+      : state(unknowns + 2 * constraints), parameters(unknowns) {
+    for (size_t i = 0; i < unknowns; ++i) {
+      parameters[i] = &state[i];
+    }
+  }
+
   std::vector<double> state;
   std::vector<double *> parameters;
   std::vector<GCS::Point> points;
-  // One unknown per circle, held by pointer inside each GCS::Circle. Reserved
-  // once and never grown, for the same reason `values` is: planegcs keeps the
-  // address, not the number.
-  std::vector<double> radii;
   std::vector<GCS::Circle> circles;
-  std::vector<FcGcsArc> arc_data;
   std::vector<GCS::Arc> arcs;
-  // Held by pointer inside planegcs, so this must never reallocate and the
-  // slots must stay put for the session's whole life.
-  std::vector<double> values;
-  // Only the gesture owns a movable pair of targets in values.
+  // Only the gesture owns a movable pair of targets in the constraint tail.
   double *drag_target = nullptr;
   size_t drag_index = 0;
   GCS::System system;
@@ -185,26 +187,29 @@ extern "C" FcGcsSession *fc_gcs_session_create(
     return nullptr;
   }
   try {
-    auto session = std::make_unique<Session>();
-    // Rust's empty Vec has a non-null, aligned dangling pointer. It is legal
-    // to pass as an empty slice but is not a C++ array iterator, so do not do
-    // pointer arithmetic on it when the sketch has no points.
+    // Tags and geometry indices are signed 32-bit quantities. Bound the
+    // counts before combining them into offsets on our 64-bit targets.
+    if (point_count > INT32_MAX || circle_count > INT32_MAX ||
+        arc_count > INT32_MAX || constraint_count > INT32_MAX) {
+      return nullptr;
+    }
+    const size_t coordinates = point_count * 2;
+    const size_t arc_offset = coordinates + circle_count;
+    const size_t unknowns = arc_offset + arc_count * 3;
+    auto session = std::make_unique<Session>(unknowns, constraint_count);
+    auto &state = session->state;
+    // Rust may supply a dangling pointer for an empty slice.
     if (point_count > 0) {
-      session->state.assign(start, start + point_count * 2);
+      std::memcpy(state.data(), start, coordinates * sizeof(double));
     }
     session->points.reserve(point_count);
-    session->parameters.reserve(point_count * 2 + circle_count + 3 * arc_count);
-    session->radii.reserve(circle_count);
     session->circles.reserve(circle_count);
-    session->values.reserve(constraint_count * 2);
 
     for (size_t i = 0; i < point_count; ++i) {
       GCS::Point point;
-      point.x = &session->state[i * 2];
-      point.y = &session->state[i * 2 + 1];
+      point.x = &state[i * 2];
+      point.y = &state[i * 2 + 1];
       session->points.push_back(point);
-      session->parameters.push_back(point.x);
-      session->parameters.push_back(point.y);
     }
 
     // Circles after the points, so a circle can name one as its centre. Its
@@ -216,30 +221,25 @@ extern "C" FcGcsSession *fc_gcs_session_create(
           !std::isfinite(given.radius) || given.radius <= 0.0) {
         return nullptr;
       }
-      session->radii.push_back(given.radius);
+      state[coordinates + i] = given.radius;
       GCS::Circle circle;
       circle.center = session->points[static_cast<size_t>(given.center)];
-      circle.rad = &session->radii[i];
+      circle.rad = &state[coordinates + i];
       session->circles.push_back(circle);
-      session->parameters.push_back(circle.rad);
     }
 
-    // Both arrays own addresses retained for the lifetime of the system.
     session->arcs.resize(arc_count);
-    session->arc_data.resize(arc_count);
     for (size_t i = 0; i < arc_count; ++i) {
-      auto &data = session->arc_data[i];
-      data = arcs[i];
+      const auto &data = arcs[i];
       for (auto index : data.points) {
         if (!is_point(point_count, index)) {
           return nullptr;
         }
       }
-      for (auto &value : data.parameters) {
+      for (double value : data.parameters) {
         if (!std::isfinite(value)) {
           return nullptr;
         }
-        session->parameters.push_back(&value);
       }
       if (data.parameters[0] <= 0.0) {
         return nullptr;
@@ -248,9 +248,11 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       arc.center = session->points[data.points[0]];
       arc.start = session->points[data.points[1]];
       arc.end = session->points[data.points[2]];
-      arc.rad = &data.parameters[0];
-      arc.startAngle = &data.parameters[1];
-      arc.endAngle = &data.parameters[2];
+      double *params = &state[arc_offset + 3 * i];
+      std::memcpy(params, data.parameters, sizeof(data.parameters));
+      arc.rad = params;
+      arc.startAngle = params + 1;
+      arc.endAngle = params + 2;
       // Tag zero reserves these equations for the geometry itself.
       session->system.addConstraintArcRules(arc, 0);
     }
@@ -268,14 +270,16 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       if (!has_valid_references(c, point_count, circle_count, arc_count)) {
         return nullptr;
       }
+      // Two slots per constraint keep a fixed point's target pair together.
+      double *value = &state[unknowns + 2 * i];
+      value[0] = c.value;
+      value[1] = c.value2;
       // The start length of a vector the angle and collinear kinds are
       // measured against. Only called for indices already range-checked.
       const auto length = [&](int32_t from, int32_t to) {
-        return std::hypot(
-            session->state[static_cast<size_t>(to) * 2] -
-                session->state[static_cast<size_t>(from) * 2],
-            session->state[static_cast<size_t>(to) * 2 + 1] -
-                session->state[static_cast<size_t>(from) * 2 + 1]);
+        const auto a = static_cast<size_t>(from) * 2;
+        const auto b = static_cast<size_t>(to) * 2;
+        return std::hypot(state[b] - state[a], state[b + 1] - state[a + 1]);
       };
 
       const auto circular = [&](size_t index) -> GCS::Circle & {
@@ -335,27 +339,20 @@ extern "C" FcGcsSession *fc_gcs_session_create(
               session->points[c.points[0]], session->points[c.points[1]], tag);
           break;
         case FC_GCS_FIXED: {
-          const size_t slot = session->values.size();
-          session->values.push_back(c.value);
-          session->values.push_back(c.value2);
           if (c.temporary) {
-            session->drag_target = &session->values[slot];
+            session->drag_target = value;
             session->drag_index = i;
           }
           session->system.addConstraintCoordinateX(
-              session->points[c.points[0]], &session->values[slot], tag);
+              session->points[c.points[0]], value, tag);
           session->system.addConstraintCoordinateY(
-              session->points[c.points[0]], &session->values[slot + 1], tag);
+              session->points[c.points[0]], value + 1, tag);
           break;
         }
-        case FC_GCS_DISTANCE: {
-          const size_t slot = session->values.size();
-          session->values.push_back(c.value);
+        case FC_GCS_DISTANCE:
           session->system.addConstraintP2PDistance(
-              session->points[c.points[0]], session->points[c.points[1]],
-              &session->values[slot], tag);
+              points[c.points[0]], points[c.points[1]], value, tag);
           break;
-        }
         case FC_GCS_HORIZONTAL:
           session->system.addConstraintHorizontal(
               session->points[c.points[0]], session->points[c.points[1]], tag);
@@ -395,12 +392,10 @@ extern "C" FcGcsSession *fc_gcs_session_create(
               !(length(c.points[2], c.points[3]) > 0.0)) {
             return nullptr;
           }
-          const size_t slot = session->values.size();
-          session->values.push_back(c.value);
           session->system.addConstraintL2LAngle(
               session->points[c.points[0]], session->points[c.points[1]],
               session->points[c.points[2]], session->points[c.points[3]],
-              &session->values[slot], tag);
+              value, tag);
           break;
         }
         case FC_GCS_COLLINEAR: {
@@ -432,15 +427,11 @@ extern "C" FcGcsSession *fc_gcs_session_create(
           if (!std::isfinite(c.value) || c.value <= 0.0) {
             return nullptr;
           }
-          const size_t slot = session->values.size();
-          session->values.push_back(c.value);
           const size_t index = static_cast<size_t>(c.circles[0]);
           if (c.kind == FC_GCS_ARC_RADIUS) {
-            session->system.addConstraintArcRadius(session->arcs[index],
-                                                    &session->values[slot], tag);
+            session->system.addConstraintArcRadius(session->arcs[index], value, tag);
           } else {
-            session->system.addConstraintCircleRadius(session->circles[index],
-                                                       &session->values[slot], tag);
+            session->system.addConstraintCircleRadius(session->circles[index], value, tag);
           }
           break;
         }
@@ -601,7 +592,7 @@ extern "C" int32_t fc_gcs_session_state(const FcGcsSession *handle, double *out,
     return FC_GCS_INVALID_INPUT;
   }
   const Session *session = reinterpret_cast<const Session *>(handle);
-  if (count != session->state.size()) {
+  if (count != session->points.size() * 2) {
     return FC_GCS_INVALID_INPUT;
   }
   // An empty vector may return null from data(). No bytes need copying, so do
@@ -619,11 +610,11 @@ extern "C" int32_t fc_gcs_session_radii(const FcGcsSession *handle, double *out,
     return FC_GCS_INVALID_INPUT;
   }
   const Session *session = reinterpret_cast<const Session *>(handle);
-  if (count != session->radii.size()) {
+  if (count != session->circles.size()) {
     return FC_GCS_INVALID_INPUT;
   }
   if (count > 0) {
-    std::memcpy(out, session->radii.data(), count * sizeof(double));
+    std::memcpy(out, session->circles.front().rad, count * sizeof(double));
   }
   return FC_GCS_SUCCESS;
 }
@@ -631,11 +622,11 @@ extern "C" int32_t fc_gcs_session_radii(const FcGcsSession *handle, double *out,
 extern "C" int32_t fc_gcs_session_arc_parameters(const FcGcsSession *handle,
                                                   double *out, size_t count) noexcept {
   const auto *session = reinterpret_cast<const Session *>(handle);
-  if (!session || count != session->arc_data.size() || (count && !out)) {
+  if (!session || count != session->arcs.size() || (count && !out)) {
     return FC_GCS_INVALID_INPUT;
   }
-  for (size_t i = 0; i < count; ++i) {
-    std::memcpy(out + 3 * i, session->arc_data[i].parameters, 3 * sizeof(double));
+  if (count > 0) {
+    std::memcpy(out, session->arcs.front().rad, 3 * count * sizeof(double));
   }
   return FC_GCS_SUCCESS;
 }
