@@ -891,7 +891,7 @@ fn can_open(
     input: &ViewportInput,
     restores: &restores::Restores,
 ) -> bool {
-    idle_but_for_new(creates, edits, sessions, input) && !restores.running()
+    idle_but_for_new(creates, edits, sessions, input).is_ok() && !restores.running()
 }
 
 /// §30R: whether Reopen saved files may start: what Recover waits for (nothing
@@ -936,8 +936,11 @@ fn may_leave_tab(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
-) -> bool {
-    !creates.making_new() && idle_but_for_new(creates, edits, sessions, input)
+) -> Result<(), ferritecad_ui::TabBlock<'static>> {
+    if creates.making_new() {
+        return Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT));
+    }
+    idle_but_for_new(creates, edits, sessions, input)
 }
 
 /// What [`may_leave_tab`] asks besides New itself: no session operation, copy
@@ -948,12 +951,32 @@ fn idle_but_for_new(
     edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
-) -> bool {
-    !creates.sketch.gesturing() && !edits.running() && !sessions.busy() && !input.is_dragging()
+) -> Result<(), ferritecad_ui::TabBlock<'static>> {
+    if edits.running() || sessions.busy() {
+        Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT))
+    } else if creates.sketch.gesturing() || input.is_dragging() {
+        Err(ferritecad_ui::TabBlock::Gesture)
+    } else {
+        Ok(())
+    }
 }
 
 /// §30P: whether another tab may be shown or closed now (§30Q: or New or Recover
 /// started): [`may_leave_tab`], and no load, export or its question under way.
+fn tab_availability(
+    creates: &creates::Creates,
+    loads: &Loads,
+    exports: &exports::Exports,
+    edits: &edits::Edits,
+    sessions: &sessions::Sessions,
+    input: &ViewportInput,
+) -> Result<(), ferritecad_ui::TabBlock<'static>> {
+    if !document_io_idle(loads, exports) {
+        return Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT));
+    }
+    may_leave_tab(creates, edits, sessions, input)
+}
+
 fn can_leave_tab(
     creates: &creates::Creates,
     loads: &Loads,
@@ -962,7 +985,7 @@ fn can_leave_tab(
     sessions: &sessions::Sessions,
     input: &ViewportInput,
 ) -> bool {
-    may_leave_tab(creates, edits, sessions, input) && document_io_idle(loads, exports)
+    tab_availability(creates, loads, exports, edits, sessions, input).is_ok()
 }
 
 /// §30U: the narrow Close-form entry, using the same foreground guards as ×.
@@ -1572,7 +1595,7 @@ fn can_quit_window(
 ) -> bool {
     creates.quit_idle()
         && creates.asking().is_none()
-        && idle_but_for_new(creates, edits, sessions, input)
+        && idle_but_for_new(creates, edits, sessions, input).is_ok()
         && document_io_idle(loads, exports)
 }
 
@@ -3066,7 +3089,7 @@ impl ApplicationHandler<AppEvent> for App {
                 {
                     self.sessions.release_stale_draft();
                 }
-                let leave = can_leave_tab(
+                let leave = tab_availability(
                     &self.creates,
                     &self.loads,
                     &self.exports,
@@ -3117,7 +3140,7 @@ impl ApplicationHandler<AppEvent> for App {
                     orthographic: self.input.projection() == Projection::Orthographic,
                     // One document-changing action at a time; viewing remains available.
                     // §30Q: an idle form of the shown tab holds neither.
-                    can_create_document: leave,
+                    can_create_document: leave.is_ok(),
                     can_open: can_open(
                         &self.creates,
                         &self.edits,
@@ -3332,7 +3355,7 @@ impl ApplicationHandler<AppEvent> for App {
                     .collect();
                 let tab_strip = ferritecad_ui::TabStrip {
                     tabs: &tab_labels,
-                    available: if leave { Ok(()) } else { Err(LEAVE_WAIT) },
+                    available: leave,
                 };
                 // §30T: the question borrows nothing of `creates` past this line.
                 let asking = self

@@ -99,6 +99,137 @@ fn opened(w: &mut Window, ui: &mut Ui, name: &str, entry: &str) {
     );
 }
 
+fn extrude_rectangle(w: &mut Window, ui: &mut Ui) {
+    start_new(w, ui);
+    ui.press(w, "Line", false);
+    for [x, y] in [
+        [-20., -15.],
+        [20., -15.],
+        [20., 15.],
+        [-20., 15.],
+        [-20., -15.],
+    ] {
+        click(w, crate::curve_fixtures::point(x, y), false);
+    }
+    let drawing = finish(w, ui);
+    assert!(apply(w, drawing));
+    assert_eq!(w.tabs.model_navigation(w.sessions.tab()).selected, None);
+    assert_eq!(ui.press(w, "Extrude…", false).tool_refusal, None);
+    ui.type_value(w, "10", "20");
+    ui.press(w, "Apply", true);
+    let extrude = w.creates.sketch.sweeps.take_request().expect("Extrude 20");
+    assert!(apply(w, extrude));
+}
+
+fn new_tab(w: &mut Window) -> Result<()> {
+    assert!(w.begin_new());
+    let empty = w
+        .answer_new(ferritecad_ui::NewChoice::Create)
+        .expect("empty");
+    w.create_from_new(empty, Ok(()))?;
+    w.input.frame(([-40.; 3], [40.; 3]))
+}
+
+fn two_tabs() -> Result<Window> {
+    let mut w = Window::new(Drawn::Native, None);
+    new_tab(&mut w)?;
+    let mut ui = Ui::new(&mut w);
+    extrude_rectangle(&mut w, &mut ui);
+    w.input.handle(
+        ferritecad_ui::ViewportEvent::Look(StandardView::Isometric),
+        false,
+    );
+    let source = w.sessions.export_source().expect("document");
+    let picture = w.picture(source.path())?;
+    w.input
+        .frame(picture.snapshot.bounds().expect("extrusion"))?;
+    new_tab(&mut w)?;
+    Ok(w)
+}
+
+fn draw_in_both_tabs(tool: &str) -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut w = two_tabs()?;
+    let first = w
+        .tabs
+        .labels(&w.sessions)
+        .into_iter()
+        .find(|row| !row.3)
+        .expect("first")
+        .0;
+    let ctx = egui::Context::default();
+    let mut ui = Ui::new(&mut w);
+    for tab in [w.sessions.tab(), first] {
+        if tab != w.sessions.tab() {
+            w.switch(tab);
+        }
+        start_new(&mut w, &mut ui);
+        ui.press(&mut w, tool, false);
+        for offset in [egui::Vec2::ZERO, egui::vec2(70., 50.)] {
+            let at = w.viewport_click(&ctx, offset);
+            let editable = crate::sketch_mode::input_editable(&w.creates, &w.edits, &w.sessions);
+            assert!(
+                w.creates
+                    .sketch
+                    .viewport
+                    .take_click(&mut w.input, at, false, editable)
+            );
+        }
+        let labels = text(&ui.settle(&mut w));
+        assert!(
+            labels
+                .iter()
+                .any(|s| s == "1 curve: 1 added, 0 removed, 0 changed"),
+            "{labels:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn native_second_tab_line_and_back() -> Result<()> {
+    draw_in_both_tabs("Line")
+}
+
+#[test]
+fn native_second_tab_circle_and_back() -> Result<()> {
+    draw_in_both_tabs("Circle")
+}
+
+#[test]
+fn native_gpu_second_tab_face() -> Result<()> {
+    let Some(mut renderer) = super::native::renderer()? else {
+        return Ok(());
+    };
+    let mut w = two_tabs()?;
+    let mut ui = Ui::new(&mut w);
+    extrude_rectangle(&mut w, &mut ui);
+    let source = w.sessions.export_source().expect("document");
+    let picture = w.picture(source.path())?;
+    let snapshot = Arc::new(picture.snapshot);
+    let prepared = renderer.prepare(Arc::clone(&snapshot))?;
+    w.input
+        .handle(ferritecad_ui::ViewportEvent::Look(StandardView::Top), false);
+    w.input.frame(snapshot.bounds().expect("solid"))?;
+    let [x, y] = w.viewport_click(&egui::Context::default(), egui::Vec2::ZERO);
+    let frame =
+        renderer.render_for_picking(&prepared, w.input.camera(), &Visibility::new(&snapshot))?;
+    let hit = frame.pointer_hit(x as u32, y as u32, 1.);
+    let selection = crate::selection_at(
+        hit,
+        &snapshot,
+        &picture.faces,
+        &picture.edges,
+        &picture.vertices,
+    );
+    assert!(matches!(selection, Selection::Face(_)));
+    let (lo, hi) = snapshot.bounds_of_face(hit.face()).expect("top");
+    assert!((lo[2] - 20.).abs() < 0.01 && (hi[2] - 20.).abs() < 0.01);
+    Ok(())
+}
+
 #[test]
 fn native_gpu_rectangle_to_shell_and_fillet_without_a_tree_click() -> Result<()> {
     let Some(mut renderer) = super::native::renderer()? else {
@@ -109,25 +240,7 @@ fn native_gpu_rectangle_to_shell_and_fillet_without_a_tree_click() -> Result<()>
     Document::create(&path)?.close()?;
     let mut w = open(&path, Drawn::Native);
     let mut ui = Ui::new(&mut w);
-    start_new(&mut w, &mut ui);
-    ui.press(&mut w, "Line", false);
-    for [x, y] in [
-        [-20., -15.],
-        [20., -15.],
-        [20., 15.],
-        [-20., 15.],
-        [-20., -15.],
-    ] {
-        click(&mut w, crate::curve_fixtures::point(x, y), false);
-    }
-    let drawing = finish(&mut w, &mut ui);
-    assert!(apply(&mut w, drawing));
-    assert_eq!(w.tabs.model_navigation(w.sessions.tab()).selected, None);
-    assert_eq!(ui.press(&mut w, "Extrude…", false).tool_refusal, None);
-    ui.type_value(&mut w, "10", "20");
-    ui.press(&mut w, "Apply", true);
-    let extrude = w.creates.sketch.sweeps.take_request().expect("Extrude 20");
-    assert!(apply(&mut w, extrude));
+    extrude_rectangle(&mut w, &mut ui);
 
     let top = pick(&mut w, &mut ui, &mut renderer, true)?;
     opened(&mut w, &mut ui, "Shell…", "Remove face");

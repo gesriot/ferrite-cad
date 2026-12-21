@@ -176,12 +176,7 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     assert!(w.tabs.has_aside() && w.distance_draft().is_none());
     // Open is offered; every other way out of New stays held.
     assert!(can_open_here(&w, &restores) && !w.can_leave());
-    assert!(!crate::may_leave_tab(
-        &w.creates,
-        &w.edits,
-        &w.sessions,
-        &w.input
-    ));
+    assert!(!crate::may_leave_tab(&w.creates, &w.edits, &w.sessions, &w.input).is_ok());
 
     // The dialog's Cancel and Failed leave no choice: New and the model are as they were.
     let mut dialogs = Dialogs::default();
@@ -671,7 +666,8 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
     assert!(w.begin_new());
     w.fill_new("50", "30", "7");
 
-    let leave_tab = |w: &Window| crate::may_leave_tab(&w.creates, &w.edits, &w.sessions, &w.input);
+    let leave_tab =
+        |w: &Window| crate::may_leave_tab(&w.creates, &w.edits, &w.sessions, &w.input).is_ok();
     let others = |w: &Window, restores: &Restores| {
         (
             w.can_leave(),

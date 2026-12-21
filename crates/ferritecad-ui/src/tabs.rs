@@ -20,12 +20,19 @@ pub struct TabLabel<'a> {
     pub active: bool,
 }
 
+/// Why the tab buttons are disabled. Only a lasting operation needs a row of text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabBlock<'a> {
+    Operation(&'a str),
+    Gesture,
+}
+
 /// What the row shows this frame.
 #[derive(Debug, Clone, Copy)]
 pub struct TabStrip<'a> {
     pub tabs: &'a [TabLabel<'a>],
     /// `Err` holds why another tab cannot be shown or a tab closed now.
-    pub available: Result<(), &'a str>,
+    pub available: Result<(), TabBlock<'a>>,
 }
 
 /// What was pressed.
@@ -76,7 +83,9 @@ pub fn tab_strip(ui: &mut egui::Ui, strip: TabStrip<'_>) -> TabChoice {
             });
         }
     });
-    if let (Err(reason), true) = (strip.available, strip.tabs.len() > 1) {
+    // Adding a line on mouse-down would resize the viewport, cancelling the
+    // very click that disabled these buttons.
+    if let (Err(TabBlock::Operation(reason)), true) = (strip.available, strip.tabs.len() > 1) {
         ui.weak(reason);
     }
     choice
@@ -166,14 +175,15 @@ mod tests {
                 active: false,
             },
         ];
-        for allowed in [false, true] {
+        let reason = "Wait for the current operation to finish.";
+        for available in [
+            Ok(()),
+            Err(TabBlock::Gesture),
+            Err(TabBlock::Operation(reason)),
+        ] {
             let strip = TabStrip {
                 tabs: &tabs,
-                available: if allowed {
-                    Ok(())
-                } else {
-                    Err("Wait for the current operation to finish.")
-                },
+                available,
             };
             let context = egui::Context::default();
             let (_, output) = frame(&context, strip, Vec::new());
@@ -183,13 +193,16 @@ mod tests {
             assert_eq!(centers(&output, "*Untitled").len(), 1, "{all:?}");
             assert_eq!(centers(&output, CLOSE_TAB).len(), 3, "{all:?}");
             assert_eq!(
-                all.iter()
-                    .any(|t| t == "Wait for the current operation to finish."),
-                !allowed,
-                "an unavailable row says why"
+                all.iter().any(|t| t == reason),
+                matches!(available, Err(TabBlock::Operation(_))),
+                "only lasting operations need an explanation"
             );
             let expected = |choice| {
-                if allowed { choice } else { TabChoice::Waiting }
+                if available.is_ok() {
+                    choice
+                } else {
+                    TabChoice::Waiting
+                }
             };
             let dirty_copy = centers(&output, "*plate.fcad")[0];
             assert_eq!(

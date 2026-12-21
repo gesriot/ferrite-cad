@@ -59,7 +59,7 @@ mod stl;
 pub use stl::{PublishedStl, StlBodyRow, StlChoice, StlExportForm, stl_export_form};
 
 mod tabs;
-pub use tabs::{CLOSE_TAB, TabChoice, TabLabel, TabStrip, tab_strip, tab_title};
+pub use tabs::{CLOSE_TAB, TabBlock, TabChoice, TabLabel, TabStrip, tab_strip, tab_title};
 
 mod close_form;
 pub use close_form::{
