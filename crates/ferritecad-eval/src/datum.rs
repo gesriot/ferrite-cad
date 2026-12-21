@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use ferritecad_document::{DatumPlane, EntityKind};
 use ferritecad_kernel::{GeometryKernel, OperationContext, SketchPlane};
 use ferritecad_topology::ModelNaming;
-use ferritecad_types::{CadError, ObjectId, Point3, Result};
+use ferritecad_types::{CadError, ObjectId, Result};
 
 pub(crate) fn evaluate(
     object: ObjectId,
@@ -44,11 +44,5 @@ pub(crate) fn evaluate(
             (plane.sketch_plane(context.tolerance())?, offset_mm.value())
         }
     };
-    let p = plane.origin();
-    let n = plane.normal();
-    SketchPlane::new(
-        Point3::new(p.x + offset * n.x, p.y + offset * n.y, p.z + offset * n.z)?,
-        plane.x_axis(),
-        n,
-    )
+    plane.offset_by(offset)
 }

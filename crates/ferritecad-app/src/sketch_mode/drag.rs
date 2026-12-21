@@ -257,7 +257,7 @@ impl Editor {
                 else {
                     return false;
                 };
-                let Some(plane) = draft.planes[draft.plane].frame else {
+                let Some(plane) = draft.frame() else {
                     return false;
                 };
                 let (x, y) = input.region().local(press);
@@ -359,7 +359,7 @@ impl Editor {
             if matches!(g.motion, Motion::Armed) {
                 g.start(draft);
             }
-            if let Some(plane) = draft.planes[draft.plane].frame
+            if let Some(plane) = draft.frame()
                 && let Some(raw) = geometry::point_on_plane(camera, pixel, plane)
             {
                 let object = geometry::snap(

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Use actual identity pixels and form submissions throughout one modelling session.
 use super::*;
+mod support;
 use crate::{
     sessions::tests::tabs::{Drawn, Window},
     sketch_mode::tests::{

@@ -336,6 +336,8 @@ pub type VertexMeaning = EntityMeaning;
 /// used to bind the picture's transient identities to it.
 #[derive(Debug, Clone)]
 struct BoundMeaning {
+    // The live body cache retains the frame with its name, never a kernel handle.
+    support: Option<Arc<ferritecad_kernel::SketchPlane>>,
     meaning: EntityMeaning,
     identity: ContentHash,
 }
@@ -412,6 +414,7 @@ pub struct FaceNames {
     picture: PickId,
     /// Indexed by the picture's own face identity, minus one.
     by_face: Vec<Vec<FaceMeaning>>,
+    supports: BTreeMap<usize, ferritecad_kernel::SketchPlane>,
 }
 
 impl Default for FaceNames {
@@ -419,6 +422,7 @@ impl Default for FaceNames {
         Self {
             picture: PickId::NOTHING,
             by_face: Vec::new(),
+            supports: BTreeMap::new(),
         }
     }
 }
@@ -428,6 +432,7 @@ impl fmt::Debug for FaceNames {
         formatter
             .debug_struct("FaceNames")
             .field("by_face", &self.by_face)
+            .field("supports", &self.supports)
             .finish()
     }
 }
@@ -538,12 +543,18 @@ impl SelectedEdge {
 /// One chosen face: which face, of what, and what it is called.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectedFace {
+    support: Option<ferritecad_kernel::SketchPlane>,
     face: FacePickId,
     definition: PickId,
     meanings: Vec<FaceMeaning>,
 }
 
 impl SelectedFace {
+    /// Exact support of this named face in the accepted result, when planar.
+    pub fn sketch_plane(&self) -> Option<ferritecad_kernel::SketchPlane> {
+        self.support
+    }
+
     /// The transient identity of the face, for this picture only.
     pub fn face(&self) -> FacePickId {
         self.face
@@ -646,6 +657,7 @@ impl Selection {
         // about neither.
         if !meanings.is_empty() && owner.is_some() && owner == snapshot.definition(definition) {
             return Self::Face(SelectedFace {
+                support: names.supports.get(&(face.to_raw() as usize)).copied(),
                 face,
                 definition,
                 meanings: meanings.to_vec(),
@@ -1003,6 +1015,7 @@ fn generative_meanings(
                 CadError::topology(format!("name {} has no published producer", name.digest))
             })?;
             named.entry(entity).or_default().push(BoundMeaning {
+                support: None,
                 meaning: EntityMeaning {
                     feature: *feature,
                     producer,
@@ -1119,6 +1132,28 @@ impl prepare::LoadSink for Picture<'_> {
             });
         }
         Ok(())
+    }
+
+    fn bind_supports(
+        &mut self,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        context: &OperationContext,
+    ) -> Result<()> {
+        // Only newly drawn, uniquely named faces can start a sketch. A face
+        // without a plane is still drawable and can still be picked for Shell.
+        for (handle, names) in &mut self.named {
+            if handle.kind() == ferritecad_kernel::SubShapeKind::Face
+                && let [name] = names.as_mut_slice()
+            {
+                context.check_cancelled()?;
+                name.support = kernel
+                    .support_plane(&[*handle], context)
+                    .and_then(|plane| plane.sketch_plane(context.tolerance()))
+                    .ok()
+                    .map(Arc::new);
+            }
+        }
+        context.check_cancelled()
     }
 
     fn import_drawings(&mut self) -> Option<(&BodyMeshes, &mut BodyMeshes)> {
@@ -1291,6 +1326,7 @@ fn face_names(
     named: BTreeMap<usize, Vec<Vec<BoundMeaning>>>,
 ) -> Result<FaceNames> {
     let mut by_face = vec![Vec::new(); snapshot.face_count()];
+    let mut supports = BTreeMap::new();
     for (definition, per_ordinal) in named {
         for (ordinal, bound) in per_ordinal.into_iter().enumerate() {
             let face = snapshot.face_of(definition, ordinal).ok_or_else(|| {
@@ -1301,12 +1337,18 @@ fn face_names(
             let at = (face.to_raw() as usize)
                 .checked_sub(1)
                 .ok_or_else(|| CadError::topology("a face of a picture is never numbered zero"))?;
+            if let [name] = bound.as_slice()
+                && let Some(plane) = &name.support
+            {
+                supports.insert(face.to_raw() as usize, **plane);
+            }
             by_face[at] = bound.into_iter().map(|named| named.meaning).collect();
         }
     }
     Ok(FaceNames {
         picture: snapshot.pick_of(0).unwrap_or(PickId::NOTHING),
         by_face,
+        supports,
     })
 }
 
@@ -1507,6 +1549,7 @@ mod tests {
     /// A synthetic derivation identity for snapshot isolation tests.
     fn bound(meaning: EntityMeaning) -> BoundMeaning {
         BoundMeaning {
+            support: None,
             identity: meaning.digest,
             meaning,
         }

@@ -141,7 +141,13 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
         ("nothing", None, Pick::None, ready, NOTHING),
         ("body", body_row, Pick::None, ready, BODY),
         ("feature", history, Pick::None, ready, BODY),
-        ("face", history, Pick::Face(body, &faces), ready, BODY),
+        (
+            "face",
+            history,
+            Pick::Face(body, &faces, Some(SketchPlane::world_xy())),
+            ready,
+            BODY,
+        ),
         ("edge", history, Pick::Edge(body, &edges), ready, BODY),
         ("vertex", history, Pick::Body(body), ready, BODY),
         (
@@ -471,7 +477,7 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
     let edge = [meaning(producer, SubShapeKind::Edge)];
     for tool in [Shell, Fillet, Chamfer] {
         shown.pick = if tool == Shell {
-            Pick::Face(body, &face)
+            Pick::Face(body, &face, None)
         } else {
             Pick::Edge(body, &edge)
         };

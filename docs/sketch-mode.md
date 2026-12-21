@@ -1,9 +1,15 @@
 # Sketch a profile
 
-Choose **New sketch…** in the top bar. Choose an existing plane
-or a standard XY, XZ or YZ plane. You can change planes while the draft is empty.
-**Finish** creates a missing standard plane and the sketch in one edit. To change a
-saved drawing, select its sketch in Model and choose **Edit sketch…**.
+Choose **New sketch…** from the top bar or right-click a planar face and choose
+**New sketch…** there. While the draft is empty, choose a
+[plane and signed offset](datum-planes.md) in millimetres. **Finish** creates
+the sketch and any missing planes in one edit. To change a saved drawing,
+select its sketch in Model and choose **Edit sketch…**.
+
+To cut a pocket, select the top of a box, start a sketch and draw a rectangle
+inside the face. Choose **Finish**, then **Extrude…**, **Cut** and **Reversed**.
+Enter the depth and choose **Apply**. Changing the box height moves the sketch
+and the pocket with the top face.
 
 The camera looks down the plane normal with the plane's Y axis up. **Look at sketch**
 restores this view. Orbit, pan and zoom use the tab's camera. An edge-on view cannot

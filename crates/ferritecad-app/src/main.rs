@@ -1510,14 +1510,12 @@ fn present<P>(
     });
     commit_scene(scene, input, next)?;
     tabs.model_arrived(sessions, scene.edit_source.as_ref());
-    // Whatever else replaced the picture (Apply, Undo, Redo, another document),
-    // forms about the saved objects of the old one are over: a request made from
-    // them could only name the version that was replaced.
+    // A parked form belongs to its own tab. Other changes retire the old version's forms.
     if !switching {
-        forms
-            .parameters
-            .document_arrived(scene.edit_source.as_ref());
-        forms.finish_session_change();
+        forms.accept_picture(
+            scene.edit_source.as_ref(),
+            tabs.model_navigation(sessions.tab()),
+        );
     }
     Ok(())
 }

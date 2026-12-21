@@ -11,6 +11,7 @@ use crate::{
     workspace::Scene,
 };
 use ferritecad_document::ObjectPayload;
+use ferritecad_kernel::SketchPlane;
 use ferritecad_scene::{CatalogueEntry, EntityMeaning, SceneItem, Selection};
 use ferritecad_types::ObjectId;
 use ferritecad_ui::{ModelEdit, ModelKey, ModelNavigation};
@@ -66,7 +67,7 @@ pub(crate) enum Pick<'a> {
     None,
     Other,
     Body(ObjectId),
-    Face(ObjectId, &'a [EntityMeaning]),
+    Face(ObjectId, &'a [EntityMeaning], Option<SketchPlane>),
     Edge(ObjectId, &'a [EntityMeaning]),
 }
 
@@ -86,7 +87,7 @@ impl<'a> Pick<'a> {
             return Self::Other;
         };
         match selection {
-            Selection::Face(face) => Self::Face(*body, face.meanings()),
+            Selection::Face(face) => Self::Face(*body, face.meanings(), face.sketch_plane()),
             Selection::Edge(edge) => Self::Edge(*body, edge.meanings()),
             Selection::Vertex(_) | Selection::Definition(_) => Self::Body(*body),
             Selection::Nothing => Self::None,
@@ -104,6 +105,7 @@ pub(crate) struct Context<'frame, 'a> {
 #[derive(Debug, PartialEq)]
 enum Start<'a> {
     Drawing(Option<ObjectId>),
+    Face(&'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
     Fillet(ObjectId, Option<&'a EntityMeaning>),
@@ -150,7 +152,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     fn body(&self, source: &Source) -> Result<ObjectId, String> {
         let body = match self.pick {
-            Pick::Face(id, _) | Pick::Edge(id, _) | Pick::Body(id) => id,
+            Pick::Face(id, ..) | Pick::Edge(id, _) | Pick::Body(id) => id,
             Pick::None | Pick::Other => self
                 .row
                 .and_then(|key| super::history_body(source, key))
@@ -171,6 +173,13 @@ impl<'frame, 'a> Context<'frame, 'a> {
         super::editing_available(source, self.idle)?;
         match tool {
             NewSketch => {
+                if let Pick::Face(_, names, frame) = self.pick {
+                    let name = Kind::Face.unique(names)?;
+                    return Ok(Start::Face(
+                        name,
+                        frame.ok_or("Select a planar face for a sketch.")?,
+                    ));
+                }
                 let plane = self.row.map(|k| k.0).filter(|id| {
                     source
                         .objects
@@ -256,7 +265,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     }
                     Shell => {
                         let face = match self.pick {
-                            Pick::Face(_, names) => Some(Kind::Face.unique(names)?),
+                            Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
                             _ => None,
                         };
                         Ok(Start::Shell(id, face))
@@ -290,7 +299,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[Shell],
+            Pick::Face(..) => &[NewSketch, Shell],
             _ => return None,
         };
         let mut pressed = None;
@@ -348,6 +357,13 @@ impl Press<'_> {
         let source = scene.edit_source.expect("resolved document");
         let opened = match start {
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
+            Start::Face(name, frame) => editor.viewport.begin_face(
+                path,
+                source,
+                name.feature,
+                Kind::Face.reference(name).reference,
+                frame,
+            ),
             Start::Edit(id) => {
                 editor
                     .viewport
