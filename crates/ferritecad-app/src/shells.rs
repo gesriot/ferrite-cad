@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! A tab-owned draft of a Shell's openings and wall thickness.
+//! A tab-owned draft of a Shell's openings, direction and wall thickness.
 use crate::{
     edge_selection::{self, Kind},
     feature_facts::{EdgeTarget, PickedEntity},
@@ -8,7 +8,7 @@ use crate::{
 };
 use ferritecad_document::{
     DocumentVersion, EditChange, EntityReference, Expression, ExpressionSlot, FeatureAddition,
-    ObjectPayload, ReferenceMeaning,
+    ObjectPayload, ReferenceMeaning, ShellDirection,
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_scene::FaceNames;
@@ -25,6 +25,7 @@ enum Target {
     Edit {
         object: ObjectId,
         faces: BTreeSet<ReferenceMeaning>,
+        direction: ShellDirection,
         thickness: SavedNumber,
     },
 }
@@ -35,6 +36,7 @@ struct Form {
     version: DocumentVersion,
     target: Target,
     faces: Vec<PickedEntity>,
+    direction: ShellDirection,
     thickness: String,
     selected: Option<std::result::Result<PickedEntity, String>>,
     labels: edge_selection::Labels,
@@ -57,7 +59,7 @@ impl Form {
         match &self.target {
             Target::Add(target) => target.addition(
                 FeatureAddition::Shell {
-                    direction: ferritecad_document::ShellDirection::Inward,
+                    direction: self.direction,
                     faces: self.faces(),
                     thickness_mm: Expression::constant(value()?)?,
                 },
@@ -66,9 +68,16 @@ impl Form {
             Target::Edit {
                 object,
                 faces,
+                direction,
                 thickness,
             } => {
                 let mut changes = Vec::new();
+                if self.direction != *direction {
+                    changes.push(EditChange::SetShellDirection {
+                        object: *object,
+                        direction: self.direction,
+                    });
+                }
                 if !self.same_faces(faces) {
                     changes.push(EditChange::SetFaces {
                         object: *object,
@@ -96,8 +105,8 @@ impl Form {
     }
 
     fn unchanged(&self) -> bool {
-        matches!(&self.target, Target::Edit { faces, thickness, .. }
-            if self.same_faces(faces) && thickness.matches(&self.thickness, |mm| mm))
+        matches!(&self.target, Target::Edit { faces, direction, thickness, .. }
+            if self.direction == *direction && self.same_faces(faces) && thickness.matches(&self.thickness, |mm| mm))
     }
 }
 
@@ -135,7 +144,7 @@ impl Editor {
         let Some(object) = source.objects.iter().find(|object| object.id == id) else {
             return false;
         };
-        let (target, faces, thickness) = match &object.payload {
+        let (target, faces, direction, thickness) = match &object.payload {
             ObjectPayload::Body(_) => {
                 let Some(target) = source
                     .fillet_bodies
@@ -148,6 +157,7 @@ impl Editor {
                 (
                     Target::Add(target.clone()),
                     face.into_iter().collect::<Vec<_>>(),
+                    ShellDirection::Inward,
                     "1".to_owned(),
                 )
             }
@@ -156,6 +166,7 @@ impl Editor {
                 let target = Target::Edit {
                     object: id,
                     faces: shell.faces.iter().map(|f| f.meaning).collect(),
+                    direction: shell.direction,
                     thickness: SavedNumber::new(Some(&shell.thickness_mm), number.clone()),
                 };
                 let faces = shell
@@ -166,7 +177,7 @@ impl Editor {
                         description: String::new(),
                     })
                     .collect();
-                (target, faces, number)
+                (target, faces, shell.direction, number)
             }
             _ => return false,
         };
@@ -177,6 +188,7 @@ impl Editor {
             labels: edge_selection::Labels::new(source),
             dismissed: None,
             faces,
+            direction,
             thickness,
             selected: None,
             refusal: None,
@@ -228,7 +240,16 @@ impl Editor {
                     )
                 })
                 .inner;
-            if changed {
+            if form.faces.is_empty() {
+                ui.label("No openings. The cavity will be closed.");
+            }
+            let previous = form.direction;
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut form.direction, ShellDirection::Inward, "Inward");
+                ui.radio_value(&mut form.direction, ShellDirection::Outward, "Outward");
+            });
+            if changed || previous != form.direction {
+                form.refusal = None;
                 form.dismissed = Some(outcome.to_owned());
             }
             if let Target::Edit { thickness, .. } = &form.target
