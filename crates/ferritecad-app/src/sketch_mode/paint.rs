@@ -76,6 +76,14 @@ impl Editor {
             };
             draw(&curve.geometry, colour(rgb), width);
         }
+        if let Some(span) = &self.highlight {
+            let colour = if draft.tool == super::Tool::Trim {
+                egui::Color32::from_rgb(255, 105, 76)
+            } else {
+                egui::Color32::from_rgb(48, 215, 139)
+            };
+            draw(span, colour, 4. * scale);
+        }
         for handle in draft.state.selected.iter().copied().chain(self.hovered) {
             if let Selection::Point(p) = handle
                 && let Some(pos) = rules::position(&draft.state.curves, p)
@@ -157,6 +165,34 @@ impl Editor {
             if visible.is_positive() {
                 self.labels
                     .push((c.id, [pixel(visible.min), pixel(visible.max)]));
+            }
+        }
+        // The form may already fill the available height. Keep the cut report
+        // over the drawing, clear of the pointer and independent of scrolling.
+        if matches!(draft.tool, super::Tool::Trim | super::Tool::Extend) {
+            let label = if draft.message.is_empty() {
+                &self.status
+            } else {
+                &draft.message
+            };
+            if !label.is_empty() {
+                let text = painter.layout(
+                    label.clone(),
+                    egui::FontId::proportional(13.),
+                    egui::Color32::WHITE,
+                    (clip.width() - 40.).max(1.),
+                );
+                let mut area = egui::Rect::from_min_size(
+                    clip.min + egui::vec2(10., 10.),
+                    text.size() + egui::vec2(16., 12.),
+                );
+                if let Some(cursor) = self.cursor.and_then(project)
+                    && area.expand(12.).contains(cursor)
+                {
+                    area = area.translate(egui::vec2(0., clip.bottom() - area.bottom() - 10.));
+                }
+                painter.rect_filled(area, 4., egui::Color32::from_black_alpha(225));
+                painter.galley(area.min + egui::vec2(8., 6.), text, egui::Color32::WHITE);
             }
         }
         if let (Some(pending), Some(cursor)) = (draft.pending, self.cursor) {
@@ -277,6 +313,7 @@ fn caption(
         R::Tangent(_) => "Tangent",
         R::Symmetric { .. } => "Symmetric",
         R::Midpoint { .. } => "Midpoint",
+        R::PointOnCurve { .. } => "Point on curve",
         R::Fixed { .. } => "Fix",
         R::Horizontal { .. } => "H",
         R::Vertical { .. } => "V",

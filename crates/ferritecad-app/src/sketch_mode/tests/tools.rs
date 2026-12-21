@@ -587,3 +587,4 @@ fn center_arc_crosses_the_seam_projects_the_end_and_cancels_without_history() {
     assert_eq!(end_angle - start_angle, -FRAC_PI_2);
     assert!(d.state.constraints.is_empty());
 }
+mod trimming;

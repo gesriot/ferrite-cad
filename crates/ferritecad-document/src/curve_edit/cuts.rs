@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::geometry::Path;
-use crate::{Point2, Sketch, SketchCurve, SketchPointSelector as At};
+use crate::{Point2, SketchCurve, SketchGeometry, SketchPointSelector as At};
 use ferritecad_types::{CadError, Result, StableEntityId as Id};
 
 #[derive(Clone, Copy)]
@@ -10,9 +10,9 @@ pub(super) struct Hit {
     pub end: Option<At>,
 }
 
-pub(super) fn hits(sketch: &Sketch, id: Id, path: Path, eps: f64) -> Vec<Hit> {
+pub(super) fn hits(curves: &[SketchCurve], id: Id, path: Path, eps: f64) -> Vec<Hit> {
     let mut all = Vec::new();
-    for curve in &sketch.curves {
+    for curve in curves {
         if curve.id == id {
             continue;
         }
@@ -64,13 +64,18 @@ pub(super) struct Piece {
     pub end: Option<Hit>,
 }
 
+pub(super) struct Cut {
+    pub pieces: Vec<Piece>,
+    pub highlight: SketchGeometry,
+}
+
 pub(super) fn trim(
     curve: &SketchCurve,
     path: Path,
     point: Point2,
     mut hits: Vec<Hit>,
     eps: f64,
-) -> Result<Vec<Piece>> {
+) -> Result<Cut> {
     let t = path
         .parameter(point, eps)
         .filter(|&t| path.contains(t))
@@ -97,7 +102,7 @@ pub(super) fn trim(
             end,
         });
     };
-    if path.closed {
+    let highlight = if path.closed {
         if hits.len() < 2 {
             return Err(CadError::input(
                 "trimming a circle needs two distinct intersections",
@@ -111,6 +116,7 @@ pub(super) fn trim(
             end.t
         };
         keep(curve.id, start.t, b, Some(start), Some(end));
+        path.piece(b, start.t + path.length)
     } else {
         if let Some(h) = before
             && h.t > eps
@@ -125,8 +131,15 @@ pub(super) fn trim(
         if result.is_empty() && hits.len() < 2 {
             return Err(CadError::input("no intersection divides this curve"));
         }
-    }
-    Ok(result)
+        path.piece(
+            before.map_or(0., |h| h.t),
+            after.map_or(path.length, |h| h.t),
+        )
+    };
+    Ok(Cut {
+        pieces: result,
+        highlight,
+    })
 }
 
 pub(super) fn extend(
@@ -135,7 +148,7 @@ pub(super) fn extend(
     end: At,
     hits: Vec<Hit>,
     eps: f64,
-) -> Result<Vec<Piece>> {
+) -> Result<Cut> {
     if path.closed || !matches!(end, At::Start | At::End) {
         return Err(CadError::input(
             "extend needs the start or end of a line or arc",
@@ -164,12 +177,20 @@ pub(super) fn extend(
     } else {
         path.piece(0., hit.t)
     };
-    Ok(vec![Piece {
-        curve: SketchCurve {
-            geometry,
-            ..curve.clone()
-        },
-        start: start.then_some(hit),
-        end: (!start).then_some(hit),
-    }])
+    let highlight = if start {
+        path.piece(hit.t, 0.)
+    } else {
+        path.piece(path.length, hit.t)
+    };
+    Ok(Cut {
+        highlight,
+        pieces: vec![Piece {
+            curve: SketchCurve {
+                geometry,
+                ..curve.clone()
+            },
+            start: start.then_some(hit),
+            end: (!start).then_some(hit),
+        }],
+    })
 }

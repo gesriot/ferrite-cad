@@ -54,8 +54,61 @@ fn solved_drawing(sketch: &Sketch, solved: Option<(Sketch, usize)>) -> Result<(S
     Ok((sketch.clone(), free))
 }
 
+impl Geometry {
+    /// Project a pointer onto a finite sketch curve and identify the nearer end
+    /// by travel along the stored direction. A circle has no end to extend.
+    pub fn curve_pick(
+        &self,
+        point: crate::Point2,
+        eps: f64,
+    ) -> Option<(crate::Point2, Option<crate::SketchPointSelector>)> {
+        use crate::SketchPointSelector::{End, Start};
+        let path = Path::new(self, eps)?;
+        let t = path.nearest(point);
+        let end = if t < path.length / 2. { Start } else { End };
+        Some((path.point(t), (!path.closed).then_some(end)))
+    }
+}
+
 impl EditChange {
-    pub(crate) fn edit_curve(
+    fn subject(&self) -> Result<(StableEntityId, &'static str)> {
+        match self {
+            Self::TrimCurve { curve, .. } => Ok((*curve, "trim")),
+            Self::ExtendCurve { curve, .. } => Ok((*curve, "extend")),
+            _ => Err(CadError::input("choose Trim or Extend")),
+        }
+    }
+
+    fn cut(
+        &self,
+        curves: &[crate::SketchCurve],
+        curve: &crate::SketchCurve,
+        eps: f64,
+    ) -> Result<cuts::Cut> {
+        let path = Path::new(&curve.geometry, eps)
+            .ok_or_else(|| CadError::input("choose a nondegenerate line, circle or arc"))?;
+        let hits = cuts::hits(curves, curve.id, path, eps);
+        match *self {
+            Self::TrimCurve { point, .. } => cuts::trim(curve, path, point, hits, eps),
+            Self::ExtendCurve { end, .. } => cuts::extend(curve, path, end, hits, eps),
+            _ => unreachable!("checked curve edit"),
+        }
+    }
+
+    /// Portion removed or added by this edit in the already solved drawing.
+    /// No constraints are changed and no solver runs during a hover.
+    pub fn curve_highlight(&self, curves: &[crate::SketchCurve], eps: f64) -> Result<Geometry> {
+        let (id, _) = self.subject()?;
+        let curve = curves
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| CadError::input("choose a curve in this drawing"))?;
+        Ok(self.cut(curves, curve, eps)?.highlight)
+    }
+
+    /// Apply a trim or extension to stored coordinates, transferring constraints
+    /// and checking the resulting solve against the intended drawing.
+    pub fn edit_curve(
         &self,
         sketch: &Sketch,
         sketch_name: &str,
@@ -63,11 +116,7 @@ impl EditChange {
         eps: f64,
         mut solve: impl FnMut(&Sketch) -> Result<Option<(Sketch, usize)>>,
     ) -> Result<(Sketch, CurveEditReport)> {
-        let (id, action) = match self {
-            Self::TrimCurve { curve, .. } => (*curve, "trim"),
-            Self::ExtendCurve { curve, .. } => (*curve, "extend"),
-            _ => unreachable!("expected a trim or extension"),
-        };
+        let (id, action) = self.subject()?;
         sketch.validate()?;
         let before = SketchLabels::new(sketch, units);
         let curve_label = before.curve(id).to_owned();
@@ -77,15 +126,9 @@ impl EditChange {
             .position(|c| c.id == id)
             .ok_or_else(|| CadError::input(format!("cannot {action} a {curve_label}")))?;
         let (mut drawing, degrees_of_freedom_before) = solved_drawing(sketch, solve(sketch)?)?;
-        let curve = &drawing.curves[index];
-        let path = Path::new(&curve.geometry, eps)
-            .ok_or_else(|| CadError::input("choose a nondegenerate line, circle or arc"))?;
-        let hits = cuts::hits(&drawing, id, path, eps);
-        let pieces = match *self {
-            Self::TrimCurve { point, .. } => cuts::trim(curve, path, point, hits, eps)?,
-            Self::ExtendCurve { end, .. } => cuts::extend(curve, path, end, hits, eps)?,
-            _ => unreachable!(),
-        };
+        let pieces = self
+            .cut(&drawing.curves, &drawing.curves[index], eps)?
+            .pieces;
         let mut edited = sketch.clone();
         let (removed_constraints, released) =
             transfer::transfer(&mut edited, &drawing, id, &pieces, eps);

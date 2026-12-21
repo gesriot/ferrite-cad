@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: MIT
+//! Keep a disposable edit in the draft. Only Finish submits a document request.
+use super::{Draft, Tool, prediction};
+use ferritecad_document::{EditChange, Point2, Sketch, SketchGeometry};
+use ferritecad_types::{ObjectId, StableEntityId, Tolerance};
+use std::sync::Arc;
+
+impl Draft {
+    pub(super) fn stored_drawing(
+        &self,
+        drawing: &Sketch,
+        solve: impl FnMut(&Sketch) -> Result<Option<Sketch>, String>,
+    ) -> Result<Sketch, String> {
+        let base = self.state.cut.as_deref().or(self.original.as_ref());
+        prediction::checked_seed(base, drawing, solve).map(|(seed, _)| seed)
+    }
+
+    pub(super) fn edit_at(
+        &mut self,
+        curve: StableEntityId,
+        at: Point2,
+        click: bool,
+    ) -> Result<Option<SketchGeometry>, String> {
+        let sketch = self.sketch;
+        let eps = Tolerance::default().linear();
+        let (point, end) = self
+            .state
+            .curves
+            .iter()
+            .find(|c| c.id == curve)
+            .and_then(|c| c.geometry.curve_pick(at, eps))
+            .ok_or("Choose a nondegenerate line, circle or arc.")?;
+        let edit = match self.tool {
+            Tool::Trim => EditChange::TrimCurve {
+                sketch,
+                curve,
+                point,
+            },
+            Tool::Extend => EditChange::ExtendCurve {
+                sketch,
+                curve,
+                end: end.ok_or("Choose the start or end of a line or arc.")?,
+            },
+            _ => unreachable!("only Trim and Extend edit a curve at the pointer"),
+        };
+        if !click {
+            return edit
+                .curve_highlight(&self.state.curves, eps)
+                .map(Some)
+                .map_err(|e| e.to_string());
+        }
+        let drawing = Sketch {
+            plane: self.planes[self.plane].id,
+            curves: self.state.curves.clone(),
+            constraints: self.state.constraints.clone(),
+        };
+        let units = self.units;
+        let seed = self.stored_drawing(&drawing, |s| {
+            super::draft::solve_drawing(s, sketch, &self.name, units)
+                .map(|result| result.map(|(answer, _)| answer))
+        })?;
+        // The last solve performed by edit_curve is the checked result. Keep
+        // its drawing and report, and the stored seed separately for Finish.
+        let mut last = None;
+        let (edited, report) = edit
+            .edit_curve(&seed, &self.name, units, eps, |s| {
+                last = ferritecad_eval::solve_sketch_with_units(s, sketch, units)?;
+                Ok(last
+                    .as_ref()
+                    .map(|(solved, report)| (solved.clone(), report.degrees_of_freedom())))
+            })
+            .map_err(|e| e.to_string())?;
+        let (curves, solve) = match last {
+            Some((shown, report)) => (shown.curves, Some(report)),
+            None => (edited.curves.clone(), None),
+        };
+        let mut next = super::draft::State {
+            curves,
+            constraints: edited.constraints.clone(),
+            report: solve,
+            cut: Some(Arc::new(edited)),
+            ..Default::default()
+        };
+        next.diameters.extend(
+            self.state
+                .diameters
+                .iter()
+                .filter(|id| next.constraints.iter().any(|c| c.id == **id)),
+        );
+        self.accept(next, false);
+        if !report.removed_constraints.is_empty() {
+            let names = report
+                .removed_constraints
+                .into_iter()
+                .map(|r| r.label)
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.message = format!("Removed: {names}");
+        }
+        Ok(None)
+    }
+}
+
+// A cut can change the kind of a curve (circle to arc), insert a piece in
+// the middle, and transfer references on a surviving rule. Additions append,
+// so keep the unchanged prefix in each list and replace the suffix in order.
+// Identities, parameter expressions and untouched stored coordinates survive.
+pub(super) fn changes(sketch: ObjectId, original: &Sketch, saved: &Sketch) -> Vec<EditChange> {
+    let rules = original
+        .constraints
+        .iter()
+        .zip(&saved.constraints)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let curves = original
+        .curves
+        .iter()
+        .zip(&saved.curves)
+        .take_while(|(a, b)| {
+            a.id == b.id
+                && std::mem::discriminant(&a.geometry) == std::mem::discriminant(&b.geometry)
+        })
+        .count();
+    let mut out = Vec::new();
+    for c in &original.constraints[rules..] {
+        out.push(EditChange::RemoveConstraint {
+            sketch,
+            constraint: c.id,
+        });
+    }
+    for c in &original.curves[curves..] {
+        out.push(EditChange::RemoveCurve {
+            sketch,
+            curve: c.id,
+        });
+    }
+    for c in &saved.curves[curves..] {
+        out.push(EditChange::AddCurve {
+            sketch,
+            curve: c.clone(),
+        });
+    }
+    for (prior, c) in original.curves.iter().zip(&saved.curves[..curves]) {
+        if prior.geometry != c.geometry {
+            out.push(EditChange::SetCurveGeometry {
+                sketch,
+                curve: c.id,
+                geometry: c.geometry.clone(),
+            });
+        }
+        if prior.construction != c.construction {
+            out.push(EditChange::SetConstruction {
+                sketch,
+                curve: c.id,
+                construction: c.construction,
+            });
+        }
+    }
+    for c in &saved.constraints[rules..] {
+        out.push(EditChange::AddConstraint {
+            sketch,
+            constraint: c.clone(),
+        });
+    }
+    out
+}

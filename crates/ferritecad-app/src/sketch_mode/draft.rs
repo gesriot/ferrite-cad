@@ -73,6 +73,8 @@ pub(super) enum Tool {
     Rectangle,
     ThreePointArc,
     CenterArc,
+    Trim,
+    Extend,
 }
 
 impl Tool {
@@ -85,6 +87,8 @@ impl Tool {
             Self::Rectangle => "Rectangle",
             Self::ThreePointArc => "3-point arc",
             Self::CenterArc => "Center arc",
+            Self::Trim => "Trim",
+            Self::Extend => "Extend",
         }
     }
 }
@@ -137,6 +141,8 @@ pub(super) struct State {
     pub curves: Vec<SketchCurve>,
     pub constraints: Vec<SketchConstraint>,
     pub selected: Vec<Selection>,
+    // Coordinates to seed the next solve, including points released by a cut.
+    pub cut: Option<std::sync::Arc<Sketch>>,
     pub diameters: BTreeSet<StableEntityId>,
     pub report: Option<ferritecad_eval::SketchSolveReport>,
 }
@@ -226,7 +232,7 @@ impl Draft {
 
     pub fn click(&mut self, point: Point2) {
         match self.tool {
-            Tool::Select => {}
+            Tool::Select | Tool::Trim | Tool::Extend => {}
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
             Tool::Line => match self.pending {
                 Some(Pending::Line { first, last, sides }) => {
@@ -484,8 +490,6 @@ impl Draft {
             curves: self.state.curves.clone(),
             constraints: self.state.constraints.clone(),
         };
-        let geometry =
-            super::prediction::geometry_changes(sketch, self.original.as_ref(), &drawing, solve)?;
         let Some(original) = &self.original else {
             let plane = &self.planes[self.plane];
             let mut changes = Vec::new();
@@ -499,10 +503,16 @@ impl Draft {
             changes.push(EditChange::AddSketch {
                 object: sketch,
                 name: Some(self.name.clone()),
-                sketch: drawing,
+                sketch: self.stored_drawing(&drawing, solve)?,
             });
             return Ok(changes);
         };
+        if self.state.cut.is_some() {
+            let saved = self.stored_drawing(&drawing, solve)?;
+            return Ok(super::trimming::changes(sketch, original, &saved));
+        }
+        let geometry =
+            super::prediction::geometry_changes(sketch, Some(original), &drawing, solve)?;
         let mut changes: Vec<_> = original
             .constraints
             .iter()

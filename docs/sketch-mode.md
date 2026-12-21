@@ -47,6 +47,26 @@ to an existing handle adds a Coincident joint. On a centre arc the end must land
 on the rim for this to happen. Without PlaneGCS these tools place the geometry
 without adding constraints or dimensions.
 
+## Trim and extend
+
+Choose **Trim** and hover over a line, arc or circle. Click the red portion to
+remove it. The cut stops at the intersections on either side, including those
+with construction geometry. On a circle you need two distinct intersections.
+For **Extend**, hover near the end of a line or arc to see the added length
+in green. Click to extend to the nearest crossing with another drawn curve.
+
+The edit uses the solved drawing. A surviving endpoint keeps its constraints.
+The form names removed constraints and keeps released points where you saw
+them. New ends meet an existing endpoint with **Coincident** or the interior
+of a curve with [**Point on curve**](sketch-constraints.md). Contacts need
+PlaneGCS. If a solve fails or would move the drawing, the draft stays as it
+was. Each click that changes the drawing has its own draft **Undo**.
+
+For a round end, draw a 60 × 20 mm rectangle. Centre a circle on the middle
+of the right side and set its rim at the top right corner. Trim the right
+side, then the left half of the circle. The three remaining sides and the
+outer semicircle now form a closed profile.
+
 ## Dragging and snapping
 
 In Select, drag a line endpoint, circle centre or point to move it. Drag the rim of a
