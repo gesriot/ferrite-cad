@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 mod drafts;
 /// §30R: the last window's saved files, kept at Quit and reopened.
 mod restore;
+mod shortcuts;
 /// §31B: the window's layout and the viewport's rectangle.
 mod workspace;
 

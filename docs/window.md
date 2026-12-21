@@ -43,13 +43,34 @@ double tap can restore the previous camera until another view action or resize.
 The reference grid and drawn outlines guide the eye and supply no pickable
 topology.
 
-| Key | View action |
+View shortcuts work with Shift, but not with Ctrl, Cmd (Super), or Alt (Option),
+while typing in a field, or while a close, quit, or delete question is open.
+Shortcuts use the layout's ASCII letter or digit when available and otherwise
+the physical key position. On macOS, document shortcuts use the layout's
+Command mapping first.
+
+Use Cmd on macOS and Ctrl on Windows and Linux for document shortcuts.
+New, Open, Close, and Save also work from a text field. Undo and Redo in a
+focused field edit its text.
+
+| Key | Action |
 | --- | --- |
 | F | Frame the selected entity in its placements, preserving the viewing direction. |
 | A | Frame all visible geometry. |
 | H | Hide the selected definition in every placement. |
 | I | Isolate the selected definition without revealing anything already hidden. |
 | U | Show all definitions. |
+| O | Switch between perspective and orthographic projection. |
+| 1–6 | Look from the front, back, left, right, top, or bottom, respectively. |
+| 7 or Home | Switch to the isometric view. |
+| Cmd/Ctrl+N | Start a new document. |
+| Cmd/Ctrl+O | Open a document. |
+| Cmd/Ctrl+W | Close the active tab, with the same questions as its close button. |
+| Cmd/Ctrl+S | Save. |
+| Cmd/Ctrl+Shift+S | Save As. |
+| Cmd/Ctrl+Z | Undo. |
+| Cmd/Ctrl+Shift+Z | Redo. |
+| Ctrl+Y | Redo on Windows and Linux. |
 
 Each definition row has its own visibility control when geometry is available.
 Hiding the selected definition clears its selection. Hidden geometry has no

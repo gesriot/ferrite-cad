@@ -459,8 +459,13 @@ fn pending_finish_blocks_shortcuts_and_viewport_edits_until_publication() {
             crate::DocumentCommand::Redo,
         ),
     ] {
-        let command =
-            crate::document_command(&Key::Character("z".into()), Some("z"), modifiers, false);
+        let command = crate::document_command(
+            &Key::Character("z".into()),
+            winit::keyboard::KeyCode::KeyZ.into(),
+            Some("z"),
+            modifiers,
+            false,
+        );
         assert_eq!(command, Some(expected));
         assert!(w.creates.sketch.viewport.take_history(
             &mut w.input,
