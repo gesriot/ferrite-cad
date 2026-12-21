@@ -490,6 +490,23 @@ impl Draft {
             curves: self.state.curves.clone(),
             constraints: self.state.constraints.clone(),
         };
+        // Only a cut can change curve kinds or transfer surviving constraints.
+        // Resolve its stored coordinates before assembling the usual request.
+        let (drawing, geometry) = if self.state.cut.is_some() {
+            let saved = self.stored_drawing(&drawing, solve)?;
+            if let Some(original) = &self.original {
+                return Ok(super::curve_tools::changes(sketch, original, &saved));
+            }
+            (saved, Vec::new())
+        } else {
+            let geometry = super::prediction::geometry_changes(
+                sketch,
+                self.original.as_ref(),
+                &drawing,
+                solve,
+            )?;
+            (drawing, geometry)
+        };
         let Some(original) = &self.original else {
             let plane = &self.planes[self.plane];
             let mut changes = Vec::new();
@@ -503,16 +520,10 @@ impl Draft {
             changes.push(EditChange::AddSketch {
                 object: sketch,
                 name: Some(self.name.clone()),
-                sketch: self.stored_drawing(&drawing, solve)?,
+                sketch: drawing,
             });
             return Ok(changes);
         };
-        if self.state.cut.is_some() {
-            let saved = self.stored_drawing(&drawing, solve)?;
-            return Ok(super::trimming::changes(sketch, original, &saved));
-        }
-        let geometry =
-            super::prediction::geometry_changes(sketch, Some(original), &drawing, solve)?;
         let mut changes: Vec<_> = original
             .constraints
             .iter()

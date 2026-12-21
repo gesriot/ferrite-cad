@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! One saved-object form, painting its disposable drawing over the viewport.
 mod constraint_panel;
+mod curve_tools;
 mod draft;
 mod drag;
 mod geometry;
@@ -10,7 +11,6 @@ mod prediction;
 mod rules;
 mod shapes;
 mod snapping;
-mod trimming;
 #[cfg(test)]
 pub(crate) use integration::apply_viewport_input;
 pub(crate) use integration::{input_editable, sync};
