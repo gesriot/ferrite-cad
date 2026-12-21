@@ -101,7 +101,7 @@ the definition. A unique producer selects its tree row and expands its ancestors
 An absent or ambiguous producer leaves the tree selection alone and explains why.
 Imported entities use their stored import object. Right-click a picked entity for
 the commands of its tree row. A named edge also offers **Fillet…** and **Chamfer…**,
-and a named face offers **Shell…**. These open the same forms with the same
+and a named face offers **Shell…** and [**Draft…**](draft.md). These open the same forms with the same
 selection as the top buttons. Click elsewhere or press Escape to dismiss.
 
 | Command | Result |
@@ -122,7 +122,7 @@ warning takes precedence in the note. See [history rollback](decisions/0012-hist
 for insertion at the shown position.
 
 A feature row offers editors for its stored inputs. Select a row to
-[edit a sweep](extrude-and-revolve.md) or [edit a Shell](shell.md). Use the top
+[edit a sweep](extrude-and-revolve.md), [edit a Shell](shell.md) or [edit a Draft](draft.md). Use the top
 row for [sketch editing](sketch-mode.md) and [parameters](expressions.md).
 An open form, gesture or pending operation can disable a command.
 The parameter form permits the two deletion commands for a selected parameter.

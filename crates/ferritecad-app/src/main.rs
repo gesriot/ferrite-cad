@@ -39,6 +39,8 @@ mod commands;
 mod edge_selection;
 mod exports;
 mod feature_facts;
+#[cfg(test)]
+mod feature_parity;
 mod fillets;
 mod interface_frame;
 mod journal;

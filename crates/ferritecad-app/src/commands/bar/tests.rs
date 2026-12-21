@@ -81,12 +81,16 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 11] = ["", "", "", "", SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, ""];
-const BODY: [&str; 11] = ["", DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", ""];
-const EMPTY: [&str; 11] = [
-    "", DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
+const NOTHING: [&str; 12] = [
+    "", "", "", "", SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 11] = [
+const BODY: [&str; 12] = [
+    "", DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "", "",
+];
+const EMPTY: [&str; 12] = [
+    "", DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
+];
+const LABELS: [&str; 12] = [
     "New sketch…",
     "Edit sketch…",
     "Extrude…",
@@ -94,6 +98,7 @@ const LABELS: [&str; 11] = [
     "Fillet…",
     "Chamfer…",
     "Shell…",
+    "Draft…",
     "Cut…",
     "Pattern…",
     "Mirror…",
@@ -149,10 +154,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 11],
+            [EDITING; 12],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 11]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 11]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 12]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 12]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -190,11 +195,14 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
     view.pick = Pick::Body(other_id);
     let selected = Context::new(&view, Some(&nav), ready);
     check("second body", &selected, BODY);
-    assert_eq!(selected.resolve(Shell), Ok(Start::Shell(other_id, None)));
+    assert_eq!(
+        selected.resolve(Shell),
+        Ok(Start::Faces(other_id, None, ModelEdit::Shell))
+    );
     nav.picture = false;
     assert_eq!(
         Context::new(&view, Some(&nav), ready).resolve(Shell),
-        Ok(Start::Shell(body, None))
+        Ok(Start::Faces(body, None, ModelEdit::Shell))
     );
 }
 
@@ -295,7 +303,7 @@ fn equal_names_and_equal_uuid_suffixes_require_the_full_ids() {
     }
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 11]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 12]) {
     let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
@@ -309,7 +317,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 11]) {
     }
 }
 
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 11] {
+fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 12] {
     let labels = text(&ui.settle(w));
     for name in LABELS {
         assert_eq!(
@@ -469,8 +477,8 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
     let mut shown = scene(&path, source);
     let face = [meaning(producer, SubShapeKind::Face)];
     let edge = [meaning(producer, SubShapeKind::Edge)];
-    for tool in [Shell, Fillet, Chamfer] {
-        shown.pick = if tool == Shell {
+    for tool in [Shell, Draft, Fillet, Chamfer] {
+        shown.pick = if matches!(tool, Shell | Draft) {
             Pick::Face(body, &face)
         } else {
             Pick::Edge(body, &edge)
@@ -485,7 +493,7 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
                 continue;
             }
             match first.0.as_ref().expect("resolved") {
-                Start::Shell(id, Some(item))
+                Start::Faces(id, Some(item), _)
                 | Start::Fillet(id, Some(item))
                 | Start::Chamfer(id, Some(item)) => {
                     assert_eq!(*id, body);
@@ -499,7 +507,7 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
             second.open(&shown, &mut b).expect("menu");
             assert!(a.saved_object_open() && b.saved_object_open());
             for editor in [&a, &b] {
-                assert_eq!(editor.shells.active(), tool == Shell);
+                assert_eq!(editor.shells.active(), matches!(tool, Shell | Draft));
                 assert_eq!(editor.chamfers.adding(), tool == Chamfer);
                 assert_eq!(editor.fillets.adding(), tool == Fillet);
             }

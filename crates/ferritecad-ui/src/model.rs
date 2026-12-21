@@ -37,6 +37,10 @@ pub enum ModelEdit {
     Shell,
     /// Edit the openings and thickness of a stored Shell.
     EditShell,
+    /// Taper selected faces about a datum.
+    Draft,
+    /// Change the faces, neutral plane or pull of a saved Draft.
+    EditDraft,
     /// Repeat features or the entire Body along a line or about an axis.
     Pattern,
     /// Reflect features or the entire Body across a datum plane.
@@ -64,6 +68,8 @@ impl ModelEdit {
             Self::EditRevolve => "Edit Revolve…",
             Self::Shell => "Shell…",
             Self::EditShell => "Edit Shell…",
+            Self::Draft => "Draft…",
+            Self::EditDraft => "Edit Draft…",
             Self::Pattern => "Pattern…",
             Self::Mirror => "Mirror…",
             Self::EditPattern => "Edit Pattern…",
