@@ -569,7 +569,9 @@ impl Editor {
                             destination: PathBuf::new(),
                         });
                     }
-                    if let Err(error) = &valid {
+                    if !draft.typed.distance.trim().is_empty()
+                        && let Err(error) = &valid
+                    {
                         ui.colored_label(ui.visuals().error_fg_color, error.to_string());
                     }
                     if ui.button("Confirm draft edge and distance").clicked() {

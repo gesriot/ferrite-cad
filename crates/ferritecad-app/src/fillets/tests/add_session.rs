@@ -354,6 +354,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     assert!(e.take_add_request().is_none(), "no corner");
     let (_, _, beside) = corner_at(e, [-4.5, 3.25]);
     click(&ctx, e, &beside);
+    assert!(!painted(&frame(&ctx, e, false), "finite fillet radius"));
     {
         let (text, why) = ("banana", "finite");
         radius(&ctx, e, text);

@@ -23,6 +23,11 @@ pick. With several bodies, select the one to change. Hover over an available
 shows the same name. Bodies with matching names show the last eight characters
 of their UUIDs. If those also match, the full UUIDs appear.
 
+For a [variable fillet](fillets-and-chamfers.md#variable-radius), add one
+edge, check **Variable radius**, pick the start vertex and choose **Use
+selected vertex**. Set **End radius** at the other end. The same controls
+appear in **Edit Fillet radius…**.
+
 With a single sketch and nothing selected, **Extrude…** and **Revolve…** use that sketch directly.
 
 ## Viewing a document
