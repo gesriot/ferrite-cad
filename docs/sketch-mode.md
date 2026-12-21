@@ -15,6 +15,18 @@ place a point. Other bodies and drawings remain visible while you edit.
   it, or its current endpoint to end the chain. Escape ends the chain. A second Escape
   returns to **Select**. With PlaneGCS, each new side and its Coincident joints make one
   draft Undo step, including the closing joint. Without PlaneGCS the sides stay independent.
+- **Rectangle** takes two opposite corners. For exact sizes, pick the first corner,
+  type the width in millimetres, press Tab, type the height and press Enter or click
+  **Place rectangle**. Typed sizes extend from the first corner along positive X and Y.
+  With PlaneGCS, the four sides share four Coincident joints, two Horizontal and two
+  Vertical rules. Typed sizes add two Distance rules, leaving just the position free.
+  Undo removes the whole rectangle in one step.
+- **3-point arc** takes the start, the end, then a point on the desired side of the
+  chord. The preview follows the sweep through that point, including a long arc.
+  If the three points lie on one line, pick another third point.
+- **Center arc** takes the centre, the start, then the end direction. The start sets
+  the radius. The shorter sweep follows the turn from the start to the last pick.
+  A half turn goes counterclockwise. Swap the two rim picks to reverse a shorter arc.
 - **Circle** takes a centre and a point on the rim. Escape cancels the pending circle.
   A zero radius adds nothing. For a ring, draw an outer and an inner circle. To keep them
   concentric when edited, select both centres and choose **Coincident**.
@@ -22,13 +34,18 @@ place a point. Other bodies and drawings remain visible while you edit.
   For a selection of existing curves, the construction toggle makes them auxiliary, or
   makes them main curves if all were already auxiliary.
 - **Select** picks curves, handles or constraint labels. Point handles take priority at
-  line ends, circle centres and standalone points. Shift-click toggles membership and
-  can reach the other endpoint at a shared corner. Clicking empty space clears selection.
+  line and arc ends, arc and circle centres and standalone points. Shift-click adds or
+  removes an operand and can reach the other endpoint at a shared corner. Clicking
+  empty space clears selection.
   To address a completely obscured curve separately, use its UUID in a CLI edit.
 - **Delete** or Backspace removes the selection. The form counts the constraints that
   reference deleted curves and includes their removal in the transaction. You can select
-  existing arcs, delete them and change their construction flag. To create an arc, use
-  the CLI.
+  arcs, delete them and change their construction flag.
+
+Escape cancels a pending rectangle or arc. With PlaneGCS, an arc endpoint snapped
+to an existing handle adds a Coincident joint. On a centre arc the end must land
+on the rim for this to happen. Without PlaneGCS these tools place the geometry
+without adding constraints or dimensions.
 
 ## Dragging and snapping
 

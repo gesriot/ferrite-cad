@@ -128,10 +128,20 @@ impl Editor {
                     style.1,
                 )
                 .size();
-            let mut rect =
-                egui::Rect::from_min_size(pos + egui::vec2(8., 4.), size + dimension::PAD * 2.);
+            let size = size + dimension::PAD * 2.;
+            let mut offset = egui::vec2(8., 4.);
+            // Place an arc joint's marker outside the bend so the curve stays visible.
+            if let Some(center) = joint_center(&c.rule, &draft.state.curves).and_then(project) {
+                if pos.x < center.x - 0.5 && pos.x - size.x - 8. >= clip.left() {
+                    offset.x = -size.x - 8.;
+                }
+                if pos.y < center.y - 0.5 && pos.y - size.y - 4. >= clip.top() {
+                    offset.y = -size.y - 4.;
+                }
+            }
+            let mut rect = egui::Rect::from_min_size(pos + offset, size);
             while occupied.iter().any(|r| r.intersects(rect)) {
-                rect = rect.translate(egui::vec2(0., rect.height() + 2.));
+                rect = rect.translate(egui::vec2(0., offset.y.signum() * (rect.height() + 2.)));
             }
             occupied.push(rect);
             if marker {
@@ -150,21 +160,42 @@ impl Editor {
             }
         }
         if let (Some(pending), Some(cursor)) = (draft.pending, self.cursor) {
-            let geometry = match pending {
-                Pending::Line { last, .. } => SketchGeometry::Line {
-                    start: last,
-                    end: cursor,
-                },
-                Pending::Circle(center) => SketchGeometry::Circle {
+            let preview = |g| {
+                draw(
+                    &g,
+                    colour(SKETCH_SELECTED_COLOUR),
+                    SKETCH_CONSTRUCTION_STROKE_PIXELS,
+                )
+            };
+            match pending {
+                Pending::Line { last: start, .. }
+                | Pending::Arc {
+                    first: start,
+                    second: None,
+                } => preview(SketchGeometry::Line { start, end: cursor }),
+                Pending::Circle(center) => preview(SketchGeometry::Circle {
                     center,
                     radius: (center.x - cursor.x).hypot(center.y - cursor.y),
-                },
-            };
-            draw(
-                &geometry,
-                colour(SKETCH_SELECTED_COLOUR),
-                SKETCH_CONSTRUCTION_STROKE_PIXELS,
-            );
+                }),
+                Pending::Rectangle(first) => {
+                    for side in super::shapes::sides(first, cursor) {
+                        preview(side);
+                    }
+                }
+                Pending::Arc {
+                    first,
+                    second: Some(second),
+                } => {
+                    if let Ok((arc, _)) = super::shapes::arc(draft.tool, first, second, cursor) {
+                        preview(arc);
+                    } else {
+                        preview(SketchGeometry::Line {
+                            start: first,
+                            end: second,
+                        });
+                    }
+                }
+            }
         }
         if let Some(point) = self
             .snapped
@@ -176,6 +207,27 @@ impl Editor {
                 egui::Stroke::new(1.5 / scale, colour(SKETCH_HOVER_COLOUR)),
             );
         }
+    }
+}
+
+fn joint_center(
+    rule: &ferritecad_document::SketchConstraintRule,
+    curves: &[ferritecad_document::SketchCurve],
+) -> Option<ferritecad_document::Point2> {
+    use ferritecad_document::{
+        SketchConstraintRule as R, SketchPointSelector as S, SketchTangency,
+    };
+    match *rule {
+        R::Coincident { a, b } | R::Tangent(SketchTangency::Ends { a, b }) => [a, b]
+            .into_iter()
+            .filter(|p| matches!(p.at, S::Start | S::End))
+            .find_map(
+                |p| match curves.iter().find(|c| c.id == p.curve)?.geometry {
+                    SketchGeometry::Arc { center, .. } => Some(center),
+                    _ => None,
+                },
+            ),
+        _ => None,
     }
 }
 
@@ -191,16 +243,26 @@ fn caption(
         .into_iter()
         .filter_map(|p| rules::position(curves, p))
         .peekable();
+    let circular_anchor = |id| match curves.iter().find(|k| k.id == id)?.geometry {
+        SketchGeometry::Circle { center, radius } => Some(geometry::polar(center, radius, 0.)),
+        SketchGeometry::Arc {
+            center,
+            radius,
+            start_angle,
+            end_angle,
+        } => Some(geometry::polar(
+            center,
+            radius,
+            (start_angle + end_angle) / 2.,
+        )),
+        _ => None,
+    };
     let anchor = if let R::Radius { curve, .. } = c.rule {
-        let SketchGeometry::Circle { center, radius } =
-            curves.iter().find(|k| k.id == curve)?.geometry
-        else {
-            return None;
-        };
-        Point2 {
-            x: center.x + radius,
-            y: center.y,
-        }
+        circular_anchor(curve)?
+    } else if let R::Tangent(ferritecad_document::SketchTangency::Curves { curve_a, curve_b }) =
+        c.rule
+    {
+        circular_anchor(curve_a).or_else(|| circular_anchor(curve_b))?
     } else {
         locations.peek()?;
         let (sum, n) = locations.fold(([0., 0.], 0.), |([x, y], n), p| {
@@ -212,6 +274,9 @@ fn caption(
         }
     };
     let mark = match &c.rule {
+        R::Tangent(_) => "Tangent",
+        R::Symmetric { .. } => "Symmetric",
+        R::Midpoint { .. } => "Midpoint",
         R::Fixed { .. } => "Fix",
         R::Horizontal { .. } => "H",
         R::Vertical { .. } => "V",

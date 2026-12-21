@@ -560,6 +560,16 @@ fn saved_distance_changes_the_width_to_eighty_through_the_value_field() {
     assert!(apply(&mut w, request));
 }
 
+pub(super) fn details(ui: &mut Ui, w: &mut Window, id: StableEntityId) -> String {
+    let words = text(&ui.settle(w));
+    let row = words
+        .iter()
+        .position(|word| word == "Details")
+        .expect("Details");
+    assert_eq!(words[row + 2], id.to_string(), "{words:?}");
+    words[row + 1].clone()
+}
+
 pub(super) fn click_label(w: &mut Window, ui: &mut Ui, id: StableEntityId) {
     let editor = &mut w.creates.sketch.viewport;
     let camera = w.input.camera();
@@ -1018,15 +1028,6 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, f.sketch, ModelEdit::Sketch);
     let mut ui = Ui::new(&mut w);
-    let details = |ui: &mut Ui, w: &mut Window, id: StableEntityId| {
-        let words = text(&ui.settle(w));
-        let row = words
-            .iter()
-            .position(|word| word == "Details")
-            .expect("Details");
-        assert_eq!(words[row + 2], id.to_string(), "{words:?}");
-        words[row + 1].clone()
-    };
     click(&mut w, point(-5., 0.), false);
     assert_eq!(details(&mut ui, &mut w, a.curve), "Line 1 start");
     click(&mut w, point(0., 0.), false);

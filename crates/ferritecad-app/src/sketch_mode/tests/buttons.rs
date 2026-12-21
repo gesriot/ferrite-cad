@@ -83,7 +83,22 @@ fn each_button_requires_its_exact_selection_and_a_solver() {
                 B::Parallel | B::Perpendicular | B::Collinear | B::Equal | B::Angle => {
                     Err("Select two lines.")
                 }
-                B::Radius | B::Diameter => Err("Select one circle."),
+                B::Radius | B::Diameter => Err("Select one circle or arc."),
+                B::Tangent if *s == [round, two] => {
+                    Ok(R::Tangent(ferritecad_document::SketchTangency::Curves {
+                        curve_a: circle.id,
+                        curve_b: second.id,
+                    }))
+                }
+                B::Tangent => Err("Select a line and a circle or arc, two circular curves, \
+                    or two ends on different curves."),
+                B::Symmetric if *s == [pa, pb, one] => Ok(R::Symmetric { a, b, axis: sa }),
+                B::Symmetric => Err("Select two points and one axis line."),
+                B::Midpoint if *s == [one, pa] => Ok(R::Midpoint {
+                    point: a,
+                    segment: sa,
+                }),
+                B::Midpoint => Err("Select one point and one line."),
             };
             assert_eq!(
                 button.rule(&curves, s, true),

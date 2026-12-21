@@ -3,7 +3,7 @@
 use ferritecad_document::{
     CircleRadiusMm, DirectedAngle, Expression, LineLengthMm, Point2, SketchConstraint,
     SketchConstraintRule as Rule, SketchCurve, SketchGeometry as G, SketchPointRef as P,
-    SketchPointSelector as S, SketchSegmentRef,
+    SketchPointSelector as S, SketchSegmentRef, SketchTangency,
 };
 use ferritecad_types::StableEntityId as Id;
 
@@ -33,18 +33,32 @@ pub(super) fn handles(curve: &SketchCurve) -> Vec<(P, Point2)> {
         G::Line { start, end } => vec![at(S::Start, start), at(S::End, end)],
         G::Point { at: p } => vec![at(S::At, p)],
         G::Circle { center, .. } => vec![at(S::Center, center)],
+        G::Arc {
+            center,
+            radius,
+            start_angle,
+            end_angle,
+        } => vec![
+            at(
+                S::Start,
+                super::geometry::polar(center, radius, start_angle),
+            ),
+            at(S::End, super::geometry::polar(center, radius, end_angle)),
+            at(S::Center, center),
+        ],
         _ => vec![],
     }
 }
 
-/// The point and every point that a chain of `Coincident` rules keeps in its place.
+/// The point and every point that a chain of coincident or tangent ends keeps in its place.
 pub(super) fn coincident_with(constraints: &[SketchConstraint], point: P) -> Vec<P> {
     let mut group = vec![point];
     let mut next = 0;
     while let Some(&p) = group.get(next) {
         next += 1;
         for c in constraints {
-            if let Rule::Coincident { a, b } = c.rule {
+            if let Rule::Coincident { a, b } | Rule::Tangent(SketchTangency::Ends { a, b }) = c.rule
+            {
                 let other = if a == p {
                     b
                 } else if b == p {
@@ -82,6 +96,9 @@ pub(super) enum Button {
     Radius,
     Diameter,
     Angle,
+    Tangent,
+    Symmetric,
+    Midpoint,
 }
 
 pub(super) const NO_SOLVER: &str =
@@ -89,7 +106,7 @@ pub(super) const NO_SOLVER: &str =
 pub(super) const READ_ONLY: &str = "This value is an expression; edit it in Parameters.";
 
 impl Button {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 15] = [
         Self::Coincident,
         Self::Horizontal,
         Self::Vertical,
@@ -102,6 +119,9 @@ impl Button {
         Self::Radius,
         Self::Diameter,
         Self::Angle,
+        Self::Tangent,
+        Self::Symmetric,
+        Self::Midpoint,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -117,6 +137,9 @@ impl Button {
             Self::Radius => "Radius",
             Self::Diameter => "Diameter",
             Self::Angle => "Angle",
+            Self::Tangent => "Tangent",
+            Self::Symmetric => "Symmetric",
+            Self::Midpoint => "Midpoint",
         }
     }
     pub fn rule(
@@ -151,6 +174,63 @@ impl Button {
         let at = |p| position(curves, p).ok_or("That point is no longer in the sketch.");
         let expr = |v| Expression::constant(v).map_err(|e| e.to_string());
         Ok(match self {
+            Self::Tangent => {
+                let round = |id| {
+                    curves.iter().any(|c| {
+                        c.id == id && matches!(c.geometry, G::Circle { .. } | G::Arc { .. })
+                    })
+                };
+                let end = |p: P| matches!(p.at, S::Start | S::End) && position(curves, p).is_some();
+                let contact = match *selection {
+                    [Selection::Curve(a), Selection::Curve(b)]
+                        if a != b
+                            && ((round(a) && (round(b) || line(b).is_some()))
+                                || (line(a).is_some() && round(b))) =>
+                    {
+                        SketchTangency::Curves {
+                            curve_a: a,
+                            curve_b: b,
+                        }
+                    }
+                    [Selection::Point(a), Selection::Point(b)]
+                        if a.curve != b.curve && end(a) && end(b) =>
+                    {
+                        SketchTangency::Ends { a, b }
+                    }
+                    _ => {
+                        return Err("Select a line and a circle or arc, two circular curves, \
+                        or two ends on different curves."
+                            .into());
+                    }
+                };
+                Rule::Tangent(contact)
+            }
+            Self::Symmetric => {
+                use Selection::{Curve, Point};
+                let why = "Select two points and one axis line.";
+                let ([Point(a), Point(b), Curve(id)]
+                | [Point(a), Curve(id), Point(b)]
+                | [Curve(id), Point(a), Point(b)]) = *selection
+                else {
+                    return Err(why.into());
+                };
+                Rule::Symmetric {
+                    a,
+                    b,
+                    axis: line(id).ok_or(why)?,
+                }
+            }
+            Self::Midpoint => {
+                use Selection::{Curve, Point};
+                let why = "Select one point and one line.";
+                let ([Point(point), Curve(id)] | [Curve(id), Point(point)]) = *selection else {
+                    return Err(why.into());
+                };
+                Rule::Midpoint {
+                    point,
+                    segment: line(id).ok_or(why)?,
+                }
+            }
             Self::Fix => {
                 let [Selection::Point(p)] = selection else {
                     return Err("Select one point.".into());
@@ -227,11 +307,11 @@ impl Button {
                 };
                 let Some(SketchCurve {
                     id,
-                    geometry: G::Circle { radius, .. },
+                    geometry: G::Circle { radius, .. } | G::Arc { radius, .. },
                     ..
                 }) = circle
                 else {
-                    return Err("Select one circle.".into());
+                    return Err("Select one circle or arc.".into());
                 };
                 Rule::Radius {
                     curve: *id,
@@ -254,7 +334,7 @@ pub(super) fn set_number(rule: &mut Rule, text: &str, diameter: bool) -> Result<
 }
 
 /// A typed line length in millimetres, with the dimension field's refusal.
-fn parse_length(text: &str) -> std::result::Result<LineLengthMm, String> {
+pub(super) fn parse_length(text: &str) -> std::result::Result<LineLengthMm, String> {
     text.trim()
         .parse::<f64>()
         .map_err(|_| ferritecad_types::CadError::input("enter a finite positive Line length in mm"))

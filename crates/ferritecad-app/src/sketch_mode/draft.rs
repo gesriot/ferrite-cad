@@ -70,6 +70,9 @@ pub(super) enum Tool {
     Line,
     Circle,
     Point,
+    Rectangle,
+    ThreePointArc,
+    CenterArc,
 }
 
 impl Tool {
@@ -79,6 +82,9 @@ impl Tool {
             Self::Line => "Line",
             Self::Circle => "Circle",
             Self::Point => "Point",
+            Self::Rectangle => "Rectangle",
+            Self::ThreePointArc => "3-point arc",
+            Self::CenterArc => "Center arc",
         }
     }
 }
@@ -119,6 +125,11 @@ pub(super) enum Pending {
         sides: Option<PolylineSides>,
     },
     Circle(Point2),
+    Rectangle(Point2),
+    Arc {
+        first: Point2,
+        second: Option<Point2>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -246,7 +257,7 @@ impl Draft {
                         });
                     }
                 }
-                Some(Pending::Circle(_)) | None => {
+                _ => {
                     self.pending = Some(Pending::Line {
                         first: point,
                         last: point,
@@ -261,8 +272,13 @@ impl Draft {
                         self.add(SketchGeometry::Circle { center, radius });
                     }
                 }
-                Some(Pending::Line { .. }) | None => self.pending = Some(Pending::Circle(point)),
+                _ => self.pending = Some(Pending::Circle(point)),
             },
+            Tool::Rectangle => match self.pending {
+                Some(Pending::Rectangle(first)) => self.rectangle(first, point, None),
+                _ => self.pending = Some(Pending::Rectangle(point)),
+            },
+            Tool::ThreePointArc | Tool::CenterArc => self.arc_click(point),
         }
     }
 
@@ -332,6 +348,17 @@ impl Draft {
     pub fn add_rule(&mut self, rule: ferritecad_document::SketchConstraintRule, button: Button) {
         let mut next = self.state.clone();
         let id = StableEntityId::new();
+        // A tangent joint already enforces coincidence. Replace the snap in the
+        // same undo step, including when it was saved before this edit.
+        if let SketchConstraintRule::Tangent(ferritecad_document::SketchTangency::Ends { a, b }) =
+            rule
+        {
+            next.constraints.retain(|c| {
+                !matches!(c.rule,
+                SketchConstraintRule::Coincident { a: p, b: q }
+                    if (p == a && q == b) || (p == b && q == a))
+            });
+        }
         next.constraints.push(SketchConstraint { id, rule });
         if button == Button::Diameter {
             next.diameters.insert(id);
@@ -373,7 +400,7 @@ impl Draft {
         }
     }
 
-    fn accept(&mut self, mut next: State, solve: bool) -> bool {
+    pub(super) fn accept(&mut self, mut next: State, solve: bool) -> bool {
         if solve {
             let sketch = Sketch {
                 plane: self.planes[self.plane].id,
