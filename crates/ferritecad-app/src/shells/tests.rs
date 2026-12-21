@@ -222,6 +222,54 @@ fn measure(path: &Path, feature: ObjectId) -> (f64, f64, BTreeSet<Name>) {
     (volume, area, names)
 }
 
+// The inner shell can be traversed in a different order on cold rebuild.
+// In a rectangular box each face, edge and vertex has unique bounds. Compare
+// the pick meanings at those bounds, independently of packed mesh ordinals.
+fn check_box(scene: &crate::LoadedScene, cold: &crate::LoadedScene) {
+    assert_eq!(scene.rebuild_facts, cold.rebuild_facts);
+    assert_eq!(scene.rebuild, cold.rebuild);
+    assert_eq!(scene.edit_source, cold.edit_source);
+    assert_eq!(scene.catalogue, cold.catalogue);
+    assert_eq!(scene.mesh_keys, cold.mesh_keys);
+    let picks = |s: &crate::LoadedScene| {
+        let p = &s.snapshot;
+        assert_eq!(p.meshes().len(), 1);
+        assert_eq!(
+            (p.face_count(), p.edge_count(), p.vertex_count()),
+            (12, 24, 16)
+        );
+        let mut by_bounds = std::collections::BTreeMap::new();
+        let mut record = |bounds: Option<([f32; 3], [f32; 3])>,
+                          names: &[ferritecad_scene::EntityMeaning]| {
+            let (min, max) = bounds.expect("visible geometry");
+            let key = (min.map(f32::to_bits), max.map(f32::to_bits));
+            assert!(by_bounds.insert(key, names.to_vec()).is_none());
+        };
+        for i in 0..p.face_count() {
+            let face = p.face_of(0, i).expect("face");
+            record(p.bounds_of_face(face), s.faces.of(face, p));
+        }
+        for i in 0..p.edge_count() {
+            let edge = p.edge_of(0, i).expect("edge");
+            record(p.bounds_of_edge(edge), s.edges.of(edge, p));
+        }
+        for i in 0..p.vertex_count() {
+            let vertex = p.vertex_of(0, i).expect("vertex");
+            record(p.bounds_of_vertex(vertex), s.vertices.of(vertex, p));
+        }
+        by_bounds
+    };
+    assert_eq!(picks(scene), picks(cold));
+}
+
+fn apply_shell(w: &mut Window, request: EditRequest, closed: bool) -> bool {
+    if closed {
+        crate::sketch_mode::tests::window::apply_checking_scene(w, request, Ok(()), check_box)
+    } else {
+        apply(w, request)
+    }
+}
+
 fn creation(
     blank: Blank,
     direction: ShellDirection,
@@ -260,7 +308,7 @@ fn creation(
     let [EditChange::AddFeature { object, .. }] = change.changes[..] else {
         panic!("one addition")
     };
-    assert!(apply(&mut w, change));
+    assert!(apply_shell(&mut w, change, closed));
     assert_eq!(
         fs::read(&f.path).expect("original file before Save"),
         before
@@ -429,7 +477,7 @@ fn native_edit_switches_direction_and_opens_or_closes_in_one_transaction() {
         });
         let req = request(&mut w, &mut ui, "Apply");
         assert_eq!(req.changes.len(), expected.len());
-        assert!(apply(&mut w, req));
+        assert!(apply_shell(&mut w, req, !opening));
         f.peer(&expected, 0);
         let peer = f.dir.path().join("peer.fcad");
         let saved = path(&w);
