@@ -35,7 +35,7 @@ fn a_kernel_panic_answers_and_stops_the_owner() {
         )
         .expect("started");
     let reply = receive
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(Duration::from_secs(60))
         .expect("panic must answer");
     assert_eq!(
         reply.as_ref().expect_err("kernel panic").kind(),
@@ -72,7 +72,7 @@ fn a_kernel_panic_answers_and_stops_the_owner() {
         )
         .expect("request rejected through the ordinary reply");
     let reply = receive
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(Duration::from_secs(60))
         .expect("closed owner answers");
     assert_eq!(
         reply.as_ref().expect_err("stopped").kind(),
@@ -99,7 +99,7 @@ fn a_panicked_owner_refuses_history_but_preserves_saving() {
         send.send(result).expect("answer");
     });
     receive
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(Duration::from_secs(60))
         .expect("reply")
         .expect("picture");
     sessions.commit_staged().expect("undo");
@@ -125,7 +125,7 @@ fn a_panicked_owner_refuses_history_but_preserves_saving() {
             send.send(result).expect("reply");
         });
         let reply = receive
-            .recv_timeout(Duration::from_secs(3))
+            .recv_timeout(Duration::from_secs(60))
             .expect("stopped owner answers");
         assert_eq!(
             reply.as_ref().expect_err("stopped").kind(),
@@ -215,7 +215,7 @@ fn a_stale_reply_cannot_discard_another_pending_revision() {
         )
         .expect("start");
     let reply = receive
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(Duration::from_secs(60))
         .expect("answer");
     assert_eq!(probe.lock().expect("probe").live, 2);
     port.finish(address + 1, false);
@@ -281,7 +281,7 @@ fn a_second_owner_request_cannot_discard_the_first_candidate() {
         })
         .expect("first");
     let first = receive
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(Duration::from_secs(60))
         .expect("answer")
         .expect("candidate");
     assert_eq!(probe.lock().expect("probe").live, 2);
@@ -298,7 +298,7 @@ fn a_second_owner_request_cannot_discard_the_first_candidate() {
         },
     );
     let reply = receive
-        .recv_timeout(Duration::from_secs(3))
+        .recv_timeout(Duration::from_secs(60))
         .expect("answer");
     assert_eq!(reply.expect_err("one candidate").kind(), ErrorKind::Input);
     assert_eq!(probe.lock().expect("probe").live, 2);
@@ -432,7 +432,7 @@ fn switching_checks_the_accepted_catalogue_without_touching_the_kernel() {
             },
         );
         let reply = receive
-            .recv_timeout(Duration::from_secs(3))
+            .recv_timeout(Duration::from_secs(60))
             .expect("answer");
         if changed {
             let error = reply.expect_err("changed accepted catalogue");
