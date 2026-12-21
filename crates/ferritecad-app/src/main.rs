@@ -39,8 +39,6 @@ mod commands;
 mod edge_selection;
 mod exports;
 mod feature_facts;
-#[cfg(test)]
-mod feature_parity;
 mod fillets;
 mod interface_frame;
 mod journal;
@@ -18676,6 +18674,10 @@ mod tests {
 
 #[cfg(test)]
 mod accepted_scene_tests;
+
+#[cfg(test)]
+#[path = "tests/feature_parity.rs"]
+mod feature_parity;
 
 #[cfg(test)]
 #[path = "tests/names.rs"]
