@@ -383,8 +383,14 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
     for _ in 0..3 {
         frame(&ctx, e, false);
     }
-    assert!(painted(&frame(&ctx, e, false), "2 mm + 2 mm"));
+    e.set_outcome("Saved the document.");
+    let before = frame(&ctx, e, false);
+    assert!(painted(&before, "2 mm + 2 mm"));
+    let toggle = find(&before, "Variable radius").expect("checkbox");
     click(&ctx, e, "Variable radius");
+    let after = frame(&ctx, e, false);
+    assert!(!painted(&after, "Saved the document."));
+    assert_eq!(find(&after, "Variable radius"), Some(toggle));
     click(&ctx, e, "Variable radius");
     e.vertex = Some(Ok(PickedEntity {
         reference: EntityReference::new(start.meaning),

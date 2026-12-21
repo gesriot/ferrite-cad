@@ -345,15 +345,7 @@ impl Editor {
             .default_width(600.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() && !self.dismissed {
-                    ui.label(format!("Document: {}", self.outcome));
-                }
                 ui.label("The Fillet keeps its saved edges.");
-                if draft.variable.enabled {
-                    ui.small(
-                        "To pick a hidden endpoint, roll back to the preceding feature first.",
-                    );
-                }
                 ui.small(format!(
                     "Fillet {} · {}",
                     draft.choice.object,
@@ -457,6 +449,14 @@ impl Editor {
                         ui.small("Confirm the draft number before saving a copy.");
                     }
                 });
+                if draft.variable.enabled {
+                    ui.small(
+                        "To pick a hidden endpoint, roll back to the preceding feature first.",
+                    );
+                }
+                if !self.outcome.is_empty() && !self.dismissed {
+                    ui.label(format!("Document: {}", self.outcome));
+                }
                 ui.small("Apply changes this document; the file on disk changes only on Save.");
                 if self.unsaved {
                     ui.small(
@@ -486,9 +486,6 @@ impl Editor {
             .default_width(600.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() && !self.dismissed {
-                    ui.label(format!("Document: {}", self.outcome));
-                }
                 ui.label("Select an edge in the viewport, then add it to this list.");
                 ui.small(format!(
                     "Body {} · {}",
@@ -602,6 +599,9 @@ impl Editor {
                         ui.small("Confirm the draft edge and radius before saving a copy.");
                     }
                 });
+                if !self.outcome.is_empty() && !self.dismissed {
+                    ui.label(format!("Document: {}", self.outcome));
+                }
                 if self.unsaved {
                     ui.small(
                         "Saving a copy is unavailable while the document has unsaved changes: \
