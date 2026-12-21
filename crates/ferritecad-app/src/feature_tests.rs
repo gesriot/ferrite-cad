@@ -78,6 +78,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
+                | EditChange::TrimCurve { .. }
+                | EditChange::ExtendCurve { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
@@ -151,6 +153,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
+                | EditChange::TrimCurve { .. }
+                | EditChange::ExtendCurve { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::AddConstraint { .. }
@@ -209,6 +213,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
+                | EditChange::TrimCurve { .. }
+                | EditChange::ExtendCurve { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
@@ -268,6 +274,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
+                | EditChange::TrimCurve { .. }
+                | EditChange::ExtendCurve { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
@@ -317,6 +325,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
                 | EditChange::AddCurve { .. }
+                | EditChange::TrimCurve { .. }
+                | EditChange::ExtendCurve { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::AddConstraint { .. }

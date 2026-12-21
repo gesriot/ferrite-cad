@@ -225,3 +225,50 @@ fn remove_then_add_reuses_identity_and_construction_preserves_other_curves() -> 
     assert_eq!(f.doc.model_version()?, version);
     Ok(())
 }
+
+#[test]
+fn trim_refusal_names_the_moving_curve_in_the_resulting_drawing() -> TestResult {
+    let mut f = Drawing::new(
+        vec![
+            line([0., 0.], [12., 0.]),
+            line([3., -1.], [3., 1.]),
+            line([8., -1.], [8., 1.]),
+        ],
+        false,
+    );
+    let before = f.saved();
+    let guide = before.curves[1].id;
+    let change = EditChange::TrimCurve {
+        sketch: f.sketch,
+        curve: before.curves[0].id,
+        point: point(5., 0.),
+    };
+    let err = f
+        .doc
+        .write_changes_with_solver(
+            &[change],
+            ferritecad_types::Tolerance::default(),
+            |_, sketch| {
+                if sketch.constraints.is_empty() {
+                    return Ok(None);
+                }
+                // Splitting Line 1 inserted a new Line 2 before the first guide.
+                let mut solved = sketch.clone();
+                assert_eq!(solved.curves[2].id, guide);
+                solved.curves[2].geometry = line([4., -1.], [4., 1.]).geometry;
+                Ok(Some((solved, 0)))
+            },
+        )
+        .expect_err("the guide moved");
+    let text = err.to_string();
+    assert!(
+        text.contains("the edit would move Line 3 when solved"),
+        "{text}"
+    );
+    assert!(
+        !text.contains(&guide.to_string()) && !text.contains(&f.sketch.to_string()),
+        "{text}"
+    );
+    assert_eq!(f.saved(), before);
+    Ok(())
+}

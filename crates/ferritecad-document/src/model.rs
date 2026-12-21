@@ -718,7 +718,7 @@ impl Sketch {
     /// on both the read and the write path. There is no second copy of these
     /// rules in document validation or in the evaluator to drift away from
     /// this one.
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         let mut geometry_of = BTreeMap::new();
         for curve in &self.curves {
             if geometry_of.insert(curve.id, &curve.geometry).is_some() {

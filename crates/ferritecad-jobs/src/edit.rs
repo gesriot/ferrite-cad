@@ -21,6 +21,8 @@ pub struct EditRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditedDocument {
+    /// Trims and extensions in request order.
+    pub curve_edits: Vec<ferritecad_document::CurveEditReport>,
     pub rebuild: ferritecad_eval::RebuildReport,
     pub destination: PathBuf,
     pub version: DocumentVersion,
@@ -49,8 +51,9 @@ pub(crate) fn edit_copy_with<K: GeometryKernel + ?Sized>(
         context,
         run,
         &request.changes,
-        |checked| {
+        |checked, curve_edits| {
             Ok(EditedDocument {
+                curve_edits,
                 rebuild: checked.rebuild,
                 destination: request.destination.clone(),
                 version: checked
@@ -91,7 +94,7 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
     context: &OperationContext,
     run: &mut EditRun<'_, K>,
     changes: &[ferritecad_document::EditChange],
-    complete: impl FnOnce(Checked) -> Result<T>,
+    complete: impl FnOnce(Checked, Vec<ferritecad_document::CurveEditReport>) -> Result<T>,
 ) -> Result<T> {
     refuse_source_as_destination(
         source_path,
@@ -128,7 +131,15 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
     let baseline_unbuilt = &facts.unbuilt;
     context.progress().report(0.4);
     context.check_cancelled()?;
-    document.write_changes(changes)?;
+    let units = ferritecad_document::SketchUnits::from(document.meta());
+    let curve_edits =
+        document.write_changes_with_solver(changes, context.tolerance(), |id, sketch| {
+            context.check_cancelled()?;
+            Ok(
+                ferritecad_eval::solve_sketch_at(sketch, id, context.tolerance(), units)?
+                    .map(|(drawing, report)| (drawing, report.degrees_of_freedom())),
+            )
+        })?;
     let evaluating = phase(context, 0.4, 0.9);
     let mut checked = if let Some(evaluate) = run.evaluate.as_deref_mut() {
         let scene = evaluate(&document, kernel, &evaluating)?;
@@ -144,7 +155,7 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
         checked_rebuild(&document, kernel, &evaluating, Some(baseline_unbuilt))?.1
     };
     run.scene = checked.scene.take();
-    let completed = complete(checked)?;
+    let completed = complete(checked, curve_edits)?;
     document.close()?;
     context.progress().report(0.95);
     context.check_cancelled()?;

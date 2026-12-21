@@ -386,3 +386,89 @@ fn replacing_a_curve_identity_refuses_its_fillet_edge_without_retargeting() -> T
         &mut ferritecad_occt::OcctKernel::new()?,
     )
 }
+
+#[test]
+fn trim_and_extend_each_undo_in_one_step_to_identical_bytes() -> TestResult {
+    if !ferritecad_fixtures::native_dependencies(&[(
+        ferritecad_eval::solver_available(),
+        "PLANEGCS",
+    )]) {
+        return Ok(());
+    }
+    let mut f = Drawing::new(
+        vec![
+            line([0., 0.], [12., 0.]),
+            line([3., -1.], [3., 1.]),
+            line([8., -1.], [8., 1.]),
+            line([14., -1.], [14., 1.]),
+        ],
+        false,
+    );
+    let mut s = f.saved();
+    let curve = s.curves[0].id;
+    let constraint = ferritecad_types::StableEntityId::new();
+    s.constraints.push(SketchConstraint {
+        id: constraint,
+        rule: SketchConstraintRule::Fixed {
+            point: SketchPointRef::new(curve, SketchPointSelector::End),
+            x: Expression::constant(12.)?,
+            y: Expression::constant(0.)?,
+        },
+    });
+    put(&mut f.doc, f.sketch, "Drawing", ObjectPayload::Sketch(s));
+    let context = OperationContext::default();
+    let sessions = tempfile::tempdir()?;
+    let mut live = LiveDocument::open(
+        DocumentSession::open_in(sessions.path(), &f.path, HistoryLimits::default())?,
+        MockKernel::new(),
+        |_, _| unreachable!("no imports"),
+        TessellationParams::default(),
+        &context,
+    )?;
+    let before = std::fs::read(live.session().current().path())?;
+    for (change, removed) in [
+        (
+            EditChange::TrimCurve {
+                sketch: f.sketch,
+                curve,
+                point: point(5., 0.),
+            },
+            vec![],
+        ),
+        (
+            EditChange::ExtendCurve {
+                sketch: f.sketch,
+                curve,
+                end: SketchPointSelector::End,
+            },
+            vec![constraint],
+        ),
+    ] {
+        let pending = live.apply(live.session().current().version(), vec![change], &context)?;
+        assert_eq!(pending.curve_edits().len(), 1);
+        let report = &pending.curve_edits()[0];
+        assert_eq!(report.curve_label, "Line 1");
+        assert_eq!(report.written_curves[0].id, curve);
+        assert_eq!(report.written_curves[0].label, "Line 1");
+        assert_eq!(
+            report
+                .removed_constraints
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            removed
+        );
+        if let Some(rule) = report.removed_constraints.first() {
+            assert_eq!(rule.label, "Fixed Line 1 end at x 12 mm, y 0 mm");
+        }
+        assert_eq!(
+            pending.commit_step()?,
+            ferritecad_jobs::StepCommit::Accepted
+        );
+        assert_ne!(std::fs::read(live.session().current().path())?, before);
+        live.undo(&context)?.commit_step()?;
+        assert_eq!(std::fs::read(live.session().current().path())?, before);
+        assert!(!live.session().can_undo());
+    }
+    Ok(())
+}

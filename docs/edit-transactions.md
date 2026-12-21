@@ -22,7 +22,8 @@ has constraints. Use `rebuild --cold` to see what actually builds.
 ## Request and publication
 
 The envelope is `{"request_version":1,"changes":[...]}`. Every change has a `kind`.
-New objects, curves and constraints use caller-supplied UUIDv7 identities. A later
+Explicit additions use caller-supplied UUIDv7 identities. Trim and extend allocate
+identities for their new pieces and constraints. A later
 change can use an object created earlier in the same request. All lengths and angles
 in a numeric request carry units; the model uses mm and rad internally.
 
@@ -64,6 +65,48 @@ curve requires removing its constraint in the same request, in either order. You
 remove a curve and add a replacement with the same identity in one request. Main curves
 that no longer form a profile fail a consuming sweep. You can open or empty an
 unconsumed drawing. See [sketch mode](sketch-mode.md#drawing-and-profile).
+
+### Trim and extend
+
+Pick a point on the solved drawing in sketch coordinates. For example, a line
+from (0, 0) to (12, 0) crosses guides at x = 3 and x = 8. This request removes
+the middle 5 mm. Supply the sketch and line UUIDs from inspection.
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"trim_curve","sketch":"<sketch>","curve":"<line>","point":{"x":{"value":5,"unit":"mm"},"y":{"value":0,"unit":"mm"}}}
+]}
+```
+
+The retained piece from x = 0 to x = 3 keeps the original UUID. The piece
+from x = 8 to x = 12 gets a new UUID. A pick before the first crossing or
+after the last removes just the end portion. A curve bounded at both ends
+can disappear entirely. A circle needs two distinct intersections. Its
+remaining arc keeps the circle UUID. Splitting an arc preserves its direction.
+
+To continue a line or arc, choose its `start` or `end`.
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"extend_curve","sketch":"<sketch>","curve":"<line>","end":"end"}
+]}
+```
+
+The selected end travels to the nearest intersection ahead, retaining the
+curve UUID. Targets include construction geometry. Only the drawn extent
+of each target counts. A tangent contact counts once. A missing crossing,
+an unsupported curve, a pick off the curve or a pick on a crossing rejects
+the request.
+
+Each new end gets a [point-on-curve rule](sketch-constraints.md#rules-and-cli-fields)
+or a coincidence if it meets another endpoint. Rules on surviving points
+follow their pieces. Curves that lose a rule keep their [last visible
+coordinates](decisions/0032-trim-and-extend.md). An unsolved sketch cannot
+be trimmed or extended. The result lists each operation under `curve_edits`
+with removed rules, written curves and the sketch's degrees of freedom
+before and after. Removed rules keep their original labels. Written curves
+use their labels after the operation. Both lists include IDs for subsequent
+edits. Undo restores the whole request in one step.
 
 ## Features and named inputs
 

@@ -31,6 +31,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
         .iter()
         .find_map(|change| match change {
             EditChange::AddCurve { sketch, .. }
+            | EditChange::TrimCurve { sketch, .. }
+            | EditChange::ExtendCurve { sketch, .. }
             | EditChange::RemoveCurve { sketch, .. }
             | EditChange::SetConstruction { sketch, .. }
             | EditChange::SetCurveGeometry { sketch, .. }
@@ -223,6 +225,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetEndCondition { .. }
             | EditChange::SetExpression { .. }
             | EditChange::AddCurve { .. }
+            | EditChange::TrimCurve { .. }
+            | EditChange::ExtendCurve { .. }
             | EditChange::RemoveCurve { .. }
             | EditChange::SetConstruction { .. }
             | EditChange::SetCurveGeometry { .. } => {}
@@ -344,6 +348,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }
                     | EditChange::AddCurve { .. }
+                    | EditChange::TrimCurve { .. }
+                    | EditChange::ExtendCurve { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. }
                     | EditChange::SetCurveGeometry { .. }
@@ -433,6 +439,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }
                     | EditChange::AddCurve { .. }
+                    | EditChange::TrimCurve { .. }
+                    | EditChange::ExtendCurve { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. }
                     | EditChange::SetCurveGeometry { .. }

@@ -93,6 +93,21 @@ pub fn run(args: EditArgs) -> Result<ExitCode> {
             edited.version.document_id,
             edited.version.content
         );
+        for report in &edited.curve_edits {
+            println!(
+                "Sketch {:?}, {} changed degrees of freedom from {} to {}",
+                report.sketch_name,
+                report.curve_label,
+                report.degrees_of_freedom_before,
+                report.degrees_of_freedom_after
+            );
+            for item in &report.removed_constraints {
+                println!("removed constraint {} ({})", item.label, item.id);
+            }
+            for item in &report.written_curves {
+                println!("wrote displayed geometry for {} ({})", item.label, item.id);
+            }
+        }
         for id in &edited.rebuild.suppressed {
             println!("{id}: suppressed");
         }
