@@ -16,6 +16,7 @@ pub(crate) mod patterns;
 pub(crate) struct Editor {
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
+    pub(crate) holes: crate::holes::Editor,
     /// Sweep drafts share saved-object ownership, tab parking and publication.
     pub(crate) sweeps: crate::sweeps::Editor,
     /// Shell openings and thickness follow the owning document tab.
@@ -44,6 +45,7 @@ impl Editor {
     /// Availability shared by forms which submit one change list to their owning session.
     pub(crate) fn set_model_apply(&mut self, available: bool) {
         self.viewport.set_apply(available);
+        self.holes.set_apply(available);
         self.sweeps.set_apply(available);
         self.shells.set_apply(available);
         self.patterns.set_apply(available);
@@ -53,6 +55,7 @@ impl Editor {
     pub(crate) fn take_model_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
         self.viewport
             .take_request()
+            .or_else(|| self.holes.take_request())
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
             .or_else(|| self.patterns.take_request())
@@ -85,6 +88,7 @@ impl Editor {
             || self.chamfers.active()
             || self.parameters.active()
             || self.viewport.active()
+            || self.holes.active()
             || self.sweeps.active()
             || self.shells.active()
             || self.patterns.active()
@@ -123,6 +127,7 @@ impl Editor {
             || self.chamfers.active()
             || self.parameters.active()
             || self.viewport.active()
+            || self.holes.active()
             || self.sweeps.active()
             || self.shells.active()
             || self.patterns.active()
@@ -191,6 +196,10 @@ impl Editor {
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
         if self.shells.active() {
             self.shells.draw(ui, running, outcome);
+            return;
+        }
+        if self.holes.active() {
+            self.holes.draw(ui, running, outcome);
             return;
         }
         if self.sweeps.active() {

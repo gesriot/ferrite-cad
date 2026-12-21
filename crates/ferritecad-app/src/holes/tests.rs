@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: MIT
+use super::{hole_model::*, *};
+use crate::{
+    feature_parity::{cli, compare, native},
+    sessions::tests::tabs::{Drawn, Window},
+    sketch_mode::tests::{
+        widgets::{Ui, text},
+        window::{apply, click, enter, finish, open, start_new, version},
+    },
+};
+use ferritecad_document::Point2;
+use ferritecad_document::{Document, SketchGeometry};
+use ferritecad_jobs::SaveTarget;
+use ferritecad_types::Unit;
+use ferritecad_ui::ModelEdit;
+
+fn select(w: &mut Window, sketch: ObjectId) {
+    let source = w.scene.edit_source.as_ref().expect("document");
+    crate::commands::select_row(
+        source,
+        w.tabs.model_navigation(w.sessions.tab()),
+        (sketch, None, None),
+    );
+}
+
+fn request(w: &mut Window, ui: &mut Ui, label: &str) -> EditRequest {
+    ui.press(w, label, true);
+    w.creates
+        .sketch
+        .take_model_request()
+        .expect("one transaction")
+}
+
+fn stock(w: &mut Window, ten: bool) -> Result<ObjectId> {
+    assert!(w.begin_new());
+    w.creates.form().expect("New").content = ferritecad_ui::NewContent::SamplePlate;
+    let content = w
+        .answer_new(ferritecad_ui::NewChoice::Create)
+        .expect("plate");
+    w.create_from_new(content, Ok(()))?;
+    let mut ui = Ui::new(w);
+    start_new(w, &mut ui);
+    ui.press(w, "Off", false);
+    ui.press(w, "1 mm", false);
+    ui.press(w, "Point", false);
+    if ten {
+        for y in [10., 30.] {
+            for x in [10., 20., 30., 40., 50.] {
+                click(w, Point2::new(x, y)?, false);
+            }
+        }
+    } else {
+        click(w, Point2::new(10., 20.)?, false);
+    }
+    ui.press(w, "Construction", false);
+    click(w, Point2::new(35., 16.)?, false);
+    let drawing = finish(w, &mut ui);
+    assert!(apply(w, drawing), "{}", w.sessions.status);
+    let source = w.scene.edit_source.as_ref().expect("plate");
+    let drawing = source
+        .objects
+        .iter()
+        .find(|o| centres(o) > 0)
+        .expect("point sketch");
+    let ObjectPayload::Sketch(s) = &drawing.payload else {
+        unreachable!()
+    };
+    assert_eq!(s.curves.len(), if ten { 11 } else { 2 });
+    assert!(s.curves.last().expect("construction").construction);
+    if !ten {
+        assert_eq!(
+            s.curves[0].geometry,
+            SketchGeometry::Point {
+                at: Point2::new(10., 20.)?
+            }
+        );
+    }
+    Ok(drawing.id)
+}
+
+#[test]
+fn native_window_plate_and_points_match_cold_cli_profiles() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    for (case, faces, volume) in [
+        ("drill", 8, 23756.816395),
+        ("flat", 8, 23773.805329),
+        ("through", 7, 23717.256661),
+        ("counterbore", 9, 23450.221286),
+        ("countersink", 8, 23604.159326),
+        ("ten", 16, 21172.566612),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("stock.fcad");
+        let mut w = Window::new(Drawn::Native, None);
+        let sketch = stock(&mut w, case == "ten")?;
+        assert!(w.save(SaveTarget::As(path.clone())).published);
+        select(&mut w, sketch);
+        let mut ui = Ui::new(&mut w);
+        assert_eq!(ui.press(&mut w, "Hole…", false).tool_refusal, None);
+        let labels = text(&ui.settle(&mut w));
+        let count = if case == "ten" { "10 holes" } else { "1 hole" };
+        assert!(labels.iter().any(|s| s == count), "{labels:?}");
+        assert!(
+            !labels
+                .iter()
+                .any(|s| matches!(s.as_str(), "Depth (mm)" | "Drill" | "Head diameter (mm)"))
+        );
+        // A plate drawn on XY extends along +Z. Drill from the bottom.
+        ui.press(&mut w, "Reversed", false);
+        match case {
+            "flat" | "drill" => {
+                ui.press(&mut w, "Blind", false);
+                if case == "drill" {
+                    ui.press(&mut w, "Drill", false);
+                }
+            }
+            "counterbore" => {
+                ui.press(&mut w, "Counterbore", false);
+            }
+            "countersink" => {
+                ui.press(&mut w, "Countersink", false);
+                ui.type_value(&mut w, "11", "12");
+            }
+            _ => {}
+        }
+        let req = request(&mut w, &mut ui, "Add hole");
+        let [EditChange::AddFeature { object, body, .. }] = req.changes[..] else {
+            panic!("one Hole")
+        };
+        let mut feature = hole(case);
+        let FeatureAddition::Hole {
+            sketch: drawing,
+            reversed,
+            ..
+        } = &mut feature
+        else {
+            unreachable!()
+        };
+        *drawing = sketch;
+        *reversed = true;
+        let expected = EditChange::AddFeature {
+            object,
+            body,
+            name: Some("Hole 1".into()),
+            feature,
+        };
+        assert!(apply(&mut w, req), "{}", w.sessions.status);
+        compare(&mut w, &path, &[expected], object, faces, volume)?;
+    }
+    Ok(())
+}
+
+fn blank(path: &Path) -> Result<Document> {
+    plate(path, Unit::Millimeter, 10., vec![centre(0, 10., 20.)?])
+}
+
+#[test]
+fn native_sketch_requires_a_main_point_and_a_solid() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    let mut auxiliary = centre(0, 10., 20.)?;
+    auxiliary.construction = true;
+    plate(&path, Unit::Millimeter, 10., vec![auxiliary])?.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let mut ui = Ui::new(&mut w);
+    for sketch in [id(4), id(6)] {
+        select(&mut w, sketch);
+        assert_eq!(
+            ui.press(&mut w, "Hole…", false).tool_refusal.as_deref(),
+            Some("Select a sketch with a non-construction point.")
+        );
+        assert!(!w.creates.sketch.active());
+    }
+    Ok(())
+}
+
+#[test]
+fn native_saved_drill_keeps_bytes_and_ignores_hidden_inputs() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("saved.fcad");
+    let mut doc = blank(&path)?;
+    doc.write_changes(&[add(hole("drill"))])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let current = w.sessions.export_path().expect("session");
+    let before = std::fs::read(&current)?;
+    let v = version(&w);
+    enter(&mut w, id(7), ModelEdit::EditHole);
+    let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Apply", true);
+    assert!(w.creates.sketch.take_model_request().is_none());
+    assert_eq!(version(&w), v);
+    assert_eq!(std::fs::read(current)?, before);
+    ui.type_value(&mut w, "118", "bad");
+    ui.type_value(&mut w, "8", "9");
+    ui.press(&mut w, "Through all", false);
+    ui.press(&mut w, "Counterbore", false);
+    ui.type_value(&mut w, "4", "invalid");
+    ui.press(&mut w, "Simple", false);
+    let req = request(&mut w, &mut ui, "Apply");
+    let expected = EditChange::SetHoleExtent {
+        object: id(7),
+        extent: HoleExtent::ThroughAll,
+    };
+    assert_eq!(req.changes, std::slice::from_ref(&expected));
+    assert!(apply(&mut w, req));
+    compare(&mut w, &path, &[expected], id(7), 7, 23717.256661)
+}
+
+#[test]
+fn native_repair_failed_hole_by_reversing() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("broken.fcad");
+    let mut doc = plate(&path, Unit::Millimeter, 0., vec![centre(0, 10., 20.)?])?;
+    doc.write_changes(&[add(hole("through"))])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    enter(&mut w, id(7), ModelEdit::EditHole);
+    let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Reversed", false);
+    let req = request(&mut w, &mut ui, "Apply");
+    let expected = EditChange::SetHoleDirection {
+        object: id(7),
+        reversed: true,
+    };
+    assert_eq!(req.changes, std::slice::from_ref(&expected));
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    compare(&mut w, &path, &[expected], id(7), 7, 23717.256661)
+}
+
+#[test]
+fn native_narrow_bore_shows_cli_refusal_and_can_be_corrected() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("saved.fcad");
+    let mut doc = blank(&path)?;
+    doc.write_changes(&[add(hole("counterbore"))])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let old = version(&w);
+    enter(&mut w, id(7), ModelEdit::EditHole);
+    let mut ui = Ui::new(&mut w);
+    ui.type_value(&mut w, "11", "5");
+    let req = request(&mut w, &mut ui, "Apply");
+    let peer = cli(
+        &path,
+        &dir.path().join("refused.fcad"),
+        &[EditChange::constant(
+            id(7),
+            ExpressionSlot::HoleHeadDiameter,
+            5.,
+        )?],
+        2,
+    )?;
+    assert!(!apply(&mut w, req));
+    let reason = peer["error"]["message"].as_str().expect("refusal");
+    let shown = format!("Could not apply the change: {reason}");
+    assert_eq!(w.sessions.status, shown);
+    assert!(text(&ui.settle(&mut w)).contains(&shown));
+    assert_eq!(version(&w), old);
+    ui.type_value(&mut w, "5", "12");
+    ui.press(&mut w, "Countersink", false);
+    assert!(!text(&ui.settle(&mut w)).contains(&shown));
+    let req = request(&mut w, &mut ui, "Apply");
+    let expected = [
+        EditChange::SetHoleHead {
+            object: id(7),
+            head: HoleHead::Countersink {
+                diameter: number(12.),
+                angle: number(90f64.to_radians()),
+            },
+        },
+        EditChange::constant(id(7), ExpressionSlot::HoleHeadDiameter, 12.)?,
+    ];
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    compare(&mut w, &path, &expected, id(7), 8, 23604.159326)
+}
+
+#[test]
+fn native_multiple_bodies_require_a_choice_and_longest_profile_fits() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("two.fcad");
+    let mut doc = blank(&path)?;
+    doc.write_changes(&[EditChange::AddBody {
+        object: id(8),
+        name: Some("Second".into()),
+        feature_object: id(9),
+        feature_name: None,
+        feature: ferritecad_fixtures::result_sets::extrusion(
+            id(4),
+            ferritecad_document::SolidOperation::NewBody,
+            10.,
+        )?,
+    }])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let mut unbuilt = w.scene.edit_source.as_ref().expect("plate").clone();
+    for row in &mut unbuilt.model_tree.rows {
+        row.solid_count = None;
+    }
+    let drawing = unbuilt
+        .objects
+        .iter()
+        .find(|o| o.id == id(6))
+        .expect("centres");
+    assert_eq!(
+        available(&unbuilt, drawing),
+        Err("Hole needs a body with a built solid.".into())
+    );
+    select(&mut w, id(6));
+    let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Hole…", false);
+    ui.press(&mut w, "Add hole", true);
+    assert!(w.creates.sketch.take_model_request().is_none());
+    ui.press(&mut w, "Choose body…", true);
+    ui.press(&mut w, "Second", true);
+    for label in ["Blind", "Drill", "Counterbore"] {
+        ui.press(&mut w, label, false);
+    }
+    let frame = ui.settle(&mut w);
+    for label in ["118", "Head depth (mm)", "Add hole", "Cancel"] {
+        let r = crate::sketch_mode::tests::widgets::rect(&frame, label, true);
+        assert!(r.bottom() < 768. && r.right() < 988., "{label}: {r:?}");
+    }
+    let req = request(&mut w, &mut ui, "Add hole");
+    assert!(matches!(&req.changes[..],[EditChange::AddFeature{body,..}] if *body==id(8)));
+    Ok(())
+}
+
+#[test]
+fn native_tip_switch_keeps_formula_and_cancel_discards_profile() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("formula.fcad");
+    let mut doc = blank(&path)?;
+    let depth = Expression::new("4 mm + 4 mm", 8.)?;
+    let mut feature = hole("flat");
+    let FeatureAddition::Hole { extent, .. } = &mut feature else {
+        unreachable!()
+    };
+    *extent = HoleExtent::Blind {
+        depth: depth.clone(),
+        tip: HoleTip::Flat,
+    };
+    doc.write_changes(&[add(feature)])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let old = version(&w);
+    enter(&mut w, id(7), ModelEdit::EditHole);
+    let mut ui = Ui::new(&mut w);
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("4 mm + 4 mm") && s.contains("Parameters"))
+    );
+    ui.press(&mut w, "Through all", false);
+    ui.press(&mut w, "Cancel", true);
+    assert!(!w.creates.sketch.active());
+    assert!(w.creates.sketch.take_model_request().is_none());
+    assert_eq!(version(&w), old);
+    enter(&mut w, id(7), ModelEdit::EditHole);
+    ui.type_value(&mut w, "6", "6.000");
+    ui.press(&mut w, "Drill", false);
+    let req = request(&mut w, &mut ui, "Apply");
+    let expected = EditChange::SetHoleExtent {
+        object: id(7),
+        extent: HoleExtent::Blind {
+            depth,
+            tip: HoleTip::Drill {
+                angle: number(118f64.to_radians()),
+            },
+        },
+    };
+    assert_eq!(req.changes, std::slice::from_ref(&expected));
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    compare(&mut w, &path, &[expected], id(7), 8, 23756.816395)
+}

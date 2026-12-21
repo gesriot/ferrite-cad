@@ -4,7 +4,22 @@ Use one Hole to drill the same profile at several points in a Body. For
 example, a single operation can cut four clearance holes with recesses for
 screw heads. Use separate features for different sizes.
 
-Window commands follow in part 2.
+## In the window
+
+Select the centre sketch in Model and choose **Hole…** in the top row.
+Check the hole count. If more than one Body has a built solid, choose the
+target from the list. Set the diameter in millimetres. Choose **Through all**
+or **Blind**. For a blind hole, set the depth and choose **Flat** or **Drill**
+with the included angle in degrees.
+
+Choose **Simple**, **Counterbore** (diameter and depth) or **Countersink**
+(diameter and included angle). Only visible dimensions apply. For a plate
+extruded upwards from XY, check **Reversed** to drill from XY into the plate.
+Choose **Add hole**.
+
+Select a saved Hole in Model and choose **Edit Hole…**, even if the feature
+failed to build. Change the profile or direction and choose **Apply**.
+Edit formulas in **Parameters…**. To move the centres, edit the sketch.
 
 ## Centres and direction
 

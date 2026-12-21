@@ -81,16 +81,32 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 11] = ["", "", "", "", SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, ""];
-const BODY: [&str; 11] = ["", DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", ""];
-const EMPTY: [&str; 11] = [
-    "", DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
+const NOTHING: [&str; 12] = [
+    "",
+    "",
+    "",
+    "",
+    "Select a sketch with a non-construction point.",
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    "",
 ];
-const LABELS: [&str; 11] = [
+const BODY: [&str; 12] = [
+    "", DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "",
+];
+const EMPTY: [&str; 12] = [
+    "", DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
+];
+const LABELS: [&str; 12] = [
     "New sketch…",
     "Edit sketch…",
     "Extrude…",
     "Revolve…",
+    "Hole…",
     "Fillet…",
     "Chamfer…",
     "Shell…",
@@ -149,10 +165,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 11],
+            [EDITING; 12],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 11]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 11]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 12]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 12]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -295,7 +311,7 @@ fn equal_names_and_equal_uuid_suffixes_require_the_full_ids() {
     }
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 11]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 12]) {
     let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
@@ -309,7 +325,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 11]) {
     }
 }
 
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 11] {
+fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 12] {
     let labels = text(&ui.settle(w));
     for name in LABELS {
         assert_eq!(
