@@ -130,7 +130,7 @@ impl Editor {
             }
         }
         let mut occupied: Vec<egui::Rect> = Vec::new();
-        for c in draft.state.constraints.iter().chain(&draft.proposal) {
+        for c in draft.state.constraints.iter().chain(&draft.proposals) {
             use crate::sketch::{dimension, ink};
             let Some((pos, words, marker)) = caption(
                 c,
@@ -144,8 +144,7 @@ impl Editor {
                 continue;
             };
             let selected = draft.state.selected.contains(&Selection::Constraint(c.id))
-                || (draft.preview_selected
-                    && draft.proposal.as_ref().is_some_and(|p| p.id == c.id));
+                || draft.preview_selected == Some(c.id);
             let hot = self.hovered == Some(Selection::Constraint(c.id));
             let mut style = ink::label_style(selected, hot, marker);
             if let Some(tint) = marks.rule(c.id) {

@@ -58,26 +58,31 @@ impl Marks {
 impl Draft {
     pub(super) fn clear_message(&mut self) {
         self.rejected = None;
-        self.proposal = None;
-        self.preview_selected = false;
+        self.proposals.clear();
+        self.preview_selected = None;
         self.message.clear();
+    }
+
+    pub(super) fn is_proposal(&self, id: StableEntityId) -> bool {
+        self.proposals.iter().any(|p| p.id == id)
     }
 
     pub(super) fn refused(&mut self, error: CadError) {
         self.clear_message();
         self.message = error.to_string();
         if let Some(conflict) = Diagnosis::from_error(&error) {
-            // Add attempts exactly one new constraint. Show its marker without
-            // inserting that ID into selection, history or the Finish request.
-            self.proposal = conflict
+            // Distance can propose both Parallel and a dimension. Preview each
+            // rejected rule without putting its ID in the drawing or its history.
+            self.proposals = conflict
                 .facts
                 .constraints()
                 .iter()
-                .find(|c| !self.state.constraints.iter().any(|r| r.id == c.id()))
+                .filter(|c| !self.state.constraints.iter().any(|r| r.id == c.id()))
                 .map(|c| SketchConstraint {
                     id: c.id(),
                     rule: c.rule().clone(),
-                });
+                })
+                .collect();
             self.rejected = Some(conflict);
         }
     }
@@ -123,8 +128,7 @@ impl Draft {
         if let Some(conflict) = self.conflict() {
             ui.colored_label(CONFLICT, "These constraints disagree:");
             for c in conflict.facts.constraints() {
-                let proposal = self.proposal.as_ref().is_some_and(|p| p.id == c.id());
-                let label = if proposal {
+                let label = if self.is_proposal(c.id()) {
                     format!("{} (not added)", c.label())
                 } else {
                     c.label().to_owned()

@@ -158,8 +158,8 @@ pub(super) struct Draft {
     pub name: String,
     pub message: String,
     pub rejected: Option<super::issues::Diagnosis>,
-    pub proposal: Option<SketchConstraint>,
-    pub preview_selected: bool,
+    pub proposals: Vec<SketchConstraint>,
+    pub preview_selected: Option<StableEntityId>,
     pub original: Option<Sketch>,
     /// Construction flags and geometry shown when this draft opened.
     opened_curves: BTreeMap<StableEntityId, (bool, SketchGeometry)>,
@@ -193,8 +193,8 @@ impl Draft {
             name,
             message: String::new(),
             rejected: None,
-            proposal: None,
-            preview_selected: false,
+            proposals: Vec::new(),
+            preview_selected: None,
             original: None,
             opened_curves: BTreeMap::new(),
             planes,
@@ -302,11 +302,11 @@ impl Draft {
     }
 
     pub fn select(&mut self, item: Option<Selection>, shift: bool) {
-        self.preview_selected = self
-            .proposal
-            .as_ref()
-            .is_some_and(|p| item == Some(Selection::Constraint(p.id)));
-        if self.preview_selected {
+        self.preview_selected = match item {
+            Some(Selection::Constraint(id)) if self.is_proposal(id) => Some(id),
+            _ => None,
+        };
+        if self.preview_selected.is_some() {
             self.state.selected.clear();
             return;
         }
@@ -413,7 +413,7 @@ impl Draft {
                         next.constraints.push(pair)
                     }
                     Err(error) => {
-                        self.message = error;
+                        self.refused(error);
                         return;
                     }
                     _ => {}

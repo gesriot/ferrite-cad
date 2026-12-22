@@ -135,8 +135,9 @@ The sketch highlights redundant rules and their curves in amber. A conflict keep
 the last accepted drawing and marks the conflicting rules and curves in red. Click
 a rule in the message to select its marker. A rejected dimension edit shows the
 attempted value in the message and keeps the previous value on the drawing.
-A marker labelled **not added** in the message is a preview. It does not change
-the sketch or its undo history.
+Distance between two lines can propose both Parallel and a dimension. Each rule
+labelled **not added** has its own preview marker. Selecting a preview leaves
+the sketch and its undo history unchanged.
 
 Without PlaneGCS the window explains: `This build has no sketch solver, so constraints cannot be added.`
 Rebuilding a constrained sketch reports the missing component:

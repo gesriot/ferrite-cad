@@ -674,7 +674,8 @@ fn rejected_joint_highlights_both_lines_without_saving_the_proposal() {
     assert_eq!(highlighted, 2);
     let draft = d(&w);
     assert_eq!(draft.state, before);
-    let proposal = draft.proposal.as_ref().expect("rejected joint").id;
+    assert_eq!(draft.proposals.len(), 1);
+    let proposal = draft.proposals[0].id;
     for id in before.constraints.iter().map(|c| c.id).chain([proposal]) {
         assert_eq!(draft.marks().rule(id), Some(issues::CONFLICT));
     }
@@ -683,9 +684,98 @@ fn rejected_joint_highlights_both_lines_without_saving_the_proposal() {
         .find(|s| s.ends_with(" (not added)"))
         .expect("proposal link");
     ui.press(&mut w, &label, false);
-    assert!(d(&w).preview_selected);
+    assert_eq!(d(&w).preview_selected, Some(proposal));
     assert!(d(&w).state.selected.is_empty());
     assert_eq!(d(&w).state, before);
     assert!(d(&w).undo.is_empty());
     assert!(d(&w).changes().expect("unchanged").is_empty());
+}
+
+fn rejected_gap(probe: bool) -> (fixtures::Drawing, Window, Ui) {
+    use ferritecad_document::LineSide;
+    use rules::Button;
+    let a = line([-8., 0.], [8., 0.]);
+    let b = line([-6., if probe { 6. } else { 4. }], [6., 4.]);
+    let fixed = |id, at, x, y| Rule::Fixed {
+        point: SketchPointRef::new(id, at),
+        x: Expression::constant(x).expect("x"),
+        y: Expression::constant(y).expect("y"),
+    };
+    let mut pins = vec![
+        fixed(a.id, S::Start, -8., 0.),
+        fixed(a.id, S::End, 8., 0.),
+        fixed(b.id, S::End, 6., 4.),
+    ];
+    // Pin the other endpoint off the parallel for a refusal in the probe.
+    // Otherwise Parallel is possible, but the requested 6 mm gap is not.
+    if probe {
+        pins.push(fixed(b.id, S::Start, -6., 6.));
+    }
+    let pair = [Selection::Curve(a.id), Selection::Curve(b.id)];
+    let gap = Rule::PointLineDistance {
+        point: SketchPointRef::new(b.id, S::Start),
+        line: a.id,
+        side: LineSide::Left,
+        distance: Expression::constant(6.).expect("gap"),
+    };
+    let (drawing, mut w, ui) = fixture(vec![a, b], pins, Drawn::Native);
+    let draft = w
+        .creates
+        .sketch
+        .viewport
+        .draft
+        .as_mut()
+        .expect("open draft");
+    draft.state.selected = pair.to_vec();
+    assert!(draft.state.report.is_some());
+    let before = draft.state.clone();
+    draft.add_rule(gap, Button::Distance);
+    assert_eq!(draft.state, before);
+    assert!(draft.undo.is_empty() && draft.redo.is_empty());
+    (drawing, w, ui)
+}
+
+#[test]
+fn rejected_distance_keeps_both_proposals_out_of_the_editable_selection() {
+    if !native() {
+        return;
+    }
+    let (_drawing, mut w, mut ui) = rejected_gap(false);
+    let draft = d(&w);
+    assert_eq!(draft.proposals.len(), 2, "{}", draft.message);
+    let mut before = draft.state.clone();
+    before.selected.clear();
+    let proposals = draft.proposals.clone();
+    let labels =
+        ferritecad_document::SketchLabels::from_parts(&before.curves, &proposals, draft.units);
+    let words = super::widgets::text(&ui.settle(&mut w));
+    for rule in proposals {
+        let label = format!("{} (not added)", labels.constraint(rule.id));
+        assert!(words.contains(&label), "{words:?}");
+        assert_eq!(d(&w).marks().rule(rule.id), Some(issues::CONFLICT));
+        ui.press(&mut w, &label, false);
+        let draft = d(&w);
+        assert_eq!(draft.preview_selected, Some(rule.id));
+        assert_eq!(draft.state, before);
+        assert!(draft.undo.is_empty() && draft.redo.is_empty());
+        assert!(draft.changes().expect("unchanged").is_empty());
+    }
+}
+
+#[test]
+fn rejected_parallel_probe_marks_the_rule_and_both_lines() {
+    if !native() {
+        return;
+    }
+    let (_drawing, w, _ui) = rejected_gap(true);
+    let draft = d(&w);
+    assert_eq!(draft.proposals.len(), 1, "{}", draft.message);
+    let proposed = &draft.proposals[0];
+    assert!(matches!(proposed.rule, Rule::Parallel { .. }));
+    let marks = draft.marks();
+    assert_eq!(marks.rule(proposed.id), Some(issues::CONFLICT));
+    for line in &draft.state.curves {
+        assert_eq!(marks.curve(line.id), Some(issues::CONFLICT));
+    }
+    assert!(draft.changes().expect("unchanged").is_empty());
 }
