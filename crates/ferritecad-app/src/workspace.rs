@@ -399,7 +399,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         } else {
             ferritecad_ui::close_form_panel(ui, sections.close_form)
         };
-        ui.label(sections.document_outcome);
+        sections.document_outcome.draw(ui, "");
         if activity.can_cancel_document && ui.button("Cancel operation").clicked() {
             answers.chosen.cancel_document = true;
         }
@@ -548,7 +548,7 @@ pub(crate) fn quiet_layout(
         stl_form: None,
         can_edit: false,
         held_back: false,
-        document_outcome: "",
+        document_outcome: Default::default(),
         export: None,
         replacing: None,
         form,

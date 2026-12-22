@@ -590,7 +590,7 @@ pub(super) fn form_frame(
                 return;
             }
             crate::in_tab_scope(ui, "tab-forms", w.sessions.tab().key(), |ui| {
-                w.creates.sketch.draw(ui, false, &w.sessions.status);
+                w.creates.sketch.draw(ui, false, w.sessions.outcome());
             });
         },
     );

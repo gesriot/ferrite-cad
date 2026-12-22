@@ -150,7 +150,10 @@ fn apply_observing(
     let reply = rx
         .recv_timeout(Duration::from_secs(60))
         .expect("owner reply");
-    let kernel_error = reply.as_ref().err().map(ToString::to_string);
+    let kernel_error = reply
+        .as_ref()
+        .err()
+        .map(ferritecad_eval::RebuildRefusal::message);
     let accepted = match window.sessions.finish_apply(address, reply) {
         sessions::Edited::Show(path) => {
             accept_observing(window, address, path, inspect);
@@ -165,7 +168,7 @@ fn apply_observing(
         address,
         accepted,
         window.scene.edit_source.as_ref(),
-        &window.sessions.status,
+        window.sessions.outcome(),
     );
     if let Some(error) = kernel_error {
         assert_eq!(
@@ -184,7 +187,7 @@ fn apply_observing(
                 .as_ref()
                 .expect("field refusal")
                 .1,
-            window.sessions.status
+            window.sessions.outcome().saved()
         );
     }
     accepted
@@ -654,7 +657,7 @@ fn owner_completions_do_not_replace_unsent_fields_after_the_tree_selection_chang
             address,
             true,
             w.scene.edit_source.as_ref(),
-            "Applied",
+            "Applied".into(),
         );
         let draft = w.creates.sketch.parameters.draft.as_ref().expect("form");
         assert_eq!(
@@ -914,7 +917,7 @@ fn parameter_apply_uses_the_catalogue_operation_guard_and_ignores_other_addresse
         address + 1,
         true,
         w.scene.edit_source.as_ref(),
-        "wrong address",
+        "wrong address".into(),
     );
     assert_eq!(
         w.creates
@@ -940,7 +943,7 @@ fn parameter_apply_uses_the_catalogue_operation_guard_and_ignores_other_addresse
         address,
         false,
         w.scene.edit_source.as_ref(),
-        "Cancelled; nothing was changed.",
+        "Cancelled; nothing was changed.".into(),
     );
     assert!(
         w.creates

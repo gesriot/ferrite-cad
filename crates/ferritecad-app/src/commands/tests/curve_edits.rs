@@ -80,7 +80,9 @@ fn check_drawing(curves: Vec<ferritecad_document::SketchCurve>) {
             .begin_with(&f.path, &source, &accepted, f.sketch)
     );
     let ctx = egui::Context::default();
-    let mut out = ctx.run_ui(Default::default(), |ui| editor.draw(ui, false, ""));
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        editor.draw(ui, false, Default::default())
+    });
     out.textures_delta.clear();
     assert!(!out.shapes.is_empty());
     assert!(editor.viewport.active());

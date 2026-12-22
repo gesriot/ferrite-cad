@@ -439,7 +439,7 @@ fn cut_apply_dirty_discovery_copy_refusals_status_and_scene_dismissal() {
     assert!(e.take_edit_request().is_none());
     click(&ctx, e, "Apply cut");
     assert!(e.take_apply_request().is_some());
-    e.set_outcome("Could not apply: protected floor UUID remains named");
+    e.set_outcome("Could not apply: protected floor UUID remains named".into());
     let out = frame(&ctx, e, false);
     assert!(painted(&out, "Document: Could not apply"));
     let text = out

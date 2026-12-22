@@ -266,7 +266,8 @@ impl Draft {
         if let Some((failed, reason)) = &self.refusal
             && *failed == field
         {
-            ui.colored_label(ui.visuals().error_fg_color, reason);
+            ui.colored_label(ui.visuals().error_fg_color, &reason.text);
+            reason.disclosure(ui);
         }
     }
 

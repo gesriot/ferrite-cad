@@ -307,11 +307,16 @@ impl Editor {
         };
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
         let Some(form) = &mut self.form else {
             return;
         };
-        if form.dismissed.as_deref() != Some(outcome) {
+        if form.dismissed.as_deref() != Some(outcome.text) {
             form.dismissed = None;
         }
         let adding = matches!(form.target, Target::Add(_));
@@ -340,7 +345,7 @@ impl Editor {
                 .inner;
             if form.settings.draw(ui, form.faces.is_empty()) || changed {
                 form.refusal = None;
-                form.dismissed = Some(outcome.to_owned());
+                form.dismissed = Some(outcome.text.to_owned());
             }
             if let Target::Edit { dimension, .. } = &form.target
                 && let Some(formula) = dimension.formula()
@@ -352,7 +357,7 @@ impl Editor {
                 ui.label(format!("{field} ({units})"));
                 if ui.text_edit_singleline(&mut form.dimension).changed() {
                     form.refusal = None;
-                    form.dismissed = Some(outcome.to_owned());
+                    form.dismissed = Some(outcome.text.to_owned());
                 }
             }
 
@@ -391,7 +396,7 @@ impl Editor {
             ui.label(reason);
         }
         if form.dismissed.is_none() {
-            ui.label(outcome);
+            outcome.draw(ui, "");
         }
         if cancel {
             *self = Self::default();

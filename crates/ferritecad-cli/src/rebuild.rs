@@ -42,7 +42,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
     let (document, mut kernel, built) = evaluate(&args)?;
     // Use the standard typed refusal and preserve its full report and source chain.
     let built = built
-        .require_no_new_failures(&Default::default(), &mut kernel)
+        .require_no_new_failures(&document, &Default::default(), &mut kernel)
         .map_err(|error| match error {
             CadError::Context { kind, source, .. } => CadError::Context {
                 kind,
@@ -111,6 +111,10 @@ fn report(
     };
 
     let mut out = String::new();
+    if !built.all_built() {
+        let summary = built.report().summary(&objects, document.meta().into());
+        writeln!(out, "{summary}\nDetails:").expect("String write");
+    }
     writeln!(
         out,
         "rebuilt {} ({})",

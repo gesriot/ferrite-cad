@@ -205,7 +205,12 @@ impl Editor {
                 self.chamfers.choices(ui, can_begin, path, source);
             });
     }
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
         if self.shells.active() {
             self.shells.draw(ui, running, outcome);
             return;
@@ -297,7 +302,7 @@ pub(crate) mod tests {
                 },
                 |ui| {
                     crate::in_tab_scope(ui, "tab-forms", tab, |ui| {
-                        editor.draw(ui, false, "");
+                        editor.draw(ui, false, Default::default());
                     });
                 },
             );
@@ -586,9 +591,9 @@ pub(crate) mod tests {
             },
             |ui| {
                 if e.viewport.active() {
-                    e.viewport.draw(ui, running, "");
+                    e.viewport.draw(ui, running, Default::default());
                 } else {
-                    e.draw(ui, running, "");
+                    e.draw(ui, running, Default::default());
                 }
             },
         );

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+mod refusal;
 use ferritecad_types::{CadError, ObjectId};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,6 +65,7 @@ impl RebuildReport {
 /// Carries the complete refusal and retains the original evaluation errors.
 #[derive(Debug)]
 pub struct RebuildRefusal {
+    summary: Option<String>,
     pub report: RebuildReport,
     pub errors: BTreeMap<ObjectId, CadError>,
 }

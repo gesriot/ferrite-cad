@@ -73,7 +73,12 @@ impl Form {
 }
 
 impl Editor {
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
         let Some(form) = self.form.as_mut() else {
             return;
         };
@@ -89,14 +94,14 @@ impl Editor {
             form.count,
             if form.count == 1 { "hole" } else { "holes" }
         ));
-        if form.dismissed.as_deref() != Some(outcome) {
+        if form.dismissed.as_deref() != Some(outcome.text) {
             form.dismissed = None;
         }
         let mut cancel = false;
         ui.add_enabled_ui(!running, |ui| {
             if form.controls(ui) {
                 form.refusal = None;
-                form.dismissed = Some(outcome.into());
+                form.dismissed = Some(outcome.text.into());
             }
             let changed = if adding {
                 form.body.is_some()
@@ -131,7 +136,7 @@ impl Editor {
         if let Some(reason) = &form.refusal {
             ui.label(reason);
         } else if form.dismissed.is_none() {
-            ui.label(outcome);
+            outcome.draw(ui, "");
         }
         if cancel {
             *self = Self::default();

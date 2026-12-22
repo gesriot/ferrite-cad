@@ -46,11 +46,11 @@ fn add(s: &mut Sessions, r: &EditRequest) -> Edited {
     edited
 }
 /// A refused Add changes nothing the session owns and leaves no file.
-fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
+fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
     let before = state(s);
     assert_eq!(add(s, r), Edited::Failed, "{}", s.status);
     assert_eq!(state(s), before);
-    s.status.clone()
+    s.outcome()
 }
 /// The same named edge and amount through `edit` on the current snapshot.
 fn peer_add(source: &Path, body: ObjectId, value: &EdgeChamfer, out: &Path) {
@@ -423,7 +423,9 @@ fn gate(name: &str) {
     let mut r = fresh.clone();
     r.expected = opened.version;
     assert!(
-        refuse(&mut s, &r).contains("document changed after this form was opened"),
+        refuse(&mut s, &r)
+            .text
+            .contains("document changed after this form was opened"),
         "stale form"
     );
     r = fresh.clone();
@@ -437,7 +439,13 @@ fn gate(name: &str) {
     } else {
         panic!("feature request")
     }
-    assert!(refuse(&mut s, &r).contains("kernel"), "bound");
+    assert!(
+        refuse(&mut s, &r)
+            .details
+            .expect("rebuild details")
+            .contains("kernel"),
+        "bound"
+    );
     if let ferritecad_document::EditChange::AddFeature {
         feature: ferritecad_document::FeatureAddition::Chamfer { distance_mm, .. },
         ..
@@ -447,7 +455,7 @@ fn gate(name: &str) {
     } else {
         panic!("feature request")
     }
-    assert!(refuse(&mut s, &r).contains("positive"), "minimum");
+    assert!(refuse(&mut s, &r).text.contains("positive"), "minimum");
     // 0 cancel after the answer, 1 stale answer, 2 failed scene, 3 failed GPU,
     // 4 cancel during binding, 5 cancel before the answer.
     let (tx, rx) = mpsc::channel();
@@ -531,7 +539,7 @@ fn gate(name: &str) {
         assert_eq!(std::fs::read(&source).expect("source"), saved_bytes);
     }
     let mut form = form;
-    visible_outcome(&mut form, &s.status);
+    visible_outcome(&mut form, s.outcome());
 
     // Another corner after Undo is accepted: Redo goes; Save As keeps the old file.
     assert!(matches!(add(&mut s, &fresh), Edited::Show(_)));
@@ -722,7 +730,7 @@ fn native_constraints_before_or_after_add_and_distance_use_the_solved_plate() {
     pair_chamfer(&mut map, &current, &added, &current, &peer);
     same_model(&added, &peer, &map, "constrained Add against the CLI");
     cold(&added, [-8., 1.25, 33., 15.5], [-8., 1.25], 6.75);
-    visible_outcome(&mut form, &s.status);
+    visible_outcome(&mut form, s.outcome());
     assert_eq!(add_draft_state(&form), draft, "the draft is kept");
     assert_eq!(std::fs::read(&source).expect("source"), original);
 
@@ -1105,7 +1113,12 @@ fn native_window_scenario_on_session_files_passes_the_comparator_and_its_control
     } else {
         panic!("feature request")
     }
-    assert!(refuse(&mut s, &bound).contains("kernel"));
+    assert!(
+        refuse(&mut s, &bound)
+            .details
+            .expect("rebuild details")
+            .contains("kernel")
+    );
     put(
         "after-refusal.fcad",
         &std::fs::read(&source).expect("after refusal"),

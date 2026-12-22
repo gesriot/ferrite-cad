@@ -315,10 +315,7 @@ fn assert_refusal(f: &Drawing, change: EditChange, reason: &str) {
     );
     assert_eq!(
         result["error"]["message"],
-        format!(
-            "edit would leave features unbuilt:\n\
-             constraint problem: Sketch \"Drawing\": Arc 1 {reason}\n"
-        )
+        format!("constraint problem: Sketch \"Drawing\": Arc 1 {reason}")
     );
 }
 

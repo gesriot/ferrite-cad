@@ -226,7 +226,7 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
     );
     assert_eq!(w.sessions.status, shown);
     let editor = &mut w.creates.sketch.fillets;
-    editor.set_outcome(&w.sessions.status);
+    editor.set_outcome(w.sessions.outcome());
     assert!(painted(&frame(&ctx, editor, false), &shown));
     click(&ctx, editor, "Remove edge");
     click(&ctx, editor, "Remove edge");
@@ -383,7 +383,7 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
     for _ in 0..3 {
         frame(&ctx, e, false);
     }
-    e.set_outcome("Saved the document.");
+    e.set_outcome("Saved the document.".into());
     let before = frame(&ctx, e, false);
     assert!(painted(&before, "2 mm + 2 mm"));
     let toggle = find(&before, "Variable radius").expect("checkbox");
