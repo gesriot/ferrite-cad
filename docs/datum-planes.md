@@ -1,9 +1,17 @@
 # Datum planes and sketches on faces
 
-To draw on a datum, select it in Model and choose **New sketch…**. For an empty draft
-you can also choose a stored plane or a standard XY, XZ or YZ plane. Finishing can
-create the missing standard plane together with its sketch. To attach a new plane to
-a named face, create its definition with the CLI, then choose it in the window.
+Select a planar face and choose **New sketch…** in the top bar or the face menu.
+The drawing follows the named face when its supporting feature changes. A curved
+face cannot support a sketch. To draw on a saved datum, select its row in Model
+instead. While the drawing is empty you can also choose a standard XY, XZ or YZ
+plane or a saved plane from the list.
+
+**Offset (mm)** starts at zero. A positive value moves the drawing along the
+normal (outward on a face), a negative value in the opposite direction.
+**Finish** adds the sketch and any missing planes in one edit. The same face
+on the same result with the same offset reuses its existing built plane, unless
+that plane takes its offset from a formula. Choose such a plane from the list.
+**Cancel** leaves no plane behind.
 
 ## Define a plane
 

@@ -112,6 +112,17 @@ impl SketchPlane {
         })
     }
 
+    /// Translate by a signed distance in millimetres along this plane's normal.
+    pub fn offset_by(self, offset: f64) -> Result<Self> {
+        let p = self.origin();
+        let n = self.normal();
+        Self::new(
+            Point3::new(p.x + offset * n.x, p.y + offset * n.y, p.z + offset * n.z)?,
+            self.x_axis(),
+            n,
+        )
+    }
+
     /// The world XY plane, with X along the world X axis.
     pub fn world_xy() -> Self {
         Self {

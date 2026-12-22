@@ -395,6 +395,15 @@ pub(crate) trait LoadSink {
         built: &RebuildResult,
     ) -> Result<()>;
 
+    /// Only a picture needs support planes. Exports issue no face queries.
+    fn bind_supports(
+        &mut self,
+        _kernel: &mut (impl GeometryKernel + ?Sized),
+        _context: &OperationContext,
+    ) -> Result<()> {
+        Ok(())
+    }
+
     /// One definition, identified by its registry index.
     ///
     /// The indices do not necessarily arrive in order: a definition that only
@@ -483,6 +492,7 @@ where
     let output = (|| -> Result<S::Output> {
         let objects = document.objects()?;
         sink.opened(document, &objects, built)?;
+        sink.bind_supports(kernel, context)?;
 
         let mut registry = Registry::default();
         let mut nodes = 0usize;

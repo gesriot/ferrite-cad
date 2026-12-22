@@ -10,6 +10,7 @@ mod prediction;
 mod rules;
 mod shapes;
 mod snapping;
+mod support;
 #[cfg(test)]
 pub(crate) use integration::apply_viewport_input;
 pub(crate) use integration::{input_editable, sync};
@@ -176,6 +177,9 @@ impl Editor {
     }
 
     fn open(&mut self, path: &Path, source: &Source, mut draft: Draft) {
+        if draft.original.is_none() {
+            draft.prepare_offsets(source);
+        }
         draft.units = source.sketch_units;
         let version = source.version;
         *self = Self {
@@ -212,7 +216,7 @@ impl Editor {
         if !std::mem::take(&mut self.look) {
             return;
         }
-        if let Some(plane) = self.draft.as_ref().and_then(|d| d.planes[d.plane].frame) {
+        if let Some(plane) = self.draft.as_ref().and_then(Draft::frame) {
             let n = plane.normal();
             let y = plane.y_axis();
             input.look_along(
@@ -226,8 +230,11 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
-        let Some(plane) = draft.planes[draft.plane].frame else {
-            self.status = "The selected plane is not built.".into();
+        let Some(plane) = draft.frame() else {
+            self.status = draft
+                .distance()
+                .err()
+                .unwrap_or_else(|| "The selected plane is not built.".into());
             return;
         };
         self.hovered = geometry::selection(
@@ -300,20 +307,7 @@ impl Editor {
             if draft.original.is_none() {
                 ui.add_enabled_ui(
                     draft.state.curves.is_empty() && draft.pending.is_none(),
-                    |ui| {
-                        egui::ComboBox::from_label("Plane")
-                            .selected_text(&draft.planes[draft.plane].name)
-                            .show_ui(ui, |ui| {
-                                for (i, plane) in draft.planes.iter().enumerate() {
-                                    if ui
-                                        .selectable_value(&mut draft.plane, i, &plane.name)
-                                        .changed()
-                                    {
-                                        self.look = true;
-                                    }
-                                }
-                            });
-                    },
+                    |ui| draft.choose_plane(ui, &mut self.look),
                 );
             } else {
                 ui.label(format!("Plane: {}", draft.planes[draft.plane].name));
@@ -446,6 +440,7 @@ impl Editor {
                 finish = ui
                     .add_enabled(
                         self.can_apply
+                            && (draft.original.is_some() || draft.distance().is_ok())
                             && !placing
                             && !matches!(draft.pending, Some(Pending::Arc { .. })),
                         egui::Button::new("Finish"),

@@ -112,6 +112,18 @@ impl Editor {
             .set_session(chamfers.0, chamfers.1, chamfers.2);
         self.chamfers.set_add(chamfers_add);
     }
+    pub(crate) fn accept_picture(
+        &mut self,
+        source: Option<&ExtrudeEditSource>,
+        navigation: &mut ferritecad_ui::ModelNavigation,
+    ) {
+        if let Some(source) = source {
+            self.viewport.select_created(source, navigation);
+        }
+        self.parameters.document_arrived(source);
+        self.finish_session_change();
+    }
+
     /// Saved-object forms describe the picture that was replaced and end here.
     /// Parameters reads each accepted version and keeps its unsubmitted text.
     pub(crate) fn finish_session_change(&mut self) {

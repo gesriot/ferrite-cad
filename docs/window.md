@@ -103,9 +103,10 @@ feature, type and derivation. Topology highlights appear in every placement of
 the definition. A unique producer selects its tree row and expands its ancestors.
 An absent or ambiguous producer leaves the tree selection alone and explains why.
 Imported entities use their stored import object. Right-click a picked entity for
-the commands of its tree row. A named edge also offers **Fillet…** and **Chamfer…**,
-and a named face offers **Shell…**. These open the same forms with the same
-selection as the top buttons. Click elsewhere or press Escape to dismiss.
+the commands of its tree row. A named edge also offers **Fillet…** and **Chamfer…**.
+A named face offers **Shell…** and, on a planar face, [**New sketch…**](datum-planes.md).
+These open the same forms with the same selection as the top buttons. Click
+elsewhere or press Escape to dismiss.
 
 | Command | Result |
 | --- | --- |
