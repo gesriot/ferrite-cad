@@ -124,7 +124,7 @@ impl Editor {
             ) else {
                 continue;
             };
-            let Some(pos) = project(pos) else {
+            let Some(mut pos) = project(pos) else {
                 continue;
             };
             let selected = draft.state.selected.contains(&Selection::Constraint(c.id));
@@ -142,6 +142,26 @@ impl Editor {
                 .size();
             let size = size + dimension::PAD * 2.;
             let mut offset = egui::vec2(8., 4.);
+            if let Some(span) = super::point_line::span(&draft.state.curves, &c.rule)
+                && let (Some(p), Some(q)) = (project(span.point), project(span.foot))
+            {
+                if let Some(end) = span.extension.and_then(project) {
+                    painter.line_segment([end, q], (1., style.1.gamma_multiply(0.65)));
+                }
+                paint_normal(&painter, p, q, style.1);
+                pos = p.lerp(q, 0.5);
+                let normal = (p - q).normalized();
+                let tangent = egui::vec2(normal.y, -normal.x);
+                let reach = 7. + 0.5 * tangent.abs().dot(size);
+                let placement = |side: f32| tangent * (side * reach) - size * 0.5;
+                offset = placement(1.);
+                let candidate = egui::Rect::from_min_size(pos + offset, size);
+                if !clip.contains_rect(candidate)
+                    || occupied.iter().any(|r| r.intersects(candidate))
+                {
+                    offset = placement(-1.);
+                }
+            }
             // Place an arc joint's marker outside the bend so the curve stays visible.
             if let Some(center) = joint_center(&c.rule, &draft.state.curves).and_then(project) {
                 if pos.x < center.x - 0.5 && pos.x - size.x - 8. >= clip.left() {
@@ -260,6 +280,25 @@ impl Editor {
     }
 }
 
+fn paint_normal(painter: &egui::Painter, p: egui::Pos2, q: egui::Pos2, color: egui::Color32) {
+    let direction = (q - p).normalized();
+    let wing = egui::vec2(direction.y, -direction.x) * 3.;
+    let outside = p.distance(q) < 22.;
+    let extra = direction * if outside { 12. } else { 0. };
+    // Keep the dimension legible over both shaded faces and the dark grid.
+    let outline = egui::Color32::from_rgb(20, 46, 56);
+    painter.line_segment([p - extra, q + extra], (3., outline));
+    painter.line_segment([p - extra, q + extra], (1.5, color));
+    let back = direction * if outside { -7. } else { 7. };
+    for (tip, base) in [(p, p + back), (q, q - back)] {
+        painter.add(egui::Shape::convex_polygon(
+            vec![tip, base + wing, base - wing],
+            color,
+            egui::Stroke::new(1., outline),
+        ));
+    }
+}
+
 fn joint_center(
     rule: &ferritecad_document::SketchConstraintRule,
     curves: &[ferritecad_document::SketchCurve],
@@ -336,7 +375,7 @@ fn caption(
         R::Collinear { .. } => "Col",
         R::EqualLength { .. } => "Eq",
         R::Coincident { .. } => return Some((anchor, "Coincident".into(), true)),
-        R::Distance { distance, .. } => {
+        R::Distance { distance, .. } | R::PointLineDistance { distance, .. } => {
             return Some((anchor, units.length(distance.value()), false));
         }
         R::Radius { radius, .. } => {
