@@ -54,7 +54,23 @@ impl Editor {
                 ));
             }
         };
+        let marks = draft.marks();
         for curve in &draft.state.curves {
+            if let Some(ink) = marks.curve(curve.id) {
+                let points = geometry::projected(camera, plane, &curve.geometry);
+                if let [point] = points.as_slice() {
+                    painter.circle_stroke(
+                        at(*point),
+                        SKETCH_POINT_PIXELS / scale / 2. + 2.,
+                        egui::Stroke::new(2., ink),
+                    );
+                } else {
+                    painter.add(egui::Shape::line(
+                        points.into_iter().map(at).collect(),
+                        egui::Stroke::new(6., ink),
+                    ));
+                }
+            }
             let rgb = if draft
                 .state
                 .selected
@@ -110,7 +126,7 @@ impl Editor {
             }
         }
         let mut occupied: Vec<egui::Rect> = Vec::new();
-        for c in &draft.state.constraints {
+        for c in draft.state.constraints.iter().chain(&draft.proposal) {
             use crate::sketch::{dimension, ink};
             let Some((pos, words, marker)) = caption(
                 c,
@@ -123,9 +139,14 @@ impl Editor {
             let Some(pos) = project(pos) else {
                 continue;
             };
-            let selected = draft.state.selected.contains(&Selection::Constraint(c.id));
+            let selected = draft.state.selected.contains(&Selection::Constraint(c.id))
+                || (draft.preview_selected
+                    && draft.proposal.as_ref().is_some_and(|p| p.id == c.id));
             let hot = self.hovered == Some(Selection::Constraint(c.id));
             let mut style = ink::label_style(selected, hot, marker);
+            if let Some(tint) = marks.rule(c.id) {
+                style = (egui::Stroke::new(2., tint), tint);
+            }
             if selected {
                 style.0.color = colour(SKETCH_SELECTED_COLOUR);
             }

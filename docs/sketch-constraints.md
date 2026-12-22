@@ -109,8 +109,14 @@ solver report. The panel shows remaining degrees of freedom and redundant rules.
 lengths and horizontal/vertical sides can leave a rectangle free to translate; fixing
 one corner anchors it. Redundancy depends on the solver's starting positions. Collinear
 uses two point-on-line equations under one rule identity; partial redundancy need not
-appear in the list of redundant rules. If a rule conflicts, the draft retains its last
-accepted state and shows the diagnosis with the implicated identities.
+appear in the list of redundant rules.
+
+The sketch highlights redundant rules and their curves in amber. A conflict keeps
+the last accepted drawing and marks the conflicting rules and curves in red. Click
+a rule in the message to select its marker. A rejected dimension edit shows the
+attempted value in the message and keeps the previous value on the drawing.
+A marker labelled **not added** in the message is a preview. It does not change
+the sketch or its undo history.
 
 Without PlaneGCS the window explains: `This build has no sketch solver, so constraints cannot be added.`
 Rebuilding a constrained sketch reports the missing component:
