@@ -127,6 +127,20 @@ pub(crate) fn apply_with_upload(
     request: EditRequest,
     upload: ferritecad_types::Result<()>,
 ) -> bool {
+    apply_checking_scene(w, request, upload, |scene, cold| {
+        assert_eq!(
+            scene, cold,
+            "candidate must match a cold load before publication"
+        );
+    })
+}
+
+pub(crate) fn apply_checking_scene(
+    w: &mut Window,
+    request: EditRequest,
+    upload: ferritecad_types::Result<()>,
+    check: impl FnOnce(&crate::LoadedScene, &crate::LoadedScene),
+) -> bool {
     assert_eq!(request.expected, version(w));
     let (tx, rx) = mpsc::channel();
     let address = w
@@ -146,10 +160,7 @@ pub(crate) fn apply_with_upload(
                 .expect("scene")
                 .expect("built");
             let cold = w.picture(&path).expect("independent cold scene");
-            assert_eq!(
-                scene, cold,
-                "candidate must match a cold load before publication"
-            );
+            check(&scene, &cold);
             let accepted = upload.is_ok();
             let result = w.present(&path, Ok(scene), crate::sessions::Bind::Staged, upload);
             assert_eq!(result.is_ok(), accepted);

@@ -125,7 +125,9 @@ warning takes precedence in the note. See [history rollback](decisions/0012-hist
 for insertion at the shown position.
 
 A feature row offers editors for its stored inputs. Select a row to
-[edit a sweep](extrude-and-revolve.md) or [edit a Shell](shell.md). Use the top
+[edit a sweep](extrude-and-revolve.md) or [edit a Shell](shell.md). In **Shell…** and **Edit Shell…**, choose
+**Inward** or **Outward** and leave the face list empty for a closed cavity.
+Use the top
 row for [sketch editing](sketch-mode.md) and [parameters](expressions.md).
 An open form, gesture or pending operation can disable a command.
 The parameter form permits the two deletion commands for a selected parameter.
