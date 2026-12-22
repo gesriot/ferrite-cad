@@ -152,7 +152,12 @@ impl Path {
         if !self.closed && distance(p, self.point(self.length)) <= eps {
             return Some(self.length);
         }
-        let t = match self.support {
+        let t = self.projection(p);
+        (distance(p, self.point(t)) <= eps).then_some(t)
+    }
+
+    fn projection(self, p: Point2) -> f64 {
+        match self.support {
             Support::Line { start, unit } => {
                 let d = delta(p, start);
                 d.x * unit.x + d.y * unit.y
@@ -166,8 +171,18 @@ impl Path {
                 let v = delta(p, center);
                 ((v.y.atan2(v.x) - start) * sign).rem_euclid(TAU) * radius
             }
-        };
-        (distance(p, self.point(t)) <= eps).then_some(t)
+        }
+    }
+
+    pub fn nearest(self, p: Point2) -> f64 {
+        let t = self.projection(p);
+        if self.contains(t) {
+            t
+        } else if distance(p, self.point(0.)) < distance(p, self.point(self.length)) {
+            0.
+        } else {
+            self.length
+        }
     }
 
     pub fn contains(self, t: f64) -> bool {

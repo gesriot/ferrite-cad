@@ -99,6 +99,7 @@ pub(super) enum Button {
     Tangent,
     Symmetric,
     Midpoint,
+    PointOnCurve,
 }
 
 pub(super) const NO_SOLVER: &str =
@@ -106,7 +107,7 @@ pub(super) const NO_SOLVER: &str =
 pub(super) const READ_ONLY: &str = "This value is an expression; edit it in Parameters.";
 
 impl Button {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Coincident,
         Self::Horizontal,
         Self::Vertical,
@@ -122,6 +123,7 @@ impl Button {
         Self::Tangent,
         Self::Symmetric,
         Self::Midpoint,
+        Self::PointOnCurve,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -140,6 +142,7 @@ impl Button {
             Self::Tangent => "Tangent",
             Self::Symmetric => "Symmetric",
             Self::Midpoint => "Midpoint",
+            Self::PointOnCurve => "Point on curve",
         }
     }
     pub fn rule(
@@ -219,6 +222,27 @@ impl Button {
                     b,
                     axis: line(id).ok_or(why)?,
                 }
+            }
+            Self::PointOnCurve => {
+                use Selection::{Curve, Point};
+                let why = "Select a point and a separate line, circle or arc.";
+                let ([Point(point), Curve(curve)] | [Curve(curve), Point(point)]) = *selection
+                else {
+                    return Err(why.into());
+                };
+                if point.curve == curve
+                    || position(curves, point).is_none()
+                    || !curves.iter().any(|c| {
+                        c.id == curve
+                            && matches!(
+                                c.geometry,
+                                G::Line { .. } | G::Circle { .. } | G::Arc { .. }
+                            )
+                    })
+                {
+                    return Err(why.into());
+                }
+                Rule::PointOnCurve { point, curve }
             }
             Self::Midpoint => {
                 use Selection::{Curve, Point};

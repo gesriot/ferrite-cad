@@ -25,7 +25,7 @@ arc between its ends for a radius.
 | Rule | Window selection and button | Meaning | CLI kind and fields |
 | --- | --- | --- | --- |
 | Coincident | Two handles, **Coincident** | Keep the two positions together. Two circle centres can be concentric. | `coincident`: points `a`, `b` |
-| PointOnCurve | CLI only | Keep the point on the infinite line or full supporting circle. | `point_on_curve` with point reference `point` and target UUID `curve` |
+| PointOnCurve | One point and a separate line, circle or arc, **Point on curve** | Keep the point on the infinite line or full supporting circle. | `point_on_curve` with point reference `point` and target UUID `curve` |
 | Fixed | One handle, **Fix** | Hold the point at its current solved X and Y. Fixing a circle centre leaves its radius free. | `fixed`: `point`, lengths `x`, `y` |
 | Distance | Two handles or one line, **Distance** | Hold their Euclidean distance. One line supplies its own start and end. | `distance`: points `a`, `b`, length `distance` |
 | Horizontal | Two handles or one line, **Horizontal** | Keep the same sketch Y. | `horizontal`: points `a`, `b` |
@@ -90,6 +90,11 @@ selector refuses the candidate. Distinct identities can carry redundant rules.
 PlaneGCS diagnoses redundancy or conflict after translation. For example, repeating a
 satisfied directed angle can produce a redundant rule; incompatible constraints can
 prevent the sketch from solving. Independent objects keep building.
+
+With **Select**, click a point and Shift-click the target curve, or pick them
+in reverse order. Choose **Point on curve**. The point can slide past the end
+of a line or around the full circle carrying an arc. For a joint at a specific
+endpoint choose **Coincident** on the two handles instead.
 
 ## Values and solver feedback
 

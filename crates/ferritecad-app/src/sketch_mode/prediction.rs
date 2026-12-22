@@ -97,8 +97,25 @@ pub(super) fn geometry_changes(
     id: ObjectId,
     original: Option<&Sketch>,
     drawing: &Sketch,
-    mut solve: impl FnMut(&Sketch) -> Result<Option<Sketch>, String>,
+    solve: impl FnMut(&Sketch) -> Result<Option<Sketch>, String>,
 ) -> Result<Vec<EditChange>, String> {
+    let (_, writes) = checked_seed(original, drawing, solve)?;
+    Ok(writes
+        .into_iter()
+        .map(|i| EditChange::SetCurveGeometry {
+            sketch: id,
+            curve: drawing.curves[i].id,
+            geometry: drawing.curves[i].geometry.clone(),
+        })
+        .collect())
+}
+
+/// Exact stored coordinates that reproduce the visible drawing on rebuild.
+pub(super) fn checked_seed(
+    original: Option<&Sketch>,
+    drawing: &Sketch,
+    mut solve: impl FnMut(&Sketch) -> Result<Option<Sketch>, String>,
+) -> Result<(Sketch, Vec<usize>), String> {
     let mut seed = seed(original, drawing);
     let first = solve(&seed)?;
     let predicted = first.as_ref().unwrap_or(&seed);
@@ -138,12 +155,5 @@ pub(super) fn geometry_changes(
             return Err(ELSEWHERE.into());
         }
     }
-    Ok(writes
-        .into_iter()
-        .map(|i| EditChange::SetCurveGeometry {
-            sketch: id,
-            curve: drawing.curves[i].id,
-            geometry: drawing.curves[i].geometry.clone(),
-        })
-        .collect())
+    Ok((seed, writes))
 }

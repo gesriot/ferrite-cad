@@ -41,6 +41,8 @@ fn constraint(rule: Rule) -> SketchConstraint {
 impl Draft {
     pub(super) fn prompt(&self) -> Option<&'static str> {
         Some(match (self.tool, self.pending) {
+            (Tool::Trim, _) => "Pick the portion to remove.",
+            (Tool::Extend, _) => "Pick the end to extend.",
             (Tool::Rectangle, None) => "Pick the first corner.",
             (Tool::ThreePointArc, None) => "Pick the start of the arc.",
             (Tool::CenterArc, None) => "Pick the center.",
