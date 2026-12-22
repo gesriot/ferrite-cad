@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
+use crate::sessions::Outcome;
+use ferritecad_eval::RebuildRefusal;
 use ferritecad_jobs::{EditRequest, EditedDocument, edit_copy};
 use ferritecad_kernel::{CancelToken, OperationContext};
 use ferritecad_types::{CadError, ErrorKind, Result};
@@ -18,7 +20,7 @@ struct Running {
 pub(crate) struct Edits {
     running: Option<Running>,
     issued: u64,
-    pub(crate) status: String,
+    pub(crate) outcome: Outcome<String>,
 }
 
 impl Edits {
@@ -65,7 +67,7 @@ impl Edits {
         self.issued += 1;
         let generation = self.issued;
         let cancel = CancelToken::new();
-        self.status = format!("Saving edited model to {}", destination.display());
+        self.outcome = Outcome::plain(format!("Saving edited model to {}", destination.display()));
         let worker = spawn(generation, cancel.clone());
         self.running = Some(Running {
             generation,
@@ -94,15 +96,23 @@ impl Edits {
         let _ = running.worker.join();
         match result {
             Ok(saved) => {
-                self.status = format!("Saved edited model: {}", saved.display());
+                self.outcome = Outcome::plain(format!("Saved edited model: {}", saved.display()));
                 if !running.cancel.is_cancelled() {
                     return Some(saved);
                 }
             }
             Err(error) if error.kind() == ErrorKind::Cancellation => {
-                self.status = "Edit cancelled; no file saved.".to_owned()
+                self.outcome = Outcome::plain("Edit cancelled; no file saved.".to_owned());
             }
-            Err(error) => self.status = format!("Could not save edited model: {error}"),
+            Err(error) => {
+                self.outcome = Outcome {
+                    text: format!(
+                        "Could not save edited model: {}",
+                        RebuildRefusal::message(&error)
+                    ),
+                    details: RebuildRefusal::details(&error),
+                };
+            }
         }
         None
     }
@@ -276,6 +286,83 @@ pub(crate) mod tests {
             .start(request, |_, _, _| std::thread::spawn(|| {}))
             .expect("start copy")
     }
+    #[test]
+    fn refused_copy_matches_cli_and_clears_details_on_retry() {
+        if !native() {
+            return;
+        }
+        use crate::fillets::tests::session_apply::{fixture, selected};
+        use ferritecad_document::{EditChange, ExpressionSlot};
+
+        let (root, source, reading) = fixture(1);
+        let before = std::fs::read(&source).expect("original");
+        let feature = selected(&reading, 0).feature;
+        let destination = root.path().join("refused.fcad");
+        let json = expression_request(&feature.to_string(), "fillet_radius", "100", "mm");
+        let reply = cli(&[
+            "edit".as_ref(),
+            source.as_os_str(),
+            "--expect-version".as_ref(),
+            reading.version.content.to_string().as_ref(),
+            "--request".as_ref(),
+            json.path().as_os_str(),
+            "--output".as_ref(),
+            destination.as_os_str(),
+            "--json".as_ref(),
+        ]);
+        assert_eq!(reply.status.code(), Some(2));
+        let report: serde_json::Value = serde_json::from_slice(&reply.stdout).expect("CLI report");
+        let error = &report["error"];
+        let message = error["message"].as_str().expect("summary");
+        let details = error["details"].as_str().expect("diagnostics");
+        assert!(message.contains("radius 100 mm"));
+        assert!(!message.contains(&feature.to_string()));
+        assert!(details.contains(&feature.to_string()));
+
+        let mut edits = Edits::default();
+        let request = EditRequest {
+            source: source.clone(),
+            expected: reading.version,
+            changes: vec![
+                EditChange::constant(feature, ExpressionSlot::FilletRadius, 100.).expect("radius"),
+            ],
+            destination: destination.clone(),
+        };
+        let (tx, rx) = mpsc::channel();
+        let generation = edits
+            .start(request, move |request, _, cancel| {
+                spawn_job(
+                    cancel,
+                    move |ctx| run_edit(&request, ctx),
+                    move |result| {
+                        tx.send(result).expect("deliver");
+                    },
+                )
+            })
+            .expect("start");
+        assert!(
+            edits
+                .finish(generation, rx.recv().expect("reply"))
+                .is_none()
+        );
+        assert_eq!(
+            edits.outcome.text,
+            format!("Could not save edited model: {message}")
+        );
+        assert_eq!(edits.outcome.details.as_deref(), Some(details));
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read(&source).expect("source"), before);
+        let next = start_copy(&mut edits, &source, &reading);
+        assert_eq!(edits.outcome.details, None);
+        assert!(
+            edits
+                .finish(generation, Err(CadError::input("stale")))
+                .is_none()
+        );
+        assert!(edits.accepts(next));
+        edits.stop_all();
+    }
+
     fn ui_edit(
         source: &Path,
         reading: &ExtrudeEditSource,
@@ -801,20 +888,20 @@ pub(crate) mod tests {
                 })
                 .expect("start");
             reached.recv().expect("barrier reached");
-            let status = edits.status.clone();
+            let status = edits.outcome.clone();
             assert!(
                 edits
                     .finish(generation + 1, Err(CadError::input("stale reply")))
                     .is_none()
             );
-            assert_eq!(edits.status, status);
+            assert_eq!(edits.outcome, status);
             assert!(edits.running());
             edits.cancel();
             release.send(()).expect("release");
             let (generation, result) = recv.recv().expect("outcome");
             assert!(edits.finish(generation, result).is_none());
             assert_eq!(destination.exists(), late);
-            assert_eq!(edits.status.starts_with("Saved edited model:"), late);
+            assert_eq!(edits.outcome.text.starts_with("Saved edited model:"), late);
             edits.stop_all();
             assert!(!edits.running());
             assert!(std::fs::read_dir(root.path()).expect("files").all(|e| {
@@ -864,7 +951,7 @@ pub(crate) mod tests {
         );
         assert!(crate::commit_scene(&mut scene, &mut input, refused).is_err());
         assert!(output.is_file());
-        assert!(edits.status.contains("Saved edited model:"));
+        assert!(edits.outcome.text.contains("Saved edited model:"));
         assert_eq!(scene.document.as_ref(), Some(&source));
         assert_eq!(scene.edit_source, accepted);
         assert_eq!(*input.camera(), camera);

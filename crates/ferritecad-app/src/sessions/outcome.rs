@@ -22,6 +22,13 @@ impl Sessions {
 }
 
 impl Outcome<String> {
+    pub(crate) fn plain(text: String) -> Self {
+        Self {
+            text,
+            details: None,
+        }
+    }
+
     pub(super) fn refusal(text: &str, details: String) -> Self {
         Self {
             text: text.to_owned(),

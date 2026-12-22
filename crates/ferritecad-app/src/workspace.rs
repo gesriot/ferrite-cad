@@ -485,8 +485,8 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 )
                 .clicked();
         }
-        if !sections.edits.status.is_empty() {
-            ui.label(&sections.edits.status);
+        if !sections.edits.outcome.text.is_empty() {
+            sections.edits.outcome.draw(ui, "");
         }
     });
 
