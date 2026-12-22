@@ -167,7 +167,7 @@ pub(super) fn saved(s: &mut Sessions, target: SaveTarget) {
     );
     assert!(!s.dirty());
 }
-fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
+fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
     let state = (
         s.export_path(),
         s.dirty(),
@@ -188,7 +188,7 @@ fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
         ),
         state
     );
-    s.status.clone()
+    s.outcome()
 }
 pub(super) fn cold(path: &Path) -> f64 {
     let d = Document::open_read_only(path).expect("document");
@@ -518,7 +518,9 @@ fn gate(count: usize, height: bool, name: &str) {
         panic!("circle change")
     }
     assert!(
-        refuse(&mut s, &stale).contains("document changed after this form was opened"),
+        refuse(&mut s, &stale)
+            .text
+            .contains("document changed after this form was opened"),
         "stale form was not refused"
     );
     let before = (
@@ -703,7 +705,7 @@ fn native_floor_refs_transitions_and_refusals_survive_undo_redo() {
     } else {
         panic!("circle change")
     }
-    let outside = refuse(&mut s, &r);
+    let outside = refuse(&mut s, &r).details.expect("rebuild details");
     assert!(
         outside.contains(&selected(&opened, 0).feature.to_string()),
         "{outside}"
@@ -756,7 +758,7 @@ fn native_floor_refs_transitions_and_refusals_survive_undo_redo() {
     } else {
         panic!("curve change")
     }
-    let unknown_curve = refuse(&mut s, &r);
+    let unknown_curve = refuse(&mut s, &r).text;
     assert!(
         unknown_curve.contains(&r.changes[0].object().to_string()),
         "{unknown_curve}"

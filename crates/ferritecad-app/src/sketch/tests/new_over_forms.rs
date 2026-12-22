@@ -31,7 +31,7 @@ fn window_frame(
         |ui| {
             let (form, sketch) = creates.forms();
             crate::in_tab_scope(ui, "tab-forms", key, |ui| {
-                sketch.draw(ui, false, "");
+                sketch.draw(ui, false, Default::default());
             });
             choice = ferritecad_ui::new_document_form(ui, form);
         },

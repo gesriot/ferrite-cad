@@ -155,11 +155,11 @@ pub(super) fn state(
         private_files(s),
     )
 }
-fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
+fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
     let before = state(s);
     assert_eq!(apply(s, r), Edited::Failed);
     assert_eq!(state(s), before);
-    s.status.clone()
+    s.outcome()
 }
 pub(super) fn history(path: &Path) -> Vec<EdgeObservation> {
     crate::feature_tests::edge_history(path, false)
@@ -451,11 +451,18 @@ fn gate(count: usize, name: &str) {
     let mut stale = request(&s, 0, chosen.radius_mm + 0.125);
     stale.expected = opened.version;
     assert!(
-        refuse(&mut s, &stale).contains("document changed after this form was opened"),
+        refuse(&mut s, &stale)
+            .text
+            .contains("document changed after this form was opened"),
         "stale form guard"
     );
     let bad = request(&s, 0, 100.);
-    assert!(refuse(&mut s, &bad).contains("kernel"));
+    assert!(
+        refuse(&mut s, &bad)
+            .details
+            .expect("rebuild details")
+            .contains("kernel")
+    );
     let r = request(&s, 0, chosen.radius_mm + 0.125);
     let reading = crate::sketch_facts::read(&current).expect("reading");
     let (form, _) = typed_radius(
@@ -702,7 +709,7 @@ fn native_constraints_then_radius_use_solved_rectangle_and_keep_refused_draft_re
             "{error}"
         );
         assert_eq!(s.finish_apply(g, Err(error)), Edited::Failed);
-        visible_outcome(&mut form, &s.status);
+        visible_outcome(&mut form, s.outcome());
         assert_eq!(draft_state(&form), draft);
         assert_eq!(
             (
@@ -774,12 +781,12 @@ fn native_constraints_then_radius_use_solved_rectangle_and_keep_refused_draft_re
         let fourth = history(&current)[3].clone();
         let (mut form, r) = typed_radius(&current, &reading, &s, fourth.feature, "100");
         let draft = draft_state(&form);
-        let reason = refuse(&mut s, &r);
+        let reason = refuse(&mut s, &r).details.expect("rebuild details");
         assert!(
             reason.contains(&fourth.feature.to_string()) && reason.contains("kernel"),
             "{reason}"
         );
-        visible_outcome(&mut form, &reason);
+        visible_outcome(&mut form, s.outcome());
         assert_eq!(draft_state(&form), draft);
         assert!(s.can_redo());
         assert_eq!(std::fs::read(&source).expect("source"), disk);
@@ -906,7 +913,11 @@ fn native_vertex_form_moves_a_filleted_side_and_keeps_refusals_atomic() {
         let before = state(&session);
         assert_eq!(apply(&mut session, &request), Edited::Failed);
         assert!(
-            session.status.contains(&fillet.feature.to_string()),
+            session
+                .outcome()
+                .details
+                .expect("rebuild details")
+                .contains(&fillet.feature.to_string()),
             "{}",
             session.status
         );

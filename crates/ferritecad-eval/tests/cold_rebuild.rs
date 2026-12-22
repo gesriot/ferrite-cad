@@ -778,14 +778,14 @@ fn an_edit_may_keep_existing_failures_but_cannot_move_them_to_another_branch() {
     kernel.fail_extrude_at(1);
     let candidate = rebuild_cold(&document, &mut kernel, &context).expect("candidate");
     let candidate = candidate
-        .require_no_new_failures(&existing, &mut kernel)
+        .require_no_new_failures(&document, &existing, &mut kernel)
         .expect("same failing objects are allowed");
     candidate.release_all(&mut kernel);
     let mut kernel = MockKernel::new();
     kernel.fail_extrude_at(2);
     let candidate = rebuild_cold(&document, &mut kernel, &context).expect("candidate");
     let refused = candidate
-        .require_no_new_failures(&existing, &mut kernel)
+        .require_no_new_failures(&document, &existing, &mut kernel)
         .expect_err("new failure");
     let report = &ferritecad_eval::RebuildRefusal::from_error(&refused)
         .expect("typed refusal")

@@ -245,11 +245,16 @@ fn rejected(path: &Path, changes: &[EditChange], kind: &str, message: &str) {
 fn failed(path: &Path, changes: &[EditChange], kind: &str, reason: &str) {
     let f = id(7);
     let body = id(2);
-    let expected = format!(
-        "edit would leave features unbuilt:\n{f}: {reason}\n\
-        {body}: not built: depends on {f}: {reason}\n"
+    let err = &edit(path, &path.with_file_name("refused.fcad"), changes, 2)["error"];
+    assert_eq!(err["kind"], kind, "{err}");
+    assert_eq!(
+        err["details"],
+        format!("{f}: {reason}\n{body}: depends on {f}")
     );
-    rejected(path, changes, kind, &expected);
+    assert_eq!(err["rebuild"]["failed"][0]["message"], reason);
+    let summary = err["message"].as_str().expect("readable refusal");
+    assert!(!summary.contains(&f.to_string()), "{summary}");
+    assert!(!summary.contains(&body.to_string()), "{summary}");
 }
 
 #[test]

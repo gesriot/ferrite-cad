@@ -29,7 +29,7 @@ struct Draft {
     add_text: String,
     dimension: Dimension,
     pending: Option<(sessions::Address, Field)>,
-    refusal: Option<(Field, String)>,
+    refusal: Option<(Field, sessions::Outcome<String>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,7 +104,7 @@ impl Editor {
         address: sessions::Address,
         accepted: bool,
         source: Option<&Source>,
-        outcome: &str,
+        outcome: sessions::Outcome<&str>,
     ) {
         let Some(draft) = &mut self.draft else { return };
         let Some((_, field)) = draft.pending.take_if(|(asked, _)| *asked == address) else {
@@ -115,7 +115,7 @@ impl Editor {
                 draft.accepted(field, source);
             }
         } else {
-            draft.refusal = Some((field, outcome.to_owned()));
+            draft.refusal = Some((field, outcome.saved()));
         }
     }
 }
@@ -258,7 +258,7 @@ impl App {
             self.live
                 .as_ref()
                 .and_then(|live| live.scene.edit_source.as_ref()),
-            &self.sessions.status,
+            self.sessions.outcome(),
         );
     }
 }

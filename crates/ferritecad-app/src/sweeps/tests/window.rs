@@ -432,15 +432,21 @@ fn native_axis_crossing_refusal_preserves_the_form_version_and_file_until_cancel
     };
     let reason = "geometry kernel failure: revolving a profile: the revolution did not produce \
                   a shape: the profile may cross the axis of revolution";
-    let expected = format!(
-        "Could not apply the change: Revolve 1 ({feature}), Body 1 ({body}): \
-         edit would leave features unbuilt:\n\
-         {feature}: {reason}\n{body}: not built: depends on {feature}: {reason}\n"
-    );
+    let expected = "Could not apply the change: Revolve 1 (full turn): \
+                    the revolution failed – check whether the profile crosses the axis.\n\
+                    Also not built: Body 1."
+        .to_owned();
+    let details = format!("{feature}: {reason}\n{body}: depends on {feature}");
     assert!(!apply(&mut w, asked));
     assert!(w.creates.sketch.sweeps.active());
+    assert_eq!(w.sessions.outcome().details, Some(details.as_str()));
     assert_eq!(w.sessions.status, expected);
-    assert!(text(&ui.settle(&mut w)).iter().any(|t| t == &expected));
+    let words = text(&ui.settle(&mut w));
+    assert!(words.contains(&expected));
+    assert!(!words.contains(&details));
+    // The form disclosure precedes the permanent Details panel heading.
+    ui.press(&mut w, "Details", false);
+    assert!(text(&ui.settle(&mut w)).contains(&details));
     assert_eq!(version(&w), before);
     assert_eq!(
         std::fs::read(&accepted).expect("fixture operation"),
@@ -772,7 +778,7 @@ fn apply_requires_idle_and_enabled_owner_permission() {
                     events,
                     ..Default::default()
                 },
-                |ui| editor.draw(ui, running, ""),
+                |ui| editor.draw(ui, running, Default::default()),
             );
             output.textures_delta.clear();
             output
@@ -888,6 +894,10 @@ fn refused(w: &mut Window, ui: &mut Ui, change: EditRequest) {
     let bytes = std::fs::read(&path).expect("saved version");
     assert!(!apply(w, change));
     assert_eq!(w.sessions.status, shown);
+    assert_eq!(
+        w.sessions.outcome().details,
+        peer["error"]["details"].as_str()
+    );
     assert!(text(&ui.settle(w)).contains(&shown));
     assert!(w.creates.sketch.sweeps.active());
     assert_eq!(version(w), before);

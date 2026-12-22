@@ -432,7 +432,7 @@ fn add_cut_dirty_discovery_refusals_keep_text_status_dismissal_and_unsupported_b
         );
     }
     // The document's line is drawn inside the open form, where it can be read.
-    e.set_outcome("Could not apply the change: the tool touches Cut 0190");
+    e.set_outcome("Could not apply the change: the tool touches Cut 0190".into());
     let out = frame(&ctx, e, false);
     let text = out
         .shapes

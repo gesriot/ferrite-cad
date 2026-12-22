@@ -198,7 +198,12 @@ impl Editor {
         true
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
         let Some(form) = &mut self.form else { return };
         ui.heading(&form.heading);
         let mut requested = None;
@@ -399,7 +404,7 @@ impl Editor {
             });
         });
         ui.label(&form.problem);
-        ui.label(outcome);
+        outcome.draw(ui, "");
         if let Some(changes) = requested {
             match changes {
                 Ok(changes) => {
