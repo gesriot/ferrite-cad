@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: MIT
+use super::*;
+use crate::sessions::tests::tabs::{Drawn, Window, plate};
+use crate::sketch_mode::tests::{
+    widgets::Ui,
+    window::{apply, open, version},
+};
+use ferritecad_document::{Document, ExpressionSlot};
+use ferritecad_jobs::EditRequest;
+use ferritecad_viewport::RenderSnapshot;
+use std::sync::mpsc;
+
+fn receive(s: &mut Sessions, input: Request) -> (Address, Result<ProducedStep>) {
+    let now = Instant::now();
+    let deadline = s
+        .preview(Some(input), now, |_, _| panic!("debounce"))
+        .expect("timer");
+    assert_eq!(deadline, now + DELAY);
+    let trial = s.trial.as_ref().expect("draft");
+    let input = Request {
+        expected: trial.input.expected,
+        changes: trial.input.changes.clone(),
+    };
+    let (tx, rx) = mpsc::channel();
+    s.preview(Some(input), deadline, move |id, result| {
+        tx.send((id, result)).expect("receiver")
+    });
+    rx.recv_timeout(Duration::from_secs(60)).expect("owner")
+}
+
+pub(crate) fn compute(w: &mut Window, ui: &mut Ui) -> Option<RenderSnapshot> {
+    ui.settle(w);
+    let input = ui.preview.take().expect("valid changed form");
+    let (id, result) = receive(&mut w.sessions, input);
+    w.sessions
+        .finish_preview(id, result, |scene| Ok(scene.snapshot.clone()))
+}
+
+/// Uses the same widgets and owner as Apply, including a real Cancel click.
+pub(crate) fn cancel_changed(w: &mut Window, ui: &mut Ui) {
+    let source = w.sessions.export_source().expect("accepted");
+    let path = w.sessions.logical_path().expect("file").to_owned();
+    let bytes = std::fs::read(&path).expect("file");
+    let private = std::fs::read(source.path()).expect("accepted copy");
+    let original = w.picture(source.path()).expect("cold").snapshot;
+    let history = (
+        w.sessions.dirty(),
+        w.sessions.can_undo(),
+        w.sessions.can_redo(),
+    );
+    let candidate = compute(w, ui).unwrap_or_else(|| panic!("{}", w.sessions.preview_note()));
+    assert_ne!(candidate, original);
+    assert!(w.sessions.shown_preview().is_some());
+    assert_eq!(version(w), source.version());
+    assert_eq!(
+        (
+            w.sessions.dirty(),
+            w.sessions.can_undo(),
+            w.sessions.can_redo()
+        ),
+        history
+    );
+    assert_eq!(std::fs::read(source.path()).expect("preview"), private);
+    assert_eq!(std::fs::read(&path).expect("preview"), bytes);
+    ui.press(w, "Cancel", true);
+    ui.settle(w);
+    assert!(ui.preview.is_none());
+    w.sessions
+        .preview(ui.preview.take(), Instant::now(), |_, _| panic!("cancel"));
+    assert!(w.sessions.shown_preview().is_none());
+    assert_eq!(version(w), source.version());
+    assert_eq!(w.picture(source.path()).expect("cold").snapshot, original);
+    assert_eq!(std::fs::read(source.path()).expect("cancel"), private);
+    assert_eq!(std::fs::read(&path).expect("cancel"), bytes);
+}
+
+fn height(w: &Window, value: f64) -> Request {
+    let feature = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("source")
+        .expression_slots
+        .iter()
+        .find(|s| s.slot == ExpressionSlot::ExtrudeDistance)
+        .expect("extrusion")
+        .object;
+    Request {
+        expected: version(w),
+        changes: vec![
+            EditChange::constant(feature, ExpressionSlot::ExtrudeDistance, value).expect("height"),
+        ],
+    }
+}
+
+pub(crate) fn prepared(w: &mut Window, value: f64) -> (Address, Result<ProducedStep>) {
+    let input = height(w, value);
+    receive(&mut w.sessions, input)
+}
+
+fn ready(w: &mut Window, value: f64) -> RenderSnapshot {
+    let (address, answer) = prepared(w, value);
+    w.sessions
+        .finish_preview(address, answer, |s| Ok(s.snapshot.clone()))
+        .expect("ready")
+}
+
+#[test]
+fn preview_latest_input_wins_even_when_an_old_success_arrives_late() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("plate.fcad");
+    plate(&path, 10.);
+    let mut w = open(&path, Drawn::Mock);
+    let input = height(&w, 1.);
+    let (old, late) = receive(&mut w.sessions, input);
+    assert!(late.is_ok());
+    let Phase::Computing(cancel) = &w.sessions.trial.as_ref().expect("computing").phase else {
+        panic!("first request")
+    };
+    let cancel = cancel.clone();
+    let now = Instant::now();
+    let next = height(&w, 12.);
+    w.sessions
+        .preview(Some(next), now, |_, _| panic!("12 dispatched"));
+    assert!(cancel.is_cancelled());
+    let token = w.sessions.trial.as_ref().expect("waiting").address;
+    let final_input = height(&w, 120.);
+    let (current, result) = receive(&mut w.sessions, final_input);
+    assert_ne!(token, current);
+    assert!(
+        w.sessions
+            .finish_preview::<()>(old, late, |_| panic!("stale upload"))
+            .is_none()
+    );
+    let selected = w
+        .sessions
+        .finish_preview(current, result, |s| Ok(s.snapshot.clone()))
+        .expect("latest");
+    assert_eq!(selected.bounds().expect("plate").1[2], 120.);
+    assert_eq!(w.sessions.shown_preview(), Some(&height(&w, 120.)));
+    assert!(!w.sessions.dirty());
+    assert!(!w.sessions.can_undo());
+}
+
+#[test]
+fn preview_apply_reuses_the_candidate_and_matches_a_fresh_apply() {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("plate.fcad");
+    plate(&path, 10.);
+    let mut w = open(&path, Drawn::Native);
+    let mut plain = open(&path, Drawn::Native);
+    let candidate = ready(&mut w, 12.);
+    let trial = w.sessions.trial.as_ref().expect("trial").address;
+    let input = height(&w, 12.);
+    let request = EditRequest {
+        source: path.clone(),
+        destination: PathBuf::new(),
+        expected: input.expected,
+        changes: input.changes,
+    };
+    assert!(apply(&mut w, request.clone()));
+    assert_eq!(w.sessions.issued, trial.generation);
+    assert!(apply(&mut plain, request.clone()));
+    let a = w.sessions.export_source().expect("previewed");
+    let b = plain.sessions.export_source().expect("plain");
+    let objects = |p: &Path| {
+        Document::open_read_only(p)
+            .expect("cold")
+            .objects()
+            .expect("objects")
+    };
+    assert_eq!(objects(a.path()), objects(b.path()));
+    assert_eq!(w.picture(a.path()).expect("cold").snapshot, candidate);
+    assert_eq!(plain.picture(b.path()).expect("cold").snapshot, candidate);
+    let EditChange::SetExpression { object, .. } = request.changes[0] else {
+        panic!("height")
+    };
+    for window in [&mut w, &mut plain] {
+        crate::feature_parity::compare(window, &path, &request.changes, object, 6, 80. * 40. * 12.)
+            .expect("cold CLI parity");
+    }
+    w.step(true);
+    assert_eq!(version(&w), input.expected);
+}
+
+#[test]
+fn preview_lifetime_follows_the_active_tab_and_never_records_recovery() -> Result<()> {
+    use crate::tabs::QuitStep;
+    use ferritecad_jobs::{RecoveryStore, SaveTarget};
+    fn files(root: &Path) -> std::io::Result<std::collections::BTreeMap<PathBuf, Vec<u8>>> {
+        let mut contents = std::collections::BTreeMap::new();
+        for item in std::fs::read_dir(root)? {
+            let path = item?.path();
+            if path.is_dir() {
+                contents.extend(files(&path)?);
+            } else {
+                contents.insert(path.clone(), std::fs::read(path)?);
+            }
+        }
+        Ok(contents)
+    }
+    let dir = tempfile::tempdir()?;
+    let first = dir.path().join("first.fcad");
+    let second = dir.path().join("second.fcad");
+    plate(&first, 10.);
+    plate(&second, 20.);
+    let root = tempfile::tempdir()?;
+    let store = RecoveryStore::open(root.path())?;
+    let mut w = Window::new(Drawn::Mock, Some(&store));
+    w.open(&first);
+    let tab = w.sessions.tab();
+    let initial = version(&w);
+    w.apply(13.);
+    let accepted = version(&w);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !w.sessions.recovery_settled() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let crash = files(root.path())?;
+    assert!(
+        crash
+            .values()
+            .any(|bytes| bytes.starts_with(b"SQLite format 3"))
+    );
+    ready(&mut w, 16.);
+    assert!(w.sessions.recovery_settled());
+    assert_eq!(files(root.path())?, crash);
+    assert!(w.save(SaveTarget::InPlace).published);
+    assert!(w.sessions.trial.is_none());
+    assert_eq!(version(&w), accepted);
+    assert_eq!(
+        w.picture(&first)?.edit_source.expect("file").version,
+        accepted
+    );
+    ready(&mut w, 17.);
+    w.step(true);
+    assert!(w.sessions.trial.is_none());
+    assert_eq!(version(&w), initial);
+    w.step(false);
+    w.open(&second);
+    let other = w.sessions.tab();
+    ready(&mut w, 22.);
+    w.switch(tab);
+    assert!(w.sessions.trial.is_none());
+    assert_eq!(version(&w), accepted);
+    w.switch(other);
+    assert!(w.sessions.trial.is_none());
+    ready(&mut w, 23.);
+    assert_eq!(w.close(other)?, Some(tab));
+    assert!(w.sessions.trial.is_none());
+    w.switch(tab);
+    ready(&mut w, 24.);
+    w.tabs.begin_quit();
+    assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
+    w.sessions.stop_all();
+    assert!(w.sessions.trial.is_none());
+    Ok(())
+}
+
+#[test]
+fn preview_upload_failure_leaves_the_accepted_scene_and_can_retry() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("plate.fcad");
+    plate(&path, 10.);
+    let mut w = open(&path, Drawn::Mock);
+    let accepted = version(&w);
+    let (id, step) = prepared(&mut w, 20.);
+    assert!(
+        w.sessions
+            .finish_preview::<()>(id, step, |_| Err(CadError::input("upload refused")))
+            .is_none()
+    );
+    assert!(w.sessions.preview_note().contains("upload refused"));
+    assert!(w.sessions.shown_preview().is_none());
+    ready(&mut w, 21.);
+    assert_eq!(version(&w), accepted);
+    assert!(!w.sessions.dirty());
+    Ok(())
+}

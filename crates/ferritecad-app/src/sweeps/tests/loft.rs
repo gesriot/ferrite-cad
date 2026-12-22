@@ -163,3 +163,15 @@ fn native_turn_back_refusal_and_saved_failure_are_repaired_by_up_and_down() -> R
     );
     solid(&mut w, fix, failed, 6, 11200. / 3.)
 }
+
+#[test]
+fn preview_loft_cancel() -> ferritecad_types::Result<()> {
+    if native() {
+        let dir = tempfile::tempdir()?;
+        let (mut w, mut ui, _) = squares(dir.path())?;
+        ui.press(&mut w, "Sketch 2 · sketch", false);
+        ui.press(&mut w, "Ruled", true);
+        crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
+    }
+    Ok(())
+}

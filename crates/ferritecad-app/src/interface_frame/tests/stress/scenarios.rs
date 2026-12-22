@@ -271,6 +271,28 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             assert!(counts[0] > 0);
             assert_eq!(counts[0], counts[1]);
         }
+        "preview" => {
+            ferritecad_fixtures::write_plate(&file).expect("plate");
+            f.open_native(&file);
+            log.cycles(f, 200, |f, i| {
+                let w = &mut f.window;
+                let (id, step) =
+                    crate::sessions::preview::tests::prepared(w, 11. + (i % 10) as f64);
+                let gpu = w.gpu.as_mut().expect("device");
+                let picture = w
+                    .sessions
+                    .finish_preview(id, step, |scene| {
+                        gpu.renderer
+                            .prepare_keyed(Arc::new(scene.snapshot.clone()), &scene.mesh_keys)
+                    })
+                    .expect("candidate");
+                assert_ne!(picture.snapshot(), gpu.picture.snapshot());
+                drop(picture);
+                w.sessions.cancel_preview();
+                assert!(!w.sessions.dirty());
+                f.frame(vec![], None);
+            });
+        }
         "viewport" => {
             ferritecad_fixtures::write_plate(&file).expect("plate");
             f.open_native(&file);

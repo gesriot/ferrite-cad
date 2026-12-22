@@ -14,6 +14,8 @@ pub(crate) mod patterns;
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
+    preview_off: bool,
+    pub(crate) preview_note: String,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) holes: crate::holes::Editor,
@@ -205,6 +207,36 @@ impl Editor {
                 self.chamfers.choices(ui, can_begin, path, source);
             });
     }
+    pub(crate) fn preview_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        idle: bool,
+    ) -> Option<crate::sessions::preview::Request> {
+        let Some(draft) = self.sweeps.preview() else {
+            self.preview_off = false;
+            return None;
+        };
+        let mut enabled = !self.preview_off;
+        ui.checkbox(&mut enabled, "Preview");
+        self.preview_off = !enabled;
+        if !idle || !enabled {
+            return None;
+        }
+        match draft {
+            Ok(input) if input.changes.is_empty() => None,
+            Ok(input) => {
+                if !self.preview_note.is_empty() {
+                    ui.label(&self.preview_note);
+                }
+                Some(input)
+            }
+            Err(error) => {
+                ui.label(format!("Preview unavailable: {error}"));
+                None
+            }
+        }
+    }
+
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
         if self.shells.active() {
             self.shells.draw(ui, running, outcome);
