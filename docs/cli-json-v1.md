@@ -35,8 +35,15 @@ An error has `kind`, a human-readable `message`, and an ordered array of
 `rendering`, `io`, `cancellation` and `unsupported`. Use structured fields
 for control flow. Clients should accept additional fields.
 
+A rebuild refusal names the operation and its settings in the document's
+display units. The `message` gives each failure once, then lists dependent
+objects together. Equal names are numbered in document order. The text CLI
+prints `details` below the summary. The window uses the same summary and
+expands **Details** on request. The `causes` array retains the error chain.
+
 | Additional field | When present |
 | --- | --- |
+| `details` | For a refused rebuild, a string with one line per failed object (ID and original diagnostic), then each skipped ID and its root cause ID. |
 | `rebuild` | An edit refused because of new rebuild failures can carry the complete report described below. |
 | `constraint_conflict` | A typed edit conflict has `sketch_id` and `constraints`, each with `constraint_id` and the stored `rule`. Numeric conflict values use mm and degrees. |
 | `code`, `step_read` | For a STEP reader rejection, `code` is `reader_rejected` and `step_read` contains the read facts below. An I/O or publication failure has no such reader outcome. |

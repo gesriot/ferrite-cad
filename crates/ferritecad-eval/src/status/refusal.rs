@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: MIT
+//! Presentation of a rejected candidate. Never infer acceptance from diagnostic text.
+use super::{FailedFeature, RebuildRefusal, RebuildReport};
+use ferritecad_document::{
+    Document, EndCondition, ObjectPayload as Payload, ObjectRecord, PatternTransform,
+    RevolveExtent, SketchUnits, SolidOperation,
+};
+use ferritecad_types::{CadError, ObjectId};
+
+impl RebuildRefusal {
+    pub(crate) fn new(
+        document: &Document,
+        report: RebuildReport,
+        errors: std::collections::BTreeMap<ObjectId, CadError>,
+    ) -> Self {
+        // A rejected candidate never reaches the reader. Capture its names and units
+        // here, before the copy is discarded. A read failure cannot replace the error.
+        let summary = document
+            .objects()
+            .ok()
+            .map(|objects| report.summary(&objects, SketchUnits::from(document.meta())));
+        Self {
+            report,
+            errors,
+            summary,
+        }
+    }
+
+    /// Text for a person. Display and the source chain keep the original diagnostics.
+    pub fn message(error: &CadError) -> String {
+        Self::from_error(error)
+            .and_then(|r| r.summary.clone())
+            .unwrap_or_else(|| error.to_string())
+    }
+
+    /// Show original diagnostics once and link each skipped object to its root.
+    pub fn details(error: &CadError) -> Option<String> {
+        let report = &Self::from_error(error)?.report;
+        let failed = report
+            .failed
+            .iter()
+            .map(|f| format!("{}: {}", f.id, f.message));
+        let skipped = report
+            .skipped
+            .iter()
+            .map(|s| format!("{}: depends on {}", s.id, s.cause));
+        Some(failed.chain(skipped).collect::<Vec<_>>().join("\n"))
+    }
+}
+
+impl RebuildReport {
+    /// Describe a failed rebuild using the candidate's names and display units.
+    /// The text report and the edit clients use this same projection.
+    pub fn summary(&self, objects: &[ObjectRecord], units: SketchUnits) -> String {
+        Candidate { objects, units }.message(self)
+    }
+}
+
+struct Candidate<'a> {
+    objects: &'a [ObjectRecord],
+    units: SketchUnits,
+}
+
+fn kind(payload: &Payload) -> &str {
+    match payload {
+        Payload::Extrude(e) if e.operation == SolidOperation::Cut => "Cut",
+        _ => payload.kind().expect("decoded object kind").label(),
+    }
+}
+
+fn label(o: &ObjectRecord) -> &str {
+    o.name
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| kind(&o.payload))
+}
+
+impl Candidate<'_> {
+    fn name(&self, id: ObjectId) -> String {
+        let Some(o) = self.objects.iter().find(|o| o.id == id) else {
+            return "missing input".into();
+        };
+        let name = label(o);
+        let mut same = self.objects.iter().filter(|other| label(other) == name);
+        if same.clone().nth(1).is_some() {
+            // Rank among all homonyms, even if only one of them failed.
+            let i = same
+                .position(|other| other.id == id)
+                .expect("includes itself");
+            format!("{} #{}", name.replace(['\n', '\r'], " "), i + 1)
+        } else {
+            name.replace(['\n', '\r'], " ")
+        }
+    }
+
+    fn message(&self, report: &RebuildReport) -> String {
+        let mut lines = report
+            .failed
+            .iter()
+            .map(|f| self.failure(f))
+            .collect::<Vec<_>>();
+        if !report.skipped.is_empty() {
+            let skipped = report
+                .skipped
+                .iter()
+                .map(|s| self.name(s.id))
+                .collect::<Vec<_>>();
+            if lines.is_empty() {
+                let cause = self.name(report.skipped[0].cause);
+                lines.push(format!("{} needs {cause}, which is not built.", skipped[0]));
+                if skipped.len() == 1 {
+                    return lines.remove(0);
+                }
+            }
+            let start = usize::from(report.failed.is_empty());
+            lines.push(format!("Also not built: {}.", skipped[start..].join(", ")));
+        }
+        lines.join("\n")
+    }
+
+    fn failure(&self, f: &FailedFeature) -> String {
+        let Some(o) = self.objects.iter().find(|o| o.id == f.id) else {
+            return "An operation could not be built. See Details.".into();
+        };
+        if matches!(o.payload, Payload::Sketch(_)) && f.kind == "constraint" {
+            return f.message.clone();
+        }
+        let mut name = self.name(f.id);
+        let operation = kind(&o.payload);
+        if !name.starts_with(operation) {
+            name = format!("{operation} ‘{name}’");
+        }
+        let value = if f.message.contains("depends on parameter") {
+            String::new()
+        } else {
+            self.settings(&o.payload)
+        };
+        let why = self.reason(o, &f.message);
+        format!("{name}{value}: {why}.")
+    }
+
+    fn settings(&self, payload: &Payload) -> String {
+        let length = |v: &ferritecad_document::Expression| self.units.length(v.value());
+        let angle = |v: &ferritecad_document::Expression| self.units.angle(v.value());
+        let value = match payload {
+            Payload::Fillet(f) => match &f.variable {
+                None => format!("radius {}", length(&f.radius_mm)),
+                Some(v) => format!(
+                    "radii {} to {}",
+                    length(&f.radius_mm),
+                    length(&v.end_radius_mm)
+                ),
+            },
+            Payload::Chamfer(c) => format!("distance {}", length(&c.distance_mm)),
+            Payload::Shell(s) => format!("wall {}", length(&s.thickness_mm)),
+            Payload::Draft(d) => angle(&d.angle),
+            Payload::Hole(h) => format!("diameter {}", length(&h.diameter)),
+            Payload::Loft(l) => format!("{} sections", l.profiles.len()),
+            Payload::Helix(h) => {
+                let n = h.turns.value();
+                let unit = if n == 1. { "turn" } else { "turns" };
+                format!("pitch {}, {n} {unit}", length(&h.pitch))
+            }
+            Payload::Extrude(e) => match &e.end_condition {
+                EndCondition::Blind { distance } | EndCondition::Symmetric { distance } => {
+                    length(distance)
+                }
+                EndCondition::ThroughAll => "through all".into(),
+                EndCondition::UpToNext => "up to next".into(),
+                EndCondition::UpToFace { offset_mm, .. } => format!("offset {}", length(offset_mm)),
+                EndCondition::UpToVertex { .. } => "up to vertex".into(),
+                _ => return String::new(),
+            },
+            Payload::Revolve(r) => match &r.extent {
+                RevolveExtent::FullTurn => "full turn".into(),
+                RevolveExtent::Partial { angle: v } | RevolveExtent::ByAngle { angle: v } => {
+                    angle(v)
+                }
+                _ => return String::new(),
+            },
+            Payload::Pattern(p) => match &p.transform {
+                PatternTransform::Linear {
+                    count, spacing_mm, ..
+                } => format!(
+                    "{} instances, spacing {}",
+                    count.value(),
+                    length(spacing_mm)
+                ),
+                PatternTransform::Circular {
+                    count, angle: v, ..
+                } => format!("{} instances, {}", count.value(), angle(v)),
+                PatternTransform::Mirror { .. } => "mirror".into(),
+            },
+            _ => return String::new(),
+        };
+        format!(" ({value})")
+    }
+
+    fn reason(&self, o: &ObjectRecord, m: &str) -> String {
+        if m.ends_with("result is empty and contains no solid") {
+            return "the result would contain no solid".into();
+        }
+        if m.contains("gives no profile")
+            || m.contains("has multiple regions")
+            || m.ends_with("has an inner contour")
+        {
+            let why = if m.contains("has multiple regions") {
+                "each region needs its own sketch"
+            } else if m.ends_with("has an inner contour") {
+                "the profile must have no inner contour"
+            } else if m.contains("does not close") {
+                "the profile is open"
+            } else if m.contains("intersect or touch") {
+                "the profile curves intersect or touch"
+            } else if m.contains("no main Line") {
+                "there is no main line, arc or circle"
+            } else {
+                "the drawing gives no usable profile"
+            };
+            for input in self.objects {
+                let id = input.id;
+                if matches!(input.payload, Payload::Sketch(_)) && m.contains(&id.to_string()) {
+                    return format!("in {}, {why}", self.name(id));
+                }
+            }
+            return why.into();
+        }
+        if m.ends_with("is not built")
+            || m.ends_with("has no solid result")
+            || m.contains("consumes an unavailable result")
+        {
+            for input in self.objects {
+                let id = input.id;
+                if id != o.id && m.contains(&id.to_string()) {
+                    return format!("the required input {} is not built", self.name(id));
+                }
+            }
+        }
+        if m.ends_with("removed no material") || m.contains("the tool removed no material") {
+            return "the cut removes no material".into();
+        }
+        if let Some((_, cause)) = m.split_once("depends on parameter ") {
+            return format!("depends on parameter {cause}");
+        }
+        if m.contains("region curve") && m.contains("construction geometry") {
+            return "a selected boundary is missing or marked as construction geometry".into();
+        }
+        if m.ends_with("edge deleted from the consumed result") {
+            return "the selected edge was deleted from the earlier result".into();
+        }
+        if m.contains("unknown name:") {
+            return "the saved selection is missing – select it again on the earlier result".into();
+        }
+        if m.contains("reference") && m.contains("matches") {
+            return "the saved selection does not match the required geometry".into();
+        }
+        if let Payload::Pattern(_) = &o.payload
+            && m.ends_with("in the result")
+            && let Some((_, instances)) = m.rsplit_once(": ")
+            && instances.starts_with("instance")
+        {
+            return instances.to_owned();
+        }
+        let why = match &o.payload {
+            Payload::Fillet(_) if m.contains("could not round the selected edges at radius") => {
+                "the selected edges could not be rounded – try a smaller radius"
+            }
+            Payload::Chamfer(_)
+                if m.contains("could not chamfer the selected edges at distance") =>
+            {
+                "the selected edges could not be chamfered – try a smaller distance"
+            }
+            Payload::Shell(_) if m.contains("did not reduce the volume") => {
+                "hollowing did not reduce the volume – try a thinner wall"
+            }
+            Payload::Shell(_) if m.ends_with("could not build the inward wall") => {
+                "the inward offset could not be built"
+            }
+            Payload::Shell(_) if m.ends_with("could not build the outward wall") => {
+                "the outward offset could not be built"
+            }
+            Payload::Shell(_) if m.contains("cavity") => {
+                "the offset does not enclose a valid cavity"
+            }
+            Payload::Hole(_) if m.ends_with("leaves no face in the result") => {
+                "a drill point produced no hole face – check its position and drilling direction"
+            }
+            Payload::Draft(_) if m.contains("invalid solid") || m.contains("not a valid solid") => {
+                "this angle does not produce a valid solid"
+            }
+            Payload::Draft(_) if m.contains("could not recompute a face") => {
+                "a face could not be rebuilt at this angle"
+            }
+            Payload::Draft(_) if m.contains("could not recompute an edge") => {
+                "an edge could not be rebuilt at this angle"
+            }
+            Payload::Loft(_) if m.ends_with("solid volume must be finite and positive") => {
+                "the sections do not enclose a solid of positive volume"
+            }
+            Payload::Loft(l) if m.contains("turns back at sketch") => {
+                if let Some(id) = l
+                    .profiles
+                    .iter()
+                    .find(|id| m.contains(&format!("turns back at sketch {id}")))
+                {
+                    return format!(
+                        "the path turns back at {} – check the section order",
+                        self.name(*id)
+                    );
+                }
+                "the section order doubles back"
+            }
+            Payload::Loft(_) if m.contains("lie in the same plane") => {
+                "two adjacent sections lie in the same plane"
+            }
+            Payload::Helix(_) if m.ends_with("could not build the helical path") => {
+                "the helical path could not be built"
+            }
+            Payload::Helix(_) if m.contains("span less than one pitch") => {
+                "the section spans at least one pitch along the axis – try a larger pitch"
+            }
+            Payload::Helix(_) if m.contains("touches or crosses the axis") => {
+                "the profile touches or crosses the axis – move it entirely to one side"
+            }
+            Payload::Revolve(_) if m.contains("may cross the axis") => {
+                "the revolution failed – check whether the profile crosses the axis"
+            }
+            _ => return self.fallback(o, m),
+        };
+        why.into()
+    }
+
+    fn fallback(&self, o: &ObjectRecord, m: &str) -> String {
+        let mut reason = m;
+        for prefix in [
+            "invalid input: ",
+            "unresolved topology reference: ",
+            "geometry kernel failure: ",
+            "rounding the selected edges: ",
+        ] {
+            reason = reason.strip_prefix(prefix).unwrap_or(reason);
+        }
+        let prefix = format!("{} {} ", kind(&o.payload), o.id);
+        reason = reason.strip_prefix(&prefix).unwrap_or(reason);
+        // Unknown bridge diagnostics and persistent identifiers belong in Details.
+        if reason.contains("Open CASCADE")
+            || reason.contains("kernel")
+            || reason.contains('\n')
+            || reason
+                .split(|c: char| !c.is_ascii_hexdigit() && c != '-')
+                .any(|word| word.parse::<ObjectId>().is_ok() || word.len() == 64)
+        {
+            return "the requested geometry could not be built".into();
+        }
+        reason.trim_end_matches('.').to_owned()
+    }
+}

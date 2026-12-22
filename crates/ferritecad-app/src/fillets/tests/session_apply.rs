@@ -115,7 +115,7 @@ pub(crate) fn draft_state(e: &crate::sketch::Editor) -> String {
 }
 
 pub(crate) fn visible_outcome(e: &mut crate::sketch::Editor, outcome: &str) {
-    e.fillets.set_outcome(outcome);
+    e.fillets.set_outcome(outcome.into());
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, &mut e.fillets, false);
@@ -374,7 +374,7 @@ fn radius_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
         request.changes[0].expression().expect("radius").value(),
         3.125
     );
-    e.set_outcome("Could not apply the change: shared Line UUID bound");
+    e.set_outcome("Could not apply the change: shared Line UUID bound".into());
     assert!(painted(&frame(&ctx, e, false), "shared Line UUID bound"));
     assert_eq!(e.radius.as_ref().expect("draft").typed, "3.125");
     assert_eq!(std::fs::read(&path).expect("source"), original);

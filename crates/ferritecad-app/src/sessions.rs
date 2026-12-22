@@ -26,7 +26,9 @@
 //! the generation — so an answer meant for another tab, for a tab that was closed or
 //! for an older operation of this tab changes nothing and releases nothing.
 
+mod outcome;
 mod owner;
+pub(crate) use outcome::Outcome;
 mod presentation;
 pub(crate) use owner::{OpenTab, Target};
 #[cfg(test)]
@@ -232,6 +234,7 @@ pub(crate) struct Sessions {
     /// The last thing that happened to the document, in a sentence. Not state:
     /// nothing is read back from it.
     pub(crate) status: String,
+    refusal: Option<Outcome<String>>,
     /// The private directory this value last told [`shown_as`] about.
     registered: Option<PathBuf>,
     /// Workers of operations that belonged to a session which has since been
@@ -629,6 +632,7 @@ impl Sessions {
             kept: None,
             ready_scene: None,
         });
+        self.refusal = None;
         self.status = "Applying the change…".to_owned();
         Some(self.address(generation))
     }
@@ -682,9 +686,14 @@ impl Sessions {
                         Kind::Checkpoint(CheckpointKind::Delete) => {
                             format!("The checkpoint was not deleted: {error}")
                         }
-                        _ => format!("Could not apply the change: {error}"),
+                        _ => format!(
+                            "Could not apply the change: {}",
+                            ferritecad_eval::RebuildRefusal::message(&error)
+                        ),
                     }
                 };
+                self.refusal = ferritecad_eval::RebuildRefusal::details(&error)
+                    .map(|details| Outcome::refusal(&self.status, details));
                 return Edited::Failed;
             }
         };

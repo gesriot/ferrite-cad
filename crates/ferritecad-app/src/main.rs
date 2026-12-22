@@ -1209,7 +1209,7 @@ struct Sections<'a> {
     held_back: bool,
     /// The session's own last line (what Apply, Undo or Save last did), shown
     /// inside open forms so a refusal is not hidden behind them.
-    document_outcome: &'a str,
+    document_outcome: sessions::Outcome<&'a str>,
     /// What the last export did.
     export: Option<ferritecad_ui::ExportOutcome<'a>>,
     /// A destination an export is waiting to be told it may replace.
@@ -3413,7 +3413,7 @@ impl ApplicationHandler<AppEvent> for App {
                         path_entry,
                         can_edit,
                         held_back: self.sessions.dirty() && !self.sessions.busy(),
-                        document_outcome: &self.sessions.status,
+                        document_outcome: self.sessions.outcome(),
                         stl_form,
                         edits: &mut self.edits,
                         export,

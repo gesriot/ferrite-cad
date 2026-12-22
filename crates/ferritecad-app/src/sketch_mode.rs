@@ -309,7 +309,12 @@ impl Editor {
         self.hovered = None;
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
         let Some(draft) = &mut self.draft else {
             return;
         };
@@ -492,7 +497,7 @@ impl Editor {
             ui.label(&draft.message);
             ui.label(&self.status);
         }
-        ui.label(outcome);
+        outcome.draw(ui, "");
         if finish {
             let changes = match draft.changes() {
                 Ok(changes) => changes,

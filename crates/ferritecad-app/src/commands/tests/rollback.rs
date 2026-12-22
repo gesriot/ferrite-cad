@@ -455,7 +455,8 @@ fn native_rollback_fillet_form_inserts_at_the_shown_result_and_undo_restores_it(
         })
         .expect("apply");
     let reply = rx.recv_timeout(Duration::from_secs(60)).expect("reply");
-    let error = reply.as_ref().expect_err("late edge refuses").to_string();
+    let error =
+        ferritecad_eval::RebuildRefusal::message(reply.as_ref().expect_err("late edge refuses"));
     assert!(matches!(
         window.sessions.finish_apply(address, reply),
         crate::sessions::Edited::Failed
@@ -464,7 +465,7 @@ fn native_rollback_fillet_form_inserts_at_the_shown_result_and_undo_restores_it(
         .creates
         .sketch
         .fillets
-        .set_outcome(&window.sessions.status);
+        .set_outcome(window.sessions.outcome());
     assert_eq!(
         crate::fillets::tests::add_session::add_draft_state(&window.creates.sketch),
         draft
@@ -493,12 +494,12 @@ fn native_rollback_fillet_form_inserts_at_the_shown_result_and_undo_restores_it(
     );
     assert_eq!(
         error,
-        format!(
-            "Plate ({}), Chamfer ({}): edit would leave features unbuilt:\n\
-         {}: {reason}\n\
-         {}: not built: depends on {}: {reason}\n",
-            f.body, f.tip, f.tip, f.body, f.tip
-        )
+        "Chamfer (distance 1 mm): the selected edge was deleted from the earlier result.\n\
+                    Also not built: Plate."
+    );
+    assert_eq!(
+        window.sessions.outcome().details,
+        Some(format!("{}: {reason}\n{}: depends on {}", f.tip, f.body, f.tip).as_str())
     );
     Ok(())
 }

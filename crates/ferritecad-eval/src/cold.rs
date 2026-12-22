@@ -155,6 +155,7 @@ impl RebuildResult {
     /// Reject a candidate only when it introduces an unbuilt object.
     pub fn require_no_new_failures(
         mut self,
+        document: &Document,
         baseline: &std::collections::BTreeSet<ObjectId>,
         kernel: &mut (impl GeometryKernel + ?Sized),
     ) -> Result<Self> {
@@ -178,7 +179,7 @@ impl RebuildResult {
             })
             .collect();
         self.release_all(kernel);
-        let refusal = RebuildRefusal { report, errors };
+        let refusal = RebuildRefusal::new(document, report, errors);
         let message = format!("edit would leave features unbuilt:\n{refusal}");
         let kind = refusal
             .errors

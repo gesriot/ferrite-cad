@@ -509,8 +509,12 @@ fn report(error: &CadError) -> std::io::Result<()> {
     use std::io::Write;
 
     let mut stderr = std::io::stderr().lock();
-    writeln!(stderr, "error [{}]: {error}", error.kind())?;
+    let message = ferritecad_eval::RebuildRefusal::message(error);
+    writeln!(stderr, "error [{}]: {message}", error.kind())?;
 
+    if let Some(details) = ferritecad_eval::RebuildRefusal::details(error) {
+        return writeln!(stderr, "Details:\n{details}");
+    }
     let mut source = std::error::Error::source(error);
     while let Some(cause) = source {
         writeln!(stderr, "  caused by: {cause}")?;

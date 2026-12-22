@@ -286,10 +286,14 @@ fn refusal(from: &Path, changes: &[EditChange], kind: &str, message: &str) {
             _ => unreachable!(),
         };
         assert_eq!(err["rebuild"]["failed"][0]["message"], failure);
-        format!(
-            "edit would leave features unbuilt:\n{feature}: {failure}\n\
-             {body}: not built: depends on {feature}: {failure}\n"
-        )
+        assert_eq!(
+            err["details"],
+            format!("{feature}: {failure}\n{body}: depends on {feature}")
+        );
+        let summary = err["message"].as_str().expect("readable refusal");
+        assert!(!summary.contains(&feature.to_string()), "{summary}");
+        assert!(!summary.contains(&body.to_string()), "{summary}");
+        return;
     } else if message.starts_with("hole ") {
         format!("Hole {}: invalid input: {message}", id(7))
     } else {

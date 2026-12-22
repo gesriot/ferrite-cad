@@ -166,7 +166,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
         stl_form: None,
         can_edit: true,
         held_back: content.loud,
-        document_outcome: &outcome,
+        document_outcome: outcome.as_str().into(),
         export: None,
         replacing: None,
         form,
