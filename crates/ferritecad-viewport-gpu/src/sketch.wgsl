@@ -100,5 +100,5 @@ fn vertex_sketch(
 // them even by mistake.
 @fragment
 fn fragment_sketch(in: SketchOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(in.colour, 1.0);
+    return display_colour(vec4<f32>(in.colour, 1.0));
 }

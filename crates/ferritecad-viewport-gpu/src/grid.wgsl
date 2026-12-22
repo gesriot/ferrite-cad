@@ -106,5 +106,5 @@ fn fragment_main(in: VertexOut) -> FragmentOut {
 // A window's path: colour and nothing else, as in `shader.wgsl`.
 @fragment
 fn fragment_colour(in: VertexOut) -> @location(0) vec4<f32> {
-    return shade(in);
+    return display_colour(shade(in));
 }

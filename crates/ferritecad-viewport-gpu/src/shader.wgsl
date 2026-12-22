@@ -112,9 +112,8 @@ fn marked_colour(colour: vec3<f32>, strength: f32) -> vec3<f32> {
 
 // What the model looks like at one pixel, given which face it came from.
 //
-// Shared by both entry points, because a window and a readback must agree
-// about the picture down to the byte: they differ in what they record about
-// it, never in what it looks like.
+// Each sample uses the same shading. The window resolves coverage at edges,
+// while readback records a single sample and its identities.
 fn shade(in: VertexOut, face: u32) -> vec4<f32> {
     // A zero-length normal cannot be normalised, and normalize() of one is a
     // NaN that propagates into the colour attachment. Face the viewer instead.
@@ -187,7 +186,7 @@ fn fragment_main(in: VertexOut) -> FragmentOut {
 // where a driver tolerates it.
 @fragment
 fn fragment_colour(in: VertexOut) -> @location(0) vec4<f32> {
-    return shade(in, in.face);
+    return display_colour(shade(in, in.face));
 }
 
 // The ink a boundary is drawn in, for whatever the surface beside it shows.
@@ -229,7 +228,7 @@ fn fragment_line(in: VertexOut) -> FragmentOut {
 // The same line on a window, which has only a colour to write.
 @fragment
 fn fragment_line_colour(in: VertexOut) -> @location(0) vec4<f32> {
-    return ink(in, in.face);
+    return display_colour(ink(in, in.face));
 }
 
 // Which topological edge of the model a pixel is on.
@@ -374,10 +373,10 @@ fn fragment_corner_mark(in: CornerOut) -> @location(0) vec4<f32> {
     let ink = marked_colour(draw.colour.rgb, 1.0);
     if (chosen) {
         let decided = vec3<f32>(1.0, 0.15, 0.85);
-        return vec4<f32>(mix(ink, decided, 0.92), draw.colour.a);
+        return display_colour(vec4<f32>(mix(ink, decided, 0.92), draw.colour.a));
     }
     let question = vec3<f32>(0.0, 1.0, 0.85);
-    return vec4<f32>(mix(ink, question, 0.92), draw.colour.a);
+    return display_colour(vec4<f32>(mix(ink, question, 0.92), draw.colour.a));
 }
 
 // The one topological edge under the pointer, drawn over the picture.
@@ -443,10 +442,10 @@ fn fragment_edge_mark(in: EdgeMarkOut) -> @location(0) vec4<f32> {
         // wins on the edge it is about: `chosen` is tested first, so pointing
         // at what is already chosen changes nothing.
         let decided = vec3<f32>(0.15, 0.70, 1.0);
-        return vec4<f32>(mix(ink, decided, 0.85), draw.colour.a);
+        return display_colour(vec4<f32>(mix(ink, decided, 0.85), draw.colour.a));
     }
     let accent = vec3<f32>(1.0, 0.55, 0.1);
-    return vec4<f32>(mix(ink, accent, 0.5), draw.colour.a);
+    return display_colour(vec4<f32>(mix(ink, accent, 0.5), draw.colour.a));
 }
 
 // The pointer pass keeps the full viewport transform. Clear just the

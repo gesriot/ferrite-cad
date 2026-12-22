@@ -8,6 +8,10 @@ document's status occupy the bottom strip. Panels scroll independently. The
 remaining rectangle is the 3D viewport. A modal decision keeps the panels in
 place and disables competing actions.
 
+On supported graphics adapters the viewport smooths outlines and sketch
+strokes with four samples per pixel. Picking uses the same pixel thresholds
+with or without smoothing.
+
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
