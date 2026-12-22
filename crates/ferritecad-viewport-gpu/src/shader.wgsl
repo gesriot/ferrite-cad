@@ -118,9 +118,8 @@ fn marked_colour(colour: vec3<f32>, strength: f32) -> vec3<f32> {
 
 // What the model looks like at one pixel, given which face it came from.
 //
-// Shared by both entry points, because a window and a readback must agree
-// about the picture down to the byte: they differ in what they record about
-// it, never in what it looks like.
+// Each sample uses the same shading. The window resolves coverage at edges,
+// while readback records a single sample and its identities.
 fn shade(in: VertexOut, face: u32) -> vec4<f32> {
     // A zero-length normal cannot be normalised, and normalize() of one is a
     // NaN that propagates into the colour attachment. Face the viewer instead.

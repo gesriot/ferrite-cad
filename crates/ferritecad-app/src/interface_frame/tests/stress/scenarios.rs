@@ -283,8 +283,8 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
                 .renderer
                 .release_targets();
             f.settle();
-            // Window depth, pointer depth and IDs, and the staging buffer.
-            assert_eq!(memory::live_resources(), (buffers - 1, textures - 3));
+            // Metal releases window colour and depth, pointer depth and IDs, and staging.
+            assert_eq!(memory::live_resources(), (buffers - 1, textures - 4));
             log.sample(f, "minimised", 0);
         }
         "sketch" => {

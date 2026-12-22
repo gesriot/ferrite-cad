@@ -2,6 +2,8 @@
 //! The device, the targets and one pass over a snapshot.
 
 mod pointer;
+mod window;
+use window::{Attachments, Target};
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -282,25 +284,24 @@ pub struct Renderer {
     /// One pipeline per surface format met so far. A window chooses its own
     /// format and a pipeline is built for the format it is drawn into, not for
     /// the one this crate would have preferred.
-    surface_pipelines: std::collections::HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     /// The same linework for a window format, learned when a window is.
-    line_surface_pipelines: std::collections::HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    line_surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     /// Draws the topological edges into their own identity target. Offscreen
     /// only: a window has no such attachment and is not asked for one.
     edge_pipeline: wgpu::RenderPipeline,
     pointer_pipelines: pointer::Pipelines,
     pointer_targets: Option<pointer::Targets>,
-    window_depth: Option<Texture>,
+    window_targets: Option<Attachments>,
+    transfers: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     corner_pipeline: wgpu::RenderPipeline,
     /// Marks the edge under the pointer, offscreen.
     edge_mark_pipeline: wgpu::RenderPipeline,
     corner_mark_pipeline: wgpu::RenderPipeline,
     /// The same mark for a window format, learned when a window is.
-    edge_mark_surface_pipelines:
-        std::collections::HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    edge_mark_surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     /// And the corner mark, learned the same way and for the same reason.
-    corner_mark_surface_pipelines:
-        std::collections::HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    corner_mark_surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
@@ -324,7 +325,7 @@ pub struct Renderer {
     grid_shader: wgpu::ShaderModule,
     grid_pipeline_layout: wgpu::PipelineLayout,
     grid_pipeline: wgpu::RenderPipeline,
-    grid_surface_pipelines: std::collections::HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    grid_surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     grid_globals: Buffer,
     grid_bindings: wgpu::BindGroup,
     /// The drawings, kept beside the model's pipelines and built the same way
@@ -333,7 +334,7 @@ pub struct Renderer {
     sketch_shader: wgpu::ShaderModule,
     sketch_pipeline_layout: wgpu::PipelineLayout,
     sketch_pipeline: wgpu::RenderPipeline,
-    sketch_surface_pipelines: std::collections::HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    sketch_surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     sketch_globals: Buffer,
     sketch_bindings: wgpu::BindGroup,
 }
@@ -441,7 +442,13 @@ impl Renderer {
         // driver; both are answers a caller can act on rather than a crash.
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let pipeline = build_pipeline(&device, &shader, &pipeline_layout, COLOUR_FORMAT, true);
+        let pipeline = build_pipeline(
+            &device,
+            &shader,
+            &pipeline_layout,
+            Target::single(COLOUR_FORMAT),
+            true,
+        );
 
         let grid_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ferritecad grid shader"),
@@ -483,7 +490,7 @@ impl Renderer {
             &device,
             &grid_shader,
             &grid_pipeline_layout,
-            COLOUR_FORMAT,
+            Target::single(COLOUR_FORMAT),
             true,
         );
         let sketch_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -529,17 +536,30 @@ impl Renderer {
             &device,
             &sketch_shader,
             &sketch_pipeline_layout,
-            COLOUR_FORMAT,
+            Target::single(COLOUR_FORMAT),
         );
-        let line_pipeline =
-            build_line_pipeline(&device, &shader, &pipeline_layout, COLOUR_FORMAT, true);
+        let line_pipeline = build_line_pipeline(
+            &device,
+            &shader,
+            &pipeline_layout,
+            Target::single(COLOUR_FORMAT),
+            true,
+        );
         let pointer_pipelines = pointer::Pipelines::new(&device, &shader, &pipeline_layout);
         let edge_pipeline = build_edge_pipeline(&device, &shader, &pipeline_layout);
         let corner_pipeline = build_corner_pipeline(&device, &shader, &pipeline_layout);
-        let edge_mark_pipeline =
-            build_edge_mark_pipeline(&device, &shader, &pipeline_layout, COLOUR_FORMAT);
-        let corner_mark_pipeline =
-            build_corner_mark_pipeline(&device, &shader, &pipeline_layout, COLOUR_FORMAT);
+        let edge_mark_pipeline = build_edge_mark_pipeline(
+            &device,
+            &shader,
+            &pipeline_layout,
+            Target::single(COLOUR_FORMAT),
+        );
+        let corner_mark_pipeline = build_corner_mark_pipeline(
+            &device,
+            &shader,
+            &pipeline_layout,
+            Target::single(COLOUR_FORMAT),
+        );
         // Pop both even when the inner scope caught an error. Leaving the
         // outer one installed would make a later, unrelated device error look
         // as though it belonged to this build.
@@ -572,7 +592,8 @@ impl Renderer {
             edge_pipeline,
             pointer_pipelines,
             pointer_targets: None,
-            window_depth: None,
+            window_targets: None,
+            transfers: std::collections::HashMap::new(),
             corner_pipeline,
             edge_mark_pipeline,
             corner_mark_pipeline,
@@ -847,6 +868,29 @@ impl Renderer {
         height: u32,
         region: PixelRect,
     ) -> Result<()> {
+        let target = Target::window(&self.adapter, format);
+        self.draw_window(
+            prepared, camera, selected, hovered, visibility, view, target, width, height, region,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "same scene and region as draw_into"
+    )]
+    fn draw_window(
+        &mut self,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        selected: Marked,
+        hovered: Hovered,
+        visibility: &Visibility,
+        view: &wgpu::TextureView,
+        format: Target,
+        width: u32,
+        height: u32,
+        region: PixelRect,
+    ) -> Result<()> {
         self.require_own(prepared)?;
         if u64::from(region.x()) + u64::from(region.width()) > u64::from(width)
             || u64::from(region.y()) + u64::from(region.height()) > u64::from(height)
@@ -884,17 +928,13 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
         if self
-            .window_depth
+            .window_targets
             .as_ref()
-            .is_some_and(|depth| depth.size() != extent)
+            .is_some_and(|t| !t.matches(format, extent))
         {
-            self.window_depth = None;
+            // Release the old pair before allocating the replacement on resize.
+            self.window_targets = None;
         }
-        let depth = self
-            .window_depth
-            .get_or_insert_with(|| Self::depth_target(&self.device, extent));
-        let depth_view = depth.create_view(&Default::default());
-
         // The size the camera projects to, which is the region's and not the
         // target's: a line's width in pixels is a width in the picture's.
         let viewport = [region.width() as f32, region.height() as f32];
@@ -914,12 +954,22 @@ impl Renderer {
             self.write_sketch(camera, viewport);
         }
 
+        let transfer = self.transfers.get(&format);
+        let attachments = self
+            .window_targets
+            .get_or_insert_with(|| Attachments::new(&self.device, format, extent, transfer));
+        let depth_view = attachments.depth.create_view(&Default::default());
+        let colour = attachments
+            .colour
+            .as_ref()
+            .map(|t| t.create_view(&Default::default()));
+
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ferritecad viewport window frame"),
             });
-        {
+        'scene: {
             let pipeline = self
                 .surface_pipelines
                 .get(&format)
@@ -927,12 +977,16 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ferritecad viewport window pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
+                    view: colour.as_ref().unwrap_or(view),
                     depth_slice: None,
-                    resolve_target: None,
+                    resolve_target: (colour.is_some() && transfer.is_none()).then_some(view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
+                        store: if colour.is_some() && transfer.is_none() {
+                            wgpu::StoreOp::Discard
+                        } else {
+                            wgpu::StoreOp::Store
+                        },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -949,9 +1003,7 @@ impl Renderer {
             });
             if !drawn {
                 // Nothing to draw into: the clear is the whole frame.
-                drop(pass);
-                self.queue.submit(Some(encoder.finish()));
-                return Ok(());
+                break 'scene;
             }
             pass.set_viewport(
                 region.x() as f32,
@@ -1021,15 +1073,17 @@ impl Renderer {
                 Self::draw_corners(&mut pass, prepared, visibility, self.draw_stride);
             }
         }
+        if let Some(pipeline) = transfer {
+            attachments.present(&mut encoder, pipeline, view);
+        }
         self.queue.submit(Some(encoder.finish()));
         Ok(())
     }
 
     /// What a window frame looks like, read back.
     ///
-    /// The very pass [`Self::draw_into`] runs for a window - the same pipelines,
-    /// the same viewport and scissor - into a texture this renderer owns, so
-    /// that where the model lands in a window can be checked without one.
+    /// Use the single-sample window path so every pixel can be compared with
+    /// the offscreen identity pass. A multisampled window blends boundary pixels.
     /// `target` is the size of the window's texture and `region` the part of it
     /// the model is drawn into; the colour is linear RGBA, the clear colour
     /// everywhere else.
@@ -1058,14 +1112,14 @@ impl Renderer {
         };
         let texture = self.target("ferritecad window image", extent, COLOUR_FORMAT);
         let view = texture.create_view(&Default::default());
-        self.draw_into(
+        self.draw_window(
             prepared,
             camera,
             selected,
             hovered,
             visibility,
             &view,
-            COLOUR_FORMAT,
+            Target::single(COLOUR_FORMAT),
             width,
             height,
             region,
@@ -1360,8 +1414,11 @@ impl Renderer {
         self.queue.present(texture);
     }
 
-    /// Builds the pipeline for a window format, once per format met.
-    fn ensure_surface_pipeline(&mut self, format: wgpu::TextureFormat) -> Result<()> {
+    /// Builds the pipeline for a window format, once per format and sample count.
+    fn ensure_surface_pipeline(&mut self, format: Target) -> Result<()> {
+        let transfer = format
+            .encode_into
+            .filter(|_| !self.transfers.contains_key(&format));
         let needs_model = !self.surface_pipelines.contains_key(&format);
         let needs_grid = !self.grid_surface_pipelines.contains_key(&format);
         let needs_lines = !self.line_surface_pipelines.contains_key(&format);
@@ -1378,7 +1435,8 @@ impl Renderer {
         // can see, and the next map added to this function would inherit the
         // trap. `the_window_learns_every_pipeline_for_a_format_together` is
         // what holds the invariant itself.
-        if !needs_model
+        if transfer.is_none()
+            && !needs_model
             && !needs_grid
             && !needs_lines
             && !needs_marks
@@ -1395,6 +1453,7 @@ impl Renderer {
         // in wgpu's uncaptured-error handler, which would panic the process.
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = self.device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let display = transfer.map(|output| window::pipeline(&self.device, format.samples, output));
         let model = needs_model.then(|| {
             build_pipeline(
                 &self.device,
@@ -1444,6 +1503,9 @@ impl Renderer {
 
         // Publish none until every requested pipeline was accepted. A retry
         // after a refusal therefore starts from one coherent state.
+        if let Some(pipeline) = display {
+            self.transfers.insert(format, pipeline);
+        }
         if let Some(model) = model {
             self.surface_pipelines.insert(format, model);
         }
@@ -2170,7 +2232,7 @@ impl Renderer {
     /// resources need to be uploaded again on restore.
     pub fn release_targets(&mut self) {
         self.pointer_targets = None;
-        self.window_depth = None;
+        self.window_targets = None;
     }
 
     fn depth_target(device: &wgpu::Device, extent: wgpu::Extent3d) -> Texture {
@@ -2484,11 +2546,11 @@ fn build_grid_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
-    colour_format: wgpu::TextureFormat,
+    target: Target,
     with_identities: bool,
 ) -> wgpu::RenderPipeline {
     let mut targets = vec![Some(wgpu::ColorTargetState {
-        format: colour_format,
+        format: target.format,
         blend: None,
         write_mask: wgpu::ColorWrites::ALL,
     })];
@@ -2533,7 +2595,7 @@ fn build_grid_pipeline(
             stencil: Default::default(),
             bias: Default::default(),
         }),
-        multisample: Default::default(),
+        multisample: target.sampling(),
         multiview_mask: None,
         cache: None,
     })
@@ -2585,11 +2647,11 @@ fn build_line_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
-    colour_format: wgpu::TextureFormat,
+    target: Target,
     with_identities: bool,
 ) -> wgpu::RenderPipeline {
     let mut targets = vec![Some(wgpu::ColorTargetState {
-        format: colour_format,
+        format: target.format,
         blend: None,
         write_mask: wgpu::ColorWrites::ALL,
     })];
@@ -2646,7 +2708,7 @@ fn build_line_pipeline(
             // what lets the line win its own ties.
             bias: Default::default(),
         }),
-        multisample: Default::default(),
+        multisample: target.sampling(),
         multiview_mask: None,
         cache: None,
     })
@@ -2836,7 +2898,7 @@ fn build_sketch_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
-    colour_format: wgpu::TextureFormat,
+    target: Target,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("ferritecad viewport sketch pipeline"),
@@ -2852,7 +2914,7 @@ fn build_sketch_pipeline(
             entry_point: Some("fragment_sketch"),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format: colour_format,
+                format: target.format,
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -2875,7 +2937,7 @@ fn build_sketch_pipeline(
                 clamp: 0.0,
             },
         }),
-        multisample: Default::default(),
+        multisample: target.sampling(),
         multiview_mask: None,
         cache: None,
     })
@@ -2928,7 +2990,7 @@ fn build_corner_mark_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
-    colour_format: wgpu::TextureFormat,
+    target: Target,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("ferritecad viewport vertex mark pipeline"),
@@ -2944,7 +3006,7 @@ fn build_corner_mark_pipeline(
             entry_point: Some("fragment_corner_mark"),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format: colour_format,
+                format: target.format,
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -2961,7 +3023,7 @@ fn build_corner_mark_pipeline(
             stencil: Default::default(),
             bias: Default::default(),
         }),
-        multisample: Default::default(),
+        multisample: target.sampling(),
         multiview_mask: None,
         cache: None,
     })
@@ -2983,7 +3045,7 @@ fn build_edge_mark_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
-    colour_format: wgpu::TextureFormat,
+    target: Target,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("ferritecad viewport edge mark pipeline"),
@@ -2999,7 +3061,7 @@ fn build_edge_mark_pipeline(
             entry_point: Some("fragment_edge_mark"),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format: colour_format,
+                format: target.format,
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -3016,7 +3078,7 @@ fn build_edge_mark_pipeline(
             stencil: Default::default(),
             bias: Default::default(),
         }),
-        multisample: Default::default(),
+        multisample: target.sampling(),
         multiview_mask: None,
         cache: None,
     })
@@ -3262,7 +3324,7 @@ fn build_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
-    colour_format: wgpu::TextureFormat,
+    target: Target,
     with_identities: bool,
 ) -> wgpu::RenderPipeline {
     // The number of entries is part of the render-pass contract. `[colour,
@@ -3271,7 +3333,7 @@ fn build_pipeline(
     // single attachment a window supplies. Build a genuinely shorter list for
     // that path.
     let mut targets = vec![Some(wgpu::ColorTargetState {
-        format: colour_format,
+        format: target.format,
         blend: None,
         write_mask: wgpu::ColorWrites::ALL,
     })];
@@ -3324,7 +3386,7 @@ fn build_pipeline(
             stencil: Default::default(),
             bias: Default::default(),
         }),
-        multisample: Default::default(),
+        multisample: target.sampling(),
         multiview_mask: None,
         cache: None,
     })
@@ -3746,6 +3808,8 @@ fn align_to(value: u64, alignment: u64) -> u64 {
 #[cfg(test)]
 #[allow(clippy::panic)]
 mod tests {
+    mod lighting;
+
     use super::*;
     use ferritecad_kernel::{
         Mesh, MeshFaceRange, SessionId, ShapeHandle, SubShapeHandle, SubShapeKind,
@@ -3833,6 +3897,44 @@ mod tests {
         let width = 64;
         let height = 64;
         let format = wgpu::TextureFormat::Bgra8UnormSrgb;
+        let (snapshot, camera) = one_quad(width, height);
+        let prepared = renderer
+            .prepare(snapshot)
+            .expect("uploads the window scene");
+
+        let pixels = surface_pixels(&mut renderer, &prepared, &camera, format);
+        let centre = ((height / 2 * width + width / 2) * 4) as usize;
+        assert!(
+            pixels[centre + 1] > 0,
+            "the one-target pass accepted its pipeline but drew no green quad"
+        );
+    }
+
+    fn surface_pixels(
+        renderer: &mut Renderer,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        format: wgpu::TextureFormat,
+    ) -> Vec<u8> {
+        marked_pixels(
+            renderer,
+            prepared,
+            camera,
+            format,
+            Marked::Nothing,
+            Hovered::Nothing,
+        )
+    }
+
+    fn marked_pixels(
+        renderer: &mut Renderer,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        format: wgpu::TextureFormat,
+        selected: Marked,
+        hovered: Hovered,
+    ) -> Vec<u8> {
+        let (width, height) = (camera.width(), camera.height());
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ferritecad single-target window gate"),
             size: wgpu::Extent3d {
@@ -3848,17 +3950,12 @@ mod tests {
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
-        let (snapshot, camera) = one_quad(width, height);
-        let prepared = renderer
-            .prepare(snapshot)
-            .expect("uploads the window scene");
-
         renderer
             .draw_into(
-                &prepared,
-                &camera,
-                Marked::Nothing,
-                Hovered::Nothing,
+                prepared,
+                camera,
+                selected,
+                hovered,
                 &Visibility::default(),
                 &view,
                 format,
@@ -3883,21 +3980,139 @@ mod tests {
             });
         let readback = renderer.readback(&mut encoder, &target, extent, layout);
         renderer.queue.submit(Some(encoder.finish()));
-        let pixels = renderer
+        renderer
             .take(readback, height, layout)
-            .expect("reads the window target");
-        let centre = ((height / 2 * width + width / 2) * 4) as usize;
-        assert!(
-            pixels[centre + 1] > 0,
-            "the one-target pass accepted its pipeline but drew no green quad"
+            .expect("reads the window target")
+    }
+
+    #[test]
+    fn sloping_boundaries_resolve_coverage_and_material_survives_srgb() {
+        let mut renderer = match Renderer::new() {
+            Ok(renderer) => renderer,
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                ferritecad_fixtures::native_dependencies(&[(false, "GPU")]);
+                return;
+            }
+            Err(error) => panic!("a renderer failed after adapter discovery: {error}"),
+        };
+        let (snapshot, mut camera) = one_quad(128, 128);
+        camera.roll(0.37);
+        let prepared = renderer.prepare(snapshot).expect("upload");
+        let format = wgpu::TextureFormat::Bgra8Unorm;
+        let single = window_colour(&mut renderer, &prepared, &camera, &Visibility::default());
+        let regular = surface_pixels(&mut renderer, &prepared, &camera, format);
+        let centre = (64 * 128 + 64) * 4 + 1;
+        // The offscreen identity pass returns linear colour. Encoding
+        // 177 / 255 with the sRGB transfer gives byte 217.
+        assert_eq!(single[centre], 177);
+        let srgb = surface_pixels(&mut renderer, &prepared, &camera, format.add_srgb_suffix());
+        assert_eq!(regular[centre], 217, "missing display transfer");
+        assert_eq!(srgb[centre], 217);
+        // The coloured grid axes have different red and blue components.
+        let intermediate = |pixels: &[u8]| {
+            let green = pixels[centre];
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[0] == p[2] && (2..green - 1).contains(&p[1].saturating_sub(p[0])))
+                .count()
+        };
+        assert_eq!(intermediate(&single), 0);
+        let supported = |f| renderer.adapter().get_texture_format_features(f).flags;
+        use wgpu::TextureFormatFeatureFlags as Flags;
+        let required = Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE;
+        let four = supported(format).contains(required)
+            && supported(wgpu::TextureFormat::Rgba8UnormSrgb).contains(required)
+            && supported(DEPTH_FORMAT).contains(Flags::MULTISAMPLE_X4);
+        if four {
+            assert!(intermediate(&regular) > 80, "missing fractional coverage");
+        } else {
+            assert_eq!(intermediate(&regular), 0);
+        }
+        // Half coverage by white ink over pure green gives 0.5 in the
+        // red and blue channels. Resolving encoded levels would give 128.
+        let half_white = |image: &[u8]| {
+            image
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[0] == p[2] && p[0].abs_diff(188) <= 1 && p[1] > 225)
+                .count()
+        };
+        if four {
+            assert!(
+                half_white(&regular) > 0,
+                "plain surface resolved in display space"
+            );
+        }
+        let targets = renderer.window_targets.as_ref().expect("targets");
+        if targets.colour.is_some() {
+            assert!(intermediate(&srgb) > 80);
+            assert!(
+                half_white(&srgb) > 0,
+                "sRGB surface resolved in display space"
+            );
+        }
+        let face = prepared
+            .snapshot()
+            .face_of(0, 0)
+            .expect("the quad's only face");
+        for (selection, hover, expected) in [
+            (Marked::Face(face), Hovered::Nothing, 99),
+            (Marked::Nothing, Hovered::Face(face), 194),
+        ] {
+            for surface in [format, format.add_srgb_suffix()] {
+                let pixels =
+                    marked_pixels(&mut renderer, &prepared, &camera, surface, selection, hover);
+                assert!(pixels[centre].abs_diff(expected) <= 1, "{}", pixels[centre]);
+            }
+        }
+
+        // Exercise the non-MSAA transfer even on a four-sample adapter.
+        let plain = Target {
+            samples: 1,
+            ..Target::window(renderer.adapter(), format)
+        };
+        let fallback = window_bytes(
+            &mut renderer,
+            &prepared,
+            &camera,
+            Marked::Nothing,
+            Hovered::Nothing,
+            &Visibility::default(),
+            plain,
         );
+        assert_eq!(fallback[centre], 217);
+        assert_eq!(intermediate(&fallback), 0);
+
+        // The same logical square at 1.5x, 2x and back at 1x.
+        for size in [192, 256, 128] {
+            camera.resize(size, size);
+            let frame = surface_pixels(&mut renderer, &prepared, &camera, format);
+            if size == 128 {
+                assert_eq!(frame, regular);
+            }
+            let targets = renderer.window_targets.as_ref().expect("resized");
+            assert_eq!(targets.depth.sample_count(), if four { 4 } else { 1 });
+            assert_eq!(
+                (targets.depth.width(), targets.depth.height()),
+                (size, size)
+            );
+            if let Some(colour) = &targets.colour {
+                assert_eq!(colour.size(), targets.depth.size());
+                assert_eq!(colour.sample_count(), targets.depth.sample_count());
+            }
+        }
+        renderer.release_targets();
+        assert!(renderer.window_targets.is_none());
     }
 
     /// Draws one frame through the window path and reads the colour back.
     ///
     /// The window path presents rather than reads back, so this is the only
     /// way to compare what it draws with what the readback path draws. It is
-    /// exactly `draw_into` followed by a copy: nothing about which definitions
+    /// the single-sample pass followed by a copy: nothing about which definitions
     /// are drawn is decided here.
     fn window_colour(
         renderer: &mut Renderer,
@@ -3924,8 +4139,28 @@ mod tests {
         hovered: Hovered,
         visibility: &Visibility,
     ) -> Vec<u8> {
+        window_bytes(
+            renderer,
+            prepared,
+            camera,
+            selected,
+            hovered,
+            visibility,
+            Target::single(COLOUR_FORMAT),
+        )
+    }
+
+    fn window_bytes(
+        renderer: &mut Renderer,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        selected: Marked,
+        hovered: Hovered,
+        visibility: &Visibility,
+        pass: Target,
+    ) -> Vec<u8> {
         let (width, height) = (camera.width(), camera.height());
-        let format = COLOUR_FORMAT;
+        let format = pass.encode_into.unwrap_or(pass.format);
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ferritecad window comparison"),
             size: wgpu::Extent3d {
@@ -3942,14 +4177,14 @@ mod tests {
         });
         let view = target.create_view(&Default::default());
         renderer
-            .draw_into(
+            .draw_window(
                 prepared,
                 camera,
                 selected,
                 hovered,
                 visibility,
                 &view,
-                format,
+                pass,
                 width,
                 height,
                 PixelRect::sized(width, height),
@@ -4613,7 +4848,7 @@ mod tests {
         // after one refusal check, so a format is either in all of them or in
         // none. Asked directly here, because the compiler cannot see it and the
         // early return would otherwise be free to drift out of step with them.
-        let format = COLOUR_FORMAT;
+        let format = Target::single(COLOUR_FORMAT);
         assert!(!renderer.surface_pipelines.contains_key(&format));
         assert!(!renderer.corner_mark_surface_pipelines.contains_key(&format));
         assert!(!renderer.sketch_surface_pipelines.contains_key(&format));

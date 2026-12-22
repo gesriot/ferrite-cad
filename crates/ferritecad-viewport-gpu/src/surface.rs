@@ -210,6 +210,16 @@ pub struct WindowSurface {
     limit: u32,
 }
 
+// Prefer a hardware sRGB store for linear scene colours. The interface
+// renderer selects its matching output path from the same format.
+fn surface_format(offered: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
+    [Bgra8UnormSrgb, Rgba8UnormSrgb, Bgra8Unorm, Rgba8Unorm]
+        .into_iter()
+        .find(|f| offered.contains(f))
+        .or_else(|| offered.first().copied())
+}
+
 impl WindowSurface {
     /// Takes ownership of a surface and configures it for `renderer`.
     ///
@@ -223,7 +233,7 @@ impl WindowSurface {
         height: u32,
     ) -> Result<Self> {
         let capabilities = surface.get_capabilities(renderer.adapter());
-        let format = *capabilities.formats.first().ok_or_else(|| {
+        let format = surface_format(&capabilities.formats).ok_or_else(|| {
             CadError::rendering(
                 "this surface offers no texture format, so there is nothing to draw into it with",
             )
@@ -581,6 +591,30 @@ fn require_renderer(expected: RendererId, actual: RendererId) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefer_srgb_eight_bit_targets_in_either_driver_order() {
+        use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba16Float};
+        assert_eq!(
+            surface_format(&[Bgra8UnormSrgb, Bgra8Unorm]),
+            Some(Bgra8UnormSrgb)
+        );
+        assert_eq!(
+            surface_format(&[Bgra8Unorm, Bgra8UnormSrgb]),
+            Some(Bgra8UnormSrgb)
+        );
+        assert_eq!(
+            surface_format(&[Bgra8UnormSrgb, Rgba8Unorm]),
+            Some(Bgra8UnormSrgb)
+        );
+        assert_eq!(
+            surface_format(&[Rgba16Float, Bgra8UnormSrgb]),
+            Some(Bgra8UnormSrgb)
+        );
+        assert_eq!(surface_format(&[Rgba8Unorm, Bgra8Unorm]), Some(Bgra8Unorm));
+        assert_eq!(surface_format(&[Rgba16Float]), Some(Rgba16Float));
+        assert_eq!(surface_format(&[]), None);
+    }
 
     #[test]
     fn a_window_with_no_area_has_no_size_to_configure() {

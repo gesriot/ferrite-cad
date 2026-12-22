@@ -206,6 +206,53 @@
       "version": "0.36.1"
     },
     {
+      "bom-ref": "asset+path+crates/ferritecad-viewport-gpu/src/display.wgsl",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ad6e60bc396055d4223716224a92aa4ee7744e5bbd6a83fc5f4ab1b74cb482b0"
+        }
+      ],
+      "name": "display.wgsl",
+      "properties": [
+        {
+          "name": "ferritecad:sbom:asset-bytes",
+          "value": "1238"
+        },
+        {
+          "name": "ferritecad:sbom:asset-location",
+          "value": "repository"
+        },
+        {
+          "name": "ferritecad:sbom:asset-path",
+          "value": "crates/ferritecad-viewport-gpu/src/display.wgsl"
+        },
+        {
+          "name": "ferritecad:sbom:contained-by",
+          "value": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1"
+        },
+        {
+          "name": "ferritecad:sbom:embedded-in",
+          "value": "ferritecad-viewer"
+        },
+        {
+          "name": "ferritecad:sbom:not-a-staged-runtime-file",
+          "value": "compiled into a product executable. There is no separate file to stage and none is staged."
+        },
+        {
+          "name": "ferritecad:sbom:role",
+          "value": "embedded-asset"
+        },
+        {
+          "name": "ferritecad:sbom:staged-runtime-file",
+          "value": "false"
+        }
+      ],
+      "scope": "required",
+      "type": "file",
+      "version": "0.0.1"
+    },
+    {
       "bom-ref": "asset+path+crates/ferritecad-viewport-gpu/src/grid.wgsl",
       "hashes": [
         {
@@ -257,14 +304,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8f2ac0182ad14d97ea5093e2d1713c2d7b82b6008481a83f3eadcc9e23ee5ba0"
+          "content": "522c6b8919306feae668968f12a02d91efeb92a88520e43964bf1dfd508402f6"
         }
       ],
       "name": "shader.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "20700"
+          "value": "20651"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -6347,6 +6394,10 @@
     },
     {
       "dependsOn": [],
+      "ref": "asset+path+crates/ferritecad-viewport-gpu/src/display.wgsl"
+    },
+    {
+      "dependsOn": [],
       "ref": "asset+path+crates/ferritecad-viewport-gpu/src/grid.wgsl"
     },
     {
@@ -6389,6 +6440,7 @@
         "asset+crate+epaint_default_fonts@0.36.1#fonts/NotoEmoji-Regular.ttf",
         "asset+crate+epaint_default_fonts@0.36.1#fonts/Ubuntu-Light.ttf",
         "asset+crate+epaint_default_fonts@0.36.1#fonts/emoji-icon-font.ttf",
+        "asset+path+crates/ferritecad-viewport-gpu/src/display.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/grid.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/shader.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/sketch.wgsl",
@@ -6555,6 +6607,7 @@
     },
     {
       "dependsOn": [
+        "asset+path+crates/ferritecad-viewport-gpu/src/display.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/grid.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/shader.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/sketch.wgsl",
@@ -7615,7 +7668,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:527135acd02e21f97b911f244e4ab49de5ca79bd06f19cb459d0435e7fcaeda0"
+        "value": "sbom/native/native-assets-inventory.json@sha256:08d2bd62f82144adbc8185546c514362fa0fb80d97b71cd34192e707247a793f"
       },
       {
         "name": "ferritecad:sbom:merged-from",
