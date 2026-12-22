@@ -1178,15 +1178,21 @@ print("AXIS_CLOSED_REVOLVE_OK", json.dumps({
 ## Offset copies
 
 [Offset a chain](edit-transactions.md#offset-a-chain) creates ordinary
-curves. Coincident joins each pair of neighbouring ends. Each copied line
-is parallel to its source. Each arc or circle shares its source centre
-through Coincident. The [initial construction](decisions/0033-sketch-offset.md)
-preserves tangent joints and makes sharp corners at intersections.
+curves. The [initial construction](decisions/0033-sketch-offset.md) keeps
+tangent ends together and makes sharp corners at intersections. Each
+arc or circle shares its source centre through Coincident.
 
-By default the distance sets the initial spacing. Select **Keep distance**
-before placing the copy to dimension it. After Finish, open **Parameters**
-and change the indicated length, for example `Offset1`. Each parallel line
-uses a perpendicular distance. Each arc or circle has a signed radius
-difference from its source. Changing the source radius moves the copy
-with it. Changing the length updates both lines and round curves. Add a tangency constraint if other edits must also
-preserve tangency.
+By default, Coincident joins the ends and Parallel keeps each copied
+line parallel to its source. The distance sets the initial spacing.
+
+Select **Keep distance** before placing the copy to dimension it. After
+Finish, open **Parameters** and change the indicated length, for example
+`Offset1`. A signed radius difference links each circle or run of tangent
+arcs to its source. Changing the source radius moves the copy with it.
+
+At a smooth joint with an arc, put **Tangent** on the source first.
+Keep distance transfers that joint to the copy. A line tangent at both
+ends needs no further rules. A line tangent at one end keeps Parallel.
+Other lines use Parallel and a perpendicular distance. Sharp corners
+keep Coincident. The [same length](decisions/0036-offset-distance.md)
+drives the whole chain.

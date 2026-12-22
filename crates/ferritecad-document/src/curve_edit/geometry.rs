@@ -116,6 +116,24 @@ impl Path {
         }
     }
 
+    pub fn tangent(self, t: f64) -> Point2 {
+        match self.support {
+            Support::Line { unit, .. } => unit,
+            Support::Round {
+                radius,
+                start,
+                sign,
+                ..
+            } => {
+                let (y, x) = (start + sign * t / radius).sin_cos();
+                Point2 {
+                    x: -sign * y,
+                    y: sign * x,
+                }
+            }
+        }
+    }
+
     pub fn point(self, t: f64) -> Point2 {
         match self.support {
             Support::Line { start, unit } => along(start, unit, t),

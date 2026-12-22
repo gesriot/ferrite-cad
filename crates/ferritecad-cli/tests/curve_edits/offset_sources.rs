@@ -191,7 +191,7 @@ fn native_source_circle_changes_preserve_the_signed_difference() -> TestResult {
 
 // Alternate a straight edge with a tangent arc. The centres are fixed,
 // leaving a radius free for each corner until it gets a dimension.
-fn profile(rounded: bool, dimensioned: bool) -> Drawing {
+fn profile(rounded: bool, dimensions: usize) -> Drawing {
     let mut curves = vec![line([0., -10.], [40., -10.])];
     let mut centers = vec![(40., 0.)];
     if rounded {
@@ -225,12 +225,10 @@ fn profile(rounded: bool, dimensioned: bool) -> Drawing {
     for (i, (x, y)) in centers.into_iter().enumerate() {
         rules.push(fixed(at(2 * i + 1, Center), x, y));
     }
-    if dimensioned {
-        rules.extend((1..n).step_by(2).map(|i| Rule::Radius {
-            curve: id(i),
-            radius: mm(10.),
-        }));
-    }
+    rules.extend((1..n).step_by(2).take(dimensions).map(|i| Rule::Radius {
+        curve: id(i),
+        radius: mm(10.),
+    }));
     drawing(curves, rules, false)
 }
 
@@ -240,7 +238,7 @@ fn native_source_dimensions_drive_slot_and_rounded_rectangle() -> TestResult {
         return Ok(());
     }
     for rounded in [false, true] {
-        let f = profile(rounded, true);
+        let f = profile(rounded, 4);
         let original = f.saved();
         let n = original.curves.len();
         let path = wall(&f, n, Inward, 3.);
@@ -253,7 +251,8 @@ fn native_source_dimensions_drive_slot_and_rounded_rectangle() -> TestResult {
                 .collect();
             let changed = f.root.path().join(format!("radius-{r}.fcad"));
             accepted(&path, &changed, &edits);
-            let (solved, _) = solve_sketch(&saved(&f, &changed), f.sketch)?.expect("solve");
+            let (solved, report) = solve_sketch(&saved(&f, &changed), f.sketch)?.expect("solve");
+            assert!(report.redundant().is_empty());
             for i in (1..n).step_by(2) {
                 assert!((radius(&solved.curves[i]) - r).abs() < 1e-7);
             }
@@ -261,4 +260,262 @@ fn native_source_dimensions_drive_slot_and_rounded_rectangle() -> TestResult {
         }
     }
     Ok(())
+}
+
+#[test]
+fn native_source_drag_preserves_slot_and_rounded_rectangle_thickness() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    for rounded in [false, true] {
+        let f = profile(rounded, 0);
+        let n = f.saved().curves.len();
+        let path = wall(&f, n, Inward, 3.);
+        let s = saved(&f, &path);
+        let (_, report) = solve_sketch(&s, f.sketch)?.expect("solve");
+        assert!(report.redundant().is_empty(), "{report:?}");
+        assert_eq!(report.degrees_of_freedom(), n / 2);
+        let mut drag = ferritecad_eval::SketchDrag::begin(s, f.sketch, at(0, End))?;
+        for y in [-10.2, -11., -12., -9.] {
+            let moved = drag.move_to(point(40., y))?;
+            assert!((radius(&moved.curves[1]) + y).abs() < 1e-7);
+            let SketchGeometry::Line { end, .. } = moved.curves[0].geometry else {
+                panic!()
+            };
+            assert!((end.y - y).abs() < 1e-7);
+            check(&moved, n, -3.);
+        }
+    }
+    Ok(())
+}
+
+fn resize(path: &Path, value: f64) -> Result<EditChange, Box<dyn std::error::Error>> {
+    let parameter = Document::open_read_only(path)?
+        .objects()?
+        .into_iter()
+        .find(|o| matches!(&o.payload, ObjectPayload::Parameter(p) if p.name == "Wall"))
+        .expect("Wall");
+    Ok(EditChange::SetParameter {
+        object: parameter.id,
+        expression: format!("{value} mm"),
+    })
+}
+
+#[test]
+fn native_one_source_radius_drives_tangent_profiles() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    for rounded in [false, true] {
+        let f = profile(rounded, 1);
+        let original = f.saved();
+        let n = original.curves.len();
+        let path = wall(&f, n, Inward, 3.);
+        let constraint = original.constraints.last().expect("source radius").id;
+        for r in [10.5, 12., 9., 20.] {
+            let changed = f.root.path().join(format!("radius-{r}.fcad"));
+            accepted(
+                &path,
+                &changed,
+                &[set(&f, ExpressionSlot::Radius { constraint }, r)],
+            );
+            let (s, report) = solve_sketch(&saved(&f, &changed), f.sketch)?.expect("solve");
+            assert!(report.redundant().is_empty());
+            assert!((radius(&s.curves[1]) - r).abs() < 1e-7);
+            check(&s, n, -3.);
+        }
+        let changed = f.root.path().join("wall-2.fcad");
+        accepted(&path, &changed, &[resize(&path, 2.)?]);
+        let (s, report) = solve_sketch(&saved(&f, &changed), f.sketch)?.expect("solve");
+        assert!(report.redundant().is_empty());
+        assert_eq!(&saved(&f, &changed).curves[..n], &original.curves);
+        for i in (1..n).step_by(2) {
+            assert!((radius(&s.curves[i]) - 10.).abs() < 1e-7);
+        }
+        check(&s, n, -2.);
+    }
+    Ok(())
+}
+
+#[test]
+fn native_a_collapsed_seed_does_not_veto_a_valid_ring() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    let f = drawing(
+        vec![curve(SketchGeometry::Circle {
+            center: point(0., 0.),
+            radius: 10.,
+        })],
+        vec![Rule::Radius {
+            curve: id(0),
+            radius: mm(10.),
+        }],
+        false,
+    );
+    let path = wall(&f, 1, Inward, 8.);
+    let changed = f.root.path().join("ring.fcad");
+    accepted(
+        &path,
+        &changed,
+        &[
+            set(&f, ExpressionSlot::Radius { constraint: id(10) }, 20.),
+            resize(&path, 15.)?,
+        ],
+    );
+    let (s, _) = solve_sketch(&saved(&f, &changed), f.sketch)?.expect("solve");
+    assert!((radius(&s.curves[1]) - 5.).abs() < 1e-7);
+    check(&s, 1, -15.);
+    Ok(())
+}
+
+pub(super) fn tangent(a: SketchPointRef, b: SketchPointRef) -> Rule {
+    Rule::Tangent(SketchTangency::Ends { a, b })
+}
+
+#[test]
+fn native_open_and_mixed_corners_use_independent_line_rules() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    for closed in [false, true] {
+        let mut curves = vec![
+            line([0., -10.], [40., -10.]),
+            arc(40., 0., 10., -FRAC_PI_2, 0.),
+        ];
+        let mut rules = vec![
+            tangent(at(1, Start), at(0, End)),
+            fixed(at(1, Center), 40., 0.),
+        ];
+        if closed {
+            curves.extend([
+                line([50., 0.], [50., 20.]),
+                line([50., 20.], [0., 20.]),
+                line([0., 20.], [0., -10.]),
+            ]);
+            rules.extend([
+                tangent(at(1, End), at(2, Start)),
+                join(2, End, 3, Start),
+                join(3, End, 4, Start),
+                join(4, End, 0, Start),
+            ]);
+        }
+        let n = curves.len();
+        let k = rules.len();
+        let f = drawing(curves, rules, false);
+        let path = wall(&f, n, if closed { Inward } else { Left }, 3.);
+        let stored = saved(&f, &path);
+        let copied = &stored.constraints[k..];
+        assert_eq!(
+            copied
+                .iter()
+                .filter(|c| matches!(c.rule, Rule::Parallel { .. }))
+                .count(),
+            n - 1
+        );
+        assert_eq!(
+            copied
+                .iter()
+                .filter(|c| matches!(c.rule, Rule::PointLineDistance { .. }))
+                .count(),
+            if closed { 2 } else { 0 }
+        );
+        let changed = f.root.path().join("thin.fcad");
+        accepted(&path, &changed, &[resize(&path, 2.)?]);
+        for (file, gap) in [(&path, -3.), (&changed, -2.)] {
+            let (s, report) = solve_sketch(&saved(&f, file), f.sketch)?.expect("solve");
+            assert!(report.redundant().is_empty());
+            check(&s, n, gap);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn native_tangent_arcs_share_one_radius_difference() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    for (x, start, sign) in [(16., PI, 1.), (4., 0., -1.)] {
+        let f = drawing(
+            vec![
+                arc(0., 0., 10., -FRAC_PI_2, 0.),
+                arc(x, 0., 6., start, FRAC_PI_2),
+            ],
+            vec![
+                tangent(at(0, End), at(1, Start)),
+                fixed(at(0, Center), 0., 0.),
+                fixed(at(1, Center), x, 0.),
+                Rule::Radius {
+                    curve: id(0),
+                    radius: mm(10.),
+                },
+            ],
+            false,
+        );
+        let path = wall(&f, 2, Left, 2.);
+        let stored = saved(&f, &path);
+        assert_eq!(
+            stored
+                .constraints
+                .iter()
+                .filter(|c| matches!(c.rule, Rule::RadiusDifference { .. }))
+                .count(),
+            1
+        );
+        let changed = f.root.path().join("new.fcad");
+        accepted(
+            &path,
+            &changed,
+            &[
+                set(&f, ExpressionSlot::Radius { constraint: id(13) }, 11.),
+                resize(&path, 3.)?,
+            ],
+        );
+        for (file, wall) in [(&path, 2.), (&changed, 3.)] {
+            let (s, report) = solve_sketch(&saved(&f, file), f.sketch)?.expect("solve");
+            assert!(report.redundant().is_empty(), "{report:?}");
+            assert!((radius(&s.curves[2]) - radius(&s.curves[0]) + wall).abs() < 1e-7);
+            assert!((radius(&s.curves[3]) - radius(&s.curves[1]) - sign * wall).abs() < 1e-7);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn native_smooth_joint_without_tangent_needs_an_explicit_rule() {
+    if !native() {
+        return;
+    }
+    let f = drawing(
+        vec![
+            line([0., -10.], [40., -10.]),
+            arc(40., 0., 10., -FRAC_PI_2, 0.),
+        ],
+        vec![
+            join(0, End, 1, Start),
+            fixed(at(1, Center), 40., 0.),
+            fixed(at(0, Start), 0., -10.),
+        ],
+        false,
+    );
+    let path = f.root.path().join("refused.fcad");
+    let change = EditChange::OffsetCurves {
+        sketch: f.sketch,
+        curves: vec![id(0), id(1)],
+        side: Left,
+        distance: 3.,
+        keep_distance: Some("Wall".into()),
+    };
+    let failure = edit(
+        &f.path,
+        &path,
+        &ferritecad_fixtures::edit_request_json(&[change]),
+    );
+    assert!(!failure.status.success() && !path.exists());
+    assert!(
+        String::from_utf8_lossy(&failure.stdout).contains("Add Tangent between Line 1 and Arc 1")
+    );
+    accepted(&f.path, &path, &[offset(&f, 2, 3., Left)]);
+    assert_eq!(&saved(&f, &path).constraints[..3], &f.saved().constraints);
 }

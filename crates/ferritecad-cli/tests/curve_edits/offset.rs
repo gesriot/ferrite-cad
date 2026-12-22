@@ -38,11 +38,21 @@ fn native_one_parameter_resizes_free_and_mixed_walls() -> TestResult {
     let slot_volume = |r: f64| 5. * (800. + 100. * PI - 80. * r - r * r * PI);
     let mut reversed = slot40();
     reversed[2] = line([0., 10.], [40., 10.]);
-    for (curves, thick, thin) in [
-        (rectangle40(), 3000., 1920.),
-        (reversed, slot_volume(5.), slot_volume(7.)),
+    use sources::tangent;
+    let joints = vec![
+        tangent(at(0, End), at(1, End)),
+        tangent(at(1, Start), at(2, End)),
+        tangent(at(2, Start), at(3, Start)),
+        tangent(at(3, End), at(0, Start)),
+    ];
+    for (curves, rules, count, thick, thin) in [
+        (rectangle40(), vec![], 4, 3000., 1920.),
+        (reversed, joints, 2, slot_volume(5.), slot_volume(7.)),
     ] {
-        let f = drawing(curves, vec![], false);
+        let f = drawing(curves, rules, false);
+        let source = solve_sketch(&f.saved(), f.sketch)?
+            .map(|(s, _)| s)
+            .unwrap_or_else(|| f.saved());
         let wall = f.root.path().join("wall.fcad");
         let copy = EditChange::OffsetCurves {
             sketch: f.sketch,
@@ -110,7 +120,7 @@ fn native_one_parameter_resizes_free_and_mixed_walls() -> TestResult {
                 _ => None,
             })
             .collect();
-        assert_eq!(edits.len(), 4);
+        assert_eq!(edits.len(), count);
         accepted(&wall, &equivalent, &edits);
         assert_eq!(
             trimming::saved(&f, &equivalent).curves,
@@ -123,7 +133,7 @@ fn native_one_parameter_resizes_free_and_mixed_walls() -> TestResult {
             };
             let (solved, _) = solve_sketch(&s, f.sketch)?.expect("solved");
             assert_eq!(&s.curves[..4], &f.saved().curves);
-            assert_eq!(&solved.curves[..4], &s.curves[..4]);
+            assert_eq!(&solved.curves[..4], &source.curves);
             for c in &solved.curves[4..] {
                 if let SketchGeometry::Arc { radius, .. } = c.geometry {
                     assert!((radius - (10. - gap)).abs() < 1e-7);

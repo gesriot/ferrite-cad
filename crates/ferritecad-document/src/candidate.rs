@@ -331,7 +331,7 @@ impl Candidate {
             if let Some(row) = self.objects.get_mut(id)
                 && let ObjectPayload::Sketch(sketch) = &mut row.payload
             {
-                self.targets.entry(*id).or_default().seed(sketch, eps)?;
+                self.targets.entry(*id).or_default().seed(sketch, eps);
             }
         }
         Ok(edges)

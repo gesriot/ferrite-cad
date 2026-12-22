@@ -11,10 +11,32 @@ the first available name from Offset1, Offset2 and so on. A parameter gives
 the wall one visible control in Parameters even if a user later trims or
 deletes the first edge.
 
-For each parallel pair, dimension the start of the copy against the
-[oriented support](0034-point-line-distance.md) of the original line. Account for a member stored against the direction of
-travel. Keep circular centres coincident and add one radius difference for
-each arc or circle. Use the signed sweep to choose the side.
+Use the [oriented support](0034-point-line-distance.md) of the source line
+and account for members stored against the direction of travel. Keep
+circular centres coincident. The signed sweep determines which radius
+should be larger.
+
+## Smooth joints
+
+Transfer explicit tangency to the copied ends. At a point of tangency,
+sliding the endpoint along the tangent has zero first derivative in the
+normal direction. Coincidence and a normal distance at that joint can
+therefore produce a singular solve. If the source looks smooth at an arc
+but lacks a Tangent rule, ask the user to add it first. Leave the source
+unchanged.
+
+- With no tangent ends, give the copied line Parallel and a perpendicular
+  distance from its start to the original support.
+- With one tangent end, keep Parallel. The arc determines the gap.
+- With two tangent ends, the arcs determine both direction and gap.
+- Give each circle or run of mutually tangent arcs one radius difference.
+  At an arc joint, the fixed relation between centres and tangency
+  propagates the signed change to the next radius, including when the
+  sweep reverses.
+
+On a slot with fixed arc centres and one radius dimension, changing that
+radius from 10 to 12 mm preserves a 3 mm wall. With the dimension removed,
+the two radii remain free to change when dragging the source.
 
 ## Radius difference
 
@@ -36,9 +58,15 @@ offset, changing a 10 mm source to 12 mm takes its copy from 8 to 10 mm.
 On a free sketch both sides of a distance equation can move. A sketch edit
 compares the old and new dimension values. The parallel and point-line
 pair identifies a copied line. The radius difference identifies a copied
-round curve. Shift each connected copy by the common change before solving,
-using the same corner construction as Offset. The seed depends on the
-rules and values, so a literal and an equivalent formula behave alike.
+round curve. Follow tangent joints to find the other members of the copy.
+Shift each connected copy by the common change before solving, using the
+same corner construction as Offset. The seed depends on the rules and
+values, so a literal and an equivalent formula behave alike.
+
+If construction fails, solve with the existing coordinates. For example,
+a ring of radius 10 mm and thickness 8 mm can change to radius 20 mm and
+thickness 15 mm in one edit. Applying the thickness change alone would
+collapse the inner circle. The simultaneous solve gives a 5 mm radius.
 
 For a 40 × 30 mm rectangle extruded 5 mm, changing the inward offset from
 5 to 3 mm leaves the original contour in place and changes the wall volume

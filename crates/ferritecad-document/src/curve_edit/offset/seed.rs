@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-use super::{At, Id, LineSide, OffsetChain, Path, Rule, Sketch};
-use ferritecad_types::Result;
+use super::{At, Id, LineSide, OffsetChain, Path, Rule, Sketch, SketchTangency};
 use std::collections::BTreeMap;
 
 /// Saved targets let a sketch edit distinguish a changed dimension from a
@@ -25,7 +24,7 @@ impl OffsetTargets {
 
     // A symmetric solve can move both sides of a free wall. Supply a seed
     // by shifting only the connected copy, using its directed relations.
-    pub(crate) fn seed(&mut self, sketch: &mut Sketch, eps: f64) -> Result<()> {
+    pub(crate) fn seed(&mut self, sketch: &mut Sketch, eps: f64) {
         let next = Self::read(sketch);
         let mut shifts = BTreeMap::new();
         for c in &sketch.constraints {
@@ -82,7 +81,30 @@ impl OffsetTargets {
         }
         *self = next;
         if shifts.is_empty() {
-            return Ok(());
+            return;
+        }
+        // A copied tangent run can have just one driving dimension.
+        // Follow the joins in both directions, respecting stored orientation.
+        let mut joints = BTreeMap::<Id, Vec<_>>::new();
+        for c in &sketch.constraints {
+            if let Rule::Tangent(SketchTangency::Ends { a, b }) = c.rule {
+                for (from, to) in [(a, b), (b, a)] {
+                    joints
+                        .entry(from.curve)
+                        .or_default()
+                        .push((to.curve, from.at == to.at));
+                }
+            }
+        }
+        let mut pending: Vec<_> = shifts.keys().copied().collect();
+        while let Some(id) = pending.pop() {
+            let shift = shifts[&id];
+            for &(next, reverse) in joints.get(&id).into_iter().flatten() {
+                shifts.entry(next).or_insert_with(|| {
+                    pending.push(next);
+                    if reverse { -shift } else { shift }
+                });
+            }
         }
         let copies: Vec<_> = sketch
             .curves
@@ -106,8 +128,13 @@ impl OffsetTargets {
                 continue;
             }
             let left = chain.left_side();
-            let pieces =
-                chain.preview(shift.abs(), if shift > 0. { left } else { left.opposite() })?;
+            // Source dimensions may change in the same transaction. Only
+            // the solve can decide whether the final sketch is feasible.
+            let Ok(pieces) =
+                chain.preview(shift.abs(), if shift > 0. { left } else { left.opposite() })
+            else {
+                continue;
+            };
             for (id, geometry) in chain.curves().zip(pieces) {
                 sketch
                     .curves
@@ -117,6 +144,5 @@ impl OffsetTargets {
                     .geometry = geometry;
             }
         }
-        Ok(())
     }
 }

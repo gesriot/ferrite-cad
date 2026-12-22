@@ -27,4 +27,5 @@ or allocating document identities.
 By default the distance sets the initial geometry. Later edits can change
 spacing and tangency. With [Keep distance](0036-offset-distance.md) one
 length parameter drives perpendicular distances and concentric radii.
-Neither mode adds a tangency rule or a new curve type.
+That option transfers explicit tangent joints to the copy and omits
+line rules already implied by tangency. The original rules stay intact.
