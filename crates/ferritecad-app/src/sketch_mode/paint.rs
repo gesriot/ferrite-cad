@@ -55,11 +55,12 @@ impl Editor {
             }
         };
         for curve in &draft.state.curves {
-            let rgb = if draft
-                .state
-                .selected
-                .iter()
-                .any(|s| s.whole() == Some(curve.id))
+            let rgb = if self.offset_tool.selected.contains(&curve.id)
+                || draft
+                    .state
+                    .selected
+                    .iter()
+                    .any(|s| s.whole() == Some(curve.id))
             {
                 SKETCH_SELECTED_COLOUR
             } else if self.hovered == Some(Selection::Curve(curve.id)) {
@@ -75,6 +76,9 @@ impl Editor {
                 SKETCH_STROKE_PIXELS
             };
             draw(&curve.geometry, colour(rgb), width);
+        }
+        for curve in self.offset_tool.preview() {
+            draw(curve, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
         }
         if let Some(span) = &self.highlight {
             let colour = if draft.tool == super::Tool::Trim {
@@ -147,6 +151,13 @@ impl Editor {
                     offset.y = -size.y - 4.;
                 }
             }
+            // At the right edge a copied joint can fit its label on the left.
+            if marker
+                && pos.x + offset.x + size.x > clip.right()
+                && pos.x - size.x - 8. >= clip.left()
+            {
+                offset.x = -size.x - 8.;
+            }
             let mut rect = egui::Rect::from_min_size(pos + offset, size);
             while occupied.iter().any(|r| r.intersects(rect)) {
                 rect = rect.translate(egui::vec2(0., offset.y.signum() * (rect.height() + 2.)));
@@ -169,7 +180,10 @@ impl Editor {
         }
         // The form may already fill the available height. Keep the cut report
         // over the drawing, clear of the pointer and independent of scrolling.
-        if matches!(draft.tool, super::Tool::Trim | super::Tool::Extend) {
+        if matches!(
+            draft.tool,
+            super::Tool::Trim | super::Tool::Extend | super::Tool::Offset
+        ) {
             let label = if draft.message.is_empty() {
                 &self.status
             } else {

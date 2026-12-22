@@ -57,6 +57,41 @@ fn check(solution: &solver::Solution, id: PointId, x: f64, y: f64) {
 }
 
 #[test]
+fn point_line_distance_drag_crosses_the_support_without_switching_sides() {
+    if !native() {
+        return;
+    }
+    let p = PointId(23);
+    for signed_distance in [-3., 3.] {
+        let mut s = point(true);
+        s.add_point(B, 10., 0.)
+            .add_point(p, 15., signed_distance)
+            .add_constraint(
+                ConstraintId(2),
+                Constraint::Fixed {
+                    point: B,
+                    x: 10.,
+                    y: 0.,
+                },
+            )
+            .add_constraint(
+                ConstraintId(3),
+                Constraint::PointLineDistance {
+                    point: p,
+                    line: (A, B),
+                    signed_distance,
+                },
+            );
+        let mut drag = Drag::begin(&s, p).expect("start");
+        for target in [(20., 0.), (23., -8.), (-4., 10.), (6., 0.)] {
+            let answer = sample(&mut drag, target);
+            assert_eq!(answer.degrees_of_freedom(), 1);
+            check(&answer, p, target.0, signed_distance);
+        }
+    }
+}
+
+#[test]
 fn a_horizontal_degree_of_freedom_follows_the_reachable_coordinate() {
     if !native() {
         return;

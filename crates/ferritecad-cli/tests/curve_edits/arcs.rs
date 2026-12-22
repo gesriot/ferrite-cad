@@ -541,3 +541,9 @@ mod relations;
 
 #[path = "trimming.rs"]
 mod trimming;
+
+#[path = "point_line_distance.rs"]
+mod point_line_distance;
+
+#[path = "offset.rs"]
+mod offset;

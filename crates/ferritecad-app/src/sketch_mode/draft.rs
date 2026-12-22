@@ -75,6 +75,7 @@ pub(super) enum Tool {
     CenterArc,
     Trim,
     Extend,
+    Offset,
 }
 
 impl Tool {
@@ -89,6 +90,7 @@ impl Tool {
             Self::CenterArc => "Center arc",
             Self::Trim => "Trim",
             Self::Extend => "Extend",
+            Self::Offset => "Offset",
         }
     }
 }
@@ -234,7 +236,7 @@ impl Draft {
 
     pub fn click(&mut self, point: Point2) {
         match self.tool {
-            Tool::Select | Tool::Trim | Tool::Extend => {}
+            Tool::Select | Tool::Trim | Tool::Extend | Tool::Offset => {}
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
             Tool::Line => match self.pending {
                 Some(Pending::Line { first, last, sides }) => {

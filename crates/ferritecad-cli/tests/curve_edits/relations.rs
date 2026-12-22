@@ -10,7 +10,7 @@ fn circle(x: f64, y: f64, radius: f64) -> SketchCurve {
     })
 }
 
-fn dot(x: f64, y: f64) -> SketchCurve {
+pub(super) fn dot(x: f64, y: f64) -> SketchCurve {
     curve(SketchGeometry::Point { at: point(x, y) })
 }
 
@@ -32,7 +32,7 @@ fn joint(a: SketchPointRef, b: SketchPointRef) -> Rule {
     Rule::Tangent(SketchTangency::Ends { a, b })
 }
 
-fn distance(a: SketchPointRef, b: SketchPointRef, d: f64) -> Rule {
+pub(super) fn distance(a: SketchPointRef, b: SketchPointRef, d: f64) -> Rule {
     Rule::Distance {
         a,
         b,
@@ -44,7 +44,7 @@ fn near(actual: f64, expected: f64) {
     assert!((actual - expected).abs() <= 1e-9, "{actual} vs {expected}");
 }
 
-fn check(f: &Drawing, rule: Rule, dof: [usize; 2], impossible: Rule) -> Sketch {
+pub(super) fn check(f: &Drawing, rule: Rule, dof: [usize; 2], impossible: Rule) -> Sketch {
     let mut s = f.saved();
     let solve = |s: &Sketch| {
         solve_sketch(s, f.sketch)

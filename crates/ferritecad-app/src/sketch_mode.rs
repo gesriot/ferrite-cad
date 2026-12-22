@@ -6,6 +6,7 @@ mod draft;
 mod drag;
 mod geometry;
 mod integration;
+mod offset;
 mod paint;
 mod prediction;
 mod rules;
@@ -42,6 +43,7 @@ pub(crate) struct Editor {
     cursor: Option<Point2>,
     snapped: Option<Point2>,
     hovered: Option<Selection>,
+    offset_tool: offset::Tool,
     highlight: Option<ferritecad_document::SketchGeometry>,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
     rectangle_fields: Option<[String; 2]>,
@@ -194,6 +196,8 @@ impl Editor {
     }
 
     pub(crate) fn history(&mut self, undo: bool) {
+        self.offset_tool.reset();
+        self.status.clear();
         self.highlight = None;
         if let Some(draft) = &mut self.draft {
             if self.gesture.is_some() {
@@ -243,17 +247,34 @@ impl Editor {
         self.highlight = None;
         let Some(point) = geometry::point_on_plane(camera, at, plane) else {
             self.cursor = None;
+            self.offset_tool.clear_preview();
             self.snapped = None;
             self.status = geometry::EDGE_ON.into();
             return;
         };
-        if matches!(draft.tool, Tool::Trim | Tool::Extend) {
+        if matches!(draft.tool, Tool::Trim | Tool::Extend | Tool::Offset) {
             self.cursor = Some(point);
             self.snapped = None;
             self.snapping.held = None;
             self.hovered = None;
             self.status.clear();
-            if let Some(id) = geometry::pick(&draft.state.curves, camera, plane, at) {
+            if draft.tool == Tool::Offset {
+                let pick = if self.offset_tool.picking() {
+                    geometry::pick(&draft.state.curves, camera, plane, at)
+                } else {
+                    None
+                };
+                if !click {
+                    self.hovered = pick.map(Selection::Curve);
+                }
+                if let Err(reason) = self.offset_tool.point(draft, pick, point, click) {
+                    if click {
+                        draft.message = reason;
+                    } else {
+                        self.status = reason;
+                    }
+                }
+            } else if let Some(id) = geometry::pick(&draft.state.curves, camera, plane, at) {
                 match draft.edit_at(id, point, click) {
                     Ok(span) => self.highlight = span,
                     Err(reason) if click => draft.message = reason,
@@ -302,6 +323,10 @@ impl Editor {
     }
 
     pub(crate) fn clear_pointer(&mut self) {
+        self.offset_tool.clear_preview();
+        if self.draft.as_ref().is_some_and(|d| d.tool == Tool::Offset) {
+            self.status.clear();
+        }
         self.highlight = None;
         self.snapping.held = None;
         self.cursor = None;
@@ -340,6 +365,9 @@ impl Editor {
                 ui.label(format!("Plane: {}", draft.planes[draft.plane].name));
             }
             ui.horizontal_wrapped(|ui| {
+                // Keep both tool rows and the selected rule's details visible at 768 pt.
+                ui.spacing_mut().item_spacing.x = 4.;
+                ui.spacing_mut().button_padding.x = 2.;
                 for tool in [
                     Tool::Select,
                     Tool::Line,
@@ -350,12 +378,23 @@ impl Editor {
                     Tool::CenterArc,
                     Tool::Trim,
                     Tool::Extend,
+                    Tool::Offset,
                 ] {
+                    if tool == Tool::Offset && !ferritecad_eval::solver_available() {
+                        ui.add_enabled(false, egui::Button::selectable(false, tool.label()))
+                            .on_disabled_hover_text("Offset needs a sketch solver.");
+                        continue;
+                    }
                     if ui
                         .selectable_value(&mut draft.tool, tool, tool.label())
                         .changed()
                     {
                         self.highlight = None;
+                        self.offset_tool.reset();
+                        self.status.clear();
+                        if tool == Tool::Offset {
+                            draft.state.selected.clear();
+                        }
                         draft.pending = None;
                         draft.message.clear();
                     }
@@ -379,7 +418,11 @@ impl Editor {
                         }
                     });
             });
-            let placing = if let Some(Pending::Rectangle(first)) = draft.pending {
+            let placing = if draft.tool == Tool::Offset {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                self.offset_tool.panel(ui, draft)
+            } else if let Some(Pending::Rectangle(first)) = draft.pending {
                 constraint_panel::rectangle(ui, draft, first, &mut self.rectangle_fields);
                 true
             } else {
@@ -404,6 +447,7 @@ impl Editor {
                     )
                     .clicked()
                 {
+                    self.offset_tool.reset();
                     draft.delete();
                 }
                 if ui
@@ -413,18 +457,23 @@ impl Editor {
                     )
                     .clicked()
                 {
+                    self.offset_tool.reset();
                     draft.toggle();
                 }
                 if ui
                     .add_enabled(!draft.undo.is_empty(), egui::Button::new("Undo"))
                     .clicked()
                 {
+                    self.offset_tool.reset();
+                    self.status.clear();
                     draft.history(true);
                 }
                 if ui
                     .add_enabled(!draft.redo.is_empty(), egui::Button::new("Redo"))
                     .clicked()
                 {
+                    self.offset_tool.reset();
+                    self.status.clear();
                     draft.history(false);
                 }
             });
@@ -432,7 +481,13 @@ impl Editor {
             if panel_enabled && !ui.ctx().egui_wants_keyboard_input() {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                     self.highlight = None;
-                    draft.escape();
+                    if draft.tool == Tool::Offset && !self.offset_tool.picking() {
+                        self.offset_tool.reset();
+                        self.status.clear();
+                        draft.message.clear();
+                    } else {
+                        draft.escape();
+                    }
                 }
                 if !placing
                     && [egui::Key::Delete, egui::Key::Backspace]
@@ -440,6 +495,7 @@ impl Editor {
                         .any(|key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, *key)))
                 {
                     self.highlight = None;
+                    self.offset_tool.reset();
                     draft.delete();
                 }
             }
@@ -493,7 +549,7 @@ impl Editor {
         if let Some(p) = self.cursor {
             ui.label(format!("{:.6}, {:.6} mm", p.x, p.y));
         }
-        if !matches!(draft.tool, Tool::Trim | Tool::Extend) {
+        if !matches!(draft.tool, Tool::Trim | Tool::Extend | Tool::Offset) {
             ui.label(&draft.message);
             ui.label(&self.status);
         }
