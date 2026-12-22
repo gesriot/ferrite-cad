@@ -91,6 +91,31 @@ fn native_one_parameter_resizes_free_and_mixed_walls() -> TestResult {
                 },
             ],
         );
+        // The same target on each copied member must give the same seed,
+        // even when the distance no longer refers to the parameter by name.
+        let equivalent = f.root.path().join("equivalent.fcad");
+        let edits: Vec<_> = trimming::saved(&f, &wall)
+            .constraints
+            .iter()
+            .filter_map(|c| match &c.rule {
+                Rule::PointLineDistance { distance, .. }
+                | Rule::RadiusDifference { distance, .. } => {
+                    assert_eq!(distance.source, "Thickness");
+                    Some(EditChange::SetExpressionText {
+                        object: f.sketch,
+                        slot: ExpressionSlot::Distance { constraint: c.id },
+                        source: "Thickness - 2 mm".into(),
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(edits.len(), 4);
+        accepted(&wall, &equivalent, &edits);
+        assert_eq!(
+            trimming::saved(&f, &equivalent).curves,
+            trimming::saved(&f, &changed).curves
+        );
         for (path, expected, gap) in [(&wall, thick, 5.), (&changed, thin, 3.)] {
             let doc = Document::open_read_only(path)?;
             let ObjectPayload::Sketch(s) = doc.object(f.sketch)?.expect("drawing").payload else {
