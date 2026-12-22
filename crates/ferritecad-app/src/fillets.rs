@@ -312,7 +312,7 @@ impl Editor {
             if rows.choice(
                 ui,
                 format!(
-                    "Edit Fillet radius {} — {} (r{} mm)…",
+                    "Edit Fillet radius {} – {} (r{} mm)…",
                     choice.name.as_deref().unwrap_or("Unnamed fillet"),
                     choice.object,
                     choice.expression.value()
@@ -1005,7 +1005,7 @@ pub(crate) mod tests {
             &mut e,
             &path,
             &source,
-            &format!("Edit Fillet radius Fillet — {feature}"),
+            &format!("Edit Fillet radius Fillet – {feature}"),
         );
         let ctx = egui::Context::default();
         for _ in 0..3 {

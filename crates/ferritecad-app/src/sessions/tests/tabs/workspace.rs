@@ -103,7 +103,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
     let outcome = if content.loud {
         sentence(1500)
     } else {
-        String::new()
+        w.sessions.status.clone()
     };
     // A path or an identifier is one word: it cannot wrap, so it must scroll.
     let token = "x".repeat(400);
@@ -923,11 +923,13 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
     assert_ne!(typed, before, "the keystroke reached the field");
 
     // Preview delivery and unrelated outcomes must leave the editor alone.
-    let request = settle(&mut w, &ctx, SCREEN, 1.0, QUIET)
-        .answers
-        .preview
-        .expect("preview");
-    w.creates.sketch.preview.feedback = crate::sessions::preview::Feedback::Ready(request.into());
+    let preview = std::sync::Arc::new(
+        settle(&mut w, &ctx, SCREEN, 1.0, QUIET)
+            .answers
+            .preview
+            .expect("preview"),
+    );
+    w.creates.sketch.preview.feedback = crate::sessions::preview::Feedback::Ready(preview.clone());
     for content in [
         Content {
             outcomes: true,
@@ -971,10 +973,8 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
         .sweeps
         .take_request()
         .expect("Enter applies the focused field");
-    assert_eq!(
-        request.changes[0].expression().expect("distance").value(),
-        typed.parse::<f64>().expect("typed")
-    );
+    assert_eq!(request.expected, preview.expected);
+    assert_eq!(request.changes, preview.changes);
 }
 
 #[test]
@@ -983,7 +983,10 @@ fn operation_fields_and_footer_stay_beside_the_viewport() {
     let (_root, _) = open_plates(&mut w, &[12.0]);
     for screen in [(988., 768.), (1024., 768.)] {
         let ctx = egui::Context::default();
+        let body = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
+        w.tabs.model_navigation(w.sessions.tab()).selected = Some((body, None, None));
         for command in ["Fillet…", "Chamfer…", "Cut…", "Pattern…", "Mirror…"] {
+            w.sessions.status = "Previous action".into();
             let idle = settle(&mut w, &ctx, screen, 1., QUIET);
             let at = texts(&idle.out, command)[0].center();
             for pressed in [None, Some(true), Some(false)] {
@@ -991,6 +994,16 @@ fn operation_fields_and_footer_stay_beside_the_viewport() {
             }
             assert!(w.creates.sketch.operation_open(), "{command}");
             let laid = settle(&mut w, &ctx, screen, 1., QUIET);
+            let in_form = |frame: &Laid, label: &str| {
+                texts(&frame.out, label).iter().any(|r| {
+                    r.left() >= frame.answers.central.right()
+                        && r.bottom() <= frame.answers.central.bottom()
+                })
+            };
+            assert!(!in_form(&laid, "Previous action"));
+            w.sessions.status = "Current refusal".into();
+            let laid = settle(&mut w, &ctx, screen, 1., QUIET);
+            assert!(in_form(&laid, "Current refusal"));
             let central = laid.answers.central;
             assert_eq!(central, idle.answers.central, "{command}");
             let overlaps = painted_over(&laid.out, central);

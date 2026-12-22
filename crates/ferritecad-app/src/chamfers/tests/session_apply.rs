@@ -384,7 +384,7 @@ fn distance_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
         &reading,
         &current,
         false,
-        &format!("Edit Chamfer distance same — {}", chosen.feature),
+        &format!("Edit Chamfer distance same – {}", chosen.feature),
     );
     assert!(c.sketch.chamfers.editing_distance());
     assert!(ready(&c, &s), "the dirty form may Apply");
