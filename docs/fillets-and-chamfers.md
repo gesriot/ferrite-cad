@@ -3,7 +3,7 @@
 Select a named edge in the viewport. Choose **Fillet…** or **Chamfer…** in the
 top bar or the edge menu. The edge is already in the list. For each additional
 edge, select it and choose **Add selected edge**. Use **Remove edge** to drop
-one from the list. Enter one radius for the fillet or one distance for the
+one from the list. Enter a radius for the fillet or a distance for the
 chamfer, then choose **Add fillet** or **Add chamfer**. A stale scene or an
 edge with several stored meanings cannot supply a reference. To change a saved
 amount, select the feature and choose **Edit Fillet radius…** or
@@ -90,7 +90,22 @@ saved vertex, use `print-topology` to find a surviving endpoint and replace
 the start. Replace a missing edge in the same request if necessary.
 `inspect --json` reports the saved values even when the feature fails.
 
-Window commands follow in part 2.
+### In the window
+
+1. Select one edge and choose **Fillet…**. Enter the start radius and
+   check **Variable radius**.
+2. Click one endpoint in the viewport. The edge stays in the list. Choose
+   **Use selected vertex** to assign the start radius there.
+3. Enter **End radius** for the opposite end and choose **Add fillet**.
+
+Use **Edit Fillet radius…** to change either radius. Clear **Variable radius**
+to use the start radius along the whole edge. Choose **Apply radius** to
+make all changes in one step. Edit saved formulas in **Parameters**.
+
+The original corners usually disappear when the edge is rounded. To choose
+a different start or convert a constant fillet, first choose **Roll back to
+here** on the preceding feature. Edit the Fillet and pick the original
+endpoint. After applying, choose **Roll to end** to view the result.
 
 ### Try a variable fillet
 

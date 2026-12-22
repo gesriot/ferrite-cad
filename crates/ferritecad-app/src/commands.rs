@@ -107,6 +107,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         }),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
+        Some(ObjectPayload::Fillet(_)) => out.push(ModelEdit::Fillet),
         Some(ObjectPayload::Parameter(_)) => out.push(ModelEdit::Parameters),
         Some(ObjectPayload::DatumPlane(_)) => out.push(ModelEdit::NewSketch),
         _ => {}
@@ -125,22 +126,11 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
     {
         out.push(ModelEdit::Cut);
     }
-    for (slot, action) in [
-        (
-            ferritecad_document::ExpressionSlot::FilletRadius,
-            ModelEdit::Fillet,
-        ),
-        (
-            ferritecad_document::ExpressionSlot::ChamferDistance,
-            ModelEdit::Chamfer,
-        ),
-    ] {
-        if source
-            .expression_slot(id, slot)
-            .is_some_and(|s| s.refusal.is_none())
-        {
-            out.push(action);
-        }
+    if source
+        .expression_slot(id, ferritecad_document::ExpressionSlot::ChamferDistance)
+        .is_some_and(|s| s.refusal.is_none())
+    {
+        out.push(ModelEdit::Chamfer);
     }
     out
 }

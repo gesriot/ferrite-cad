@@ -1,0 +1,431 @@
+// SPDX-License-Identifier: MIT
+use super::model::{Stock, add, id, native, removed, stock, variable};
+use super::*;
+use crate::sessions::tests::tabs::{Drawn, Window};
+use crate::sketch_mode::tests::window::{apply, open, version};
+use ferritecad_document::EntityReference;
+use ferritecad_kernel::{GeometryKernel, OperationContext, SubShapeKind};
+use ferritecad_occt::OcctKernel;
+use ferritecad_types::Unit;
+use std::{fs, process::Command};
+
+fn current(w: &Window) -> PathBuf {
+    w.sessions
+        .export_source()
+        .expect("document")
+        .path()
+        .to_owned()
+}
+
+fn edit(w: &mut Window, object: ObjectId) -> egui::Context {
+    let path = current(w);
+    let editor = &mut w.creates.sketch.fillets;
+    assert!(editor.begin_radius(
+        &path,
+        w.scene.edit_source.as_ref().expect("accepted source"),
+        object
+    ));
+    editor.set_session(true, true, w.sessions.dirty());
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, editor, false);
+    }
+    let bytes = fs::read(&path).expect("accepted bytes");
+    click(&ctx, editor, "Apply radius");
+    assert!(editor.take_apply_request().is_none());
+    assert_eq!(fs::read(path).expect("untouched document"), bytes);
+    ctx
+}
+
+fn choose(w: &mut Window, ctx: &egui::Context, endpoint: EntityReference) -> Result<()> {
+    let scene = w.picture(&current(w))?;
+    let picture = &scene.snapshot;
+    let vertex = (0..picture.vertex_count()).filter_map(|i| picture.vertex_of(0, i))
+        .find(|v| matches!(scene.vertices.of(*v, picture), [m] if m.digest == endpoint.meaning.digest && m.producer == endpoint.meaning.producer))
+        .expect("visible endpoint of the original edge");
+    let v = Some(version(w));
+    let editor = &mut w.creates.sketch.fillets;
+    editor.set_selected(None);
+    editor.update_vertex(
+        v,
+        v,
+        ferritecad_viewport::Marked::Vertex(vertex),
+        &scene.vertices,
+        picture,
+    );
+    click(ctx, editor, "Use selected vertex");
+    editor.update_vertex(
+        v,
+        v,
+        ferritecad_viewport::Marked::Nothing,
+        &scene.vertices,
+        picture,
+    );
+    Ok(())
+}
+
+fn peer(src: &Path, dst: &Path, changes: &[EditChange], code: i32) -> Result<serde_json::Value> {
+    let input = dst.with_extension("json");
+    fs::write(
+        &input,
+        ferritecad_fixtures::edit_request_json(changes).to_string(),
+    )?;
+    let version = Document::open_read_only(src)?.content_version()?;
+    let answer = Command::new(crate::creates::tests::ferritecad())
+        .arg("edit")
+        .arg(src)
+        .arg("--expect-version")
+        .arg(version.to_string())
+        .arg("--request")
+        .arg(input)
+        .arg("-o")
+        .arg(dst)
+        .arg("--json")
+        .output()?;
+    assert_eq!(answer.status.code(), Some(code), "{answer:?}");
+    assert_eq!(dst.exists(), code == 0);
+    Ok(serde_json::from_slice(&answer.stdout).expect("CLI result"))
+}
+
+// The B edge runs along Y at x = 0, z = 10. Its two contacts on
+// the x = 0 face distinguish the directions even at equal volume.
+fn cold(
+    path: &Path,
+    object: ObjectId,
+    radii: [f64; 2],
+) -> Result<(
+    ferritecad_document::Fillet,
+    Vec<ferritecad_topology::generative::Name>,
+)> {
+    let doc = Document::open_read_only(path)?;
+    let ObjectPayload::Fillet(fillet) = doc.object(object)?.expect("saved feature").payload else {
+        panic!("expected Fillet")
+    };
+    let mut kernel = OcctKernel::new()?;
+    let built = ferritecad_eval::rebuild_cold(&doc, &mut kernel, &OperationContext::default())?;
+    assert!(built.all_built(), "{:?}", built.report());
+    let shape = built.shape(object).expect("built fillet");
+    let loss = 24000. - kernel.shape_stats(shape)?.1;
+    let expected = removed(40., radii[0], radii[1]);
+    assert!(
+        (loss - expected).abs() <= 1e-6 * expected,
+        "{loss} vs {expected}"
+    );
+    let mut points = Vec::new();
+    for vertex in kernel.shape_topology(shape)?.entities(SubShapeKind::Vertex) {
+        points.push(kernel.vertex_point(vertex)?);
+    }
+    for (y, radius) in [0., 40.].into_iter().zip(radii) {
+        assert!(
+            points.iter().any(|p| p.x.abs() < 1e-7
+                && (p.y - y).abs() < 1e-7
+                && (p.z - 10. + radius).abs() < 1e-7),
+            "{points:?}"
+        );
+    }
+    let names = built.topology().features[&object]
+        .bindings
+        .keys()
+        .copied()
+        .collect();
+    built.release_all(&mut kernel);
+    Ok((fillet, names))
+}
+
+fn compare(
+    w: &mut Window,
+    dst: &Path,
+    request: EditRequest,
+    expected: EditChange,
+    radii: [f64; 2],
+) -> Result<()> {
+    let object = expected.object();
+    peer(&current(w), dst, &[expected], 0)?;
+    assert!(apply(w, request));
+    let (window, names) = cold(&current(w), object, radii)?;
+    let (cli, cli_names) = cold(dst, object, radii)?;
+    assert_eq!(window.previous, cli.previous);
+    assert_eq!(window.radius_mm, cli.radius_mm);
+    assert_eq!(window.edges.len(), 1);
+    assert_eq!(window.edges[0].meaning, cli.edges[0].meaning);
+    let endpoints =
+        |f: ferritecad_document::Fillet| f.variable.map(|v| (v.start.meaning, v.end_radius_mm));
+    assert_eq!(endpoints(window), endpoints(cli));
+    assert_eq!(names, cli_names);
+    Ok(())
+}
+
+#[test]
+fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("box.fcad");
+    let Stock {
+        doc, edge, start, ..
+    } = stock(&path, Unit::Millimeter, "B")?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let scene = w.picture(&path)?;
+    let picture = &scene.snapshot;
+    let mut edges = (0..picture.edge_count())
+        .filter_map(|i| picture.edge_of(0, i))
+        .filter_map(|e| {
+            crate::edge_selection::Kind::Edge
+                .pick(
+                    Some(version(&w)),
+                    Some(version(&w)),
+                    Some(scene.edges.of(e, picture)),
+                )
+                .ok()
+        })
+        .collect::<Vec<_>>();
+    let first = edges.remove(
+        edges
+            .iter()
+            .position(|e| e.reference.meaning == edge.meaning)
+            .expect("box edge"),
+    );
+    let editor = &mut w.creates.sketch.fillets;
+    assert!(editor.begin_selected(
+        &path,
+        w.scene.edit_source.as_ref().expect("source"),
+        id(2),
+        Some(first)
+    ));
+    editor.set_add(true);
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, editor, false);
+    }
+    radius(&ctx, editor, "1");
+    click(&ctx, editor, "Variable radius");
+    choose(&mut w, &ctx, start)?;
+    let editor = &mut w.creates.sketch.fillets;
+    enter(&ctx, editor, "End radius (mm):", "4");
+    editor.set_selected(Some(Ok(edges[0].clone())));
+    click(&ctx, editor, "Add selected edge");
+    click(&ctx, editor, "Add fillet");
+    let request = editor.take_add_request().expect("owner judges two edges");
+    let mut invalid = add(edge, 1., Some(variable(start, 4.)));
+    if let EditChange::AddFeature {
+        feature: FeatureAddition::Fillet { edges: list, .. },
+        ..
+    } = &mut invalid
+    {
+        list.push(edges[0].reference);
+    }
+    let before = version(&w);
+    let refusal = peer(&path, &dir.path().join("refused.fcad"), &[invalid], 2)?;
+    assert!(!apply(&mut w, request));
+    assert_eq!(version(&w), before);
+    let shown = format!(
+        "Could not apply the change: {}",
+        refusal["error"]["message"].as_str().expect("refusal")
+    );
+    assert_eq!(w.sessions.status, shown);
+    let editor = &mut w.creates.sketch.fillets;
+    editor.set_outcome(&w.sessions.status);
+    assert!(painted(&frame(&ctx, editor, false), &shown));
+    click(&ctx, editor, "Remove edge");
+    click(&ctx, editor, "Remove edge");
+    editor.set_selected(Some(Ok(PickedEntity {
+        reference: edge,
+        description: String::new(),
+    })));
+    click(&ctx, editor, "Add selected edge");
+    click(&ctx, editor, "Add fillet");
+    let req = editor.take_add_request().expect("corrected request");
+    let mut expected = add(edge, 1., Some(variable(start, 4.)));
+    if let EditChange::AddFeature { object, name, .. } = &mut expected {
+        *object = req.changes[0].object();
+        *name = Some("Fillet".into());
+    }
+    compare(
+        &mut w,
+        &dir.path().join("rounded.fcad"),
+        req,
+        expected,
+        [1., 4.],
+    )
+}
+
+#[test]
+fn native_saved_fillet_switches_ends_and_modes_like_cli() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("saved.fcad");
+    let Stock {
+        mut doc,
+        edge,
+        start,
+        end,
+    } = stock(&path, Unit::Millimeter, "B")?;
+    doc.write_changes(&[
+        add(edge, 1., None),
+        EditChange::SetRollback {
+            object: id(2),
+            feature: Some(id(3)),
+        },
+    ])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    for (i, endpoint, radii) in [
+        (0, Some(start), [1., 4.]),
+        (1, Some(end), [4., 1.]),
+        (2, None, [1., 1.]),
+    ] {
+        let ctx = edit(&mut w, id(7));
+        if i != 1 {
+            click(&ctx, &mut w.creates.sketch.fillets, "Variable radius");
+        }
+        if let Some(vertex) = endpoint {
+            choose(&mut w, &ctx, vertex)?;
+        }
+        let editor = &mut w.creates.sketch.fillets;
+        if i == 0 {
+            enter(&ctx, editor, "End radius (mm):", "4");
+        }
+        click(&ctx, editor, "Apply radius");
+        let request = editor.take_apply_request().expect("changed radius");
+        let expected = EditChange::SetFilletVariable {
+            object: id(7),
+            variable: endpoint.map(|v| variable(v, 4.)),
+        };
+        compare(
+            &mut w,
+            &dir.path().join(format!("peer-{i}.fcad")),
+            request,
+            expected,
+            radii,
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn native_edit_end_only_keeps_both_the_start_formula_and_reference() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("formula.fcad");
+    let Stock {
+        mut doc,
+        edge,
+        start,
+        ..
+    } = stock(&path, Unit::Millimeter, "B")?;
+    let mut initial = add(edge, 1., Some(variable(start, 3.)));
+    let formula = Expression::new("0.5 mm + 0.5 mm", 1.)?;
+    if let EditChange::AddFeature {
+        feature: FeatureAddition::Fillet { radius_mm, .. },
+        ..
+    } = &mut initial
+    {
+        *radius_mm = formula.clone();
+    }
+    doc.write_changes(&[initial])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let ctx = edit(&mut w, id(7));
+    let editor = &mut w.creates.sketch.fillets;
+    assert!(painted(&frame(&ctx, editor, false), "0.5 mm + 0.5 mm"));
+    enter(&ctx, editor, "End radius (mm):", "3.000");
+    click(&ctx, editor, "Apply radius");
+    assert!(editor.take_apply_request().is_none());
+    enter(&ctx, editor, "End radius (mm):", "4");
+    click(&ctx, editor, "Apply radius");
+    let req = editor.take_apply_request().expect("new end radius");
+    let expected = EditChange::constant(id(7), ExpressionSlot::FilletEndRadius, 4.)?;
+    assert_eq!(req.changes, std::slice::from_ref(&expected));
+    compare(
+        &mut w,
+        &dir.path().join("peer.fcad"),
+        req,
+        expected,
+        [1., 4.],
+    )?;
+    let (saved, _) = cold(&current(&w), id(7), [1., 4.])?;
+    assert_eq!(saved.radius_mm, formula);
+    assert_eq!(saved.variable.expect("variable radius").start, start);
+    Ok(())
+}
+
+#[test]
+fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
+    let (_dir, path, source) = session_apply::fixture(1);
+    let selected = session_apply::selected(&source, 0);
+    let edge = crate::feature_tests::fixture_corner(&source, [33., 3.25]).reference;
+    let start = EntityReference::new(ferritecad_document::ReferenceMeaning {
+        kind: ferritecad_document::EntityKind::Vertex,
+        ..edge.meaning
+    });
+    let end = Expression::new("2 mm + 2 mm", 4.)?;
+    let mut document = Document::open(&path)?;
+    document.write_changes(&[EditChange::SetFilletVariable {
+        object: selected.feature,
+        variable: Some(VariableFillet {
+            start,
+            end_radius_mm: end.clone(),
+        }),
+    }])?;
+    let source = ExtrudeEditSource::read(&document)?;
+    document.close()?;
+    let original = fs::read(&path)?;
+    let ctx = egui::Context::default();
+    let e = &mut Editor::default();
+    assert!(e.begin_radius(&path, &source, selected.feature));
+    e.set_session(true, true, false);
+    for _ in 0..3 {
+        frame(&ctx, e, false);
+    }
+    e.set_outcome("Saved the document.");
+    let before = frame(&ctx, e, false);
+    assert!(painted(&before, "2 mm + 2 mm"));
+    let toggle = find(&before, "Variable radius").expect("checkbox");
+    click(&ctx, e, "Variable radius");
+    let after = frame(&ctx, e, false);
+    assert!(!painted(&after, "Saved the document."));
+    assert_eq!(find(&after, "Variable radius"), Some(toggle));
+    click(&ctx, e, "Variable radius");
+    e.vertex = Some(Ok(PickedEntity {
+        reference: EntityReference::new(start.meaning),
+        description: String::new(),
+    }));
+    click(&ctx, e, "Use selected vertex");
+    click(&ctx, e, "Apply radius");
+    assert!(e.take_apply_request().is_none());
+    assert_eq!(fs::read(&path)?, original);
+    let other = EntityReference::new(ferritecad_document::ReferenceMeaning {
+        digest: ferritecad_types::ContentHash::of_bytes(b"other end"),
+        ..start.meaning
+    });
+    e.vertex = Some(Ok(PickedEntity {
+        reference: other,
+        description: String::new(),
+    }));
+    click(&ctx, e, "Use selected vertex");
+    click(&ctx, e, "Apply radius");
+    let expected = EditChange::SetFilletVariable {
+        object: selected.feature,
+        variable: Some(VariableFillet {
+            start: other,
+            end_radius_mm: end,
+        }),
+    };
+    assert_eq!(
+        e.take_apply_request().expect("new start only").changes,
+        std::slice::from_ref(&expected)
+    );
+    click(&ctx, e, "Confirm draft number");
+    click(&ctx, e, "Save radius copy…");
+    assert_eq!(
+        e.take_radius_request().expect("confirmed copy").changes,
+        [expected]
+    );
+    Ok(())
+}
