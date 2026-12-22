@@ -72,6 +72,7 @@ impl Settings {
 
 #[derive(Debug)]
 struct Form {
+    new_feature: ObjectId,
     path: PathBuf,
     version: DocumentVersion,
     target: Target,
@@ -101,7 +102,8 @@ impl Form {
         };
         match &self.target {
             Target::Add(target) => match &self.settings {
-                Settings::Draft(pull) => target.addition(
+                Settings::Draft(pull) => target.addition_for(
+                    self.new_feature,
                     FeatureAddition::Draft {
                         faces: self.faces(),
                         plane: pull.plane()?,
@@ -110,7 +112,8 @@ impl Form {
                     },
                     "Draft",
                 ),
-                Settings::Shell { direction, .. } => target.addition(
+                Settings::Shell { direction, .. } => target.addition_for(
+                    self.new_feature,
                     FeatureAddition::Shell {
                         direction: *direction,
                         faces: self.faces(),
@@ -189,6 +192,16 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn preview(&self) -> Option<Result<crate::sessions::preview::Request>> {
+        let form = self.form.as_ref()?;
+        Some(
+            form.changes()
+                .map(|changes| crate::sessions::preview::Request {
+                    expected: form.version,
+                    changes,
+                }),
+        )
+    }
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
@@ -274,6 +287,7 @@ impl Editor {
             }
         };
         self.form = Some(Form {
+            new_feature: ObjectId::new(),
             path: path.into(),
             version: source.version,
             target,

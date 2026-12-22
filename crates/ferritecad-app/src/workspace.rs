@@ -456,6 +456,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             {
                 sections.sketch.patterns.draw(
                     ui,
+                    &mut sections.sketch.preview,
                     source,
                     navigation.selected,
                     sections.creating || sections.edits.running(),

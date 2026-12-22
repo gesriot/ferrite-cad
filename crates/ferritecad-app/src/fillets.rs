@@ -23,6 +23,7 @@ struct Typed {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    new_feature: ObjectId,
     body_label: String,
     labels: crate::edge_selection::Labels,
     source: PathBuf,
@@ -50,9 +51,9 @@ impl Draft {
         if typed.variable.enabled && !typed.edges.is_empty() {
             // The owner reports invalid edge counts and endpoint relationships
             // through the same transaction as the CLI.
-            Ok(target.add_change(feature, "Fillet"))
+            Ok(target.add_change(self.new_feature, feature, "Fillet"))
         } else {
-            target.addition(feature, "Fillet")
+            target.addition_for(self.new_feature, feature, "Fillet")
         }
     }
 }
@@ -287,6 +288,7 @@ impl Editor {
             ..Default::default()
         };
         self.draft = Some(Draft {
+            new_feature: ObjectId::new(),
             body_label: source.body_label(body),
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
@@ -336,7 +338,12 @@ impl Editor {
         }
     }
 
-    fn draw_radius(&mut self, ui: &mut egui::Ui, running: bool) {
+    fn draw_radius(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        preview: &mut crate::sketch::Preview,
+    ) {
         let Some(draft) = &mut self.radius else {
             return;
         };
@@ -454,6 +461,7 @@ impl Editor {
                         "To pick a hidden endpoint, roll back to the preceding feature first.",
                     );
                 }
+                preview.changes(ui, draft.version, draft.changes());
                 if !self.outcome.is_empty() && !self.dismissed {
                     ui.label(format!("Document: {}", self.outcome));
                 }
@@ -473,9 +481,14 @@ impl Editor {
         }
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        preview: &mut crate::sketch::Preview,
+    ) {
         if self.radius.is_some() {
-            self.draw_radius(ui, running);
+            self.draw_radius(ui, running, preview);
             return;
         }
         let Some(draft) = &mut self.draft else {
@@ -599,6 +612,7 @@ impl Editor {
                         ui.small("Confirm the draft edge and radius before saving a copy.");
                     }
                 });
+                preview.changes(ui, draft.version, draft.fillet(&draft.typed));
                 if !self.outcome.is_empty() && !self.dismissed {
                     ui.label(format!("Document: {}", self.outcome));
                 }
@@ -684,7 +698,7 @@ pub(crate) mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| e.draw(ui, running),
+            |ui| e.draw(ui, running, &mut Default::default()),
         );
         o.textures_delta.clear();
         o

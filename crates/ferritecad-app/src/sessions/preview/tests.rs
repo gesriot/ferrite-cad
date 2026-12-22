@@ -38,6 +38,9 @@ pub(crate) fn compute(w: &mut Window, ui: &mut Ui) -> Option<RenderSnapshot> {
 
 /// Uses the same widgets and owner as Apply, including a real Cancel click.
 pub(crate) fn cancel_changed(w: &mut Window, ui: &mut Ui) {
+    cancel_using(w, ui, "Cancel");
+}
+pub(crate) fn cancel_using(w: &mut Window, ui: &mut Ui, cancel: &str) {
     let source = w.sessions.export_source().expect("accepted");
     let path = w.sessions.logical_path().expect("file").to_owned();
     let bytes = std::fs::read(&path).expect("file");
@@ -62,7 +65,7 @@ pub(crate) fn cancel_changed(w: &mut Window, ui: &mut Ui) {
     );
     assert_eq!(std::fs::read(source.path()).expect("preview"), private);
     assert_eq!(std::fs::read(&path).expect("preview"), bytes);
-    ui.press(w, "Cancel", true);
+    ui.press(w, cancel, true);
     ui.settle(w);
     assert!(ui.preview.is_none());
     w.sessions
@@ -279,5 +282,34 @@ fn preview_upload_failure_leaves_the_accepted_scene_and_can_retry() -> Result<()
     ready(&mut w, 21.);
     assert_eq!(version(&w), accepted);
     assert!(!w.sessions.dirty());
+    Ok(())
+}
+
+#[test]
+fn preview_cut_cancel() -> ferritecad_types::Result<()> {
+    if !crate::feature_parity::native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    plate(&path, 10.);
+    let mut w = open(&path, Drawn::Native);
+    let source = w.scene.edit_source.as_ref().expect("source");
+    assert!(
+        w.creates
+            .sketch
+            .cuts
+            .begin(&path, source, source.cut_bodies[0].body)
+    );
+    let mut ui = Ui::new(&mut w);
+    for (label, value) in [
+        ("Centre X (mm):", "20"),
+        ("Centre Y (mm):", "20"),
+        ("Radius (mm):", "4"),
+        ("Depth (mm):", "5"),
+    ] {
+        ui.type_beside(&mut w, label, value);
+    }
+    cancel_using(&mut w, &mut ui, "Cancel cut draft");
     Ok(())
 }

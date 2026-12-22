@@ -3439,7 +3439,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let (dialog_failure, path_entry) = self.dialogs.view();
                 self.sessions
                     .preview_note()
-                    .clone_into(&mut sketch.preview_note);
+                    .clone_into(&mut sketch.preview.note);
                 match live.draw(
                     &mut self.input,
                     self.sessions.shown_preview(),

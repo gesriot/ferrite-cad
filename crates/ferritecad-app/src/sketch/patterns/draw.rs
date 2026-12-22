@@ -149,6 +149,7 @@ impl Editor {
     pub(crate) fn draw(
         &mut self,
         ui: &mut egui::Ui,
+        preview: &mut crate::sketch::Preview,
         source: &Source,
         selected: Option<ModelKey>,
         running: bool,
@@ -174,7 +175,6 @@ impl Editor {
                             }
                         });
                     ui.horizontal(|ui| {
-                        // Only allocate a fresh feature identity on a click.
                         let edit =
                             matches!(form.target, Target::Edit { .. }).then(|| form.changes());
                         let changed = !matches!(&edit, Some(Ok(changes)) if changes.is_empty());
@@ -203,6 +203,7 @@ impl Editor {
                         cancel = ui.button("Cancel").clicked();
                     });
                 });
+                preview.changes(ui, form.version, form.changes());
                 egui::ScrollArea::vertical()
                     .id_salt("pattern messages")
                     .max_height(height * 0.2)

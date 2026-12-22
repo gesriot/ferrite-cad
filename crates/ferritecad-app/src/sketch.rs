@@ -14,8 +14,7 @@ pub(crate) mod patterns;
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
-    preview_off: bool,
-    pub(crate) preview_note: String,
+    pub(crate) preview: Preview,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) holes: crate::holes::Editor,
@@ -212,31 +211,22 @@ impl Editor {
         ui: &mut egui::Ui,
         idle: bool,
     ) -> Option<crate::sessions::preview::Request> {
-        let Some(draft) = self.sweeps.preview() else {
-            self.preview_off = false;
-            return None;
-        };
-        let mut enabled = !self.preview_off;
-        ui.checkbox(&mut enabled, "Preview");
-        self.preview_off = !enabled;
-        if !idle || !enabled {
-            return None;
+        if let Some(draft) = self
+            .sweeps
+            .preview()
+            .or_else(|| self.holes.preview())
+            .or_else(|| self.shells.preview())
+        {
+            self.preview.draw(ui, draft);
+        } else if !self.patterns.active()
+            && !self.cuts.active()
+            && !self.fillets.active()
+            && !self.chamfers.active()
+        {
+            self.preview = Preview::default();
         }
-        match draft {
-            Ok(input) if input.changes.is_empty() => None,
-            Ok(input) => {
-                if !self.preview_note.is_empty() {
-                    ui.label(&self.preview_note);
-                }
-                Some(input)
-            }
-            Err(error) => {
-                ui.label(format!("Preview unavailable: {error}"));
-                None
-            }
-        }
+        self.preview.input.take().filter(|_| idle)
     }
-
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
         if self.shells.active() {
             self.shells.draw(ui, running, outcome);
@@ -256,17 +246,64 @@ impl Editor {
         }
         if self.cuts.active() {
             self.cuts.set_outcome(outcome);
-            self.cuts.draw(ui, running);
+            self.cuts.draw(ui, running, &mut self.preview);
             return;
         }
         if self.fillets.active() {
             self.fillets.set_outcome(outcome);
-            self.fillets.draw(ui, running);
+            self.fillets.draw(ui, running, &mut self.preview);
             return;
         }
         if self.chamfers.active() {
             self.chamfers.set_outcome(outcome);
-            self.chamfers.draw(ui, running);
+            self.chamfers.draw(ui, running, &mut self.preview);
+        }
+    }
+}
+
+/// Shared by the sidebar and floating editors. The form supplies the current
+/// transaction inside its own layout, after reading this frame's controls.
+#[derive(Default, Debug)]
+pub(crate) struct Preview {
+    off: bool,
+    pub(crate) note: String,
+    input: Option<crate::sessions::preview::Request>,
+}
+impl Preview {
+    pub(crate) fn changes(
+        &mut self,
+        ui: &mut egui::Ui,
+        expected: ferritecad_document::DocumentVersion,
+        changes: ferritecad_types::Result<Vec<ferritecad_document::EditChange>>,
+    ) {
+        self.draw(
+            ui,
+            changes.map(|changes| crate::sessions::preview::Request { expected, changes }),
+        );
+    }
+    fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        draft: ferritecad_types::Result<crate::sessions::preview::Request>,
+    ) {
+        let mut enabled = !self.off;
+        ui.checkbox(&mut enabled, "Preview");
+        self.off = !enabled;
+        self.input = None;
+        if !enabled {
+            return;
+        }
+        match draft {
+            Ok(input) if input.changes.is_empty() => {}
+            Ok(input) => {
+                if !self.note.is_empty() {
+                    ui.label(&self.note);
+                }
+                self.input = Some(input);
+            }
+            Err(error) => {
+                ui.label(format!("Preview unavailable: {error}"));
+            }
         }
     }
 }

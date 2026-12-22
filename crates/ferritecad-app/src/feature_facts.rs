@@ -40,12 +40,26 @@ impl CircularCut {
             radius: self.radius_mm,
         })
     }
+    #[cfg(test)]
     pub fn additions(self, target: &CutTarget) -> Result<Vec<EditChange>> {
-        let sketch = ObjectId::new();
+        self.additions_for(
+            target,
+            ObjectId::new(),
+            StableEntityId::new(),
+            ObjectId::new(),
+        )
+    }
+    pub fn additions_for(
+        self,
+        target: &CutTarget,
+        sketch: ObjectId,
+        circle: StableEntityId,
+        feature_id: ObjectId,
+    ) -> Result<Vec<EditChange>> {
         let payload = Sketch {
             plane: target.plane,
             curves: vec![SketchCurve {
-                id: StableEntityId::new(),
+                id: circle,
                 construction: false,
                 geometry: self.geometry()?,
             }],
@@ -69,7 +83,7 @@ impl CircularCut {
                 sketch: payload,
             },
             EditChange::AddFeature {
-                object: ObjectId::new(),
+                object: feature_id,
                 body: target.body,
                 name: Some("Cut".into()),
                 feature,
@@ -165,15 +179,29 @@ pub(crate) struct EdgeChoice {
     pub refusal: Option<String>,
 }
 impl EdgeTarget {
+    #[cfg(test)]
     pub fn addition(&self, feature: FeatureAddition, name: &str) -> Result<Vec<EditChange>> {
+        self.addition_for(ObjectId::new(), feature, name)
+    }
+    pub fn addition_for(
+        &self,
+        object: ObjectId,
+        feature: FeatureAddition,
+        name: &str,
+    ) -> Result<Vec<EditChange>> {
         feature
             .payload(Some(self.previous_feature))?
             .to_storage_bytes()?;
-        Ok(self.add_change(feature, name))
+        Ok(self.add_change(object, feature, name))
     }
-    pub fn add_change(&self, feature: FeatureAddition, name: &str) -> Vec<EditChange> {
+    pub fn add_change(
+        &self,
+        object: ObjectId,
+        feature: FeatureAddition,
+        name: &str,
+    ) -> Vec<EditChange> {
         vec![EditChange::AddFeature {
-            object: ObjectId::new(),
+            object,
             body: self.body,
             name: Some(name.into()),
             feature,

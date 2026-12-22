@@ -6,7 +6,7 @@ use ferritecad_document::{
     HoleHead, HoleTip, ObjectPayload, ObjectRecord,
 };
 use ferritecad_jobs::EditRequest;
-use ferritecad_types::{ObjectId, Result, display_degrees};
+use ferritecad_types::{CadError, ObjectId, Result, display_degrees};
 use ferritecad_ui::ModelKey;
 use std::path::{Path, PathBuf};
 
@@ -122,6 +122,7 @@ impl Field {
 
 #[derive(Debug)]
 struct Form {
+    new_feature: ObjectId,
     path: PathBuf,
     version: DocumentVersion,
     saved: Option<(ObjectId, Profile)>,
@@ -177,8 +178,10 @@ impl Form {
         let p = self.profile;
         let Some((object, original)) = self.saved else {
             return Ok(vec![EditChange::AddFeature {
-                object: ObjectId::new(),
-                body: self.body.expect("Apply requires a body"),
+                object: self.new_feature,
+                body: self
+                    .body
+                    .ok_or_else(|| CadError::input("Choose a body for the hole."))?,
                 name: Some(self.name.clone()),
                 feature: FeatureAddition::Hole {
                     sketch: self.sketch,
@@ -237,6 +240,16 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn preview(&self) -> Option<Result<crate::sessions::preview::Request>> {
+        let form = self.form.as_ref()?;
+        Some(
+            form.changes()
+                .map(|changes| crate::sessions::preview::Request {
+                    expected: form.version,
+                    changes,
+                }),
+        )
+    }
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
@@ -315,6 +328,7 @@ impl Editor {
         let saved = edit.map(|(row, p)| (row.0, p));
         let field = |slot, default| Field::new(source, saved.map(|s| s.0), slot, default);
         self.form = Some(Box::new(Form {
+            new_feature: ObjectId::new(),
             path: path.into(),
             version: source.version,
             saved,

@@ -429,3 +429,117 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn preview_fillet_refusal_recovers_then_cancel_and_apply() -> ferritecad_types::Result<()> {
+    if !crate::feature_parity::native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    use crate::sessions::preview::tests::{cancel_using, compute};
+    use crate::sketch_mode::tests::widgets::Ui;
+    let Stock { doc, edge, .. } = stock(&path, Unit::Millimeter, "B")?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let first = PickedEdge {
+        reference: edge,
+        description: "Top".into(),
+    };
+    let start = |w: &mut Window| {
+        assert!(w.creates.sketch.fillets.begin_selected(
+            &path,
+            w.scene.edit_source.as_ref().expect("source"),
+            id(2),
+            Some(first.clone())
+        ));
+        w.creates.sketch.fillets.set_add(true);
+    };
+    start(&mut w);
+    let mut ui = Ui::new(&mut w);
+    ui.type_beside(&mut w, "Radius (mm):", "2");
+    let two = compute(&mut w, &mut ui).expect("2 mm");
+    ui.type_value(&mut w, "2", "4");
+    assert_ne!(two, compute(&mut w, &mut ui).expect("4 mm"));
+    ui.type_value(&mut w, "4", "12");
+    assert!(compute(&mut w, &mut ui).is_none());
+    assert!(w.sessions.preview_note().starts_with("Preview failed:"));
+    assert!(w.sessions.shown_preview().is_none());
+    ui.type_value(&mut w, "12", "3");
+    cancel_using(&mut w, &mut ui, "Cancel fillet draft");
+    start(&mut w);
+    ui.type_beside(&mut w, "Radius (mm):", "3");
+    let three = compute(&mut w, &mut ui).expect("3 mm");
+    ui.press(&mut w, "Add fillet", true);
+    let req = w.creates.sketch.fillets.take_add_request().expect("add");
+    assert_eq!(
+        w.sessions.shown_preview().expect("shown").changes,
+        req.changes
+    );
+    let feature = req.changes[0].object();
+    let changes = req.changes.clone();
+    assert!(apply(&mut w, req));
+    assert_eq!(w.picture(&current(&w))?.snapshot, three);
+    crate::feature_parity::compare(
+        &mut w,
+        &path,
+        &changes,
+        feature,
+        7,
+        24000. - removed(40., 3., 3.),
+    )?;
+    Ok(())
+}
+
+#[test]
+fn preview_chamfer_cancel() -> ferritecad_types::Result<()> {
+    if !crate::feature_parity::native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    let Stock { doc, edge, .. } = stock(&path, Unit::Millimeter, "B")?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let pick = PickedEdge {
+        reference: edge,
+        description: "Top".into(),
+    };
+    assert!(w.creates.sketch.chamfers.begin_selected(
+        &path,
+        w.scene.edit_source.as_ref().expect("source"),
+        id(2),
+        Some(pick)
+    ));
+    let mut ui = crate::sketch_mode::tests::widgets::Ui::new(&mut w);
+    ui.type_beside(&mut w, "Distance (mm):", "2");
+    crate::sessions::preview::tests::cancel_using(&mut w, &mut ui, "Cancel chamfer draft");
+    Ok(())
+}
+
+#[test]
+fn preview_variable_end_radius_cancel() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("taper.fcad");
+    let Stock {
+        mut doc,
+        edge,
+        start,
+        ..
+    } = stock(&path, Unit::Millimeter, "B")?;
+    doc.write_changes(&[add(edge, 1., Some(variable(start, 3.)))])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    assert!(w.creates.sketch.fillets.begin_radius(
+        &path,
+        w.scene.edit_source.as_ref().expect("source"),
+        id(7)
+    ));
+    let mut ui = crate::sketch_mode::tests::widgets::Ui::new(&mut w);
+    ui.type_value(&mut w, "3", "4");
+    crate::sessions::preview::tests::cancel_using(&mut w, &mut ui, "Cancel radius draft");
+    Ok(())
+}

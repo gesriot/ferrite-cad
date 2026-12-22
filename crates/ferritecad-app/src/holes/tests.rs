@@ -393,3 +393,22 @@ fn native_tip_switch_keeps_formula_and_cancel_discards_profile() -> Result<()> {
     assert!(apply(&mut w, req), "{}", w.sessions.status);
     compare(&mut w, &path, &[expected], id(7), 8, 23756.816395)
 }
+
+#[test]
+fn preview_hole_cancel() -> ferritecad_types::Result<()> {
+    if !crate::feature_parity::native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    let mut w = Window::new(Drawn::Native, None);
+    let sketch = stock(&mut w, false)?;
+    assert!(w.save(SaveTarget::As(path)).published);
+    select(&mut w, sketch);
+    let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Hole…", false);
+    ui.press(&mut w, "Reversed", false);
+    ui.type_value(&mut w, "6", "8");
+    crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
+    Ok(())
+}
