@@ -2,7 +2,7 @@
 //! A point or circle rim owns its press until release or cancellation.
 use super::{
     Editor, Selection,
-    draft::{Draft, State, Tool, solve_message},
+    draft::{Draft, State, Tool},
     geometry, rules,
 };
 use ferritecad_document::{Point2, Sketch, SketchGeometry, SketchPointRef, SketchPointSelector};
@@ -100,7 +100,7 @@ impl Gesture {
         self.motion = match SketchDrag::begin_with_units(sketch, draft.sketch, point, draft.units) {
             Ok(drag) => Motion::Constrained(Box::new(drag)),
             Err(e) => {
-                draft.message = solve_message(e, &draft.name);
+                draft.refused(ferritecad_eval::SketchConflict::in_sketch(e, &draft.name));
                 Motion::Stationary
             }
         };
@@ -134,7 +134,7 @@ impl Gesture {
                     }
                     _ => unreachable!("only a selectable point or circle rim can own a drag"),
                 }
-                draft.message.clear();
+                draft.clear_message();
             }
             Motion::Constrained(drag) => {
                 #[cfg(test)]
@@ -142,9 +142,11 @@ impl Gesture {
                 match drag.move_to(target) {
                     Ok(solved) => {
                         draft.state.curves = solved.curves;
-                        draft.message.clear();
+                        draft.clear_message();
                     }
-                    Err(e) => draft.message = solve_message(e, &draft.name),
+                    Err(e) => {
+                        draft.refused(ferritecad_eval::SketchConflict::in_sketch(e, &draft.name))
+                    }
                 }
             }
             Motion::Armed | Motion::Stationary => {}
@@ -174,7 +176,7 @@ impl Gesture {
 pub(super) fn cancel(gesture: &mut Option<Gesture>, draft: &mut Draft) {
     if let Some(g) = gesture.take() {
         draft.state = g.before;
-        draft.message.clear();
+        draft.clear_message();
     }
 }
 

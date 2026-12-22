@@ -65,6 +65,7 @@ impl Draft {
         let seed = self.stored_drawing(&drawing, |s| {
             super::draft::solve_drawing(s, sketch, &self.name, units)
                 .map(|result| result.map(|(answer, _)| answer))
+                .map_err(|e| e.to_string())
         })?;
         // The last solve performed by edit_curve is the checked result. Keep
         // its drawing and report, and the stored seed separately for Finish.
