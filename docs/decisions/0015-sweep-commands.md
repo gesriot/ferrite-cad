@@ -6,6 +6,7 @@
 and the saved vertex, circle, annulus and constraint forms.
 The window creates sketches in the viewport and applies a sweep to the accepted sketch.
 [ADR 0020](0020-edit-saved-sweeps.md) uses the same form to edit a saved Extrude or Revolve.
+[ADR 0035](0035-operation-preview.md) supersedes the decision here to omit operation previews.
 
 ## Problem
 

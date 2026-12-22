@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# 33. Preview a pending edit in the active tab
+# 35. Preview a pending edit in the active tab
 
 **Status** accepted. Supersedes the preview decision in [ADR 15](0015-sweep-commands.md).
 

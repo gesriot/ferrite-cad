@@ -663,6 +663,19 @@ impl Translation {
                     radius: radius.value(),
                 },
             },
+            SketchConstraintRule::PointLineDistance {
+                point: at,
+                line: target,
+                side,
+                ref distance,
+            } => solver::Constraint::PointLineDistance {
+                point: point(at)?,
+                line: line(target)?,
+                signed_distance: match side {
+                    ferritecad_document::LineSide::Left => distance.value(),
+                    ferritecad_document::LineSide::Right => -distance.value(),
+                },
+            },
             SketchConstraintRule::PointOnCurve { point: at, curve } => {
                 let point = point(at)?;
                 match round(curve) {
@@ -1179,6 +1192,7 @@ fn rule_name(rule: &SketchConstraintRule) -> &'static str {
     match rule {
         SketchConstraintRule::Coincident { .. } => "coincident",
         SketchConstraintRule::Fixed { .. } => "fixed",
+        SketchConstraintRule::PointLineDistance { .. } => "point-line distance",
         SketchConstraintRule::Distance { .. } => "distance",
         SketchConstraintRule::Horizontal { .. } => "horizontal",
         SketchConstraintRule::Vertical { .. } => "vertical",

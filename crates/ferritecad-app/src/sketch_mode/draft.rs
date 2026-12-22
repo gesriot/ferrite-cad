@@ -75,6 +75,7 @@ pub(super) enum Tool {
     CenterArc,
     Trim,
     Extend,
+    Offset,
 }
 
 impl Tool {
@@ -89,6 +90,7 @@ impl Tool {
             Self::CenterArc => "Center arc",
             Self::Trim => "Trim",
             Self::Extend => "Extend",
+            Self::Offset => "Offset",
         }
     }
 }
@@ -234,7 +236,7 @@ impl Draft {
 
     pub fn click(&mut self, point: Point2) {
         match self.tool {
-            Tool::Select | Tool::Trim | Tool::Extend => {}
+            Tool::Select | Tool::Trim | Tool::Extend | Tool::Offset => {}
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
             Tool::Line => match self.pending {
                 Some(Pending::Line { first, last, sides }) => {
@@ -366,6 +368,42 @@ impl Draft {
                 SketchConstraintRule::Coincident { a: p, b: q }
                     if (p == a && q == b) || (p == b && q == a))
             });
+        }
+        // Two segments can already be parallel through other rules (e.g.
+        // two horizontals). Only add Parallel if it removes a freedom.
+        if matches!(rule, SketchConstraintRule::PointLineDistance { .. })
+            && matches!(
+                next.selected.as_slice(),
+                [Selection::Curve(_), Selection::Curve(_)]
+            )
+            && let Ok(parallel) = Button::Parallel.rule(&next.curves, &next.selected, true)
+        {
+            let pair = SketchConstraint {
+                id: StableEntityId::new(),
+                rule: parallel,
+            };
+            if let Some(before) = &next.report {
+                let mut probe = Sketch {
+                    plane: self.planes[self.plane].id,
+                    curves: next.curves.clone(),
+                    constraints: next.constraints.clone(),
+                };
+                probe.constraints.push(pair.clone());
+                match solve_drawing(&probe, self.sketch, &self.name, self.units) {
+                    Ok(Some((_, after)))
+                        if after.degrees_of_freedom() < before.degrees_of_freedom() =>
+                    {
+                        next.constraints.push(pair)
+                    }
+                    Err(error) => {
+                        self.message = error;
+                        return;
+                    }
+                    _ => {}
+                }
+            } else {
+                next.constraints.push(pair);
+            }
         }
         next.constraints.push(SketchConstraint { id, rule });
         if button == Button::Diameter {
@@ -618,7 +656,9 @@ pub(super) fn dimension(
     use ferritecad_document::{ExpressionSlot as S, SketchConstraintRule as R};
     let constraint = c.id;
     match &c.rule {
-        R::Distance { distance, .. } => Some((S::Distance { constraint }, distance)),
+        R::Distance { distance, .. } | R::PointLineDistance { distance, .. } => {
+            Some((S::Distance { constraint }, distance))
+        }
         R::Radius { radius, .. } => Some((S::Radius { constraint }, radius)),
         R::DirectedAngle { angle, .. } => Some((S::DirectedAngle { constraint }, angle)),
         _ => None,

@@ -216,6 +216,15 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::ExtendCurve { sketch, curve, end } => json!({
             "kind":"extend_curve","sketch":sketch,"curve":curve,"end":end,
         }),
+        EditChange::OffsetCurves {
+            sketch,
+            curves,
+            distance,
+            side,
+        } => json!({
+            "kind":"offset_curves", "sketch":sketch,"curves":curves,
+            "distance":{"value":distance,"unit":"mm"},"side":side,
+        }),
         EditChange::RemoveCurve { sketch, curve } => json!({
             "kind":"remove_curve", "sketch":sketch, "curve":curve,
         }),
