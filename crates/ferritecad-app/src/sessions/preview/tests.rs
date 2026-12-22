@@ -2,7 +2,7 @@
 use super::*;
 use crate::sessions::tests::tabs::{Drawn, Window, plate};
 use crate::sketch_mode::tests::{
-    widgets::Ui,
+    widgets::{Ui, text},
     window::{apply, open, version},
 };
 use ferritecad_document::{Document, ExpressionSlot};
@@ -261,6 +261,36 @@ fn preview_lifetime_follows_the_active_tab_and_never_records_recovery() -> Resul
     w.sessions.stop_all();
     assert!(w.sessions.trial.is_none());
     Ok(())
+}
+
+#[test]
+fn preview_reports_a_calculation_only_after_one_is_scheduled() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("plate.fcad");
+    plate(&path, 10.);
+    let mut w = open(&path, Drawn::Mock);
+    let shown = |w: &Window| {
+        let input = height(w, 20.);
+        let mut out = egui::Context::default().run_ui(Default::default(), |ui| {
+            w.sessions.preview_feedback().draw(ui, &input);
+        });
+        out.textures_delta.clear();
+        text(&out)
+    };
+    w.sessions.hold_stale_draft();
+    let input = height(&w, 20.);
+    let now = Instant::now();
+    assert!(
+        w.sessions
+            .preview(Some(input), now, |_, _| panic!("stale"))
+            .is_none()
+    );
+    assert!(shown(&w).is_empty());
+    w.sessions.release_stale_draft();
+    let input = height(&w, 20.);
+    let deadline = w.sessions.preview(Some(input), now, |_, _| panic!("early"));
+    assert!(deadline.is_some());
+    assert_eq!(shown(&w), ["Calculating preview…"]);
 }
 
 #[test]
