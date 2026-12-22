@@ -194,7 +194,8 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
             ModelEdit::Sketch,
             ModelEdit::Extrude,
             ModelEdit::Revolve,
-            ModelEdit::Loft
+            ModelEdit::Loft,
+            ModelEdit::Helix
         ]
     );
     let accepted = w

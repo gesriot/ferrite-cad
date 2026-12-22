@@ -47,6 +47,22 @@ pub(crate) fn compare(
     expected_faces: u64,
     expected_volume: f64,
 ) -> Result<()> {
+    compare_shapes(w, source, changes, feature, expected_faces, |volume| {
+        assert!(
+            (volume - expected_volume).abs() < 1e-6,
+            "{volume} vs {expected_volume}"
+        );
+    })
+}
+
+pub(crate) fn compare_shapes(
+    w: &mut Window,
+    source: &Path,
+    changes: &[EditChange],
+    feature: ObjectId,
+    expected_faces: u64,
+    check_volume: impl Fn(f64),
+) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let saved = dir.path().join("window.fcad");
     let peer = dir.path().join("peer.fcad");
@@ -71,10 +87,7 @@ pub(crate) fn compare(
             .collect::<BTreeSet<_>>();
         built.release_all(&mut kernel);
         assert_eq!(faces, expected_faces);
-        assert!(
-            (volume - expected_volume).abs() < 1e-6,
-            "{volume} vs {expected_volume}"
-        );
+        check_volume(volume);
         Ok((volume, names))
     };
     let (volume, names) = measure(&window)?;

@@ -28,7 +28,9 @@ edge, check **Variable radius**, pick the start vertex and choose **Use
 selected vertex**. Set **End radius** at the other end. The same controls
 appear in **Edit Fillet radius…**.
 
-With a single sketch and nothing selected, **Extrude…** and **Revolve…** use that sketch directly.
+With a single sketch and nothing selected, **Extrude…**, **Revolve…** and
+[**Helix…**](helix.md) use that sketch directly. For a Helix, set the axis,
+pitch, turns and direction in the form.
 
 For [**Loft…**](loft.md), select the first sketch. Add the other sections
 in the tree or the form, then check their order before applying.

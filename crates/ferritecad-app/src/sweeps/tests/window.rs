@@ -352,12 +352,14 @@ fn open_polyline_keeps_sweep_commands_disabled_with_the_accepted_complete_reason
             ModelEdit::Extrude,
             ModelEdit::Revolve,
             ModelEdit::Loft,
+            ModelEdit::Helix,
         ]
     );
     for (edit, kind) in [
         (ModelEdit::Extrude, Kind::Extrude),
         (ModelEdit::Revolve, Kind::Revolve),
         (ModelEdit::Loft, Kind::Loft),
+        (ModelEdit::Helix, Kind::Helix),
     ] {
         assert_eq!(
             commands::bar::tests::sweep(&w, row, Ok(commands::Access::Idle), edit),
@@ -846,7 +848,11 @@ fn native_failed_sketch_offers_drawing_repair_but_no_sweep_commands() {
             .into_iter()
             .filter(|c| matches!(
                 c,
-                ModelEdit::Sketch | ModelEdit::Extrude | ModelEdit::Revolve | ModelEdit::Loft
+                ModelEdit::Sketch
+                    | ModelEdit::Extrude
+                    | ModelEdit::Revolve
+                    | ModelEdit::Loft
+                    | ModelEdit::Helix
             ))
             .collect::<Vec<_>>(),
         vec![ModelEdit::Sketch]
@@ -905,5 +911,7 @@ fn untouched(w: &mut Window, ui: &mut Ui) {
     assert_eq!(std::fs::read(path).expect("unchanged"), bytes);
 }
 
+#[path = "helix.rs"]
+mod helix;
 #[path = "loft.rs"]
 mod loft;

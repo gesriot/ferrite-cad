@@ -29,6 +29,10 @@ pub enum ModelEdit {
     Loft,
     /// Edit a saved Loft, including one that failed to build.
     EditLoft,
+    /// Sweep a profile along a helix.
+    Helix,
+    /// Edit a saved Helix, including one that failed to build.
+    EditHelix,
     /// Create an extrusion from the accepted sketch profile.
     Extrude,
     /// Create a revolution from the accepted sketch profile.
@@ -69,6 +73,8 @@ impl ModelEdit {
             Self::Sketch => "Edit sketch…",
             Self::Loft => "Loft…",
             Self::EditLoft => "Edit Loft…",
+            Self::Helix => "Helix…",
+            Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",
             Self::Revolve => "Revolve…",
             Self::EditExtrude => "Edit Extrude…",
