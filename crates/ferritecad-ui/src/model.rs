@@ -25,6 +25,10 @@ pub struct ModelNavigation {
 pub enum ModelEdit {
     /// Edit any built sketch drawing in the viewport.
     Sketch,
+    /// Build a solid through ordered sketches.
+    Loft,
+    /// Edit a saved Loft, including one that failed to build.
+    EditLoft,
     /// Create an extrusion from the accepted sketch profile.
     Extrude,
     /// Create a revolution from the accepted sketch profile.
@@ -63,6 +67,8 @@ impl ModelEdit {
     pub fn label(self) -> &'static str {
         match self {
             Self::Sketch => "Edit sketch…",
+            Self::Loft => "Loft…",
+            Self::EditLoft => "Edit Loft…",
             Self::Extrude => "Extrude…",
             Self::Revolve => "Revolve…",
             Self::EditExtrude => "Edit Extrude…",
@@ -230,11 +236,13 @@ fn row_sizes(
 
 /// Pure navigation plus an explicitly addressed request. `commands_for` supplies the
 /// accepted catalogue's supported actions for the currently selected UUID.
+/// Only a primary click picks a row for an open form, even if already selected.
 pub fn model_panel<C: Copy>(
     ui: &mut egui::Ui,
     tab: u64,
     rows: &[ModelRow<'_>],
     navigation: &mut ModelNavigation,
+    mut pick: impl FnMut(ModelKey),
     commands_for: impl Fn(ModelKey) -> Vec<ModelCommand<C>>,
 ) -> Option<ModelAction<C>> {
     ui.heading("Model");
@@ -329,6 +337,9 @@ pub fn model_panel<C: Copy>(
                         if response.clicked() || response.secondary_clicked() {
                             navigation.selected = Some(row.key);
                             navigation.picture = false;
+                        }
+                        if response.clicked() {
+                            pick(row.key);
                         }
                         response.context_menu(|ui| {
                             if let Some(edit) = model_commands(ui, &commands_for(row.key)) {
@@ -437,7 +448,8 @@ pub fn modelling_bar(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         ui.spacing_mut().scroll = style;
         // All commands fit a 988-point window. A scroll bar would take height from the panels.
-        ui.spacing_mut().item_spacing.x = 6.;
+        ui.spacing_mut().item_spacing.x = 3.;
+        ui.spacing_mut().button_padding.x = 2.;
         egui::ScrollArea::horizontal()
             .id_salt("modelling commands")
             .auto_shrink([false, true])

@@ -233,6 +233,7 @@ fn visible_count(source: &crate::sketch_facts::Source, expected: &str) {
                     0,
                     &rows,
                     &mut navigation,
+                    |_| {},
                     |_| vec![],
                 );
             },

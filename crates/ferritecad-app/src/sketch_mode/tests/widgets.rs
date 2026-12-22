@@ -193,7 +193,7 @@ fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
     }
 }
 
-fn clicks(at: egui::Pos2) -> Vec<egui::Event> {
+pub(crate) fn clicks(at: egui::Pos2) -> Vec<egui::Event> {
     vec![
         egui::Event::PointerMoved(at),
         egui::Event::PointerButton {

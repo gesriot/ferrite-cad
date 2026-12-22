@@ -154,14 +154,21 @@ fn tree_frame(
         headless_frame(ctx, input(events), |ui| {
             ui.set_max_width(230.);
             scroll(ui, ("model-rows", TAB), y);
-            action = model_panel(ui, TAB, rows, nav, |_| {
-                vec![ModelCommand {
-                    command: (),
-                    label: "Use this row",
-                    shortcuts: &[],
-                    available: Ok(()),
-                }]
-            });
+            action = model_panel(
+                ui,
+                TAB,
+                rows,
+                nav,
+                |_| {},
+                |_| {
+                    vec![ModelCommand {
+                        command: (),
+                        label: "Use this row",
+                        shortcuts: &[],
+                        available: Ok(()),
+                    }]
+                },
+            );
         })
     });
     (action, trace, out)
@@ -631,7 +638,14 @@ fn horizontal_wheel_reaches_the_same_offset_for_a_visible_or_offscreen_selection
                                 .show(ui, |ui| {
                                     ui.set_max_width(available);
                                     if tree {
-                                        model_panel::<()>(ui, TAB, &rows, &mut nav, |_| vec![]);
+                                        model_panel::<()>(
+                                            ui,
+                                            TAB,
+                                            &rows,
+                                            &mut nav,
+                                            |_| {},
+                                            |_| vec![],
+                                        );
                                     } else {
                                         definitions_panel(ui, &definitions, Some(selected), &[]);
                                     }

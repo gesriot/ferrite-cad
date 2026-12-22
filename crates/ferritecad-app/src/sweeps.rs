@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Create or edit a sweep through the ordinary tab-owned saved-object form.
+mod loft;
 mod request;
 use crate::{sketch::accepted::Accepted, sketch_facts::Source};
 use ferritecad_document::{
@@ -58,7 +59,8 @@ struct Form {
     version: DocumentVersion,
     objects: Vec<ObjectRecord>,
     heading: String,
-    links: Option<(String, String)>,
+    links: Option<(Option<String>, String)>,
+    profiles: Vec<loft::Profile>,
     axes: Vec<(RevolveAxis, String)>,
     bodies: Vec<Body>,
     draft: Draft,
@@ -121,12 +123,21 @@ impl Editor {
             path: path.to_owned(),
             version: source.version,
             links: None,
-            heading: format!(
-                "{} {}",
-                kind.label(),
-                object.name.as_deref().unwrap_or("Unnamed")
-            ),
-            axes: request::axes(presentation),
+            profiles: loft::choices(source, kind),
+            heading: if kind == Kind::Loft {
+                kind.label().into()
+            } else {
+                format!(
+                    "{} {}",
+                    kind.label(),
+                    object.name.as_deref().unwrap_or("Unnamed")
+                )
+            },
+            axes: if kind == Kind::Loft {
+                Vec::new()
+            } else {
+                request::axes(presentation)
+            },
             draft: Draft::new(kind, id, bodies.first().map(|b| b.id)),
             bodies,
             objects: source.objects.clone(),
@@ -152,11 +163,19 @@ impl Editor {
         let Some(draft) = Draft::edit(object, row.1) else {
             return false;
         };
-        let Some(presentation) = accepted.presentation(source, draft.sketch) else {
-            return false;
-        };
-        let Some(profile) = find(draft.sketch) else {
-            return false;
+        let (profile, axes) = if draft.kind == Kind::Loft {
+            (None, Vec::new())
+        } else {
+            let Some(presentation) = accepted.presentation(source, draft.sketch) else {
+                return false;
+            };
+            let Some(profile) = find(draft.sketch) else {
+                return false;
+            };
+            (
+                Some(format!("Profile: {}", object_label(profile))),
+                request::axes(presentation),
+            )
         };
         let body = row
             .1
@@ -168,11 +187,9 @@ impl Editor {
             version: source.version,
             objects: Vec::new(),
             heading: format!("Edit {}", object_label(object)),
-            links: Some((
-                format!("Profile: {}", object_label(profile)),
-                format!("Body: {body}"),
-            )),
-            axes: request::axes(presentation),
+            profiles: loft::choices(source, draft.kind),
+            links: Some((profile, format!("Body: {body}"))),
+            axes,
             bodies: Vec::new(),
             draft,
             problem: String::new(),
@@ -188,7 +205,9 @@ impl Editor {
         ui.add_enabled_ui(!running, |ui| {
             let draft = &mut form.draft;
             if let Some((profile, body)) = &form.links {
-                ui.label(profile);
+                if let Some(profile) = profile {
+                    ui.label(profile);
+                }
                 ui.label(body);
             }
             let saved = draft.saved.as_deref();
@@ -242,6 +261,7 @@ impl Editor {
                 }
             }
             match draft.kind {
+                Kind::Loft => loft::draw(ui, &mut draft.sections, &mut draft.ruled, &form.profiles),
                 Kind::Extrude => {
                     ui.label("End");
                     egui::ComboBox::from_id_salt("sweep end")
@@ -316,6 +336,7 @@ impl Editor {
                 }
             }
             match saved.map_or(0, |s| s.regions) {
+                _ if draft.kind == Kind::Loft => {}
                 0 => {
                     ui.label("All closed regions of the sketch are used.");
                 }

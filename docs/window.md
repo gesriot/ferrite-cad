@@ -30,6 +30,9 @@ appear in **Edit Fillet radius…**.
 
 With a single sketch and nothing selected, **Extrude…** and **Revolve…** use that sketch directly.
 
+For [**Loft…**](loft.md), select the first sketch. Add the other sections
+in the tree or the form, then check their order before applying.
+
 For [**Hole…**](holes.md), select a sketch with one or more main points.
 Check the count and choose the target in the form if several bodies qualify.
 

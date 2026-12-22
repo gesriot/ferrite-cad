@@ -9,12 +9,14 @@ use ferritecad_types::{CadError, ObjectId, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
+    Loft,
     Extrude,
     Revolve,
 }
 impl Kind {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::Loft => "Loft",
             Self::Extrude => "Extrude",
             Self::Revolve => "Revolve",
         }
@@ -55,8 +57,18 @@ pub(super) struct Saved {
 
 #[derive(Debug)]
 enum Fields {
-    Extrude { end: End, reversed: bool },
-    Revolve { axis: RevolveAxis, full: bool },
+    Loft {
+        sections: Vec<ObjectId>,
+        ruled: bool,
+    },
+    Extrude {
+        end: End,
+        reversed: bool,
+    },
+    Revolve {
+        axis: RevolveAxis,
+        full: bool,
+    },
 }
 
 /// Original text and expression in a numeric field of a saved feature.
@@ -118,6 +130,8 @@ pub(super) struct Draft {
     pub sketch: ObjectId,
     pub operation: SolidOperation,
     pub body: Option<ObjectId>,
+    pub sections: Vec<ObjectId>,
+    pub ruled: bool,
     pub end: End,
     pub distance: String,
     pub reversed: bool,
@@ -133,6 +147,12 @@ impl Draft {
             sketch,
             operation: SolidOperation::NewBody,
             body,
+            sections: if kind == Kind::Loft {
+                vec![sketch]
+            } else {
+                Vec::new()
+            },
+            ruled: false,
             end: End::Blind,
             distance: "10".into(),
             reversed: false,
@@ -144,6 +164,16 @@ impl Draft {
 
     pub fn edit(object: &ObjectRecord, body: Option<ObjectId>) -> Option<Self> {
         let (mut draft, fields, operation, regions, value) = match &object.payload {
+            ObjectPayload::Loft(loft) => {
+                let mut draft = Self::new(Kind::Loft, *loft.profiles.first()?, body);
+                draft.sections.clone_from(&loft.profiles);
+                draft.ruled = loft.ruled;
+                let fields = Fields::Loft {
+                    sections: loft.profiles.clone(),
+                    ruled: loft.ruled,
+                };
+                (draft, fields, loft.operation, 0, None)
+            }
             ObjectPayload::Extrude(e) => {
                 let mut draft = Self::new(Kind::Extrude, e.profile, body);
                 let (end, value) = match &e.end_condition {
@@ -197,6 +227,7 @@ impl Draft {
             number: SavedNumber::new(
                 value,
                 match draft.kind {
+                    Kind::Loft => String::new(),
                     Kind::Extrude => draft.distance.clone(),
                     Kind::Revolve => draft.angle.clone(),
                 },
@@ -248,6 +279,20 @@ impl Draft {
             });
         }
         match &saved.fields {
+            Fields::Loft { sections, ruled } => {
+                if self.sections != *sections {
+                    changes.push(EditChange::SetLoftProfiles {
+                        object,
+                        profiles: self.sections.clone(),
+                    });
+                }
+                if self.ruled != *ruled {
+                    changes.push(EditChange::SetLoftRuled {
+                        object,
+                        ruled: self.ruled,
+                    });
+                }
+            }
             Fields::Extrude { end, reversed } => {
                 let distance_changed = matches!(self.end, End::Blind | End::Symmetric)
                     && !saved.number.matches(&self.distance, |mm| mm);
@@ -294,6 +339,11 @@ impl Draft {
             return self.edit_changes(saved);
         }
         let feature = match self.kind {
+            Kind::Loft => FeatureAddition::Loft {
+                profiles: self.sections.clone(),
+                ruled: self.ruled,
+                operation: self.operation,
+            },
             Kind::Extrude => FeatureAddition::Extrude {
                 profile: self.sketch,
                 regions: Vec::new(),

@@ -5,7 +5,22 @@ Loft makes a solid through a sequence of sketch profiles. For example,
 use a square on one plane and a circle on a second plane to make a
 transition from a square opening to a round one.
 
-Window commands follow in part 2.
+## In the window
+
+Select the first sketch in **Model** and press **Loft…**. Click another
+sketch in the tree or use **Add section…**. With only one sketch in
+the document you can start without selecting it. To draw sections on
+parallel planes, set **Offset (mm)** when starting each new sketch.
+
+The numbered list sets the path through the sections. **Up** and **Down**
+change that order. **Remove** drops a section from the list and keeps
+its sketch in the document. Check **Ruled** for straight spans between
+neighbours or leave it clear for a smooth transition.
+
+Choose **New body** or select **Add**, **Cut** or **Intersect** and a
+target Body. Press **Apply**. To change the sections or fix a failed
+transition, choose **Edit Loft…** on the saved Loft. Its Body stays
+the same. A refusal leaves the list open for correction.
 
 ## Choose the sections
 

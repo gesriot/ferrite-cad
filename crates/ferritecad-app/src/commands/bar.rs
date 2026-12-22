@@ -21,6 +21,7 @@ use ferritecad_viewport::RenderSnapshot;
 enum Tool {
     NewSketch,
     Sketch,
+    Loft,
     Extrude,
     Revolve,
     Hole,
@@ -38,7 +39,7 @@ use Tool::*;
 
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch],
-    &[Extrude, Revolve],
+    &[Extrude, Revolve, Loft],
     &[Hole, Fillet, Chamfer, Shell, Draft, Cut],
     &[Pattern, Mirror],
     &[Parameters],
@@ -51,6 +52,7 @@ impl Tool {
             Sketch => ModelEdit::Sketch.label(),
             Extrude => ModelEdit::Extrude.label(),
             Revolve => ModelEdit::Revolve.label(),
+            Loft => ModelEdit::Loft.label(),
             Hole => "Hole…",
             Fillet => "Fillet…",
             Chamfer => "Chamfer…",
@@ -194,7 +196,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Drawing(plane))
             }
             Parameters => Ok(Start::Table),
-            Sketch | Extrude | Revolve | Hole => {
+            Sketch | Extrude | Revolve | Loft | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
                 if !accepted.matches_version(source.version) {
@@ -220,7 +222,9 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     return Ok(Start::Hole(id));
                 }
                 crate::sweeps::available(source, object)?;
-                let kind = if tool == Extrude {
+                let kind = if tool == Loft {
+                    crate::sweeps::Kind::Loft
+                } else if tool == Extrude {
                     crate::sweeps::Kind::Extrude
                 } else {
                     crate::sweeps::Kind::Revolve

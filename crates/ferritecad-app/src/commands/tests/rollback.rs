@@ -152,6 +152,7 @@ fn press(window: &mut Window, object: ObjectId, command: Command, surface: u8) -
                             solid_count: Some(1),
                         }],
                         navigation,
+                        |_| {},
                         |key| offers(source, key, Ok(Access::Idle)),
                     );
                 }
