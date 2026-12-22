@@ -199,7 +199,9 @@ fn preview_lifetime_follows_the_active_tab_and_never_records_recovery() -> Resul
             let path = item?.path();
             if path.is_dir() {
                 contents.extend(files(&path)?);
-            } else {
+            } else if path.file_name().is_some_and(|name| name != "lease") {
+                // Windows enforces the recorder's exclusive lock on its lease.
+                // Only the manifest and the private document are recovery data.
                 contents.insert(path.clone(), std::fs::read(path)?);
             }
         }
