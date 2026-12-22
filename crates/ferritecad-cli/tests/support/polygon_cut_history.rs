@@ -338,7 +338,11 @@ fn native_l_profile_history_matrix() {
                 },
                 2,
             );
-            let message = out["error"]["message"].as_str().expect("message");
+            let error = &out["error"];
+            let summary = error["message"].as_str().expect("summary");
+            assert!(summary.starts_with("Cut"), "{summary}");
+            assert!(!summary.contains(&saved.feature.to_string()), "{summary}");
+            let message = error["details"].as_str().expect("details");
             assert!(message.contains(&saved.feature.to_string()), "{message}");
             assert!(!never.exists());
         }

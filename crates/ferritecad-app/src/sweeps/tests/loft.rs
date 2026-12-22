@@ -137,11 +137,13 @@ fn native_turn_back_refusal_and_saved_failure_are_repaired_by_up_and_down() -> R
     doc.close()?;
     let failed = feature_id(&bad);
     refused(&mut w, &mut ui, bad);
+    assert!(w.sessions.outcome().details.is_some());
     ui.press(&mut w, "Up", true);
     let fixed = request(&mut w, &mut ui);
     new_loft(&fixed, &ids, false);
     let id = feature_id(&fixed);
     solid(&mut w, fixed, id, 6, 11200. / 3.)?;
+    assert_eq!(w.sessions.outcome().details, None);
 
     let mut w = open(&broken, Drawn::Native);
     enter(&mut w, failed, ModelEdit::EditLoft);

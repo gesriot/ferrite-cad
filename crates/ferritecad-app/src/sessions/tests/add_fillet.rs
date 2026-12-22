@@ -47,11 +47,11 @@ pub(super) fn add(s: &mut Sessions, r: &EditRequest) -> Edited {
     edited
 }
 /// A refused Add changes nothing the session owns and leaves no file.
-fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
+fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
     let before = state(s);
     assert_eq!(add(s, r), Edited::Failed, "{}", s.status);
     assert_eq!(state(s), before);
-    s.status.clone()
+    s.outcome()
 }
 /// The same named edge and amount through `edit` on the current snapshot.
 fn peer_add(source: &Path, body: ObjectId, value: &EdgeFillet, out: &Path) {
@@ -359,7 +359,7 @@ fn gate(name: &str) {
         }],
         destination: PathBuf::new(),
     };
-    let reason = refuse(&mut s, &fifth);
+    let reason = refuse(&mut s, &fifth).details.expect("rebuild details");
     assert!(
         reason.contains(&fifth.addition().0.to_string()) && reason.contains("edge deleted"),
         "{reason}"
@@ -463,7 +463,9 @@ fn gate(name: &str) {
     let mut r = fresh.clone();
     r.expected = opened.version;
     assert!(
-        refuse(&mut s, &r).contains("document changed after this form was opened"),
+        refuse(&mut s, &r)
+            .text
+            .contains("document changed after this form was opened"),
         "stale form"
     );
     // The same corner again is the domain's refusal naming the Fillet there.
@@ -477,7 +479,7 @@ fn gate(name: &str) {
     } else {
         panic!("feature request")
     }
-    let repeated = refuse(&mut s, &r);
+    let repeated = refuse(&mut s, &r).details.expect("rebuild details");
     assert!(
         repeated.contains("edge deleted") && repeated.contains(&r.addition().0.to_string()),
         "{repeated}"
@@ -493,7 +495,10 @@ fn gate(name: &str) {
         panic!("feature request")
     }
     assert!(
-        refuse(&mut s, &r).contains("kernel"),
+        refuse(&mut s, &r)
+            .details
+            .expect("rebuild details")
+            .contains("kernel"),
         "the kernel rejects an impossible radius"
     );
     // 0 cancel after the answer, 1 stale answer, 2 failed scene, 3 failed GPU,
@@ -579,7 +584,7 @@ fn gate(name: &str) {
         assert_eq!(std::fs::read(&source).expect("source"), saved_bytes);
     }
     let mut form = form;
-    visible_outcome(&mut form, &s.status);
+    visible_outcome(&mut form, s.outcome());
 
     // An Add after Undo is accepted: Redo goes; Save As keeps the old file.
     assert!(matches!(add(&mut s, &fresh), Edited::Show(_)));
@@ -656,7 +661,7 @@ fn native_add_on_unsaved_constraints_is_measured_on_solved_lines() {
     assert_eq!(error.kind(), ferritecad_types::ErrorKind::Kernel);
     assert!(error.to_string().contains("kernel"), "{error}");
     assert_eq!(s.finish_apply(g, Err(error)), Edited::Failed);
-    visible_outcome(&mut form, &s.status);
+    visible_outcome(&mut form, s.outcome());
     assert_eq!(add_draft_state(&form), draft);
     assert_eq!(state(&s), before);
     // Accepted on the solved plate, same as the CLI on the same snapshot.

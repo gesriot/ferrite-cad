@@ -73,7 +73,7 @@ impl Ui {
                 stl_form: None,
                 can_edit: false,
                 held_back: false,
-                document_outcome: &w.sessions.status,
+                document_outcome: w.sessions.outcome(),
                 export: None,
                 replacing: None,
                 form,

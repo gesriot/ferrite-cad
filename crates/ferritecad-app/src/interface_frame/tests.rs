@@ -212,7 +212,7 @@ impl WindowFrame {
             stl_form: None,
             can_edit: true,
             held_back: dirty,
-            document_outcome: &w.sessions.status,
+            document_outcome: w.sessions.outcome(),
             export: None,
             replacing: None,
             form,

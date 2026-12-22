@@ -1019,7 +1019,12 @@ fn native_collinear_replace_remove_diagnose_and_leave_the_profile_rules_the_last
     let error = s.refused(&s.path, &s.catalog, &[s.collinear(2, 6)]);
     assert_eq!(std::fs::read(&s.path).expect("source"), before);
     assert_eq!(error["kind"], "input", "{error}");
-    let message = error["message"].as_str().expect("diagnostic");
+    assert_eq!(
+        error["message"],
+        "Extrude1 (10 mm): in Profile, the profile curves intersect or touch.\n\
+         Also not built: Body."
+    );
+    let message = error["details"].as_str().expect("diagnostic");
     for i in [1, 6] {
         assert!(
             message.contains(s.curve(i).as_str().expect("curve UUID")),

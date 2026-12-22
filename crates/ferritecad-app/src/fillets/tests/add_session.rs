@@ -382,7 +382,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
         );
     }
     // The document's line is drawn inside the open form, where it can be read.
-    e.set_outcome("Could not apply the change: the corner is already rounded");
+    e.set_outcome("Could not apply the change: the corner is already rounded".into());
     let out = frame(&ctx, e, false);
     let text = out
         .shapes
