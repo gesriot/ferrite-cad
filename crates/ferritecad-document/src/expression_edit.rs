@@ -1130,7 +1130,8 @@ macro_rules! visit_slots {
                 for crate::SketchConstraint { id, rule } in constraints {
                     let constraint = *id;
                     match rule {
-                        SketchConstraintRule::Distance { distance, .. } => {
+                        SketchConstraintRule::Distance { distance, .. }
+                        | SketchConstraintRule::PointLineDistance { distance, .. } => {
                             $visit(S::Distance { constraint }, distance)
                         }
                         SketchConstraintRule::Radius { radius, .. } => {

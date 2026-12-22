@@ -112,6 +112,20 @@ fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64
                 *curve_b = first;
             }
         }
+        Rule::PointLineDistance { point, line, .. } => {
+            if *line == id {
+                // Splitting preserves direction. Follow the perpendicular foot
+                // when it lands on the second piece, otherwise keep the first.
+                *line = first;
+                if let Some(last) = pieces.get(1) {
+                    let path = Path::new(&last.curve.geometry, eps)?;
+                    if path.contains(path.projection(position(drawing, *point, eps)?)) {
+                        *line = last.curve.id;
+                    }
+                }
+            }
+            remap(point)?;
+        }
         Rule::PointOnCurve { point, curve } => {
             if *curve == id {
                 // A support extends beyond both pieces. Prefer the piece that

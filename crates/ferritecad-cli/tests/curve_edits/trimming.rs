@@ -2,14 +2,14 @@
 use super::*;
 use serde_json::json;
 
-fn trim(f: &Drawing, i: usize, x: f64, y: f64) -> EditChange {
+pub(super) fn trim(f: &Drawing, i: usize, x: f64, y: f64) -> EditChange {
     EditChange::TrimCurve {
         sketch: f.sketch,
         curve: id(i),
         point: point(x, y),
     }
 }
-fn extend(f: &Drawing, i: usize, end: SketchPointSelector) -> EditChange {
+pub(super) fn extend(f: &Drawing, i: usize, end: SketchPointSelector) -> EditChange {
     EditChange::ExtendCurve {
         sketch: f.sketch,
         curve: id(i),
@@ -17,7 +17,7 @@ fn extend(f: &Drawing, i: usize, end: SketchPointSelector) -> EditChange {
     }
 }
 
-fn saved(f: &Drawing, path: &Path) -> Sketch {
+pub(super) fn saved(f: &Drawing, path: &Path) -> Sketch {
     let doc = Document::open_read_only(path).expect("edited file");
     let ObjectPayload::Sketch(sketch) =
         doc.object(f.sketch).expect("read").expect("sketch").payload

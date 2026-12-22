@@ -28,6 +28,7 @@ arc between its ends for a radius.
 | PointOnCurve | One point and a separate line, circle or arc, **Point on curve** | Keep the point on the infinite line or full supporting circle. | `point_on_curve` with point reference `point` and target UUID `curve` |
 | Fixed | One handle, **Fix** | Hold the point at its current solved X and Y. Fixing a circle centre leaves its radius free. | `fixed`: `point`, lengths `x`, `y` |
 | Distance | Two handles or one line, **Distance** | Hold their Euclidean distance. One line supplies its own start and end. | `distance`: points `a`, `b`, length `distance` |
+| PointLineDistance | CLI | Keep a point at a positive normal distance on one side of a line. | `point_line_distance` with point reference `point`, target UUID `line`, `side` and length `distance` |
 | Horizontal | Two handles or one line, **Horizontal** | Keep the same sketch Y. | `horizontal`: points `a`, `b` |
 | Vertical | Two handles or one line, **Vertical** | Keep the same sketch X. | `vertical`: points `a`, `b` |
 | EqualLength | Two lines, **Equal** | Keep their lengths equal while allowing either direction. | `equal_length`: segments `a`, `b` |
@@ -47,6 +48,19 @@ Use `coincident` to keep two specific ends together.
 ```json
 {"kind":"point_on_curve","point":{"curve":"<line UUID>","at":"end"},"curve":"<arc UUID>"}
 ```
+
+Measure [point-line distance](decisions/0034-point-line-distance.md) to the
+infinite line. Choose `left` or `right` looking from its start to its end.
+For two parallel lines, use one endpoint of the other line as the point.
+For zero use **Point on curve** or **Collinear**.
+
+```json
+{"kind":"point_line_distance","point":{"curve":"<point UUID>","at":"at"},"line":"<line UUID>","side":"left","distance":{"value":0.25,"unit":"in"}}
+```
+
+To drive this dimension with a length parameter called `wall`, use
+`set_expression` on the sketch with `"slot":{"kind":"distance","constraint":"<rule UUID>"}`
+and `"expression":"wall"`. Editing the value preserves the chosen side.
 
 The viewport uses each line's stored direction. The CLI can reverse either segment
 by exchanging its ends. Swapping the operands negates the angle; reversing one vector

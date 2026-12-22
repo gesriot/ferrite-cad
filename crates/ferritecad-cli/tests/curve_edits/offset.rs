@@ -2,7 +2,7 @@
 use super::*;
 use OffsetSide::*;
 
-fn rectangle40() -> Vec<SketchCurve> {
+pub(super) fn rectangle40() -> Vec<SketchCurve> {
     vec![
         line([0., 0.], [40., 0.]),
         line([40., 0.], [40., 30.]),
@@ -11,7 +11,7 @@ fn rectangle40() -> Vec<SketchCurve> {
     ]
 }
 
-fn offset(f: &Drawing, n: usize, distance: f64, side: OffsetSide) -> EditChange {
+pub(super) fn offset(f: &Drawing, n: usize, distance: f64, side: OffsetSide) -> EditChange {
     EditChange::OffsetCurves {
         sketch: f.sketch,
         curves: (0..n).map(id).collect(),

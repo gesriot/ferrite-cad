@@ -187,6 +187,13 @@ impl Prepared {
             if constraint.parameters().iter().any(|v| !v.is_finite()) {
                 return Err(NotFinite::ConstraintParameter(id).into());
             }
+            if let Constraint::PointLineDistance {
+                signed_distance: 0.,
+                ..
+            } = constraint
+            {
+                return Err(NotFinite::ConstraintParameter(id).into());
+            }
             // A radius constraint asking for nothing or for less than nothing
             // is refused here rather than handed over: planegcs would accept
             // the equation and solve towards a circle that cannot exist.
@@ -209,6 +216,7 @@ impl Prepared {
                 | Constraint::Collinear { a, b }
                 | Constraint::Joint { a, b, .. } => [Some(a), Some(b)],
                 Constraint::PointOnLine { line, .. }
+                | Constraint::PointLineDistance { line, .. }
                 | Constraint::TangentLine { line, .. }
                 | Constraint::Symmetric { axis: line, .. }
                 | Constraint::Midpoint { segment: line, .. } => [Some(line), None],

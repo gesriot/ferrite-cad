@@ -156,7 +156,7 @@ impl Path {
         (distance(p, self.point(t)) <= eps).then_some(t)
     }
 
-    fn projection(self, p: Point2) -> f64 {
+    pub(super) fn projection(self, p: Point2) -> f64 {
         match self.support {
             Support::Line { start, unit } => {
                 let d = delta(p, start);
