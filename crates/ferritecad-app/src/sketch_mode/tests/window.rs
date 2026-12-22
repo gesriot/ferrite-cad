@@ -699,7 +699,12 @@ fn saved_polygon_circle_and_annulus_offer_no_retired_editors_in_tree_menu_or_wor
         let row = (f.sketch, None, None);
         assert_eq!(
             commands::actions(source, row),
-            vec![ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve,]
+            vec![
+                ModelEdit::Sketch,
+                ModelEdit::Extrude,
+                ModelEdit::Revolve,
+                ModelEdit::Loft,
+            ]
         );
         // The tree buttons and context menu use this same catalogue.
         let offers = commands::offers(source, row, Ok(commands::Access::Idle));

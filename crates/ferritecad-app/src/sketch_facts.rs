@@ -39,18 +39,26 @@ impl std::ops::DerefMut for Source {
 }
 impl Source {
     pub(crate) fn body_label(&self, id: ObjectId) -> String {
+        self.distinct_label(id, |p| matches!(p, ObjectPayload::Body(_)))
+    }
+
+    pub(crate) fn sketch_label(&self, id: ObjectId) -> String {
+        self.distinct_label(id, |p| matches!(p, ObjectPayload::Sketch(_)))
+    }
+
+    fn distinct_label(&self, id: ObjectId, same_kind: impl Fn(&ObjectPayload) -> bool) -> String {
         let name = self
             .objects
             .iter()
             .find(|o| o.id == id)
             .and_then(|o| o.name.as_deref())
             .unwrap_or("Unnamed");
-        // UUIDv7 starts with a timestamp shared by bodies created in quick succession.
+        // UUIDv7 starts with a timestamp shared by objects created in quick succession.
         let suffix = |id: ObjectId| id.as_uuid().as_u128() & 0xffff_ffff;
         let mut duplicate = false;
         for other in self.objects.iter().filter(|other| {
             other.id != id
-                && matches!(other.payload, ObjectPayload::Body(_))
+                && same_kind(&other.payload)
                 && other.name.as_deref().unwrap_or("Unnamed") == name
         }) {
             if suffix(other.id) == suffix(id) {

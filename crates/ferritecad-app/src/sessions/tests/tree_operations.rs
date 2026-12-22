@@ -34,6 +34,7 @@ fn shown(scene: &LoadedScene, feature: ObjectId, suppressed: bool) {
                     0,
                     &rows,
                     &mut navigation,
+                    |_| {},
                     |_| vec![],
                 );
             },
