@@ -58,7 +58,7 @@ a partial export. A document operation that did not rebuild can report null.
 | `create` | `destination`, `document_id`, `rebuild`. Empty and sample creation require no rebuild and return null there. |
 | `create-sketch-extrude`, `create-circle-extrude`, `create-sketch-revolve` | `destination`, `document_id`, `rebuild` for the checked creation. |
 | `create-annular-extrude` | The same fields plus `sketch_id`, `extrude_id`, `body_id`, `outer_curve_id` and `inner_curve_id` for the newly created objects and circles. |
-| `edit` | `destination`, preserved `document_id`, the copy's complete `content_version`, and `rebuild`. [Trim and extend](edit-transactions.md#trim-and-extend) include `curve_edits` in request order. |
+| `edit` | `destination`, preserved `document_id`, the copy's complete `content_version`, and `rebuild`. [Trim and extend](edit-transactions.md#trim-and-extend) and [offset](edit-transactions.md#offset-a-chain) include `curve_edits` in request order. |
 
 Each `curve_edits` entry includes `sketch_id`, `sketch_name`, the original
 `curve_id` and its `curve_label`. The two lists pair stable IDs with labels
@@ -73,7 +73,8 @@ from the same drawing state as the corresponding inspection.
 The integer fields
 `degrees_of_freedom_before` and `degrees_of_freedom_after` describe the
 entire sketch. Other edit kinds add no entries. The field is omitted
-for requests without trims or extensions.
+for requests without trims, extensions or offsets. For an offset, the first
+input curve identifies the chain and `written_curves` lists only the copy.
 
 The version of a [request file](edit-transactions.md) is independent of this
 response format. Obtain a created document's content version with inspection.

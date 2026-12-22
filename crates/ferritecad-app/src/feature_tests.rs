@@ -80,6 +80,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
@@ -155,6 +156,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::AddConstraint { .. }
@@ -215,6 +217,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
@@ -276,6 +279,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
@@ -327,6 +331,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::AddConstraint { .. }

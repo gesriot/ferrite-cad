@@ -3,7 +3,9 @@
 //! a removed rule starts from its last visible geometry.
 mod cuts;
 mod geometry;
+mod offset;
 mod transfer;
+pub use offset::{OffsetChain, OffsetSide};
 
 use crate::{EditChange, Sketch, SketchGeometry as Geometry, SketchLabels, SketchUnits};
 use ferritecad_types::{CadError, Result, StableEntityId};
@@ -16,7 +18,7 @@ pub struct CurveEditItem {
     pub label: String,
 }
 
-/// One trim or extension, including the change in freedom of the whole sketch.
+/// One edit (the first input curve identifies an offset chain), including the change in freedom of the whole sketch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurveEditReport {
     pub sketch_id: ferritecad_types::ObjectId,
@@ -38,7 +40,7 @@ fn solved_drawing(sketch: &Sketch, solved: Option<(Sketch, usize)>) -> Result<(S
     }
     if !sketch.constraints.is_empty() {
         return Err(CadError::unsupported(
-            "trim and extend require a sketch solver for constrained geometry",
+            "curve edits require a sketch solver for constrained geometry",
         ));
     }
     let free = sketch
@@ -106,7 +108,7 @@ impl EditChange {
         Ok(self.cut(curves, curve, eps)?.highlight)
     }
 
-    /// Apply a trim or extension to stored coordinates, transferring constraints
+    /// Apply a curve edit to stored coordinates, transferring constraints
     /// and checking the resulting solve against the intended drawing.
     pub fn edit_curve(
         &self,
@@ -116,7 +118,15 @@ impl EditChange {
         eps: f64,
         mut solve: impl FnMut(&Sketch) -> Result<Option<(Sketch, usize)>>,
     ) -> Result<(Sketch, CurveEditReport)> {
-        let (id, action) = self.subject()?;
+        let (id, action) = match self {
+            Self::OffsetCurves { curves, .. } => (
+                *curves
+                    .first()
+                    .ok_or_else(|| CadError::input("select a chain to offset"))?,
+                "offset",
+            ),
+            _ => self.subject()?,
+        };
         sketch.validate()?;
         let before = SketchLabels::new(sketch, units);
         let curve_label = before.curve(id).to_owned();
@@ -126,29 +136,45 @@ impl EditChange {
             .position(|c| c.id == id)
             .ok_or_else(|| CadError::input(format!("cannot {action} a {curve_label}")))?;
         let (mut drawing, degrees_of_freedom_before) = solved_drawing(sketch, solve(sketch)?)?;
-        let pieces = self
-            .cut(&drawing.curves, &drawing.curves[index], eps)?
-            .pieces;
         let mut edited = sketch.clone();
-        let (removed_constraints, released) =
-            transfer::transfer(&mut edited, &drawing, id, &pieces, eps);
-        // Do this before splicing. Only the subject can change identity or
-        // ordering, and its replacement pieces already use solved geometry.
         let mut written = Vec::new();
-        for (saved, shown) in edited.curves.iter_mut().zip(&drawing.curves) {
-            if saved.id == id {
-                written.extend(pieces.iter().map(|p| p.curve.id));
-            } else if released.contains(&saved.id) {
-                saved.geometry.clone_from(&shown.geometry);
-                written.push(saved.id);
+        let removed_constraints = if let Self::OffsetCurves {
+            curves,
+            distance,
+            side,
+            ..
+        } = self
+        {
+            let chain = OffsetChain::selected(&drawing.curves, curves, eps)?;
+            let start = edited.curves.len();
+            chain.append(&mut edited, *distance, *side)?;
+            written.extend(edited.curves[start..].iter().map(|c| c.id));
+            drawing.curves.extend_from_slice(&edited.curves[start..]);
+            Vec::new()
+        } else {
+            let pieces = self
+                .cut(&drawing.curves, &drawing.curves[index], eps)?
+                .pieces;
+            let (removed_constraints, released) =
+                transfer::transfer(&mut edited, &drawing, id, &pieces, eps);
+            // Do this before splicing. Only the subject can change identity or
+            // ordering, and its replacement pieces already use solved geometry.
+            for (saved, shown) in edited.curves.iter_mut().zip(&drawing.curves) {
+                if saved.id == id {
+                    written.extend(pieces.iter().map(|p| p.curve.id));
+                } else if released.contains(&saved.id) {
+                    saved.geometry.clone_from(&shown.geometry);
+                    written.push(saved.id);
+                }
             }
-        }
-        edited
-            .curves
-            .splice(index..=index, pieces.iter().map(|p| p.curve.clone()));
-        drawing
-            .curves
-            .splice(index..=index, pieces.into_iter().map(|p| p.curve));
+            edited
+                .curves
+                .splice(index..=index, pieces.iter().map(|p| p.curve.clone()));
+            drawing
+                .curves
+                .splice(index..=index, pieces.into_iter().map(|p| p.curve));
+            removed_constraints
+        };
         edited.validate()?;
         let after = SketchLabels::from_parts(&edited.curves, &[], units);
         let (actual, degrees_of_freedom_after) = solved_drawing(&edited, solve(&edited)?)?;

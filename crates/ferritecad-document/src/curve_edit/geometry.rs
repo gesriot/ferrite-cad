@@ -4,7 +4,7 @@
 use crate::{Point2, SketchGeometry as Geometry};
 use std::f64::consts::TAU;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Support {
     Line {
         start: Point2,
@@ -18,7 +18,7 @@ enum Support {
     },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Path {
     support: Support,
     pub length: f64,
@@ -251,5 +251,124 @@ fn chord(mid: Point2, unit: Point2, r: f64, offset: f64, eps: f64) -> Vec<Point2
         vec![mid]
     } else {
         vec![along(mid, unit, -half), along(mid, unit, half)]
+    }
+}
+
+// Offset computations use oriented paths. Reversing a path only changes the
+// traversal, never the stored source curve.
+impl Path {
+    pub fn reversed(self) -> Self {
+        let support = match self.support {
+            Support::Line { unit, .. } => Support::Line {
+                start: self.point(self.length),
+                unit: Point2 {
+                    x: -unit.x,
+                    y: -unit.y,
+                },
+            },
+            Support::Round {
+                center,
+                radius,
+                start,
+                sign,
+            } => Support::Round {
+                center,
+                radius,
+                start: start + sign * self.length / radius,
+                sign: -sign,
+            },
+        };
+        Self { support, ..self }
+    }
+
+    pub fn left(self, t: f64, p: Point2) -> f64 {
+        let d = delta(p, self.point(t));
+        match self.support {
+            Support::Line { unit, .. } => cross(unit, d),
+            Support::Round {
+                radius,
+                start,
+                sign,
+                ..
+            } => {
+                let (y, x) = (start + sign * t / radius).sin_cos();
+                -sign * (d.x * x + d.y * y)
+            }
+        }
+    }
+
+    pub fn signed_area(self, origin: Point2) -> f64 {
+        let chord = cross(
+            delta(self.point(0.), origin),
+            delta(self.point(self.length), origin),
+        );
+        let segment = match self.support {
+            Support::Line { .. } => 0.,
+            Support::Round { radius, sign, .. } => {
+                let sweep = sign * self.length / radius;
+                radius * radius * (sweep - sweep.sin())
+            }
+        };
+        (chord + segment) * 0.5
+    }
+
+    pub fn shifted(self, left: f64, eps: f64) -> Option<Self> {
+        match self.support {
+            Support::Line { start, unit } => Some(Self {
+                support: Support::Line {
+                    start: along(
+                        start,
+                        Point2 {
+                            x: -unit.y,
+                            y: unit.x,
+                        },
+                        left,
+                    ),
+                    unit,
+                },
+                ..self
+            }),
+            Support::Round {
+                center,
+                radius,
+                start,
+                sign,
+            } => {
+                let r = radius - sign * left;
+                (r > eps).then_some(Self {
+                    support: Support::Round {
+                        center,
+                        radius: r,
+                        start,
+                        sign,
+                    },
+                    length: self.length / radius * r,
+                    ..self
+                })
+            }
+        }
+    }
+
+    // Use the turn nearest this end. A small extension through angle zero
+    // must not turn into a nearly complete arc.
+    pub fn near_end(self, p: Point2, end: f64) -> f64 {
+        let t = self.projection(p);
+        match self.period() {
+            Some(turn) => t + ((end - t) / turn).round() * turn,
+            None => t,
+        }
+    }
+
+    pub fn offset_piece(self, a: f64, b: f64, eps: f64) -> Option<Geometry> {
+        if self.closed
+            && let Support::Round { center, radius, .. } = self.support
+        {
+            return Some(Geometry::Circle { center, radius });
+        }
+        if b - a <= eps || self.period().is_some_and(|turn| b - a >= turn - eps) {
+            return None;
+        }
+        let g = self.piece(a, b);
+        Self::new(&g, eps).map(|_| g)
     }
 }

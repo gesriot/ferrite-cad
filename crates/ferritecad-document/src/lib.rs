@@ -34,7 +34,7 @@
 
 mod cache;
 mod curve_edit;
-pub use curve_edit::{CurveEditItem, CurveEditReport};
+pub use curve_edit::{CurveEditItem, CurveEditReport, OffsetChain, OffsetSide};
 mod document;
 mod edit;
 mod expression_edit;

@@ -292,6 +292,13 @@ pub enum EditChange {
         curve: StableEntityId,
         end: crate::SketchPointSelector,
     },
+    /// Copy one connected chain at a positive distance in millimetres.
+    OffsetCurves {
+        sketch: ObjectId,
+        curves: Vec<StableEntityId>,
+        distance: f64,
+        side: crate::OffsetSide,
+    },
     /// Remove exactly one curve; final sketch validation protects its constraints.
     RemoveCurve {
         /// Sketch containing the curve.
@@ -562,6 +569,7 @@ impl EditChange {
             | Self::AddCurve { .. }
             | Self::TrimCurve { .. }
             | Self::ExtendCurve { .. }
+            | Self::OffsetCurves { .. }
             | Self::RemoveCurve { .. }
             | Self::SetConstruction { .. }
             | Self::SetCurveGeometry { .. }
@@ -617,6 +625,7 @@ impl EditChange {
             Self::AddCurve { sketch, .. }
             | Self::TrimCurve { sketch, .. }
             | Self::ExtendCurve { sketch, .. }
+            | Self::OffsetCurves { sketch, .. }
             | Self::RemoveCurve { sketch, .. }
             | Self::SetConstruction { sketch, .. }
             | Self::SetCurveGeometry { sketch, .. }
@@ -877,6 +886,7 @@ impl EditChange {
             | Self::AddCurve { .. }
             | Self::TrimCurve { .. }
             | Self::ExtendCurve { .. }
+            | Self::OffsetCurves { .. }
             | Self::RemoveCurve { .. }
             | Self::SetConstruction { .. }
             | Self::SetCurveGeometry { .. }
@@ -899,7 +909,7 @@ impl EditChange {
                 }
                 sketch.curves.push(curve.clone());
             }
-            Self::TrimCurve { .. } | Self::ExtendCurve { .. } => {
+            Self::TrimCurve { .. } | Self::ExtendCurve { .. } | Self::OffsetCurves { .. } => {
                 (*sketch, _) = self.edit_curve(
                     sketch,
                     "Unnamed",
@@ -1311,7 +1321,9 @@ impl Document {
                     } => {
                         candidate.add_feature(id, *body, name, feature)?;
                     }
-                    EditChange::TrimCurve { .. } | EditChange::ExtendCurve { .. } => {
+                    EditChange::TrimCurve { .. }
+                    | EditChange::ExtendCurve { .. }
+                    | EditChange::OffsetCurves { .. } => {
                         candidate.evaluate_parameters()?;
                         let (name, sketch) = candidate.edit_sketch(id)?;
                         let (edited, outcome) = change

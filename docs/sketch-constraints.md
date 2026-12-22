@@ -1153,3 +1153,15 @@ print("AXIS_CLOSED_REVOLVE_OK", json.dumps({
     "cylinder_wide_r_mm": round(wide_r, 5), "shaft_wide_mm3": round(shaft_volume, 3),
     "shaft_wide_r_mm": round(shaft_r, 5), "shaft_turned_mm3": round(turned_volume, 3)}))
 ```
+
+## Offset copies
+
+[Offset a chain](edit-transactions.md#offset-a-chain) creates ordinary
+curves. Coincident joins each pair of neighbouring ends. Each copied line
+is parallel to its source. Each arc or circle shares its source centre
+through Coincident. The [initial construction](decisions/0033-sketch-offset.md)
+preserves tangent joints and makes sharp corners at intersections.
+
+The distance only sets the initial spacing. You cannot change the whole
+wall thickness later with a single dimension. Add further constraints to
+keep a particular spacing or tangency during later edits.

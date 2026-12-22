@@ -65,6 +65,7 @@
   - [30. Constrain circular arcs without changing their direction](decisions/0030-sketch-arc-constraints.md)
   - [31. Keep a sketch point on a supporting curve](decisions/0031-point-on-curve.md)
   - [32. Preserve the visible drawing through trim and extend](decisions/0032-trim-and-extend.md)
+  - [33. Offset a chain in the solved sketch](decisions/0033-sketch-offset.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)

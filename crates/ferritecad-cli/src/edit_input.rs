@@ -185,6 +185,12 @@ pub(super) enum Change {
         curve: StableEntityId,
         end: SketchPointSelector,
     },
+    OffsetCurves {
+        sketch: ObjectId,
+        curves: Vec<StableEntityId>,
+        distance: Number,
+        side: ferritecad_document::OffsetSide,
+    },
     RemoveCurve {
         sketch: ObjectId,
         curve: StableEntityId,
@@ -418,6 +424,17 @@ impl Change {
             Self::ExtendCurve { sketch, curve, end } => {
                 EditChange::ExtendCurve { sketch, curve, end }
             }
+            Self::OffsetCurves {
+                sketch,
+                curves,
+                distance,
+                side,
+            } => EditChange::OffsetCurves {
+                sketch,
+                curves,
+                distance: distance.base(Dimension::Length)?,
+                side,
+            },
             Self::RemoveCurve { sketch, curve } => EditChange::RemoveCurve { sketch, curve },
             Self::SetConstruction {
                 sketch,
