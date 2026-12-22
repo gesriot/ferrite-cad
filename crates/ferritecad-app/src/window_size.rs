@@ -149,14 +149,28 @@ fn restore(folder: Option<&Folder>, screens: &[Screen], ctx: &egui::Context) -> 
     }
 }
 
-pub(crate) fn attributes(event_loop: &ActiveEventLoop, ctx: &egui::Context) -> WindowAttributes {
+pub(crate) fn create(
+    event_loop: &ActiveEventLoop,
+    ctx: &egui::Context,
+    title: &str,
+) -> Result<Window, winit::error::OsError> {
     let screens: Vec<_> = event_loop
         .primary_monitor()
         .into_iter()
         .chain(event_loop.available_monitors())
         .map(Screen::from)
         .collect();
-    restore(Folder::default_place().ok().as_ref(), &screens, ctx)
+    let attrs = restore(Folder::default_place().ok().as_ref(), &screens, ctx).with_title(title);
+    // AppKit constructs the content rectangle first. Position the complete
+    // frame before showing it so that the title bar cannot shift each launch.
+    #[cfg(target_os = "macos")]
+    if let Some(position) = attrs.position {
+        let window = event_loop.create_window(attrs.with_visible(false))?;
+        window.set_outer_position(position);
+        window.set_visible(true);
+        return Ok(window);
+    }
+    event_loop.create_window(attrs)
 }
 
 pub(crate) fn remember(window: &Window, ctx: &egui::Context) {

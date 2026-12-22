@@ -5296,11 +5296,9 @@ impl App {
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
         let egui = egui::Context::default();
         let window = Arc::new(
-            event_loop
-                .create_window(window_size::attributes(event_loop, &egui).with_title(PRODUCT_NAME))
-                .map_err(|error| {
-                    ferritecad_types::CadError::rendering_because("creating the window", error)
-                })?,
+            window_size::create(event_loop, &egui, PRODUCT_NAME).map_err(|error| {
+                ferritecad_types::CadError::rendering_because("creating the window", error)
+            })?,
         );
 
         let instance =
