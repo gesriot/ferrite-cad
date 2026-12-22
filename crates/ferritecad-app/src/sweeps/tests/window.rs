@@ -328,7 +328,7 @@ fn native_revolve_widgets_accept_a_construction_line_axis() {
 }
 
 #[test]
-fn open_polyline_keeps_both_commands_disabled_with_the_accepted_complete_reason() {
+fn open_polyline_keeps_sweep_commands_disabled_with_the_accepted_complete_reason() {
     let c = line([0., 0.], [10., 0.]);
     let curve_id = c.id;
     let f = Drawing::new(vec![c], false);
@@ -347,11 +347,17 @@ fn open_polyline_keeps_both_commands_disabled_with_the_accepted_complete_reason(
     );
     assert_eq!(
         commands::actions(source, row),
-        vec![ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve,]
+        vec![
+            ModelEdit::Sketch,
+            ModelEdit::Extrude,
+            ModelEdit::Revolve,
+            ModelEdit::Helix,
+        ]
     );
     for (edit, kind) in [
         (ModelEdit::Extrude, Kind::Extrude),
         (ModelEdit::Revolve, Kind::Revolve),
+        (ModelEdit::Helix, Kind::Helix),
     ] {
         assert_eq!(
             commands::bar::tests::sweep(&w, row, Ok(commands::Access::Idle), edit),
@@ -840,7 +846,7 @@ fn native_failed_sketch_offers_drawing_repair_but_no_sweep_commands() {
             .into_iter()
             .filter(|c| matches!(
                 c,
-                ModelEdit::Sketch | ModelEdit::Extrude | ModelEdit::Revolve
+                ModelEdit::Sketch | ModelEdit::Extrude | ModelEdit::Revolve | ModelEdit::Helix
             ))
             .collect::<Vec<_>>(),
         vec![ModelEdit::Sketch]
@@ -858,3 +864,46 @@ fn native_failed_sketch_offers_drawing_repair_but_no_sweep_commands() {
 
 #[path = "saved_window.rs"]
 mod saved_window;
+
+/// Check the entire CLI error, including the failed feature and its dependents.
+fn refused(w: &mut Window, ui: &mut Ui, change: EditRequest) {
+    let dir = tempfile::tempdir().expect("CLI");
+    let peer = crate::feature_parity::cli(
+        &change.source,
+        &dir.path().join("refused.fcad"),
+        &change.changes,
+        2,
+    )
+    .expect("refusal");
+    let reason = peer["error"]["message"].as_str().expect("CLI message");
+    let shown = format!("Could not apply the change: {reason}");
+    let before = version(w);
+    let path = w.sessions.export_path().expect("document");
+    let bytes = std::fs::read(&path).expect("saved version");
+    assert!(!apply(w, change));
+    assert_eq!(w.sessions.status, shown);
+    assert!(text(&ui.settle(w)).contains(&shown));
+    assert!(w.creates.sketch.sweeps.active());
+    assert_eq!(version(w), before);
+    assert_eq!(std::fs::read(path).expect("unchanged"), bytes);
+}
+
+fn untouched(w: &mut Window, ui: &mut Ui) {
+    let path = w.sessions.export_path().expect("document");
+    let bytes = std::fs::read(&path).expect("saved version");
+    let old = version(w);
+    let form = w.creates.sketch.sweeps.form.as_ref().expect("edit");
+    assert!(
+        form.draft
+            .changes(&form.objects)
+            .expect("same fields")
+            .is_empty()
+    );
+    ui.press(w, "Apply", true);
+    assert!(w.creates.sketch.sweeps.take_request().is_none());
+    assert_eq!(version(w), old);
+    assert_eq!(std::fs::read(path).expect("unchanged"), bytes);
+}
+
+#[path = "helix.rs"]
+mod helix;

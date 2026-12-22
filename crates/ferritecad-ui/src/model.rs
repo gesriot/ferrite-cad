@@ -25,6 +25,10 @@ pub struct ModelNavigation {
 pub enum ModelEdit {
     /// Edit any built sketch drawing in the viewport.
     Sketch,
+    /// Sweep a profile along a helix.
+    Helix,
+    /// Edit a saved Helix, including one that failed to build.
+    EditHelix,
     /// Create an extrusion from the accepted sketch profile.
     Extrude,
     /// Create a revolution from the accepted sketch profile.
@@ -63,6 +67,8 @@ impl ModelEdit {
     pub fn label(self) -> &'static str {
         match self {
             Self::Sketch => "Edit sketch…",
+            Self::Helix => "Helix…",
+            Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",
             Self::Revolve => "Revolve…",
             Self::EditExtrude => "Edit Extrude…",
@@ -437,7 +443,8 @@ pub fn modelling_bar(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         ui.spacing_mut().scroll = style;
         // All commands fit a 988-point window. A scroll bar would take height from the panels.
-        ui.spacing_mut().item_spacing.x = 6.;
+        ui.spacing_mut().item_spacing.x = 3.;
+        ui.spacing_mut().button_padding.x = 2.;
         egui::ScrollArea::horizontal()
             .id_salt("modelling commands")
             .auto_shrink([false, true])

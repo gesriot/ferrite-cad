@@ -30,6 +30,7 @@ pub(crate) fn edit_available(source: &Source, object: &ObjectRecord) -> Result<(
     let sketch = match &object.payload {
         ObjectPayload::Extrude(e) => e.profile,
         ObjectPayload::Revolve(r) => r.profile,
+        ObjectPayload::Helix(h) => h.profile,
         _ => return Err("This editor is unavailable for the selected object.".into()),
     };
     if source.built_sketches.contains(&sketch) {
@@ -241,7 +242,51 @@ impl Editor {
                     ui.label(&body.inserted_after);
                 }
             }
+            if matches!(draft.kind, Kind::Revolve | Kind::Helix) {
+                ui.label("Axis");
+                let label = form
+                    .axes
+                    .iter()
+                    .find(|(axis, _)| *axis == draft.axis)
+                    .expect("selected axis belongs to the accepted sketch")
+                    .1
+                    .as_str();
+                egui::ComboBox::from_id_salt("sweep axis")
+                    .selected_text(label)
+                    .show_ui(ui, |ui| {
+                        for (axis, label) in &form.axes {
+                            ui.selectable_value(&mut draft.axis, *axis, label);
+                        }
+                    });
+            }
             match draft.kind {
+                Kind::Helix => {
+                    for (label, value, formula) in [
+                        (
+                            "Pitch (mm)",
+                            &mut draft.pitch,
+                            saved.and_then(request::Saved::formula),
+                        ),
+                        (
+                            "Turns",
+                            &mut draft.turns,
+                            saved.and_then(request::Saved::turns_formula),
+                        ),
+                    ] {
+                        if let Some(formula) = formula {
+                            ui.label(format!(
+                                "{label} is the expression '{formula}'; change it in Parameters."
+                            ));
+                        } else {
+                            ui.label(label);
+                            ui.text_edit_singleline(value);
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut draft.left_handed, "Left-handed");
+                        ui.checkbox(&mut draft.reversed, "Reverse");
+                    });
+                }
                 Kind::Extrude => {
                     ui.label("End");
                     egui::ComboBox::from_id_salt("sweep end")
@@ -285,21 +330,6 @@ impl Editor {
                     ui.checkbox(&mut draft.reversed, "Reversed");
                 }
                 Kind::Revolve => {
-                    ui.label("Axis");
-                    let label = form
-                        .axes
-                        .iter()
-                        .find(|(axis, _)| *axis == draft.axis)
-                        .expect("selected axis belongs to the accepted sketch")
-                        .1
-                        .as_str();
-                    egui::ComboBox::from_id_salt("sweep axis")
-                        .selected_text(label)
-                        .show_ui(ui, |ui| {
-                            for (axis, label) in &form.axes {
-                                ui.selectable_value(&mut draft.axis, *axis, label);
-                            }
-                        });
                     ui.horizontal(|ui| {
                         ui.selectable_value(&mut draft.full_turn, true, "Full turn");
                         ui.selectable_value(&mut draft.full_turn, false, "Angle (°)");
@@ -316,6 +346,9 @@ impl Editor {
                 }
             }
             match saved.map_or(0, |s| s.regions) {
+                _ if draft.kind == Kind::Helix => {
+                    ui.label("Use one region without holes on one side of the axis.");
+                }
                 0 => {
                     ui.label("All closed regions of the sketch are used.");
                 }
@@ -369,3 +402,7 @@ impl Editor {
 #[cfg(test)]
 #[allow(clippy::panic)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "../../ferritecad-fixtures/tests/support/helix_model.rs"]
+mod helix_model;

@@ -190,7 +190,12 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     let source = w.scene.edit_source.as_ref().expect("repaired catalogue");
     assert_eq!(
         actions(source, row),
-        [ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve]
+        [
+            ModelEdit::Sketch,
+            ModelEdit::Extrude,
+            ModelEdit::Revolve,
+            ModelEdit::Helix
+        ]
     );
     let accepted = w
         .scene

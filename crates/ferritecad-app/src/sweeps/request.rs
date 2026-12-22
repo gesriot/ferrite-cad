@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Saved sweep intent and its single transaction, independent of widgets.
 use ferritecad_document::{
-    EditChange, EndCondition, Expression, FeatureAddition, ObjectPayload, ObjectRecord,
-    RevolveAngle, RevolveAxis, RevolveExtent, SketchGeometry, SolidOperation,
+    EditChange, EndCondition, Expression, ExpressionSlot, FeatureAddition, ObjectPayload,
+    ObjectRecord, RevolveAngle, RevolveAxis, RevolveExtent, SketchGeometry, SolidOperation,
 };
 use ferritecad_scene::SketchPresentation;
 use ferritecad_types::{CadError, ObjectId, Result};
@@ -11,12 +11,14 @@ use ferritecad_types::{CadError, ObjectId, Result};
 pub(crate) enum Kind {
     Extrude,
     Revolve,
+    Helix,
 }
 impl Kind {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Extrude => "Extrude",
             Self::Revolve => "Revolve",
+            Self::Helix => "Helix",
         }
     }
 }
@@ -55,8 +57,20 @@ pub(super) struct Saved {
 
 #[derive(Debug)]
 enum Fields {
-    Extrude { end: End, reversed: bool },
-    Revolve { axis: RevolveAxis, full: bool },
+    Extrude {
+        end: End,
+        reversed: bool,
+    },
+    Revolve {
+        axis: RevolveAxis,
+        full: bool,
+    },
+    Helix {
+        axis: RevolveAxis,
+        turns: SavedNumber,
+        left_handed: bool,
+        reversed: bool,
+    },
 }
 
 /// Original text and expression in a numeric field of a saved feature.
@@ -101,6 +115,13 @@ impl Saved {
         self.number.formula()
     }
 
+    pub fn turns_formula(&self) -> Option<&str> {
+        match &self.fields {
+            Fields::Helix { turns, .. } => turns.formula(),
+            _ => None,
+        }
+    }
+
     pub fn referenced_end(&self) -> Option<End> {
         match self.fields {
             Fields::Extrude {
@@ -124,6 +145,9 @@ pub(super) struct Draft {
     pub axis: RevolveAxis,
     pub full_turn: bool,
     pub angle: String,
+    pub pitch: String,
+    pub turns: String,
+    pub left_handed: bool,
 }
 impl Draft {
     pub fn new(kind: Kind, sketch: ObjectId, body: Option<ObjectId>) -> Self {
@@ -139,6 +163,9 @@ impl Draft {
             axis: RevolveAxis::SketchY,
             full_turn: true,
             angle: "90".into(),
+            pitch: "5".into(),
+            turns: "1".into(),
+            left_handed: false,
         }
     }
 
@@ -165,6 +192,21 @@ impl Draft {
                     reversed: e.reversed,
                 };
                 (draft, fields, e.operation, e.regions.len(), value)
+            }
+            ObjectPayload::Helix(h) => {
+                let mut draft = Self::new(Kind::Helix, h.profile, body);
+                draft.axis = h.axis;
+                draft.pitch = h.pitch.value().to_string();
+                draft.turns = h.turns.value().to_string();
+                draft.left_handed = h.left_handed;
+                draft.reversed = h.reversed;
+                let fields = Fields::Helix {
+                    axis: h.axis,
+                    turns: SavedNumber::new(Some(&h.turns), draft.turns.clone()),
+                    left_handed: h.left_handed,
+                    reversed: h.reversed,
+                };
+                (draft, fields, h.operation, 0, Some(&h.pitch))
             }
             ObjectPayload::Revolve(r) => {
                 let mut draft = Self::new(Kind::Revolve, r.profile, body);
@@ -199,6 +241,7 @@ impl Draft {
                 match draft.kind {
                     Kind::Extrude => draft.distance.clone(),
                     Kind::Revolve => draft.angle.clone(),
+                    Kind::Helix => draft.pitch.clone(),
                 },
             ),
         }));
@@ -269,6 +312,43 @@ impl Draft {
                     });
                 }
             }
+            Fields::Helix {
+                axis,
+                turns,
+                left_handed,
+                reversed,
+            } => {
+                if self.axis != *axis {
+                    changes.push(EditChange::SetHelixAxis {
+                        object,
+                        axis: self.axis,
+                    });
+                }
+                for (slot, saved, text) in [
+                    (ExpressionSlot::HelixPitch, &saved.number, &self.pitch),
+                    (ExpressionSlot::HelixTurns, turns, &self.turns),
+                ] {
+                    if !saved.matches(text, |n| n) {
+                        changes.push(EditChange::constant(
+                            object,
+                            slot,
+                            crate::sketch::number(text)?,
+                        )?);
+                    }
+                }
+                if self.left_handed != *left_handed {
+                    changes.push(EditChange::SetHelixHandedness {
+                        object,
+                        left_handed: self.left_handed,
+                    });
+                }
+                if self.reversed != *reversed {
+                    changes.push(EditChange::SetReversed {
+                        object,
+                        reversed: self.reversed,
+                    });
+                }
+            }
             Fields::Revolve { axis, full } => {
                 if self.axis != *axis {
                     changes.push(EditChange::SetRevolveAxis {
@@ -300,6 +380,15 @@ impl Draft {
                 operation: self.operation,
                 reversed: self.reversed,
                 end_condition: self.end_condition(None)?,
+            },
+            Kind::Helix => FeatureAddition::Helix {
+                profile: self.sketch,
+                axis: self.axis,
+                pitch: Expression::constant(crate::sketch::number(&self.pitch)?)?,
+                turns: Expression::constant(crate::sketch::number(&self.turns)?)?,
+                operation: self.operation,
+                left_handed: self.left_handed,
+                reversed: self.reversed,
             },
             Kind::Revolve => FeatureAddition::Revolve {
                 profile: self.sketch,

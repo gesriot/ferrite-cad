@@ -110,6 +110,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
                 ModelEdit::EditPattern
             }
         }),
+        Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
@@ -120,7 +121,12 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
     }
     match source.sketch_start(id) {
         Some(crate::sketch_facts::SketchStart::Built) => {
-            out.extend([ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve]);
+            out.extend([
+                ModelEdit::Sketch,
+                ModelEdit::Extrude,
+                ModelEdit::Revolve,
+                ModelEdit::Helix,
+            ]);
         }
         Some(crate::sketch_facts::SketchStart::Stored(_)) => out.push(ModelEdit::Sketch),
         None => {}
@@ -168,7 +174,13 @@ fn open_editor(
             id,
             crate::sweeps::Kind::Revolve,
         ),
-        ModelEdit::EditExtrude | ModelEdit::EditRevolve => creates
+        ModelEdit::Helix => {
+            creates
+                .sketch
+                .sweeps
+                .begin_with(path, source, accepted, id, crate::sweeps::Kind::Helix)
+        }
+        ModelEdit::EditExtrude | ModelEdit::EditRevolve | ModelEdit::EditHelix => creates
             .sketch
             .sweeps
             .begin_edit(path, source, accepted, asked.row),
@@ -438,10 +450,16 @@ impl Command {
             .ok_or("This object is no longer in the document.")?;
         match self {
             Self::Edit(edit) => {
-                if matches!(edit, ModelEdit::Extrude | ModelEdit::Revolve) {
+                if matches!(
+                    edit,
+                    ModelEdit::Extrude | ModelEdit::Revolve | ModelEdit::Helix
+                ) {
                     crate::sweeps::available(source, object)?;
                 }
-                if matches!(edit, ModelEdit::EditExtrude | ModelEdit::EditRevolve) {
+                if matches!(
+                    edit,
+                    ModelEdit::EditExtrude | ModelEdit::EditRevolve | ModelEdit::EditHelix
+                ) {
                     crate::sweeps::edit_available(source, object)?;
                 }
                 if !actions(source, key).contains(&edit) {
@@ -524,6 +542,7 @@ pub(crate) fn offers(
                 edit,
                 ModelEdit::EditExtrude
                     | ModelEdit::EditRevolve
+                    | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
                     | ModelEdit::EditMirror
                     | ModelEdit::EditHole
