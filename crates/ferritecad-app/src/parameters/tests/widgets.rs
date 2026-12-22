@@ -424,7 +424,7 @@ fn parameter_widgets_follow_tree_selection_and_backspace_belongs_to_text_when_fo
     assert!(
         !text(&output)
             .iter()
-            .any(|s| s == "Sketch + Extrude — new document")
+            .any(|s| s == "Sketch + Extrude – new document")
     );
     for label in ["stock", "total", "10 mm", "13 mm", "stock + 3 mm"] {
         assert!(text(&output).iter().any(|s| s == label), "missing {label}");

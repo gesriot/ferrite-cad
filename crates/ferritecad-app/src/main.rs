@@ -600,7 +600,7 @@ const PRODUCT_NAME: &str = "FerriteCAD";
 fn window_title(document: Option<&Path>) -> String {
     match document {
         None => PRODUCT_NAME.to_owned(),
-        Some(path) => format!("{} — {PRODUCT_NAME}", short_name(path)),
+        Some(path) => format!("{} – {PRODUCT_NAME}", short_name(path)),
     }
 }
 
@@ -6371,7 +6371,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "a.fcad — FerriteCAD"
+            "a.fcad – FerriteCAD"
         );
         assert!(
             can_export(&scene),
@@ -6457,7 +6457,7 @@ mod tests {
         assert_eq!(scene.document.as_deref(), Some(Path::new("part.fcad")));
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "part.fcad — FerriteCAD"
+            "part.fcad – FerriteCAD"
         );
         assert!(can_export(&scene));
 
@@ -6518,7 +6518,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "a.fcad — FerriteCAD",
+            "a.fcad – FerriteCAD",
             "a failed Open renamed the window"
         );
         // And the two accounts stay apart: the reading failed, and that is a
@@ -6587,7 +6587,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "a.fcad — FerriteCAD",
+            "a.fcad – FerriteCAD",
             "a reading that was given up on renamed the window"
         );
         assert_eq!(
@@ -6648,7 +6648,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "quick.fcad — FerriteCAD",
+            "quick.fcad – FerriteCAD",
             "a stale answer renamed the window"
         );
 
@@ -6696,7 +6696,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "Плита 91×53×17.fcad — FerriteCAD"
+            "Плита 91×53×17.fcad – FerriteCAD"
         );
 
         let next = loads
@@ -6706,7 +6706,7 @@ mod tests {
             .expect("a second load started");
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "Плита 91×53×17.fcad — FerriteCAD",
+            "Плита 91×53×17.fcad – FerriteCAD",
             "asking for another document renamed the window before it arrived"
         );
 
@@ -6719,7 +6719,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "Плита 91×53×17.fcad — FerriteCAD",
+            "Плита 91×53×17.fcad – FerriteCAD",
             "a failed Open renamed the window"
         );
 
@@ -6750,7 +6750,7 @@ mod tests {
         assert_eq!(scene.document.as_deref(), Some(Path::new("empty.fcad")));
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "empty.fcad — FerriteCAD"
+            "empty.fcad – FerriteCAD"
         );
         assert!(can_export(&scene), "an empty document is not a document");
 
@@ -6783,7 +6783,7 @@ mod tests {
             "a non-UTF-8 name was dropped rather than shown: {title}"
         );
         assert!(
-            title.ends_with(" — FerriteCAD"),
+            title.ends_with(" – FerriteCAD"),
             "a non-UTF-8 name was not titled as a document: {title}"
         );
 
@@ -16976,7 +16976,7 @@ mod tests {
         assert_eq!(*camera.camera(), framing);
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "shown.fcad — FerriteCAD",
+            "shown.fcad – FerriteCAD",
             "a document whose picture was refused renamed the window"
         );
         let page = section_page(&scene.sketch_solves);
@@ -18747,7 +18747,7 @@ mod tests {
         assert_eq!(window_title(None), PRODUCT_NAME);
         assert_eq!(
             window_title(Some(Path::new("/work/plate.fcad"))),
-            "plate.fcad — FerriteCAD"
+            "plate.fcad – FerriteCAD"
         );
     }
 }

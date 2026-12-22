@@ -318,7 +318,7 @@ impl Editor {
                     if rows.choice(
                         ui,
                         format!(
-                            "Edit cut {} — {}…",
+                            "Edit cut {} – {}…",
                             choice.name.as_deref().unwrap_or("Unnamed cut"),
                             choice.feature
                         ),
@@ -390,7 +390,7 @@ impl Editor {
                             editing.feature, editing.tool_sketch, editing.tool_curve
                         ));
                         ui.small(format!(
-                            "Saved: circle ({}, {}) r{} {} — {}",
+                            "Saved: circle ({}, {}) r{} {} – {}",
                             editing.center_mm[0],
                             editing.center_mm[1],
                             editing.radius_mm,

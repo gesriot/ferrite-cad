@@ -345,7 +345,7 @@ fn cut_apply_dirty_discovery_copy_refusals_status_and_scene_dismissal() {
     tell(&mut c, &s);
     let ctx = egui::Context::default();
     let label = format!(
-        "Edit cut {} — {}…",
+        "Edit cut {} – {}…",
         reading
             .cut_features
             .iter()

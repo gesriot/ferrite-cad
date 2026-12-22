@@ -285,7 +285,7 @@ is started by path, which is all a measurement needs. Desktop packaging answered
 packaging question the paragraph above deferred, and the answer was that a
 directory shaped like a bundle is not one. With two executables beside each
 other in `Contents/MacOS` and nothing saying which is the application,
-LaunchServices starts neither — `open` returns success, no process appears and
+LaunchServices starts neither – `open` returns success, no process appears and
 nothing is logged. The stager now writes `Contents/Info.plist` naming
 `ferritecad-viewer`, and then signs the bundle ad hoc, because once that file
 exists `codesign` reads the directory as a bundle and a signature sealing no
@@ -408,8 +408,8 @@ The command line tool travels in the same bundle, at
 What this is not. There is no installer and no update mechanism. The signature
 is ad hoc: it is what lets a bundle whose load commands were rewritten start at
 all, and it is not a Developer ID signature and not notarised, so a copy that
-arrives with a quarantine attribute — downloaded rather than built or copied
-locally — is Gatekeeper's to refuse. Double-clicking a `.fcad` does not open it
+arrives with a quarantine attribute – downloaded rather than built or copied
+locally – is Gatekeeper's to refuse. Double-clicking a `.fcad` does not open it
 in FerriteCAD: the bundle deliberately declares no document type, because
 handing the application a file that way is an event it does not yet handle.
 Open the application and use **Open…**.

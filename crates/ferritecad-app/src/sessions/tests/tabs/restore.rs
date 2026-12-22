@@ -631,16 +631,16 @@ fn reopen_restores_saved_files_beside_open_tabs_in_order_and_shows_the_last_show
         "3 of 6 saved files are open, each as it is saved on disk now."
     );
     assert!(
-        report[1].starts_with("missing.fcad — not opened: "),
+        report[1].starts_with("missing.fcad – not opened: "),
         "{report:?}"
     );
     assert!(
-        report[2].starts_with("broken.fcad — not opened: "),
+        report[2].starts_with("broken.fcad – not opened: "),
         "{report:?}"
     );
     assert_eq!(
         report[3],
-        "d copy.fcad — not opened: geometry kernel failure: the device refused the picture"
+        "d copy.fcad – not opened: geometry kernel failure: the device refused the picture"
     );
     assert!(w.can_open_now(&restores) && restores.can_begin());
 
@@ -748,8 +748,8 @@ fn cancel_late_answers_and_a_full_window_never_revive_or_mix_a_reopen() {
     );
     assert_eq!(w.tabs.order(), [a], "A stays open");
     let report = restores.report();
-    assert_eq!(report[1], "b.fcad — not opened: cancelled");
-    assert_eq!(report[2], "c.fcad — not opened: cancelled");
+    assert_eq!(report[1], "b.fcad – not opened: cancelled");
+    assert_eq!(report[2], "c.fcad – not opened: cancelled");
     let late_read = w.reading(&files[1]);
 
     // Reopen again: A is open already, B is read anew; now the cancelled reading's
@@ -807,7 +807,7 @@ fn cancel_late_answers_and_a_full_window_never_revive_or_mix_a_reopen() {
     assert_eq!(outcomes[2], Some(Outcome::NotOpened(crate::tabs::full())));
     assert_eq!(shown, None, "A was read last: it is shown already");
     assert_eq!(logical(&full, full.sessions.tab()), files[0]);
-    assert!(restores.report()[1].starts_with("b.fcad — not opened: 8 documents are open"));
+    assert!(restores.report()[1].starts_with("b.fcad – not opened: 8 documents are open"));
 
     // Capacity is not cancellation: a later listed file may already be open,
     // and the previous active file must still be selected at the end.
@@ -884,7 +884,7 @@ fn stub_reopen_is_refused_at_the_picture_and_keeps_the_open_tab() {
         "{outcomes:?}"
     );
     assert_eq!(outcomes[1], Some(Outcome::AlreadyOpen));
-    assert!(restores.report()[1].starts_with("a.fcad — not opened: "));
+    assert!(restores.report()[1].starts_with("a.fcad – not opened: "));
 }
 
 /// Open CASCADE without the sketch solver: two files kept at Quit are reopened by

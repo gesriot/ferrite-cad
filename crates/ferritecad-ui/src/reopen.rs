@@ -65,7 +65,7 @@ pub fn reopen_panel(ui: &mut egui::Ui, panel: ReopenPanel<'_>) -> ReopenChoice {
         );
         for row in panel.rows {
             let shown = if row.shown { " (shown)" } else { "" };
-            ui.add(egui::Label::new(format!("{}{shown} — {}", row.name, row.folder)).wrap());
+            ui.add(egui::Label::new(format!("{}{shown} – {}", row.name, row.folder)).wrap());
         }
     }
     if let Some(refused) = panel.refused {
@@ -165,7 +165,7 @@ mod tests {
                 shown: true,
             },
         ];
-        let report = vec!["b.fcad — not opened: missing".to_owned()];
+        let report = vec!["b.fcad – not opened: missing".to_owned()];
         for (can_act, running) in [(false, false), (true, false), (false, true)] {
             let panel = ReopenPanel {
                 rows: &rows,
@@ -183,8 +183,8 @@ mod tests {
                     .any(|t| t.contains("as it is saved on disk now")),
                 "{said:?}"
             );
-            assert!(said.iter().any(|t| t == "b.fcad (shown) — /work"));
-            assert!(said.iter().any(|t| t == "b.fcad — not opened: missing"));
+            assert!(said.iter().any(|t| t == "b.fcad (shown) – /work"));
+            assert!(said.iter().any(|t| t == "b.fcad – not opened: missing"));
             let reopen = centre(&output, REOPEN).expect("Reopen is drawn");
             let expected = if can_act {
                 ReopenChoice::Reopen

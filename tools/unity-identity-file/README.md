@@ -17,7 +17,7 @@ Four files, and the first two are a pair:
 | file | what it is |
 | --- | --- |
 | `fcad-measured.fbx` | the scene as a current-layout document exports it |
-| `fcad-legacy.fbx` | the same scene as a document that recorded no identities exports it — byte for byte the file this repository committed before §22B-1e3b |
+| `fcad-legacy.fbx` | the same scene as a document that recorded no identities exports it – byte for byte the file this repository committed before §22B-1e3b |
 | `fcad-identity-escaping.fbx` | definition keys chosen to break the wire grammar: the value separator, the escape character, an already-escaped-looking key, whitespace and a multi-byte code point |
 | `fcad-renamed.fbx` | the current scene with changed display names and the same durable identities |
 
@@ -36,8 +36,8 @@ property at all; an escaped key comes back out of the editor unchanged.
 
 Reported, and **not** asserted: how many `GameObject`, `Mesh` and `Material`
 local file identifiers moved between the two imports. §22B-1e2a and §22B-1e2b
-measured what an identifier is in this editor — the visible name plus the type
-plus a collision counter, or the hierarchy path — and no property in an FBX
+measured what an identifier is in this editor – the visible name plus the type
+plus a collision counter, or the hierarchy path – and no property in an FBX
 changes that. A record that demanded stability here would have to be either
 wrong or quietly weakened later, so it says what happened instead.
 
