@@ -1811,6 +1811,9 @@ struct Live {
     egui_renderer: egui_wgpu::Renderer,
     /// A fast load can finish before the first layout establishes camera aspect.
     viewport_ready: bool,
+    // Some platforms report occlusion without a resize. A queued redraw
+    // must not immediately recreate the textures we just released.
+    occluded: bool,
 }
 
 /// The GPU picture and the transient state that belongs to it.
@@ -3075,7 +3078,18 @@ impl ApplicationHandler<AppEvent> for App {
                     None => {}
                 }
             }
+            WindowEvent::Occluded(occluded) => {
+                live.occluded = occluded;
+                if occluded {
+                    live.renderer.release_targets();
+                } else {
+                    self.input.request_redraw();
+                }
+            }
             WindowEvent::Resized(size) => {
+                if size.width == 0 || size.height == 0 {
+                    live.renderer.release_targets();
+                }
                 // The window's size is the surface's. The camera's is the
                 // viewport's, which the next frame's layout finds out and
                 // hands the reducer along with its place, so the two are
@@ -3089,6 +3103,9 @@ impl ApplicationHandler<AppEvent> for App {
             }
             WindowEvent::RedrawRequested => {
                 self.frames.frame_started();
+                if live.occluded || !live.surface.is_drawable() {
+                    return;
+                }
                 // Save As changes the logical name without opening a new scene.
                 // Preserve pending/failed Open messages, but name the accepted
                 // session rather than the last successfully opened filename.
@@ -5324,12 +5341,14 @@ impl App {
         ) else {
             return Ok(Hit::NOTHING);
         };
-        let frame = live.renderer.render_for_picking(
+        live.renderer.pointer_hit(
             &live.scene.prepared,
             camera,
             &live.scene.visibility,
-        )?;
-        Ok(frame.pointer_hit(x, y, live.egui.pixels_per_point()))
+            x,
+            y,
+            live.egui.pixels_per_point(),
+        )
     }
 
     /// Chooses the definition a list row names, if the picture has one there.
@@ -5529,6 +5548,7 @@ impl App {
             egui_state,
             egui_renderer,
             viewport_ready: false,
+            occluded: false,
         })
     }
 }
@@ -5567,6 +5587,7 @@ impl Live {
             egui_state,
             egui_renderer,
             viewport_ready,
+            ..
         } = self;
 
         sketch_mode::sync(
@@ -7715,6 +7736,8 @@ mod tests {
             }
         };
     }
+
+    mod pointer;
 
     #[test]
     fn what_a_pixel_is_a_question_about_is_the_most_particular_thing_it_is() {

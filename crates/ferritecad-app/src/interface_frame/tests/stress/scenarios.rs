@@ -110,6 +110,23 @@ impl WindowFrame {
             .collect()
     }
 
+    fn point_at_centre(&mut self) {
+        let w = &mut self.window;
+        let gpu = w.gpu.as_mut().expect("device");
+        let camera = w.input.camera();
+        assert!(camera.is_drawable());
+        gpu.renderer
+            .pointer_hit(
+                &gpu.picture,
+                camera,
+                &w.scene.visibility,
+                camera.width() / 2,
+                camera.height() / 2,
+                2.,
+            )
+            .expect("pointer readback");
+    }
+
     fn camera_cycle(&mut self, i: usize) {
         let sign = if i.is_multiple_of(2) { 1. } else { -1. };
         let size = if sign > 0. {
@@ -144,22 +161,20 @@ impl WindowFrame {
         }
         w.input.handle(E::Wheel { delta: sign }, false);
         let gpu = w.gpu.as_mut().expect("device");
-        let pick = gpu
-            .renderer
-            .render(
-                &gpu.picture,
-                w.input.camera(),
-                Marked::Nothing,
-                Hovered::Nothing,
-                &w.scene.visibility,
-            )
-            .expect("entity readback");
-        let pixels = (0..pick.height())
-            .step_by(8)
-            .flat_map(|y| (0..pick.width()).step_by(8).map(move |x| (x, y)));
-        let (x, y) = std::iter::once((cx, cy))
+        let camera = w.input.camera();
+        let pixels = (0..camera.height())
+            .step_by(32)
+            .flat_map(|y| (0..camera.width()).step_by(32).map(move |x| (x, y)));
+        let (x, y, answer) = std::iter::once((cx, cy))
             .chain(pixels)
-            .find(|&(x, y)| matches!(hovered_at(pick.hit_at(x, y)), Hovered::Face(_)))
+            .find_map(|(x, y)| {
+                let answer = hovered_at(
+                    gpu.renderer
+                        .pointer_hit(&gpu.picture, camera, &w.scene.visibility, x, y, 2.)
+                        .expect("entity readback"),
+                );
+                matches!(answer, Hovered::Face(_)).then_some((x, y, answer))
+            })
             .expect("the rendered plate has a visible face");
         let (wx, wy) = region.window((x as f32, y as f32));
         w.input.handle(E::PointerMoved { x: wx, y: wy }, false);
@@ -167,10 +182,7 @@ impl WindowFrame {
             hover_request(None, false, w.input.take_hover()),
             HoverRequest::Pixel(x as f32, y as f32)
         );
-        let answer = hovered_at(pick.hit_at(x, y));
-        assert!(matches!(answer, Hovered::Face(_)));
         hover(&mut w.scene.hovered, gpu.picture.snapshot(), answer);
-        drop(pick);
         self.frame(vec![], None);
         std::thread::sleep(Duration::from_millis(600));
     }
@@ -205,6 +217,7 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             log.cycles(f, 2000, |f, _| {
                 f.open_native(&file);
                 f.frame(vec![], None);
+                f.point_at_centre();
                 assert!(!f.window.scene.catalogue.is_empty());
                 f.close_active();
             });
@@ -221,6 +234,7 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             log.cycles(f, 2000, |f, i| {
                 f.window.switch(tabs[(i - 1) % tabs.len()]);
                 f.frame(vec![], None);
+                f.point_at_centre();
             });
         }
         "step" => log.cycles(f, 200, |f, _| {
@@ -261,6 +275,17 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             ferritecad_fixtures::write_plate(&file).expect("plate");
             f.open_native(&file);
             log.cycles(f, 200, WindowFrame::camera_cycle);
+            let (buffers, textures) = memory::live_resources();
+            f.window
+                .gpu
+                .as_mut()
+                .expect("device")
+                .renderer
+                .release_targets();
+            f.settle();
+            // Window depth, pointer depth and IDs, and the staging buffer.
+            assert_eq!(memory::live_resources(), (buffers - 1, textures - 3));
+            log.sample(f, "minimised", 0);
         }
         "sketch" => {
             let (drawing, end) = dragging::measured_drawing();
