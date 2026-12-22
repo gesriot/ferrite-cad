@@ -161,6 +161,7 @@ contains `curve_id` and `at`. A segment contains point selectors `from` and
 | `point_on_curve` | Point selector `point` and target `curve_id` |
 | `fixed` | `point`, `x`, `y` |
 | `distance` | Points `a`, `b` and `distance` |
+| `point_line_distance` | Point selector `point`, target `line_id`, `side` (`left` or `right`) and positive `distance` |
 | `radius` | `curve_id`, `radius` |
 | `equal_length`, `parallel`, `perpendicular`, `collinear` | Directed segments `a`, `b` |
 | `directed_angle` | Directed segments `a`, `b` and `angle` |
