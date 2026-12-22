@@ -81,6 +81,7 @@ fn frame(
                         solid_count: Some(1),
                     }],
                     navigation,
+                    |_| {},
                     |key| offers(source, key, idle),
                 );
             });
@@ -452,6 +453,7 @@ fn delete_shortcut_respects_text_focus_and_a_disabled_model_panel() {
                                 solid_count: Some(1),
                             }],
                             &mut navigation,
+                            |_| {},
                             |key| offers(&source, key, Ok(Access::Idle)),
                         );
                     });

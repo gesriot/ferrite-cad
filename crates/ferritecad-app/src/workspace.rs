@@ -340,11 +340,22 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     };
     let source = view.scene.edit_source;
     let rows = model_rows(source);
-    answers.chosen.model = ferritecad_ui::model_panel(ui, *tab, &rows, navigation, |key| {
-        source
-            .map(|source| commands::offers(source, key, available))
-            .unwrap_or_default()
-    });
+    answers.chosen.model = ferritecad_ui::model_panel(
+        ui,
+        *tab,
+        &rows,
+        navigation,
+        |row| {
+            if !view.sections.creating && !view.sections.edits.running() {
+                view.sections.sketch.sweeps.add_section(row.0);
+            }
+        },
+        |key| {
+            source
+                .map(|source| commands::offers(source, key, available))
+                .unwrap_or_default()
+        },
+    );
 }
 
 pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>> {

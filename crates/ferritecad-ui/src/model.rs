@@ -25,6 +25,10 @@ pub struct ModelNavigation {
 pub enum ModelEdit {
     /// Edit any built sketch drawing in the viewport.
     Sketch,
+    /// Build a solid through ordered sketches.
+    Loft,
+    /// Edit a saved Loft, including one that failed to build.
+    EditLoft,
     /// Sweep a profile along a helix.
     Helix,
     /// Edit a saved Helix, including one that failed to build.
@@ -67,6 +71,8 @@ impl ModelEdit {
     pub fn label(self) -> &'static str {
         match self {
             Self::Sketch => "Edit sketch…",
+            Self::Loft => "Loft…",
+            Self::EditLoft => "Edit Loft…",
             Self::Helix => "Helix…",
             Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",
@@ -236,11 +242,13 @@ fn row_sizes(
 
 /// Pure navigation plus an explicitly addressed request. `commands_for` supplies the
 /// accepted catalogue's supported actions for the currently selected UUID.
+/// Only a primary click picks a row for an open form, even if already selected.
 pub fn model_panel<C: Copy>(
     ui: &mut egui::Ui,
     tab: u64,
     rows: &[ModelRow<'_>],
     navigation: &mut ModelNavigation,
+    mut pick: impl FnMut(ModelKey),
     commands_for: impl Fn(ModelKey) -> Vec<ModelCommand<C>>,
 ) -> Option<ModelAction<C>> {
     ui.heading("Model");
@@ -335,6 +343,9 @@ pub fn model_panel<C: Copy>(
                         if response.clicked() || response.secondary_clicked() {
                             navigation.selected = Some(row.key);
                             navigation.picture = false;
+                        }
+                        if response.clicked() {
+                            pick(row.key);
                         }
                         response.context_menu(|ui| {
                             if let Some(edit) = model_commands(ui, &commands_for(row.key)) {

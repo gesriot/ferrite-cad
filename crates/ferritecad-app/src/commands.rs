@@ -110,6 +110,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
                 ModelEdit::EditPattern
             }
         }),
+        Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
@@ -125,6 +126,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
                 ModelEdit::Sketch,
                 ModelEdit::Extrude,
                 ModelEdit::Revolve,
+                ModelEdit::Loft,
                 ModelEdit::Helix,
             ]);
         }
@@ -174,13 +176,22 @@ fn open_editor(
             id,
             crate::sweeps::Kind::Revolve,
         ),
+        ModelEdit::Loft => {
+            creates
+                .sketch
+                .sweeps
+                .begin_with(path, source, accepted, id, crate::sweeps::Kind::Loft)
+        }
         ModelEdit::Helix => {
             creates
                 .sketch
                 .sweeps
                 .begin_with(path, source, accepted, id, crate::sweeps::Kind::Helix)
         }
-        ModelEdit::EditExtrude | ModelEdit::EditRevolve | ModelEdit::EditHelix => creates
+        ModelEdit::EditExtrude
+        | ModelEdit::EditRevolve
+        | ModelEdit::EditLoft
+        | ModelEdit::EditHelix => creates
             .sketch
             .sweeps
             .begin_edit(path, source, accepted, asked.row),
@@ -452,7 +463,7 @@ impl Command {
             Self::Edit(edit) => {
                 if matches!(
                     edit,
-                    ModelEdit::Extrude | ModelEdit::Revolve | ModelEdit::Helix
+                    ModelEdit::Extrude | ModelEdit::Revolve | ModelEdit::Loft | ModelEdit::Helix
                 ) {
                     crate::sweeps::available(source, object)?;
                 }
@@ -542,6 +553,7 @@ pub(crate) fn offers(
                 edit,
                 ModelEdit::EditExtrude
                     | ModelEdit::EditRevolve
+                    | ModelEdit::EditLoft
                     | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
                     | ModelEdit::EditMirror

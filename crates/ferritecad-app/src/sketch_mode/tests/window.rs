@@ -63,7 +63,7 @@ pub(crate) fn click(w: &mut Window, at: Point2, shift: bool) {
     let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
     let pixel = geometry::screen(
         w.input.camera(),
-        d.planes[d.plane].frame.expect("plane"),
+        d.frame().expect("active sketch plane"),
         at,
     )
     .expect("screen");
@@ -703,6 +703,7 @@ fn saved_polygon_circle_and_annulus_offer_no_retired_editors_in_tree_menu_or_wor
                 ModelEdit::Sketch,
                 ModelEdit::Extrude,
                 ModelEdit::Revolve,
+                ModelEdit::Loft,
                 ModelEdit::Helix,
             ]
         );

@@ -69,6 +69,7 @@ pub(crate) fn sweep(
     let tool = match edit {
         ModelEdit::Extrude => Extrude,
         ModelEdit::Revolve => Revolve,
+        ModelEdit::Loft => Loft,
         ModelEdit::Helix => Helix,
         _ => unreachable!("sweep"),
     };
@@ -82,7 +83,8 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 14] = [
+const NOTHING: [&str; 15] = [
+    "",
     "",
     "",
     "",
@@ -98,18 +100,19 @@ const NOTHING: [&str; 14] = [
     SOLID,
     "",
 ];
-const BODY: [&str; 14] = [
-    "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "", "",
+const BODY: [&str; 15] = [
+    "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 14] = [
-    "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID,
-    SOLID, "",
+const EMPTY: [&str; 15] = [
+    "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID,
+    SOLID, SOLID, "",
 ];
-const LABELS: [&str; 14] = [
+const LABELS: [&str; 15] = [
     "New sketch…",
     "Edit sketch…",
     "Extrude…",
     "Revolve…",
+    "Loft…",
     "Helix…",
     "Hole…",
     "Fillet…",
@@ -177,10 +180,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 14],
+            [EDITING; 15],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 14]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 14]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 15]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 15]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -326,7 +329,7 @@ fn equal_names_and_equal_uuid_suffixes_require_the_full_ids() {
     }
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 14]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 15]) {
     let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
@@ -345,7 +348,7 @@ fn tool(wanted: Tool) -> usize {
     tools.position(|t| *t == wanted).expect("a bar tool")
 }
 
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 14] {
+fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 15] {
     let labels = text(&ui.settle(w));
     for name in LABELS {
         assert_eq!(
