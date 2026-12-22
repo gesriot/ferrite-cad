@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 use super::*;
 use crate::sketch_mode::tests::window::version;
-use ferritecad_ui::ModelEdit;
+use ferritecad_document::{DatumPlane, SketchConstraint};
+use ferritecad_types::{Dimension, StableEntityId, Transform};
+use ferritecad_ui::{ModelEdit, ViewportEvent};
 use std::path::Path;
 
 fn hover(w: &mut Window, p: Point2) -> G {
@@ -308,4 +310,157 @@ fn clockwise_extension_previews_only_the_added_sweep_and_cannot_extend_a_circle(
         Err("Choose the start or end of a line or arc.".into())
     );
     assert!(d.undo.is_empty());
+}
+
+/// A guide crosses the first line. Its far end joins a line sized by a parameter.
+fn sized_corner(path: &Path) -> (ObjectId, Sketch) {
+    let (plane, id) = (ObjectId::new(), ObjectId::new());
+    let curves = vec![
+        line([0., 0.], [20., 0.]),
+        line([5., -5.], [5., 5.]),
+        line([20., 0.], [20., 10.]),
+    ];
+    let p = |i: usize, at| P::new(curves[i].id, at);
+    let constraints = [
+        R::Horizontal {
+            a: p(0, Start),
+            b: p(0, End),
+        },
+        R::Coincident {
+            a: p(0, End),
+            b: p(2, Start),
+        },
+        R::Distance {
+            a: p(2, Start),
+            b: p(2, End),
+            distance: Expression::new("size / 2", 10.).expect("formula"),
+        },
+    ]
+    .map(|rule| SketchConstraint {
+        id: StableEntityId::new(),
+        rule,
+    })
+    .into();
+    let sketch = Sketch {
+        plane,
+        curves,
+        constraints,
+    };
+    let mut doc = Document::create(path).expect("create");
+    doc.write_changes(&[
+        EditChange::AddParameter {
+            object: ObjectId::new(),
+            name: "size".into(),
+            dimension: Dimension::Length,
+            expression: "20 mm".into(),
+        },
+        EditChange::AddDatumPlane {
+            object: plane,
+            name: Some("Plane".into()),
+            plane: DatumPlane::Fixed {
+                placement: Transform::IDENTITY,
+            },
+        },
+        EditChange::AddSketch {
+            object: id,
+            name: Some("Corner".into()),
+            sketch: sketch.clone(),
+        },
+    ])
+    .expect("fixture");
+    doc.close().expect("close");
+    (id, sketch)
+}
+
+#[test]
+fn trimming_the_start_of_a_line_keeps_its_joint_and_formula_and_counts_only_lost_rules() {
+    if !solver() {
+        return;
+    }
+    let root = tempfile::tempdir().expect("corner");
+    let source = root.path().join("corner.fcad");
+    let (id, stored) = sized_corner(&source);
+    let mut w = open(&source, Drawn::Native);
+    let mut ui = Ui::new(&mut w);
+    let other = root.path().join("trimmed.fcad");
+    let pick = point(2., 0.);
+    let trim = EditChange::TrimCurve {
+        sketch: id,
+        curve: stored.curves[0].id,
+        point: pick,
+    };
+    cli::cli_edit(&source, &other, version(&w), &[trim]);
+    enter(&mut w, id, ModelEdit::Sketch);
+    ui.press(&mut w, "Trim", false);
+    click(&mut w, pick, false);
+    assert_eq!(draft(&w).message, "Removed: Horizontal on Line 1");
+    let form = text(&ui.settle(&mut w));
+    for line in [
+        "3 constraints: 1 added, 1 removed, 1 changed",
+        "Removes 1 saved constraint.",
+    ] {
+        assert!(form.iter().any(|t| t == line), "{line}: {form:?}");
+    }
+    let request = finish(&mut w, &mut ui);
+    assert!(apply(&mut w, request), "{}", w.sessions.status);
+    let actual = drawing(&w.sessions.export_path().expect("accepted"), id);
+    let R::Distance { distance, .. } = &actual.constraints[1].rule else {
+        panic!("{:?}", actual.constraints)
+    };
+    assert_eq!(
+        (distance.source.as_str(), distance.value()),
+        ("size / 2", 10.)
+    );
+    // Independent trims allocate fresh IDs for the remaining piece and its joint.
+    let mut expected = drawing(&other, id);
+    let (old, new) = (expected.curves[0].id, actual.curves[0].id);
+    expected.curves[0].id = new;
+    let moved = |p: &mut P| {
+        if p.curve == old {
+            p.curve = new;
+        }
+    };
+    for (rule, c) in expected.constraints.iter_mut().zip(&actual.constraints) {
+        match &mut rule.rule {
+            R::Coincident { a, .. } => moved(a),
+            R::PointOnCurve { point, .. } => {
+                moved(point);
+                rule.id = c.id;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn escape_and_delete_drop_the_highlight_without_a_pointer_move() {
+    if !solver() {
+        return;
+    }
+    let root = tempfile::tempdir().expect("corner");
+    let source = root.path().join("corner.fcad");
+    let (id, _) = sized_corner(&source);
+    let mut w = open(&source, Drawn::Native);
+    let mut ui = Ui::new(&mut w);
+    enter(&mut w, id, ModelEdit::Sketch);
+    let at = point(2., 0.);
+    click(&mut w, at, false);
+    let pixel = geometry::screen(w.input.camera(), SketchPlane::world_xy(), at).expect("screen");
+    for key in [egui::Key::Escape, egui::Key::Delete] {
+        ui.press(&mut w, "Trim", false);
+        let moved = ViewportEvent::PointerMoved {
+            x: pixel[0] as f32,
+            y: pixel[1] as f32,
+        };
+        w.input.handle(moved, false);
+        let editor = &mut w.creates.sketch.viewport;
+        editor.take_hover(&mut w.input);
+        assert!(editor.highlight.is_some(), "{key:?}: {}", editor.status);
+        ui.key(&mut w, key);
+        let editor = &mut w.creates.sketch.viewport;
+        editor.take_hover(&mut w.input);
+        assert_eq!(editor.highlight, None, "{key:?}");
+    }
+    assert_eq!(draft(&w).state.curves.len(), 2);
 }

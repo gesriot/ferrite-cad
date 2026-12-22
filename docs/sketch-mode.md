@@ -56,8 +56,8 @@ For **Extend**, hover near the end of a line or arc to see the added length
 in green. Click to extend to the nearest crossing with another drawn curve.
 
 The edit uses the solved drawing. A surviving endpoint keeps its constraints.
-The form names removed constraints and keeps released points where you saw
-them. New ends meet an existing endpoint with **Coincident** or the interior
+A note over the drawing names removed constraints. Released points stay where
+you saw them. New ends meet an existing endpoint with **Coincident** or the interior
 of a curve with [**Point on curve**](sketch-constraints.md). Contacts need
 PlaneGCS. If a solve fails or would move the drawing, the draft stays as it
 was. Each click that changes the drawing has its own draft **Undo**.

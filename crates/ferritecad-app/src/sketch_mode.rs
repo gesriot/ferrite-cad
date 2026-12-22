@@ -432,6 +432,7 @@ impl Editor {
             // Raw keyboard events reach a disabled egui panel.
             if panel_enabled && !ui.ctx().egui_wants_keyboard_input() {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                    self.highlight = None;
                     draft.escape();
                 }
                 if !placing
@@ -439,6 +440,7 @@ impl Editor {
                         .iter()
                         .any(|key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, *key)))
                 {
+                    self.highlight = None;
                     draft.delete();
                 }
             }
@@ -458,7 +460,12 @@ impl Editor {
             ui.label(format!(
                 "{count} {noun}: {added} added, {removed} removed, {changed} changed"
             ));
-            let constraints = draft.removed_constraints().len();
+            // A cut can move a rule from a removed curve to the piece that replaces it.
+            let constraints = if draft.state.cut.is_some() {
+                removed
+            } else {
+                draft.removed_constraints().len()
+            };
             if constraints != 0 {
                 let noun = if constraints == 1 {
                     "constraint"
