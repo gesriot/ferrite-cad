@@ -118,7 +118,12 @@ impl Sessions {
                 Some(picture)
             }
             Err(error) => {
-                trial.phase = Phase::Failed(format!("Preview failed: {error}"));
+                // Keep the actionable cause in the form. The full Apply
+                // report also lists each dependent object that could not build.
+                let reason = ferritecad_eval::RebuildRefusal::from_error(&error)
+                    .and_then(|refusal| refusal.report.failed.first())
+                    .map_or_else(|| error.to_string(), |failure| failure.message.clone());
+                trial.phase = Phase::Failed(format!("Preview failed: {reason}"));
                 if let Some(owner) = &self.owner {
                     owner.port.discard(address);
                 }

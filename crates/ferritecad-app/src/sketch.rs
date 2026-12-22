@@ -276,12 +276,17 @@ impl Preview {
         expected: ferritecad_document::DocumentVersion,
         changes: ferritecad_types::Result<Vec<ferritecad_document::EditChange>>,
     ) {
+        // Cut, Fillet and Chamfer already validate beside the input, including
+        // when to stay quiet about an empty field. Don't duplicate that message.
         self.draw(
             ui,
-            changes.map(|changes| crate::sessions::preview::Request { expected, changes }),
+            Ok(crate::sessions::preview::Request {
+                expected,
+                changes: changes.unwrap_or_default(),
+            }),
         );
     }
-    fn draw(
+    pub(crate) fn draw(
         &mut self,
         ui: &mut egui::Ui,
         draft: ferritecad_types::Result<crate::sessions::preview::Request>,

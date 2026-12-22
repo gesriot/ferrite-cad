@@ -463,7 +463,12 @@ fn preview_fillet_refusal_recovers_then_cancel_and_apply() -> ferritecad_types::
     assert_ne!(two, compute(&mut w, &mut ui).expect("4 mm"));
     ui.type_value(&mut w, "4", "12");
     assert!(compute(&mut w, &mut ui).is_none());
-    assert!(w.sessions.preview_note().starts_with("Preview failed:"));
+    let refusal = w.sessions.preview_note();
+    assert!(
+        refusal.starts_with("Preview failed:") && refusal.contains("12"),
+        "{refusal}"
+    );
+    assert!(!refusal.contains(&id(2).to_string()), "{refusal}");
     assert!(w.sessions.shown_preview().is_none());
     ui.type_value(&mut w, "12", "3");
     cancel_using(&mut w, &mut ui, "Cancel fillet draft");

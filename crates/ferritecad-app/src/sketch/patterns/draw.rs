@@ -203,7 +203,14 @@ impl Editor {
                         cancel = ui.button("Cancel").clicked();
                     });
                 });
-                preview.changes(ui, form.version, form.changes());
+                preview.draw(
+                    ui,
+                    form.changes()
+                        .map(|changes| crate::sessions::preview::Request {
+                            expected: form.version,
+                            changes,
+                        }),
+                );
                 egui::ScrollArea::vertical()
                     .id_salt("pattern messages")
                     .max_height(height * 0.2)
