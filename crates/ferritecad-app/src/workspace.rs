@@ -395,6 +395,14 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     let forms_scope = sections.forms_scope;
     let scene = &view.scene;
     in_tab_scope(ui, "tab-forms", forms_scope, |ui| {
+        let outcome = if sections.sketch.operation_open() {
+            sections
+                .sketch
+                .preview
+                .form_outcome(sections.document_outcome, sections.creating)
+        } else {
+            sections.document_outcome
+        };
         if let Some(source) = scene.edit_source
             && let Some((tab, navigation)) = &mut sections.model
         {
@@ -404,7 +412,7 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 source,
                 navigation.selected,
                 sections.creating,
-                sections.document_outcome,
+                outcome,
             );
             sections.sketch.parameters.draw(
                 ui,
@@ -419,7 +427,7 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             .sketch
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
-        sections.sketch.draw(ui, running, sections.document_outcome);
+        sections.sketch.draw(ui, running, outcome);
         answers.preview = sections
             .sketch
             .take_preview(!running && !sections.closing_form);

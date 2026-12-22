@@ -109,7 +109,8 @@ pub(crate) fn message(
 ) {
     if let Some(reason) = refusal {
         ui.colored_label(ui.visuals().error_fg_color, reason);
-    } else if let Some(outcome) = outcome
+    }
+    if let Some(outcome) = outcome
         && !outcome.text.as_ref().is_empty()
     {
         outcome.draw(ui, "");

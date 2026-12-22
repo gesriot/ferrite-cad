@@ -221,10 +221,28 @@ impl Editor {
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
     off: bool,
+    initial_status: Option<String>,
     pub(crate) feedback: crate::sessions::preview::Feedback,
     input: Option<crate::sessions::preview::Request>,
 }
 impl Preview {
+    /// The previous command's result belongs in the status strip. Once an
+    /// operation starts, even a repeated refusal belongs to the current form.
+    pub(crate) fn form_outcome<'a>(
+        &mut self,
+        outcome: crate::sessions::Outcome<&'a str>,
+        running: bool,
+    ) -> crate::sessions::Outcome<&'a str> {
+        let initial = self
+            .initial_status
+            .get_or_insert_with(|| outcome.text.to_owned());
+        if !running && initial == outcome.text {
+            return Default::default();
+        }
+        initial.clear();
+        outcome
+    }
+
     pub(crate) fn checkbox(&mut self, ui: &mut egui::Ui) {
         let mut enabled = !self.off;
         ui.checkbox(&mut enabled, "Preview");

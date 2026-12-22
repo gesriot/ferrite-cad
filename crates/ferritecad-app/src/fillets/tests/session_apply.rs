@@ -294,7 +294,7 @@ fn radius_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
     }
     let at = find(
         &out,
-        &format!("Edit Fillet radius same — {}", chosen.feature),
+        &format!("Edit Fillet radius same – {}", chosen.feature),
     )
     .expect("dirty Edit");
     for pressed in [true, false] {

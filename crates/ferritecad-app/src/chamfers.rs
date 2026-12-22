@@ -244,7 +244,7 @@ impl Editor {
             if rows.choice(
                 ui,
                 format!(
-                    "Edit Chamfer distance {} — {} (d{} mm)…",
+                    "Edit Chamfer distance {} – {} (d{} mm)…",
                     choice.name.as_deref().unwrap_or("Unnamed chamfer"),
                     choice.object,
                     choice.expression.value()

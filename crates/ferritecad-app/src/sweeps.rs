@@ -385,11 +385,8 @@ impl Editor {
         });
         let changes = form.draft.changes(&form.objects);
         let unchanged = matches!(&changes, Ok(c) if c.is_empty());
-        if unchanged {
-            ui.small(format!(
-                "The form matches the saved {}: there is nothing to apply.",
-                form.draft.kind.label()
-            ));
+        if changes.is_ok() {
+            form.problem.clear();
         }
         #[cfg(test)]
         crate::interface_frame::tests::reveal(ui, "sweep actions");
@@ -400,6 +397,12 @@ impl Editor {
             &changes,
             self.can_apply && !unchanged,
             |ui| {
+                if unchanged {
+                    ui.small(format!(
+                        "The form matches the saved {}: there is nothing to apply.",
+                        form.draft.kind.label()
+                    ));
+                }
                 let problem = (!form.problem.is_empty()).then_some(form.problem.as_str());
                 if problem.is_none()
                     && let Err(error) = &changes

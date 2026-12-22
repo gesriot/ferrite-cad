@@ -241,7 +241,7 @@ impl Editor {
                     if rows.choice(
                         ui,
                         format!(
-                            "Edit cut {} — {}…",
+                            "Edit cut {} – {}…",
                             choice.name.as_deref().unwrap_or("Unnamed cut"),
                             choice.feature
                         ),
