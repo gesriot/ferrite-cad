@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+//! The drawing owns the chain. Only the pick and a disposable preview
+//! live here, outside draft history.
+use super::Draft;
+use ferritecad_document::{OffsetChain, OffsetSide, Point2, SketchGeometry};
+use ferritecad_types::{StableEntityId, Tolerance};
+use std::collections::BTreeSet;
+
+#[derive(Debug)]
+pub(super) struct Tool {
+    distance: String,
+    pub selected: BTreeSet<StableEntityId>,
+    chain: Option<OffsetChain>,
+    preview: Option<(OffsetSide, Result<Vec<SketchGeometry>, String>)>,
+}
+
+impl Default for Tool {
+    fn default() -> Self {
+        Self {
+            selected: BTreeSet::new(),
+            distance: "1".into(),
+            chain: None,
+            preview: None,
+        }
+    }
+}
+
+impl Tool {
+    pub fn reset(&mut self) {
+        self.selected.clear();
+        self.chain = None;
+        self.clear_preview();
+    }
+
+    pub fn clear_preview(&mut self) {
+        self.preview = None;
+    }
+
+    pub fn preview(&self) -> &[SketchGeometry] {
+        match &self.preview {
+            Some((_, Ok(curves))) => curves,
+            _ => &[],
+        }
+    }
+
+    pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        ui.horizontal(|ui| {
+            ui.label("Distance");
+            if ui
+                .add(egui::TextEdit::singleline(&mut self.distance).desired_width(80.))
+                .changed()
+            {
+                self.clear_preview();
+                draft.message.clear();
+            }
+            ui.label("mm");
+        });
+        if self.chain.is_some() {
+            ui.label("Pick a side. Esc clears the chain.");
+        } else {
+            ui.label("Pick a line, arc or circle.");
+        }
+        self.chain.is_some()
+    }
+
+    pub fn picking(&self) -> bool {
+        self.chain.is_none()
+    }
+
+    pub fn point(
+        &mut self,
+        draft: &mut Draft,
+        pick: Option<StableEntityId>,
+        point: Point2,
+        click: bool,
+    ) -> Result<(), String> {
+        let Some(chain) = &self.chain else {
+            if click {
+                let anchor = pick.ok_or("Pick a line, arc or circle.")?;
+                let chain = OffsetChain::connected(
+                    &draft.state.curves,
+                    anchor,
+                    Tolerance::default().linear(),
+                )
+                .map_err(|e| e.to_string())?;
+                self.selected = chain.curves().collect();
+                draft.message.clear();
+                self.chain = Some(chain);
+            }
+            return Ok(());
+        };
+        let Some(side) = chain.side_at(point) else {
+            self.clear_preview();
+            return Err("Move to one side of the chain.".into());
+        };
+        let amount = self
+            .distance
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| "Enter a positive offset distance in mm.")?;
+        // Moving on the same side needs neither a new intersection search
+        // nor a solve. Changing the field or chain clears this cache.
+        if self.preview.as_ref().is_none_or(|(old, _)| *old != side) {
+            draft.message.clear();
+            self.preview = Some((side, chain.preview(amount, side).map_err(|e| e.to_string())));
+        }
+        if let Some((_, Err(reason))) = &self.preview {
+            return Err(reason.clone());
+        }
+        if click {
+            let change = chain.change(draft.sketch, amount, side);
+            draft.apply_curve(change)?;
+            self.reset();
+        }
+        Ok(())
+    }
+}

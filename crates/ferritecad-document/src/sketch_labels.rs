@@ -97,6 +97,17 @@ impl SketchLabels {
                 self.units.length(x.value()),
                 self.units.length(y.value())
             ),
+            PointLineDistance {
+                point,
+                line,
+                ref distance,
+                ..
+            } => format!(
+                "Distance {} from {} to {}",
+                self.units.length(distance.value()),
+                self.point(point),
+                self.curve(line)
+            ),
             Distance { a, b, ref distance } => format!(
                 "Distance {} between {} and {}",
                 self.units.length(distance.value()),

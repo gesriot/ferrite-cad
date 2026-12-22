@@ -28,6 +28,7 @@ arc between its ends for a radius.
 | PointOnCurve | One point and a separate line, circle or arc, **Point on curve** | Keep the point on the infinite line or full supporting circle. | `point_on_curve` with point reference `point` and target UUID `curve` |
 | Fixed | One handle, **Fix** | Hold the point at its current solved X and Y. Fixing a circle centre leaves its radius free. | `fixed`: `point`, lengths `x`, `y` |
 | Distance | Two handles or one line, **Distance** | Hold their Euclidean distance. One line supplies its own start and end. | `distance`: points `a`, `b`, length `distance` |
+| PointLineDistance | A point and a separate line in either order, or two parallel lines, **Distance** | Keep a point at a positive normal distance on one side of a line. | `point_line_distance` with point reference `point`, target UUID `line`, `side` and length `distance` |
 | Horizontal | Two handles or one line, **Horizontal** | Keep the same sketch Y. | `horizontal`: points `a`, `b` |
 | Vertical | Two handles or one line, **Vertical** | Keep the same sketch X. | `vertical`: points `a`, `b` |
 | EqualLength | Two lines, **Equal** | Keep their lengths equal while allowing either direction. | `equal_length`: segments `a`, `b` |
@@ -47,6 +48,25 @@ Use `coincident` to keep two specific ends together.
 ```json
 {"kind":"point_on_curve","point":{"curve":"<line UUID>","at":"end"},"curve":"<arc UUID>"}
 ```
+
+Measure [point-line distance](decisions/0034-point-line-distance.md) to the
+infinite line. Choose `left` or `right` looking from its start to its end.
+For two parallel lines, use one endpoint of the other line as the point.
+For zero use **Point on curve** or **Collinear**.
+
+```json
+{"kind":"point_line_distance","point":{"curve":"<point UUID>","at":"at"},"line":"<line UUID>","side":"left","distance":{"value":0.25,"unit":"in"}}
+```
+
+In the window, Shift-select the second item and choose **Distance**. The
+arrows run from the point to its perpendicular foot. Click the label to
+edit the distance. For a pair of lines the first is the reference and the
+second supplies its start point. The tool adds **Parallel** only if the
+current rules leave the angle free. Undo removes the entire step.
+
+To drive this dimension with a length parameter called `wall`, use
+`set_expression` on the sketch with `"slot":{"kind":"distance","constraint":"<rule UUID>"}`
+and `"expression":"wall"`. Editing the value preserves the chosen side.
 
 The viewport uses each line's stored direction. The CLI can reverse either segment
 by exchanging its ends. Swapping the operands negates the angle; reversing one vector
@@ -1159,3 +1179,15 @@ print("AXIS_CLOSED_REVOLVE_OK", json.dumps({
     "cylinder_wide_r_mm": round(wide_r, 5), "shaft_wide_mm3": round(shaft_volume, 3),
     "shaft_wide_r_mm": round(shaft_r, 5), "shaft_turned_mm3": round(turned_volume, 3)}))
 ```
+
+## Offset copies
+
+[Offset a chain](edit-transactions.md#offset-a-chain) creates ordinary
+curves. Coincident joins each pair of neighbouring ends. Each copied line
+is parallel to its source. Each arc or circle shares its source centre
+through Coincident. The [initial construction](decisions/0033-sketch-offset.md)
+preserves tangent joints and makes sharp corners at intersections.
+
+The distance only sets the initial spacing. You cannot change the whole
+wall thickness later with a single dimension. Add further constraints to
+keep a particular spacing or tangency during later edits.

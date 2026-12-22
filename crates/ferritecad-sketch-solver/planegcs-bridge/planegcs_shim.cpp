@@ -37,6 +37,46 @@ static_assert(offsetof(FcGcsCircle, radius) == 8, "FcGcsCircle.radius moved");
 
 namespace {
 
+// PlaneGCS P2LDistance uses absolute area. A signed equation has a single
+// branch and stays differentiable when a drag starts across the line.
+class SignedDistance final : public GCS::Constraint {
+ public:
+  SignedDistance(GCS::Point p, GCS::Point a, GCS::Point b, double target, int id)
+      : target_(target) {
+    origpvec = {p.x, p.y, a.x, a.y, b.x, b.y};
+    pvec = origpvec;
+    setTag(id);
+    setDriving(true);
+  }
+
+  double error() override {
+    const auto f = frame();
+    return scale * (f.x * f.nx + f.y * f.ny - target_);
+  }
+
+  double grad(double *param) override {
+    const auto f = frame();
+    // The foot is (1-t)A + tB. Its motion along the line contributes
+    // nothing to the normal distance. Sum aliases after solver redirection.
+    const double t = (f.x * f.ny - f.y * f.nx) / f.length;
+    const auto normal = [&](size_t i) {
+      return (param == pvec[i] ? f.nx : 0.) + (param == pvec[i + 1] ? f.ny : 0.);
+    };
+    return scale * (normal(0) - (1. - t) * normal(2) - t * normal(4));
+  }
+
+ private:
+  const double target_;
+  struct Frame {
+    double x, y, nx, ny, length;
+  };
+  Frame frame() const {
+    const double dx = *pvec[4] - *pvec[2], dy = *pvec[5] - *pvec[3];
+    const double length = std::hypot(dx, dy);
+    return {*pvec[0] - *pvec[2], *pvec[1] - *pvec[3], -dy / length, dx / length, length};
+  }
+};
+
 /// A line between two of a sketch's points, by index.
 GCS::Line line_of(const std::vector<GCS::Point> &points, int32_t a, int32_t b) {
   GCS::Line result;
@@ -97,6 +137,7 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
       circles_used = 1;
       curve_count += arc_count;
       break;
+    case FC_GCS_POINT_LINE_DISTANCE:
     case FC_GCS_POINT_ON_LINE:
     case FC_GCS_MIDPOINT:
       points_used = 3;
@@ -290,6 +331,14 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       };
       auto &points = session->points;
       switch (c.kind) {
+        case FC_GCS_POINT_LINE_DISTANCE:
+          if (!std::isfinite(c.value) || c.value == 0.0 ||
+              !(length(c.points[1], c.points[2]) > 0.0)) {
+            return nullptr;
+          }
+          session->system.addConstraint(new SignedDistance(
+              points[c.points[0]], points[c.points[1]], points[c.points[2]], c.value, tag));
+          break;
         case FC_GCS_POINT_ON_LINE:
           if (!(length(c.points[1], c.points[2]) > 0.0)) {
             return nullptr;

@@ -49,6 +49,13 @@ impl Draft {
                 .map(Some)
                 .map_err(|e| e.to_string());
         }
+        self.apply_curve(edit)?;
+        Ok(None)
+    }
+
+    pub(super) fn apply_curve(&mut self, edit: EditChange) -> Result<(), String> {
+        let sketch = self.sketch;
+        let eps = Tolerance::default().linear();
         let drawing = Sketch {
             plane: self.planes[self.plane].id,
             curves: self.state.curves.clone(),
@@ -98,7 +105,7 @@ impl Draft {
                 .join(", ");
             self.message = format!("Removed: {names}");
         }
-        Ok(None)
+        Ok(())
     }
 }
 

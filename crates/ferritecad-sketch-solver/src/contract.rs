@@ -122,6 +122,12 @@ pub enum Constraint {
         point: PointId,
         line: (PointId, PointId),
     },
+    /// Signed distance to an infinite oriented line. Positive on the left.
+    PointLineDistance {
+        point: PointId,
+        line: (PointId, PointId),
+        signed_distance: f64,
+    },
     /// The point lies on a circle, including the full circle carrying an arc.
     PointOnCircle {
         point: PointId,
@@ -232,7 +238,9 @@ impl Constraint {
             Self::Symmetric { a, b, axis } => vec![a, b, axis.0, axis.1],
             Self::Midpoint { point, segment } => vec![point, segment.0, segment.1],
             Self::TangentLine { line, .. } => vec![line.0, line.1],
-            Self::PointOnLine { point, line } => vec![point, line.0, line.1],
+            Self::PointOnLine { point, line } | Self::PointLineDistance { point, line, .. } => {
+                vec![point, line.0, line.1]
+            }
             Self::Fixed { point, .. } | Self::PointOnCircle { point, .. } => vec![point],
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
@@ -262,6 +270,9 @@ impl Constraint {
     pub(crate) fn parameters(&self) -> Vec<f64> {
         match *self {
             Self::Fixed { x, y, .. } => vec![x, y],
+            Self::PointLineDistance {
+                signed_distance, ..
+            } => vec![signed_distance],
             Self::Distance { distance, .. } => vec![distance],
             Self::Radius { radius, .. } | Self::ArcRadius { radius, .. } => vec![radius],
             Self::DirectedAngle { angle, .. } => vec![angle],
