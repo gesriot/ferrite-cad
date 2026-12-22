@@ -48,9 +48,9 @@ pub(super) fn distance(a: Point2, b: Point2) -> f64 {
 }
 
 impl Path {
-    pub fn round(self) -> Option<(f64, f64)> {
+    pub fn sweep_sign(self) -> Option<f64> {
         match self.support {
-            Support::Round { radius, sign, .. } => Some((radius, sign)),
+            Support::Round { sign, .. } => Some(sign),
             Support::Line { .. } => None,
         }
     }

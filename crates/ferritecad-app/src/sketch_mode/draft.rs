@@ -676,9 +676,9 @@ pub(super) fn dimension(
     use ferritecad_document::{ExpressionSlot as S, SketchConstraintRule as R};
     let constraint = c.id;
     match &c.rule {
-        R::Distance { distance, .. } | R::PointLineDistance { distance, .. } => {
-            Some((S::Distance { constraint }, distance))
-        }
+        R::RadiusDifference { distance, .. }
+        | R::Distance { distance, .. }
+        | R::PointLineDistance { distance, .. } => Some((S::Distance { constraint }, distance)),
         R::Radius { radius, .. } => Some((S::Radius { constraint }, radius)),
         R::DirectedAngle { angle, .. } => Some((S::DirectedAngle { constraint }, angle)),
         _ => None,

@@ -180,12 +180,12 @@ impl ParameterValues {
         &self,
         id: ObjectId,
         payload: &ObjectPayload,
-        mut receive: impl FnMut(Slot<'_>, &Expression, &Formula<'_>, f64) -> Result<()>,
+        mut receive: impl FnMut(&Expression, f64) -> Result<()>,
     ) -> Result<()> {
         visit(id, payload, |slot, expression, formula| {
             let dimension = slot.dimension();
             let value = formula.value(dimension, |name| self.0.get(name).copied())?;
-            receive(slot, expression, &formula, value)
+            receive(expression, value)
         })
     }
 
@@ -198,7 +198,7 @@ impl ParameterValues {
     }
 
     pub fn verify(&self, id: ObjectId, payload: &ObjectPayload) -> Result<()> {
-        self.evaluate(id, payload, |_, expr, _, value| {
+        self.evaluate(id, payload, |expr, value| {
             if value.to_bits() != expr.value().to_bits() {
                 return Err(CadError::input(format!(
                     "stored value {} differs from the evaluated value {value}",
@@ -212,26 +212,10 @@ impl ParameterValues {
 
     pub(crate) fn update(&mut self, id: ObjectId, payload: &mut ObjectPayload) -> Result<()> {
         let mut values = Vec::new();
-        let mut offsets = BTreeMap::new();
-        self.evaluate(id, payload, |slot, expression, formula, value| {
+        self.evaluate(id, payload, |_, value| {
             values.push(value);
-            // A new expression from a request can still have a zero placeholder.
-            if expression.value() > 0.
-                && expression.value() != value
-                && let Slot::Field(
-                    ExpressionSlot::Distance { constraint } | ExpressionSlot::Radius { constraint },
-                ) = slot
-                && let Some(name) = formula.offset_parameter()
-            {
-                offsets.insert(constraint, (name.to_owned(), value - expression.value()));
-            }
             Ok(())
         })?;
-        if !offsets.is_empty()
-            && let ObjectPayload::Sketch(sketch) = payload
-        {
-            crate::OffsetChain::resize(sketch, &offsets)?;
-        }
         if let ObjectPayload::Parameter(p) = payload {
             p.expression.store_value(values[0]);
             self.bind(p)?;

@@ -103,6 +103,13 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
         click(&mut w, point(0., -15.), false);
         assert_eq!(w.creates.sketch.viewport.offset_tool.selected.len(), 4);
         ui.type_value(&mut w, "1", "5");
+        if keep {
+            assert!(
+                text(&ui.frame(&mut w, vec![]).0)
+                    .iter()
+                    .any(|s| s == "Creates Offset1")
+            );
+        }
         let inside = preview(&mut w, point(0., 0.));
         let outside = preview(&mut w, point(0., -19.));
         assert_ne!(inside, outside);
@@ -127,6 +134,11 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
                 .collect::<Vec<_>>()
         );
         assert!(w.creates.sketch.viewport.offset_tool.preview().is_empty());
+        if keep {
+            let labels = text(&ui.frame(&mut w, vec![]).0);
+            assert!(labels.iter().any(|s| s == "Edit in Parameters"));
+            assert!(!labels.iter().any(|s| s.contains("Offset2")));
+        }
         ui.press(&mut w, "Undo", true);
         assert_eq!(draft(&w).state, original);
         ui.press(&mut w, "Redo", true);

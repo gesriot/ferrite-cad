@@ -22,6 +22,7 @@ pub(crate) struct Row {
 }
 
 pub(crate) struct Candidate {
+    targets: BTreeMap<ObjectId, crate::curve_edit::OffsetTargets>,
     objects: BTreeMap<ObjectId, Row>,
     // Keep exactly the old outgoing payload links of edited rows. Unrelated rows retain their IDs.
     old: BTreeMap<ObjectId, Vec<Dependency>>,
@@ -35,6 +36,15 @@ impl Candidate {
         let objects = document.objects()?;
         let ordinal = objects.iter().map(|o| o.ordinal).max().unwrap_or(0);
         Ok(Self {
+            targets: objects
+                .iter()
+                .filter_map(|o| match &o.payload {
+                    ObjectPayload::Sketch(s) => {
+                        Some((o.id, crate::curve_edit::OffsetTargets::read(s)))
+                    }
+                    _ => None,
+                })
+                .collect(),
             objects: objects
                 .into_iter()
                 .map(|o| {
@@ -315,7 +325,19 @@ impl Candidate {
         Ok(())
     }
 
-    pub(crate) fn evaluate_parameters(&mut self) -> Result<ParameterEdges> {
+    pub(crate) fn prepare_edits(&mut self, eps: f64) -> Result<ParameterEdges> {
+        let edges = self.evaluate_parameters()?;
+        for id in self.old.keys() {
+            if let Some(row) = self.objects.get_mut(id)
+                && let ObjectPayload::Sketch(sketch) = &mut row.payload
+            {
+                self.targets.entry(*id).or_default().seed(sketch, eps)?;
+            }
+        }
+        Ok(edges)
+    }
+
+    fn evaluate_parameters(&mut self) -> Result<ParameterEdges> {
         let edges = references(self.objects.iter().map(|(id, o)| (*id, &o.payload)))?;
         self.evaluate(&edges)?;
         Ok(edges)
@@ -325,6 +347,7 @@ impl Candidate {
         mut self,
         document: &Document,
         writer: &mut DocumentWriter<'_>,
+        eps: f64,
     ) -> Result<()> {
         self.finish_removals(document)?;
         for o in self.objects.values() {
@@ -332,7 +355,7 @@ impl Candidate {
                 p.check_sources(|id| self.objects.get(&id).map(|o| &o.payload))?;
             }
         }
-        let new_parameters = self.evaluate_parameters()?;
+        let new_parameters = self.prepare_edits(eps)?;
         let mut old: BTreeSet<_> = document
             .dependencies()?
             .into_iter()

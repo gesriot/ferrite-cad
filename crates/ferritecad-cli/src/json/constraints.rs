@@ -35,6 +35,12 @@ impl From<ferritecad_document::SketchSegmentRef> for Segment {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Rule {
+    RadiusDifference {
+        source: StableEntityId,
+        copy: StableEntityId,
+        side: ferritecad_document::RadiusSide,
+        distance: Number,
+    },
     PointLineDistance {
         point: Point,
         line_id: StableEntityId,
@@ -142,6 +148,17 @@ impl Rule {
             SketchConstraintRule::Midpoint { point, segment } => Self::Midpoint {
                 point: point.into(),
                 segment: segment.into(),
+            },
+            SketchConstraintRule::RadiusDifference {
+                source,
+                copy,
+                side,
+                ref distance,
+            } => Self::RadiusDifference {
+                source,
+                copy,
+                side,
+                distance: Number::display(distance.value(), length),
             },
             SketchConstraintRule::PointLineDistance {
                 point,

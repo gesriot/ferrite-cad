@@ -12,27 +12,33 @@ the wall one visible control in Parameters even if a user later trims or
 deletes the first edge.
 
 For each parallel pair, dimension the start of the copy against the
-[oriented support](0034-point-line-distance.md) of the original line.
-Account for a member stored against the direction of travel. For a round
-member keep the common centre and dimension only the copied radius. Add or
-subtract the thickness from the source radius at the time of copying,
-using the direction of the sweep. A line and a tangent arc then reach the
-same joint for each thickness.
+[oriented support](0034-point-line-distance.md) of the original line. Account for a member stored against the direction of
+travel. Keep circular centres coincident and add one radius difference for
+each arc or circle. Use the signed sweep to choose the side.
 
-Use the expression operand `offset(Wall)` for the distance and, for example,
-`10 mm - offset(Wall)` for a radius. It reads one strictly positive length
-parameter. Checking only the resulting radius would accept zero or negative
-thickness on a chain made entirely of arcs. Rename and dependency checks
-use the identifier token as for any other parameter.
+## Radius difference
+
+The new `radius_difference` rule names two distinct arcs or circles by
+`source` and `copy`, a `side` of `smaller` or `larger` and a strictly positive
+length expression `distance`. Both endpoints of the relationship are whole
+curves. Centre coincidence remains a separate rule. The distance uses the
+ordinary distance expression slot. Keep distance writes the same parameter
+name into each dimension, with no extension to the expression grammar.
+
+PlaneGCS receives the linear equation
+`r(copy) - r(source) = signed_distance`. The target is negative for
+`smaller` and positive for `larger`. Both radii remain solver variables.
+The independent residual checks magnitude and sign. With a 2 mm inward
+offset, changing a 10 mm source to 12 mm takes its copy from 8 to 10 mm.
 
 ## Solving a change
 
-On a free sketch, both sides of a distance equation can move. Before solving
-a changed thickness, group the copied dimensions by parameter. Use the
-signed change of distance or radius to offset that chain again, including
-the corner intersections. Seed only the copied curves. If later edits have
-broken the chain, solve the remaining rules normally. Reject a collapse
-before publishing the transaction.
+On a free sketch both sides of a distance equation can move. A sketch edit
+compares the old and new dimension values. The parallel and point-line
+pair identifies a copied line. The radius difference identifies a copied
+round curve. Shift each connected copy by the common change before solving,
+using the same corner construction as Offset. The seed depends on the
+rules and values, so a literal and an equivalent formula behave alike.
 
 For a 40 × 30 mm rectangle extruded 5 mm, changing the inward offset from
 5 to 3 mm leaves the original contour in place and changes the wall volume
@@ -40,9 +46,13 @@ from 3000 to 1920 mm³.
 
 ## Consequences
 
-Existing records keep their encoding. Documents using the new expression
-operand require a reader that understands it. No rule owns another rule,
-and there is no stored chain object. A later independent change to the
-original radius does not rewrite the constant in the radius expression.
-Deleting all consumers of a saved parameter leaves an ordinary unused
-parameter that can be removed.
+Existing records keep their encoding. A document containing the new rule
+requires a reader that understands it. As with Radius, a cut keeps the
+relation on the first surviving round piece. Removing either curve removes
+the relation. Deleting all consumers of a saved parameter leaves an ordinary
+unused parameter that can be removed.
+
+The sketch editor draws a ΔR label and allows numeric edits of literal
+dimensions. To drag a linked circle rim, request the pointer radius with a
+temporary radius rule. Only the solved drawing enters history. A directly
+dimensioned radius stays fixed as in [ADR 0017](0017-sketch-drag.md).

@@ -5,6 +5,7 @@ mod cuts;
 mod geometry;
 mod offset;
 mod transfer;
+pub(crate) use offset::OffsetTargets;
 pub use offset::{OffsetChain, OffsetSide};
 
 use crate::{EditChange, Sketch, SketchGeometry as Geometry, SketchLabels, SketchUnits};

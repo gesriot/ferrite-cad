@@ -252,7 +252,7 @@ fn change_json(change: &EditChange) -> Value {
             let formula = matches!(
                 constraint.rule,
                 ferritecad_document::SketchConstraintRule::PointLineDistance { .. }
-                    | ferritecad_document::SketchConstraintRule::Radius { .. }
+                    | ferritecad_document::SketchConstraintRule::RadiusDifference { .. }
             );
             for key in ["x", "y", "distance", "radius", "angle"] {
                 if let Some(expression) = rule.get_mut(key) {

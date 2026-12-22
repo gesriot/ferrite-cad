@@ -359,9 +359,9 @@ pub(super) fn set_number(rule: &mut Rule, text: &str, diameter: bool) -> Result<
         Rule::PointLineDistance { .. } if text.trim().parse::<f64>() == Ok(0.) => {
             return Err(super::point_line::ZERO.into());
         }
-        Rule::PointLineDistance { distance, .. } | Rule::Distance { distance, .. } => {
-            (distance, parse_length(text)?.get())
-        }
+        Rule::RadiusDifference { distance, .. }
+        | Rule::PointLineDistance { distance, .. }
+        | Rule::Distance { distance, .. } => (distance, parse_length(text)?.get()),
         Rule::Radius { radius, .. } => (radius, parse_radius(text, diameter)?.get()),
         Rule::DirectedAngle { angle, .. } => (angle, parse_angle(text)?.radians()),
         _ => return Err("Select a dimension.".into()),

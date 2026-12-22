@@ -104,7 +104,12 @@ fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64
             segment(s)?;
         }
         Rule::Radius { curve, .. } => *curve = first,
-        Rule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
+        Rule::RadiusDifference {
+            source: curve_a,
+            copy: curve_b,
+            ..
+        }
+        | Rule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
             if *curve_a == id {
                 *curve_a = first;
             }

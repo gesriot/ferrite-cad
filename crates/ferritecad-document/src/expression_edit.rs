@@ -1133,6 +1133,7 @@ macro_rules! visit_slots {
                     let constraint = *id;
                     match rule {
                         SketchConstraintRule::Distance { distance, .. }
+                        | SketchConstraintRule::RadiusDifference { distance, .. }
                         | SketchConstraintRule::PointLineDistance { distance, .. } => {
                             $visit(S::Distance { constraint }, distance)
                         }
@@ -1335,7 +1336,7 @@ impl Document {
                                 &format!("{distance} mm"),
                             )?;
                         }
-                        candidate.evaluate_parameters()?;
+                        candidate.prepare_edits(tolerance.linear())?;
                         let (name, sketch) = candidate.edit_sketch(id)?;
                         let (edited, outcome) = change
                             .edit_curve(sketch, name, units, tolerance.linear(), |s| solve(id, s))
@@ -1392,7 +1393,7 @@ impl Document {
                     }
                 }
             }
-            candidate.write(document, writer)?;
+            candidate.write(document, writer, tolerance.linear())?;
             Ok(reports)
         })
     }

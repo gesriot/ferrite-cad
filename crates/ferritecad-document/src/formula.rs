@@ -56,7 +56,6 @@ impl Operator {
 enum Term {
     Number(f64, Unit),
     Name(Range<usize>),
-    Offset(Range<usize>),
     Apply(Operator),
 }
 
@@ -155,25 +154,9 @@ impl<'a> Formula<'a> {
                         let range = identifier(bytes, &mut i);
                         skip_space(bytes, &mut i);
                         if bytes.get(i) == Some(&b'(') {
-                            if &text[range] != "offset" {
-                                return Err(syntax(
-                                    i,
-                                    "functions are not supported in expressions",
-                                ));
-                            }
-                            i += 1;
-                            skip_space(bytes, &mut i);
-                            let name = identifier(bytes, &mut i);
-                            check_name(&text[name.clone()])?;
-                            skip_space(bytes, &mut i);
-                            if bytes.get(i) != Some(&b')') {
-                                return Err(syntax(i, "offset expects one length parameter"));
-                            }
-                            i += 1;
-                            terms.push(Term::Offset(name));
-                        } else {
-                            terms.push(Term::Name(range));
+                            return Err(syntax(i, "functions are not supported in expressions"));
                         }
+                        terms.push(Term::Name(range));
                     }
                     _ => return Err(syntax(i, "expected a number, parameter or parenthesis")),
                 }
@@ -232,22 +215,9 @@ impl<'a> Formula<'a> {
         self.literal.is_some()
     }
 
-    /// Only the two forms emitted by Keep distance identify a copy.
-    pub(crate) fn offset_parameter(&self) -> Option<&str> {
-        match self.terms.as_slice() {
-            [Term::Offset(name)]
-            | [
-                Term::Number(_, Unit::Millimeter),
-                Term::Offset(name),
-                Term::Apply(Operator::Add | Operator::Subtract),
-            ] => Some(&self.text[name.clone()]),
-            _ => None,
-        }
-    }
-
     pub(crate) fn names(&self) -> impl Iterator<Item = (&str, Range<usize>)> {
         self.terms.iter().filter_map(|term| match term {
-            Term::Name(r) | Term::Offset(r) => Some((&self.text[r.clone()], r.clone())),
+            Term::Name(r) => Some((&self.text[r.clone()], r.clone())),
             _ => None,
         })
     }
@@ -281,35 +251,24 @@ impl<'a> Formula<'a> {
         }
         let mut stack: Vec<Val> = Vec::new();
         for term in &self.terms {
-            let v = match term {
-                Term::Number(n, u) => Val::from(Quantity::new(*n, *u)?),
-                Term::Name(r) | Term::Offset(r) => {
-                    let name = &self.text[r.clone()];
-                    let q = lookup(name)
-                        .ok_or_else(|| syntax(r.start, &format!("unknown parameter '{name}'")))?;
-                    if matches!(term, Term::Offset(_))
-                        && (q.dimension() != Dimension::Length || q.base_value() <= 0.)
-                    {
-                        return Err(syntax(
-                            r.start,
-                            if q.dimension() == Dimension::Length && q.base_value() == 0. {
-                                "Offset needs a positive length. For zero use Point on curve or Collinear."
-                            } else {
-                                "Offset needs a positive length."
-                            },
-                        ));
+            let v =
+                match term {
+                    Term::Number(n, u) => Val::from(Quantity::new(*n, *u)?),
+                    Term::Name(r) => {
+                        let name = &self.text[r.clone()];
+                        Val::from(lookup(name).ok_or_else(|| {
+                            syntax(r.start, &format!("unknown parameter '{name}'"))
+                        })?)
                     }
-                    Val::from(q)
-                }
-                Term::Apply(op) => {
-                    let rhs = stack.pop().expect("parsed operand");
-                    if matches!(op, Operator::Negate) {
-                        Val { n: -rhs.n, ..rhs }
-                    } else {
-                        stack.pop().expect("parsed left operand").binary(*op, rhs)?
+                    Term::Apply(op) => {
+                        let rhs = stack.pop().expect("parsed operand");
+                        if matches!(op, Operator::Negate) {
+                            Val { n: -rhs.n, ..rhs }
+                        } else {
+                            stack.pop().expect("parsed left operand").binary(*op, rhs)?
+                        }
                     }
-                }
-            };
+                };
             stack.push(v);
         }
         check_dimension(stack.pop().expect("one parsed result"), expected)
@@ -419,28 +378,6 @@ mod tests {
         }
         for text in ["(4)", "--4", "2+2", "h"] {
             assert!(!Formula::parse(text)?.is_literal());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn offset_operands_check_the_input_even_in_a_positive_radius() -> Result<()> {
-        let length = Dimension::Length;
-        let radius = Formula::parse("10 mm + offset(thickness)")?;
-        assert_eq!(
-            radius.renamed("thickness", "wall").as_deref(),
-            Some("10 mm + offset(wall)")
-        );
-        assert_eq!(radius.renamed("offset", "old"), None);
-        for (value, dimension) in [(0., length), (-2., length), (2., Dimension::Scalar)] {
-            let q = Quantity::from_base(value, dimension)?;
-            assert!(radius.value(length, |_| Some(q)).is_err());
-        }
-        // The existing identifier remains legal without parentheses.
-        let q = Quantity::from_base(4., length)?;
-        assert_eq!(Formula::parse("offset")?.value(length, |_| Some(q))?, 4.);
-        for invalid in ["offset()", "offset(1)", "offset(a+b)", "offset(a"] {
-            assert!(Formula::parse(invalid).is_err());
         }
         Ok(())
     }

@@ -163,8 +163,7 @@ fn native_round_offset_keeps_one_positive_thickness_on_either_side() -> TestResu
             );
             assert!(!failure.status.success() && !out.exists());
             let message = String::from_utf8_lossy(&failure.stdout);
-            assert!(message.contains("positive length"), "{message}");
-            assert_eq!(message.contains("Point on curve"), value == "0 mm");
+            assert!(message.contains("positive"), "{message}");
         }
         let changed = f.root.path().join(format!("resized-{radius}.fcad"));
         accepted(&wall, &changed, &[resize("0.1 in + 0.46 mm")]);
@@ -190,6 +189,9 @@ fn native_round_offset_keeps_one_positive_thickness_on_either_side() -> TestResu
     }
     Ok(())
 }
+
+#[path = "offset_sources.rs"]
+mod sources;
 
 #[test]
 fn native_walls_and_slot_use_the_original_and_new_boundaries() -> TestResult {

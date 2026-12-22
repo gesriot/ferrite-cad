@@ -40,9 +40,7 @@ division, then addition and subtraction. Binary operators at the same precedence
 associate left to right. Decimal literals can have a decimal point and exponent.
 Identifiers start with an ASCII letter or underscore and continue with letters,
 digits or underscores. Names are unique and case-sensitive; unit names are reserved.
-[Keep distance](decisions/0036-offset-distance.md) uses `offset(Wall)` to read
-a strictly positive length parameter. Other calls, powers, division by zero
-and non-finite results are refused.
+Functions, powers, division by zero and non-finite results are refused.
 
 ## CLI and refusals
 

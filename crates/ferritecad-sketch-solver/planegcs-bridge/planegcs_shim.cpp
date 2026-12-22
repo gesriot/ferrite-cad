@@ -77,6 +77,26 @@ class SignedDistance final : public GCS::Constraint {
   }
 };
 
+// Both radii remain unknowns, including the radius parameters of arcs.
+class RadiusDifference final : public GCS::Constraint {
+ public:
+  RadiusDifference(double *a, double *b, double target, int id) : target_(target) {
+    origpvec = {a, b};
+    pvec = origpvec;
+    setTag(id);
+    setDriving(true);
+  }
+
+  double error() override { return scale * (*pvec[1] - *pvec[0] - target_); }
+
+  double grad(double *param) override {
+    return scale * ((param == pvec[1]) - (param == pvec[0]));
+  }
+
+ private:
+  const double target_;
+};
+
 /// A line between two of a sketch's points, by index.
 GCS::Line line_of(const std::vector<GCS::Point> &points, int32_t a, int32_t b) {
   GCS::Line result;
@@ -128,6 +148,7 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
       circles_used = 1;
       curve_count += arc_count;
       break;
+    case FC_GCS_RADIUS_DIFFERENCE:
     case FC_GCS_TANGENT_CIRCLES:
       circles_used = 2;
       curve_count += arc_count;
@@ -331,6 +352,13 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       };
       auto &points = session->points;
       switch (c.kind) {
+        case FC_GCS_RADIUS_DIFFERENCE:
+          if (c.circles[0] == c.circles[1] || !std::isfinite(c.value) || c.value == 0.) {
+            return nullptr;
+          }
+          session->system.addConstraint(new RadiusDifference(
+              circular(c.circles[0]).rad, circular(c.circles[1]).rad, c.value, tag));
+          break;
         case FC_GCS_POINT_LINE_DISTANCE:
           if (!std::isfinite(c.value) || c.value == 0.0 ||
               !(length(c.points[1], c.points[2]) > 0.0)) {

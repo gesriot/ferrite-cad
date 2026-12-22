@@ -107,6 +107,17 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[c
                 let (x, y) = delta(state, slot(point), center);
                 note(x.hypot(y) - radius);
             }
+            Constraint::RadiusDifference {
+                a,
+                b,
+                signed_distance,
+            } => {
+                let actual = circular(b).2 - circular(a).2;
+                if actual == 0. || actual.is_sign_positive() != signed_distance.is_sign_positive() {
+                    return f64::INFINITY;
+                }
+                note(actual - signed_distance);
+            }
             Constraint::TangentCircles { a, b } => {
                 let (i, ra0, ra) = circular(a);
                 let (j, rb0, rb) = circular(b);

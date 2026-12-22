@@ -598,6 +598,12 @@ pub(super) enum Tangency {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Rule {
+    RadiusDifference {
+        source: StableEntityId,
+        copy: StableEntityId,
+        side: ferritecad_document::RadiusSide,
+        distance: Measure,
+    },
     PointLineDistance {
         point: PointRef,
         line: StableEntityId,
@@ -642,7 +648,7 @@ pub(super) enum Rule {
     },
     Radius {
         curve: StableEntityId,
-        radius: Measure,
+        radius: Number,
     },
     EqualLength {
         a: Segment,
@@ -688,6 +694,17 @@ impl Rule {
                 point: point.into(),
                 segment: segment.into(),
             },
+            Self::RadiusDifference {
+                source,
+                copy,
+                side,
+                distance,
+            } => R::RadiusDifference {
+                source,
+                copy,
+                side,
+                distance: distance.read(Dimension::Length)?,
+            },
             Self::PointLineDistance {
                 point,
                 line,
@@ -727,7 +744,7 @@ impl Rule {
             },
             Self::Radius { curve, radius } => R::Radius {
                 curve,
-                radius: radius.read(Dimension::Length)?,
+                radius: radius.expression(Dimension::Length)?,
             },
             Self::EqualLength { a, b } => R::EqualLength {
                 a: a.into(),

@@ -32,6 +32,7 @@ arc between its ends for a radius.
 | Horizontal | Two handles or one line, **Horizontal** | Keep the same sketch Y. | `horizontal`: points `a`, `b` |
 | Vertical | Two handles or one line, **Vertical** | Keep the same sketch X. | `vertical`: points `a`, `b` |
 | EqualLength | Two lines, **Equal** | Keep their lengths equal while allowing either direction. | `equal_length`: segments `a`, `b` |
+| Radius difference | **Offset** with **Keep distance** on arcs or circles | Keep the second radius smaller or larger than the first by a positive length. | `radius_difference` with `source`, `copy`, `side` (`smaller` or `larger`) and `distance` |
 | Parallel | Two lines, **Parallel** | Keep directions parallel, including opposite directions. Offset remains free. | `parallel`: segments `a`, `b` |
 | Perpendicular | Two lines, **Perpendicular** | Hold a right angle between the directions. | `perpendicular`: segments `a`, `b` |
 | Collinear | Two lines, **Collinear** | Hold both lines on the same infinite line. Separate finite segments can stay apart. | `collinear`: segments `a`, `b` |
@@ -1185,7 +1186,7 @@ preserves tangent joints and makes sharp corners at intersections.
 By default the distance sets the initial spacing. Select **Keep distance**
 before placing the copy to dimension it. After Finish, open **Parameters**
 and change the indicated length, for example `Offset1`. Each parallel line
-uses a perpendicular distance. Each arc or circle uses the original radius
-at creation plus or minus that same length. Changing one number updates
-both types of curve. Add a tangency constraint if other edits must also
+uses a perpendicular distance. Each arc or circle has a signed radius
+difference from its source. Changing the source radius moves the copy
+with it. Changing the length updates both lines and round curves. Add a tangency constraint if other edits must also
 preserve tangency.

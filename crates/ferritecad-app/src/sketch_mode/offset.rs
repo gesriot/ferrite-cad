@@ -66,15 +66,21 @@ impl Tool {
             }
             ui.label("mm");
         });
-        if ui
-            .checkbox(&mut self.keep_distance, "Keep distance")
-            .changed()
-        {
-            draft.message.clear();
-        }
-        if self.keep_distance {
-            ui.label(format!("Edit {} in Parameters.", next_parameter(draft)));
-        }
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut self.keep_distance, "Keep distance")
+                .changed()
+            {
+                draft.message.clear();
+            }
+            if self.keep_distance {
+                if self.chain.is_some() {
+                    ui.label(format!("Creates {}", next_parameter(draft)));
+                } else {
+                    ui.label("Edit in Parameters");
+                }
+            }
+        });
         if self.chain.is_some() {
             ui.label("Pick a side. Esc clears the chain.");
         } else {

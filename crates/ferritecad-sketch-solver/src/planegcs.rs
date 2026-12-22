@@ -112,6 +112,7 @@ mod linked {
     const SYMMETRIC: i32 = 16;
     const MIDPOINT: i32 = 17;
     const POINT_LINE_DISTANCE: i32 = 20;
+    const RADIUS_DIFFERENCE: i32 = 21;
     const POINT_ON_LINE: i32 = 18;
     const POINT_ON_CIRCLE: i32 = 19;
 
@@ -306,6 +307,16 @@ mod linked {
                     kind: TANGENT_LINE,
                     points: [at(line.0), at(line.1), -1, -1],
                     circles: [circular(curve), -1],
+                    ..blank
+                },
+                Constraint::RadiusDifference {
+                    a,
+                    b,
+                    signed_distance,
+                } => RawConstraint {
+                    kind: RADIUS_DIFFERENCE,
+                    circles: [circular(a), circular(b)],
+                    value: signed_distance,
                     ..blank
                 },
                 Constraint::TangentCircles { a, b } => RawConstraint {
