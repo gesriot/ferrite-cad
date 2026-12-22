@@ -99,10 +99,33 @@
     },
     {
       "asset": {
-        "bytes": 4083,
+        "bytes": 557,
+        "location": "repository",
+        "path": "crates/ferritecad-viewport-gpu/src/display.wgsl",
+        "sha256": "3a269586b247384f32f85d53d9e11f8a63c3f945fc6c7e47d29151e14907457d"
+      },
+      "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
+      "embeddedIn": [
+        "ferritecad-viewer"
+      ],
+      "id": "asset+path+crates/ferritecad-viewport-gpu/src/display.wgsl",
+      "name": "display.wgsl",
+      "notAStagedRuntimeFile": "compiled into a product executable. There is no separate file to stage and none is staged.",
+      "role": "embedded-asset",
+      "stagedRuntimeFile": false,
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "version": "0.0.1"
+    },
+    {
+      "asset": {
+        "bytes": 4099,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/grid.wgsl",
-        "sha256": "b61a64e60e7d3abcffa650b7631fbb0e2ffaa3c59cb9f6a35f31a7760df5515b"
+        "sha256": "d90b14a5c6b5832296b85265f551660435338d397e9183b081aaf52eea348019"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [
@@ -122,10 +145,10 @@
     },
     {
       "asset": {
-        "bytes": 20222,
+        "bytes": 20269,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/shader.wgsl",
-        "sha256": "3727b9d46e434fe452582ceead59c38a6bf64fa016074a95029a780123e6ee51"
+        "sha256": "5e33782b03d19492bf30322d722380738a2fd5398504fa8a17aae344736cefb5"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [
@@ -145,10 +168,10 @@
     },
     {
       "asset": {
-        "bytes": 4260,
+        "bytes": 4276,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/sketch.wgsl",
-        "sha256": "985bba49ef0919c54a9634d62c908b3174063f2a03b12bda679b48a0a2d0bbf4"
+        "sha256": "6ee3a8225e95a2ba63d4b34dc3cd7ad83e4d5269888f484b47326da1586d57b4"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [
