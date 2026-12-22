@@ -716,7 +716,9 @@ fn the_same_control_in_two_tabs_shares_no_focus_or_text() {
                 ..Default::default()
             },
             |ui| {
-                crate::in_tab_scope(ui, "tab-forms", tab.key(), |ui| editor.draw(ui, false, ""));
+                crate::in_tab_scope(ui, "tab-forms", tab.key(), |ui| {
+                    editor.draw(ui, false, Default::default())
+                });
             },
         );
         out.textures_delta.clear();

@@ -3544,8 +3544,8 @@ mod constraints {
         let never = k.root.path().join("never.fcad");
         let v = reply(k.edit(&never).output().expect("process"), "edit", 2);
         assert_eq!(refused(&v), "kernel", "{v}");
-        let message = v["error"]["message"].as_str().expect("message");
-        assert!(message.contains("geometry kernel failure"), "{message}");
+        let details = v["error"]["details"].as_str().expect("details");
+        assert!(details.contains("geometry kernel failure"), "{details}");
         assert_eq!(entries(k.root.path()), names);
 
         // The height, on the constrained plate: the Sketch row is untouched.
@@ -4930,7 +4930,7 @@ mod sequential {
         let v = reply(h.fillet(&never).output().expect("process"), OP, 2);
         assert_eq!(refused(&v), "kernel", "{v}");
         assert!(
-            v["error"]["message"]
+            v["error"]["details"]
                 .as_str()
                 .expect("m")
                 .contains("geometry kernel failure"),
@@ -5676,7 +5676,7 @@ mod sequential {
             );
             assert_eq!(refused(&v), "kernel", "{v}");
             assert!(
-                v["error"]["message"]
+                v["error"]["details"]
                     .as_str()
                     .expect("m")
                     .contains("geometry kernel failure"),

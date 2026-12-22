@@ -340,11 +340,22 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     };
     let source = view.scene.edit_source;
     let rows = model_rows(source);
-    answers.chosen.model = ferritecad_ui::model_panel(ui, *tab, &rows, navigation, |key| {
-        source
-            .map(|source| commands::offers(source, key, available))
-            .unwrap_or_default()
-    });
+    answers.chosen.model = ferritecad_ui::model_panel(
+        ui,
+        *tab,
+        &rows,
+        navigation,
+        |row| {
+            if !view.sections.creating && !view.sections.edits.running() {
+                view.sections.sketch.sweeps.add_section(row.0);
+            }
+        },
+        |key| {
+            source
+                .map(|source| commands::offers(source, key, available))
+                .unwrap_or_default()
+        },
+    );
 }
 
 pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>> {
@@ -388,7 +399,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         } else {
             ferritecad_ui::close_form_panel(ui, sections.close_form)
         };
-        ui.label(sections.document_outcome);
+        sections.document_outcome.draw(ui, "");
         if activity.can_cancel_document && ui.button("Cancel operation").clicked() {
             answers.chosen.cancel_document = true;
         }
@@ -474,8 +485,8 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 )
                 .clicked();
         }
-        if !sections.edits.status.is_empty() {
-            ui.label(&sections.edits.status);
+        if !sections.edits.outcome.text.is_empty() {
+            sections.edits.outcome.draw(ui, "");
         }
     });
 
@@ -537,7 +548,7 @@ pub(crate) fn quiet_layout(
         stl_form: None,
         can_edit: false,
         held_back: false,
-        document_outcome: "",
+        document_outcome: Default::default(),
         export: None,
         replacing: None,
         form,

@@ -38,6 +38,12 @@ content version and rebuild. See [session publication](decisions/0005-document-s
 [modelling invariants](decisions/0006-generic-modelling-core.md) and
 [live evaluation](decisions/0010-live-evaluated-model.md).
 
+If an edit would break a rebuild, read the operation name and value first.
+For example, a failed fillet can suggest trying a smaller radius. **Also not
+built** lists the objects blocked by the failure. Expand **Details** in the
+window for object IDs and the original diagnostics. The CLI prints them below
+the summary and returns them in [JSON errors](cli-json-v1.md#errors).
+
 ## Drawing curves
 
 `add_sketch` takes a plane, curve list and constraint list. `add_curve` appends

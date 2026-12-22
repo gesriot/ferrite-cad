@@ -233,6 +233,7 @@ fn visible_count(source: &crate::sketch_facts::Source, expected: &str) {
                     0,
                     &rows,
                     &mut navigation,
+                    |_| {},
                     |_| vec![],
                 );
             },
@@ -522,7 +523,11 @@ fn native_piece_selection_refuses_newly_failed_dependents_atomically() {
         Edited::Failed
     );
     assert!(
-        sessions.status.contains(&cut.to_string()),
+        sessions
+            .outcome()
+            .details
+            .expect("rebuild details")
+            .contains(&cut.to_string()),
         "{}",
         sessions.status
     );

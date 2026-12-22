@@ -67,7 +67,12 @@ fn refuse(from: &Path, changes: &[EditChange], kind: &str, reason: &str) {
     println!("{}: {}", error["kind"], error["message"]);
     assert_eq!(error["kind"], kind, "{error}");
     assert!(
-        error["message"].as_str().expect("message").contains(reason),
+        error
+            .get("details")
+            .unwrap_or(&error["message"])
+            .as_str()
+            .expect("diagnostic")
+            .contains(reason),
         "{error}"
     );
 }

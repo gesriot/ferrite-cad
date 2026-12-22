@@ -210,7 +210,7 @@ fn checked_rebuild<K: GeometryKernel + ?Sized>(
     let unbuilt = rebuild.unbuilt();
     let built = match baseline_unbuilt {
         Some(baseline) => built
-            .require_no_new_failures(baseline, kernel)
+            .require_no_new_failures(document, baseline, kernel)
             .map_err(|error| describe_rebuild_refusal(document, error))?,
         None => built,
     };

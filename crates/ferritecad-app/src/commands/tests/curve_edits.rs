@@ -39,7 +39,13 @@ fn check_drawing(curves: Vec<ferritecad_document::SketchCurve>) {
         assert_eq!(row.note, "Stored object; references do not imply ownership");
         assert_eq!(
             actions(&source, row.id),
-            vec![ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve,]
+            vec![
+                ModelEdit::Sketch,
+                ModelEdit::Extrude,
+                ModelEdit::Revolve,
+                ModelEdit::Loft,
+                ModelEdit::Helix,
+            ]
         );
         assert_eq!(
             Command::Delete.available(&source, row.id, Ok(Access::Idle)),
@@ -74,7 +80,9 @@ fn check_drawing(curves: Vec<ferritecad_document::SketchCurve>) {
             .begin_with(&f.path, &source, &accepted, f.sketch)
     );
     let ctx = egui::Context::default();
-    let mut out = ctx.run_ui(Default::default(), |ui| editor.draw(ui, false, ""));
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        editor.draw(ui, false, Default::default())
+    });
     out.textures_delta.clear();
     assert!(!out.shapes.is_empty());
     assert!(editor.viewport.active());

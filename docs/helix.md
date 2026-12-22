@@ -4,7 +4,22 @@ A Helix turns one closed section while advancing along a straight axis.
 Use a circle to make a coil spring, add a triangle to a shaft to form a
 thread or cut a groove with a rectangle. The pitch stays constant.
 
-Window commands follow in part 2.
+## In the window
+
+Select the section sketch in **Model** and press **Helix…**. With a
+single sketch and no selection, the command uses that sketch. Choose
+**Sketch X**, **Sketch Y** or a line in the sketch. Enter **Pitch (mm)**
+and **Turns**. Use **Left-handed** and **Reverse** to set the directions
+shown below.
+
+Choose **New body** for a separate coil. To cut a groove, select **Cut**
+and the Body of the shaft. The section must reach into the shaft.
+**Add** and **Intersect** also operate on a selected Body. Press **Apply**.
+
+Use **Edit Helix…** on the saved feature to adjust it or fix a failure.
+The profile and Body stay the same. For a dimension driven by an
+expression, edit the expression in **Parameters**. A refusal leaves
+the form open for correction.
 
 ## Section and axis
 

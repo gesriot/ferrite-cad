@@ -391,10 +391,13 @@ fn native_refused_axis_edit_keeps_the_draft_and_cancel_keeps_both_files() {
     assert!(!apply(&mut w, change));
     let reason = "geometry kernel failure: revolving a profile: the revolution did not produce \
                 a shape: the profile may cross the axis of revolution";
-    let expected = format!(
-        "Could not apply the change: Revolve 1 ({feature}), Body 1 ({body}): \
-        edit would leave features unbuilt:\n{feature}: {reason}\n\
-        {body}: not built: depends on {feature}: {reason}\n"
+    let expected = "Could not apply the change: Revolve 1 (full turn): \
+                    the revolution failed – check whether the profile crosses the axis.\n\
+                    Also not built: Body 1."
+        .to_owned();
+    assert_eq!(
+        w.sessions.outcome().details,
+        Some(format!("{feature}: {reason}\n{body}: depends on {feature}").as_str())
     );
     assert_eq!(w.sessions.status, expected);
     assert!(w.creates.sketch.saved_object_open());

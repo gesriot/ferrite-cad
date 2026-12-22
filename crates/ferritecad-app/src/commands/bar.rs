@@ -21,12 +21,15 @@ use ferritecad_viewport::RenderSnapshot;
 enum Tool {
     NewSketch,
     Sketch,
+    Loft,
     Extrude,
     Revolve,
+    Helix,
     Hole,
     Fillet,
     Chamfer,
     Shell,
+    Draft,
     Cut,
     Pattern,
     Mirror,
@@ -37,8 +40,8 @@ use Tool::*;
 
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch],
-    &[Extrude, Revolve],
-    &[Hole, Fillet, Chamfer, Shell, Cut],
+    &[Extrude, Revolve, Loft, Helix],
+    &[Hole, Fillet, Chamfer, Shell, Draft, Cut],
     &[Pattern, Mirror],
     &[Parameters],
 ];
@@ -50,10 +53,13 @@ impl Tool {
             Sketch => ModelEdit::Sketch.label(),
             Extrude => ModelEdit::Extrude.label(),
             Revolve => ModelEdit::Revolve.label(),
+            Loft => ModelEdit::Loft.label(),
+            Helix => ModelEdit::Helix.label(),
             Hole => "Hole…",
             Fillet => "Fillet…",
             Chamfer => "Chamfer…",
             Shell => ModelEdit::Shell.label(),
+            Draft => ModelEdit::Draft.label(),
             Cut => "Cut…",
             Pattern => ModelEdit::Pattern.label(),
             Mirror => ModelEdit::Mirror.label(),
@@ -113,7 +119,7 @@ enum Start<'a> {
     Hole(ObjectId),
     Fillet(ObjectId, Option<&'a EntityMeaning>),
     Chamfer(ObjectId, Option<&'a EntityMeaning>),
-    Shell(ObjectId, Option<&'a EntityMeaning>),
+    Faces(ObjectId, Option<&'a EntityMeaning>, ModelEdit),
     Cut(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
@@ -192,7 +198,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Drawing(plane))
             }
             Parameters => Ok(Start::Table),
-            Sketch | Extrude | Revolve | Hole => {
+            Sketch | Extrude | Revolve | Loft | Helix | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
                 if !accepted.matches_version(source.version) {
@@ -218,7 +224,11 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     return Ok(Start::Hole(id));
                 }
                 crate::sweeps::available(source, object)?;
-                let kind = if tool == Extrude {
+                let kind = if tool == Loft {
+                    crate::sweeps::Kind::Loft
+                } else if tool == Helix {
+                    crate::sweeps::Kind::Helix
+                } else if tool == Extrude {
                     crate::sweeps::Kind::Extrude
                 } else {
                     crate::sweeps::Kind::Revolve
@@ -237,7 +247,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Cut(id))
             }
-            Fillet | Chamfer | Shell | Pattern | Mirror => {
+            Fillet | Chamfer | Shell | Draft | Pattern | Mirror => {
                 let id = self.body(source)?;
                 let choices = if tool == Chamfer {
                     &source.chamfer_bodies
@@ -270,12 +280,20 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             Start::Chamfer(id, edge)
                         })
                     }
-                    Shell => {
+                    Shell | Draft => {
                         let face = match self.pick {
                             Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
                             _ => None,
                         };
-                        Ok(Start::Shell(id, face))
+                        Ok(Start::Faces(
+                            id,
+                            face,
+                            if tool == Draft {
+                                ModelEdit::Draft
+                            } else {
+                                ModelEdit::Shell
+                            },
+                        ))
                     }
                     _ => Ok(Start::Repeat(
                         id,
@@ -306,7 +324,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[NewSketch, Shell],
+            Pick::Face(..) => &[NewSketch, Shell, Draft],
             _ => return None,
         };
         let mut pressed = None;
@@ -394,11 +412,12 @@ impl Press<'_> {
                 body,
                 edge.map(|name| Kind::Edge.reference(name)),
             ),
-            Start::Shell(body, face) => editor.shells.begin_selected(
+            Start::Faces(body, face, edit) => editor.shells.begin_selected(
                 path,
                 source,
                 body,
                 face.map(|name| Kind::Face.reference(name)),
+                edit,
             ),
             Start::Cut(body) => editor.cuts.begin(path, source, body),
             Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),

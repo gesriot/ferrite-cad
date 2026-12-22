@@ -63,7 +63,7 @@ pub(crate) fn click(w: &mut Window, at: Point2, shift: bool) {
     let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
     let pixel = geometry::screen(
         w.input.camera(),
-        d.planes[d.plane].frame.expect("plane"),
+        d.frame().expect("active sketch plane"),
         at,
     )
     .expect("screen");
@@ -489,10 +489,19 @@ fn native_refusal_keeps_draft_history_full_message_and_accepted_file() {
          close: curve {open_end} has a free end at (0, 0)",
         f.sketch,
     );
-    let expected = format!(
-        "Could not apply the change: Extrude ({}), Part ({}): edit would leave features unbuilt:\n\
-         {}: {reason}\n{}: not built: depends on {}: {reason}\n",
-        f.feature, f.body, f.feature, f.body, f.feature,
+    let expected = "Could not apply the change: Extrude (3 mm): \
+                    in Drawing, the profile is open.\n\
+                    Also not built: Part."
+        .to_owned();
+    assert_eq!(
+        w.sessions.outcome().details,
+        Some(
+            format!(
+                "{}: {reason}\n{}: depends on {}",
+                f.feature, f.body, f.feature
+            )
+            .as_str()
+        )
     );
     assert_eq!(w.sessions.status, expected);
     assert!(text(&ui.settle(&mut w)).iter().any(|t| t == &expected));
@@ -699,7 +708,13 @@ fn saved_polygon_circle_and_annulus_offer_no_retired_editors_in_tree_menu_or_wor
         let row = (f.sketch, None, None);
         assert_eq!(
             commands::actions(source, row),
-            vec![ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve,]
+            vec![
+                ModelEdit::Sketch,
+                ModelEdit::Extrude,
+                ModelEdit::Revolve,
+                ModelEdit::Loft,
+                ModelEdit::Helix,
+            ]
         );
         // The tree buttons and context menu use this same catalogue.
         let offers = commands::offers(source, row, Ok(commands::Access::Idle));

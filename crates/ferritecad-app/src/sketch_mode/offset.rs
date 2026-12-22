@@ -62,7 +62,7 @@ impl Tool {
                 .changed()
             {
                 self.clear_preview();
-                draft.message.clear();
+                draft.clear_message();
             }
             ui.label("mm");
         });
@@ -71,7 +71,7 @@ impl Tool {
                 .checkbox(&mut self.keep_distance, "Keep distance")
                 .changed()
             {
-                draft.message.clear();
+                draft.clear_message();
             }
             if self.keep_distance {
                 if self.chain.is_some() {
@@ -110,7 +110,7 @@ impl Tool {
                 )
                 .map_err(|e| e.to_string())?;
                 self.selected = chain.curves().collect();
-                draft.message.clear();
+                draft.clear_message();
                 self.chain = Some(chain);
             }
             return Ok(());
@@ -127,7 +127,7 @@ impl Tool {
         // Moving on the same side needs neither a new intersection search
         // nor a solve. Changing the field or chain clears this cache.
         if self.preview.as_ref().is_none_or(|(old, _)| *old != side) {
-            draft.message.clear();
+            draft.clear_message();
             self.preview = Some((side, chain.preview(amount, side).map_err(|e| e.to_string())));
         }
         if let Some((_, Err(reason))) = &self.preview {

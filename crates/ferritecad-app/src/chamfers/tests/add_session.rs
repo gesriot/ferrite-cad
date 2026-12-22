@@ -412,7 +412,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
         );
     }
     // The document's line is drawn inside the open form, where it can be read.
-    e.set_outcome("Could not apply the change: this slice chamfers a free plate");
+    e.set_outcome("Could not apply the change: this slice chamfers a free plate".into());
     let out = frame(&ctx, e, false);
     let text = out
         .shapes

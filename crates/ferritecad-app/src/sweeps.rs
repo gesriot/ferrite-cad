@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Create or edit a sweep through the ordinary tab-owned saved-object form.
+mod loft;
 mod request;
 use crate::{sketch::accepted::Accepted, sketch_facts::Source};
 use ferritecad_document::{
@@ -30,6 +31,7 @@ pub(crate) fn edit_available(source: &Source, object: &ObjectRecord) -> Result<(
     let sketch = match &object.payload {
         ObjectPayload::Extrude(e) => e.profile,
         ObjectPayload::Revolve(r) => r.profile,
+        ObjectPayload::Helix(h) => h.profile,
         _ => return Err("This editor is unavailable for the selected object.".into()),
     };
     if source.built_sketches.contains(&sketch) {
@@ -58,7 +60,8 @@ struct Form {
     version: DocumentVersion,
     objects: Vec<ObjectRecord>,
     heading: String,
-    links: Option<(String, String)>,
+    links: Option<(Option<String>, String)>,
+    profiles: Vec<loft::Profile>,
     axes: Vec<(RevolveAxis, String)>,
     bodies: Vec<Body>,
     draft: Draft,
@@ -121,12 +124,21 @@ impl Editor {
             path: path.to_owned(),
             version: source.version,
             links: None,
-            heading: format!(
-                "{} {}",
-                kind.label(),
-                object.name.as_deref().unwrap_or("Unnamed")
-            ),
-            axes: request::axes(presentation),
+            profiles: loft::choices(source, kind),
+            heading: if kind == Kind::Loft {
+                kind.label().into()
+            } else {
+                format!(
+                    "{} {}",
+                    kind.label(),
+                    object.name.as_deref().unwrap_or("Unnamed")
+                )
+            },
+            axes: if kind == Kind::Loft {
+                Vec::new()
+            } else {
+                request::axes(presentation)
+            },
             draft: Draft::new(kind, id, bodies.first().map(|b| b.id)),
             bodies,
             objects: source.objects.clone(),
@@ -152,11 +164,19 @@ impl Editor {
         let Some(draft) = Draft::edit(object, row.1) else {
             return false;
         };
-        let Some(presentation) = accepted.presentation(source, draft.sketch) else {
-            return false;
-        };
-        let Some(profile) = find(draft.sketch) else {
-            return false;
+        let (profile, axes) = if draft.kind == Kind::Loft {
+            (None, Vec::new())
+        } else {
+            let Some(presentation) = accepted.presentation(source, draft.sketch) else {
+                return false;
+            };
+            let Some(profile) = find(draft.sketch) else {
+                return false;
+            };
+            (
+                Some(format!("Profile: {}", object_label(profile))),
+                request::axes(presentation),
+            )
         };
         let body = row
             .1
@@ -168,11 +188,9 @@ impl Editor {
             version: source.version,
             objects: Vec::new(),
             heading: format!("Edit {}", object_label(object)),
-            links: Some((
-                format!("Profile: {}", object_label(profile)),
-                format!("Body: {body}"),
-            )),
-            axes: request::axes(presentation),
+            profiles: loft::choices(source, draft.kind),
+            links: Some((profile, format!("Body: {body}"))),
+            axes,
             bodies: Vec::new(),
             draft,
             problem: String::new(),
@@ -180,7 +198,12 @@ impl Editor {
         true
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
         let Some(form) = &mut self.form else { return };
         ui.heading(&form.heading);
         let mut requested = None;
@@ -188,7 +211,9 @@ impl Editor {
         ui.add_enabled_ui(!running, |ui| {
             let draft = &mut form.draft;
             if let Some((profile, body)) = &form.links {
-                ui.label(profile);
+                if let Some(profile) = profile {
+                    ui.label(profile);
+                }
                 ui.label(body);
             }
             let saved = draft.saved.as_deref();
@@ -241,7 +266,52 @@ impl Editor {
                     ui.label(&body.inserted_after);
                 }
             }
+            if matches!(draft.kind, Kind::Revolve | Kind::Helix) {
+                ui.label("Axis");
+                let label = form
+                    .axes
+                    .iter()
+                    .find(|(axis, _)| *axis == draft.axis)
+                    .expect("selected axis belongs to the accepted sketch")
+                    .1
+                    .as_str();
+                egui::ComboBox::from_id_salt("sweep axis")
+                    .selected_text(label)
+                    .show_ui(ui, |ui| {
+                        for (axis, label) in &form.axes {
+                            ui.selectable_value(&mut draft.axis, *axis, label);
+                        }
+                    });
+            }
             match draft.kind {
+                Kind::Loft => loft::draw(ui, &mut draft.sections, &mut draft.ruled, &form.profiles),
+                Kind::Helix => {
+                    for (label, value, formula) in [
+                        (
+                            "Pitch (mm)",
+                            &mut draft.pitch,
+                            saved.and_then(request::Saved::formula),
+                        ),
+                        (
+                            "Turns",
+                            &mut draft.turns,
+                            saved.and_then(request::Saved::turns_formula),
+                        ),
+                    ] {
+                        if let Some(formula) = formula {
+                            ui.label(format!(
+                                "{label} is the expression '{formula}'; change it in Parameters."
+                            ));
+                        } else {
+                            ui.label(label);
+                            ui.text_edit_singleline(value);
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut draft.left_handed, "Left-handed");
+                        ui.checkbox(&mut draft.reversed, "Reverse");
+                    });
+                }
                 Kind::Extrude => {
                     ui.label("End");
                     egui::ComboBox::from_id_salt("sweep end")
@@ -285,21 +355,6 @@ impl Editor {
                     ui.checkbox(&mut draft.reversed, "Reversed");
                 }
                 Kind::Revolve => {
-                    ui.label("Axis");
-                    let label = form
-                        .axes
-                        .iter()
-                        .find(|(axis, _)| *axis == draft.axis)
-                        .expect("selected axis belongs to the accepted sketch")
-                        .1
-                        .as_str();
-                    egui::ComboBox::from_id_salt("sweep axis")
-                        .selected_text(label)
-                        .show_ui(ui, |ui| {
-                            for (axis, label) in &form.axes {
-                                ui.selectable_value(&mut draft.axis, *axis, label);
-                            }
-                        });
                     ui.horizontal(|ui| {
                         ui.selectable_value(&mut draft.full_turn, true, "Full turn");
                         ui.selectable_value(&mut draft.full_turn, false, "Angle (°)");
@@ -316,6 +371,10 @@ impl Editor {
                 }
             }
             match saved.map_or(0, |s| s.regions) {
+                _ if draft.kind == Kind::Loft => {}
+                _ if draft.kind == Kind::Helix => {
+                    ui.label("Use one region without holes on one side of the axis.");
+                }
                 0 => {
                     ui.label("All closed regions of the sketch are used.");
                 }
@@ -345,7 +404,7 @@ impl Editor {
             });
         });
         ui.label(&form.problem);
-        ui.label(outcome);
+        outcome.draw(ui, "");
         if let Some(changes) = requested {
             match changes {
                 Ok(changes) => {
@@ -369,3 +428,7 @@ impl Editor {
 #[cfg(test)]
 #[allow(clippy::panic)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "../../ferritecad-fixtures/tests/support/helix_model.rs"]
+mod helix_model;

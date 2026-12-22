@@ -335,8 +335,11 @@ fn check_profile(
     let phase = context
         .clone()
         .with_progress(ProgressSink::new(move |f| progress.report(0.1 + 0.7 * f)));
-    let built = ferritecad_eval::rebuild_cold(document, kernel, &phase)?
-        .require_no_new_failures(&std::collections::BTreeSet::new(), kernel)?;
+    let built = ferritecad_eval::rebuild_cold(document, kernel, &phase)?.require_no_new_failures(
+        document,
+        &std::collections::BTreeSet::new(),
+        kernel,
+    )?;
     context.progress().report(0.8); // geometry checked next; nothing is published yet
     let checked = (|| {
         if built.shape_count() != 1 {

@@ -234,11 +234,12 @@ fn refused(
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0]["id"], feature.to_string());
     assert_eq!(failures[0]["kind"], kind);
+    assert!(error["message"].as_str().expect("message").contains(name));
     assert!(
-        error["message"]
+        error["details"]
             .as_str()
-            .expect("message")
-            .contains(&format!("{name} ({feature})"))
+            .expect("details")
+            .contains(&feature.to_string())
     );
     assert_eq!(inspect(original)["content_version"], version);
     assert_eq!(measure(original, feature)?, before);

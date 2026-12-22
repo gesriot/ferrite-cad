@@ -1057,6 +1057,18 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
         .expect("open draft")
         .undo
         .clone();
+    let d = super::window::draft(&w);
+    let redundant = d.state.report.as_ref().expect("solved").redundant();
+    assert_eq!(redundant.len(), 1);
+    let redundant = redundant[0];
+    assert_eq!(d.marks().rule(redundant), Some(issues::REDUNDANT));
+    assert_eq!(d.marks().curve(a.curve), Some(issues::REDUNDANT));
+    ui.press(&mut w, &format!("Redundant: {repeated}"), false);
+    assert_eq!(
+        super::window::draft(&w).state.selected,
+        [Selection::Constraint(redundant)]
+    );
+    click_label(&mut w, &mut ui, before.constraints[1].id);
     let label = details(&mut ui, &mut w, before.constraints[1].id);
     assert_eq!(label, repeated);
     // Read the exact diagnostic and typed blame from the evaluator for these rule UUIDs.
@@ -1092,6 +1104,15 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     assert!(d.message.contains(&label));
     assert_eq!(d.state, before);
     assert_eq!(d.undo, history);
+    let marks = d.marks();
+    assert_eq!(marks.curve(a.curve), Some(issues::CONFLICT));
+    for c in blame.constraints() {
+        assert_eq!(marks.rule(c.id()), Some(issues::CONFLICT));
+        ui.press(&mut w, c.label(), false);
+        let d = super::window::draft(&w);
+        assert_eq!(d.state.selected, [Selection::Constraint(c.id())]);
+        assert_eq!(d.undo, history);
+    }
     ui.press(&mut w, "Undo", true);
     assert_eq!(
         w.creates

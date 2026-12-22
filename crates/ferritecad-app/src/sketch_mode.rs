@@ -6,6 +6,7 @@ mod draft;
 mod drag;
 mod geometry;
 mod integration;
+mod issues;
 mod offset;
 mod paint;
 mod point_line;
@@ -97,7 +98,7 @@ impl Editor {
         let ObjectPayload::Sketch(stored) = &object.payload else {
             return false;
         };
-        let (frame, curves, report, message) = match start {
+        let (frame, curves, report, error) = match start {
             SketchStart::Built => {
                 let Some(drawing) = accepted.presentation(source, id) else {
                     return false;
@@ -116,19 +117,19 @@ impl Editor {
                     .iter()
                     .find(|(key, _)| *key == id)
                     .map(|(_, report)| report.clone());
-                (drawing.plane(), curves, report, String::new())
+                (drawing.plane(), curves, report, None)
             }
             SketchStart::Stored(frame) => {
-                let (report, message) = match draft::solve_drawing(
+                let (report, error) = match draft::solve_drawing(
                     stored,
                     id,
                     object.name.as_deref().unwrap_or("Sketch"),
                     source.sketch_units,
                 ) {
-                    Ok(answer) => (answer.map(|(_, report)| report), String::new()),
-                    Err(reason) => (None, reason),
+                    Ok(answer) => (answer.map(|(_, report)| report), None),
+                    Err(reason) => (None, Some(reason)),
                 };
-                (frame, stored.curves.clone(), report, message)
+                (frame, stored.curves.clone(), report, error)
             }
         };
         let mut draft = Draft::new(
@@ -148,7 +149,10 @@ impl Editor {
         );
         draft.sketch = id;
         draft.state.report = report;
-        draft.message = message;
+        if let Some(error) = error {
+            draft.state.conflict = issues::Diagnosis::from_error(&error);
+            draft.message = error.to_string();
+        }
         draft.state.constraints = stored.constraints.clone();
         draft.original = Some(stored.clone());
         draft.open_curves(curves);
@@ -341,7 +345,12 @@ impl Editor {
         self.hovered = None;
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
         let Some(draft) = &mut self.draft else {
             return;
         };
@@ -398,7 +407,7 @@ impl Editor {
                             draft.state.selected.clear();
                         }
                         draft.pending = None;
-                        draft.message.clear();
+                        draft.clear_message();
                     }
                 }
             });
@@ -552,10 +561,12 @@ impl Editor {
             ui.label(format!("{:.6}, {:.6} mm", p.x, p.y));
         }
         if !matches!(draft.tool, Tool::Trim | Tool::Extend | Tool::Offset) {
-            ui.label(&draft.message);
+            if let Some(message) = draft.other_message() {
+                ui.label(message);
+            }
             ui.label(&self.status);
         }
-        ui.label(outcome);
+        outcome.draw(ui, "");
         if finish {
             let changes = match draft.changes() {
                 Ok(changes) => changes,

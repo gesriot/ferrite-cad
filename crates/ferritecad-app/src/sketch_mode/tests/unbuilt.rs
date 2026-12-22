@@ -147,7 +147,21 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     assert!(d.state.report.is_none() && d.undo.is_empty() && d.redo.is_empty());
     assert_eq!(d.message, diagnosis);
     let mut ui = Ui::new(&mut w);
-    assert!(text(&ui.settle(&mut w)).contains(&diagnosis.to_owned()));
+    let words = text(&ui.settle(&mut w));
+    assert!(words.contains(&"These constraints disagree:".to_string()));
+    let marks = draft(&w).marks();
+    assert_eq!(marks.curve(circle_id), Some(issues::CONFLICT));
+    assert_eq!(marks.curve(edge), None);
+    assert_eq!(marks.rule(horizontal), None);
+    for (id, label) in [
+        (three, "Radius 3 mm on Circle 1"),
+        (four, "Radius 4 mm on Circle 1"),
+    ] {
+        assert_eq!(marks.rule(id), Some(issues::CONFLICT));
+        assert!(words.contains(&label.to_string()));
+        ui.press(&mut w, label, false);
+        assert_eq!(draft(&w).state.selected, [Selection::Constraint(id)]);
+    }
     assert_eq!(calls(), before_open + 1);
     click_label(&mut w, &mut ui, horizontal);
     let state = draft(&w).state.clone();
@@ -175,6 +189,8 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     assert_eq!(calls(), before_repair + 1);
     assert_eq!(d.undo.len(), 1);
     assert!(d.state.report.is_some());
+    assert_eq!(d.marks().curve(circle_id), None);
+    assert_eq!(d.marks().rule(three), None);
     assert!(d.message.is_empty());
     let expected = [EditChange::RemoveConstraint {
         sketch,
@@ -190,7 +206,13 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
     let source = w.scene.edit_source.as_ref().expect("repaired catalogue");
     assert_eq!(
         actions(source, row),
-        [ModelEdit::Sketch, ModelEdit::Extrude, ModelEdit::Revolve]
+        [
+            ModelEdit::Sketch,
+            ModelEdit::Extrude,
+            ModelEdit::Revolve,
+            ModelEdit::Loft,
+            ModelEdit::Helix
+        ]
     );
     let accepted = w
         .scene

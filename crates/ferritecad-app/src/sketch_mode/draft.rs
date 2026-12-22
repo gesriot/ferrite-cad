@@ -148,6 +148,8 @@ pub(super) struct State {
     pub cut: Option<std::sync::Arc<Sketch>>,
     pub diameters: BTreeSet<StableEntityId>,
     pub report: Option<ferritecad_eval::SketchSolveReport>,
+    // A conflict present on opening belongs to the undoable drawing.
+    pub conflict: Option<super::issues::Diagnosis>,
 }
 
 #[derive(Debug)]
@@ -157,6 +159,9 @@ pub(super) struct Draft {
     pub name: String,
     pub message: String,
     pub parameter_names: BTreeSet<String>,
+    pub rejected: Option<super::issues::Diagnosis>,
+    pub proposals: Vec<SketchConstraint>,
+    pub preview_selected: Option<StableEntityId>,
     pub original: Option<Sketch>,
     /// Construction flags and geometry shown when this draft opened.
     opened_curves: BTreeMap<StableEntityId, (bool, SketchGeometry)>,
@@ -190,6 +195,9 @@ impl Draft {
             name,
             message: String::new(),
             parameter_names: BTreeSet::new(),
+            rejected: None,
+            proposals: Vec::new(),
+            preview_selected: None,
             original: None,
             opened_curves: BTreeMap::new(),
             planes,
@@ -205,6 +213,7 @@ impl Draft {
     }
 
     pub fn begin_step(&mut self) {
+        self.clear_message();
         self.undo.push(self.state.clone());
         self.redo.clear();
     }
@@ -218,7 +227,7 @@ impl Draft {
         if let Some(state) = from.pop() {
             to.push(std::mem::replace(&mut self.state, state));
             self.pending = None;
-            self.message.clear();
+            self.clear_message();
         }
     }
 
@@ -296,6 +305,14 @@ impl Draft {
     }
 
     pub fn select(&mut self, item: Option<Selection>, shift: bool) {
+        self.preview_selected = match item {
+            Some(Selection::Constraint(id)) if self.is_proposal(id) => Some(id),
+            _ => None,
+        };
+        if self.preview_selected.is_some() {
+            self.state.selected.clear();
+            return;
+        }
         if !shift || item.is_none() {
             self.state.selected.clear();
         }
@@ -399,7 +416,7 @@ impl Draft {
                         next.constraints.push(pair)
                     }
                     Err(error) => {
-                        self.message = error;
+                        self.refused(error);
                         return;
                     }
                     _ => {}
@@ -417,6 +434,7 @@ impl Draft {
     }
 
     pub fn set_value(&mut self, id: StableEntityId, value: &str) {
+        self.clear_message();
         let mut next = self.state.clone();
         let Some(c) = next.constraints.iter_mut().find(|c| c.id == id) else {
             return;
@@ -445,7 +463,7 @@ impl Draft {
         if next.constraints != self.state.constraints {
             self.accept(next, true);
         } else {
-            self.message.clear();
+            self.clear_message();
         }
     }
 
@@ -465,16 +483,17 @@ impl Draft {
                     next.curves = drawing.curves;
                     next.constraints = drawing.constraints;
                     next.report = report;
+                    next.conflict = None;
                 }
                 Err(msg) => {
-                    self.message = msg;
+                    self.refused(msg);
                     return false;
                 }
             }
         }
         self.undo.push(std::mem::replace(&mut self.state, next));
         self.redo.clear();
-        self.message.clear();
+        self.clear_message();
         self.pending = None;
         true
     }
@@ -520,6 +539,7 @@ impl Draft {
         self.changes_with(|s| {
             solve_drawing(s, self.sketch, &self.name, self.units)
                 .map(|r| r.map(|(solved, _)| solved))
+                .map_err(|e| e.to_string())
         })
     }
 
@@ -690,17 +710,15 @@ pub(super) fn solve_drawing(
     id: ObjectId,
     name: &str,
     units: ferritecad_document::SketchUnits,
-) -> Result<Option<(Sketch, ferritecad_eval::SketchSolveReport)>, String> {
+) -> Result<Option<(Sketch, ferritecad_eval::SketchSolveReport)>, ferritecad_types::CadError> {
     #[cfg(test)]
     if !sketch.constraints.is_empty() {
         SOLVES.with(|n| n.set(n.get() + 1));
     }
-    ferritecad_eval::solve_sketch_with_units(sketch, id, units).map_err(|e| solve_message(e, name))
+    ferritecad_eval::solve_sketch_with_units(sketch, id, units)
+        .map_err(|e| ferritecad_eval::SketchConflict::in_sketch(e, name))
 }
 
-pub(super) fn solve_message(e: ferritecad_types::CadError, name: &str) -> String {
-    ferritecad_eval::SketchConflict::in_sketch(e, name).to_string()
-}
 #[cfg(test)]
 thread_local! {
     pub(super) static SOLVES: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
