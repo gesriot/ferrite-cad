@@ -19,7 +19,13 @@ fn squares(root: &Path) -> Result<(Window, Ui, Vec<ObjectId>)> {
         }
         ui.press(&mut w, "Rectangle", false);
         click(&mut w, point(-half, -half), false);
-        click(&mut w, point(half, half), false);
+        let size = (half * 2.).to_string();
+        ui.settle(&mut w);
+        ui.frame(&mut w, vec![egui::Event::Text(size.clone())]);
+        ui.key(&mut w, egui::Key::Tab);
+        ui.settle(&mut w);
+        ui.frame(&mut w, vec![egui::Event::Text(size)]);
+        ui.key(&mut w, egui::Key::Enter);
         let change = finish(&mut w, &mut ui);
         let Some(EditChange::AddSketch { object, .. }) = change.changes.last() else {
             panic!("one new square")
