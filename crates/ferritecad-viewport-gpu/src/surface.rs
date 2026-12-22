@@ -210,11 +210,11 @@ pub struct WindowSurface {
     limit: u32,
 }
 
-// Match the model palette and egui on an ordinary eight-bit attachment when
-// possible. The fragment shaders compensate for an sRGB-only presentation path.
+// Prefer a hardware sRGB store for linear scene colours. The interface
+// renderer selects its matching output path from the same format.
 fn surface_format(offered: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
     use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
-    [Bgra8Unorm, Rgba8Unorm, Bgra8UnormSrgb, Rgba8UnormSrgb]
+    [Bgra8UnormSrgb, Rgba8UnormSrgb, Bgra8Unorm, Rgba8Unorm]
         .into_iter()
         .find(|f| offered.contains(f))
         .or_else(|| offered.first().copied())
@@ -593,24 +593,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prefer_unencoded_eight_bit_targets_in_either_driver_order() {
+    fn prefer_srgb_eight_bit_targets_in_either_driver_order() {
         use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba16Float};
         assert_eq!(
             surface_format(&[Bgra8UnormSrgb, Bgra8Unorm]),
-            Some(Bgra8Unorm)
+            Some(Bgra8UnormSrgb)
         );
         assert_eq!(
             surface_format(&[Bgra8Unorm, Bgra8UnormSrgb]),
-            Some(Bgra8Unorm)
+            Some(Bgra8UnormSrgb)
         );
         assert_eq!(
             surface_format(&[Bgra8UnormSrgb, Rgba8Unorm]),
-            Some(Rgba8Unorm)
+            Some(Bgra8UnormSrgb)
         );
         assert_eq!(
             surface_format(&[Rgba16Float, Bgra8UnormSrgb]),
             Some(Bgra8UnormSrgb)
         );
+        assert_eq!(surface_format(&[Rgba8Unorm, Bgra8Unorm]), Some(Bgra8Unorm));
         assert_eq!(surface_format(&[Rgba16Float]), Some(Rgba16Float));
         assert_eq!(surface_format(&[]), None);
     }

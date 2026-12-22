@@ -293,6 +293,7 @@ pub struct Renderer {
     pointer_pipelines: pointer::Pipelines,
     pointer_targets: Option<pointer::Targets>,
     window_targets: Option<Attachments>,
+    transfers: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     corner_pipeline: wgpu::RenderPipeline,
     /// Marks the edge under the pointer, offscreen.
     edge_mark_pipeline: wgpu::RenderPipeline,
@@ -393,9 +394,7 @@ impl Renderer {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ferritecad viewport shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("display.wgsl"), include_str!("shader.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
 
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -453,9 +452,7 @@ impl Renderer {
 
         let grid_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ferritecad grid shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("display.wgsl"), include_str!("grid.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(include_str!("grid.wgsl").into()),
         });
         let grid_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ferritecad grid bindings"),
@@ -498,9 +495,7 @@ impl Renderer {
         );
         let sketch_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ferritecad sketch shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("display.wgsl"), include_str!("sketch.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(include_str!("sketch.wgsl").into()),
         });
         let sketch_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ferritecad sketch bindings"),
@@ -598,6 +593,7 @@ impl Renderer {
             pointer_pipelines,
             pointer_targets: None,
             window_targets: None,
+            transfers: std::collections::HashMap::new(),
             corner_pipeline,
             edge_mark_pipeline,
             corner_mark_pipeline,
@@ -939,15 +935,6 @@ impl Renderer {
             // Release the old pair before allocating the replacement on resize.
             self.window_targets = None;
         }
-        let attachments = self
-            .window_targets
-            .get_or_insert_with(|| Attachments::new(&self.device, format, extent));
-        let depth_view = attachments.depth.create_view(&Default::default());
-        let colour = attachments
-            .colour
-            .as_ref()
-            .map(|t| t.create_view(&Default::default()));
-
         // The size the camera projects to, which is the region's and not the
         // target's: a line's width in pixels is a width in the picture's.
         let viewport = [region.width() as f32, region.height() as f32];
@@ -967,12 +954,22 @@ impl Renderer {
             self.write_sketch(camera, viewport);
         }
 
+        let transfer = self.transfers.get(&format);
+        let attachments = self
+            .window_targets
+            .get_or_insert_with(|| Attachments::new(&self.device, format, extent, transfer));
+        let depth_view = attachments.depth.create_view(&Default::default());
+        let colour = attachments
+            .colour
+            .as_ref()
+            .map(|t| t.create_view(&Default::default()));
+
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ferritecad viewport window frame"),
             });
-        {
+        'scene: {
             let pipeline = self
                 .surface_pipelines
                 .get(&format)
@@ -982,10 +979,10 @@ impl Renderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: colour.as_ref().unwrap_or(view),
                     depth_slice: None,
-                    resolve_target: colour.as_ref().map(|_| view),
+                    resolve_target: (colour.is_some() && transfer.is_none()).then_some(view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: if colour.is_some() {
+                        store: if colour.is_some() && transfer.is_none() {
                             wgpu::StoreOp::Discard
                         } else {
                             wgpu::StoreOp::Store
@@ -1006,9 +1003,7 @@ impl Renderer {
             });
             if !drawn {
                 // Nothing to draw into: the clear is the whole frame.
-                drop(pass);
-                self.queue.submit(Some(encoder.finish()));
-                return Ok(());
+                break 'scene;
             }
             pass.set_viewport(
                 region.x() as f32,
@@ -1077,6 +1072,9 @@ impl Renderer {
                 pass.set_pipeline(corner_pipeline);
                 Self::draw_corners(&mut pass, prepared, visibility, self.draw_stride);
             }
+        }
+        if let Some(pipeline) = transfer {
+            attachments.present(&mut encoder, pipeline, view);
         }
         self.queue.submit(Some(encoder.finish()));
         Ok(())
@@ -1418,6 +1416,9 @@ impl Renderer {
 
     /// Builds the pipeline for a window format, once per format and sample count.
     fn ensure_surface_pipeline(&mut self, format: Target) -> Result<()> {
+        let transfer = format
+            .encode_into
+            .filter(|_| !self.transfers.contains_key(&format));
         let needs_model = !self.surface_pipelines.contains_key(&format);
         let needs_grid = !self.grid_surface_pipelines.contains_key(&format);
         let needs_lines = !self.line_surface_pipelines.contains_key(&format);
@@ -1434,7 +1435,8 @@ impl Renderer {
         // can see, and the next map added to this function would inherit the
         // trap. `the_window_learns_every_pipeline_for_a_format_together` is
         // what holds the invariant itself.
-        if !needs_model
+        if transfer.is_none()
+            && !needs_model
             && !needs_grid
             && !needs_lines
             && !needs_marks
@@ -1451,6 +1453,7 @@ impl Renderer {
         // in wgpu's uncaptured-error handler, which would panic the process.
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = self.device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let display = transfer.map(|output| window::pipeline(&self.device, format.samples, output));
         let model = needs_model.then(|| {
             build_pipeline(
                 &self.device,
@@ -1500,6 +1503,9 @@ impl Renderer {
 
         // Publish none until every requested pipeline was accepted. A retry
         // after a refusal therefore starts from one coherent state.
+        if let Some(pipeline) = display {
+            self.transfers.insert(format, pipeline);
+        }
         if let Some(model) = model {
             self.surface_pipelines.insert(format, model);
         }
@@ -2575,7 +2581,7 @@ fn build_grid_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(identities_entry_point(with_identities)),
-            compilation_options: target.fragment_options(),
+            compilation_options: Default::default(),
             targets: &targets,
         }),
         primitive: wgpu::PrimitiveState {
@@ -2681,7 +2687,7 @@ fn build_line_pipeline(
             } else {
                 "fragment_line_colour"
             }),
-            compilation_options: target.fragment_options(),
+            compilation_options: Default::default(),
             targets: &targets,
         }),
         primitive: wgpu::PrimitiveState {
@@ -2906,7 +2912,7 @@ fn build_sketch_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some("fragment_sketch"),
-            compilation_options: target.fragment_options(),
+            compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target.format,
                 blend: None,
@@ -2998,7 +3004,7 @@ fn build_corner_mark_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some("fragment_corner_mark"),
-            compilation_options: target.fragment_options(),
+            compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target.format,
                 blend: None,
@@ -3053,7 +3059,7 @@ fn build_edge_mark_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some("fragment_edge_mark"),
-            compilation_options: target.fragment_options(),
+            compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target.format,
                 blend: None,
@@ -3363,7 +3369,7 @@ fn build_pipeline(
             // has. Both shade the model identically; they differ only in what
             // they record about each pixel.
             entry_point: Some(identities_entry_point(with_identities)),
-            compilation_options: target.fragment_options(),
+            compilation_options: Default::default(),
             targets: &targets,
         }),
         primitive: wgpu::PrimitiveState {
@@ -3908,6 +3914,24 @@ mod tests {
         camera: &Camera,
         format: wgpu::TextureFormat,
     ) -> Vec<u8> {
+        marked_pixels(
+            renderer,
+            prepared,
+            camera,
+            format,
+            Marked::Nothing,
+            Hovered::Nothing,
+        )
+    }
+
+    fn marked_pixels(
+        renderer: &mut Renderer,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        format: wgpu::TextureFormat,
+        selected: Marked,
+        hovered: Hovered,
+    ) -> Vec<u8> {
         let (width, height) = (camera.width(), camera.height());
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ferritecad single-target window gate"),
@@ -3928,8 +3952,8 @@ mod tests {
             .draw_into(
                 prepared,
                 camera,
-                Marked::Nothing,
-                Hovered::Nothing,
+                selected,
+                hovered,
                 &Visibility::default(),
                 &view,
                 format,
@@ -3976,12 +4000,15 @@ mod tests {
         let single = window_colour(&mut renderer, &prepared, &camera, &Visibility::default());
         let regular = surface_pixels(&mut renderer, &prepared, &camera, format);
         let centre = (64 * 128 + 64) * 4 + 1;
-        let green = single[centre];
-        assert!(green > 32 && green < 254);
-        assert_eq!(regular[centre], green);
-        // Green minus red measures face coverage against either black or white
-        // ink. The coloured grid axes have different red and blue components.
+        // The offscreen identity pass returns linear colour. Encoding
+        // 177 / 255 with the sRGB transfer gives byte 217.
+        assert_eq!(single[centre], 177);
+        let srgb = surface_pixels(&mut renderer, &prepared, &camera, format.add_srgb_suffix());
+        assert_eq!(regular[centre], 217, "missing display transfer");
+        assert_eq!(srgb[centre], 217);
+        // The coloured grid axes have different red and blue components.
         let intermediate = |pixels: &[u8]| {
+            let green = pixels[centre];
             pixels
                 .as_chunks::<4>()
                 .0
@@ -3992,19 +4019,70 @@ mod tests {
         assert_eq!(intermediate(&single), 0);
         let supported = |f| renderer.adapter().get_texture_format_features(f).flags;
         use wgpu::TextureFormatFeatureFlags as Flags;
-        let four = supported(format).contains(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE)
+        let required = Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE;
+        let four = supported(format).contains(required)
+            && supported(wgpu::TextureFormat::Rgba8UnormSrgb).contains(required)
             && supported(DEPTH_FORMAT).contains(Flags::MULTISAMPLE_X4);
         if four {
             assert!(intermediate(&regular) > 80, "missing fractional coverage");
         } else {
             assert_eq!(intermediate(&regular), 0);
         }
+        // Half coverage by white ink over pure green gives 0.5 in the
+        // red and blue channels. Resolving encoded levels would give 128.
+        let half_white = |image: &[u8]| {
+            image
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[0] == p[2] && p[0].abs_diff(188) <= 1 && p[1] > 225)
+                .count()
+        };
+        if four {
+            assert!(
+                half_white(&regular) > 0,
+                "plain surface resolved in display space"
+            );
+        }
         let targets = renderer.window_targets.as_ref().expect("targets");
-        assert_eq!(targets.colour.is_some(), four);
-        assert_eq!(targets.depth.sample_count(), if four { 4 } else { 1 });
-        let srgb = surface_pixels(&mut renderer, &prepared, &camera, format.add_srgb_suffix());
-        // The hardware store may round the transfer to the adjacent byte.
-        assert!(srgb[centre].abs_diff(green) <= 1, "wrong material transfer");
+        if targets.colour.is_some() {
+            assert!(intermediate(&srgb) > 80);
+            assert!(
+                half_white(&srgb) > 0,
+                "sRGB surface resolved in display space"
+            );
+        }
+        let face = prepared
+            .snapshot()
+            .face_of(0, 0)
+            .expect("the quad's only face");
+        for (selection, hover, expected) in [
+            (Marked::Face(face), Hovered::Nothing, 99),
+            (Marked::Nothing, Hovered::Face(face), 194),
+        ] {
+            for surface in [format, format.add_srgb_suffix()] {
+                let pixels =
+                    marked_pixels(&mut renderer, &prepared, &camera, surface, selection, hover);
+                assert!(pixels[centre].abs_diff(expected) <= 1, "{}", pixels[centre]);
+            }
+        }
+
+        // Exercise the non-MSAA transfer even on a four-sample adapter.
+        let plain = Target {
+            samples: 1,
+            ..Target::window(renderer.adapter(), format)
+        };
+        let fallback = window_bytes(
+            &mut renderer,
+            &prepared,
+            &camera,
+            Marked::Nothing,
+            Hovered::Nothing,
+            &Visibility::default(),
+            plain,
+        );
+        assert_eq!(fallback[centre], 217);
+        assert_eq!(intermediate(&fallback), 0);
 
         // The same logical square at 1.5x, 2x and back at 1x.
         for size in [192, 256, 128] {
@@ -4014,6 +4092,7 @@ mod tests {
                 assert_eq!(frame, regular);
             }
             let targets = renderer.window_targets.as_ref().expect("resized");
+            assert_eq!(targets.depth.sample_count(), if four { 4 } else { 1 });
             assert_eq!(
                 (targets.depth.width(), targets.depth.height()),
                 (size, size)
@@ -4058,8 +4137,28 @@ mod tests {
         hovered: Hovered,
         visibility: &Visibility,
     ) -> Vec<u8> {
+        window_bytes(
+            renderer,
+            prepared,
+            camera,
+            selected,
+            hovered,
+            visibility,
+            Target::single(COLOUR_FORMAT),
+        )
+    }
+
+    fn window_bytes(
+        renderer: &mut Renderer,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        selected: Marked,
+        hovered: Hovered,
+        visibility: &Visibility,
+        pass: Target,
+    ) -> Vec<u8> {
         let (width, height) = (camera.width(), camera.height());
-        let format = COLOUR_FORMAT;
+        let format = pass.encode_into.unwrap_or(pass.format);
         let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ferritecad window comparison"),
             size: wgpu::Extent3d {
@@ -4083,7 +4182,7 @@ mod tests {
                 hovered,
                 visibility,
                 &view,
-                Target::single(format),
+                pass,
                 width,
                 height,
                 PixelRect::sized(width, height),

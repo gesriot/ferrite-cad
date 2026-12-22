@@ -99,10 +99,10 @@
     },
     {
       "asset": {
-        "bytes": 557,
+        "bytes": 1238,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/display.wgsl",
-        "sha256": "3a269586b247384f32f85d53d9e11f8a63c3f945fc6c7e47d29151e14907457d"
+        "sha256": "ad6e60bc396055d4223716224a92aa4ee7744e5bbd6a83fc5f4ab1b74cb482b0"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [
@@ -122,10 +122,10 @@
     },
     {
       "asset": {
-        "bytes": 4099,
+        "bytes": 4083,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/grid.wgsl",
-        "sha256": "d90b14a5c6b5832296b85265f551660435338d397e9183b081aaf52eea348019"
+        "sha256": "b61a64e60e7d3abcffa650b7631fbb0e2ffaa3c59cb9f6a35f31a7760df5515b"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [
@@ -145,10 +145,10 @@
     },
     {
       "asset": {
-        "bytes": 20269,
+        "bytes": 20173,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/shader.wgsl",
-        "sha256": "5e33782b03d19492bf30322d722380738a2fd5398504fa8a17aae344736cefb5"
+        "sha256": "4fc08116eb995b8179f26c4c84676a39ffca765a38796a09ac933a4956f05a6b"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [
@@ -168,10 +168,10 @@
     },
     {
       "asset": {
-        "bytes": 4276,
+        "bytes": 4260,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/sketch.wgsl",
-        "sha256": "6ee3a8225e95a2ba63d4b34dc3cd7ad83e4d5269888f484b47326da1586d57b4"
+        "sha256": "985bba49ef0919c54a9634d62c908b3174063f2a03b12bda679b48a0a2d0bbf4"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [

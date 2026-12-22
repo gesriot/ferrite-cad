@@ -210,14 +210,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3a269586b247384f32f85d53d9e11f8a63c3f945fc6c7e47d29151e14907457d"
+          "content": "ad6e60bc396055d4223716224a92aa4ee7744e5bbd6a83fc5f4ab1b74cb482b0"
         }
       ],
       "name": "display.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "557"
+          "value": "1238"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -257,14 +257,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d90b14a5c6b5832296b85265f551660435338d397e9183b081aaf52eea348019"
+          "content": "b61a64e60e7d3abcffa650b7631fbb0e2ffaa3c59cb9f6a35f31a7760df5515b"
         }
       ],
       "name": "grid.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "4099"
+          "value": "4083"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -304,14 +304,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5e33782b03d19492bf30322d722380738a2fd5398504fa8a17aae344736cefb5"
+          "content": "4fc08116eb995b8179f26c4c84676a39ffca765a38796a09ac933a4956f05a6b"
         }
       ],
       "name": "shader.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "20269"
+          "value": "20173"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -351,14 +351,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6ee3a8225e95a2ba63d4b34dc3cd7ad83e4d5269888f484b47326da1586d57b4"
+          "content": "985bba49ef0919c54a9634d62c908b3174063f2a03b12bda679b48a0a2d0bbf4"
         }
       ],
       "name": "sketch.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "4276"
+          "value": "4260"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -7668,7 +7668,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:25cb949eef4409abe289ab672701b81637fe235900e3c4b064a9fe46c84632c1"
+        "value": "sbom/native/native-assets-inventory.json@sha256:e7bbd76f70f9505a71617c1ec6015f051b632f2792982aa57ce08f4854114310"
       },
       {
         "name": "ferritecad:sbom:merged-from",
