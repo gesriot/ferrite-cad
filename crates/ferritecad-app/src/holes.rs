@@ -340,7 +340,7 @@ impl Editor {
 
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/hole_model.rs"]
-mod hole_model;
+pub(super) mod hole_model;
 #[cfg(test)]
 #[allow(clippy::panic)]
 mod tests;

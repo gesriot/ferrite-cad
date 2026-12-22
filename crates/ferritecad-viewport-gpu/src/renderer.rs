@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The device, the targets and one pass over a snapshot.
 
+mod pointer;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
@@ -286,6 +288,9 @@ pub struct Renderer {
     /// Draws the topological edges into their own identity target. Offscreen
     /// only: a window has no such attachment and is not asked for one.
     edge_pipeline: wgpu::RenderPipeline,
+    pointer_pipelines: pointer::Pipelines,
+    pointer_targets: Option<pointer::Targets>,
+    window_depth: Option<Texture>,
     corner_pipeline: wgpu::RenderPipeline,
     /// Marks the edge under the pointer, offscreen.
     edge_mark_pipeline: wgpu::RenderPipeline,
@@ -528,6 +533,7 @@ impl Renderer {
         );
         let line_pipeline =
             build_line_pipeline(&device, &shader, &pipeline_layout, COLOUR_FORMAT, true);
+        let pointer_pipelines = pointer::Pipelines::new(&device, &shader, &pipeline_layout);
         let edge_pipeline = build_edge_pipeline(&device, &shader, &pipeline_layout);
         let corner_pipeline = build_corner_pipeline(&device, &shader, &pipeline_layout);
         let edge_mark_pipeline =
@@ -564,6 +570,9 @@ impl Renderer {
             surface_pipelines: std::collections::HashMap::new(),
             line_surface_pipelines: std::collections::HashMap::new(),
             edge_pipeline,
+            pointer_pipelines,
+            pointer_targets: None,
+            window_depth: None,
             corner_pipeline,
             edge_mark_pipeline,
             corner_mark_pipeline,
@@ -864,20 +873,21 @@ impl Renderer {
         }
 
         self.ensure_surface_pipeline(format)?;
-        let depth = owned_texture(self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ferritecad viewport window depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        }));
+        let extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        if self
+            .window_depth
+            .as_ref()
+            .is_some_and(|depth| depth.size() != extent)
+        {
+            self.window_depth = None;
+        }
+        let depth = self
+            .window_depth
+            .get_or_insert_with(|| Self::depth_target(&self.device, extent));
         let depth_view = depth.create_view(&Default::default());
 
         // The size the camera projects to, which is the region's and not the
@@ -1818,16 +1828,7 @@ impl Renderer {
         let face = self.target("face", extent, FACE_FORMAT);
         let edge = self.target("edge", extent, EDGE_FORMAT);
         let corner = self.target("vertex", extent, VERTEX_FORMAT);
-        let depth = owned_texture(self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ferritecad viewport depth"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        }));
+        let depth = Self::depth_target(&self.device, extent);
 
         // The things that differ from frame to frame.
         self.write_globals(
@@ -2160,6 +2161,26 @@ impl Renderer {
         })
     }
 
+    /// Drop size-dependent storage when the window is minimised. No scene
+    /// resources need to be uploaded again on restore.
+    pub fn release_targets(&mut self) {
+        self.pointer_targets = None;
+        self.window_depth = None;
+    }
+
+    fn depth_target(device: &wgpu::Device, extent: wgpu::Extent3d) -> Texture {
+        owned_texture(device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ferritecad viewport depth"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        }))
+    }
+
     fn target(&self, name: &str, extent: wgpu::Extent3d, format: wgpu::TextureFormat) -> Texture {
         owned_texture(self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(name),
@@ -2174,16 +2195,30 @@ impl Renderer {
     }
 
     fn validate_frame(&self, width: u32, height: u32) -> Result<ReadbackLayout> {
-        let limits = self.device.limits();
-        let maximum = limits.max_texture_dimension_2d;
+        self.validate_extent(width, height)?;
+        self.readback_layout(width, height, 4)
+    }
+
+    fn validate_extent(&self, width: u32, height: u32) -> Result<()> {
+        let maximum = self.device.limits().max_texture_dimension_2d;
         if width > maximum || height > maximum {
             return Err(CadError::input(format!(
                 "viewport {width}x{height} exceeds this device's {maximum}x{maximum} texture limit"
             )));
         }
 
+        Ok(())
+    }
+
+    fn readback_layout(
+        &self,
+        width: u32,
+        height: u32,
+        bytes_per_pixel: u64,
+    ) -> Result<ReadbackLayout> {
+        let limits = self.device.limits();
         let row = u64::from(width)
-            .checked_mul(4)
+            .checked_mul(bytes_per_pixel)
             .ok_or_else(|| CadError::input("viewport row size overflows its number format"))?;
         let padded = align_to(row, u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
         let padded = u32::try_from(padded)
@@ -2295,6 +2330,24 @@ impl Renderer {
 
     /// Waits for a readback and strips the row padding back out.
     fn take(&self, buffer: Buffer, height: u32, layout: ReadbackLayout) -> Result<Vec<u8>> {
+        self.with_readback(&buffer, |mapped| {
+            let mut out = Vec::new();
+            out.try_reserve_exact(layout.tight_size).map_err(|error| {
+                CadError::rendering_because("allocating the frame readback", error)
+            })?;
+            for line in 0..height as usize {
+                let at = line * layout.padded as usize;
+                out.extend_from_slice(&mapped[at..at + layout.row]);
+            }
+            Ok(out)
+        })
+    }
+
+    fn with_readback<T>(
+        &self,
+        buffer: &Buffer,
+        read: impl FnOnce(&[u8]) -> Result<T>,
+    ) -> Result<T> {
         let slice = buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
@@ -2308,19 +2361,12 @@ impl Renderer {
             .map_err(|error| CadError::rendering_because("the frame was never read back", error))?
             .map_err(|error| CadError::rendering_because("reading the frame back", error))?;
 
-        let mapped = slice
+        let result = slice
             .get_mapped_range()
-            .map_err(|error| CadError::rendering_because("mapping the frame", error))?;
-        let mut out = Vec::new();
-        out.try_reserve_exact(layout.tight_size)
-            .map_err(|error| CadError::rendering_because("allocating the frame readback", error))?;
-        for line in 0..height as usize {
-            let at = line * layout.padded as usize;
-            out.extend_from_slice(&mapped[at..at + layout.row]);
-        }
-        drop(mapped);
+            .map_err(|error| CadError::rendering_because("mapping the frame", error))
+            .and_then(|mapped| read(&mapped));
         buffer.unmap();
-        Ok(out)
+        result
     }
 }
 
@@ -3730,7 +3776,7 @@ mod tests {
         pipeline_refusal(None, None).expect("no pipeline failure was reported");
     }
 
-    fn one_quad(width: u32, height: u32) -> (Arc<RenderSnapshot>, Camera) {
+    pub(super) fn one_quad(width: u32, height: u32) -> (Arc<RenderSnapshot>, Camera) {
         let shape = ShapeHandle::new(SessionId::new(), 1);
         let mesh = Mesh {
             topological_vertices: None,
