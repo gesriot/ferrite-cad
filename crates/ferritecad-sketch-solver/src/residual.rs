@@ -86,6 +86,22 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[c
                 let (x, y) = delta(state, slot(point), slot(line.0));
                 note(x * uy - y * ux);
             }
+            Constraint::PointLineDistance {
+                point,
+                line,
+                signed_distance,
+            } => {
+                let Some((ux, uy)) = unit(line) else {
+                    return f64::INFINITY;
+                };
+                let (x, y) = delta(state, slot(point), slot(line.0));
+                let actual = ux * y - uy * x;
+                // Even a sub-tolerance distance must stay on the requested side.
+                if actual == 0. || actual.is_sign_positive() != signed_distance.is_sign_positive() {
+                    return f64::INFINITY;
+                }
+                note(actual - signed_distance);
+            }
             Constraint::PointOnCircle { point, curve } => {
                 let (center, _, radius) = circular(curve);
                 let (x, y) = delta(state, slot(point), center);
@@ -263,6 +279,30 @@ fn collinear_error(a: ((f64, f64), (f64, f64)), b: ((f64, f64), (f64, f64))) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn point_line_distance_rejects_a_mirror_even_below_tolerance() {
+        use crate::{Constraint, ConstraintId, PointId, Sketch};
+        let (a, b, p) = (PointId(0), PointId(1), PointId(2));
+        let mut sketch = Sketch::new();
+        sketch
+            .add_point(a, 0., 0.)
+            .add_point(b, 1., 0.)
+            .add_point(p, 8., -1e-10)
+            .add_constraint(
+                ConstraintId(0),
+                Constraint::PointLineDistance {
+                    point: p,
+                    line: (a, b),
+                    signed_distance: -1e-10,
+                },
+            );
+        let line = super::Prepared::new(&sketch, None).expect("line");
+        assert_eq!(super::worst(&line, &line.state, &[], &[]), 0.);
+        for y in [0., 1e-10] {
+            assert!(super::worst(&line, &[0., 0., 1., 0., 8., y], &[], &[]).is_infinite());
+        }
+    }
+
     #[test]
     fn point_on_curve_measures_normal_and_radial_distance_in_length_units() {
         use crate::{CircleId, CircularCurve, Constraint, ConstraintId, PointId, Sketch};

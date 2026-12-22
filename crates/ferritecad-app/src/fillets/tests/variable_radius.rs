@@ -226,7 +226,7 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
     );
     assert_eq!(w.sessions.status, shown);
     let editor = &mut w.creates.sketch.fillets;
-    editor.set_outcome(&w.sessions.status);
+    editor.set_outcome(w.sessions.outcome());
     assert!(painted(&frame(&ctx, editor, false), &shown));
     click(&ctx, editor, "Remove edge");
     click(&ctx, editor, "Remove edge");
@@ -383,7 +383,7 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
     for _ in 0..3 {
         frame(&ctx, e, false);
     }
-    e.set_outcome("Saved the document.");
+    e.set_outcome("Saved the document.".into());
     let before = frame(&ctx, e, false);
     assert!(painted(&before, "2 mm + 2 mm"));
     let toggle = find(&before, "Variable radius").expect("checkbox");
@@ -460,15 +460,32 @@ fn preview_fillet_refusal_recovers_then_cancel_and_apply() -> ferritecad_types::
     ui.type_beside(&mut w, "Radius (mm):", "2");
     let two = compute(&mut w, &mut ui).expect("2 mm");
     ui.type_value(&mut w, "2", "4");
-    assert_ne!(two, compute(&mut w, &mut ui).expect("4 mm"));
+    let mut picture = compute(&mut w, &mut ui);
+    assert_ne!(&two, picture.as_ref().expect("4 mm"));
     ui.type_value(&mut w, "4", "12");
     assert!(compute(&mut w, &mut ui).is_none());
-    let refusal = w.sessions.preview_note();
+    let feedback = w.sessions.preview_feedback();
+    let crate::sessions::preview::Feedback::Failed(input, refusal) = &feedback else {
+        panic!("expected a fillet refusal")
+    };
+    feedback.retain_picture(&mut picture, Some(input));
     assert!(
-        refusal.starts_with("Preview failed:") && refusal.contains("12"),
-        "{refusal}"
+        picture.is_none(),
+        "a refusal must clear the previous picture"
     );
-    assert!(!refusal.contains(&id(2).to_string()), "{refusal}");
+    assert!(!refusal.text.contains(&id(2).to_string()), "{refusal:?}");
+    assert!(refusal.details.is_some());
+    let mut plain = open(&path, Drawn::Native);
+    assert!(!apply(
+        &mut plain,
+        EditRequest {
+            source: path.clone(),
+            destination: Default::default(),
+            expected: input.expected,
+            changes: input.changes.clone(),
+        }
+    ));
+    assert_eq!(plain.sessions.outcome().saved(), **refusal);
     assert!(w.sessions.shown_preview().is_none());
     ui.type_value(&mut w, "12", "3");
     cancel_using(&mut w, &mut ui, "Cancel fillet draft");

@@ -154,7 +154,7 @@ pub(crate) struct Editor {
     can_begin_distance: bool,
     can_apply: bool,
     unsaved: bool,
-    outcome: String,
+    outcome: crate::sessions::Outcome<String>,
     dismissed: bool,
 }
 
@@ -202,11 +202,11 @@ impl Editor {
     pub(crate) fn session(&self) -> (bool, bool, bool) {
         (self.can_begin_distance, self.can_apply, self.unsaved)
     }
-    pub(crate) fn set_outcome(&mut self, outcome: &str) {
-        if self.outcome != outcome {
+    pub(crate) fn set_outcome(&mut self, outcome: crate::sessions::Outcome<&str>) {
+        if self.outcome.text != outcome.text {
             self.dismissed = false;
         }
-        self.outcome = outcome.to_owned();
+        self.outcome = outcome.saved();
     }
     pub(crate) fn take_apply_request(&mut self) -> Option<EditRequest> {
         self.pending_apply.take()
@@ -347,8 +347,8 @@ impl Editor {
             .default_width(600.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() && !self.dismissed {
-                    ui.label(format!("Document: {}", self.outcome));
+                if !self.outcome.text.is_empty() && !self.dismissed {
+                    self.outcome.draw(ui, "Document: ");
                 }
                 ui.label(
                     "Changes only the distance. The Chamfer keeps its edge, its UUID and every \
@@ -529,8 +529,8 @@ impl Editor {
             .default_width(600.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() && !self.dismissed {
-                    ui.label(format!("Document: {}", self.outcome));
+                if !self.outcome.text.is_empty() && !self.dismissed {
+                    self.outcome.draw(ui, "Document: ");
                 }
                 ui.label("Select an edge in the viewport, then add it to this list.");
                 ui.small(format!(

@@ -26,7 +26,9 @@
 //! the generation — so an answer meant for another tab, for a tab that was closed or
 //! for an older operation of this tab changes nothing and releases nothing.
 
+mod outcome;
 mod owner;
+pub(crate) use outcome::Outcome;
 mod presentation;
 pub(crate) mod preview;
 pub(crate) use owner::{OpenTab, Target};
@@ -234,6 +236,7 @@ pub(crate) struct Sessions {
     /// The last thing that happened to the document, in a sentence. Not state:
     /// nothing is read back from it.
     pub(crate) status: String,
+    refusal: Option<Outcome<String>>,
     /// The private directory this value last told [`shown_as`] about.
     registered: Option<PathBuf>,
     /// Workers of operations that belonged to a session which has since been
@@ -651,6 +654,7 @@ impl Sessions {
             kept: None,
             ready_scene: None,
         });
+        self.refusal = None;
         self.status = "Applying the change…".to_owned();
     }
 
@@ -690,22 +694,9 @@ impl Sessions {
             Err(error) => {
                 self.resolve(address, false);
                 self.operation = None;
-                self.status = if error.kind() == ErrorKind::Cancellation {
-                    "Cancelled; nothing was changed.".to_owned()
-                } else {
-                    match kind {
-                        Kind::Checkpoint(CheckpointKind::Create) => {
-                            format!("The checkpoint was not created: {error}")
-                        }
-                        Kind::Checkpoint(CheckpointKind::Restore) => {
-                            format!("The checkpoint was not restored: {error}")
-                        }
-                        Kind::Checkpoint(CheckpointKind::Delete) => {
-                            format!("The checkpoint was not deleted: {error}")
-                        }
-                        _ => format!("Could not apply the change: {error}"),
-                    }
-                };
+                let failure = Outcome::failure(kind, &error);
+                self.status.clone_from(&failure.text);
+                self.refusal = failure.details.is_some().then_some(failure);
                 return Edited::Failed;
             }
         };

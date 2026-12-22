@@ -128,7 +128,7 @@ impl LiveModel {
         let source = Source::Live(self.accepted.as_ref(), identity);
         let (built, _) = rebuild(document, kernel, source, context)?;
         let built = match baseline {
-            Some(unbuilt) => built.require_no_new_failures(unbuilt, kernel)?,
+            Some(unbuilt) => built.require_no_new_failures(document, unbuilt, kernel)?,
             None => built,
         };
         self.candidate = Some(built);

@@ -59,6 +59,9 @@ fn each_button_requires_its_exact_selection_and_a_solver() {
                     b,
                     distance: expr(5.),
                 }),
+                B::Distance if s.len() == 2 && s.iter().any(|p| matches!(p, S::Curve(_))) => {
+                    Err("Select a point and a separate line or two parallel lines.")
+                }
                 B::Fix if *s == [pa] => Ok(R::Fixed {
                     point: a,
                     x: expr(0.),

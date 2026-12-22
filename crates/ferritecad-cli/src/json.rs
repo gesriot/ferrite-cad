@@ -74,6 +74,8 @@ struct Failure {
     rebuild: Option<ferritecad_eval::RebuildReport>,
     kind: &'static str,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    details: Option<String>,
     causes: Vec<String>,
     #[serde(flatten)]
     rejection: Option<import::ReaderRejection>,
@@ -95,7 +97,8 @@ impl From<&CadError> for Failure {
         Self {
             rebuild: ferritecad_eval::RebuildRefusal::from_error(error).map(|r| r.report.clone()),
             kind: error.kind().as_str(),
-            message: error.to_string(),
+            message: ferritecad_eval::RebuildRefusal::message(error),
+            details: ferritecad_eval::RebuildRefusal::details(error),
             causes,
             rejection: None,
             constraint_conflict: None,

@@ -73,6 +73,24 @@ of the right side and set its rim at the top right corner. Trim the right
 side, then the left half of the circle. The three remaining sides and the
 outer semicircle now form a closed profile.
 
+## Offset
+
+Choose **Offset** and enter a positive **Distance** in millimetres. Click
+a line, arc or circle. The selected chain lights up. Offset follows shared
+endpoints in both directions and keeps construction geometry separate.
+A branch needs a more specific [CLI selection](edit-transactions.md#offset-a-chain).
+
+Move to either side of the chain. The green preview shows the entire copy.
+Click to place it, or press **Esc** to clear the chain. If a curve collapses,
+two neighbours cannot meet or the copy crosses itself, reduce the distance
+or try the other side. One **Undo** removes the whole copy. Choose **Finish**
+to save the sketch. Offset uses PlaneGCS for the [new constraints](sketch-constraints.md#offset-copies).
+The distance sets the initial spacing and cannot drive later changes.
+
+For a wall, draw a 40 × 30 mm rectangle, enter 5 mm and pick its bottom edge.
+Click inside for a 30 × 20 mm inner boundary. Finish and extrude by 5 mm.
+The wall volume is 3000 mm³. Placing the copy outside instead gives 4000 mm³.
+
 ## Dragging and snapping
 
 In Select, drag a line endpoint, circle centre or point to move it. Drag the rim of a

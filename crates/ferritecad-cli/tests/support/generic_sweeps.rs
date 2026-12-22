@@ -293,9 +293,9 @@ fn changing_an_add_to_cut_refuses_the_dependent_empty_intersection_atomically() 
     let request = ferritecad_fixtures::edit_request_json(&edits);
     let result = apply(&accepted, &out, request["changes"].clone(), 2);
     assert!(
-        result["error"]["message"]
+        result["error"]["details"]
             .as_str()
-            .expect("message")
+            .expect("details")
             .contains(&dependent.to_string()),
         "{result}"
     );

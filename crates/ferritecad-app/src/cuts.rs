@@ -141,7 +141,7 @@ pub(crate) struct Editor {
     /// Whether the window's `can_add_cut` allows the Add form's own Add now.
     can_add: bool,
     unsaved: bool,
-    outcome: String,
+    outcome: crate::sessions::Outcome<String>,
 }
 
 impl Editor {
@@ -175,8 +175,8 @@ impl Editor {
     pub(crate) fn session(&self) -> (bool, bool, bool) {
         (self.can_begin_edit, self.can_apply, self.unsaved)
     }
-    pub(crate) fn set_outcome(&mut self, outcome: &str) {
-        self.outcome = outcome.to_owned();
+    pub(crate) fn set_outcome(&mut self, outcome: crate::sessions::Outcome<&str>) {
+        self.outcome = outcome.saved();
     }
     pub(crate) fn take_apply_request(&mut self) -> Option<EditRequest> {
         self.pending_apply.take()
@@ -355,9 +355,9 @@ impl Editor {
             .default_width(560.)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                if !self.outcome.is_empty() {
+                if !self.outcome.text.is_empty() {
                     ui.separator();
-                    ui.label(format!("Document: {}", self.outcome));
+                    self.outcome.draw(ui, "Document: ");
                 }
                 ui.label(
                     "The tool is drawn on the part's own base XY plane and cuts along that \

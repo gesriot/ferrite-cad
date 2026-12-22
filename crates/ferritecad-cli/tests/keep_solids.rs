@@ -135,7 +135,7 @@ fn keep_solids_cli_publishes_both_pieces_then_selects_and_refuses_atomically() {
             false,
         );
         assert_eq!(refused["error"]["kind"], "topology");
-        let text = refused["error"]["message"].as_str().expect("diagnostic");
+        let text = refused["error"]["details"].as_str().expect("diagnostic");
         assert!(text.contains(&slot.keep.to_string()));
         assert!(text.contains(if index == 0 {
             "split into 2 faces"
@@ -258,7 +258,7 @@ fn edge_sets_publish_both_members_report_counts_and_refuse_a_partial_edit() {
         );
         assert_eq!(response["error"]["kind"], "kernel");
         assert!(
-            response["error"]["message"]
+            response["error"]["details"]
                 .as_str()
                 .expect("diagnostic")
                 .contains(&feature.to_string())

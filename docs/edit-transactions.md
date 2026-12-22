@@ -22,7 +22,7 @@ has constraints. Use `rebuild --cold` to see what actually builds.
 ## Request and publication
 
 The envelope is `{"request_version":1,"changes":[...]}`. Every change has a `kind`.
-Explicit additions use caller-supplied UUIDv7 identities. Trim and extend allocate
+Explicit additions use caller-supplied UUIDv7 identities. Trim, extend and offset allocate
 identities for their new pieces and constraints. A later
 change can use an object created earlier in the same request. All lengths and angles
 in a numeric request carry units; the model uses mm and rad internally.
@@ -37,6 +37,12 @@ and surviving object identities. Its result reports destination, document ID,
 content version and rebuild. See [session publication](decisions/0005-document-session.md),
 [modelling invariants](decisions/0006-generic-modelling-core.md) and
 [live evaluation](decisions/0010-live-evaluated-model.md).
+
+If an edit would break a rebuild, read the operation name and value first.
+For example, a failed fillet can suggest trying a smaller radius. **Also not
+built** lists the objects blocked by the failure. Expand **Details** in the
+window for object IDs and the original diagnostics. The CLI prints them below
+the summary and returns them in [JSON errors](cli-json-v1.md#errors).
 
 ## Drawing curves
 
@@ -107,6 +113,32 @@ with removed rules, written curves and the sketch's degrees of freedom
 before and after. Removed rules keep their original labels. Written curves
 use their labels after the operation. Both lists include IDs for subsequent
 edits. Undo restores the whole request in one step.
+
+### Offset a chain
+
+Choose one connected set of lines and arcs, or one circle. Supply each
+curve UUID once. Curves can appear in any order. For a closed loop choose
+`inward` or `outward`. For an open chain use `left` or `right` looking from
+start to end of the first listed curve. The positive distance needs a unit.
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"offset_curves","sketch":"<sketch>",
+   "curves":["<bottom>","<right>","<top>","<left>"],
+   "distance":{"value":5,"unit":"mm"},"side":"inward"}
+]}
+```
+
+On a 40 × 30 mm rectangle the new loop measures 30 × 20 mm. Extrude
+the region between the loops by 5 mm for a wall of 3000 mm³. Choosing
+`outward` gives a 50 × 40 mm loop and a wall of 4000 mm³.
+
+Offset appends the copy in chain order, retaining construction flags.
+The first listed curve identifies the operation in `curve_edits`.
+`written_curves` contains the new IDs and labels. Existing curves and rules
+stay unchanged. The [new rules](sketch-constraints.md#offset-copies)
+require a sketch solver. A branch, gap, collapsed curve, self-intersection
+or change of shape during the solve rejects the request as a whole.
 
 ## Features and named inputs
 

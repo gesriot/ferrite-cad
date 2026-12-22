@@ -133,7 +133,7 @@ pub(crate) struct Editor {
     can_begin_radius: bool,
     can_apply: bool,
     unsaved: bool,
-    outcome: String,
+    outcome: crate::sessions::Outcome<String>,
     dismissed: bool,
 }
 
@@ -208,11 +208,11 @@ impl Editor {
     pub(crate) fn session(&self) -> (bool, bool, bool) {
         (self.can_begin_radius, self.can_apply, self.unsaved)
     }
-    pub(crate) fn set_outcome(&mut self, outcome: &str) {
-        if self.outcome != outcome {
+    pub(crate) fn set_outcome(&mut self, outcome: crate::sessions::Outcome<&str>) {
+        if self.outcome.text != outcome.text {
             self.dismissed = false;
         }
-        self.outcome = outcome.to_owned();
+        self.outcome = outcome.saved();
     }
     pub(crate) fn take_apply_request(&mut self) -> Option<EditRequest> {
         self.pending_apply.take()
@@ -462,8 +462,8 @@ impl Editor {
                     );
                 }
                 preview.changes(ui, draft.version, draft.changes());
-                if !self.outcome.is_empty() && !self.dismissed {
-                    ui.label(format!("Document: {}", self.outcome));
+                if !self.outcome.text.is_empty() && !self.dismissed {
+                    self.outcome.draw(ui, "Document: ");
                 }
                 ui.small("Apply changes this document; the file on disk changes only on Save.");
                 if self.unsaved {
@@ -613,8 +613,8 @@ impl Editor {
                     }
                 });
                 preview.changes(ui, draft.version, draft.fillet(&draft.typed));
-                if !self.outcome.is_empty() && !self.dismissed {
-                    ui.label(format!("Document: {}", self.outcome));
+                if !self.outcome.text.is_empty() && !self.dismissed {
+                    self.outcome.draw(ui, "Document: ");
                 }
                 if self.unsaved {
                     ui.small(

@@ -437,6 +437,14 @@ pub enum SketchTangency {
     },
 }
 
+/// Side of a directed sketch line, looking from start to end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineSide {
+    Left,
+    Right,
+}
+
 /// What one constraint says.
 ///
 /// The supported families in the document's own
@@ -452,6 +460,13 @@ pub enum SketchConstraintRule {
     PointOnCurve {
         point: SketchPointRef,
         curve: StableEntityId,
+    },
+    /// Positive perpendicular distance to the oriented infinite line.
+    PointLineDistance {
+        point: SketchPointRef,
+        line: StableEntityId,
+        side: LineSide,
+        distance: Expression,
     },
     /// Two points occupy the same place.
     Coincident {
@@ -553,7 +568,9 @@ impl SketchConstraintRule {
             Self::Tangent(SketchTangency::Ends { a, b }) => vec![a, b],
             Self::Symmetric { a, b, axis } => vec![a, b, axis.from, axis.to],
             Self::Midpoint { point, segment } => vec![point, segment.from, segment.to],
-            Self::Fixed { point, .. } | Self::PointOnCurve { point, .. } => vec![point],
+            Self::Fixed { point, .. }
+            | Self::PointOnCurve { point, .. }
+            | Self::PointLineDistance { point, .. } => vec![point],
             Self::Coincident { a, b }
             | Self::Distance { a, b, .. }
             | Self::Horizontal { a, b }
@@ -576,6 +593,7 @@ impl SketchConstraintRule {
         match *self {
             Self::Radius { curve, .. } => curve == circle,
             Self::PointOnCurve { .. }
+            | Self::PointLineDistance { .. }
             | Self::Coincident { .. }
             | Self::Fixed { .. }
             | Self::Distance { .. }
@@ -601,6 +619,7 @@ impl SketchConstraintRule {
     /// be read with a rule about which entries meant which.
     pub fn curves(&self) -> Vec<StableEntityId> {
         match *self {
+            Self::PointLineDistance { line, .. } => vec![line],
             Self::Radius { curve, .. } | Self::PointOnCurve { curve, .. } => vec![curve],
             Self::Tangent(SketchTangency::Curves { curve_a, curve_b }) => vec![curve_a, curve_b],
             _ => Vec::new(),
@@ -626,6 +645,13 @@ impl SketchConstraintRule {
             Self::Fixed { x, y, .. } => {
                 normalize_f64(x.value())?;
                 normalize_f64(y.value())?;
+            }
+            Self::PointLineDistance { distance, .. } => {
+                if normalize_f64(distance.value())? <= 0. {
+                    return Err(CadError::input(
+                        "Point-line distance must be positive. For zero use Point on curve or Collinear.",
+                    ));
+                }
             }
             Self::Distance { distance, .. } => {
                 validate_positive(distance.value(), "constraint distance")?;
@@ -757,6 +783,15 @@ impl Sketch {
                         constraint.id
                     )));
                 };
+                if let SketchConstraintRule::PointLineDistance { point, .. } = constraint.rule
+                    && (point.curve == curve
+                        || !matches!(geometry, SketchGeometry::Line { start, end } if start != end))
+                {
+                    return Err(CadError::input(format!(
+                        "{}. Select a point and a separate line of nonzero length",
+                        label()
+                    )));
+                }
                 if matches!(constraint.rule, SketchConstraintRule::PointOnCurve { .. })
                     && !matches!(
                         geometry,

@@ -46,7 +46,7 @@ fn add(s: &mut Sessions, r: &EditRequest) -> Edited {
     edited
 }
 /// A refused Add changes nothing the session owns and leaves no file.
-fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
+fn refuse<'a>(s: &'a mut Sessions, r: &EditRequest) -> Outcome<&'a str> {
     let state = (
         s.export_path(),
         s.dirty(),
@@ -67,7 +67,7 @@ fn refuse(s: &mut Sessions, r: &EditRequest) -> String {
         ),
         state
     );
-    s.status.clone()
+    s.outcome()
 }
 /// `edit` on `source`, naming the Body by its UUID there.
 fn peer_add(source: &Path, body: ObjectId, value: &CircularCut, out: &Path) {
@@ -615,7 +615,9 @@ fn gate(name: &str) {
     let fresh = r.clone();
     r.expected = opened.version;
     assert!(
-        refuse(&mut s, &r).contains("document changed after this form was opened"),
+        refuse(&mut s, &r)
+            .text
+            .contains("document changed after this form was opened"),
         "stale form"
     );
     r = fresh.clone();
@@ -626,7 +628,7 @@ fn gate(name: &str) {
     })
     .additions(reading.cut_bodies[0].target.as_ref().expect("target"))
     .expect("changes");
-    let repeated = refuse(&mut s, &r);
+    let repeated = refuse(&mut s, &r).details.expect("rebuild details");
     let duplicate = r
         .changes
         .iter()
@@ -669,6 +671,7 @@ fn gate(name: &str) {
             | ferritecad_document::EditChange::AddCurve { .. }
             | ferritecad_document::EditChange::TrimCurve { .. }
             | ferritecad_document::EditChange::ExtendCurve { .. }
+            | ferritecad_document::EditChange::OffsetCurves { .. }
             | ferritecad_document::EditChange::RemoveCurve { .. }
             | ferritecad_document::EditChange::SetConstruction { .. }
             | ferritecad_document::EditChange::SetCurveGeometry { .. }
@@ -684,7 +687,7 @@ fn gate(name: &str) {
             radius: 1.875,
         };
     }
-    let outside = refuse(&mut s, &r);
+    let outside = refuse(&mut s, &r).details.expect("rebuild details");
     assert!(outside.contains(&r.addition().0.to_string()), "{outside}");
     let saved_bytes = std::fs::read(&source).expect("saved");
     // 0 cancel after the answer, 1 stale answer, 2 failed scene, 3 failed GPU,

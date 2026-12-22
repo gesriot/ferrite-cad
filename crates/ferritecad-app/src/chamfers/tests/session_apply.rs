@@ -105,13 +105,21 @@ pub(crate) fn typed_distance(
 pub(crate) fn draft_state(e: &crate::sketch::Editor) -> String {
     format!("{:?}", e.chamfers.distance)
 }
-pub(crate) fn visible_outcome(e: &mut crate::sketch::Editor, outcome: &str) {
+pub(crate) fn visible_outcome(
+    e: &mut crate::sketch::Editor,
+    outcome: crate::sessions::Outcome<&str>,
+) {
     e.chamfers.set_outcome(outcome);
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, &mut e.chamfers, false);
     }
-    assert!(painted(&frame(&ctx, &mut e.chamfers, false), outcome));
+    let shown = frame(&ctx, &mut e.chamfers, false);
+    assert!(painted(&shown, outcome.text));
+    if let Some(raw) = outcome.details {
+        assert!(painted(&shown, "Details"));
+        assert!(!painted(&shown, raw));
+    }
 }
 
 /// Apply reads the current unconfirmed text; Confirm draft number only feeds the
@@ -464,7 +472,7 @@ fn distance_dirty_discovery_copy_reason_refusal_retains_text_and_acceptance_clos
     // The handler refuses it again before any dialog, in words.
     assert!(crate::numeric::refuse_unsaved_copy(&mut s));
     assert!(s.status.contains("unsaved changes"), "{}", s.status);
-    e.set_outcome("Could not apply the change: Chamfer UUID solved bound");
+    e.set_outcome("Could not apply the change: Chamfer UUID solved bound".into());
     assert!(painted(&frame(&ctx, e, false), "Chamfer UUID solved bound"));
     assert_eq!(e.distance.as_ref().expect("draft").typed, "3.125");
     assert_eq!(std::fs::read(&path).expect("source"), original);

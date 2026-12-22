@@ -315,10 +315,7 @@ fn assert_refusal(f: &Drawing, change: EditChange, reason: &str) {
     );
     assert_eq!(
         result["error"]["message"],
-        format!(
-            "edit would leave features unbuilt:\n\
-             constraint problem: Sketch \"Drawing\": Arc 1 {reason}\n"
-        )
+        format!("constraint problem: Sketch \"Drawing\": Arc 1 {reason}")
     );
 }
 
@@ -544,3 +541,9 @@ mod relations;
 
 #[path = "trimming.rs"]
 mod trimming;
+
+#[path = "point_line_distance.rs"]
+mod point_line_distance;
+
+#[path = "offset.rs"]
+mod offset;

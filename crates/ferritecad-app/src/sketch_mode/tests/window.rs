@@ -489,10 +489,19 @@ fn native_refusal_keeps_draft_history_full_message_and_accepted_file() {
          close: curve {open_end} has a free end at (0, 0)",
         f.sketch,
     );
-    let expected = format!(
-        "Could not apply the change: Extrude ({}), Part ({}): edit would leave features unbuilt:\n\
-         {}: {reason}\n{}: not built: depends on {}: {reason}\n",
-        f.feature, f.body, f.feature, f.body, f.feature,
+    let expected = "Could not apply the change: Extrude (3 mm): \
+                    in Drawing, the profile is open.\n\
+                    Also not built: Part."
+        .to_owned();
+    assert_eq!(
+        w.sessions.outcome().details,
+        Some(
+            format!(
+                "{}: {reason}\n{}: depends on {}",
+                f.feature, f.body, f.feature
+            )
+            .as_str()
+        )
     );
     assert_eq!(w.sessions.status, expected);
     assert!(text(&ui.settle(&mut w)).iter().any(|t| t == &expected));

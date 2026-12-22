@@ -227,7 +227,13 @@ impl Editor {
         }
         self.preview.input.take().filter(|_| idle)
     }
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool, outcome: &str) {
+
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
         if self.shells.active() {
             self.shells.draw(ui, running, outcome);
             return;
@@ -266,7 +272,7 @@ impl Editor {
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
     off: bool,
-    pub(crate) note: String,
+    pub(crate) feedback: crate::sessions::preview::Feedback,
     input: Option<crate::sessions::preview::Request>,
 }
 impl Preview {
@@ -301,9 +307,7 @@ impl Preview {
         match draft {
             Ok(input) if input.changes.is_empty() => {}
             Ok(input) => {
-                if !self.note.is_empty() {
-                    ui.label(&self.note);
-                }
+                self.feedback.draw(ui, &input);
                 self.input = Some(input);
             }
             Err(error) => {
@@ -371,7 +375,7 @@ pub(crate) mod tests {
                 },
                 |ui| {
                     crate::in_tab_scope(ui, "tab-forms", tab, |ui| {
-                        editor.draw(ui, false, "");
+                        editor.draw(ui, false, Default::default());
                     });
                 },
             );
@@ -660,9 +664,9 @@ pub(crate) mod tests {
             },
             |ui| {
                 if e.viewport.active() {
-                    e.viewport.draw(ui, running, "");
+                    e.viewport.draw(ui, running, Default::default());
                 } else {
-                    e.draw(ui, running, "");
+                    e.draw(ui, running, Default::default());
                 }
             },
         );

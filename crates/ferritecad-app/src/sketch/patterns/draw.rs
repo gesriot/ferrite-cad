@@ -153,7 +153,7 @@ impl Editor {
         source: &Source,
         selected: Option<ModelKey>,
         running: bool,
-        outcome: &str,
+        outcome: crate::sessions::Outcome<&str>,
     ) {
         let Some(form) = &mut self.form else { return };
         let mut cancel = false;
@@ -218,7 +218,7 @@ impl Editor {
                         if let Some(reason) = &form.refusal {
                             ui.label(reason);
                         }
-                        ui.label(outcome);
+                        outcome.draw(ui, "");
                     });
             });
         if cancel {

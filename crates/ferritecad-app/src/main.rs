@@ -1212,7 +1212,7 @@ struct Sections<'a> {
     held_back: bool,
     /// The session's own last line (what Apply, Undo or Save last did), shown
     /// inside open forms so a refusal is not hidden behind them.
-    document_outcome: &'a str,
+    document_outcome: sessions::Outcome<&'a str>,
     /// What the last export did.
     export: Option<ferritecad_ui::ExportOutcome<'a>>,
     /// A destination an export is waiting to be told it may replace.
@@ -3437,12 +3437,11 @@ impl ApplicationHandler<AppEvent> for App {
                 });
                 let (form, sketch) = self.creates.forms();
                 let (dialog_failure, path_entry) = self.dialogs.view();
-                self.sessions
-                    .preview_note()
-                    .clone_into(&mut sketch.preview.note);
+                let feedback = self.sessions.preview_feedback();
+                sketch.preview.feedback = feedback.clone();
                 match live.draw(
                     &mut self.input,
-                    self.sessions.shown_preview(),
+                    &feedback,
                     activity,
                     Sections {
                         model,
@@ -3453,7 +3452,7 @@ impl ApplicationHandler<AppEvent> for App {
                         path_entry,
                         can_edit,
                         held_back: self.sessions.dirty() && !self.sessions.busy(),
-                        document_outcome: &self.sessions.status,
+                        document_outcome: self.sessions.outcome(),
                         stl_form,
                         edits: &mut self.edits,
                         export,
@@ -3536,7 +3535,6 @@ impl ApplicationHandler<AppEvent> for App {
                         } = answers;
                         let proxy = self.proxy.clone();
                         let now = Instant::now();
-                        let previous = self.sessions.preview_note().to_owned();
                         let deadline =
                             self.sessions.preview(preview, now, move |address, result| {
                                 let _ = proxy.send_event(AppEvent::Previewed {
@@ -3544,9 +3542,6 @@ impl ApplicationHandler<AppEvent> for App {
                                     result: Box::new(result),
                                 });
                             });
-                        if previous != self.sessions.preview_note() {
-                            self.input.request_redraw();
-                        }
                         if let Some(deadline) = deadline {
                             self.request_frame_at(event_loop, deadline);
                         }
@@ -5624,7 +5619,7 @@ impl Live {
     fn draw(
         &mut self,
         input: &mut ViewportInput,
-        shown: Option<&sessions::preview::Request>,
+        feedback: &sessions::preview::Feedback,
         activity: Activity<'_>,
         sections: Sections<'_>,
     ) -> Result<Option<(workspace::Answers, bool)>> {
@@ -5694,9 +5689,7 @@ impl Live {
             let region = input.region();
             // Layout may have changed or closed the form in this very frame.
             // Never replace any accepted selection, edit source or pick table.
-            if shown.is_none() || answers.preview.as_ref() != shown {
-                *preview = None;
-            }
+            feedback.retain_picture(preview, answers.preview.as_ref());
             let frame = if let Some(picture) = preview {
                 let mut camera = *input.camera();
                 if let Some(bounds) = picture.snapshot().bounds() {

@@ -30,7 +30,18 @@ fn incomplete_rebuild_and_export_report_statuses_and_edit_refusals_are_structure
         .expect("CLI");
     assert_eq!(output.status.code(), Some(2));
     let text = String::from_utf8(output.stdout).expect("text");
-    assert!(text.contains("Failed:"));
+    let json = reply(
+        cli()
+            .args(["rebuild", "--cold", "--json"])
+            .arg(&broken)
+            .output()
+            .expect("CLI"),
+        2,
+    );
+    let (summary, report) = text.split_once("\nDetails:\n").expect("summary and report");
+    assert_eq!(json["error"]["message"], summary);
+    assert!(summary.starts_with("Fillet1 (radius "), "{summary}");
+    assert!(report.contains("Failed:"));
     assert!(text.contains("Skipped: depends on Fillet1"));
     let inspected = reply(
         cli()

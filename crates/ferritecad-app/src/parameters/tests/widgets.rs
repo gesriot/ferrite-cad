@@ -41,7 +41,7 @@ impl Ui {
                 stl_form: None,
                 can_edit: false,
                 held_back: false,
-                document_outcome: &w.sessions.status,
+                document_outcome: w.sessions.outcome(),
                 export: None,
                 replacing: None,
                 form,
@@ -331,10 +331,12 @@ fn parameters_entry_and_field_widgets_preserve_existing_read_only_and_pending_gu
         w.creates.sketch.parameters.active(),
         "a pending owner address keeps the form"
     );
-    w.creates
-        .sketch
-        .parameters
-        .finished(address, false, w.scene.edit_source.as_ref(), "Cancelled");
+    w.creates.sketch.parameters.finished(
+        address,
+        false,
+        w.scene.edit_source.as_ref(),
+        "Cancelled".into(),
+    );
     w.scene.edit_source.as_mut().expect("source").refusal = Some("read only".into());
     assert!(
         ui.press(&mut w, "Apply parameter", true)

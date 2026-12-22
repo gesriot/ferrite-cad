@@ -713,6 +713,7 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::AddCurve { .. }
             | ferritecad_document::EditChange::TrimCurve { .. }
             | ferritecad_document::EditChange::ExtendCurve { .. }
+            | ferritecad_document::EditChange::OffsetCurves { .. }
             | ferritecad_document::EditChange::RemoveCurve { .. }
             | ferritecad_document::EditChange::SetConstruction { .. }
             | ferritecad_document::EditChange::SetCurveGeometry { .. }

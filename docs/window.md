@@ -38,6 +38,23 @@ in the tree or the form, then check their order before applying.
 For [**Hole…**](holes.md), select a sketch with one or more main points.
 Check the count and choose the target in the form if several bodies qualify.
 
+## Preview an operation
+
+Leave **Preview** checked to see the result before you choose **Apply**.
+Change a value and pause briefly. During **Calculating preview…** the window
+keeps the last successful preview on screen, or the original model if this
+is the first change. **Preview shown** means the picture matches the form.
+
+To pick another face or edge, turn off **Preview**. This brings back the
+original model for picking. Turn it on again to check your new selection.
+An invalid value or a failed operation also brings back the original model.
+Correct the value in the form to try again. If **Details** is available,
+expand it to see the underlying errors.
+
+**Cancel** discards the preview. Only **Apply** changes the document and
+adds an Undo step. If you apply during calculation, the window uses the
+current values in the form.
+
 ## Viewing a document
 
 Drag with the primary button to orbit or with the middle or secondary button

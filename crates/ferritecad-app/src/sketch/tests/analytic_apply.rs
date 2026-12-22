@@ -273,9 +273,9 @@ fn the_documents_last_outcome_is_readable_inside_the_open_form() {
             output
         };
         for _ in 0..3 {
-            draw("");
+            draw(Default::default());
         }
-        let out = draw(line);
+        let out = draw(line.into());
         assert!(painted(&out, line));
         let at = text_at(&out, line);
         let clip = out
@@ -287,7 +287,7 @@ fn the_documents_last_outcome_is_readable_inside_the_open_form() {
             })
             .expect("drawing heading");
         assert!(clip.contains(at));
-        assert!(!painted(&draw(""), line));
+        assert!(!painted(&draw(Default::default()), line));
     }
 }
 
