@@ -788,8 +788,13 @@ fn native_constraints_then_distance_use_solved_sides_and_keep_refused_draft_redo
         "{error}"
     );
     assert_eq!(s.finish_apply(g, Err(error)), Edited::Failed);
-    visible_outcome(&mut form, &s.status);
-    assert!(s.status.contains(&stored.feature.to_string()));
+    visible_outcome(&mut form, s.outcome());
+    assert!(
+        s.outcome()
+            .details
+            .expect("rebuild details")
+            .contains(&stored.feature.to_string())
+    );
     assert_eq!(draft_state(&form), draft);
     assert_eq!(
         state(&s),

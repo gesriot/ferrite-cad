@@ -114,13 +114,21 @@ pub(crate) fn draft_state(e: &crate::sketch::Editor) -> String {
     format!("{:?}", e.fillets.radius)
 }
 
-pub(crate) fn visible_outcome(e: &mut crate::sketch::Editor, outcome: &str) {
-    e.fillets.set_outcome(outcome.into());
+pub(crate) fn visible_outcome(
+    e: &mut crate::sketch::Editor,
+    outcome: crate::sessions::Outcome<&str>,
+) {
+    e.fillets.set_outcome(outcome);
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, &mut e.fillets, false);
     }
-    assert!(painted(&frame(&ctx, &mut e.fillets, false), outcome));
+    let shown = frame(&ctx, &mut e.fillets, false);
+    assert!(painted(&shown, outcome.text));
+    if let Some(raw) = outcome.details {
+        assert!(painted(&shown, "Details"));
+        assert!(!painted(&shown, raw));
+    }
 }
 
 #[test]

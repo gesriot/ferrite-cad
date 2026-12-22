@@ -208,6 +208,8 @@ impl Candidate<'_> {
                 "each region needs its own sketch"
             } else if m.ends_with("has an inner contour") {
                 "the profile must have no inner contour"
+            } else if m.ends_with("a line segment needs two distinct endpoints") {
+                "a line segment needs two distinct endpoints"
             } else if m.contains("does not close") {
                 "the profile is open"
             } else if m.contains("intersect or touch") {

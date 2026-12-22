@@ -105,13 +105,21 @@ pub(crate) fn typed_distance(
 pub(crate) fn draft_state(e: &crate::sketch::Editor) -> String {
     format!("{:?}", e.chamfers.distance)
 }
-pub(crate) fn visible_outcome(e: &mut crate::sketch::Editor, outcome: &str) {
-    e.chamfers.set_outcome(outcome.into());
+pub(crate) fn visible_outcome(
+    e: &mut crate::sketch::Editor,
+    outcome: crate::sessions::Outcome<&str>,
+) {
+    e.chamfers.set_outcome(outcome);
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, &mut e.chamfers, false);
     }
-    assert!(painted(&frame(&ctx, &mut e.chamfers, false), outcome));
+    let shown = frame(&ctx, &mut e.chamfers, false);
+    assert!(painted(&shown, outcome.text));
+    if let Some(raw) = outcome.details {
+        assert!(painted(&shown, "Details"));
+        assert!(!painted(&shown, raw));
+    }
 }
 
 /// Apply reads the current unconfirmed text; Confirm draft number only feeds the
