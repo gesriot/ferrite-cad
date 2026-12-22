@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! One saved-object form, painting its disposable drawing over the viewport.
 mod constraint_panel;
+mod curve_tools;
 mod draft;
 mod drag;
 mod geometry;
@@ -40,6 +41,7 @@ pub(crate) struct Editor {
     cursor: Option<Point2>,
     snapped: Option<Point2>,
     hovered: Option<Selection>,
+    highlight: Option<ferritecad_document::SketchGeometry>,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
     rectangle_fields: Option<[String; 2]>,
     value_field: Option<(StableEntityId, f64, String)>,
@@ -188,6 +190,7 @@ impl Editor {
     }
 
     pub(crate) fn history(&mut self, undo: bool) {
+        self.highlight = None;
         if let Some(draft) = &mut self.draft {
             if self.gesture.is_some() {
                 drag::cancel(&mut self.gesture, draft);
@@ -230,6 +233,30 @@ impl Editor {
             self.status = "The selected plane is not built.".into();
             return;
         };
+        self.highlight = None;
+        let Some(point) = geometry::point_on_plane(camera, at, plane) else {
+            self.cursor = None;
+            self.snapped = None;
+            self.status = geometry::EDGE_ON.into();
+            return;
+        };
+        if matches!(draft.tool, Tool::Trim | Tool::Extend) {
+            self.cursor = Some(point);
+            self.snapped = None;
+            self.snapping.held = None;
+            self.hovered = None;
+            self.status.clear();
+            if let Some(id) = geometry::pick(&draft.state.curves, camera, plane, at) {
+                match draft.edit_at(id, point, click) {
+                    Ok(span) => self.highlight = span,
+                    Err(reason) if click => draft.message = reason,
+                    Err(reason) => self.status = reason,
+                }
+            } else if click {
+                draft.message = "Pick a line, circle or arc.".into();
+            }
+            return;
+        }
         self.hovered = geometry::selection(
             &draft.state.curves,
             camera,
@@ -239,12 +266,6 @@ impl Editor {
             click && shift,
             &self.labels,
         );
-        let Some(point) = geometry::point_on_plane(camera, at, plane) else {
-            self.cursor = None;
-            self.snapped = None;
-            self.status = geometry::EDGE_ON.into();
-            return;
-        };
         let pending = match draft.pending {
             Some(Pending::Line { first, last, .. }) => vec![first, last],
             Some(Pending::Circle(center) | Pending::Rectangle(center)) => vec![center],
@@ -274,6 +295,7 @@ impl Editor {
     }
 
     pub(crate) fn clear_pointer(&mut self) {
+        self.highlight = None;
         self.snapping.held = None;
         self.cursor = None;
         self.snapped = None;
@@ -327,11 +349,14 @@ impl Editor {
                     Tool::Rectangle,
                     Tool::ThreePointArc,
                     Tool::CenterArc,
+                    Tool::Trim,
+                    Tool::Extend,
                 ] {
                     if ui
                         .selectable_value(&mut draft.tool, tool, tool.label())
                         .changed()
                     {
+                        self.highlight = None;
                         draft.pending = None;
                         draft.message.clear();
                     }
@@ -407,6 +432,7 @@ impl Editor {
             // Raw keyboard events reach a disabled egui panel.
             if panel_enabled && !ui.ctx().egui_wants_keyboard_input() {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                    self.highlight = None;
                     draft.escape();
                 }
                 if !placing
@@ -414,6 +440,7 @@ impl Editor {
                         .iter()
                         .any(|key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, *key)))
                 {
+                    self.highlight = None;
                     draft.delete();
                 }
             }
@@ -433,14 +460,23 @@ impl Editor {
             ui.label(format!(
                 "{count} {noun}: {added} added, {removed} removed, {changed} changed"
             ));
-            let constraints = draft.removed_constraints().len();
+            // A cut can move a rule from a removed curve to the piece that replaces it.
+            let constraints = if draft.state.cut.is_some() {
+                removed
+            } else {
+                draft.removed_constraints().len()
+            };
             if constraints != 0 {
                 let noun = if constraints == 1 {
                     "constraint"
                 } else {
                     "constraints"
                 };
-                ui.label(format!("Removes {constraints} {noun} of deleted curves."));
+                if draft.state.cut.is_some() {
+                    ui.label(format!("Removes {constraints} saved {noun}."));
+                } else {
+                    ui.label(format!("Removes {constraints} {noun} of deleted curves."));
+                }
             }
             ui.horizontal(|ui| {
                 finish = ui
@@ -457,8 +493,10 @@ impl Editor {
         if let Some(p) = self.cursor {
             ui.label(format!("{:.6}, {:.6} mm", p.x, p.y));
         }
-        ui.label(&draft.message);
-        ui.label(&self.status);
+        if !matches!(draft.tool, Tool::Trim | Tool::Extend) {
+            ui.label(&draft.message);
+            ui.label(&self.status);
+        }
         ui.label(outcome);
         if finish {
             let changes = match draft.changes() {

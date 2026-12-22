@@ -99,6 +99,7 @@ fn each_button_requires_its_exact_selection_and_a_solver() {
                     segment: sa,
                 }),
                 B::Midpoint => Err("Select one point and one line."),
+                B::PointOnCurve => Err("Select a point and a separate line, circle or arc."),
             };
             assert_eq!(
                 button.rule(&curves, s, true),
