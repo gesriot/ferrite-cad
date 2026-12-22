@@ -873,6 +873,11 @@ impl Renderer {
         }
 
         self.ensure_surface_pipeline(format)?;
+        // After closing the last document the window still needs depth,
+        // but no pointer storage should survive the return to an empty view.
+        if prepared.snapshot().draws().is_empty() {
+            self.pointer_targets = None;
+        }
         let extent = wgpu::Extent3d {
             width,
             height,

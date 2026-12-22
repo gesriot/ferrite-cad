@@ -172,6 +172,10 @@ impl Renderer {
             self.release_targets();
             return Ok(Hit::NOTHING);
         }
+        if prepared.snapshot().draws().is_empty() {
+            self.pointer_targets = None;
+            return Ok(Hit::NOTHING);
+        }
         if x >= width || y >= height || !pixels_per_point.is_finite() || pixels_per_point <= 0.0 {
             return Ok(Hit::NOTHING);
         }
@@ -344,6 +348,39 @@ mod tests {
         let (_, depth3, ids3, _) = draw(&mut renderer, &camera, 46, 30);
         assert_ne!(depth, depth3);
         assert_ne!(ids, ids3);
+        let empty = renderer
+            .prepare(Arc::new(
+                ferritecad_viewport::SnapshotBuilder::new().build(),
+            ))
+            .expect("empty scene");
+        renderer
+            .draw_window_image(
+                &empty,
+                &camera,
+                Marked::Nothing,
+                Hovered::Nothing,
+                &visibility,
+                (93, 61),
+                PixelRect::sized(93, 61),
+            )
+            .expect("last document closed");
+        assert!(renderer.pointer_targets.is_none());
+        assert_eq!(
+            renderer
+                .pointer_hit(&empty, &camera, &visibility, 46, 30, 2.)
+                .expect("empty"),
+            Hit::NOTHING
+        );
+        assert!(renderer.pointer_targets.is_none());
+        assert_eq!(
+            renderer
+                .window_depth
+                .as_ref()
+                .expect("still visible")
+                .size(),
+            depth3.size()
+        );
+        draw(&mut renderer, &camera, 46, 30);
         camera.resize(0, 0);
         assert_eq!(
             renderer
