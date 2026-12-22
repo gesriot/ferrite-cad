@@ -86,7 +86,13 @@ fn vertex_main(
     let y = draw.transform[1].xyz;
     let z = draw.transform[2].xyz;
     let normal_matrix = mat3x3<f32>(cross(y, z), cross(z, x), cross(x, y));
-    out.normal = normal_matrix * normal;
+    // Both projections scale the first two rows of the view by positive
+    // factors. Remove that scale so zoom and aspect never turn the light.
+    let rows = transpose(globals.view_projection);
+    let right = normalize(rows[0].xyz);
+    let up = normalize(rows[1].xyz);
+    let camera = mat3x3<f32>(right, up, cross(right, up));
+    out.normal = transpose(camera) * (normal_matrix * normal);
     return out;
 }
 
@@ -124,7 +130,9 @@ fn shade(in: VertexOut, face: u32) -> vec4<f32> {
         normal = in.normal * inverseSqrt(length);
     }
 
-    let to_light = normalize(vec3<f32>(0.3, -0.6, 0.7));
+    // Above and to the left of the eye. Unequal offsets separate the three
+    // visible faces of an isometric box.
+    let to_light = normalize(vec3<f32>(-0.64, 0.80, 0.80));
     // Two-sided: an imported assembly is not obliged to have consistent
     // winding, and a black facing is harder to diagnose than a lit one.
     let lambert = abs(dot(normal, to_light)) * 0.8 + 0.2;

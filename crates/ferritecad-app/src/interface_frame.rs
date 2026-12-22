@@ -2,6 +2,8 @@
 //! CPU phases of the interface, on either side of the window's model pass.
 use super::*;
 
+mod axes;
+
 /// Keep the owned words and the rows borrowing them alive throughout the frame.
 pub(super) fn prepare<P, R>(
     scene: &LiveScene<P>,
@@ -90,6 +92,7 @@ pub(super) fn layout(
         placement =
             workspace::place_view(input, region, visibility.bounds(snapshot), viewport_ready);
         if placement.is_ok() {
+            axes::paint(ui.ctx(), input.camera(), region);
             view.sections
                 .sketch
                 .viewport

@@ -48,6 +48,11 @@ zooms about the pointer on the camera's target plane. Over a scrollable panel
 it scrolls that panel. Resize the viewport without changing model coordinates;
 when it has no drawable area it has no picks.
 
+The light follows the camera as you orbit. The indicator in the lower left
+shows the positive world axes in the current view. A letter at the centre
+means the axis points along the line of sight. Click through the indicator
+to pick the model underneath.
+
 Perspective is the initial projection. Press O to switch between perspective
 and orthographic while retaining the apparent size, target and orientation.
 On macOS the trackpad can pinch to zoom, rotate to roll the view, or double-tap
