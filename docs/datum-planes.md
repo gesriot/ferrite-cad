@@ -9,7 +9,8 @@ plane or a saved plane from the list.
 **Offset (mm)** starts at zero. A positive value moves the drawing along the
 normal (outward on a face), a negative value in the opposite direction.
 **Finish** adds the sketch and any missing planes in one edit. The same face
-on the same result with the same offset reuses its existing built plane.
+on the same result with the same offset reuses its existing built plane, unless
+that plane takes its offset from a formula. Choose such a plane from the list.
 **Cancel** leaves no plane behind.
 
 ## Define a plane

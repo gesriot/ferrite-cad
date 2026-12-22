@@ -153,6 +153,9 @@ impl Draft {
                 distance_mm: value,
             }
         };
+        // A plane driven by a formula can move away from the typed number.
+        let typed =
+            |saved: &Expression| saved.numeric_form_refusal().is_none() && saved.value() == mm;
         // The use UUID belongs to a reference, not to the face it denotes.
         for (id, existing) in &self.offset.stored {
             let same = match (&derived, existing) {
@@ -163,14 +166,14 @@ impl Draft {
                         face: other,
                         offset_mm,
                     },
-                ) => result == saved && face.meaning == other.meaning && offset_mm.value() == mm,
+                ) => result == saved && face.meaning == other.meaning && typed(offset_mm),
                 (
                     DatumPlane::Offset { from, .. },
                     DatumPlane::Offset {
                         from: saved,
                         distance_mm,
                     },
-                ) => from == saved && distance_mm.value() == mm,
+                ) => from == saved && typed(distance_mm),
                 _ => false,
             };
             if same {
@@ -183,5 +186,32 @@ impl Draft {
             plane: derived,
         });
         Ok(self.offset.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_offset_reuses_only_a_plane_with_a_numeric_offset() {
+        let mut d = Draft::new("Sketch".into(), super::super::draft::planes(&[], &[]), None);
+        d.planes[0].addition = None;
+        d.offset.text = "10".into();
+        let saved = ObjectId::new();
+        for (source, reused) in [("10", true), ("gap", false)] {
+            let plane = DatumPlane::Offset {
+                from: d.planes[0].id,
+                distance_mm: Expression::new(source, 10.).expect("offset"),
+            };
+            d.offset.stored = vec![(saved, plane)];
+            let mut changes = Vec::new();
+            let id = d.add_plane(&mut changes).expect("plane");
+            assert_eq!(
+                (id == saved, changes.is_empty()),
+                (reused, reused),
+                "{source}"
+            );
+        }
     }
 }
