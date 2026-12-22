@@ -67,7 +67,7 @@ fn native_fillet_source_reaches_the_same_refusal_as_cli() -> Result<()> {
         0
     );
     add_source(&mut w, &mut ui, id(7));
-    refused(&path, &mut w, &mut ui, "Add pattern")
+    refused(&path, &mut w, &mut ui, "Apply")
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn native_long_source_list_keeps_the_actions_visible_at_768_points() -> Result<(
     let form = w.creates.sketch.patterns.form.as_ref().expect("draft");
     assert_eq!(form.features, (20..60).map(id).collect::<Vec<_>>());
     let frame = ui.settle(&mut w);
-    for label in ["Add pattern", "Cancel"] {
+    for label in ["Apply", "Cancel"] {
         let rect = frame
             .shapes
             .iter()

@@ -38,6 +38,15 @@ in the tree or the form, then check their order before applying.
 For [**Hole…**](holes.md), select a sketch with one or more main points.
 Check the count and choose the target in the form if several bodies qualify.
 
+Operation forms open in **Actions** beside the model. Scroll the fields to see
+more options. The preview controls, message and buttons stay below the fields.
+Use Tab to move between fields. Press Enter to apply a valid change or Escape
+to cancel after closing any open menu. A draft stays with its tab when you
+switch documents. **Parameters…** opens a separate table.
+
+To keep a copy, choose **Apply** and then [**Save As…**](document-session.md).
+You can also use [CLI edit](edit-transactions.md) on a saved file.
+
 ## Preview an operation
 
 Leave **Preview** checked to see the result before you choose **Apply**.
@@ -185,7 +194,7 @@ The window checks the portal descriptors in XDG_DATA_DIRS (by default
 `/usr/local/share:/usr/share`) and looks for an executable `zenity` in PATH.
 If neither is installed, the window explains the missing chooser and opens
 a path field with the suggested directory and filename. This works for Open,
-Save As (including the first Save), edited copies, FBX and STL.
+Save As (including the first Save), FBX and STL.
 
 An installed chooser can return no file after cancellation or a startup
 failure. No operation starts. Click **Type a path…** in the status strip to

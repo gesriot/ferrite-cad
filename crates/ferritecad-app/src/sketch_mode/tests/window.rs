@@ -40,7 +40,6 @@ pub(crate) fn enter(w: &mut Window, id: ObjectId, edit: ferritecad_ui::ModelEdit
         source,
         &w.scene.sketches,
         &mut w.creates,
-        &w.edits,
         &w.sessions,
         &w.tabs,
         &crate::Loads::default(),
@@ -81,7 +80,7 @@ pub(crate) fn click(w: &mut Window, at: Point2, shift: bool) {
         .input
         .take_pick()
         .expect("existing reducer emitted a click");
-    let editable = input_editable(&w.creates, &w.edits, &w.sessions);
+    let editable = input_editable(&w.creates, &w.sessions);
     assert!(
         w.creates
             .sketch
@@ -623,7 +622,6 @@ fn mode_uses_existing_availability_tab_parking_close_and_quit_questions() {
     let expected = "Apply or Cancel the open form before opening another editor.";
     let available = commands::availability(
         &w.creates,
-        &w.edits,
         &w.sessions,
         &w.tabs,
         &crate::Loads::default(),

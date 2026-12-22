@@ -15,7 +15,7 @@ with the included angle in degrees.
 Choose **Simple**, **Counterbore** (diameter and depth) or **Countersink**
 (diameter and included angle). Only visible dimensions apply. For a plate
 extruded upwards from XY, check **Reversed** to drill from XY into the plate.
-Choose **Add hole**.
+Choose **Apply**.
 
 Select a saved Hole in Model and choose **Edit Hole…**, even if the feature
 failed to build. Change the profile or direction and choose **Apply**.

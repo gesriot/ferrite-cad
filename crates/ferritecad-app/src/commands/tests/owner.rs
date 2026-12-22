@@ -170,7 +170,7 @@ fn draw_in_both_tabs(tool: &str) -> Result<()> {
         ui.press(&mut w, tool, false);
         for offset in [egui::Vec2::ZERO, egui::vec2(70., 50.)] {
             let at = w.viewport_click(&ctx, offset);
-            let editable = crate::sketch_mode::input_editable(&w.creates, &w.edits, &w.sessions);
+            let editable = crate::sketch_mode::input_editable(&w.creates, &w.sessions);
             assert!(
                 w.creates
                     .sketch
@@ -246,7 +246,7 @@ fn native_gpu_rectangle_to_shell_and_fillet_without_a_tree_click() -> Result<()>
     let top = pick(&mut w, &mut ui, &mut renderer, true)?;
     opened(&mut w, &mut ui, "Shell…", "Remove face");
     ui.type_value(&mut w, "1", "2");
-    ui.press(&mut w, "Add shell", true);
+    ui.press(&mut w, "Apply", true);
     let shell = w.creates.sketch.shells.take_request().expect("Shell 2");
     assert!(apply(&mut w, shell), "{}", w.sessions.status);
 
@@ -268,7 +268,7 @@ fn native_gpu_rectangle_to_shell_and_fillet_without_a_tree_click() -> Result<()>
     let label = format!("{producer} · edge {:.6}", name.digest.to_string());
     opened(&mut w, &mut ui, "Fillet…", &label);
     ui.type_beside(&mut w, "Radius (mm):", "3");
-    ui.press(&mut w, "Add fillet", true);
+    ui.press(&mut w, "Apply", true);
     let fillet = w
         .creates
         .sketch

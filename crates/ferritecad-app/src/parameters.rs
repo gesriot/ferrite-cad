@@ -220,7 +220,6 @@ impl App {
     pub(crate) fn apply_parameter(&mut self, request: Request) {
         let available = commands::availability(
             &self.creates,
-            &self.edits,
             &self.sessions,
             &self.tabs,
             &self.loads,

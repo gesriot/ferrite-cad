@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Draft fields over stored geometry; the shared transaction judges Apply.
 use crate::feature_facts::{EdgeChamfer, EdgeChoice as ChamferChoice, PickedEdge};
+use crate::operation::{Action, Panel, message};
 use crate::sketch_facts::Source as ExtrudeEditSource;
 use ferritecad_document::{DocumentVersion, ExpressionSlotValue};
 use ferritecad_jobs::EditRequest;
@@ -14,54 +15,6 @@ struct Typed {
     distance: String,
 }
 
-/// The requests a confirmation accepted, oldest first, with the one the form is
-/// at. The first entry is always the empty request (or the saved distance).
-#[derive(Debug, Clone, PartialEq)]
-struct History<T> {
-    states: Vec<T>,
-    at: usize,
-}
-
-impl<T: Clone + PartialEq> History<T> {
-    fn new(initial: T) -> Self {
-        Self {
-            states: vec![initial],
-            at: 0,
-        }
-    }
-    fn current(&self) -> &T {
-        &self.states[self.at]
-    }
-    /// A request accepted by Apply. One accepted again is not a new entry; one
-    /// accepted after an Undo discards what Redo would have returned to.
-    fn record(&mut self, state: T) {
-        if *self.current() == state {
-            return;
-        }
-        self.states.truncate(self.at + 1);
-        self.states.push(state);
-        self.at = self.states.len() - 1;
-    }
-    fn can_undo(&self) -> bool {
-        self.at > 0
-    }
-    fn can_redo(&self) -> bool {
-        self.at + 1 < self.states.len()
-    }
-    fn undo(&mut self) -> Option<&T> {
-        self.can_undo().then(|| {
-            self.at -= 1;
-            self.current()
-        })
-    }
-    fn redo(&mut self) -> Option<&T> {
-        self.can_redo().then(|| {
-            self.at += 1;
-            self.current()
-        })
-    }
-}
-
 #[derive(Debug, Clone)]
 struct Draft {
     new_feature: ObjectId,
@@ -71,7 +24,6 @@ struct Draft {
     version: DocumentVersion,
     choice: ChamferChoice,
     typed: Typed,
-    history: History<Typed>,
     refusal: Option<String>,
 }
 
@@ -90,11 +42,6 @@ impl Draft {
         target.addition_for(self.new_feature, feature.feature()?, "Chamfer")?;
         Ok(feature)
     }
-    fn confirmed(&self) -> Option<EdgeChamfer> {
-        (self.history.can_undo() && *self.history.current() == self.typed)
-            .then(|| self.chamfer(&self.typed).ok())
-            .flatten()
-    }
 }
 
 /// A new distance for the saved Chamfer, as typed. The edge is the saved one
@@ -105,7 +52,6 @@ struct DistanceDraft {
     version: DocumentVersion,
     choice: ExpressionSlotValue,
     typed: String,
-    history: History<String>,
     refusal: Option<String>,
 }
 
@@ -127,33 +73,21 @@ impl DistanceDraft {
         self.choice.validate(distance_mm)?;
         Ok(distance_mm)
     }
-
-    fn confirmed(&self) -> Option<f64> {
-        (self.history.can_undo() && *self.history.current() == self.typed)
-            .then(|| self.distance(&self.typed).ok())
-            .flatten()
-    }
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     selected: Option<std::result::Result<PickedEdge, String>>,
     draft: Option<Draft>,
-    pending: Option<EditRequest>,
     distance: Option<DistanceDraft>,
-    pending_distance: Option<EditRequest>,
     /// §30H: the distance the user asked to apply to the open document.
     pending_apply: Option<EditRequest>,
     /// §30K: the new Chamfer the Add form asked to add to the open document.
     pending_add: Option<EditRequest>,
     /// Whether the window's `can_add_chamfer` allows the Add form's own Add now.
     can_add: bool,
-    /// What the window says each frame: whether an existing Chamfer's form may
-    /// open on the accepted (possibly unsaved) version, whether its Apply may
-    /// start, and whether unsaved changes withhold the copy workflows.
     can_begin_distance: bool,
     can_apply: bool,
-    unsaved: bool,
     outcome: crate::sessions::Outcome<String>,
     dismissed: bool,
 }
@@ -173,7 +107,7 @@ impl Editor {
         let availability = self.session();
         let add = self.can_add;
         *self = Self::default();
-        self.set_session(availability.0, availability.1, availability.2);
+        self.set_session(availability.0, availability.1);
         self.can_add = add;
     }
     pub(crate) fn editing_distance(&self) -> bool {
@@ -194,13 +128,12 @@ impl Editor {
     pub(crate) fn take_add_request(&mut self) -> Option<EditRequest> {
         self.pending_add.take()
     }
-    pub(crate) fn set_session(&mut self, can_begin: bool, can_apply: bool, unsaved: bool) {
+    pub(crate) fn set_session(&mut self, can_begin: bool, can_apply: bool) {
         self.can_begin_distance = can_begin;
         self.can_apply = can_apply;
-        self.unsaved = unsaved;
     }
-    pub(crate) fn session(&self) -> (bool, bool, bool) {
-        (self.can_begin_distance, self.can_apply, self.unsaved)
+    pub(crate) fn session(&self) -> (bool, bool) {
+        (self.can_begin_distance, self.can_apply)
     }
     pub(crate) fn set_outcome(&mut self, outcome: crate::sessions::Outcome<&str>) {
         if self.outcome.text != outcome.text {
@@ -210,12 +143,6 @@ impl Editor {
     }
     pub(crate) fn take_apply_request(&mut self) -> Option<EditRequest> {
         self.pending_apply.take()
-    }
-    pub(crate) fn take_request(&mut self) -> Option<EditRequest> {
-        self.pending.take()
-    }
-    pub(crate) fn take_distance_request(&mut self) -> Option<EditRequest> {
-        self.pending_distance.take()
     }
 
     /// Begin changing the distance of the saved Chamfer. The form opens on the
@@ -242,7 +169,6 @@ impl Editor {
         self.distance = Some(DistanceDraft {
             source: path.to_path_buf(),
             version: source.version,
-            history: History::new(typed.clone()),
             typed,
             choice: choice.clone(),
             refusal: None,
@@ -288,7 +214,6 @@ impl Editor {
             source: path.to_path_buf(),
             version: source.version,
             choice: choice.clone(),
-            history: History::new(typed.clone()),
             typed,
             refusal: None,
         });
@@ -341,170 +266,68 @@ impl Editor {
         let Some(draft) = &mut self.distance else {
             return;
         };
-        let saved = draft.choice.clone();
-        let mut cancel = false;
-        crate::form_window(ui, "Edit Chamfer distance")
-            .default_width(600.)
-            .resizable(false)
-            .show(ui.ctx(), |ui| {
-                if !self.outcome.text.is_empty() && !self.dismissed {
-                    self.outcome.draw(ui, "Document: ");
-                }
-                ui.label(
-                    "Changes only the distance. The Chamfer keeps its edge, its UUID and every \
-                     name; the edge cannot be changed here.",
-                );
-                ui.small(format!(
-                    "Chamfer {} · {}",
-                    saved.object,
-                    crate::sessions::shown_as(&draft.source)
-                ));
-                ui.small(format!("Saved value {} mm", saved.expression.value()));
-                ui.add_enabled_ui(!running, |ui| {
-                    if ui.button("Cancel distance draft").clicked() {
-                        cancel = true;
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label("New distance (mm):");
-                        if ui
-                            .add(
-                                egui::TextEdit::singleline(&mut draft.typed)
-                                    .id_salt("chamfer-new-distance")
-                                    .char_limit(32)
-                                    .desired_width(110.),
-                            )
-                            .changed()
-                        {
-                            draft.refusal = None;
-                            self.dismissed = true;
-                        }
-                    });
-                    // §30H: the current text, judged by the document's own rule,
-                    // applied to the open document without a prior confirmation.
-                    let valid = draft.distance(&draft.typed);
-                    let differs = valid.as_ref().is_ok_and(|d| *d != saved.expression.value());
-                    if ui
-                        .add_enabled(
-                            self.can_apply && differs,
-                            egui::Button::new("Apply distance"),
-                        )
-                        .clicked()
-                        && let Ok(distance_mm) = valid.as_ref()
-                    {
-                        self.dismissed = false;
-                        self.pending_apply = Some(EditRequest {
-                            source: draft.source.clone(),
-                            expected: draft.version,
-
-                            changes: draft.changes(*distance_mm).expect("validated expression"),
-                            destination: PathBuf::new(),
-                        });
-                    }
-                    match &valid {
-                        Err(error) => {
-                            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
-                        }
-                        Ok(_) if !differs => {
-                            ui.small("This is the stored distance: there is nothing to apply.");
-                        }
-                        Ok(_) => {}
-                    }
-                    if ui.button("Confirm draft number").clicked() {
-                        match draft.distance(&draft.typed) {
-                            Ok(_) => {
-                                draft.history.record(draft.typed.clone());
-                                draft.refusal = None;
-                            }
-                            Err(error) => draft.refusal = Some(error.to_string()),
-                        }
-                    }
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(
-                                draft.history.can_undo(),
-                                egui::Button::new("Undo request"),
-                            )
-                            .clicked()
-                            && let Some(state) = draft.history.undo()
-                        {
-                            draft.typed = state.clone();
-                            self.dismissed = true;
-                            draft.refusal = None;
-                        }
-                        if ui
-                            .add_enabled(
-                                draft.history.can_redo(),
-                                egui::Button::new("Redo request"),
-                            )
-                            .clicked()
-                            && let Some(state) = draft.history.redo()
-                        {
-                            draft.typed = state.clone();
-                            self.dismissed = true;
-                            draft.refusal = None;
-                        }
-                    });
-                    if let Some(refusal) = &draft.refusal {
-                        egui::ScrollArea::vertical()
-                            .id_salt("chamfer-distance-refusal")
-                            .max_height(72.)
-                            .show(ui, |ui| {
-                                ui.colored_label(ui.visuals().error_fg_color, refusal);
-                            });
-                    }
-                    match draft.confirmed() {
-                        Some(distance_mm) => {
-                            ui.small(format!(
-                                "Ready: {} mm -> {distance_mm} mm",
-                                saved.expression.value()
-                            ));
-                            if ui
-                                .add_enabled(
-                                    !self.unsaved,
-                                    egui::Button::new("Save distance copy…"),
-                                )
-                                .clicked()
-                            {
-                                self.pending_distance = Some(EditRequest {
-                                    source: draft.source.clone(),
-                                    expected: draft.version,
-
-                                    changes: draft
-                                        .changes(distance_mm)
-                                        .expect("validated expression"),
-                                    destination: PathBuf::new(),
-                                });
-                            }
-                        }
-                        None => {
-                            ui.small("Confirm the draft number before saving a copy.");
-                        }
-                    }
-                });
-                ui.small("Apply changes this document; the file on disk changes only on Save.");
-                if self.unsaved {
-                    ui.small(
-                        "Saving a copy is unavailable while the document has unsaved changes: \
-                         Save or Undo them first.",
-                    );
-                }
-                preview.changes(
-                    ui,
-                    draft.version,
-                    draft.distance(&draft.typed).and_then(|v| {
-                        if v == saved.expression.value() {
-                            Ok(vec![])
-                        } else {
-                            draft.changes(v)
-                        }
-                    }),
-                );
-                if running {
-                    ui.label("Working… Draft retained until acceptance. Cancel job in toolbar.");
+        let panel = Panel::fields(ui, "Edit Chamfer distance", running, |ui| {
+            ui.small(format!(
+                "Saved value {} mm",
+                draft.choice.expression.value()
+            ));
+            ui.horizontal(|ui| {
+                ui.label("New distance (mm):");
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut draft.typed)
+                            .id_salt("chamfer-new-distance")
+                            .char_limit(32)
+                            .desired_width(110.),
+                    )
+                    .changed()
+                {
+                    draft.refusal = None;
+                    self.dismissed = true;
                 }
             });
-        if cancel {
-            self.dismiss();
+        });
+        let valid = draft.distance(&draft.typed).and_then(|d| {
+            if d == draft.choice.expression.value() {
+                Ok(Vec::new())
+            } else {
+                draft.changes(d)
+            }
+        });
+        let differs = valid.as_ref().is_ok_and(|v| !v.is_empty());
+        let action = panel.finish(
+            ui,
+            preview,
+            draft.version,
+            &valid,
+            self.can_apply && differs,
+            |ui| {
+                if let Err(error) = &valid {
+                    if !draft.typed.trim().is_empty() {
+                        ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                    }
+                } else if !differs {
+                    ui.small("This is the stored distance: there is nothing to apply.");
+                }
+                message(
+                    ui,
+                    draft.refusal.as_deref(),
+                    (!self.dismissed).then_some(&self.outcome),
+                );
+            },
+        );
+        match action {
+            Action::Apply => {
+                self.dismissed = false;
+                self.pending_apply = Some(EditRequest {
+                    source: draft.source.clone(),
+                    expected: draft.version,
+                    changes: valid.expect("validated distance"),
+                    destination: PathBuf::new(),
+                });
+            }
+            Action::Cancel => self.dismiss(),
+            Action::None => {}
         }
     }
 
@@ -524,225 +347,69 @@ impl Editor {
         let Some(target) = draft.choice.target.clone() else {
             return;
         };
-        let mut cancel = false;
-        crate::form_window(ui, "Chamfer selected edges")
-            .default_width(600.)
-            .resizable(false)
-            .show(ui.ctx(), |ui| {
-                if !self.outcome.text.is_empty() && !self.dismissed {
-                    self.outcome.draw(ui, "Document: ");
-                }
-                ui.label("Select an edge in the viewport, then add it to this list.");
-                ui.small(format!(
-                    "Body {} · {}",
-                    draft.body_label,
-                    crate::sessions::shown_as(&draft.source)
-                ));
-                ui.add_enabled_ui(!running, |ui| {
-                    if ui.button("Cancel chamfer draft").clicked() {
-                        cancel = true;
-                    }
-                    if crate::edge_selection::draw(
-                        ui,
-                        crate::edge_selection::Kind::Edge,
-                        &mut draft.typed.edges,
-                        self.selected.as_ref(),
-                        &mut draft.refusal,
-                        &draft.labels,
-                    ) {
-                        self.dismissed = true;
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label("Distance (mm):");
-                        if ui
-                            .add(
-                                egui::TextEdit::singleline(&mut draft.typed.distance)
-                                    .id_salt("chamfer-distance")
-                                    .char_limit(32)
-                                    .desired_width(110.),
-                            )
-                            .changed()
-                        {
-                            draft.refusal = None;
-                            self.dismissed = true;
-                        }
-                    });
-                    // Into the open document, no file name; the current selection
-                    // and valid distance, whether or not the draft was confirmed.
-                    let valid = draft.chamfer(&draft.typed);
-                    if ui
-                        .add_enabled(
-                            self.can_add && valid.is_ok(),
-                            egui::Button::new("Add chamfer"),
-                        )
-                        .clicked()
-                    {
-                        let chamfer = valid.as_ref().expect("validated draft");
-                        self.dismissed = false;
-                        self.pending_add = Some(EditRequest {
-                            source: draft.source.clone(),
-                            expected: draft.version,
-                            changes: target
-                                .addition_for(
-                                    draft.new_feature,
-                                    chamfer.feature().expect("validated number"),
-                                    "Chamfer",
-                                )
-                                .expect("validated draft"),
-                            destination: PathBuf::new(),
-                        });
-                    }
-                    if !draft.typed.distance.trim().is_empty()
-                        && let Err(error) = &valid
-                    {
-                        ui.colored_label(ui.visuals().error_fg_color, error.to_string());
-                    }
-                    if ui.button("Confirm draft edge and distance").clicked() {
-                        match draft.chamfer(&draft.typed) {
-                            Ok(_) => {
-                                draft.history.record(draft.typed.clone());
-                                draft.refusal = None;
-                            }
-                            Err(error) => draft.refusal = Some(error.to_string()),
-                        }
-                    }
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(
-                                draft.history.can_undo(),
-                                egui::Button::new("Undo request"),
-                            )
-                            .clicked()
-                            && let Some(state) = draft.history.undo()
-                        {
-                            draft.typed = state.clone();
-                            self.dismissed = true;
-                            draft.refusal = None;
-                        }
-                        if ui
-                            .add_enabled(
-                                draft.history.can_redo(),
-                                egui::Button::new("Redo request"),
-                            )
-                            .clicked()
-                            && let Some(state) = draft.history.redo()
-                        {
-                            draft.typed = state.clone();
-                            self.dismissed = true;
-                            draft.refusal = None;
-                        }
-                    });
-                    if let Some(refusal) = &draft.refusal {
-                        egui::ScrollArea::vertical()
-                            .id_salt("chamfer-refusal")
-                            .max_height(72.)
-                            .show(ui, |ui| {
-                                ui.colored_label(ui.visuals().error_fg_color, refusal);
-                            });
-                    }
-                    match draft.confirmed() {
-                        Some(chamfer) => {
-                            ui.small(format!(
-                                "Ready: {} edge reference(s), {} mm",
-                                chamfer.edges.len(),
-                                chamfer.distance_mm
-                            ));
-                            if ui
-                                .add_enabled(!self.unsaved, egui::Button::new("Save chamfer copy…"))
-                                .clicked()
-                            {
-                                self.pending = Some(EditRequest {
-                                    source: draft.source.clone(),
-                                    expected: draft.version,
-                                    changes: target
-                                        .addition_for(
-                                            draft.new_feature,
-                                            chamfer.feature().expect("validated number"),
-                                            "Chamfer",
-                                        )
-                                        .expect("validated draft"),
-                                    destination: PathBuf::new(),
-                                });
-                            }
-                        }
-                        None => {
-                            ui.small("Confirm the draft edge and distance before saving a copy.");
-                        }
-                    }
-                });
-                if self.unsaved {
-                    ui.small(
-                        "Saving a copy is unavailable while the document has unsaved changes: \
-                         Save or Undo them first.",
-                    );
-                }
-                ui.small(
-                    "This document changes with Add chamfer; the file on disk changes only on \
-                     Save.",
-                );
-                preview.changes(
-                    ui,
-                    draft.version,
-                    draft.chamfer(&draft.typed).and_then(|c| {
-                        target.addition_for(draft.new_feature, c.feature()?, "Chamfer")
-                    }),
-                );
-                if running {
-                    ui.label(
-                        "Working… Draft retained until publication or acceptance. Cancel job in \
-                         toolbar.",
-                    );
+        let panel = Panel::fields(ui, "Chamfer selected edges", running, |ui| {
+            ui.label(format!("Body {}", draft.body_label));
+            if crate::edge_selection::draw(
+                ui,
+                crate::edge_selection::Kind::Edge,
+                &mut draft.typed.edges,
+                self.selected.as_ref(),
+                &mut draft.refusal,
+                &draft.labels,
+            ) {
+                self.dismissed = true;
+            }
+            ui.horizontal(|ui| {
+                ui.label("Distance (mm):");
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut draft.typed.distance)
+                            .id_salt("chamfer-distance")
+                            .char_limit(32)
+                            .desired_width(110.),
+                    )
+                    .changed()
+                {
+                    draft.refusal = None;
+                    self.dismissed = true;
                 }
             });
-        if cancel {
-            self.dismiss();
-        }
-    }
-}
-
-/// The distance edit's completion, through exactly the same two steps.
-pub(crate) fn finish_chamfer_distance(
-    editor: &mut crate::sketch::Editor,
-    edits: &mut crate::edits::Edits,
-    generation: u64,
-    result: Result<ferritecad_jobs::EditedDocument>,
-) -> Option<PathBuf> {
-    if edits.accepts(generation) {
-        match &result {
-            Ok(saved) => editor.draft_published(&saved.destination),
-            Err(error) => {
-                if let Some(draft) = editor.chamfers.distance.as_mut() {
-                    draft.refusal = Some(format!("Could not save: {error}"));
+        });
+        let valid = draft
+            .chamfer(&draft.typed)
+            .and_then(|c| target.addition_for(draft.new_feature, c.feature()?, "Chamfer"));
+        let action = panel.finish(
+            ui,
+            preview,
+            draft.version,
+            &valid,
+            self.can_add && valid.is_ok(),
+            |ui| {
+                if !draft.typed.distance.trim().is_empty()
+                    && let Err(error) = &valid
+                {
+                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
                 }
+                message(
+                    ui,
+                    draft.refusal.as_deref(),
+                    (!self.dismissed).then_some(&self.outcome),
+                );
+            },
+        );
+        match action {
+            Action::Apply => {
+                self.dismissed = false;
+                self.pending_add = Some(EditRequest {
+                    source: draft.source.clone(),
+                    expected: draft.version,
+                    changes: valid.expect("validated draft"),
+                    destination: PathBuf::new(),
+                });
             }
+            Action::Cancel => self.dismiss(),
+            Action::None => {}
         }
-    }
-    edits.finish(generation, result)
-}
-
-#[cfg(test)]
-mod history_tests {
-    use super::*;
-
-    /// Undo and Redo step through the accepted requests, an accepted request
-    /// after an Undo discards the Redo tail, and the first state is the empty
-    /// request that nothing precedes.
-    #[test]
-    fn the_request_history_steps_back_and_forward_and_forgets_a_discarded_future() {
-        let mut h = History::new(0u32);
-        assert!(!h.can_undo() && !h.can_redo());
-        h.record(1);
-        h.record(1);
-        h.record(2);
-        assert_eq!(h.states, [0, 1, 2], "the same request twice is one entry");
-        assert_eq!(h.undo(), Some(&1));
-        assert_eq!(h.undo(), Some(&0));
-        assert_eq!(h.undo(), None);
-        assert_eq!(h.redo(), Some(&1));
-        h.record(7);
-        assert_eq!(h.states, [0, 1, 7], "a new request replaces the future");
-        assert!(!h.can_redo());
-        assert_eq!(h.redo(), None);
     }
 }
 

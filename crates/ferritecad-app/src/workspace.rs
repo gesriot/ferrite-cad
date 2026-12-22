@@ -289,9 +289,17 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
         .default_size(ACTIONS_WIDTH.1)
         .size_range(width_range(window, ACTIONS_WIDTH, ACTIONS_SHARE))
         .show(ui, |ui| {
-            scrolled(ui, "ferritecad actions scroll", |ui| {
-                actions(ui, view, &mut answers);
-            });
+            let sections = &mut view.sections;
+            if !sections.closing_form
+                && sections.model_confirmation.is_none()
+                && sections.sketch.operation_open()
+            {
+                ui.add_enabled_ui(!modal, |ui| editors(ui, view, &mut answers));
+            } else {
+                scrolled(ui, "ferritecad actions scroll", |ui| {
+                    actions(ui, view, &mut answers);
+                });
+            }
         });
 
     if !modal
@@ -348,7 +356,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         &rows,
         navigation,
         |row| {
-            if !view.sections.creating && !view.sections.edits.running() {
+            if !view.sections.creating {
                 view.sections.sketch.sweeps.add_section(row.0);
             }
         },
@@ -382,11 +390,45 @@ pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>
 }
 
 /// The Actions and Details panel's contents.
+fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+    let sections = &mut view.sections;
+    let forms_scope = sections.forms_scope;
+    let scene = &view.scene;
+    in_tab_scope(ui, "tab-forms", forms_scope, |ui| {
+        if let Some(source) = scene.edit_source
+            && let Some((tab, navigation)) = &mut sections.model
+        {
+            sections.sketch.patterns.draw(
+                ui,
+                &mut sections.sketch.preview,
+                source,
+                navigation.selected,
+                sections.creating,
+                sections.document_outcome,
+            );
+            sections.sketch.parameters.draw(
+                ui,
+                source,
+                *tab,
+                navigation,
+                sections.model_available,
+                &mut answers.chosen,
+            );
+        }
+        sections
+            .sketch
+            .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
+        let running = sections.creating;
+        sections.sketch.draw(ui, running, sections.document_outcome);
+        answers.preview = sections
+            .sketch
+            .take_preview(!running && !sections.closing_form);
+    });
+}
+
 fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     let activity = view.activity;
-    let forms_scope = view.sections.forms_scope;
     let sections = &mut view.sections;
-    let scene = &view.scene;
 
     if let Some(confirmation) = sections.model_confirmation {
         answers.chosen.confirm_delete = confirmation.draw(ui);
@@ -440,58 +482,9 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         }
     });
 
-    // Saved feature fields and the floating forms for the current tab.
-    group(ui, "editors", |ui| {
-        if sections.held_back {
-            ui.label(
-                "Copy workflows require a saved document with no unsaved changes. \
-                 Saved sweeps, existing Cut parameters, Fillet radii \
-                 and Chamfer distances can still be changed with Apply, and a new Cut, Fillet or \
-                 Chamfer added with Add cut, Add fillet or Add chamfer.",
-            );
-        }
-        in_tab_scope(ui, "tab-forms", forms_scope, |ui| {
-            if let Some(source) = scene.edit_source
-                && let Some((tab, navigation)) = &mut sections.model
-            {
-                sections.sketch.patterns.draw(
-                    ui,
-                    &mut sections.sketch.preview,
-                    source,
-                    navigation.selected,
-                    sections.creating || sections.edits.running(),
-                    sections.document_outcome,
-                );
-                sections.sketch.parameters.draw(
-                    ui,
-                    source,
-                    *tab,
-                    navigation,
-                    sections.model_available,
-                    &mut answers.chosen,
-                );
-            }
-            sections
-                .sketch
-                .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
-            let running = sections.creating || sections.edits.running();
-            sections.sketch.draw(ui, running, sections.document_outcome);
-            answers.preview = sections
-                .sketch
-                .preview_controls(ui, !running && !sections.closing_form);
-        });
-        if sections.edits.running() {
-            answers.chosen.cancel_edit = ui
-                .add_enabled(
-                    sections.edits.can_cancel(),
-                    egui::Button::new("Cancel edit"),
-                )
-                .clicked();
-        }
-        if !sections.edits.outcome.text.is_empty() {
-            sections.edits.outcome.draw(ui, "");
-        }
-    });
+    editors(ui, view, answers);
+    let sections = &mut view.sections;
+    let scene = &view.scene;
 
     // What is in the picture and what is chosen in it.
     ui.separator();
@@ -540,17 +533,14 @@ pub(crate) fn quiet_layout(
     pixels_per_point: f32,
 ) -> Answers {
     let mut creates = crate::creates::Creates::default();
-    let mut edits = crate::edits::Edits::default();
     let (form, sketch) = creates.forms();
     let sections = Sections {
         path_entry: None,
         dialog_failure: None,
         sketch,
         creating: false,
-        edits: &mut edits,
         stl_form: None,
         can_edit: false,
-        held_back: false,
         document_outcome: Default::default(),
         export: None,
         replacing: None,

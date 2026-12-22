@@ -25,15 +25,14 @@ pub(crate) fn sync(
 /// Viewport edits wait for the same workers as the panel, and for a writable session.
 pub(crate) fn input_editable(
     creates: &crate::creates::Creates,
-    edits: &crate::edits::Edits,
     sessions: &crate::sessions::Sessions,
 ) -> bool {
-    sessions.takes_form_apply() && !creates.running() && !edits.running()
+    sessions.takes_form_apply() && !creates.running()
 }
 
 impl App {
     pub(crate) fn draw_or_pick(&mut self, x: f32, y: f32) {
-        let editable = input_editable(&self.creates, &self.edits, &self.sessions);
+        let editable = input_editable(&self.creates, &self.sessions);
         if !self.creates.sketch.viewport.take_click(
             &mut self.input,
             [x, y],
@@ -45,7 +44,7 @@ impl App {
     }
 
     pub(crate) fn sketch_history(&mut self, undo: bool) -> bool {
-        let editable = input_editable(&self.creates, &self.edits, &self.sessions);
+        let editable = input_editable(&self.creates, &self.sessions);
         self.creates
             .sketch
             .viewport

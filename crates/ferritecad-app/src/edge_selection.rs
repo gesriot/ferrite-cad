@@ -106,12 +106,8 @@ pub(crate) fn update(
     }
     editor.fillets.set_selected(selected.clone());
     editor.chamfers.set_selected(selected);
-    editor
-        .fillets
-        .set_session(can_begin, apply[0], sessions.dirty());
-    editor
-        .chamfers
-        .set_session(can_begin, apply[1], sessions.dirty());
+    editor.fillets.set_session(can_begin, apply[0]);
+    editor.chamfers.set_session(can_begin, apply[1]);
     editor.fillets.set_add(add[0]);
     editor.chamfers.set_add(add[1]);
 }
@@ -201,16 +197,11 @@ pub(crate) fn draw(
     for (index, entry) in entries.iter().enumerate() {
         let description = labels.describe(entry);
         ui.horizontal(|ui| {
-            if !matches!(kind, Kind::Face) {
-                ui.label(&description);
-            }
             if ui.push_id(index, |ui| ui.button(remove)).inner.clicked() {
                 removed = Some(index);
             }
-            if matches!(kind, Kind::Face) {
-                ui.add(egui::Label::new(&description).truncate())
-                    .on_hover_text(&description);
-            }
+            ui.add(egui::Label::new(&description).truncate())
+                .on_hover_text(&description);
         });
     }
     if let Some(index) = removed {

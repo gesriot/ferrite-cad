@@ -2,7 +2,7 @@
 //! §30Q: Open, New and Recover beside the shown tab's unfinished forms. Through the
 //! window's own owners — the reading's `Loads` (generations, a newer Open, Cancel),
 //! `Creates` with its form and drawing, `Recoveries` with the store, `Tabs`, each
-//! tab's `Sessions`, the window's `Edits` and `sketch::Editor`, the arrival
+//! tab's `Sessions`, the window's `sketch::Editor`, the arrival
 //! statement `present`, and the predicates the buttons and handlers share —
 //! without a graphics device.
 
@@ -78,12 +78,7 @@ impl Window {
         bind: Bind,
         upload: Result<()>,
     ) -> Result<()> {
-        let outcome = self.present(document, loaded, bind, upload);
-        self.creates
-            .sketch
-            .draft_load_finished(document, outcome.is_ok());
-
-        outcome
+        self.present(document, loaded, bind, upload)
     }
 
     /// `App::begin_new`: New's form over the shown
@@ -314,8 +309,7 @@ fn open_over_unfinished_forms_keeps_them_with_their_tab_through_every_answer() {
 
     // The toolbar's Open and its handler ask one predicate: an idle form does not
     // hold it, while an operation or a gesture still does.
-    let open =
-        |w: &Window| crate::may_leave_tab(&w.creates, &w.edits, &w.sessions, &w.input).is_ok();
+    let open = |w: &Window| crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok();
     assert!(open(&w) && w.can_leave());
     let running = w
         .sessions
@@ -520,7 +514,6 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
             &w.creates,
             &Loads::default(),
             exports,
-            &w.edits,
             &w.sessions,
             &w.input,
         )
@@ -558,14 +551,13 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
     // New still holds tab changes and Recover; §30T Open asks, and §30W Quit
     // asks before taking New. A's set-aside forms remain owned on Back.
     assert!(!w.can_leave());
-    assert!(!crate::may_leave_tab(&w.creates, &w.edits, &w.sessions, &w.input).is_ok());
+    assert!(!crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok());
     assert!(crate::begin_window_quit(
         &mut w.tabs,
         &mut w.sessions,
         &w.creates,
         &Loads::default(),
         &Exports::default(),
-        &w.edits,
         &w.input,
     ));
     assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::New);
@@ -574,7 +566,6 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
         &mut w.tabs,
         &mut w.sessions,
         &mut w.creates,
-        &mut w.edits,
         &Loads::default(),
         &Exports::default(),
         &mut w.input,
@@ -682,7 +673,6 @@ fn new_over_unfinished_forms_sets_them_aside_and_gives_them_back_exactly() {
         &w.creates,
         &Loads::default(),
         &Exports::default(),
-        &w.edits,
         &w.sessions
     ));
     assert!(w.hidden(n).untitled() && !w.tabs.has_draft(n));
@@ -780,7 +770,6 @@ fn recover_over_an_unfinished_form_keeps_the_record_on_every_refusal() {
             &w.creates,
             &Loads::default(),
             &Exports::default(),
-            &w.edits,
             &w.sessions,
             &w.input,
             recoveries,
@@ -1074,7 +1063,7 @@ fn recipe_on_owners(root: &Path) {
     w.open_extrude_form();
     w.type_distance(feature, "2..6");
     // 3: Open B beside it: a new tab with no form.
-    assert!(crate::may_leave_tab(&w.creates, &w.edits, &w.sessions, &w.input).is_ok());
+    assert!(crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok());
     let b_file = root.join("b.fcad");
     let reading = Window::begin_load(&mut loads, &b_file);
     let read = open_for_view(w.private.path(), &b_file, &context);
@@ -1153,7 +1142,6 @@ fn recipe_on_owners(root: &Path) {
         &w.creates,
         &Loads::default(),
         &Exports::default(),
-        &w.edits,
         &w.input,
     ));
     assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);
@@ -1170,7 +1158,7 @@ fn recovered_peer(inputs: &Path, work: &Path) -> PathBuf {
     let reading = crate::sketch_facts::read(&plate).expect("plate");
     let peer = work.join("c-peer.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::apply_tests::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &reading,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,

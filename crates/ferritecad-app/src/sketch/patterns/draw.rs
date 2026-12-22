@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::*;
+use crate::operation::{Action, Panel, message};
 
 impl Number {
     fn draw(&mut self, ui: &mut egui::Ui, label: &str, unit: &str) {
@@ -156,73 +157,49 @@ impl Editor {
         outcome: crate::sessions::Outcome<&str>,
     ) {
         let Some(form) = &mut self.form else { return };
-        let mut cancel = false;
-        let height = ui.ctx().content_rect().height() * 0.75;
-        crate::form_window(ui, form.title())
-            .default_width(340.)
-            .max_height(height)
-            .show(ui.ctx(), |ui| {
-                ui.add_enabled_ui(!running, |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(height * 0.65)
-                        .show(ui, |ui| {
-                            form.sources(ui, source, selected);
-                            ui.separator();
-                            if form.kind == Kind::Mirror {
-                                form.mirror(ui, source);
-                            } else {
-                                form.placement(ui);
-                            }
-                        });
-                    ui.horizontal(|ui| {
-                        let edit =
-                            matches!(form.target, Target::Edit { .. }).then(|| form.changes());
-                        let changed = !matches!(&edit, Some(Ok(changes)) if changes.is_empty());
-                        let button = match (&form.target, form.kind) {
-                            (Target::Edit { .. }, _) => "Apply",
-                            (_, Kind::Mirror) => "Add mirror",
-                            _ => "Add pattern",
-                        };
-                        if ui
-                            .add_enabled(self.can_apply && changed, egui::Button::new(button))
-                            .clicked()
-                        {
-                            match edit.unwrap_or_else(|| form.changes()) {
-                                Ok(changes) => {
-                                    form.refusal = None;
-                                    self.pending = Some(EditRequest {
-                                        source: form.path.clone(),
-                                        expected: form.version,
-                                        changes,
-                                        destination: PathBuf::new(),
-                                    });
-                                }
-                                Err(error) => form.refusal = Some(error.to_string()),
-                            }
-                        }
-                        cancel = ui.button("Cancel").clicked();
+        let panel = Panel::fields(ui, form.title(), running, |ui| {
+            form.sources(ui, source, selected);
+            ui.separator();
+            if form.kind == Kind::Mirror {
+                form.mirror(ui, source);
+            } else {
+                form.placement(ui);
+            }
+        });
+        let changes = form.changes();
+        let changed = !matches!(&changes,Ok(c) if c.is_empty());
+        let action = panel.finish(
+            ui,
+            preview,
+            form.version,
+            &changes,
+            self.can_apply && changed,
+            |ui| {
+                let problem = form.refusal.as_deref();
+                if problem.is_none()
+                    && let Err(error) = &changes
+                {
+                    ui.label(format!("Preview unavailable: {error}"));
+                }
+                message(ui, problem, Some(&outcome));
+            },
+        );
+        match action {
+            Action::Apply => match changes {
+                Ok(changes) => {
+                    form.refusal = None;
+
+                    self.pending = Some(EditRequest {
+                        source: form.path.clone(),
+                        expected: form.version,
+                        changes,
+                        destination: PathBuf::new(),
                     });
-                });
-                preview.draw(
-                    ui,
-                    form.changes()
-                        .map(|changes| crate::sessions::preview::Request {
-                            expected: form.version,
-                            changes,
-                        }),
-                );
-                egui::ScrollArea::vertical()
-                    .id_salt("pattern messages")
-                    .max_height(height * 0.2)
-                    .show(ui, |ui| {
-                        if let Some(reason) = &form.refusal {
-                            ui.label(reason);
-                        }
-                        outcome.draw(ui, "");
-                    });
-            });
-        if cancel {
-            *self = Self::default();
+                }
+                Err(error) => form.refusal = Some(error.to_string()),
+            },
+            Action::Cancel => *self = Self::default(),
+            Action::None => {}
         }
     }
 }

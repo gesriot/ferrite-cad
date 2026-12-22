@@ -240,16 +240,6 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
-    pub(crate) fn preview(&self) -> Option<Result<crate::sessions::preview::Request>> {
-        let form = self.form.as_ref()?;
-        Some(
-            form.changes()
-                .map(|changes| crate::sessions::preview::Request {
-                    expected: form.version,
-                    changes,
-                }),
-        )
-    }
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }

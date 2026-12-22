@@ -14,8 +14,8 @@ use ferritecad_types::{ObjectId, Result};
 use ferritecad_ui::{ModelAction, ModelCommand, ModelEdit, ModelKey};
 
 use crate::{
-    Loads, creates::Creates, edits::Edits, exports::Exports, sessions::Sessions,
-    sketch::accepted::Accepted, tabs::Tabs,
+    Loads, creates::Creates, exports::Exports, sessions::Sessions, sketch::accepted::Accepted,
+    tabs::Tabs,
 };
 
 /// An open Parameters form defers the operation guard until the command is known.
@@ -47,7 +47,6 @@ impl Access {
 )]
 pub(crate) fn availability(
     creates: &Creates,
-    edits: &Edits,
     sessions: &Sessions,
     tabs: &Tabs,
     loads: &Loads,
@@ -62,7 +61,7 @@ pub(crate) fn availability(
     if creates.sketch.saved_object_open() && !parameters {
         return Err("Apply or Cancel the open form before opening another editor.");
     }
-    let operation = if !crate::can_leave_tab(creates, loads, exports, edits, sessions, input)
+    let operation = if !crate::can_leave_tab(creates, loads, exports, sessions, input)
         || tabs.quitting()
         || tabs.closing_form()
         || !sessions.takes_form_apply()
@@ -686,7 +685,6 @@ pub(crate) fn launch(
     source: &ExtrudeEditSource,
     accepted: &Accepted,
     creates: &mut Creates,
-    edits: &Edits,
     sessions: &Sessions,
     tabs: &Tabs,
     loads: &Loads,
@@ -694,9 +692,7 @@ pub(crate) fn launch(
     input: &ferritecad_ui::ViewportInput,
     confirming: bool,
 ) -> std::result::Result<Launch, String> {
-    let idle = availability(
-        creates, edits, sessions, tabs, loads, exports, input, confirming,
-    );
+    let idle = availability(creates, sessions, tabs, loads, exports, input, confirming);
     asked.edit.available(source, asked.row, idle)?;
     current_action(asked, source.version, sessions, tabs)?;
     match asked.edit {
@@ -835,7 +831,6 @@ impl crate::App {
             source,
             &live.scene.sketches,
             &mut self.creates,
-            &self.edits,
             &self.sessions,
             &self.tabs,
             &self.loads,
@@ -873,7 +868,6 @@ impl crate::App {
             .and_then(|live| live.scene.edit_source.as_ref());
         let idle = availability(
             &self.creates,
-            &self.edits,
             &self.sessions,
             &self.tabs,
             &self.loads,

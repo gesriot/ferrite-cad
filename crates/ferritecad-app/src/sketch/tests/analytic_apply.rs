@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Saved round drawings use the same Finish gate as the window's handler.
-//! The shared copy worker also holds Finish until its reply is processed.
 
 use super::*;
 use crate::feature_tests::write_round;
 use crate::sketch_facts::Source as ExtrudeEditSource;
 use crate::sketch_mode::tests::{curve_edits, round_edits};
-use crate::{Loads, creates, edits, exports, numeric, sessions};
+use crate::{Loads, creates, exports, numeric, sessions};
 use ferritecad_types::ObjectId;
 
 struct Window {
@@ -15,7 +14,6 @@ struct Window {
     creates: creates::Creates,
     loads: Loads,
     exports: exports::Exports,
-    edits: edits::Edits,
 }
 impl Window {
     fn open(path: &Path) -> Self {
@@ -35,18 +33,11 @@ impl Window {
             creates: Default::default(),
             loads: Default::default(),
             exports: Default::default(),
-            edits: Default::default(),
         }
     }
     fn ready(&self) -> bool {
         self.creates.sketch.viewport.active()
-            && numeric::can_apply(
-                &self.creates,
-                &self.loads,
-                &self.exports,
-                &self.edits,
-                &self.sessions,
-            )
+            && numeric::can_apply(&self.creates, &self.loads, &self.exports, &self.sessions)
     }
     fn tell(&mut self) {
         let ready = self.ready();
@@ -164,10 +155,6 @@ fn nothing_else_running_or_open_lets_the_command_start() {
     w.begin(&path, &source);
     assert!(w.creates.busy());
     assert!(w.ready());
-    let g = edits::tests::start_copy(&mut w.edits, &path, &source);
-    assert!(!w.ready(), "an in-flight copy blocks Finish");
-    w.edits.finish(g, Err(CadError::Cancelled));
-    assert!(w.ready());
     w.form().dismiss();
     assert!(!w.ready());
     assert!(!offers_apply(&egui::Context::default(), w.form()));
@@ -234,7 +221,6 @@ fn the_forms_open_on_a_document_with_unsaved_changes_only_when_the_window_says_s
                 source,
                 &w.scene.sketches,
                 &mut w.creates,
-                &w.edits,
                 &w.sessions,
                 &w.tabs,
                 &Loads::default(),

@@ -2,7 +2,9 @@
 //! Tab-owned sketch, sweep and numeric forms, separate from the accepted scene.
 use crate::sketch_facts::Source as ExtrudeEditSource;
 use ferritecad_types::{CadError, Result};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 
 pub(crate) mod accepted;
 pub(crate) mod dimension;
@@ -37,9 +39,6 @@ pub(crate) struct Editor {
     /// reason: they add to a Body's history (or change its one number) and read
     /// their own catalogue.
     pub(crate) chamfers: crate::chamfers::Editor,
-    /// Publication is complete, but its picture has not yet been accepted.
-    /// Keep one recovery draft without preventing the ordinary async Open.
-    published_draft: Option<(PathBuf, Box<Editor>)>,
 }
 
 impl Editor {
@@ -105,12 +104,11 @@ impl Editor {
         let chamfers = self.chamfers.session();
         let chamfers_add = self.chamfers.add_session();
         *self = Self::default();
-        self.cuts.set_session(cuts.0, cuts.1, cuts.2);
+        self.cuts.set_session(cuts.0, cuts.1);
         self.cuts.set_add(cuts_add);
-        self.fillets.set_session(fillets.0, fillets.1, fillets.2);
+        self.fillets.set_session(fillets.0, fillets.1);
         self.fillets.set_add(fillets_add);
-        self.chamfers
-            .set_session(chamfers.0, chamfers.1, chamfers.2);
+        self.chamfers.set_session(chamfers.0, chamfers.1);
         self.chamfers.set_add(chamfers_add);
     }
     pub(crate) fn accept_picture(
@@ -150,42 +148,6 @@ impl Editor {
     pub(crate) fn gesturing(&self) -> bool {
         self.viewport.gesturing()
     }
-    pub(crate) fn take_cut_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
-        self.cuts.take_request()
-    }
-    pub(crate) fn take_cut_edit_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
-        self.cuts.take_edit_request()
-    }
-    pub(crate) fn take_fillet_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
-        self.fillets.take_request()
-    }
-    pub(crate) fn take_fillet_radius_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
-        self.fillets.take_radius_request()
-    }
-    pub(crate) fn take_chamfer_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
-        self.chamfers.take_request()
-    }
-    pub(crate) fn take_chamfer_distance_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
-        self.chamfers.take_distance_request()
-    }
-    pub(crate) fn draft_published(&mut self, path: &Path) {
-        let mut saved = std::mem::take(self);
-        saved.published_draft = None;
-        self.published_draft = Some((path.to_path_buf(), Box::new(saved)));
-    }
-    /// Called only for a current load, after scene preparation/commit decides.
-    pub(crate) fn draft_load_finished(&mut self, path: &Path, accepted: bool) {
-        if accepted {
-            self.published_draft = None;
-        } else if self
-            .published_draft
-            .as_ref()
-            .is_some_and(|(p, _)| p == path)
-        {
-            let (_, saved) = self.published_draft.take().expect("matching publication");
-            *self = *saved;
-        }
-    }
     pub(crate) fn draw_choices(
         &mut self,
         ui: &mut egui::Ui,
@@ -206,28 +168,16 @@ impl Editor {
                 self.chamfers.choices(ui, can_begin, path, source);
             });
     }
-    pub(crate) fn preview_controls(
-        &mut self,
-        ui: &mut egui::Ui,
-        idle: bool,
-    ) -> Option<crate::sessions::preview::Request> {
-        if let Some(draft) = self
-            .sweeps
-            .preview()
-            .or_else(|| self.holes.preview())
-            .or_else(|| self.shells.preview())
-        {
-            self.preview.draw(ui, draft);
-        } else if !self.patterns.active()
-            && !self.cuts.active()
-            && !self.fillets.active()
-            && !self.chamfers.active()
-        {
+    pub(crate) fn operation_open(&self) -> bool {
+        self.active() && !self.viewport.active() && !self.parameters.active()
+    }
+    pub(crate) fn take_preview(&mut self, idle: bool) -> Option<crate::sessions::preview::Request> {
+        if !self.operation_open() {
             self.preview = Preview::default();
+            return None;
         }
         self.preview.input.take().filter(|_| idle)
     }
-
     pub(crate) fn draw(
         &mut self,
         ui: &mut egui::Ui,
@@ -235,15 +185,15 @@ impl Editor {
         outcome: crate::sessions::Outcome<&str>,
     ) {
         if self.shells.active() {
-            self.shells.draw(ui, running, outcome);
+            self.shells.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.holes.active() {
-            self.holes.draw(ui, running, outcome);
+            self.holes.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.sweeps.active() {
-            self.sweeps.draw(ui, running, outcome);
+            self.sweeps.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.viewport.active() {
@@ -267,8 +217,7 @@ impl Editor {
     }
 }
 
-/// Shared by the sidebar and floating editors. The form supplies the current
-/// transaction inside its own layout, after reading this frame's controls.
+/// Only the active tab's form submits a preview.
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
     off: bool,
@@ -276,59 +225,31 @@ pub(crate) struct Preview {
     input: Option<crate::sessions::preview::Request>,
 }
 impl Preview {
-    pub(crate) fn changes(
-        &mut self,
-        ui: &mut egui::Ui,
-        expected: ferritecad_document::DocumentVersion,
-        changes: ferritecad_types::Result<Vec<ferritecad_document::EditChange>>,
-    ) {
-        // Cut, Fillet and Chamfer already validate beside the input, including
-        // when to stay quiet about an empty field. Don't duplicate that message.
-        self.draw(
-            ui,
-            Ok(crate::sessions::preview::Request {
-                expected,
-                changes: changes.unwrap_or_default(),
-            }),
-        );
-    }
-    pub(crate) fn draw(
-        &mut self,
-        ui: &mut egui::Ui,
-        draft: ferritecad_types::Result<crate::sessions::preview::Request>,
-    ) {
+    pub(crate) fn checkbox(&mut self, ui: &mut egui::Ui) {
         let mut enabled = !self.off;
         ui.checkbox(&mut enabled, "Preview");
         self.off = !enabled;
         self.input = None;
-        if !enabled {
-            return;
-        }
-        match draft {
-            Ok(input) if input.changes.is_empty() => {}
-            Ok(input) => {
-                self.feedback.draw(ui, &input);
-                self.input = Some(input);
-            }
-            Err(error) => {
-                ui.label(format!("Preview unavailable: {error}"));
-            }
-        }
     }
-}
 
-pub(crate) fn finish_edit(
-    editor: &mut Editor,
-    edits: &mut crate::edits::Edits,
-    generation: u64,
-    result: Result<ferritecad_jobs::EditedDocument>,
-) -> Option<PathBuf> {
-    if edits.accepts(generation)
-        && let Ok(saved) = &result
-    {
-        editor.draft_published(&saved.destination);
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        expected: ferritecad_document::DocumentVersion,
+        changes: &Result<Vec<ferritecad_document::EditChange>>,
+    ) {
+        if !self.off
+            && let Ok(changes) = changes
+            && !changes.is_empty()
+        {
+            let input = crate::sessions::preview::Request {
+                expected,
+                changes: changes.clone(),
+            };
+            self.feedback.draw(ui, &input);
+            self.input = Some(input);
+        }
     }
-    edits.finish(generation, result)
 }
 
 pub(crate) fn number(s: &str) -> Result<f64> {
@@ -344,7 +265,7 @@ pub(crate) mod tests {
     use ferritecad_jobs::EditRequest;
     pub(crate) mod analytic_apply;
     pub(crate) mod angle_apply;
-    /// §30Q: New over a tab's floating form, through real widgets.
+    /// §30Q: New over a tab's docked form, through real widgets.
     mod new_over_forms;
     /// §30T: the question asked when a file is chosen over an unfinished New.
     mod open_over_new;
@@ -505,7 +426,7 @@ pub(crate) mod tests {
     /// The owner and its Finish button share the same availability predicate.
     #[test]
     fn the_open_sketch_form_can_apply_through_the_windows_busy_guard() {
-        use crate::{Loads, creates, edits, exports, numeric, sessions};
+        use crate::{Loads, creates, exports, numeric, sessions};
         let (_root, path, reading) = crate::fillets::tests::plate();
         let private = tempfile::tempdir().expect("private root");
         let mut sessions = sessions::Sessions::default();
@@ -520,11 +441,10 @@ pub(crate) mod tests {
         let mut creates = creates::Creates::default();
         let mut loads = Loads::default();
         let exports = exports::Exports::default();
-        let edits = edits::Edits::default();
         let id = crate::sketch_mode::tests::curve_edits::sketch_id(&reading);
         assert!(creates.sketch.begin_test_drawing(&path, &reading, id));
         assert!(creates.busy(), "New and Open still wait for this form");
-        let ready = numeric::can_apply(&creates, &loads, &exports, &edits, &sessions);
+        let ready = numeric::can_apply(&creates, &loads, &exports, &sessions);
         creates.sketch.viewport.set_apply(ready);
         let ctx = egui::Context::default();
         replace_in_form(&ctx, &mut creates.sketch, "33", "41.3");
@@ -540,9 +460,7 @@ pub(crate) mod tests {
                 .iter()
                 .any(|v| { v.start_mm == [41.3, 15.5] })
         );
-        assert!(numeric::can_apply(
-            &creates, &loads, &exports, &edits, &sessions
-        ));
+        assert!(numeric::can_apply(&creates, &loads, &exports, &sessions));
         loads
             .open(
                 Some(&path),
@@ -550,17 +468,13 @@ pub(crate) mod tests {
                 |_, _| std::thread::spawn(|| {}),
             )
             .expect("load");
-        assert!(!numeric::can_apply(
-            &creates, &loads, &exports, &edits, &sessions
-        ));
+        assert!(!numeric::can_apply(&creates, &loads, &exports, &sessions));
         loads.stop_all();
         let loads = Loads::default();
         sessions
             .begin_apply(|_, _, _| std::thread::spawn(|| {}))
             .expect("operation");
-        assert!(!numeric::can_apply(
-            &creates, &loads, &exports, &edits, &sessions
-        ));
+        assert!(!numeric::can_apply(&creates, &loads, &exports, &sessions));
         sessions.stop_all();
         creates.sketch.dismiss();
         assert!(!creates.sketch.viewport.active());
@@ -907,9 +821,9 @@ pub(crate) mod tests {
 
     /// Scrolls the saved-object actions until `label` is fully visible, then
     /// clicks it through real pointer input.
-    /// An independently issued CLI edit and the shared copy worker publish the same sector.
+    /// An independently issued CLI edit and Apply followed by Save As publish the same sector.
     #[test]
-    fn native_revolve_angle_copy_worker_and_cli_publish_identical_models() {
+    fn native_revolve_angle_apply_save_as_and_cli_publish_identical_models() {
         use crate::creates::tests::{ferritecad, read_semantics};
         use ferritecad_document::{Document, ObjectPayload, RevolveExtent};
         use ferritecad_kernel::OperationContext;
@@ -991,7 +905,6 @@ pub(crate) mod tests {
                 .expect("angle"),
             ],
         };
-        let mut edits = crate::edits::Edits::default();
         for occupied in [true, false] {
             let mut request = request.clone();
             request.destination =
@@ -1000,41 +913,12 @@ pub(crate) mod tests {
             if occupied {
                 std::fs::write(&request.destination, b"keep").expect("sentinel");
             }
-            let (tx, rx) = std::sync::mpsc::channel();
-            let generation = edits
-                .start(request.clone(), move |r, g, c| {
-                    crate::edits::spawn_edit(
-                        r.source,
-                        r.expected,
-                        r.changes,
-                        r.destination,
-                        c,
-                        move |result| tx.send((g, result)).expect("reply"),
-                    )
-                })
-                .expect("worker");
-            assert!(
-                edits
-                    .start(request, |_, _, _| panic!("duplicate worker"))
-                    .is_none(),
-                "a running job takes no second request"
-            );
-            assert!(
-                edits
-                    .finish(generation + 1, Err(CadError::input("stale response")))
-                    .is_none(),
-                "a reply for another request changes nothing"
-            );
-            let (g, result) = rx.recv().expect("completed");
-            let path = edits.finish(g, result);
+            assert_eq!(crate::apply_tests::apply_and_save(request), !occupied);
             if occupied {
-                assert!(path.is_none(), "a taken destination publishes nothing");
                 assert_eq!(
                     std::fs::read(root.path().join("occupied.fcad")).expect("sentinel"),
                     b"keep"
                 );
-            } else {
-                assert_eq!(path.expect("published"), root.path().join("ui.fcad"));
             }
         }
 

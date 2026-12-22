@@ -1,38 +1,22 @@
 // SPDX-License-Identifier: MIT
-use std::path::PathBuf;
 
-use crate::{App, AppEvent, Loads, creates::Creates, dialogs, edits, exports::Exports, sessions};
+use crate::{App, AppEvent, Loads, creates::Creates, exports::Exports, sessions};
 use ferritecad_document::{DocumentVersion, EditChange};
-use ferritecad_jobs::EditRequest;
 
 pub(crate) const EXPRESSION_REFUSAL: &str =
     "This value is an expression; edit its text in Parameters → Values.";
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Form {
-    Cut,
-    Fillet,
-    Chamfer,
-    Radius,
-    Distance,
-}
-
 /// Window state checked by a form button and rechecked when it submits its request.
-pub(crate) type FormGuard =
-    fn(&Creates, &Loads, &Exports, &edits::Edits, &sessions::Sessions) -> bool;
+pub(crate) type FormGuard = fn(&Creates, &Loads, &Exports, &sessions::Sessions) -> bool;
 
 /// Common admission check for the form guards. Each button uses its own form guard.
 pub(crate) fn can_apply(
     creates: &crate::creates::Creates,
     loads: &crate::Loads,
     exports: &crate::exports::Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    !creates.making_new()
-        && !edits.running()
-        && crate::document_io_idle(loads, exports)
-        && sessions.takes_form_apply()
+    !creates.making_new() && crate::document_io_idle(loads, exports) && sessions.takes_form_apply()
 }
 
 /// Both Keep solids actions and their handler wait for any open editor to close.
@@ -40,10 +24,9 @@ pub(crate) fn can_keep_solids(
     creates: &Creates,
     loads: &Loads,
     exports: &Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && !creates.sketch.active()
+    can_apply(creates, loads, exports, sessions) && !creates.sketch.active()
 }
 
 /// Shared by the saved Cut form's Apply button and its request handler.
@@ -51,10 +34,9 @@ pub(crate) fn can_apply_cut(
     creates: &Creates,
     loads: &Loads,
     exports: &Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_apply_cut()
+    can_apply(creates, loads, exports, sessions) && creates.can_apply_cut()
 }
 
 /// Shared by the Cut creation form's Add button and its request handler.
@@ -62,10 +44,9 @@ pub(crate) fn can_add_cut(
     creates: &Creates,
     loads: &Loads,
     exports: &Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_add_cut()
+    can_apply(creates, loads, exports, sessions) && creates.can_add_cut()
 }
 
 /// Shared by the saved Fillet radius form's Apply button and its request handler.
@@ -73,10 +54,9 @@ pub(crate) fn can_apply_fillet_radius(
     creates: &Creates,
     loads: &Loads,
     exports: &Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_apply_fillet_radius()
+    can_apply(creates, loads, exports, sessions) && creates.can_apply_fillet_radius()
 }
 
 /// Shared by the Fillet creation form's Add button and its request handler.
@@ -84,10 +64,9 @@ pub(crate) fn can_add_fillet(
     creates: &Creates,
     loads: &Loads,
     exports: &Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_add_fillet()
+    can_apply(creates, loads, exports, sessions) && creates.can_add_fillet()
 }
 
 /// Shared by the saved Chamfer distance form's Apply button and its request handler.
@@ -95,10 +74,9 @@ pub(crate) fn can_apply_chamfer_distance(
     creates: &Creates,
     loads: &Loads,
     exports: &Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_apply_chamfer_distance()
+    can_apply(creates, loads, exports, sessions) && creates.can_apply_chamfer_distance()
 }
 
 /// Shared by the Chamfer creation form's Add button and its request handler.
@@ -106,10 +84,9 @@ pub(crate) fn can_add_chamfer(
     creates: &Creates,
     loads: &Loads,
     exports: &Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, edits, sessions) && creates.can_add_chamfer()
+    can_apply(creates, loads, exports, sessions) && creates.can_add_chamfer()
 }
 
 impl App {
@@ -119,13 +96,7 @@ impl App {
         expected: DocumentVersion,
         changes: Vec<EditChange>,
     ) {
-        if !allowed(
-            &self.creates,
-            &self.loads,
-            &self.exports,
-            &self.edits,
-            &self.sessions,
-        ) {
+        if !allowed(&self.creates, &self.loads, &self.exports, &self.sessions) {
             self.input.request_redraw();
             return;
         }
@@ -161,82 +132,6 @@ impl App {
             self.apply_expressions(can_keep_solids, request.expected, request.changes);
         }
     }
-
-    pub(crate) fn ask_where_to_edit(
-        &mut self,
-        form: Form,
-        source: PathBuf,
-        expected: DocumentVersion,
-        changes: Vec<EditChange>,
-    ) {
-        if refuse_unsaved_copy(&mut self.sessions)
-            || self.sessions.busy()
-            || self.edits.running()
-            || !crate::document_io_idle(&self.loads, &self.exports)
-        {
-            self.input.request_redraw();
-            return;
-        }
-        let name = match form {
-            Form::Cut => "cut.fcad",
-            Form::Fillet => "fillet.fcad",
-            Form::Chamfer => "chamfer.fcad",
-            Form::Radius => "edited-fillet.fcad",
-            Form::Distance => "edited-chamfer.fcad",
-        };
-        self.ask_file(
-            dialogs::Task::Edit(form, source, expected, changes),
-            &self.sessions.suggested_directory(),
-            Some(name.to_owned()),
-        );
-    }
-
-    pub(crate) fn start_edited_copy(
-        &mut self,
-        form: Form,
-        source: PathBuf,
-        expected: DocumentVersion,
-        changes: Vec<EditChange>,
-        destination: PathBuf,
-    ) {
-        let request = EditRequest {
-            source,
-            expected,
-            changes,
-            destination,
-        };
-        let proxy = self.proxy.clone();
-        self.edits
-            .start(request, move |request, generation, cancel| {
-                edits::spawn_edit(
-                    request.source,
-                    request.expected,
-                    request.changes,
-                    request.destination,
-                    cancel,
-                    move |result| {
-                        let event = match form {
-                            Form::Cut => AppEvent::SketchEdited { generation, result },
-                            Form::Fillet => AppEvent::SketchEdited { generation, result },
-                            Form::Chamfer => AppEvent::SketchEdited { generation, result },
-                            Form::Radius => AppEvent::FilletRadiusEdited { generation, result },
-                            Form::Distance => {
-                                AppEvent::ChamferDistanceEdited { generation, result }
-                            }
-                        };
-                        let _ = proxy.send_event(event);
-                    },
-                )
-            });
-        self.input.request_redraw();
-    }
-}
-
-pub(crate) fn refuse_unsaved_copy(sessions: &mut sessions::Sessions) -> bool {
-    if sessions.dirty() {
-        sessions.status = "Saving an edited copy is unavailable while the document has unsaved changes: Save or Undo them first.".to_owned();
-    }
-    sessions.dirty()
 }
 
 /// A length the way a drawing states one.

@@ -25,13 +25,13 @@ fn edit(w: &mut Window, object: ObjectId) -> egui::Context {
         w.scene.edit_source.as_ref().expect("accepted source"),
         object
     ));
-    editor.set_session(true, true, w.sessions.dirty());
+    editor.set_session(true, true);
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, editor, false);
     }
     let bytes = fs::read(&path).expect("accepted bytes");
-    click(&ctx, editor, "Apply radius");
+    click(&ctx, editor, "Apply");
     assert!(editor.take_apply_request().is_none());
     assert_eq!(fs::read(path).expect("untouched document"), bytes);
     ctx
@@ -206,7 +206,7 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
     enter(&ctx, editor, "End radius (mm):", "4");
     editor.set_selected(Some(Ok(edges[0].clone())));
     click(&ctx, editor, "Add selected edge");
-    click(&ctx, editor, "Add fillet");
+    click(&ctx, editor, "Apply");
     let request = editor.take_add_request().expect("owner judges two edges");
     let mut invalid = add(edge, 1., Some(variable(start, 4.)));
     if let EditChange::AddFeature {
@@ -235,7 +235,7 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
         description: String::new(),
     })));
     click(&ctx, editor, "Add selected edge");
-    click(&ctx, editor, "Add fillet");
+    click(&ctx, editor, "Apply");
     let req = editor.take_add_request().expect("corrected request");
     let mut expected = add(edge, 1., Some(variable(start, 4.)));
     if let EditChange::AddFeature { object, name, .. } = &mut expected {
@@ -289,7 +289,7 @@ fn native_saved_fillet_switches_ends_and_modes_like_cli() -> Result<()> {
         if i == 0 {
             enter(&ctx, editor, "End radius (mm):", "4");
         }
-        click(&ctx, editor, "Apply radius");
+        click(&ctx, editor, "Apply");
         let request = editor.take_apply_request().expect("changed radius");
         let expected = EditChange::SetFilletVariable {
             object: id(7),
@@ -335,10 +335,10 @@ fn native_edit_end_only_keeps_both_the_start_formula_and_reference() -> Result<(
     let editor = &mut w.creates.sketch.fillets;
     assert!(painted(&frame(&ctx, editor, false), "0.5 mm + 0.5 mm"));
     enter(&ctx, editor, "End radius (mm):", "3.000");
-    click(&ctx, editor, "Apply radius");
+    click(&ctx, editor, "Apply");
     assert!(editor.take_apply_request().is_none());
     enter(&ctx, editor, "End radius (mm):", "4");
-    click(&ctx, editor, "Apply radius");
+    click(&ctx, editor, "Apply");
     let req = editor.take_apply_request().expect("new end radius");
     let expected = EditChange::constant(id(7), ExpressionSlot::FilletEndRadius, 4.)?;
     assert_eq!(req.changes, std::slice::from_ref(&expected));
@@ -379,7 +379,7 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
     let ctx = egui::Context::default();
     let e = &mut Editor::default();
     assert!(e.begin_radius(&path, &source, selected.feature));
-    e.set_session(true, true, false);
+    e.set_session(true, true);
     for _ in 0..3 {
         frame(&ctx, e, false);
     }
@@ -397,7 +397,7 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
         description: String::new(),
     }));
     click(&ctx, e, "Use selected vertex");
-    click(&ctx, e, "Apply radius");
+    click(&ctx, e, "Apply");
     assert!(e.take_apply_request().is_none());
     assert_eq!(fs::read(&path)?, original);
     let other = EntityReference::new(ferritecad_document::ReferenceMeaning {
@@ -409,7 +409,7 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
         description: String::new(),
     }));
     click(&ctx, e, "Use selected vertex");
-    click(&ctx, e, "Apply radius");
+    click(&ctx, e, "Apply");
     let expected = EditChange::SetFilletVariable {
         object: selected.feature,
         variable: Some(VariableFillet {
@@ -420,12 +420,6 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
     assert_eq!(
         e.take_apply_request().expect("new start only").changes,
         std::slice::from_ref(&expected)
-    );
-    click(&ctx, e, "Confirm draft number");
-    click(&ctx, e, "Save radius copy…");
-    assert_eq!(
-        e.take_radius_request().expect("confirmed copy").changes,
-        [expected]
     );
     Ok(())
 }
@@ -488,11 +482,11 @@ fn preview_fillet_refusal_recovers_then_cancel_and_apply() -> ferritecad_types::
     assert_eq!(plain.sessions.outcome().saved(), **refusal);
     assert!(w.sessions.shown_preview().is_none());
     ui.type_value(&mut w, "12", "3");
-    cancel_using(&mut w, &mut ui, "Cancel fillet draft");
+    cancel_using(&mut w, &mut ui, "Cancel");
     start(&mut w);
     ui.type_beside(&mut w, "Radius (mm):", "3");
     let three = compute(&mut w, &mut ui).expect("3 mm");
-    ui.press(&mut w, "Add fillet", true);
+    ui.press(&mut w, "Apply", true);
     let req = w.creates.sketch.fillets.take_add_request().expect("add");
     assert_eq!(
         w.sessions.shown_preview().expect("shown").changes,
@@ -535,7 +529,7 @@ fn preview_chamfer_cancel() -> ferritecad_types::Result<()> {
     ));
     let mut ui = crate::sketch_mode::tests::widgets::Ui::new(&mut w);
     ui.type_beside(&mut w, "Distance (mm):", "2");
-    crate::sessions::preview::tests::cancel_using(&mut w, &mut ui, "Cancel chamfer draft");
+    crate::sessions::preview::tests::cancel_using(&mut w, &mut ui, "Cancel");
     Ok(())
 }
 
@@ -562,6 +556,6 @@ fn preview_variable_end_radius_cancel() -> Result<()> {
     ));
     let mut ui = crate::sketch_mode::tests::widgets::Ui::new(&mut w);
     ui.type_value(&mut w, "3", "4");
-    crate::sessions::preview::tests::cancel_using(&mut w, &mut ui, "Cancel radius draft");
+    crate::sessions::preview::tests::cancel_using(&mut w, &mut ui, "Cancel");
     Ok(())
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! §30G: real widgets using the handler's production predicate.
 use super::*;
-use crate::{Loads, can_apply_fillet_radius, creates, edits, exports, sessions};
+use crate::{Loads, can_apply_fillet_radius, creates, exports, sessions};
 
 pub(crate) fn fixture(count: usize) -> (tempfile::TempDir, PathBuf, ExtrudeEditSource) {
     let spec = [
@@ -68,16 +68,10 @@ pub(crate) fn selected(reading: &ExtrudeEditSource, index: usize) -> Selected {
 }
 
 fn ready(c: &creates::Creates, s: &sessions::Sessions) -> bool {
-    can_apply_fillet_radius(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    )
+    can_apply_fillet_radius(c, &Loads::default(), &exports::Exports::default(), s)
 }
 fn tell(c: &mut creates::Creates, s: &sessions::Sessions) {
-    c.sketch.fillets.set_session(true, ready(c, s), s.dirty());
+    c.sketch.fillets.set_session(true, ready(c, s));
 }
 fn opened(path: &Path) -> sessions::Sessions {
     let mut s = sessions::Sessions::default();
@@ -100,7 +94,7 @@ pub(crate) fn typed_radius(
         frame(&ctx, &mut c.sketch.fillets, false);
     }
     enter(&ctx, &mut c.sketch.fillets, "New radius (mm):", value);
-    click(&ctx, &mut c.sketch.fillets, "Apply radius");
+    click(&ctx, &mut c.sketch.fillets, "Apply");
     let r = c
         .sketch
         .fillets
@@ -132,7 +126,7 @@ pub(crate) fn visible_outcome(
 }
 
 #[test]
-fn radius_current_text_confirmation_noop_clean_copy_and_add_exclusion() {
+fn radius_current_text_noop_and_add_exclusion() {
     let (_root, path, reading) = fixture(1);
     let original = std::fs::read(&path).expect("original");
     let s = opened(&path);
@@ -148,56 +142,22 @@ fn radius_current_text_confirmation_noop_clean_copy_and_add_exclusion() {
     let mut c = creates::Creates::default();
     c.sketch = form;
     let e = &mut c.sketch.fillets;
-    assert!(e.radius.as_ref().expect("draft").applied.is_none());
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, e, false);
     }
-    click(&ctx, e, "Confirm draft number");
     assert!(e.take_apply_request().is_none());
-    click(&ctx, e, "Save radius copy…");
-    assert_eq!(
-        e.take_radius_request().expect("clean copy").changes[0]
-            .expression()
-            .expect("expression")
-            .value(),
-        3.125
-    );
-    let mut dialogs = crate::dialogs::Dialogs::default();
-    let mut input = crate::ViewportInput::new();
-    assert_eq!(
-        dialogs.receive(
-            crate::dialogs::Action::Edit,
-            crate::dialogs::Outcome::Cancelled,
-            &mut input,
-            s.private_directory()
-        ),
-        None,
-    );
     assert!(e.editing_radius());
     assert_eq!(e.radius.as_ref().expect("draft").typed, "3.12500");
     assert_eq!(std::fs::read(&path).expect("same source"), original);
     enter(&ctx, e, "New radius (mm):", "2.375000");
-    click(&ctx, e, "Apply radius");
+    click(&ctx, e, "Apply");
     assert!(e.take_apply_request().is_none());
     assert!(painted(&frame(&ctx, e, false), "nothing to apply"));
-    // CLI copy confirmation is still meaningful for the same numeric radius.
-    click(&ctx, e, "Confirm draft number");
-    click(&ctx, e, "Save radius copy…");
-    assert_eq!(
-        e.take_radius_request().expect("no-op copy").changes[0]
-            .expression()
-            .expect("expression")
-            .value(),
-        2.375
-    );
     e.dismiss();
     assert!(e.begin(&path, &reading, chosen.body));
     assert!(!ready(&c, &s), "Add has no session Apply");
-    assert!(!painted(
-        &frame(&ctx, &mut c.sketch.fillets, false),
-        "Apply radius"
-    ));
+    assert!(c.sketch.fillets.adding());
 }
 
 #[test]
@@ -211,10 +171,9 @@ fn radius_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
     for _ in 0..3 {
         frame(&ctx, &mut c.sketch.fillets, false);
     }
-    for mode in 0..5 {
+    for mode in 0..4 {
         let mut loads = Loads::default();
         let mut ex = exports::Exports::default();
-        let mut ed = edits::Edits::default();
         let mut generation = None;
         match mode {
             0 => {
@@ -239,9 +198,6 @@ fn radius_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
                 )
                 .expect("export");
             }
-            3 => {
-                crate::edits::tests::start_copy(&mut ed, &path, &reading);
-            }
             _ => {
                 let form = std::mem::take(&mut c.sketch);
                 assert!(creates::open_form(
@@ -251,10 +207,10 @@ fn radius_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
                 c.sketch = form;
             }
         }
-        let available = can_apply_fillet_radius(&c, &loads, &ex, &ed, &s);
+        let available = can_apply_fillet_radius(&c, &loads, &ex, &s);
         assert!(!available, "busy mode {mode}");
-        c.sketch.fillets.set_session(true, available, s.dirty());
-        click(&ctx, &mut c.sketch.fillets, "Apply radius");
+        c.sketch.fillets.set_session(true, available);
+        click(&ctx, &mut c.sketch.fillets, "Apply");
         assert!(c.sketch.fillets.take_apply_request().is_none());
         if let Some(g) = generation {
             s.cancel();
@@ -363,16 +319,12 @@ fn radius_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
     }
     for text in ["banana", "0", "inf"] {
         enter(&ctx, e, "New radius (mm):", text);
-        click(&ctx, e, "Apply radius");
+        click(&ctx, e, "Apply");
         assert!(e.take_apply_request().is_none());
         assert_eq!(e.radius.as_ref().expect("draft").typed, text);
     }
     enter(&ctx, e, "New radius (mm):", "3.125");
-    click(&ctx, e, "Confirm draft number");
-    click(&ctx, e, "Save radius copy…");
-    assert!(e.take_radius_request().is_none());
-    assert!(painted(&frame(&ctx, e, false), "unsaved changes"));
-    click(&ctx, e, "Apply radius");
+    click(&ctx, e, "Apply");
     let request = e
         .take_apply_request()
         .expect("dirty document permits Apply");
@@ -388,5 +340,5 @@ fn radius_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
     assert_eq!(std::fs::read(&path).expect("source"), original);
     c.sketch.finish_session_change();
     assert!(!c.sketch.active());
-    assert_eq!(c.sketch.fillets.session(), (true, true, true));
+    assert_eq!(c.sketch.fillets.session(), (true, true));
 }

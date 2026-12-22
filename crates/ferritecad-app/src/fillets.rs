@@ -2,6 +2,7 @@
 //! Draft fields over stored geometry; the shared transaction judges Apply.
 mod variable;
 use crate::feature_facts::{EdgeChoice as FilletChoice, PickedEdge, PickedEntity};
+use crate::operation::{Action, Panel, message};
 use crate::sketch_facts::Source as ExtrudeEditSource;
 use crate::sweeps::SavedNumber;
 use ferritecad_document::{DocumentVersion, ExpressionSlotValue};
@@ -30,8 +31,7 @@ struct Draft {
     version: DocumentVersion,
     choice: FilletChoice,
     typed: Typed,
-    /// The last selection and radius a confirmed Apply accepted.
-    applied: Option<Typed>,
+    /// The last selection and radius Apply accepted.
     refusal: Option<String>,
 }
 
@@ -69,7 +69,6 @@ struct RadiusDraft {
     labels: crate::edge_selection::Labels,
     typed: String,
     variable: Variable,
-    applied: Option<(String, Variable)>,
     refusal: Option<String>,
 }
 
@@ -122,9 +121,7 @@ pub(crate) struct Editor {
     selected: Option<std::result::Result<PickedEdge, String>>,
     vertex: Option<std::result::Result<PickedEntity, String>>,
     draft: Option<Draft>,
-    pending: Option<EditRequest>,
     radius: Option<RadiusDraft>,
-    pending_radius: Option<EditRequest>,
     pending_apply: Option<EditRequest>,
     /// §30J: the new Fillet the Add form asked to add to the open document.
     pending_add: Option<EditRequest>,
@@ -132,7 +129,6 @@ pub(crate) struct Editor {
     can_add: bool,
     can_begin_radius: bool,
     can_apply: bool,
-    unsaved: bool,
     outcome: crate::sessions::Outcome<String>,
     dismissed: bool,
 }
@@ -172,14 +168,8 @@ impl Editor {
         let availability = self.session();
         let add = self.can_add;
         *self = Self::default();
-        self.set_session(availability.0, availability.1, availability.2);
+        self.set_session(availability.0, availability.1);
         self.can_add = add;
-    }
-    pub(crate) fn take_request(&mut self) -> Option<EditRequest> {
-        self.pending.take()
-    }
-    pub(crate) fn take_radius_request(&mut self) -> Option<EditRequest> {
-        self.pending_radius.take()
     }
 
     pub(crate) fn editing_radius(&self) -> bool {
@@ -200,13 +190,12 @@ impl Editor {
     pub(crate) fn take_add_request(&mut self) -> Option<EditRequest> {
         self.pending_add.take()
     }
-    pub(crate) fn set_session(&mut self, can_begin: bool, can_apply: bool, unsaved: bool) {
+    pub(crate) fn set_session(&mut self, can_begin: bool, can_apply: bool) {
         self.can_begin_radius = can_begin;
         self.can_apply = can_apply;
-        self.unsaved = unsaved;
     }
-    pub(crate) fn session(&self) -> (bool, bool, bool) {
-        (self.can_begin_radius, self.can_apply, self.unsaved)
+    pub(crate) fn session(&self) -> (bool, bool) {
+        (self.can_begin_radius, self.can_apply)
     }
     pub(crate) fn set_outcome(&mut self, outcome: crate::sessions::Outcome<&str>) {
         if self.outcome.text != outcome.text {
@@ -250,7 +239,6 @@ impl Editor {
             version: source.version,
             typed: choice.expression.value().to_string(),
             choice: choice.clone(),
-            applied: None,
             refusal: None,
         });
         true
@@ -295,7 +283,6 @@ impl Editor {
             version: source.version,
             choice: choice.clone(),
             typed,
-            applied: None,
             refusal: None,
         });
         true
@@ -347,137 +334,76 @@ impl Editor {
         let Some(draft) = &mut self.radius else {
             return;
         };
-        let mut cancel = false;
-        crate::form_window(ui, "Edit Fillet radius")
-            .default_width(600.)
-            .resizable(false)
-            .show(ui.ctx(), |ui| {
-                ui.label("The Fillet keeps its saved edges.");
-                ui.small(format!(
-                    "Fillet {} · {}",
-                    draft.choice.object,
-                    crate::sessions::shown_as(&draft.source)
+        let panel = Panel::fields(ui, "Edit Fillet radius", running, |ui| {
+            ui.small(format!(
+                "Saved value {} mm",
+                draft.choice.expression.value()
+            ));
+            if let Some(formula) = number(&draft.choice.expression).formula() {
+                ui.label(format!(
+                    "Radius is the expression '{formula}'; change it in Parameters."
                 ));
-                ui.small(format!(
-                    "Saved value {} mm",
-                    draft.choice.expression.value()
-                ));
-                ui.add_enabled_ui(!running, |ui| {
-                    if ui.button("Cancel radius draft").clicked() {
-                        cancel = true;
-                    }
-                    if let Some(formula) = number(&draft.choice.expression).formula() {
-                        ui.label(format!(
-                            "Radius is the expression '{formula}'; change it in Parameters."
-                        ));
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.label("New radius (mm):");
-                            if ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut draft.typed)
-                                        .id_salt("fillet-new-radius")
-                                        .char_limit(32)
-                                        .desired_width(110.),
-                                )
-                                .changed()
-                            {
-                                draft.refusal = None;
-                                self.dismissed = true;
-                            }
-                        });
-                    }
-                    if draft.variable.draw(
-                        ui,
-                        self.vertex.as_ref(),
-                        &draft.labels,
-                        draft.saved.as_ref(),
-                        &mut draft.refusal,
-                    ) {
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label("New radius (mm):");
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut draft.typed)
+                                .id_salt("fillet-new-radius")
+                                .char_limit(32)
+                                .desired_width(110.),
+                        )
+                        .changed()
+                    {
+                        draft.refusal = None;
                         self.dismissed = true;
                     }
-                    let valid = draft.changes();
-                    let differs = valid.as_ref().is_ok_and(|changes| !changes.is_empty());
-                    if ui
-                        .add_enabled(self.can_apply && differs, egui::Button::new("Apply radius"))
-                        .clicked()
-                    {
-                        self.dismissed = false;
-                        self.pending_apply =
-                            Some(draft.request(valid.as_ref().expect("valid draft").clone()));
-                    }
-                    if let Err(error) = &valid {
-                        if draft.variable.complete() && !draft.typed.trim().is_empty() {
-                            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
-                        }
-                    } else if !differs {
-                        ui.small("This is the stored radius: there is nothing to apply.");
-                    }
-                    if ui.button("Confirm draft number").clicked() {
-                        match &valid {
-                            Ok(_) => {
-                                draft.applied = Some((draft.typed.clone(), draft.variable.clone()));
-                                draft.refusal = None;
-                            }
-                            Err(error) => draft.refusal = Some(error.to_string()),
-                        }
-                    }
-                    if let Some(refusal) = &draft.refusal {
-                        egui::ScrollArea::vertical()
-                            .id_salt("fillet-radius-refusal")
-                            .max_height(72.)
-                            .show(ui, |ui| {
-                                ui.colored_label(ui.visuals().error_fg_color, refusal);
-                            });
-                    }
-                    let confirmed = draft.applied.as_ref().is_some_and(|(radius, variable)| {
-                        *radius == draft.typed && *variable == draft.variable
-                    });
-                    if let (true, Ok(mut changes)) = (confirmed, valid) {
-                        ui.small("Ready to save the confirmed radii.");
-                        // A confirmed, unchanged literal can still be saved as a copy.
-                        if changes.is_empty() && draft.choice.refusal.is_none() {
-                            changes.push(EditChange::SetExpression {
-                                object: draft.choice.object,
-                                slot: ExpressionSlot::FilletRadius,
-                                expression: draft.choice.expression.clone(),
-                            });
-                        }
-                        if ui
-                            .add_enabled(
-                                !self.unsaved && !changes.is_empty(),
-                                egui::Button::new("Save radius copy…"),
-                            )
-                            .clicked()
-                        {
-                            self.pending_radius = Some(draft.request(changes));
-                        }
-                    } else {
-                        ui.small("Confirm the draft number before saving a copy.");
-                    }
                 });
-                if draft.variable.enabled {
-                    ui.small(
-                        "To pick a hidden endpoint, roll back to the preceding feature first.",
-                    );
+            }
+            if draft.variable.draw(
+                ui,
+                self.vertex.as_ref(),
+                &draft.labels,
+                draft.saved.as_ref(),
+                &mut draft.refusal,
+            ) {
+                self.dismissed = true;
+            }
+
+            if draft.variable.enabled {
+                ui.small("To pick a hidden endpoint, roll back to the preceding feature first.");
+            }
+        });
+        let valid = draft.changes();
+        let differs = valid.as_ref().is_ok_and(|v| !v.is_empty());
+        let action = panel.finish(
+            ui,
+            preview,
+            draft.version,
+            &valid,
+            self.can_apply && differs,
+            |ui| {
+                if let Err(error) = &valid {
+                    if draft.variable.complete() && !draft.typed.trim().is_empty() {
+                        ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                    }
+                } else if !differs {
+                    ui.small("This is the stored radius: there is nothing to apply.");
                 }
-                preview.changes(ui, draft.version, draft.changes());
-                if !self.outcome.text.is_empty() && !self.dismissed {
-                    self.outcome.draw(ui, "Document: ");
-                }
-                ui.small("Apply changes this document; the file on disk changes only on Save.");
-                if self.unsaved {
-                    ui.small(
-                        "Saving a copy is unavailable while the document has unsaved changes: \
-                         Save or Undo them first.",
-                    );
-                }
-                if running {
-                    ui.label("Working… Draft retained until acceptance. Cancel job in toolbar.");
-                }
-            });
-        if cancel {
-            self.dismiss();
+                message(
+                    ui,
+                    draft.refusal.as_deref(),
+                    (!self.dismissed).then_some(&self.outcome),
+                );
+            },
+        );
+        match action {
+            Action::Apply => {
+                self.dismissed = false;
+                self.pending_apply = Some(draft.request(valid.expect("validated radius")));
+            }
+            Action::Cancel => self.dismiss(),
+            Action::None => {}
         }
     }
 
@@ -494,171 +420,78 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
-        let mut cancel = false;
-        crate::form_window(ui, "Fillet selected edges")
-            .default_width(600.)
-            .resizable(false)
-            .show(ui.ctx(), |ui| {
-                ui.label("Select an edge in the viewport, then add it to this list.");
-                ui.small(format!(
-                    "Body {} · {}",
-                    draft.body_label,
-                    crate::sessions::shown_as(&draft.source)
-                ));
-                ui.add_enabled_ui(!running, |ui| {
-                    if ui.button("Cancel fillet draft").clicked() {
-                        cancel = true;
-                    }
-                    if egui::ScrollArea::vertical()
-                        .id_salt("fillet edges")
-                        .max_height(150.)
-                        .show(ui, |ui| {
-                            crate::edge_selection::draw(
-                                ui,
-                                crate::edge_selection::Kind::Edge,
-                                &mut draft.typed.edges,
-                                self.selected.as_ref(),
-                                &mut draft.refusal,
-                                &draft.labels,
-                            )
-                        })
-                        .inner
-                    {
-                        self.dismissed = true;
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label("Radius (mm):");
-                        if ui
-                            .add(
-                                egui::TextEdit::singleline(&mut draft.typed.radius)
-                                    .id_salt("fillet-radius")
-                                    .char_limit(32)
-                                    .desired_width(110.),
-                            )
-                            .changed()
-                        {
-                            draft.refusal = None;
-                            self.dismissed = true;
-                        }
-                    });
-                    if draft.typed.variable.draw(
-                        ui,
-                        self.vertex.as_ref(),
-                        &draft.labels,
-                        None,
-                        &mut draft.refusal,
-                    ) {
-                        self.dismissed = true;
-                    }
-                    let valid = draft.fillet(&draft.typed);
-                    if ui
-                        .add_enabled(
-                            self.can_add && valid.is_ok(),
-                            egui::Button::new("Add fillet"),
-                        )
-                        .clicked()
-                    {
-                        self.dismissed = false;
-                        self.pending_add = Some(EditRequest {
-                            source: draft.source.clone(),
-                            expected: draft.version,
-                            changes: valid.as_ref().expect("validated draft").clone(),
-                            destination: PathBuf::new(),
-                        });
-                    }
-                    if !draft.typed.radius.trim().is_empty()
-                        && draft.typed.variable.complete()
-                        && let Err(error) = &valid
-                    {
-                        ui.colored_label(ui.visuals().error_fg_color, error.to_string());
-                    }
-                    if ui.button("Confirm draft edge and radius").clicked() {
-                        match &valid {
-                            Ok(_) => {
-                                draft.applied = Some(draft.typed.clone());
-                                draft.refusal = None;
-                            }
-                            Err(error) => draft.refusal = Some(error.to_string()),
-                        }
-                    }
-                    if let Some(refusal) = &draft.refusal {
-                        egui::ScrollArea::vertical()
-                            .id_salt("fillet-refusal")
-                            .max_height(72.)
-                            .show(ui, |ui| {
-                                ui.colored_label(ui.visuals().error_fg_color, refusal);
-                            });
-                    }
-                    if draft.applied.as_ref() == Some(&draft.typed)
-                        && let Ok(changes) = valid
-                    {
-                        ui.small(format!(
-                            "Ready: {} edge reference(s), {} mm",
-                            draft.typed.edges.len(),
-                            draft.typed.radius
-                        ));
-                        if ui
-                            .add_enabled(!self.unsaved, egui::Button::new("Save fillet copy…"))
-                            .clicked()
-                        {
-                            self.pending = Some(EditRequest {
-                                source: draft.source.clone(),
-                                expected: draft.version,
-                                changes,
-                                destination: PathBuf::new(),
-                            });
-                        }
-                    } else {
-                        ui.small("Confirm the draft edge and radius before saving a copy.");
-                    }
-                });
-                preview.changes(ui, draft.version, draft.fillet(&draft.typed));
-                if !self.outcome.text.is_empty() && !self.dismissed {
-                    self.outcome.draw(ui, "Document: ");
-                }
-                if self.unsaved {
-                    ui.small(
-                        "Saving a copy is unavailable while the document has unsaved changes: \
-                         Save or Undo them first.",
-                    );
-                }
-                ui.small(
-                    "This document changes with Add fillet; the file on disk changes only on Save.",
-                );
-                if running {
-                    ui.label(
-                        "Working… Draft retained until publication or acceptance. Cancel job in \
-                         toolbar.",
-                    );
+        let panel = Panel::fields(ui, "Fillet selected edges", running, |ui| {
+            ui.label(format!("Body {}", draft.body_label));
+            if crate::edge_selection::draw(
+                ui,
+                crate::edge_selection::Kind::Edge,
+                &mut draft.typed.edges,
+                self.selected.as_ref(),
+                &mut draft.refusal,
+                &draft.labels,
+            ) {
+                self.dismissed = true;
+            }
+            ui.horizontal(|ui| {
+                ui.label("Radius (mm):");
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut draft.typed.radius)
+                            .id_salt("fillet-radius")
+                            .char_limit(32)
+                            .desired_width(110.),
+                    )
+                    .changed()
+                {
+                    draft.refusal = None;
+                    self.dismissed = true;
                 }
             });
-        if cancel {
-            self.dismiss();
-        }
-    }
-}
-
-/// §28B's completion, through exactly the same two steps and retention as
-/// the Fillet's own.
-pub(crate) fn finish_fillet_radius(
-    editor: &mut crate::sketch::Editor,
-    edits: &mut crate::edits::Edits,
-    generation: u64,
-    result: Result<ferritecad_jobs::EditedDocument>,
-) -> Option<PathBuf> {
-    if edits.accepts(generation) {
-        match &result {
-            Ok(saved) => editor.draft_published(&saved.destination),
-            // §28H: the refusal is shown in the form it came from as well as
-            // in the status line behind it; the draft is kept.
-            Err(error) => {
-                if let Some(draft) = editor.fillets.radius.as_mut() {
-                    draft.refusal = Some(format!("Could not save: {error}"));
-                }
+            if draft.typed.variable.draw(
+                ui,
+                self.vertex.as_ref(),
+                &draft.labels,
+                None,
+                &mut draft.refusal,
+            ) {
+                self.dismissed = true;
             }
+        });
+        let valid = draft.fillet(&draft.typed);
+        let action = panel.finish(
+            ui,
+            preview,
+            draft.version,
+            &valid,
+            self.can_add && valid.is_ok(),
+            |ui| {
+                if !draft.typed.radius.trim().is_empty()
+                    && draft.typed.variable.complete()
+                    && let Err(error) = &valid
+                {
+                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                }
+                message(
+                    ui,
+                    draft.refusal.as_deref(),
+                    (!self.dismissed).then_some(&self.outcome),
+                );
+            },
+        );
+        match action {
+            Action::Apply => {
+                self.dismissed = false;
+                self.pending_add = Some(EditRequest {
+                    source: draft.source.clone(),
+                    expected: draft.version,
+                    changes: valid.expect("validated draft"),
+                    destination: PathBuf::new(),
+                });
+            }
+            Action::Cancel => self.dismiss(),
+            Action::None => {}
         }
     }
-    edits.finish(generation, result)
 }
 
 #[cfg(test)]
@@ -995,8 +828,7 @@ pub(crate) mod tests {
 
     /// §28B: the plate of [`plate`], with a §28A Fillet on its (33, 3.25)
     /// corner written by the shipped preparation and writer, and no kernel.
-    /// The shared copy-worker tests use it too.
-    /// A radius edit mints nothing: the worker's copy and the command line's
+    /// A radius edit mints nothing: the saved model and the command line's
     /// are the same cells but for the stamp, and the exports the same bytes.
     pub(crate) fn same_radius_publication(path: &Path, ui: &Path, peer: &Path) {
         let (ui, peer) = (ui.to_path_buf(), peer.to_path_buf());
@@ -1088,9 +920,9 @@ pub(crate) mod tests {
             frame(&ctx, &mut e, false);
         }
         enter(&ctx, &mut e, "New radius (mm):", "1.1875");
-        click(&ctx, &mut e, "Confirm draft number");
-        click(&ctx, &mut e, "Save radius copy…");
-        let mut request = e.take_radius_request().expect("widget request");
+        e.set_session(true, true);
+        click(&ctx, &mut e, "Apply");
+        let mut request = e.take_apply_request().expect("widget request");
         let radius = request.changes[0]
             .expression()
             .expect("numeric form contains an expression change")
@@ -1099,53 +931,8 @@ pub(crate) mod tests {
 
         let ui = root.path().join("worker.fcad");
         request.destination = ui.clone();
-        let mut edits = crate::edits::Edits::default();
-        let (tx, rx) = std::sync::mpsc::channel();
-        edits
-            .start(request, move |r, g, c| {
-                crate::edits::spawn_edit(
-                    r.source,
-                    r.expected,
-                    r.changes,
-                    r.destination,
-                    c,
-                    move |result| tx.send((g, result)).expect("reply"),
-                )
-            })
-            .expect("worker");
-        let (generation, result) = rx
-            .recv_timeout(std::time::Duration::from_secs(120))
-            .expect("worker response");
-        assert!(result.as_ref().expect("published").rebuild.all_built());
-        let mut editor = crate::sketch::Editor::default();
-        editor.fillets = e;
-        assert_eq!(
-            finish_fillet_radius(&mut editor, &mut edits, generation, result),
-            Some(ui.clone()),
-            "publication goes to the ordinary async Open"
-        );
-        assert!(!editor.active());
-        editor.draft_load_finished(&path, false);
-        assert!(
-            !editor.active(),
-            "an unrelated load cannot restore the draft"
-        );
-        editor.draft_load_finished(&ui, false);
-        let restored = editor
-            .fillets
-            .radius
-            .as_ref()
-            .expect("restored radius draft");
-        assert_eq!(restored.typed, "1.1875");
-        assert_eq!(
-            restored.applied.as_ref().map(|(text, _)| text.as_str()),
-            Some("1.1875")
-        );
-        assert!(editor.fillets.active(), "a refused Open restores the draft");
-        editor.draft_published(&ui);
-        editor.draft_load_finished(&ui, true);
-        assert!(!editor.active());
-
+        assert!(crate::apply_tests::apply_and_save(request));
+        assert!(e.active(), "the form waits for the new picture");
         let input = root.path().join("request.json");
         std::fs::write(
             &input,
@@ -1225,44 +1012,14 @@ pub(crate) mod tests {
             frame(&ctx, &mut e, false);
         }
         enter(&ctx, &mut e, "New radius (mm):", "4.8125");
-        click(&ctx, &mut e, "Confirm draft number");
-        click(&ctx, &mut e, "Save radius copy…");
-        let mut request = e.take_radius_request().expect("widget request");
+        e.set_session(true, true);
+        click(&ctx, &mut e, "Apply");
+        let mut request = e.take_apply_request().expect("widget request");
         assert_eq!(request.changes[0].object(), feature);
         let ui = root.path().join("worker.fcad");
         request.destination = ui.clone();
-        let mut edits = crate::edits::Edits::default();
-        let (tx, rx) = std::sync::mpsc::channel();
-        edits
-            .start(request, move |r, g, c| {
-                crate::edits::spawn_edit(
-                    r.source,
-                    r.expected,
-                    r.changes,
-                    r.destination,
-                    c,
-                    move |result| tx.send((g, result)).expect("reply"),
-                )
-            })
-            .expect("worker");
-        let (generation, result) = rx
-            .recv_timeout(std::time::Duration::from_secs(120))
-            .expect("worker response");
-        assert!(result.as_ref().expect("published").rebuild.all_built());
-
-        let mut editor = crate::sketch::Editor::default();
-        editor.fillets = e;
-        assert_eq!(
-            finish_fillet_radius(&mut editor, &mut edits, generation, result),
-            Some(ui.clone()),
-            "publication goes to the ordinary async Open"
-        );
-        editor.draft_load_finished(&ui, false);
-        assert!(editor.fillets.active(), "a refused Open restores the draft");
-        editor.draft_published(&ui);
-        editor.draft_load_finished(&ui, true);
-        assert!(!editor.active());
-
+        assert!(crate::apply_tests::apply_and_save(request));
+        assert!(e.active(), "the form waits for the new picture");
         let input = root.path().join("request.json");
         std::fs::write(&input, format!(r#"{{"request_version":1,"changes":[{{"kind":"set_expression","object":"{feature}","slot":{{"kind":"fillet_radius"}},"value":4.8125,"unit":"mm"}}]}}"#)).expect("input");
         let peer = root.path().join("peer.fcad");

@@ -80,19 +80,6 @@ impl Editor {
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
-    pub(crate) fn preview(
-        &self,
-    ) -> Option<ferritecad_types::Result<crate::sessions::preview::Request>> {
-        let form = self.form.as_ref()?;
-        Some(
-            form.draft
-                .changes(&form.objects)
-                .map(|changes| crate::sessions::preview::Request {
-                    expected: form.version,
-                    changes,
-                }),
-        )
-    }
     pub(crate) fn take_request(&mut self) -> Option<EditRequest> {
         self.pending.take()
     }
@@ -216,12 +203,11 @@ impl Editor {
         ui: &mut egui::Ui,
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
+        preview: &mut crate::sketch::Preview,
     ) {
         let Some(form) = &mut self.form else { return };
-        ui.heading(&form.heading);
-        let mut requested = None;
-        let mut cancel = false;
-        ui.add_enabled_ui(!running, |ui| {
+        use crate::operation::{Action, Panel, message};
+        let panel = Panel::fields(ui, &form.heading, running, |ui| {
             let draft = &mut form.draft;
             if let Some((profile, body)) = &form.links {
                 if let Some(profile) = profile {
@@ -396,32 +382,38 @@ impl Editor {
                     ui.label(format!("The saved choice of {count} {noun} is kept."));
                 }
             }
-            let changes = saved.map(|_| draft.changes(&form.objects));
-            let unchanged = matches!(&changes, Some(Ok(changes)) if changes.is_empty());
-            if unchanged {
-                ui.label(format!(
-                    "The form matches the saved {}: there is nothing to apply.",
-                    draft.kind.label()
-                ));
-            }
-            #[cfg(test)]
-            crate::interface_frame::tests::reveal(ui, "sweep actions");
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(self.can_apply && !unchanged, egui::Button::new("Apply"))
-                    .clicked()
-                {
-                    requested = Some(changes.unwrap_or_else(|| draft.changes(&form.objects)));
-                }
-                cancel = ui.button("Cancel").clicked();
-            });
         });
-        ui.label(&form.problem);
-        outcome.draw(ui, "");
-        if let Some(changes) = requested {
-            match changes {
+        let changes = form.draft.changes(&form.objects);
+        let unchanged = matches!(&changes, Ok(c) if c.is_empty());
+        if unchanged {
+            ui.small(format!(
+                "The form matches the saved {}: there is nothing to apply.",
+                form.draft.kind.label()
+            ));
+        }
+        #[cfg(test)]
+        crate::interface_frame::tests::reveal(ui, "sweep actions");
+        let action = panel.finish(
+            ui,
+            preview,
+            form.version,
+            &changes,
+            self.can_apply && !unchanged,
+            |ui| {
+                let problem = (!form.problem.is_empty()).then_some(form.problem.as_str());
+                if problem.is_none()
+                    && let Err(error) = &changes
+                {
+                    ui.label(format!("Preview unavailable: {error}"));
+                }
+                message(ui, problem, Some(&outcome));
+            },
+        );
+        match action {
+            Action::Apply => match changes {
                 Ok(changes) => {
                     form.problem.clear();
+
                     self.pending = Some(EditRequest {
                         source: form.path.clone(),
                         expected: form.version,
@@ -430,10 +422,9 @@ impl Editor {
                     });
                 }
                 Err(error) => form.problem = error.to_string(),
-            }
-        }
-        if cancel {
-            *self = Self::default();
+            },
+            Action::Cancel => *self = Self::default(),
+            Action::None => {}
         }
     }
 }

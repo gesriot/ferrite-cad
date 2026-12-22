@@ -38,7 +38,6 @@ fn open_action(w: &mut Window, asked: ModelAction) -> bool {
             &reading,
             &w.scene.sketches,
             &mut w.creates,
-            &w.edits,
             &w.sessions,
             &w.tabs,
             &Loads::default(),
@@ -132,21 +131,18 @@ fn accepted_snapshot_tab_identity_stale_actions_and_form_history_are_preserved()
     );
     let action = choose(&mut w, early, ModelEdit::Cut);
     assert!(open_action(&mut w, action));
-    // Exercise the existing form's real request Undo/Redo while navigation
-    // changes. Opening another editor is refused without touching its fields.
-    w.creates.sketch.cuts.set_session(true, true, false);
+    // Opening another editor must not change the current fields.
+    w.creates.sketch.cuts.set_session(true, true);
     let ctx = egui::Context::default();
     for _ in 0..3 {
         crate::cuts::tests::frame(&ctx, &mut w.creates.sketch.cuts, false);
     }
     crate::cuts::tests::enter_field(&ctx, &mut w.creates.sketch.cuts, "Radius (mm):", "1.625");
-    crate::cuts::tests::click(&ctx, &mut w.creates.sketch.cuts, "Confirm draft numbers");
     let before = crate::cuts::tests::session_apply::draft_state(&w.creates.sketch);
     let other = choose(&mut w, saved.base_feature, ModelEdit::EditExtrude);
     assert!(
         availability(
             &w.creates,
-            &w.edits,
             &w.sessions,
             &w.tabs,
             &Loads::default(),
@@ -162,17 +158,7 @@ fn accepted_snapshot_tab_identity_stale_actions_and_form_history_are_preserved()
         crate::cuts::tests::session_apply::draft_state(&w.creates.sketch),
         before
     );
-    crate::cuts::tests::click(&ctx, &mut w.creates.sketch.cuts, "Undo");
-    assert_ne!(
-        crate::cuts::tests::session_apply::draft_state(&w.creates.sketch),
-        before
-    );
-    crate::cuts::tests::click(&ctx, &mut w.creates.sketch.cuts, "Redo");
-    assert_eq!(
-        crate::cuts::tests::session_apply::draft_state(&w.creates.sketch),
-        before
-    );
-    crate::cuts::tests::click(&ctx, &mut w.creates.sketch.cuts, "Apply cut");
+    crate::cuts::tests::click(&ctx, &mut w.creates.sketch.cuts, "Apply");
     assert_eq!(
         w.creates
             .sketch
@@ -280,7 +266,6 @@ fn navigation_open_uses_one_foreground_gesture_and_new_refusal() {
     assert!(
         availability(
             &w.creates,
-            &w.edits,
             &w.sessions,
             &w.tabs,
             &loads,
@@ -416,16 +401,15 @@ fn native_early_cut_navigation_apply_history_save_matches_existing_cli() {
         &w.creates,
         &Loads::default(),
         &Exports::default(),
-        &w.edits,
         &w.sessions,
     );
-    w.creates.sketch.cuts.set_session(true, ready, false);
+    w.creates.sketch.cuts.set_session(true, ready);
     let ctx = egui::Context::default();
     for _ in 0..3 {
         crate::cuts::tests::frame(&ctx, &mut w.creates.sketch.cuts, false);
     }
     crate::cuts::tests::enter_field(&ctx, &mut w.creates.sketch.cuts, "Radius (mm):", "1.625");
-    crate::cuts::tests::click(&ctx, &mut w.creates.sketch.cuts, "Apply cut");
+    crate::cuts::tests::click(&ctx, &mut w.creates.sketch.cuts, "Apply");
     let r = w
         .creates
         .sketch

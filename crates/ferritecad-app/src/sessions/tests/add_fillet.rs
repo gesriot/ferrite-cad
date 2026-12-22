@@ -221,7 +221,7 @@ fn gate(name: &str) {
     // Dirty base: height, then the left wall's two vertices.
     let ph = root.path().join("peer-height.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::apply_tests::expression_request(
             &base.to_string(),
             "extrude_distance",
             "9.25",
@@ -879,7 +879,7 @@ fn compare_gui(root: &Path) {
     let body = target.body;
     let height = tmp.path().join("height.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::apply_tests::expression_request(
             &target.base_feature.to_string(),
             "extrude_distance",
             "9.25",
@@ -1331,7 +1331,7 @@ fn a_viewport_pixel_supplies_the_stored_edge_and_a_stale_scene_cannot_add_it() {
     );
     click(&ctx, &mut editor.fillets, "Add selected edge");
     radius(&ctx, &mut editor.fillets, "2.0");
-    click(&ctx, &mut editor.fillets, "Add fillet");
+    click(&ctx, &mut editor.fillets, "Apply");
     let request = editor
         .fillets
         .take_add_request()

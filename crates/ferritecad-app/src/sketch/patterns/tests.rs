@@ -206,7 +206,7 @@ fn add_row(w: &mut Window, ui: &mut Ui) -> EditRequest {
     add_source(w, ui, id(6));
     ui.press(w, "X", true);
     ui.type_value(w, "2", "5");
-    request(w, ui, "Add pattern")
+    request(w, ui, "Apply")
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn native_whole_mirror_in_a_face_datum_matches_cli_and_reopens_for_edit() -> Res
     let (mut w, mut ui) = mirror();
     crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     let (mut w, mut ui) = mirror();
-    let req = request(&mut w, &mut ui, "Add mirror");
+    let req = request(&mut w, &mut ui, "Apply");
     let object = req.changes[0].object();
     compare(
         &path,

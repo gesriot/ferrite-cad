@@ -176,7 +176,7 @@ fn dirty_base(
     let target = crate::feature_tests::fixture_target(&opened);
     let ph = root.join("peer-height.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::apply_tests::expression_request(
             &target.base_feature.to_string(),
             "extrude_distance",
             "9.25",
@@ -867,7 +867,7 @@ fn compare_gui(root: &Path) {
     let body = target.body;
     let height = tmp.path().join("height.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::apply_tests::expression_request(
             &target.base_feature.to_string(),
             "extrude_distance",
             "9.25",

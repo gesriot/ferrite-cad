@@ -304,7 +304,7 @@ fn creation(
     if thickness != 1. {
         ui.type_value(&mut w, "1", &thickness.to_string());
     }
-    let change = request(&mut w, &mut ui, "Add shell");
+    let change = request(&mut w, &mut ui, "Apply");
     let [EditChange::AddFeature { object, .. }] = change.changes[..] else {
         panic!("one addition")
     };
@@ -634,7 +634,7 @@ fn native_add_and_apply_each_restore_the_exact_bytes_on_undo_and_redo() {
     let mut ui = Ui::new(&mut w);
     enter(&mut w, f.body, ModelEdit::Shell);
     pick(&mut w, &mut ui, f.top);
-    let add = request(&mut w, &mut ui, "Add shell");
+    let add = request(&mut w, &mut ui, "Apply");
     let feature = add.changes[0].object();
     let bytes = |w: &Window| {
         (
@@ -682,7 +682,7 @@ fn native_cancelling_a_completed_shell_candidate_releases_its_shapes() {
     enter(&mut w, f.body, ModelEdit::Shell);
     let mut ui = Ui::new(&mut w);
     pick(&mut w, &mut ui, f.top);
-    let req = request(&mut w, &mut ui, "Add shell");
+    let req = request(&mut w, &mut ui, "Apply");
     let baseline = probe.lock().expect("kernel probe").live;
     let prior = version(&w);
     let (tx, rx) = std::sync::mpsc::channel();
@@ -739,7 +739,7 @@ fn native_shell_is_offered_on_a_solid_body_and_adds_after_its_rollback_marker() 
     enter(&mut w, f.body, ModelEdit::Shell);
     let mut ui = Ui::new(&mut w);
     pick(&mut w, &mut ui, f.top);
-    let add = request(&mut w, &mut ui, "Add shell");
+    let add = request(&mut w, &mut ui, "Apply");
     let new = add.changes[0].object();
     // Check the insertion through the document writer. A second opening
     // on a thin wall need not be a buildable shape.

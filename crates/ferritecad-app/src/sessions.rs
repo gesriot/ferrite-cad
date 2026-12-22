@@ -237,8 +237,6 @@ pub(crate) struct Sessions {
     /// nothing is read back from it.
     pub(crate) status: String,
     refusal: Option<Outcome<String>>,
-    /// The private directory this value last told [`shown_as`] about.
-    registered: Option<PathBuf>,
     /// Workers of operations that belonged to a session which has since been
     /// replaced, cancelled and waiting to be joined. Their answers change nothing.
     retired: Vec<JoinHandle<()>>,
@@ -253,22 +251,6 @@ pub(crate) struct Sessions {
     /// version than the one shown. Its Apply and Add are refused until it is
     /// closed; its text stays to be read and cancelled.
     stale_draft: bool,
-}
-
-/// Which user's file each private working directory stands for, so that text
-/// written for a person names the document they opened, not the file the window
-/// reads it from. Only ever consulted to *show* a path; no code reads a document
-/// through it.
-static SHOWN_AS: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
-
-/// How to name `path` to the user: the document it is the working copy of, or the
-/// path itself when it is not one of ours.
-pub(crate) fn shown_as(path: &Path) -> String {
-    let known = SHOWN_AS.lock().unwrap_or_else(|e| e.into_inner());
-    known
-        .iter()
-        .find(|(private, _)| path.starts_with(private))
-        .map_or_else(|| path.display().to_string(), |(_, shown)| shown.clone())
 }
 
 impl Drop for Sessions {
@@ -347,24 +329,6 @@ impl Sessions {
         self.session
             .as_ref()
             .is_some_and(DocumentSession::is_recovered)
-    }
-
-    /// Keeps [`shown_as`] in step with the session: called whenever the session or
-    /// its logical path may have changed.
-    fn register(&mut self) {
-        let mut known = SHOWN_AS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(old) = self.registered.take() {
-            known.retain(|(private, _)| *private != old);
-        }
-        if let Some(session) = &self.session {
-            let private = session.private_directory().to_path_buf();
-            // An untitled document is named by its name, never by its private file.
-            let shown = session
-                .logical_path()
-                .map_or_else(|| session.display_name(), |path| path.display().to_string());
-            known.push((private.clone(), shown));
-            self.registered = Some(private);
-        }
     }
 
     /// Where a file dialog should start: the folder the user's document is in, never
@@ -575,7 +539,6 @@ impl Sessions {
         self.reap();
         self.owner = owner;
         self.session = Some(session);
-        self.register();
         self.after_save = None;
         self.status.clear();
         self.record();
@@ -1086,7 +1049,6 @@ impl Sessions {
                 let session = self.session.as_mut().expect("a save has a session");
                 session.record_saved(&saved);
                 self.status = format!("Saved {}.", session.display_name());
-                self.register();
                 self.record();
                 Some(SaveReport {
                     published: true,
@@ -1153,7 +1115,6 @@ impl Sessions {
         }
         self.owner = None;
         self.session = None;
-        self.register();
     }
 
     /// What replacing the document asks of the user.
@@ -1925,7 +1886,7 @@ pub(crate) mod tests {
         assert!(accepted.starts_with(&private));
         assert_ne!(Some(accepted.as_path()), sessions.logical_path());
         // ...and what the person is shown and offered is theirs.
-        assert_eq!(shown_as(&accepted), renamed.display().to_string());
+        assert_eq!(sessions.suggestion(), Some(renamed.clone()));
         assert_eq!(sessions.suggested_directory(), f.root.path());
         assert!(!sessions.suggested_directory().starts_with(&private));
 
@@ -1935,7 +1896,6 @@ pub(crate) mod tests {
         let mut input = ferritecad_ui::ViewportInput::new();
         let inside = private.join("copy.fcad");
         for action in [
-            crate::dialogs::Action::Edit,
             crate::dialogs::Action::SaveAs,
             crate::dialogs::Action::ExportFbx,
             crate::dialogs::Action::ExportStl,
@@ -1974,7 +1934,7 @@ pub(crate) mod tests {
         let copy = sessions.suggested_directory().join("copy.fcad");
         assert_eq!(
             dialogs.receive(
-                crate::dialogs::Action::Edit,
+                crate::dialogs::Action::SaveAs,
                 crate::dialogs::Outcome::Selected(copy.clone()),
                 &mut input,
                 Some(&private)
@@ -2012,7 +1972,7 @@ pub(crate) mod tests {
         );
         assert_eq!(height_of(&copy), 41.0);
         assert_eq!(sessions.logical_path(), Some(copy.as_path()));
-        assert_eq!(shown_as(&accepted), accepted.display().to_string());
+        assert_eq!(sessions.suggestion(), Some(copy.clone()));
         assert_eq!(height_of(&renamed), 25.0);
     }
 
@@ -2710,7 +2670,7 @@ pub(crate) mod tests {
         // reach: the old `edit with extrude_distance`, unchanged.
         let peer = root.join("cli-edit.fcad");
         {
-            let request = crate::edits::tests::expression_request(
+            let request = crate::apply_tests::expression_request(
                 &feature.to_string(),
                 "extrude_distance",
                 &height.to_string(),
@@ -2920,7 +2880,7 @@ pub(crate) mod tests {
         let peer1 = root.join("peer-height.fcad");
         let peer2 = root.join("peer-vertices.fcad");
         {
-            let request = crate::edits::tests::expression_request(
+            let request = crate::apply_tests::expression_request(
                 &feature.to_string(),
                 "extrude_distance",
                 &height.to_string(),
@@ -3582,7 +3542,7 @@ pub(crate) mod tests {
         let peer1 = root.join("peer-height.fcad");
         let peer2 = root.join("peer-constraints.fcad");
         {
-            let request = crate::edits::tests::expression_request(
+            let request = crate::apply_tests::expression_request(
                 &feature.to_string(),
                 "extrude_distance",
                 &height.to_string(),

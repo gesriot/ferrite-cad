@@ -20,7 +20,7 @@ fn a_viewport_pan_holds_transitions_until_release_or_focus_loss_and_edits_nothin
         window::enter(&mut w, curve_edits::sketch_id(&source), ModelEdit::Sketch);
         let before = curve_edits::state(&w.creates.sketch);
         let start = *w.input.camera();
-        assert!(crate::idle_but_for_new(&w.creates, &w.edits, &w.sessions, &w.input).is_ok());
+        assert!(crate::idle_but_for_new(&w.creates, &w.sessions, &w.input).is_ok());
         hold_camera(&mut w.input);
         w.creates.sketch.viewport.window_event(
             &mut w.input,
@@ -49,7 +49,7 @@ fn a_viewport_pan_holds_transitions_until_release_or_focus_loss_and_edits_nothin
             w.input.is_dragging(),
             "leaving the window keeps the held button"
         );
-        assert!(!crate::idle_but_for_new(&w.creates, &w.edits, &w.sessions, &w.input).is_ok());
+        assert!(!crate::idle_but_for_new(&w.creates, &w.sessions, &w.input).is_ok());
         assert_eq!(*w.input.camera(), held);
         let end = if lost_focus {
             WindowEvent::Focused(false)
@@ -66,7 +66,7 @@ fn a_viewport_pan_holds_transitions_until_release_or_focus_loss_and_edits_nothin
             .window_event(&mut w.input, &end, false, true, true, false);
         assert!(!w.input.is_dragging());
         assert_eq!(*w.input.camera(), held, "ending a pan keeps its final view");
-        assert!(crate::idle_but_for_new(&w.creates, &w.edits, &w.sessions, &w.input).is_ok());
+        assert!(crate::idle_but_for_new(&w.creates, &w.sessions, &w.input).is_ok());
         assert_eq!(curve_edits::state(&w.creates.sketch), before);
         assert!(!w.creates.sketch.gesturing());
         assert!(w.creates.sketch.viewport.take_request().is_none());
@@ -109,7 +109,7 @@ fn a_viewport_pan_holds_transitions_until_release_or_focus_loss_and_edits_nothin
         false,
     );
     assert!(!w.input.is_dragging());
-    assert!(crate::idle_but_for_new(&w.creates, &w.edits, &w.sessions, &w.input).is_ok());
+    assert!(crate::idle_but_for_new(&w.creates, &w.sessions, &w.input).is_ok());
     assert_eq!(curve_edits::state(&w.creates.sketch), before);
     assert!(w.creates.sketch.viewport.take_request().is_none());
     assert!(!w.sessions.dirty());

@@ -515,7 +515,6 @@ fn an_open_sketch_editor_holds_the_saved_sweep_command() {
     enter(&mut w, f.sketch, ModelEdit::Sketch);
     let idle = commands::availability(
         &w.creates,
-        &w.edits,
         &w.sessions,
         &w.tabs,
         &crate::Loads::default(),

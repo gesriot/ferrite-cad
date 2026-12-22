@@ -156,7 +156,6 @@ fn a_pending_confirmation_uses_the_same_idle_gate_as_an_open_editor() {
     assert_eq!(
         availability(
             &Creates::default(),
-            &Edits::default(),
             &Sessions::default(),
             &Tabs::new(None),
             &Loads::default(),

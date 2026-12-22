@@ -96,7 +96,6 @@ fn a_held_sketch_keeps_its_lines_and_selection_until_cancel() {
         &w.creates,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
-        &w.edits,
         &w.sessions,
     ));
     let current = window::version(&w);

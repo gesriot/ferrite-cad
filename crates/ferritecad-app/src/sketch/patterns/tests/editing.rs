@@ -267,7 +267,7 @@ fn native_y_and_custom_point_are_submitted_in_document_coordinates() -> Result<(
     let (mut w, mut ui) = open_form(&path, id(2), ModelEdit::Pattern);
     add_source(&mut w, &mut ui, id(6));
     ui.press(&mut w, "Y", true);
-    let req = request(&mut w, &mut ui, "Add pattern");
+    let req = request(&mut w, &mut ui, "Apply");
     let [EditChange::AddFeature { feature, .. }] = &req.changes[..] else {
         panic!("one row")
     };
@@ -289,7 +289,7 @@ fn native_y_and_custom_point_are_submitted_in_document_coordinates() -> Result<(
     ui.press(&mut w, "Y", true);
     ui.type_value(&mut w, "0", "4.75");
     ui.type_value(&mut w, "360", "120");
-    let req = request(&mut w, &mut ui, "Add pattern");
+    let req = request(&mut w, &mut ui, "Apply");
     let [EditChange::AddFeature { feature, .. }] = &req.changes[..] else {
         panic!("one circle")
     };

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! A chooser and a typed path feed the same command with the same operands.
 use super::{Action, Dialogs, Outcome, invoke};
-use crate::{App, exports, numeric, sessions};
+use crate::{App, exports, sessions};
 use std::path::{Path, PathBuf};
 
 const MISSING: &str = "No system file chooser is installed (xdg-desktop-portal with a FileChooser backend, or zenity). Type a path instead.";
@@ -13,12 +13,6 @@ pub(crate) enum Task {
     SaveAs(Option<sessions::Continuation>),
     Fbx,
     Stl(exports::StlIntent),
-    Edit(
-        numeric::Form,
-        PathBuf,
-        ferritecad_document::DocumentVersion,
-        Vec<ferritecad_document::EditChange>,
-    ),
 }
 
 impl Task {
@@ -28,7 +22,6 @@ impl Task {
             Self::SaveAs(_) => Action::SaveAs,
             Self::Fbx => Action::ExportFbx,
             Self::Stl(_) => Action::ExportStl,
-            Self::Edit(..) => Action::Edit,
         }
     }
 }
@@ -90,7 +83,7 @@ impl Entry {
             let submit = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let label = match self.task.action() {
                 Action::Open => "Open",
-                Action::Edit | Action::SaveAs => "Save As",
+                Action::SaveAs => "Save As",
                 _ => title,
             };
             ui.horizontal(|ui| {
@@ -230,9 +223,6 @@ impl App {
                     Some(path),
                     crate::stl_spawner(intent.clone(), self.proxy.clone()),
                 );
-            }
-            Task::Edit(form, source, expected, changes) => {
-                self.start_edited_copy(form, source, expected, changes, path)
             }
         }
         true

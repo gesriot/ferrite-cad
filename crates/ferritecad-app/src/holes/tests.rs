@@ -125,7 +125,7 @@ fn native_window_plate_and_points_match_cold_cli_profiles() -> Result<()> {
             }
             _ => {}
         }
-        let req = request(&mut w, &mut ui, "Add hole");
+        let req = request(&mut w, &mut ui, "Apply");
         let [EditChange::AddFeature { object, body, .. }] = req.changes[..] else {
             panic!("one Hole")
         };
@@ -326,7 +326,7 @@ fn native_multiple_bodies_require_a_choice_and_longest_profile_fits() -> Result<
     select(&mut w, id(6));
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Hole…", false);
-    ui.press(&mut w, "Add hole", true);
+    ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.take_model_request().is_none());
     ui.press(&mut w, "Choose body…", true);
     ui.press(&mut w, "Second", true);
@@ -334,11 +334,11 @@ fn native_multiple_bodies_require_a_choice_and_longest_profile_fits() -> Result<
         ui.press(&mut w, label, false);
     }
     let frame = ui.settle(&mut w);
-    for label in ["118", "Head depth (mm)", "Add hole", "Cancel"] {
+    for label in ["118", "Head depth (mm)", "Apply", "Cancel"] {
         let r = crate::sketch_mode::tests::widgets::rect(&frame, label, true);
         assert!(r.bottom() < 768. && r.right() < 988., "{label}: {r:?}");
     }
-    let req = request(&mut w, &mut ui, "Add hole");
+    let req = request(&mut w, &mut ui, "Apply");
     assert!(matches!(&req.changes[..],[EditChange::AddFeature{body,..}] if *body==id(8)));
     Ok(())
 }

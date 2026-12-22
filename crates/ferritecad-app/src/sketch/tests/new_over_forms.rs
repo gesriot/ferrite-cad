@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! §30Q: New's form opened over a tab's floating form share no
+//! §30Q: New's form opened over a tab's docked form share no
 //! keyboard focus or text with it, either way — real egui widgets and input,
 //! drawn where the window draws them, and the window's own `open_new`/`end_new`.
 
@@ -67,7 +67,7 @@ fn typed(ctx: &egui::Context, key: u64, creates: &mut Creates, text: &str) {
 }
 
 #[test]
-fn new_opened_over_a_floating_form_shares_no_focus_or_text_with_it() {
+fn new_opened_over_a_docked_form_shares_no_focus_or_text_with_it() {
     let (root, path, _) = super::angle_apply::fixture();
     let mut sessions = Sessions::default();
     sessions.adopt(

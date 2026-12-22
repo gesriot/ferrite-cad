@@ -71,8 +71,9 @@ a definition has no exportable geometry, the FBX report identifies the omitted
 definition, its source and the affected placements.
 An existing destination prompts **Replace existing file?**. The open document and its
 aliases cannot be export destinations. A refusal or cancellation before publication
-leaves existing output intact. File-based modelling copy commands require a clean,
-saved source; Save or Undo to the saved model first.
+leaves existing output intact. To keep an edited copy, choose **Apply** in the
+form, then **Save As…** and enter a fresh path. The original file stays unchanged.
+Use CLI `edit` to write a separate file without changing the active tab.
 
 On the command line, `ferritecad create` writes a new document to a fresh path. Use `ferritecad create plate.fcad --sample --size 60 40 10`
 for the sample plate. A failed creation leaves no partial destination.

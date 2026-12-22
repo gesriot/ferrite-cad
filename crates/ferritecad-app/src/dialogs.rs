@@ -11,7 +11,6 @@ pub(crate) use paths::{Entry, Task};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Open,
-    Edit,
     SaveAs,
     ExportFbx,
     ExportStl,
@@ -21,7 +20,6 @@ impl Action {
     fn title(self) -> &'static str {
         match self {
             Self::Open => "Open a document",
-            Self::Edit => "Save edited model as a new file",
             Self::SaveAs => "Save As",
             Self::ExportFbx => "Export FBX",
             Self::ExportStl => "Export STL",
@@ -244,7 +242,6 @@ mod tests {
     fn null_panel_constructor_is_a_failure_instead_of_unwinding_the_viewer() {
         for action in [
             Action::Open,
-            Action::Edit,
             Action::SaveAs,
             Action::ExportFbx,
             Action::ExportStl,
@@ -295,7 +292,6 @@ mod tests {
         let path = PathBuf::from("a chosen document.fcad");
         for action in [
             Action::Open,
-            Action::Edit,
             Action::SaveAs,
             Action::ExportFbx,
             Action::ExportStl,

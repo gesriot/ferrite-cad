@@ -296,11 +296,7 @@ fn hover_and_form_name_the_selected_body_even_when_names_match() {
                 assert!(hover.contains(&expected), "{tool:?} {expected}: {hover:?}");
                 assert_eq!(ui.press(&mut w, tool.label(), false).tool_refusal, None);
                 let form = text(&ui.settle(&mut w));
-                let prefix = format!("{expected} · ");
-                assert!(
-                    form.iter().any(|s| s.starts_with(&prefix)),
-                    "{tool:?} {expected}: {form:?}"
-                );
+                assert!(form.contains(&expected), "{tool:?} {expected}: {form:?}");
             }
         }
     }

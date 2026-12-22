@@ -22,13 +22,6 @@ impl Sessions {
 }
 
 impl Outcome<String> {
-    pub(crate) fn plain(text: String) -> Self {
-        Self {
-            text,
-            details: None,
-        }
-    }
-
     pub(super) fn failure(kind: super::Kind, error: &ferritecad_types::CadError) -> Self {
         use super::{CheckpointKind, Kind};
         use ferritecad_eval::RebuildRefusal;
