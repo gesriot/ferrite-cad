@@ -151,6 +151,13 @@ impl Editor {
                     offset.y = -size.y - 4.;
                 }
             }
+            // At the right edge a copied joint can fit its label on the left.
+            if marker
+                && pos.x + offset.x + size.x > clip.right()
+                && pos.x - size.x - 8. >= clip.left()
+            {
+                offset.x = -size.x - 8.;
+            }
             let mut rect = egui::Rect::from_min_size(pos + offset, size);
             while occupied.iter().any(|r| r.intersects(rect)) {
                 rect = rect.translate(egui::vec2(0., offset.y.signum() * (rect.height() + 2.)));

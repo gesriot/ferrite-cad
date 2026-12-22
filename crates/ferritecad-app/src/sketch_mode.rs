@@ -360,6 +360,9 @@ impl Editor {
                 ui.label(format!("Plane: {}", draft.planes[draft.plane].name));
             }
             ui.horizontal_wrapped(|ui| {
+                // Keep both tool rows and the selected rule's details visible at 768 pt.
+                ui.spacing_mut().item_spacing.x = 4.;
+                ui.spacing_mut().button_padding.x = 2.;
                 for tool in [
                     Tool::Select,
                     Tool::Line,
