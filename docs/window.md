@@ -8,6 +8,12 @@ document's status occupy the bottom strip. Panels scroll independently. The
 remaining rectangle is the 3D viewport. A modal decision keeps the panels in
 place and disables competing actions.
 
+The first window fits the screen. Drag either panel divider to adjust its
+width. On exit, FerriteCAD remembers both widths, the window size and its
+position in the same user folder as the list of tabs. If a display is
+disconnected, the window returns to an available screen. On systems that
+control window placement, the desktop chooses the position.
+
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open

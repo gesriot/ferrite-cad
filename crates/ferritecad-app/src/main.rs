@@ -71,6 +71,7 @@ mod sketch_mode;
 use shortcuts::{Shortcut, Stroke};
 mod sweeps;
 mod tabs;
+mod window_size;
 mod workspace;
 
 use std::ffi::{OsStr, OsString};
@@ -2677,6 +2678,9 @@ impl ApplicationHandler<AppEvent> for App {
         // the tab list ends the recovery worker once no tab's lane is left.
         self.sessions.stop_all();
         self.tabs.stop_all();
+        if let Some(live) = &self.live {
+            window_size::remember(&live.window, &live.egui);
+        }
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
@@ -5290,13 +5294,10 @@ impl App {
     }
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
+        let egui = egui::Context::default();
         let window = Arc::new(
             event_loop
-                .create_window(
-                    Window::default_attributes()
-                        .with_title(PRODUCT_NAME)
-                        .with_inner_size(winit::dpi::LogicalSize::new(1024.0, 768.0)),
-                )
+                .create_window(window_size::attributes(event_loop, &egui).with_title(PRODUCT_NAME))
                 .map_err(|error| {
                     ferritecad_types::CadError::rendering_because("creating the window", error)
                 })?,
@@ -5327,7 +5328,6 @@ impl App {
         // happened.
         let prepared = renderer.prepare(Arc::new(SnapshotBuilder::new().build()))?;
 
-        let egui = egui::Context::default();
         let repaint_proxy = self.proxy.clone();
         egui.set_request_repaint_callback(move |request| {
             if request.viewport_id != egui::ViewportId::ROOT {

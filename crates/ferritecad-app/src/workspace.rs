@@ -186,6 +186,25 @@ fn group<R>(ui: &mut egui::Ui, id: &'static str, add: impl FnOnce(&mut egui::Ui)
     ui.push_id(("ferritecad workspace group", id), add).inner
 }
 
+const MODEL_ID: &str = "model-panel";
+const ACTIONS_ID: &str = "actions-panel";
+
+pub(crate) fn panel_widths(ctx: &egui::Context) -> Option<[f32; 2]> {
+    let width =
+        |id: &str| egui::PanelState::load(ctx, egui::Id::new(id)).map(|state| state.size().x);
+    Some([width(MODEL_ID)?, width(ACTIONS_ID)?])
+}
+
+pub(crate) fn restore_widths(ctx: &egui::Context, widths: [f32; 2]) {
+    // Apply the same size ranges as a drag when laying out the first frame.
+    ctx.data_mut(|data| {
+        for (name, width) in [MODEL_ID, ACTIONS_ID].into_iter().zip(widths) {
+            let outer_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 1.));
+            data.insert_persisted(egui::Id::new(name), egui::PanelState { outer_rect });
+        }
+    });
+}
+
 /// How wide a side panel may be in a window this wide.
 fn width_range(
     window: f32,
@@ -274,7 +293,7 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
             });
         });
 
-    egui::Panel::left("model-panel")
+    egui::Panel::left(MODEL_ID)
         .default_size(MODEL_WIDTH.1)
         .size_range(width_range(window, MODEL_WIDTH, MODEL_SHARE))
         .show(ui, |ui| {
@@ -285,7 +304,7 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
             });
         });
 
-    egui::Panel::right("actions-panel")
+    egui::Panel::right(ACTIONS_ID)
         .default_size(ACTIONS_WIDTH.1)
         .size_range(width_range(window, ACTIONS_WIDTH, ACTIONS_SHARE))
         .show(ui, |ui| {

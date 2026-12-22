@@ -177,10 +177,38 @@ impl Folder {
     /// The last published list. `None` when there is none (no folder, no
     /// descriptor). Reads only: no folder is made, nothing is written or removed.
     pub(crate) fn read(&self) -> Outcome<Option<LastTabs>> {
+        self.read_file(self.descriptor())?
+            .as_deref()
+            .map(parse)
+            .transpose()
+    }
+
+    pub(crate) fn read_layout(&self) -> Outcome<Option<Vec<u8>>> {
+        self.read_file(self.root.join("window-layout"))
+    }
+
+    pub(crate) fn publish_layout(&self, bytes: &[u8]) -> Outcome<()> {
+        self.make_folder()?;
+        // Refuse links and foreign files, as for the tab list.
+        if self
+            .read_layout()?
+            .is_some_and(|old| !old.starts_with(b"v1 "))
+        {
+            return Err(LastTabsError::Foreign(
+                "unrecognized window layout".to_owned(),
+            ));
+        }
+        let partial = self
+            .root
+            .join(format!(".window-layout.{}.partial", ObjectId::new()));
+        replace_with_new(&partial, &self.root.join("window-layout"), bytes)?;
+        sync_folder(&self.root).map_err(|e| LastTabsError::io("syncing window layout", e))
+    }
+
+    fn read_file(&self, path: PathBuf) -> Outcome<Option<Vec<u8>>> {
         if !plain(&self.root, true)? {
             return Ok(None);
         }
-        let path = self.descriptor();
         for _ in 0..READ_ATTEMPTS {
             let Some(listed) = metadata(&path)? else {
                 return Ok(None);
@@ -219,7 +247,7 @@ impl Folder {
             if bytes.len() as u64 > MAX_BYTES {
                 return Err(LastTabsError::TooLarge(bytes.len() as u64));
             }
-            return parse(&bytes).map(Some);
+            return Ok(Some(bytes));
         }
         Err(LastTabsError::Foreign(format!(
             "{} kept changing while it was being opened; it was not read",
