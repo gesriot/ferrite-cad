@@ -23,7 +23,15 @@ pick. With several bodies, select the one to change. Hover over an available
 shows the same name. Bodies with matching names show the last eight characters
 of their UUIDs. If those also match, the full UUIDs appear.
 
+For a [variable fillet](fillets-and-chamfers.md#variable-radius), add one
+edge, check **Variable radius**, pick the start vertex and choose **Use
+selected vertex**. Set **End radius** at the other end. The same controls
+appear in **Edit Fillet radius…**.
+
 With a single sketch and nothing selected, **Extrude…** and **Revolve…** use that sketch directly.
+
+For [**Hole…**](holes.md), select a sketch with one or more main points.
+Check the count and choose the target in the form if several bodies qualify.
 
 ## Viewing a document
 
@@ -100,8 +108,9 @@ feature, type and derivation. Topology highlights appear in every placement of
 the definition. A unique producer selects its tree row and expands its ancestors.
 An absent or ambiguous producer leaves the tree selection alone and explains why.
 Imported entities use their stored import object. Right-click a picked entity for
-the commands of its tree row. A named edge also offers **Fillet…** and **Chamfer…**,
-and a named face offers **Shell…** and [**Draft…**](draft.md). These open the same forms with the same
+the commands of its tree row. A named edge also offers **Fillet…** and **Chamfer…**.
+A named face offers **Shell…**, [**Draft…**](draft.md) and, on a planar face,
+[**New sketch…**](datum-planes.md). These open the same forms with the same
 selection as the top buttons. Click elsewhere or press Escape to dismiss.
 
 | Command | Result |
@@ -122,7 +131,9 @@ warning takes precedence in the note. See [history rollback](decisions/0012-hist
 for insertion at the shown position.
 
 A feature row offers editors for its stored inputs. Select a row to
-[edit a sweep](extrude-and-revolve.md), [edit a Shell](shell.md) or [edit a Draft](draft.md). Use the top
+[edit a sweep](extrude-and-revolve.md), [edit a Shell](shell.md) or [edit a Draft](draft.md).
+In **Shell…** and **Edit Shell…**, choose **Inward** or **Outward** and leave
+the face list empty for a closed cavity. Use the top
 row for [sketch editing](sketch-mode.md) and [parameters](expressions.md).
 An open form, gesture or pending operation can disable a command.
 The parameter form permits the two deletion commands for a selected parameter.

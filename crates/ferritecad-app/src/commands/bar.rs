@@ -11,6 +11,7 @@ use crate::{
     workspace::Scene,
 };
 use ferritecad_document::ObjectPayload;
+use ferritecad_kernel::SketchPlane;
 use ferritecad_scene::{CatalogueEntry, EntityMeaning, SceneItem, Selection};
 use ferritecad_types::ObjectId;
 use ferritecad_ui::{ModelEdit, ModelKey, ModelNavigation};
@@ -22,6 +23,7 @@ enum Tool {
     Sketch,
     Extrude,
     Revolve,
+    Hole,
     Fillet,
     Chamfer,
     Shell,
@@ -37,7 +39,7 @@ use Tool::*;
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch],
     &[Extrude, Revolve],
-    &[Fillet, Chamfer, Shell, Draft, Cut],
+    &[Hole, Fillet, Chamfer, Shell, Draft, Cut],
     &[Pattern, Mirror],
     &[Parameters],
 ];
@@ -49,6 +51,7 @@ impl Tool {
             Sketch => ModelEdit::Sketch.label(),
             Extrude => ModelEdit::Extrude.label(),
             Revolve => ModelEdit::Revolve.label(),
+            Hole => "Hole…",
             Fillet => "Fillet…",
             Chamfer => "Chamfer…",
             Shell => ModelEdit::Shell.label(),
@@ -68,7 +71,7 @@ pub(crate) enum Pick<'a> {
     None,
     Other,
     Body(ObjectId),
-    Face(ObjectId, &'a [EntityMeaning]),
+    Face(ObjectId, &'a [EntityMeaning], Option<SketchPlane>),
     Edge(ObjectId, &'a [EntityMeaning]),
 }
 
@@ -88,7 +91,7 @@ impl<'a> Pick<'a> {
             return Self::Other;
         };
         match selection {
-            Selection::Face(face) => Self::Face(*body, face.meanings()),
+            Selection::Face(face) => Self::Face(*body, face.meanings(), face.sketch_plane()),
             Selection::Edge(edge) => Self::Edge(*body, edge.meanings()),
             Selection::Vertex(_) | Selection::Definition(_) => Self::Body(*body),
             Selection::Nothing => Self::None,
@@ -106,8 +109,10 @@ pub(crate) struct Context<'frame, 'a> {
 #[derive(Debug, PartialEq)]
 enum Start<'a> {
     Drawing(Option<ObjectId>),
+    Face(&'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
+    Hole(ObjectId),
     Fillet(ObjectId, Option<&'a EntityMeaning>),
     Chamfer(ObjectId, Option<&'a EntityMeaning>),
     Faces(ObjectId, Option<&'a EntityMeaning>, ModelEdit),
@@ -152,7 +157,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     fn body(&self, source: &Source) -> Result<ObjectId, String> {
         let body = match self.pick {
-            Pick::Face(id, _) | Pick::Edge(id, _) | Pick::Body(id) => id,
+            Pick::Face(id, ..) | Pick::Edge(id, _) | Pick::Body(id) => id,
             Pick::None | Pick::Other => self
                 .row
                 .and_then(|key| super::history_body(source, key))
@@ -173,6 +178,13 @@ impl<'frame, 'a> Context<'frame, 'a> {
         super::editing_available(source, self.idle)?;
         match tool {
             NewSketch => {
+                if let Pick::Face(_, names, frame) = self.pick {
+                    let name = Kind::Face.unique(names)?;
+                    return Ok(Start::Face(
+                        name,
+                        frame.ok_or("Select a planar face for a sketch.")?,
+                    ));
+                }
                 let plane = self.row.map(|k| k.0).filter(|id| {
                     source
                         .objects
@@ -182,7 +194,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Drawing(plane))
             }
             Parameters => Ok(Start::Table),
-            Sketch | Extrude | Revolve => {
+            Sketch | Extrude | Revolve | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
                 if !accepted.matches_version(source.version) {
@@ -203,6 +215,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .iter()
                     .find(|o| o.id == id)
                     .expect("selected sketch");
+                if tool == Hole {
+                    crate::holes::available(source, object)?;
+                    return Ok(Start::Hole(id));
+                }
                 crate::sweeps::available(source, object)?;
                 let kind = if tool == Extrude {
                     crate::sweeps::Kind::Extrude
@@ -258,7 +274,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     }
                     Shell | Draft => {
                         let face = match self.pick {
-                            Pick::Face(_, names) => Some(Kind::Face.unique(names)?),
+                            Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
                             _ => None,
                         };
                         Ok(Start::Faces(
@@ -300,7 +316,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[Shell, Draft],
+            Pick::Face(..) => &[NewSketch, Shell, Draft],
             _ => return None,
         };
         let mut pressed = None;
@@ -358,11 +374,19 @@ impl Press<'_> {
         let source = scene.edit_source.expect("resolved document");
         let opened = match start {
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
+            Start::Face(name, frame) => editor.viewport.begin_face(
+                path,
+                source,
+                name.feature,
+                Kind::Face.reference(name).reference,
+                frame,
+            ),
             Start::Edit(id) => {
                 editor
                     .viewport
                     .begin_with(path, source, scene.sketches.expect("drawing"), id)
             }
+            Start::Hole(id) => editor.holes.begin(path, source, id),
             Start::Sweep(id, kind) => {
                 editor
                     .sweeps

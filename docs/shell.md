@@ -74,10 +74,18 @@ and side of a cylinder to leave just the bottom can invert an outward wall.
 Use Extrude for a solid disk. A saved failure opens for repair. Reduce the
 thickness, replace the openings or change direction, then rebuild.
 
-For an inward shell with an opening, select a face and choose **Shell…** in
-the top bar or the face menu. The face is already listed. Use **Add selected
-face** for further openings, enter the thickness and choose **Add shell**.
-Outward and closed shells currently require the CLI.
+Select the Body and choose **Shell…**. Choose **Inward** to keep the
+outside dimensions or **Outward** to keep the inside dimensions. Leave the
+face list empty for a closed cavity. To make an opening, click a face in the
+viewport and choose **Add selected face**. Starting **Shell…** from a face
+already lists that face. Enter the wall thickness and choose **Add shell**.
+
+Choose **Edit Shell…** on the feature to switch direction, change the wall
+thickness or edit the openings. **Remove face** on the last opening closes
+the cavity. If the original face is hidden inside an outward wall, choose
+**Roll back to here** on the preceding feature before editing the Shell.
+Choose **Apply** to make all changes together and **Roll to end** to see
+the final result.
 
 ## Executable recipe
 

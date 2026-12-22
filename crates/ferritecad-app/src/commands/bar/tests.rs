@@ -81,20 +81,33 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 12] = [
-    "", "", "", "", SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
+const NOTHING: [&str; 13] = [
+    "",
+    "",
+    "",
+    "",
+    "Select a sketch with a non-construction point.",
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    "",
 ];
-const BODY: [&str; 12] = [
-    "", DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "", "",
+const BODY: [&str; 13] = [
+    "", DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 12] = [
-    "", DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
+const EMPTY: [&str; 13] = [
+    "", DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 12] = [
+const LABELS: [&str; 13] = [
     "New sketch…",
     "Edit sketch…",
     "Extrude…",
     "Revolve…",
+    "Hole…",
     "Fillet…",
     "Chamfer…",
     "Shell…",
@@ -146,7 +159,13 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
         ("nothing", None, Pick::None, ready, NOTHING),
         ("body", body_row, Pick::None, ready, BODY),
         ("feature", history, Pick::None, ready, BODY),
-        ("face", history, Pick::Face(body, &faces), ready, BODY),
+        (
+            "face",
+            history,
+            Pick::Face(body, &faces, Some(SketchPlane::world_xy())),
+            ready,
+            BODY,
+        ),
         ("edge", history, Pick::Edge(body, &edges), ready, BODY),
         ("vertex", history, Pick::Body(body), ready, BODY),
         (
@@ -154,10 +173,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 12],
+            [EDITING; 13],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 12]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 12]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 13]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 13]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -303,7 +322,7 @@ fn equal_names_and_equal_uuid_suffixes_require_the_full_ids() {
     }
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 12]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 13]) {
     let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
@@ -317,7 +336,12 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 12]) {
     }
 }
 
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 12] {
+fn tool(wanted: Tool) -> usize {
+    let mut tools = GROUPS.iter().flat_map(|g| g.iter());
+    tools.position(|t| *t == wanted).expect("a bar tool")
+}
+
+fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 13] {
     let labels = text(&ui.settle(w));
     for name in LABELS {
         assert_eq!(
@@ -360,7 +384,8 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
                 .windows(2)
                 .all(|p| p[0].top() == p[1].top() && p[0].right() < p[1].left())
         );
-        assert!(buttons.last().expect("parameters").right() <= 988.);
+        // The panel keeps 8 points on the right. Past them a scroll bar appears.
+        assert!(buttons.last().expect("parameters").right() <= 980.);
         if let Some(old) = before {
             assert_eq!(old, buttons);
         }
@@ -377,7 +402,7 @@ fn unavailable_shell_explains_itself_on_hover_and_on_press() {
         s.interaction.tooltip_delay = 0.;
         s.interaction.tooltip_grace_time = 0.;
     });
-    let at = rectangles(&mut w, &mut ui)[6].center();
+    let at = rectangles(&mut w, &mut ui)[tool(Shell)].center();
     ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
     assert!(text(&ui.settle(&mut w)).iter().any(|s| s == SOLID));
     assert_eq!(
@@ -479,7 +504,7 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
     let edge = [meaning(producer, SubShapeKind::Edge)];
     for tool in [Shell, Draft, Fillet, Chamfer] {
         shown.pick = if matches!(tool, Shell | Draft) {
-            Pick::Face(body, &face)
+            Pick::Face(body, &face, None)
         } else {
             Pick::Edge(body, &edge)
         };

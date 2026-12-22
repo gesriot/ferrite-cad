@@ -60,13 +60,14 @@ impl Fixture {
         object: ObjectId,
         faces: Vec<EntityReference>,
         thickness_mm: Expression,
+        direction: ShellDirection,
     ) -> EditChange {
         EditChange::AddFeature {
             body: self.body,
             object,
             name: Some("Shell".into()),
             feature: FeatureAddition::Shell {
-                direction: ferritecad_document::ShellDirection::Inward,
+                direction,
                 faces,
                 thickness_mm,
             },
@@ -74,7 +75,7 @@ impl Fixture {
     }
     fn saved(&self, face: EntityReference, thickness: Expression) -> Window {
         let mut d = Document::open(&self.path).expect("open the blank for writing");
-        d.write_changes(&[self.addition(id(20), vec![face], thickness)])
+        d.write_changes(&[self.addition(id(20), vec![face], thickness, ShellDirection::Inward)])
             .expect("store a Shell");
         d.close().expect("close the saved Shell");
         let mut w = open(&self.path, Drawn::Native);
@@ -221,13 +222,79 @@ fn measure(path: &Path, feature: ObjectId) -> (f64, f64, BTreeSet<Name>) {
     (volume, area, names)
 }
 
-fn creation(blank: Blank, thickness: f64, volume: f64, area: f64) {
+// The inner shell can be traversed in a different order on cold rebuild.
+// In a rectangular box each face, edge and vertex has unique bounds. Compare
+// the pick meanings at those bounds, independently of packed mesh ordinals.
+fn check_box(scene: &crate::LoadedScene, cold: &crate::LoadedScene) {
+    assert_eq!(scene.rebuild_facts, cold.rebuild_facts);
+    assert_eq!(scene.rebuild, cold.rebuild);
+    assert_eq!(scene.edit_source, cold.edit_source);
+    assert_eq!(scene.catalogue, cold.catalogue);
+    assert_eq!(scene.mesh_keys, cold.mesh_keys);
+    let picks = |s: &crate::LoadedScene| {
+        let p = &s.snapshot;
+        assert_eq!(p.meshes().len(), 1);
+        assert_eq!(
+            (p.face_count(), p.edge_count(), p.vertex_count()),
+            (12, 24, 16)
+        );
+        let mut by_bounds = std::collections::BTreeMap::new();
+        let mut record = |bounds: Option<([f32; 3], [f32; 3])>,
+                          names: &[ferritecad_scene::EntityMeaning]| {
+            let (min, max) = bounds.expect("visible geometry");
+            let key = (min.map(f32::to_bits), max.map(f32::to_bits));
+            assert!(by_bounds.insert(key, names.to_vec()).is_none());
+        };
+        for i in 0..p.face_count() {
+            let face = p.face_of(0, i).expect("face");
+            record(p.bounds_of_face(face), s.faces.of(face, p));
+        }
+        for i in 0..p.edge_count() {
+            let edge = p.edge_of(0, i).expect("edge");
+            record(p.bounds_of_edge(edge), s.edges.of(edge, p));
+        }
+        for i in 0..p.vertex_count() {
+            let vertex = p.vertex_of(0, i).expect("vertex");
+            record(p.bounds_of_vertex(vertex), s.vertices.of(vertex, p));
+        }
+        by_bounds
+    };
+    assert_eq!(picks(scene), picks(cold));
+}
+
+fn apply_shell(w: &mut Window, request: EditRequest, closed: bool) -> bool {
+    if closed {
+        crate::sketch_mode::tests::window::apply_checking_scene(w, request, Ok(()), check_box)
+    } else {
+        apply(w, request)
+    }
+}
+
+fn creation(
+    blank: Blank,
+    direction: ShellDirection,
+    closed: bool,
+    thickness: f64,
+    volume: f64,
+    area: f64,
+) {
     let f = Fixture::new(blank);
     let before = fs::read(&f.path).expect("initial document bytes");
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, f.body, ModelEdit::Shell);
     let mut ui = Ui::new(&mut w);
+    if direction == ShellDirection::Outward {
+        ui.press(&mut w, "Outward", false);
+    }
     let faces = match blank {
+        _ if closed => {
+            assert!(
+                text(&ui.settle(&mut w))
+                    .iter()
+                    .any(|line| line.contains("cavity will be closed"))
+            );
+            vec![]
+        }
         Blank::Box => vec![f.top],
         Blank::Cylinder => vec![f.top, f.side],
     };
@@ -241,7 +308,7 @@ fn creation(blank: Blank, thickness: f64, volume: f64, area: f64) {
     let [EditChange::AddFeature { object, .. }] = change.changes[..] else {
         panic!("one addition")
     };
-    assert!(apply(&mut w, change));
+    assert!(apply_shell(&mut w, change, closed));
     assert_eq!(
         fs::read(&f.path).expect("original file before Save"),
         before
@@ -253,11 +320,13 @@ fn creation(blank: Blank, thickness: f64, volume: f64, area: f64) {
     );
     // Supply the newly minted Shell ID to both builds so derived names can be
     // compared literally. Openings and amounts come from the independent model.
-    f.peer(&[f.addition(object, faces.clone(), constant(thickness))], 0);
+    let addition = f.addition(object, faces.clone(), constant(thickness), direction);
+    f.peer(&[addition], 0);
     let peer = f.dir.path().join("peer.fcad");
     for p in [&peer, &saved] {
         let shell = payload(p, object);
         assert_eq!(shell.previous, f.base);
+        assert_eq!(shell.direction, direction);
         assert_eq!(shell.thickness_mm, constant(thickness));
         let meanings =
             |refs: &[EntityReference]| refs.iter().map(|r| r.meaning).collect::<BTreeSet<_>>();
@@ -278,6 +347,8 @@ fn native_box_opened_at_the_top_matches_the_cold_cli_shell() {
     if native() {
         creation(
             Blank::Box,
+            ShellDirection::Inward,
+            false,
             2.,
             7152.,
             1200. + 2800. + 264. + 936. + 2. * (36. + 26.) * 18.,
@@ -288,7 +359,143 @@ fn native_box_opened_at_the_top_matches_the_cold_cli_shell() {
 #[test]
 fn native_cylinder_opened_at_the_top_and_side_matches_the_cold_cli_disk() {
     if native() {
-        creation(Blank::Cylinder, 1., 100. * PI, 220. * PI);
+        creation(
+            Blank::Cylinder,
+            ShellDirection::Inward,
+            false,
+            1.,
+            100. * PI,
+            220. * PI,
+        );
+    }
+}
+
+#[test]
+fn native_outward_and_closed_shells_match_cold_cli() {
+    if !native() {
+        return;
+    }
+    let original = 2. * (40. * 30. + (40. + 30.) * 20.);
+    let outer = 2. * (44. * 34. + (44. + 34.) * 24.);
+    let inner = 2. * (36. * 26. + (36. + 26.) * 16.);
+    creation(
+        Blank::Box,
+        ShellDirection::Outward,
+        false,
+        2.,
+        8912.,
+        outer + original - 2. * 40. * 30. - 2. * (44. + 34.) * 2.,
+    );
+    creation(
+        Blank::Box,
+        ShellDirection::Outward,
+        true,
+        2.,
+        11904.,
+        outer + original,
+    );
+    creation(
+        Blank::Box,
+        ShellDirection::Inward,
+        true,
+        2.,
+        9024.,
+        original + inner,
+    );
+}
+
+#[test]
+fn native_edit_switches_direction_and_opens_or_closes_in_one_transaction() {
+    if !native() {
+        return;
+    }
+    use ShellDirection::{Inward, Outward};
+    for (from, to, opening, volume) in [
+        (Inward, Outward, true, 8912.),
+        (Outward, Inward, false, 9024.),
+        (Inward, Inward, false, 9024.),
+    ] {
+        let f = Fixture::new(Blank::Box);
+        let object = id(20);
+        let wall = Expression::new("1 mm + 1 mm", 2.).expect("saved formula");
+        let mut doc = Document::open(&f.path).expect("open blank");
+        let before = if opening { vec![] } else { vec![f.top] };
+        let initial = [f.addition(object, before, wall.clone(), from)];
+        doc.write_changes(&initial).expect("store shell");
+        doc.close().expect("close shell");
+        let mut w = open(&f.path, Drawn::Native);
+        enter(&mut w, object, ModelEdit::EditShell);
+        let mut ui = Ui::new(&mut w);
+        let original = fs::read(path(&w)).expect("saved bytes");
+        ui.press(&mut w, "Apply", true);
+        assert!(w.creates.sketch.shells.take_request().is_none());
+        assert!(
+            w.creates
+                .sketch
+                .shells
+                .form
+                .as_ref()
+                .expect("draft")
+                .changes()
+                .expect("unchanged")
+                .is_empty()
+        );
+        assert_eq!(original, fs::read(path(&w)).expect("unchanged bytes"));
+        let mut expected = Vec::new();
+        if from != to {
+            ui.press(
+                &mut w,
+                if to == Inward { "Inward" } else { "Outward" },
+                false,
+            );
+            expected.push(EditChange::SetShellDirection {
+                object,
+                direction: to,
+            });
+        }
+        if from != to {
+            let form = w
+                .creates
+                .sketch
+                .shells
+                .form
+                .as_ref()
+                .expect("changed draft");
+            assert!(!form.unchanged());
+            assert_eq!(form.changes().expect("direction only"), expected);
+        }
+        let faces = if opening {
+            pick(&mut w, &mut ui, f.top);
+            vec![f.top]
+        } else {
+            ui.press(&mut w, "Remove face", false);
+            vec![]
+        };
+        expected.push(EditChange::SetFaces {
+            object,
+            faces: faces.clone(),
+        });
+        let req = request(&mut w, &mut ui, "Apply");
+        assert_eq!(req.changes.len(), expected.len());
+        assert!(apply_shell(&mut w, req, !opening));
+        f.peer(&expected, 0);
+        let peer = f.dir.path().join("peer.fcad");
+        let saved = path(&w);
+        for file in [&saved, &peer] {
+            let shell = payload(file, object);
+            assert_eq!(shell.direction, to);
+            assert_eq!(shell.thickness_mm, wall);
+            assert_eq!(
+                shell.faces.iter().map(|r| r.meaning).collect::<Vec<_>>(),
+                faces.iter().map(|r| r.meaning).collect::<Vec<_>>()
+            );
+        }
+        let (v, a, n) = measure(&saved, object);
+        let (pv, pa, pn) = measure(&peer, object);
+        near(v, volume);
+        near(v, pv);
+        near(a, pa);
+        assert_eq!(n, pn);
     }
 }
 
@@ -392,12 +599,12 @@ fn native_too_thick_wall_shows_the_exact_cli_refusal_and_keeps_the_form() {
     let f = Fixture::new(Blank::Box);
     let mut w = f.saved(f.top, constant(2.));
     let mut ui = Ui::new(&mut w);
-    ui.type_value(&mut w, "2", "16");
+    ui.type_value(&mut w, "2", "15");
     let req = request(&mut w, &mut ui, "Apply");
     let old = version(&w);
     let cli = f.peer(
         &[
-            EditChange::constant(id(20), ExpressionSlot::ShellThickness, 16.)
+            EditChange::constant(id(20), ExpressionSlot::ShellThickness, 15.)
                 .expect("finite thickness"),
         ],
         2,
@@ -411,7 +618,7 @@ fn native_too_thick_wall_shows_the_exact_cli_refusal_and_keeps_the_form() {
     assert_eq!(w.sessions.status, shown);
     assert!(text(&ui.settle(&mut w)).contains(&shown));
     assert!(w.creates.sketch.shells.active());
-    ui.type_value(&mut w, "16", "2");
+    ui.type_value(&mut w, "15", "2");
     assert!(!text(&ui.settle(&mut w)).contains(&shown));
     assert!(w.creates.sketch.shells.active());
     assert_eq!(version(&w), old);
@@ -510,7 +717,7 @@ fn native_shell_is_offered_on_a_solid_body_and_adds_after_its_rollback_marker() 
     let mut doc = Document::open(&f.path).expect("open the blank");
     let wall = id(20);
     doc.write_changes(&[
-        f.addition(wall, vec![f.top], constant(2.)),
+        f.addition(wall, vec![f.top], constant(2.), ShellDirection::Inward),
         EditChange::SetRollback {
             object: f.body,
             feature: Some(f.base),

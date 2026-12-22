@@ -38,7 +38,7 @@ fn new_sketch(dir: &tempfile::TempDir) -> (Window, Ui) {
 
 /// Run the same versioned transaction through the CLI, with the same fresh IDs.
 /// Compare every SQL cell (including payload bytes) except the modification time.
-fn parity(w: &mut Window, request: EditRequest) {
+pub(crate) fn parity(w: &mut Window, request: EditRequest) {
     let root = tempfile::tempdir().expect("CLI");
     let peer = root.path().join("peer.fcad");
     cli::cli_edit(&request.source, &peer, request.expected, &request.changes);
@@ -55,7 +55,7 @@ fn extrude(w: &mut Window, ui: &mut Ui, height: &str) {
     parity(w, extrude);
 }
 
-fn volume(w: &Window, expected: f64) {
+pub(crate) fn volume(w: &Window, expected: f64) {
     let path = w.sessions.export_path().expect("solid");
     let doc = Document::open_read_only(&path).expect("open");
     let body = doc

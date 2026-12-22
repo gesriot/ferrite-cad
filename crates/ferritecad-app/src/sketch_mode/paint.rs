@@ -21,7 +21,7 @@ impl Editor {
         let Some(draft) = &self.draft else {
             return;
         };
-        let Some(plane) = draft.planes[draft.plane].frame else {
+        let Some(plane) = draft.frame() else {
             return;
         };
         let scale = ctx.pixels_per_point();

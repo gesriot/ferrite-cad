@@ -14,7 +14,7 @@ pub(super) struct Plane {
     pub id: ObjectId,
     pub name: String,
     pub frame: Option<SketchPlane>,
-    pub addition: Option<Transform>,
+    pub addition: Option<DatumPlane>,
 }
 
 pub(super) fn planes(objects: &[ObjectRecord], built: &[(ObjectId, SketchPlane)]) -> Vec<Plane> {
@@ -53,7 +53,7 @@ pub(super) fn planes(objects: &[ObjectRecord], built: &[(ObjectId, SketchPlane)]
         choices.push(Plane {
             id: ObjectId::new(),
             name: name.into(),
-            addition: Some(placement),
+            addition: Some(DatumPlane::Fixed { placement }),
             frame: Some(
                 SketchPlane::new(Point3::ORIGIN, x, normal)
                     .expect("standard plane axes are orthogonal"),
@@ -158,6 +158,7 @@ pub(super) struct Draft {
     opened_curves: BTreeMap<StableEntityId, (bool, SketchGeometry)>,
     pub planes: Vec<Plane>,
     pub plane: usize,
+    pub offset: super::support::Offset,
     pub state: State,
     pub undo: Vec<State>,
     pub redo: Vec<State>,
@@ -188,6 +189,7 @@ impl Draft {
             opened_curves: BTreeMap::new(),
             planes,
             plane,
+            offset: Default::default(),
             state: State::default(),
             undo: Vec::new(),
             redo: Vec::new(),
@@ -485,8 +487,12 @@ impl Draft {
         solve: impl FnMut(&Sketch) -> Result<Option<Sketch>, String>,
     ) -> Result<Vec<EditChange>, String> {
         let sketch = self.sketch;
+        let mut changes = Vec::new();
         let drawing = Sketch {
-            plane: self.planes[self.plane].id,
+            plane: match &self.original {
+                Some(stored) => stored.plane,
+                None => self.add_plane(&mut changes)?,
+            },
             curves: self.state.curves.clone(),
             constraints: self.state.constraints.clone(),
         };
@@ -508,15 +514,6 @@ impl Draft {
             (drawing, geometry)
         };
         let Some(original) = &self.original else {
-            let plane = &self.planes[self.plane];
-            let mut changes = Vec::new();
-            if let Some(placement) = plane.addition {
-                changes.push(EditChange::AddDatumPlane {
-                    object: plane.id,
-                    name: Some(plane.name.clone()),
-                    plane: DatumPlane::Fixed { placement },
-                });
-            }
             changes.push(EditChange::AddSketch {
                 object: sketch,
                 name: Some(self.name.clone()),
@@ -524,15 +521,16 @@ impl Draft {
             });
             return Ok(changes);
         };
-        let mut changes: Vec<_> = original
-            .constraints
-            .iter()
-            .filter(|c| !drawing.constraints.iter().any(|k| k.id == c.id))
-            .map(|c| EditChange::RemoveConstraint {
-                sketch,
-                constraint: c.id,
-            })
-            .collect();
+        changes.extend(
+            original
+                .constraints
+                .iter()
+                .filter(|c| !drawing.constraints.iter().any(|k| k.id == c.id))
+                .map(|c| EditChange::RemoveConstraint {
+                    sketch,
+                    constraint: c.id,
+                }),
+        );
         for curve in &original.curves {
             if !self.state.curves.iter().any(|c| c.id == curve.id) {
                 changes.push(EditChange::RemoveCurve {

@@ -169,14 +169,18 @@ impl EdgeTarget {
         feature
             .payload(Some(self.previous_feature))?
             .to_storage_bytes()?;
-        Ok(vec![EditChange::AddFeature {
+        Ok(self.add_change(feature, name))
+    }
+    pub fn add_change(&self, feature: FeatureAddition, name: &str) -> Vec<EditChange> {
+        vec![EditChange::AddFeature {
             object: ObjectId::new(),
             body: self.body,
             name: Some(name.into()),
             feature,
-        }])
+        }]
     }
 }
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub(crate) struct EdgeFillet {
     pub edges: Vec<EntityReference>,
@@ -187,6 +191,7 @@ pub(crate) struct EdgeChamfer {
     pub edges: Vec<EntityReference>,
     pub distance_mm: f64,
 }
+#[cfg(test)]
 impl EdgeFillet {
     pub fn feature(&self) -> Result<FeatureAddition> {
         Ok(FeatureAddition::Fillet {

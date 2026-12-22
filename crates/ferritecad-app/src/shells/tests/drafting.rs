@@ -194,3 +194,28 @@ fn native_repair_failed_face_list_keeps_angle_formula() -> Result<()> {
     assert!(apply(&mut w, req), "{}", w.sessions.status);
     compare(&mut w, &path, &[expected], id(7), 6, 23135.319053)
 }
+
+#[test]
+fn native_adding_a_face_clears_the_refusal_of_an_empty_draft() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("plate.fcad");
+    let Blank { doc, walls, .. } = stock(&path, Unit::Millimeter, false)?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    enter(&mut w, id(2), ModelEdit::Draft);
+    let mut ui = Ui::new(&mut w);
+    let refused = |ui: &mut Ui, w: &mut _| {
+        text(&ui.settle(w))
+            .iter()
+            .any(|s| s.starts_with("Could not apply the change:"))
+    };
+    ui.press(&mut w, "Add draft", true);
+    assert!(w.creates.sketch.take_model_request().is_none());
+    assert!(refused(&mut ui, &mut w));
+    pick(&mut w, &mut ui, walls[0]);
+    assert!(!refused(&mut ui, &mut w));
+    Ok(())
+}

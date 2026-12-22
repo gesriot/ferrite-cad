@@ -8,7 +8,7 @@ use crate::{
 };
 use ferritecad_document::{
     DocumentVersion, EditChange, EntityReference, Expression, ExpressionSlot, FeatureAddition,
-    ObjectPayload, ReferenceMeaning,
+    ObjectPayload, ReferenceMeaning, ShellDirection,
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_scene::FaceNames;
@@ -33,6 +33,43 @@ enum Target {
     },
 }
 
+/// Settings beside the face list and the one dimension.
+#[derive(Debug)]
+enum Settings {
+    Shell {
+        saved: ShellDirection,
+        direction: ShellDirection,
+    },
+    Draft(Pull),
+}
+
+impl Settings {
+    fn is_draft(&self) -> bool {
+        matches!(self, Self::Draft(_))
+    }
+    fn unchanged(&self) -> bool {
+        match self {
+            Self::Shell { saved, direction } => saved == direction,
+            Self::Draft(pull) => pull.unchanged(),
+        }
+    }
+    fn draw(&mut self, ui: &mut egui::Ui, no_faces: bool) -> bool {
+        let direction = match self {
+            Self::Shell { direction, .. } => direction,
+            Self::Draft(pull) => return pull.draw(ui),
+        };
+        if no_faces {
+            ui.label("No openings. The cavity will be closed.");
+        }
+        let previous = *direction;
+        ui.horizontal(|ui| {
+            ui.radio_value(direction, ShellDirection::Inward, "Inward");
+            ui.radio_value(direction, ShellDirection::Outward, "Outward");
+        });
+        previous != *direction
+    }
+}
+
 #[derive(Debug)]
 struct Form {
     path: PathBuf,
@@ -40,7 +77,7 @@ struct Form {
     target: Target,
     faces: Vec<PickedEntity>,
     dimension: String,
-    pull: Option<Pull>,
+    settings: Settings,
     selected: Option<std::result::Result<PickedEntity, String>>,
     labels: edge_selection::Labels,
     dismissed: Option<String>,
@@ -54,7 +91,7 @@ impl Form {
 
     fn changes(&self) -> Result<Vec<EditChange>> {
         let value = || {
-            if self.pull.is_some() {
+            if self.settings.is_draft() {
                 return crate::sketch::number(&self.dimension).map(f64::to_radians);
             }
             self.dimension
@@ -63,47 +100,52 @@ impl Form {
                 .map_err(|_| CadError::input("enter a finite wall thickness in mm"))
         };
         match &self.target {
-            Target::Add(target) => {
-                if let Some(pull) = &self.pull {
-                    target.addition(
-                        FeatureAddition::Draft {
-                            faces: self.faces(),
-                            plane: pull.plane()?,
-                            reversed: pull.reversed,
-                            angle: Expression::constant(value()?)?,
-                        },
-                        "Draft",
-                    )
-                } else {
-                    target.addition(
-                        FeatureAddition::Shell {
-                            direction: ferritecad_document::ShellDirection::Inward,
-                            faces: self.faces(),
-                            thickness_mm: Expression::constant(value()?)?,
-                        },
-                        "Shell",
-                    )
-                }
-            }
+            Target::Add(target) => match &self.settings {
+                Settings::Draft(pull) => target.addition(
+                    FeatureAddition::Draft {
+                        faces: self.faces(),
+                        plane: pull.plane()?,
+                        reversed: pull.reversed,
+                        angle: Expression::constant(value()?)?,
+                    },
+                    "Draft",
+                ),
+                Settings::Shell { direction, .. } => target.addition(
+                    FeatureAddition::Shell {
+                        direction: *direction,
+                        faces: self.faces(),
+                        thickness_mm: Expression::constant(value()?)?,
+                    },
+                    "Shell",
+                ),
+            },
             Target::Edit {
                 object,
                 faces,
                 dimension,
             } => {
                 let mut changes = Vec::new();
+                if let Settings::Shell { saved, direction } = &self.settings
+                    && saved != direction
+                {
+                    changes.push(EditChange::SetShellDirection {
+                        object: *object,
+                        direction: *direction,
+                    });
+                }
                 if !self.same_faces(faces) {
                     changes.push(EditChange::SetFaces {
                         object: *object,
                         faces: self.faces(),
                     });
                 }
-                if let Some(pull) = &self.pull {
+                if let Settings::Draft(pull) = &self.settings {
                     pull.append_changes(*object, &mut changes)?;
                 }
                 if !self.same_dimension(dimension) {
                     changes.push(EditChange::constant(
                         *object,
-                        if self.pull.is_some() {
+                        if self.settings.is_draft() {
                             ExpressionSlot::DraftAngle
                         } else {
                             ExpressionSlot::ShellThickness
@@ -126,7 +168,7 @@ impl Form {
 
     fn same_dimension(&self, saved: &SavedNumber) -> bool {
         saved.matches(&self.dimension, |x| {
-            if self.pull.is_some() {
+            if self.settings.is_draft() {
                 x.to_radians()
             } else {
                 x
@@ -135,7 +177,7 @@ impl Form {
     }
     fn unchanged(&self) -> bool {
         matches!(&self.target, Target::Edit { faces, dimension, .. }
-            if self.same_faces(faces) && self.same_dimension(dimension) && self.pull.as_ref().is_none_or(Pull::unchanged))
+            if self.same_faces(faces) && self.same_dimension(dimension) && self.settings.unchanged())
     }
 }
 
@@ -171,7 +213,7 @@ impl Editor {
         let Some(object) = source.objects.iter().find(|object| object.id == id) else {
             return false;
         };
-        let (target, faces, dimension, pull) = match (&object.payload, edit) {
+        let (target, faces, dimension, settings) = match (&object.payload, edit) {
             (ObjectPayload::Body(_), ModelEdit::Shell | ModelEdit::Draft) => {
                 let Some(target) = source
                     .fillet_bodies
@@ -181,28 +223,37 @@ impl Editor {
                 else {
                     return false;
                 };
-                let pull = (edit == ModelEdit::Draft).then(|| Pull::new(source, None));
-                let dimension = if pull.is_some() { "5" } else { "1" }.to_owned();
+                let (settings, dimension) = if edit == ModelEdit::Draft {
+                    (Settings::Draft(Pull::new(source, None)), "5")
+                } else {
+                    let direction = ShellDirection::Inward;
+                    let saved = direction;
+                    (Settings::Shell { saved, direction }, "1")
+                };
                 (
                     Target::Add(target.clone()),
                     face.into_iter().collect::<Vec<_>>(),
-                    dimension,
-                    pull,
+                    dimension.to_owned(),
+                    settings,
                 )
             }
             _ => {
-                let (saved, expression, pull) = match (&object.payload, edit) {
+                let (saved, expression, settings) = match (&object.payload, edit) {
                     (ObjectPayload::Shell(shell), ModelEdit::EditShell) => {
-                        (&shell.faces, &shell.thickness_mm, None)
+                        let settings = Settings::Shell {
+                            saved: shell.direction,
+                            direction: shell.direction,
+                        };
+                        (&shell.faces, &shell.thickness_mm, settings)
                     }
                     (ObjectPayload::Draft(draft), ModelEdit::EditDraft) => (
                         &draft.faces,
                         &draft.angle,
-                        Some(Pull::new(source, Some(draft))),
+                        Settings::Draft(Pull::new(source, Some(draft))),
                     ),
                     _ => return false,
                 };
-                let number = if pull.is_some() {
+                let number = if settings.is_draft() {
                     ferritecad_types::display_degrees(expression.value()).to_string()
                 } else {
                     expression.value().to_string()
@@ -219,7 +270,7 @@ impl Editor {
                         description: String::new(),
                     })
                     .collect();
-                (target, faces, number, pull)
+                (target, faces, number, settings)
             }
         };
         self.form = Some(Form {
@@ -230,7 +281,7 @@ impl Editor {
             dismissed: None,
             faces,
             dimension,
-            pull,
+            settings,
             selected: None,
             refusal: None,
         });
@@ -264,7 +315,7 @@ impl Editor {
             form.dismissed = None;
         }
         let adding = matches!(form.target, Target::Add(_));
-        let (title, button, field, units) = match (form.pull.is_some(), adding) {
+        let (title, button, field, units) = match (form.settings.is_draft(), adding) {
             (false, true) => ("Shell", "Add shell", "Thickness", "mm"),
             (false, false) => ("Edit Shell", "Apply", "Thickness", "mm"),
             (true, true) => ("Draft", "Add draft", "Angle", "°"),
@@ -287,13 +338,8 @@ impl Editor {
                     )
                 })
                 .inner;
-            if let Some(pull) = &mut form.pull
-                && pull.draw(ui)
-            {
+            if form.settings.draw(ui, form.faces.is_empty()) || changed {
                 form.refusal = None;
-                form.dismissed = Some(outcome.to_owned());
-            }
-            if changed {
                 form.dismissed = Some(outcome.to_owned());
             }
             if let Target::Edit { dimension, .. } = &form.target
@@ -330,7 +376,7 @@ impl Editor {
                             });
                         }
                         Err(error) => {
-                            form.refusal = Some(if form.pull.is_some() {
+                            form.refusal = Some(if form.settings.is_draft() {
                                 format!("Could not apply the change: {error}")
                             } else {
                                 error.to_string()

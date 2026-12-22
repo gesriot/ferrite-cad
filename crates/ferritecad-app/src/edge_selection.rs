@@ -11,6 +11,7 @@ use ferritecad_viewport::Marked;
 pub(crate) enum Kind {
     Edge,
     Face,
+    Vertex,
 }
 
 impl Kind {
@@ -18,6 +19,7 @@ impl Kind {
         match self {
             Self::Edge => EntityKind::Edge,
             Self::Face => EntityKind::Face,
+            Self::Vertex => EntityKind::Vertex,
         }
     }
 
@@ -25,6 +27,7 @@ impl Kind {
         match self {
             Self::Edge => "select an edge in the viewport first",
             Self::Face => "select a face in the viewport first",
+            Self::Vertex => "select a vertex in the viewport first",
         }
     }
 
@@ -96,6 +99,11 @@ pub(crate) fn update(
     }
     editor.patterns.set_selected(&selected);
     let selected = matches!(marked, Marked::Edge(_)).then_some(selected);
+    if editor.fillets.active() {
+        editor
+            .fillets
+            .update_vertex(shown, current, marked, &scene.vertices, snapshot);
+    }
     editor.fillets.set_selected(selected.clone());
     editor.chamfers.set_selected(selected);
     editor
@@ -132,7 +140,7 @@ impl Labels {
                 .collect(),
         )
     }
-    fn describe(&self, entry: &PickedEntity) -> String {
+    pub(crate) fn describe(&self, entry: &PickedEntity) -> String {
         let m = entry.reference.meaning;
         let name = self
             .0
@@ -156,10 +164,12 @@ pub(crate) fn draw(
     let (add, remove) = match kind {
         Kind::Edge => ("Add selected edge", "Remove edge"),
         Kind::Face => ("Add selected face", "Remove face"),
+        Kind::Vertex => ("Add selected vertex", "Remove vertex"),
     };
     // Keep the button under the pointer when the hint disappears.
     let hint = match kind {
         Kind::Face => "Click a face in the viewport",
+        Kind::Vertex => "Click a vertex in the viewport",
         Kind::Edge => "Click an edge in the viewport",
     };
     ui.add_visible(
@@ -191,7 +201,7 @@ pub(crate) fn draw(
     for (index, entry) in entries.iter().enumerate() {
         let description = labels.describe(entry);
         ui.horizontal(|ui| {
-            if matches!(kind, Kind::Edge) {
+            if !matches!(kind, Kind::Face) {
                 ui.label(&description);
             }
             if ui.push_id(index, |ui| ui.button(remove)).inner.clicked() {

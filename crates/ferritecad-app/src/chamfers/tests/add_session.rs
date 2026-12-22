@@ -375,6 +375,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
     assert!(e.take_add_request().is_none(), "no corner");
     let (_, _, at) = corner_at(e, [-4.5, 3.25]);
     click(&ctx, e, &at);
+    assert!(!painted(&frame(&ctx, e, false), "finite chamfer distance"));
     {
         let (text, why) = ("banana", "finite");
         distance(&ctx, e, text);
