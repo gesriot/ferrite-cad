@@ -12,7 +12,10 @@ name: OCCT pin
 # rests on someone's memory of which compiler they had; this rests on the log.
 
 on:
+  # A branch is measured once, by its pull request. A push run on it would build
+  # the same commit a second time.
   push:
+    branches: [main]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
