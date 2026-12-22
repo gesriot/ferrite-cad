@@ -17,7 +17,178 @@ pub(super) fn offset(f: &Drawing, n: usize, distance: f64, side: OffsetSide) -> 
         curves: (0..n).map(id).collect(),
         distance,
         side,
+        keep_distance: None,
     }
+}
+
+fn slot40() -> Vec<SketchCurve> {
+    vec![
+        line([0., -10.], [40., -10.]),
+        arc(40., 0., 10., FRAC_PI_2, -FRAC_PI_2),
+        line([40., 10.], [0., 10.]),
+        arc(0., 0., 10., FRAC_PI_2, 3. * FRAC_PI_2),
+    ]
+}
+
+#[test]
+fn native_one_parameter_resizes_free_and_mixed_walls() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    let slot_volume = |r: f64| 5. * (800. + 100. * PI - 80. * r - r * r * PI);
+    let mut reversed = slot40();
+    reversed[2] = line([0., 10.], [40., 10.]);
+    for (curves, thick, thin) in [
+        (rectangle40(), 3000., 1920.),
+        (reversed, slot_volume(5.), slot_volume(7.)),
+    ] {
+        let f = drawing(curves, vec![], false);
+        let wall = f.root.path().join("wall.fcad");
+        let copy = EditChange::OffsetCurves {
+            sketch: f.sketch,
+            curves: (0..4).map(id).collect(),
+            distance: 5.,
+            side: Inward,
+            keep_distance: Some("Thickness".into()),
+        };
+        accepted(
+            &f.path,
+            &wall,
+            &[
+                copy,
+                EditChange::AddBody {
+                    object: f.body,
+                    name: None,
+                    feature_object: f.feature,
+                    feature_name: None,
+                    feature: FeatureAddition::Extrude {
+                        profile: f.sketch,
+                        regions: vec![],
+                        reversed: false,
+                        operation: SolidOperation::NewBody,
+                        end_condition: EndCondition::Blind { distance: mm(5.) },
+                    },
+                },
+            ],
+        );
+        let changed = f.root.path().join("thin.fcad");
+        let parameter = Document::open_read_only(&wall)?
+            .objects()?
+            .into_iter()
+            .find(|o| matches!(&o.payload, ObjectPayload::Parameter(p) if p.name == "Thickness"))
+            .expect("shared length");
+        accepted(
+            &wall,
+            &changed,
+            &[
+                EditChange::RenameParameter {
+                    object: parameter.id,
+                    name: "Gauge".into(),
+                },
+                EditChange::SetParameter {
+                    object: parameter.id,
+                    expression: "0.3 cm".into(),
+                },
+            ],
+        );
+        for (path, expected, gap) in [(&wall, thick, 5.), (&changed, thin, 3.)] {
+            let doc = Document::open_read_only(path)?;
+            let ObjectPayload::Sketch(s) = doc.object(f.sketch)?.expect("drawing").payload else {
+                panic!("sketch")
+            };
+            let (solved, _) = solve_sketch(&s, f.sketch)?.expect("solved");
+            assert_eq!(&s.curves[..4], &f.saved().curves);
+            assert_eq!(&solved.curves[..4], &s.curves[..4]);
+            for c in &solved.curves[4..] {
+                if let SketchGeometry::Arc { radius, .. } = c.geometry {
+                    assert!((radius - (10. - gap)).abs() < 1e-7);
+                }
+            }
+            let mut kernel = OcctKernel::new()?;
+            let b = rebuild_cold(&doc, &mut kernel, &OperationContext::default())?;
+            assert!(b.all_built(), "{:?}", b.report());
+            let (_, actual) = kernel.shape_stats(b.shape(f.feature).expect("wall"))?;
+            b.release_all(&mut kernel);
+            assert!(
+                (actual / expected - 1.).abs() < 1e-7,
+                "{actual} vs {expected}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn native_round_offset_keeps_one_positive_thickness_on_either_side() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    let center = point(1., 2.);
+    let f = drawing(
+        vec![curve(SketchGeometry::Circle {
+            center,
+            radius: 10.,
+        })],
+        vec![],
+        false,
+    );
+    for (side, radius) in [(Inward, 7.), (Outward, 13.)] {
+        let wall = f.root.path().join(format!("ring-{radius}.fcad"));
+        accepted(
+            &f.path,
+            &wall,
+            &[EditChange::OffsetCurves {
+                sketch: f.sketch,
+                curves: vec![id(0)],
+                distance: 5.,
+                side,
+                keep_distance: Some("Wall".into()),
+            }],
+        );
+        let parameter = Document::open_read_only(&wall)?
+            .objects()?
+            .into_iter()
+            .find(|o| matches!(o.payload, ObjectPayload::Parameter(_)))
+            .expect("thickness");
+        let resize = |expression: &str| EditChange::SetParameter {
+            object: parameter.id,
+            expression: expression.into(),
+        };
+        for value in ["0 mm", "-1 mm"] {
+            let out = f.root.path().join("invalid.fcad");
+            let failure = edit(
+                &wall,
+                &out,
+                &ferritecad_fixtures::edit_request_json(&[resize(value)]),
+            );
+            assert!(!failure.status.success() && !out.exists());
+            let message = String::from_utf8_lossy(&failure.stdout);
+            assert!(message.contains("positive length"), "{message}");
+            assert_eq!(message.contains("Point on curve"), value == "0 mm");
+        }
+        let changed = f.root.path().join(format!("resized-{radius}.fcad"));
+        accepted(&wall, &changed, &[resize("0.1 in + 0.46 mm")]);
+        let ObjectPayload::Sketch(s) = Document::open_read_only(&changed)?
+            .object(f.sketch)?
+            .expect("drawing")
+            .payload
+        else {
+            panic!("sketch")
+        };
+        assert_eq!(s.constraints.len(), 2);
+        let (solved, _) = solve_sketch(&s, f.sketch)?.expect("solved");
+        assert_eq!(solved.curves[0], f.saved().curves[0]);
+        let SketchGeometry::Circle {
+            center: actual,
+            radius: r,
+        } = solved.curves[1].geometry
+        else {
+            panic!("circle")
+        };
+        assert_eq!(actual, center);
+        assert!((r - radius).abs() < 1e-7);
+    }
+    Ok(())
 }
 
 #[test]
@@ -25,12 +196,7 @@ fn native_walls_and_slot_use_the_original_and_new_boundaries() -> TestResult {
     if !native() {
         return Ok(());
     }
-    let slot = vec![
-        line([0., -10.], [40., -10.]),
-        arc(40., 0., 10., FRAC_PI_2, -FRAC_PI_2),
-        line([40., 10.], [0., 10.]),
-        arc(0., 0., 10., FRAC_PI_2, 3. * FRAC_PI_2),
-    ];
+    let slot = slot40();
     let inner = 40. * 14. + 49. * PI;
     for (curves, side, d, volume) in [
         (rectangle40(), Inward, 5., 3000.),

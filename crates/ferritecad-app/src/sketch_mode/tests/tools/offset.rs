@@ -51,6 +51,7 @@ fn compare(mut peer: Sketch, actual: Sketch, original: &draft::State) {
                 remap(a);
                 remap(b);
             }
+            R::PointLineDistance { point, .. } => remap(point),
             _ => panic!("unexpected rule"),
         }
     }
@@ -62,9 +63,10 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
     if !solver() {
         return;
     }
-    for (side, at, expected) in [
-        (OffsetSide::Inward, point(0., 0.), 3000.),
-        (OffsetSide::Outward, point(0., -19.), 4000.),
+    for (side, at, expected, keep) in [
+        (OffsetSide::Inward, point(0., 0.), 3000., false),
+        (OffsetSide::Inward, point(0., 0.), 3000., true),
+        (OffsetSide::Outward, point(0., -19.), 4000., false),
     ] {
         let root = tempfile::tempdir().expect("wall");
         let (mut w, mut ui) = new_sketch(&root);
@@ -91,9 +93,13 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
                 curves: original.curves.iter().map(|c| c.id).collect(),
                 distance: 5.,
                 side,
+                keep_distance: keep.then(|| "Offset1".into()),
             }],
         );
         ui.press(&mut w, "Offset", false);
+        if keep {
+            ui.press(&mut w, "Keep distance", false);
+        }
         click(&mut w, point(0., -15.), false);
         assert_eq!(w.creates.sketch.viewport.offset_tool.selected.len(), 4);
         ui.type_value(&mut w, "1", "5");
@@ -105,6 +111,12 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
         assert_eq!(draft(&w).state, original);
         click(&mut w, at, false);
         let result = draft(&w).state.clone();
+        assert_eq!(
+            result.offsets.len(),
+            usize::from(keep),
+            "{}",
+            draft(&w).message
+        );
         assert_eq!(result.curves.len(), 8, "{}", draft(&w).message);
         assert_eq!(&original.curves, &result.curves[..4]);
         assert_eq!(
@@ -129,6 +141,22 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
         );
         extrude(&mut w, &mut ui, "5");
         volume(&w, expected);
+        if keep {
+            let (object, _) = result.offsets["Offset1"];
+            let resize = EditRequest {
+                source: w.sessions.export_path().expect("thick wall"),
+                destination: root.path().join("thin.fcad"),
+                expected: version(&w),
+                changes: vec![EditChange::SetParameter {
+                    object,
+                    expression: "3 mm".into(),
+                }],
+            };
+            parity(&mut w, resize);
+            volume(&w, 1920.);
+            w.step(true);
+            volume(&w, 3000.);
+        }
     }
 }
 

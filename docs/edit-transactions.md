@@ -127,6 +127,14 @@ On a 40 × 30 mm rectangle the new loop measures 30 × 20 mm. Extrude
 the region between the loops by 5 mm for a wall of 3000 mm³. Choosing
 `outward` gives a 50 × 40 mm loop and a wall of 4000 mm³.
 
+To drive the wall with one length, include `"keep_distance":"Wall"` in
+`offset_curves`. This creates a length parameter named `Wall` with the given
+distance. Choose an unused name. Find its ID with `inspect --json` and use
+`set_parameter` to change the thickness. A 3 mm inward offset on the same
+rectangle gives a wall volume of 1920 mm³. Omitting `keep_distance` leaves
+the spacing free. The `distance` of a `point_line_distance` rule and the
+`radius` of a `radius` rule also accept `{"expression":"…"}` in an edit.
+
 Offset appends the copy in chain order, retaining construction flags.
 The first listed curve identifies the operation in `curve_edits`.
 `written_curves` contains the new IDs and labels. Existing curves and rules

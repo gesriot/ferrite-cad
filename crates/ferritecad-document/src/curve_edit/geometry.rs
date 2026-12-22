@@ -48,6 +48,13 @@ pub(super) fn distance(a: Point2, b: Point2) -> f64 {
 }
 
 impl Path {
+    pub fn round(self) -> Option<(f64, f64)> {
+        match self.support {
+            Support::Round { radius, sign, .. } => Some((radius, sign)),
+            Support::Line { .. } => None,
+        }
+    }
+
     pub fn new(g: &Geometry, eps: f64) -> Option<Self> {
         use Support::*;
         let (support, length) = match *g {

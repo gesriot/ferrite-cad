@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 #[derive(Debug)]
 pub(super) struct Tool {
     distance: String,
+    keep_distance: bool,
     pub selected: BTreeSet<StableEntityId>,
     chain: Option<OffsetChain>,
     preview: Option<(OffsetSide, Result<Vec<SketchGeometry>, String>)>,
@@ -19,10 +20,20 @@ impl Default for Tool {
         Self {
             selected: BTreeSet::new(),
             distance: "1".into(),
+            keep_distance: false,
             chain: None,
             preview: None,
         }
     }
+}
+
+fn next_parameter(draft: &Draft) -> String {
+    (1..)
+        .map(|i| format!("Offset{i}"))
+        .find(|name| {
+            !draft.parameter_names.contains(name) && !draft.state.offsets.contains_key(name)
+        })
+        .expect("available parameter name")
 }
 
 impl Tool {
@@ -55,6 +66,15 @@ impl Tool {
             }
             ui.label("mm");
         });
+        if ui
+            .checkbox(&mut self.keep_distance, "Keep distance")
+            .changed()
+        {
+            draft.message.clear();
+        }
+        if self.keep_distance {
+            ui.label(format!("Edit {} in Parameters.", next_parameter(draft)));
+        }
         if self.chain.is_some() {
             ui.label("Pick a side. Esc clears the chain.");
         } else {
@@ -108,7 +128,8 @@ impl Tool {
             return Err(reason.clone());
         }
         if click {
-            let change = chain.change(draft.sketch, amount, side);
+            let name = self.keep_distance.then(|| next_parameter(draft));
+            let change = chain.change(draft.sketch, amount, side, name);
             draft.apply_curve(change)?;
             self.reset();
         }

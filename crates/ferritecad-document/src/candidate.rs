@@ -104,6 +104,25 @@ impl Candidate {
         Ok(())
     }
 
+    pub(crate) fn add_parameter(
+        &mut self,
+        id: ObjectId,
+        name: &str,
+        dimension: ferritecad_types::Dimension,
+        expression: &str,
+    ) -> Result<()> {
+        self.check_name(id, name)?;
+        self.add(
+            id,
+            &Some(name.to_owned()),
+            ObjectPayload::Parameter(Parameter {
+                name: name.to_owned(),
+                dimension,
+                expression: crate::Expression::new(expression, 0.)?,
+            }),
+        )
+    }
+
     pub(crate) fn parameter_mut(&mut self, id: ObjectId) -> Result<&mut Parameter> {
         match &mut self.edit(id)?.payload {
             ObjectPayload::Parameter(p) => Ok(p),

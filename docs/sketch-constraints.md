@@ -1182,6 +1182,10 @@ is parallel to its source. Each arc or circle shares its source centre
 through Coincident. The [initial construction](decisions/0033-sketch-offset.md)
 preserves tangent joints and makes sharp corners at intersections.
 
-The distance only sets the initial spacing. You cannot change the whole
-wall thickness later with a single dimension. Add further constraints to
-keep a particular spacing or tangency during later edits.
+By default the distance sets the initial spacing. Select **Keep distance**
+before placing the copy to dimension it. After Finish, open **Parameters**
+and change the indicated length, for example `Offset1`. Each parallel line
+uses a perpendicular distance. Each arc or circle uses the original radius
+at creation plus or minus that same length. Changing one number updates
+both types of curve. Add a tangency constraint if other edits must also
+preserve tangency.

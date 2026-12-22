@@ -221,8 +221,9 @@ fn change_json(change: &EditChange) -> Value {
             curves,
             distance,
             side,
+            keep_distance,
         } => json!({
-            "kind":"offset_curves", "sketch":sketch,"curves":curves,
+            "keep_distance":keep_distance, "kind":"offset_curves", "sketch":sketch,"curves":curves,
             "distance":{"value":distance,"unit":"mm"},"side":side,
         }),
         EditChange::RemoveCurve { sketch, curve } => json!({
@@ -248,8 +249,17 @@ fn change_json(change: &EditChange) -> Value {
         }
         EditChange::AddConstraint { sketch, constraint } => {
             let mut rule = serde_json::to_value(&constraint.rule).expect("fixture rule");
+            let formula = matches!(
+                constraint.rule,
+                ferritecad_document::SketchConstraintRule::PointLineDistance { .. }
+                    | ferritecad_document::SketchConstraintRule::Radius { .. }
+            );
             for key in ["x", "y", "distance", "radius", "angle"] {
                 if let Some(expression) = rule.get_mut(key) {
+                    if formula {
+                        *expression = json!({"expression":expression["source"]});
+                        continue;
+                    }
                     *expression = json!({
                         "value": expression["value"],
                         "unit": if key == "angle" {"rad"} else {"mm"}

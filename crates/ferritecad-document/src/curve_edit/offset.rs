@@ -3,12 +3,12 @@
 //! hover geometry and the curves that will be appended to the document.
 use super::geometry::{Path, distance};
 use crate::{
-    EditChange, Point2, Sketch, SketchConstraint, SketchConstraintRule as Rule, SketchCurve,
-    SketchGeometry as Geometry, SketchPointRef as Point, SketchPointSelector as At,
-    SketchSegmentRef,
+    EditChange, Expression, LineSide, Point2, Sketch, SketchConstraint,
+    SketchConstraintRule as Rule, SketchCurve, SketchGeometry as Geometry, SketchPointRef as Point,
+    SketchPointSelector as At, SketchSegmentRef,
 };
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId as Id};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -159,7 +159,13 @@ impl OffsetChain {
         self.members.iter().map(|m| m.id)
     }
 
-    pub fn change(&self, sketch: ObjectId, distance: f64, side: OffsetSide) -> EditChange {
+    pub fn change(
+        &self,
+        sketch: ObjectId,
+        distance: f64,
+        side: OffsetSide,
+        keep_distance: Option<String>,
+    ) -> EditChange {
         EditChange::OffsetCurves {
             sketch,
             curves: std::iter::once(self.anchor)
@@ -167,6 +173,7 @@ impl OffsetChain {
                 .collect(),
             distance,
             side,
+            keep_distance,
         }
     }
 
@@ -217,6 +224,11 @@ impl OffsetChain {
     }
 
     pub fn preview(&self, amount: f64, side: OffsetSide) -> Result<Vec<Geometry>> {
+        if amount == 0. {
+            return Err(CadError::input(
+                "Offset needs a positive distance. For zero use Point on curve or Collinear.",
+            ));
+        }
         if !amount.is_finite() || amount <= self.eps {
             return Err(CadError::input(
                 "enter a positive offset distance above the sketch tolerance",
@@ -283,8 +295,84 @@ impl OffsetChain {
         Ok(result)
     }
 
-    pub(super) fn append(&self, sketch: &mut Sketch, amount: f64, side: OffsetSide) -> Result<()> {
+    // Give the solver a consistent starting point. On a free drawing a
+    // symmetric distance equation alone also moves the original contour.
+    pub(crate) fn resize(sketch: &mut Sketch, changes: &BTreeMap<Id, (String, f64)>) -> Result<()> {
+        let eps = ferritecad_types::Tolerance::default().linear();
+        let mut groups = BTreeMap::<&str, Vec<(Id, f64)>>::new();
+        for c in &sketch.constraints {
+            let Some((name, delta)) = changes.get(&c.id) else {
+                continue;
+            };
+            let (id, left) = match &c.rule {
+                Rule::PointLineDistance {
+                    point, line, side, ..
+                } => {
+                    let Some(reversed) = sketch.constraints.iter().find_map(|c| match &c.rule {
+                        Rule::Parallel { a, b }
+                            if a.from.curve == *line && b.from.curve == point.curve =>
+                        {
+                            Some(a.from.at == At::End)
+                        }
+                        _ => None,
+                    }) else {
+                        continue;
+                    };
+                    (point.curve, (*side == LineSide::Left) != reversed)
+                }
+                Rule::Radius { curve, .. } => {
+                    let Some((_, sign)) = sketch
+                        .curves
+                        .iter()
+                        .find(|c| c.id == *curve)
+                        .and_then(|c| Path::new(&c.geometry, eps)?.round())
+                    else {
+                        continue;
+                    };
+                    (*curve, sign < 0.)
+                }
+                _ => continue,
+            };
+            groups
+                .entry(name)
+                .or_default()
+                .push((id, if left { *delta } else { -*delta }));
+        }
+        for group in groups.values() {
+            let shift = group[0].1;
+            if shift.abs() <= eps || group.iter().any(|(_, d)| (d - shift).abs() > eps) {
+                continue;
+            }
+            let ids: Vec<_> = group.iter().map(|&(id, _)| id).collect();
+            // A later trim or removal can break the chain. Its surviving
+            // rules still go through the regular solve.
+            let Ok(chain) = Self::selected(&sketch.curves, &ids, eps) else {
+                continue;
+            };
+            let left = chain.left_side();
+            let pieces =
+                chain.preview(shift.abs(), if shift > 0. { left } else { left.opposite() })?;
+            for (id, geometry) in chain.curves().zip(pieces) {
+                sketch
+                    .curves
+                    .iter_mut()
+                    .find(|c| c.id == id)
+                    .expect("selected")
+                    .geometry = geometry;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn append(
+        &self,
+        sketch: &mut Sketch,
+        amount: f64,
+        side: OffsetSide,
+        parameter: Option<&str>,
+    ) -> Result<()> {
         let pieces = self.preview(amount, side)?;
+        let left = side == self.left_side();
         let mut ids = Vec::new();
         let mut add = |rule| {
             sketch.constraints.push(SketchConstraint {
@@ -312,6 +400,33 @@ impl OffsetChain {
                     b: Point::new(id, At::Center),
                 }
             });
+            if let Some(name) = parameter {
+                let thickness = format!("offset({name})");
+                add(if let Some((radius, sign)) = m.path.round() {
+                    let smaller = left == (sign > 0.);
+                    let op = if smaller { "-" } else { "+" };
+                    let value = if smaller {
+                        radius - amount
+                    } else {
+                        radius + amount
+                    };
+                    Rule::Radius {
+                        curve: id,
+                        radius: Expression::new(format!("{radius} mm {op} {thickness}"), value)?,
+                    }
+                } else {
+                    Rule::PointLineDistance {
+                        point: Point::new(id, At::Start),
+                        line: m.id,
+                        side: if left != m.reversed {
+                            LineSide::Left
+                        } else {
+                            LineSide::Right
+                        },
+                        distance: Expression::new(thickness, amount)?,
+                    }
+                });
+            }
             sketch.curves.push(SketchCurve {
                 id,
                 geometry,

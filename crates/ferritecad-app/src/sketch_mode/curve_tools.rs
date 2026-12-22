@@ -85,9 +85,18 @@ impl Draft {
             curves,
             constraints: edited.constraints.clone(),
             report: solve,
+            offsets: self.state.offsets.clone(),
             cut: Some(Arc::new(edited)),
             ..Default::default()
         };
+        if let EditChange::OffsetCurves {
+            keep_distance: Some(name),
+            distance,
+            ..
+        } = edit
+        {
+            next.offsets.insert(name, (ObjectId::new(), distance));
+        }
         next.diameters.extend(
             self.state
                 .diameters

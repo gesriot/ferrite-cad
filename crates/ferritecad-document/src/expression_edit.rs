@@ -298,6 +298,8 @@ pub enum EditChange {
         curves: Vec<StableEntityId>,
         distance: f64,
         side: crate::OffsetSide,
+        /// If present, create this length parameter for the copied chain.
+        keep_distance: Option<String>,
     },
     /// Remove exactly one curve; final sketch validation protects its constraints.
     RemoveCurve {
@@ -1204,6 +1206,10 @@ fn set_expression(
 }
 
 impl Expression {
+    pub fn references_parameter(&self, name: &str) -> bool {
+        Formula::parse(&self.source).is_ok_and(|f| f.names().any(|(n, _)| n == name))
+    }
+
     pub fn numeric_form_refusal(&self) -> Option<&'static str> {
         (!Formula::parse(&self.source).is_ok_and(|f| f.is_literal()))
             .then_some("this value is an expression; send a text `expression` through `edit`")
@@ -1264,16 +1270,7 @@ impl Document {
                         expression,
                         ..
                     } => {
-                        candidate.check_name(id, name)?;
-                        candidate.add(
-                            id,
-                            &Some(name.clone()),
-                            ObjectPayload::Parameter(crate::Parameter {
-                                name: name.clone(),
-                                dimension: *dimension,
-                                expression: Expression::new(expression, 0.)?,
-                            }),
-                        )?;
+                        candidate.add_parameter(id, name, *dimension, expression)?;
                     }
                     EditChange::SetParameter { expression, .. } => {
                         candidate
@@ -1325,6 +1322,19 @@ impl Document {
                     EditChange::TrimCurve { .. }
                     | EditChange::ExtendCurve { .. }
                     | EditChange::OffsetCurves { .. } => {
+                        if let EditChange::OffsetCurves {
+                            keep_distance: Some(name),
+                            distance,
+                            ..
+                        } = change
+                        {
+                            candidate.add_parameter(
+                                ObjectId::new(),
+                                name,
+                                Dimension::Length,
+                                &format!("{distance} mm"),
+                            )?;
+                        }
                         candidate.evaluate_parameters()?;
                         let (name, sketch) = candidate.edit_sketch(id)?;
                         let (edited, outcome) = change

@@ -142,12 +142,13 @@ impl EditChange {
             curves,
             distance,
             side,
+            keep_distance,
             ..
         } = self
         {
             let chain = OffsetChain::selected(&drawing.curves, curves, eps)?;
             let start = edited.curves.len();
-            chain.append(&mut edited, *distance, *side)?;
+            chain.append(&mut edited, *distance, *side, keep_distance.as_deref())?;
             written.extend(edited.curves[start..].iter().map(|c| c.id));
             drawing.curves.extend_from_slice(&edited.curves[start..]);
             Vec::new()

@@ -190,6 +190,7 @@ pub(super) enum Change {
         curves: Vec<StableEntityId>,
         distance: Number,
         side: ferritecad_document::OffsetSide,
+        keep_distance: Option<String>,
     },
     RemoveCurve {
         sketch: ObjectId,
@@ -429,7 +430,9 @@ impl Change {
                 curves,
                 distance,
                 side,
+                keep_distance,
             } => EditChange::OffsetCurves {
+                keep_distance,
                 sketch,
                 curves,
                 distance: distance.base(Dimension::Length)?,
@@ -599,7 +602,7 @@ pub(super) enum Rule {
         point: PointRef,
         line: StableEntityId,
         side: ferritecad_document::LineSide,
-        distance: Number,
+        distance: Measure,
     },
     PointOnCurve {
         point: PointRef,
@@ -639,7 +642,7 @@ pub(super) enum Rule {
     },
     Radius {
         curve: StableEntityId,
-        radius: Number,
+        radius: Measure,
     },
     EqualLength {
         a: Segment,
@@ -694,7 +697,7 @@ impl Rule {
                 point: point.into(),
                 line,
                 side,
-                distance: distance.expression(Dimension::Length)?,
+                distance: distance.read(Dimension::Length)?,
             },
             Self::PointOnCurve { point, curve } => R::PointOnCurve {
                 point: point.into(),
@@ -724,7 +727,7 @@ impl Rule {
             },
             Self::Radius { curve, radius } => R::Radius {
                 curve,
-                radius: radius.expression(Dimension::Length)?,
+                radius: radius.read(Dimension::Length)?,
             },
             Self::EqualLength { a, b } => R::EqualLength {
                 a: a.into(),
