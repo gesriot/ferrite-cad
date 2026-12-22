@@ -15,7 +15,7 @@ pub(crate) struct Request {
 }
 
 pub(super) struct Trial {
-    input: Request,
+    input: Arc<Request>,
     address: Address,
     phase: Phase,
 }
@@ -24,24 +24,60 @@ enum Phase {
     Waiting(Instant),
     Computing(CancelToken),
     Ready(Box<ProducedStep>),
-    Failed(String),
+    Failed(Arc<Outcome<String>>),
 }
 
-impl Sessions {
-    pub(crate) fn preview_note(&self) -> &str {
-        match self.trial.as_ref().map(|trial| &trial.phase) {
-            None | Some(Phase::Waiting(_)) => "",
-            Some(Phase::Computing(_)) => "Calculating preview…",
-            Some(Phase::Ready(_)) => "Preview shown. Turn off Preview to pick geometry.",
-            Some(Phase::Failed(reason)) => reason,
+/// The form and viewport use the same state for the entire frame. Only
+/// the request and its message can outlive a trial here, never the step.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Feedback {
+    #[default]
+    Idle,
+    Pending,
+    Ready(Arc<Request>),
+    Failed(Arc<Request>, Arc<Outcome<String>>),
+}
+
+impl Feedback {
+    pub(crate) fn draw(&self, ui: &mut egui::Ui, input: &Request) {
+        match self {
+            Self::Ready(old) if **old == *input => {
+                ui.label("Preview shown. Turn off Preview to pick geometry.");
+            }
+            Self::Failed(old, reason) if **old == *input => reason.draw(ui, ""),
+            _ => {
+                ui.label("Calculating preview…");
+            }
         }
     }
 
+    /// Keep the last upload through debounce and calculation. An invalid,
+    /// disabled or closed form supplies no input, even on the first frame.
+    pub(crate) fn retain_picture<P>(&self, picture: &mut Option<P>, input: Option<&Request>) {
+        if input.is_none() || !matches!(self, Self::Ready(_) | Self::Pending) {
+            *picture = None;
+        }
+    }
+}
+
+impl Sessions {
+    pub(crate) fn preview_feedback(&self) -> Feedback {
+        let Some(trial) = &self.trial else {
+            return Feedback::Idle;
+        };
+        match &trial.phase {
+            Phase::Waiting(_) | Phase::Computing(_) => Feedback::Pending,
+            Phase::Ready(_) => Feedback::Ready(trial.input.clone()),
+            Phase::Failed(reason) => Feedback::Failed(trial.input.clone(), reason.clone()),
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn shown_preview(&self) -> Option<&Request> {
         self.trial
             .as_ref()
             .filter(|trial| matches!(trial.phase, Phase::Ready(_)))
-            .map(|trial| &trial.input)
+            .map(|trial| trial.input.as_ref())
     }
 
     /// Called after editing the widgets. Return the next deadline even on
@@ -64,11 +100,15 @@ impl Sessions {
             return None;
         };
         let port = self.owner.as_ref()?.port.clone();
-        if self.trial.as_ref().is_none_or(|trial| trial.input != input) {
+        if self
+            .trial
+            .as_ref()
+            .is_none_or(|trial| *trial.input != input)
+        {
             self.cancel_preview();
             self.issued += 1;
             self.trial = Some(Trial {
-                input,
+                input: Arc::new(input),
                 address: self.address(self.issued),
                 phase: Phase::Waiting(now + DELAY),
             });
@@ -118,7 +158,7 @@ impl Sessions {
                 Some(picture)
             }
             Err(error) => {
-                trial.phase = Phase::Failed(format!("Preview failed: {error}"));
+                trial.phase = Phase::Failed(Arc::new(Outcome::failure(Kind::Apply, &error)));
                 if let Some(owner) = &self.owner {
                     owner.port.discard(address);
                 }

@@ -48,7 +48,7 @@ pub(crate) fn cancel_changed(w: &mut Window, ui: &mut Ui) {
         w.sessions.can_undo(),
         w.sessions.can_redo(),
     );
-    let candidate = compute(w, ui).unwrap_or_else(|| panic!("{}", w.sessions.preview_note()));
+    let candidate = compute(w, ui).unwrap_or_else(|| panic!("{:?}", w.sessions.preview_feedback()));
     assert_ne!(candidate, original);
     assert!(w.sessions.shown_preview().is_some());
     assert_eq!(version(w), source.version());
@@ -270,13 +270,49 @@ fn preview_upload_failure_leaves_the_accepted_scene_and_can_retry() -> Result<()
     plate(&path, 10.);
     let mut w = open(&path, Drawn::Mock);
     let accepted = version(&w);
-    let (id, step) = prepared(&mut w, 20.);
+    let mut picture = Some(ready(&mut w, 15.));
+    let next = height(&w, 20.);
+    let keep = |w: &Window, picture: &mut Option<RenderSnapshot>| {
+        w.sessions
+            .preview_feedback()
+            .retain_picture(picture, Some(&next));
+    };
+    keep(&w, &mut picture);
+    assert!(
+        picture.is_some(),
+        "typing must not flash the accepted model"
+    );
+    let now = Instant::now();
+    let deadline = w
+        .sessions
+        .preview(Some(height(&w, 20.)), now, |_, _| panic!("early"))
+        .expect("timer");
+    keep(&w, &mut picture);
+    assert!(picture.is_some(), "debounce");
+    assert!(w.sessions.shown_preview().is_none());
+    let (tx, rx) = mpsc::channel();
+    w.sessions
+        .preview(Some(height(&w, 20.)), deadline, move |id, result| {
+            tx.send((id, result)).expect("receiver")
+        });
+    keep(&w, &mut picture);
+    assert!(picture.is_some(), "computing");
+    assert!(w.sessions.promote(next.expected, &next.changes).is_none());
+    let (id, step) = rx.recv_timeout(Duration::from_secs(60)).expect("owner");
     assert!(
         w.sessions
             .finish_preview::<()>(id, step, |_| Err(CadError::input("upload refused")))
             .is_none()
     );
-    assert!(w.sessions.preview_note().contains("upload refused"));
+    keep(&w, &mut picture);
+    assert!(
+        picture.is_none(),
+        "a refusal must clear the previous picture"
+    );
+    let Feedback::Failed(_, reason) = w.sessions.preview_feedback() else {
+        panic!("missing refusal")
+    };
+    assert!(reason.text.contains("upload refused"));
     assert!(w.sessions.shown_preview().is_none());
     ready(&mut w, 21.);
     assert_eq!(version(&w), accepted);

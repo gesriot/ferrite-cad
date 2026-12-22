@@ -694,27 +694,9 @@ impl Sessions {
             Err(error) => {
                 self.resolve(address, false);
                 self.operation = None;
-                self.status = if error.kind() == ErrorKind::Cancellation {
-                    "Cancelled; nothing was changed.".to_owned()
-                } else {
-                    match kind {
-                        Kind::Checkpoint(CheckpointKind::Create) => {
-                            format!("The checkpoint was not created: {error}")
-                        }
-                        Kind::Checkpoint(CheckpointKind::Restore) => {
-                            format!("The checkpoint was not restored: {error}")
-                        }
-                        Kind::Checkpoint(CheckpointKind::Delete) => {
-                            format!("The checkpoint was not deleted: {error}")
-                        }
-                        _ => format!(
-                            "Could not apply the change: {}",
-                            ferritecad_eval::RebuildRefusal::message(&error)
-                        ),
-                    }
-                };
-                self.refusal = ferritecad_eval::RebuildRefusal::details(&error)
-                    .map(|details| Outcome::refusal(&self.status, details));
+                let failure = Outcome::failure(kind, &error);
+                self.status.clone_from(&failure.text);
+                self.refusal = failure.details.is_some().then_some(failure);
                 return Edited::Failed;
             }
         };

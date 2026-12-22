@@ -14,8 +14,11 @@ second implementation of a feature.
 Keep the accepted scene, history, save source and recovery record intact.
 Draw the candidate separately, mark the form and suspend viewport picking
 while it is shown. Turn off Preview to pick from the accepted model.
-Invalid input, evaluation failure or upload failure leaves the accepted
-scene visible with an explanation in the form.
+Keep only the last uploaded picture while a new valid request waits or
+runs. Label it **Calculating preview…** and discard the old evaluator
+candidate immediately. Invalid input, evaluation failure or upload failure
+restores the accepted scene. A refused edit shares the Apply message and
+its expandable details.
 
 Replace a request by cancelling its token and queuing discard before
 the next edit. Check both tab and generation before uploading a reply.

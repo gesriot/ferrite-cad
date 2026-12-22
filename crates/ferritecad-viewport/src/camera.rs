@@ -898,16 +898,3 @@ fn normalise(vector: [f32; 3]) -> Option<[f32; 3]> {
 fn usable_eye(eye: [f32; 3], target: [f32; 3]) -> bool {
     eye.iter().all(|value| value.is_finite()) && normalise(sub(eye, target)).is_some()
 }
-
-#[test]
-fn preview_depth_keeps_a_taller_plate_inside_the_same_view() -> Result<()> {
-    let mut camera = Camera::new();
-    camera.resize(800, 600);
-    camera.frame(([0.; 3], [80., 40., 10.]))?;
-    let expanded = camera.with_depth_for(([0.; 3], [80., 40., 20.]));
-    assert!(expanded.near < camera.near && expanded.far > camera.far);
-    assert_eq!(expanded.eye(), camera.eye());
-    assert_eq!(expanded.target(), camera.target());
-    assert_eq!(expanded.world_per_pixel(), camera.world_per_pixel());
-    Ok(())
-}

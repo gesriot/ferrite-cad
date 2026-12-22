@@ -15,7 +15,7 @@ pub(crate) mod patterns;
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     preview_off: bool,
-    pub(crate) preview_note: String,
+    pub(crate) preview_feedback: crate::sessions::preview::Feedback,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) holes: crate::holes::Editor,
@@ -225,9 +225,7 @@ impl Editor {
         match draft {
             Ok(input) if input.changes.is_empty() => None,
             Ok(input) => {
-                if !self.preview_note.is_empty() {
-                    ui.label(&self.preview_note);
-                }
+                self.preview_feedback.draw(ui, &input);
                 Some(input)
             }
             Err(error) => {
