@@ -122,7 +122,8 @@ Tab switching parks it in memory. If the tab accepts a different version, cancel
 stale draft and reopen the sketch. Closing its tab or quitting asks about unfinished work.
 
 A failed sketch on a built plane can be opened at its stored coordinates with its
-solver diagnosis. Select a conflicting label and delete it. Finish preserves the draft,
+solver diagnosis. Click a rule in the conflict message to select its highlighted marker.
+Edit the dimension or delete the rule. Finish preserves the draft,
 its history and the accepted version if the remaining constraints cannot solve or a
 previously built feature would fail. For example, a cut that consumes a profile can
 prevent you from opening that contour. A build without PlaneGCS cannot open a document

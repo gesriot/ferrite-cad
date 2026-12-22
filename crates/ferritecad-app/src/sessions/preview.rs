@@ -45,6 +45,8 @@ impl Feedback {
                 ui.label("Preview shown. Turn off Preview to pick geometry.");
             }
             Self::Failed(old, reason) if **old == *input => reason.draw(ui, ""),
+            // Nothing was started, for example because the form is out of date.
+            Self::Idle => {}
             _ => {
                 ui.label("Calculating preview…");
             }

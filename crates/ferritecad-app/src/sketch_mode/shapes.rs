@@ -138,7 +138,7 @@ impl Draft {
                     first,
                     second: Some(point),
                 });
-                self.message.clear();
+                self.clear_message();
                 return;
             }
             _ => {
