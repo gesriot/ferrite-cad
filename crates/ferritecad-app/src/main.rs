@@ -40,6 +40,7 @@ mod edge_selection;
 mod exports;
 mod feature_facts;
 mod fillets;
+mod holes;
 mod interface_frame;
 mod journal;
 mod keep_solids;
@@ -18674,6 +18675,10 @@ mod tests {
 
 #[cfg(test)]
 mod accepted_scene_tests;
+
+#[cfg(test)]
+#[path = "tests/feature_parity.rs"]
+mod feature_parity;
 
 #[cfg(test)]
 #[path = "tests/names.rs"]

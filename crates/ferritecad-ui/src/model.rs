@@ -37,6 +37,7 @@ pub enum ModelEdit {
     Shell,
     /// Edit the openings and thickness of a stored Shell.
     EditShell,
+    EditHole,
     /// Repeat features or the entire Body along a line or about an axis.
     Pattern,
     /// Reflect features or the entire Body across a datum plane.
@@ -63,6 +64,7 @@ impl ModelEdit {
             Self::EditExtrude => "Edit Extrude…",
             Self::EditRevolve => "Edit Revolve…",
             Self::Shell => "Shell…",
+            Self::EditHole => "Edit Hole…",
             Self::EditShell => "Edit Shell…",
             Self::Pattern => "Pattern…",
             Self::Mirror => "Mirror…",

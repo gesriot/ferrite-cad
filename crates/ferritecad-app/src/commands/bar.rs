@@ -22,6 +22,7 @@ enum Tool {
     Sketch,
     Extrude,
     Revolve,
+    Hole,
     Fillet,
     Chamfer,
     Shell,
@@ -36,7 +37,7 @@ use Tool::*;
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch],
     &[Extrude, Revolve],
-    &[Fillet, Chamfer, Shell, Cut],
+    &[Hole, Fillet, Chamfer, Shell, Cut],
     &[Pattern, Mirror],
     &[Parameters],
 ];
@@ -48,6 +49,7 @@ impl Tool {
             Sketch => ModelEdit::Sketch.label(),
             Extrude => ModelEdit::Extrude.label(),
             Revolve => ModelEdit::Revolve.label(),
+            Hole => "Hole…",
             Fillet => "Fillet…",
             Chamfer => "Chamfer…",
             Shell => ModelEdit::Shell.label(),
@@ -106,6 +108,7 @@ enum Start<'a> {
     Drawing(Option<ObjectId>),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
+    Hole(ObjectId),
     Fillet(ObjectId, Option<&'a EntityMeaning>),
     Chamfer(ObjectId, Option<&'a EntityMeaning>),
     Shell(ObjectId, Option<&'a EntityMeaning>),
@@ -180,7 +183,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Drawing(plane))
             }
             Parameters => Ok(Start::Table),
-            Sketch | Extrude | Revolve => {
+            Sketch | Extrude | Revolve | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
                 if !accepted.matches_version(source.version) {
@@ -201,6 +204,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .iter()
                     .find(|o| o.id == id)
                     .expect("selected sketch");
+                if tool == Hole {
+                    crate::holes::available(source, object)?;
+                    return Ok(Start::Hole(id));
+                }
                 crate::sweeps::available(source, object)?;
                 let kind = if tool == Extrude {
                     crate::sweeps::Kind::Extrude
@@ -353,6 +360,7 @@ impl Press<'_> {
                     .viewport
                     .begin_with(path, source, scene.sketches.expect("drawing"), id)
             }
+            Start::Hole(id) => editor.holes.begin(path, source, id),
             Start::Sweep(id, kind) => {
                 editor
                     .sweeps

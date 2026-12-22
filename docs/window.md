@@ -25,6 +25,9 @@ of their UUIDs. If those also match, the full UUIDs appear.
 
 With a single sketch and nothing selected, **Extrude…** and **Revolve…** use that sketch directly.
 
+For [**Hole…**](holes.md), select a sketch with one or more main points.
+Check the count and choose the target in the form if several bodies qualify.
+
 ## Viewing a document
 
 Drag with the primary button to orbit or with the middle or secondary button

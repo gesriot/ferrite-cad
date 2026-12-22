@@ -74,6 +74,10 @@ impl SavedNumber {
         }
     }
 
+    pub(crate) fn expression(&self) -> Option<&Expression> {
+        self.expression.as_ref()
+    }
+
     pub(crate) fn matches(&self, text: &str, to_document: impl FnOnce(f64) -> f64) -> bool {
         if text == self.text {
             return true;
