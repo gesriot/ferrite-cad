@@ -97,7 +97,12 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Extrude(_)) => out.push(ModelEdit::EditExtrude),
         Some(ObjectPayload::Revolve(_)) => out.push(ModelEdit::EditRevolve),
         Some(ObjectPayload::Body(_)) if row.solid_count.is_some_and(|n| n > 0) => {
-            out.extend([ModelEdit::Shell, ModelEdit::Pattern, ModelEdit::Mirror]);
+            out.extend([
+                ModelEdit::Shell,
+                ModelEdit::Draft,
+                ModelEdit::Pattern,
+                ModelEdit::Mirror,
+            ]);
         }
         Some(ObjectPayload::Pattern(pattern)) => out.push(match pattern.transform {
             PatternTransform::Mirror { .. } => ModelEdit::EditMirror,
@@ -107,6 +112,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         }),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
+        Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
         Some(ObjectPayload::Fillet(_)) => out.push(ModelEdit::Fillet),
         Some(ObjectPayload::Parameter(_)) => out.push(ModelEdit::Parameters),
         Some(ObjectPayload::DatumPlane(_)) => out.push(ModelEdit::NewSketch),
@@ -167,7 +173,12 @@ fn open_editor(
             .sweeps
             .begin_edit(path, source, accepted, asked.row),
         ModelEdit::EditHole => creates.sketch.holes.edit(path, source, asked.row),
-        ModelEdit::Shell | ModelEdit::EditShell => creates.sketch.shells.begin(path, source, id),
+        ModelEdit::Shell | ModelEdit::EditShell | ModelEdit::Draft | ModelEdit::EditDraft => {
+            creates
+                .sketch
+                .shells
+                .begin_selected(path, source, id, None, asked.edit)
+        }
         ModelEdit::Pattern | ModelEdit::Mirror | ModelEdit::EditPattern | ModelEdit::EditMirror => {
             creates.sketch.patterns.begin(path, source, id, asked.edit)
         }
@@ -517,6 +528,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditMirror
                     | ModelEdit::EditHole
                     | ModelEdit::EditShell
+                    | ModelEdit::EditDraft
                     | ModelEdit::Cut
                     | ModelEdit::Fillet
                     | ModelEdit::Chamfer

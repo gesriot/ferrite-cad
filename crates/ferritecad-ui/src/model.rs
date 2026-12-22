@@ -37,6 +37,10 @@ pub enum ModelEdit {
     Shell,
     /// Edit the openings and thickness of a stored Shell.
     EditShell,
+    /// Taper selected faces about a datum.
+    Draft,
+    /// Change the faces, neutral plane or pull of a saved Draft.
+    EditDraft,
     EditHole,
     /// Repeat features or the entire Body along a line or about an axis.
     Pattern,
@@ -66,6 +70,8 @@ impl ModelEdit {
             Self::Shell => "Shell…",
             Self::EditHole => "Edit Hole…",
             Self::EditShell => "Edit Shell…",
+            Self::Draft => "Draft…",
+            Self::EditDraft => "Edit Draft…",
             Self::Pattern => "Pattern…",
             Self::Mirror => "Mirror…",
             Self::EditPattern => "Edit Pattern…",
@@ -430,6 +436,8 @@ pub fn modelling_bar(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
     style.floating = false;
     ui.scope(|ui| {
         ui.spacing_mut().scroll = style;
+        // All commands fit a 988-point window. A scroll bar would take height from the panels.
+        ui.spacing_mut().item_spacing.x = 6.;
         egui::ScrollArea::horizontal()
             .id_salt("modelling commands")
             .auto_shrink([false, true])

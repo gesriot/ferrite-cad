@@ -19,7 +19,7 @@ pub(crate) struct Editor {
     pub(crate) holes: crate::holes::Editor,
     /// Sweep drafts share saved-object ownership, tab parking and publication.
     pub(crate) sweeps: crate::sweeps::Editor,
-    /// Shell openings and thickness follow the owning document tab.
+    /// Shell and Draft share the face list editor in the owning tab.
     pub(crate) shells: crate::shells::Editor,
     /// The pattern draft reads selections from the same tab as its Body.
     pub(crate) patterns: patterns::Editor,
