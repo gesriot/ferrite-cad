@@ -448,3 +448,32 @@ fn fragment_edge_mark(in: EdgeMarkOut) -> @location(0) vec4<f32> {
     let accent = vec3<f32>(1.0, 0.55, 0.1);
     return vec4<f32>(mix(ink, accent, 0.5), draw.colour.a);
 }
+
+// The pointer pass keeps the full viewport transform. Clear just the
+// scissored pixels to background identities and far depth before drawing.
+@vertex
+fn vertex_reset(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let xy = array(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    return vec4(xy[i], 1.0, 1.0);
+}
+
+@fragment
+fn fragment_reset() -> @location(0) vec4<u32> {
+    return vec4(0u);
+}
+
+// Channel masks keep all four answers even where primitives overlap.
+@fragment
+fn pointer_model(in: VertexOut) -> @location(0) vec4<u32> {
+    return vec4(draw.pick, in.face, 0u, 0u);
+}
+
+@fragment
+fn pointer_edge(in: EdgeOut) -> @location(0) vec4<u32> {
+    return vec4(0u, 0u, in.edge, 0u);
+}
+
+@fragment
+fn pointer_corner(in: CornerOut) -> @location(0) vec4<u32> {
+    return vec4(0u, 0u, 0u, in.vertex);
+}
