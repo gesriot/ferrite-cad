@@ -5313,11 +5313,16 @@ impl App {
         let Some(live) = self.live.as_ref() else {
             return;
         };
-        if let Err(error) = frame_scene(
-            &live.scene.visibility,
-            live.scene.prepared.snapshot(),
-            &mut self.input,
-        ) {
+        let result = if let Some(trial) = &live.preview {
+            self.input.frame_extent(trial.snapshot().bounds())
+        } else {
+            frame_scene(
+                &live.scene.visibility,
+                live.scene.prepared.snapshot(),
+                &mut self.input,
+            )
+        };
+        if let Err(error) = result {
             journal::report(format_args!("ferritecad: {error}"));
         }
     }
@@ -5693,9 +5698,17 @@ impl Live {
                 *preview = None;
             }
             let frame = if let Some(picture) = preview {
+                let mut camera = *input.camera();
+                if let Some(bounds) = picture.snapshot().bounds() {
+                    if scene.prepared.snapshot().bounds().is_none() {
+                        camera.frame(bounds)?;
+                    } else {
+                        camera = camera.with_depth_for(bounds);
+                    }
+                }
                 frame.draw_scene(
                     picture,
-                    input.camera(),
+                    &camera,
                     Marked::Nothing,
                     Hovered::Nothing,
                     &Visibility::default(),

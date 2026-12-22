@@ -707,6 +707,25 @@ impl Camera {
         }
     }
 
+    /// Widen the clipping interval for a temporary scene without changing
+    /// the eye, target, projection scale or subsequent zoom limits.
+    pub fn with_depth_for(mut self, (lo, hi): ([f32; 3], [f32; 3])) -> Self {
+        let reach = |i: usize| {
+            (lo[i] - self.target[i])
+                .abs()
+                .max((hi[i] - self.target[i]).abs())
+        };
+        let radius = reach(0).hypot(reach(1)).hypot(reach(2));
+        if radius.is_finite() && radius > self.radius {
+            let (near, far) = depth_range(self.distance(), radius);
+            if far.is_finite() {
+                self.near = self.near.min(near);
+                self.far = self.far.max(far);
+            }
+        }
+        self
+    }
+
     /// The matrix a vertex shader multiplies by, column-major.
     ///
     /// Finite at every size, including none: see the module documentation.
@@ -878,4 +897,17 @@ fn normalise(vector: [f32; 3]) -> Option<[f32; 3]> {
 
 fn usable_eye(eye: [f32; 3], target: [f32; 3]) -> bool {
     eye.iter().all(|value| value.is_finite()) && normalise(sub(eye, target)).is_some()
+}
+
+#[test]
+fn preview_depth_keeps_a_taller_plate_inside_the_same_view() -> Result<()> {
+    let mut camera = Camera::new();
+    camera.resize(800, 600);
+    camera.frame(([0.; 3], [80., 40., 10.]))?;
+    let expanded = camera.with_depth_for(([0.; 3], [80., 40., 20.]));
+    assert!(expanded.near < camera.near && expanded.far > camera.far);
+    assert_eq!(expanded.eye(), camera.eye());
+    assert_eq!(expanded.target(), camera.target());
+    assert_eq!(expanded.world_per_pixel(), camera.world_per_pixel());
+    Ok(())
 }
