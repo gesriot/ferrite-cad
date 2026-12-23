@@ -63,6 +63,8 @@
 #include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <ShapeUpgrade_ShapeDivideContinuity.hxx>
 #include <BRepBndLib.hxx>
+#include <BndLib_Add3dCurve.hxx>
+#include <BndLib_AddSurface.hxx>
 #include <BRepClass3d.hxx>
 #include <TopoDS_Solid.hxx>
 #include <Bnd_Box.hxx>
@@ -424,6 +426,44 @@ TopoDS_Shape smooth_patches(const TopoDS_Shape &shape) {
   divide.SetPCurveCriterion(GeomAbs_C3);
   divide.SetTolerance(1e-7);
   return split_for_measurement(divide, patches);
+}
+
+// A coordinate on a straight generator is linear, so these faces attain
+// their extrema on the boundary. AddOptimal on the whole face folds the
+// spline search margin into its coordinates. Remove that gap while it
+// still belongs to the local box. Other faces can have interior extrema.
+Bnd_Box measurement_bounds(const TopoDS_Shape &body) {
+  Bnd_Box bounds;
+  for (TopExp_Explorer it(body, TopAbs_FACE); it.More(); it.Next()) {
+    const auto &face = TopoDS::Face(it.Current());
+    const BRepAdaptor_Surface surface(face);
+    const auto type = surface.GetType();
+    Bnd_Box local;
+    if (type == GeomAbs_Plane || type == GeomAbs_Cylinder ||
+        type == GeomAbs_Cone || type == GeomAbs_SurfaceOfExtrusion) {
+      for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+        const auto &edge = TopoDS::Edge(edges.Current());
+        if (BRep_Tool::Degenerated(edge) || !BRep_Tool::IsGeometric(edge)) continue;
+        BndLib_Add3dCurve::AddOptimal(BRepAdaptor_Curve(edge), 0., local);
+      }
+    } else {
+      // On a closed surface such as a complete torus the seams alone
+      // miss extrema. Use the surface box unless a real trim cuts it.
+      TopExp_Explorer edges(face, TopAbs_EDGE);
+      for (; edges.More(); edges.Next()) {
+        const auto &edge = TopoDS::Edge(edges.Current());
+        if (!BRep_Tool::Degenerated(edge) && !BRepTools::IsReallyClosed(edge, face)) break;
+      }
+      if (!edges.More()) BndLib_AddSurface::AddOptimal(surface, 0., local);
+    }
+    if (local.IsVoid()) {
+      BRepBndLib::AddOptimal(face, bounds, false, false);
+    } else {
+      local.SetGap(0.);
+      bounds.Add(local);
+    }
+  }
+  return bounds;
 }
 
 double volume_integral(const TopoDS_Shape &shape) {
@@ -2366,8 +2406,7 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
     const auto &record = found->second;
     if (kind == FC_OCCT_MEASURE_BODY) {
       const auto &body = record.shape;
-      Bnd_Box box;
-      BRepBndLib::AddOptimal(body, box, false, false);
+      const auto box = measurement_bounds(body);
       if (box.IsVoid() || box.IsOpen()) {
         write_error(out_error, "the body has no finite bounds");
         return FC_OCCT_KERNEL;
@@ -2378,8 +2417,9 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       out->dimensions[1] = b - y;
       out->dimensions[2] = c - z;
       GProp_GProps material, area;
-      BRepGProp::VolumeProperties(body, material);
-      BRepGProp::SurfaceProperties(body, area);
+      const auto patches = smooth_patches(body);
+      BRepGProp::VolumeProperties(patches, material);
+      BRepGProp::SurfaceProperties(patches, area);
       out->volume = material.Mass();
       out->area = area.Mass();
       // A through hole shares the outer shell. Only separate inner shells
@@ -2396,7 +2436,7 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
           if (sh.Current().IsSame(outer)) continue;
           ++out->cavities;
           GProp_GProps enclosed;
-          BRepGProp::VolumeProperties(sh.Current(), enclosed);
+          BRepGProp::VolumeProperties(smooth_patches(sh.Current()), enclosed);
           out->cavity_volume += std::abs(enclosed.Mass());
         }
       }
@@ -2421,7 +2461,7 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_OK;
     }
     if (kind == FC_OCCT_MEASURE_FACE && part.ShapeType() == TopAbs_FACE) {
-      BRepGProp::SurfaceProperties(part, props);
+      BRepGProp::SurfaceProperties(smooth_patches(part), props);
       out->area = props.Mass();
       const BRepAdaptor_Surface surface(TopoDS::Face(part));
       const char *label = "other";

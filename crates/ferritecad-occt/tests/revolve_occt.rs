@@ -217,6 +217,84 @@ fn native_full_turn_revolutions_are_what_pappus_and_their_lines_say() {
 }
 
 #[test]
+fn measuring_full_turns_keeps_both_sides_of_seams() -> Result<()> {
+    use ferritecad_kernel::{Measurement, SubShapeKind};
+
+    if !native() {
+        return Ok(());
+    }
+    let mut kernel = OcctKernel::new()?;
+    let disk = ProfileSegment::new(
+        StableEntityId::new(),
+        SegmentGeometry::circle(PlanarPoint::new(20., 0.)?, 4.)?,
+    );
+    let circle = disk.label;
+    let torus = RevolveRequest::new(
+        Profile::new(
+            SketchPlane::world_xy(),
+            ProfileLoop::closed_curve(disk)?,
+            vec![],
+        )?,
+        RevolveAxis::PlaneY,
+        RevolveTurn::Full,
+    );
+    let (cylinder, c) = request(&[[0., 0.], [10., 0.], [10., 20.], [0., 20.]])?;
+    let (cone, k) = request(&[[0., 0.], [10., 0.], [4., 8.], [0., 8.]])?;
+    // The frustum has slant height 10. The disk sweeps its area and
+    // circumference the same distance around the axis (40 pi).
+    for (turn, label, material, wall, caps, size) in [
+        (cylinder, c[1], 2000. * PI, 400. * PI, 200. * PI, [20.; 3]),
+        (cone, k[1], 416. * PI, 140. * PI, 116. * PI, [20., 8., 20.]),
+        (
+            torus,
+            circle,
+            640. * PI * PI,
+            320. * PI * PI,
+            0.,
+            [48., 8., 48.],
+        ),
+    ] {
+        let shape = kernel.revolve(&turn, &OperationContext::default())?.shape;
+        let side = naming::generated(
+            &mut kernel,
+            shape,
+            NamingInput::Curve(label),
+            SubShapeKind::Face,
+        );
+        assert_eq!(side.len(), 1);
+        let before = kernel.encode_shape_with(shape, &side)?;
+        let Measurement::Body {
+            volume,
+            area,
+            dimensions,
+            ..
+        } = kernel.measure(shape, None)?
+        else {
+            unreachable!()
+        };
+        for (extent, expected) in dimensions.into_iter().zip(size) {
+            assert!((extent - expected).abs() < 1e-7, "{extent} vs {expected}");
+        }
+        assert!(
+            (volume / material - 1.).abs() <= 1e-7,
+            "{volume} vs {material}"
+        );
+        assert!(
+            (area / (wall + caps) - 1.).abs() <= 1e-7,
+            "{area} vs {}",
+            wall + caps
+        );
+        let Measurement::Face { area, .. } = kernel.measure(shape, Some(side[0]))? else {
+            unreachable!()
+        };
+        assert!((area / wall - 1.).abs() <= 1e-7, "{area} vs {wall}");
+        assert_eq!(kernel.encode_shape_with(shape, &side)?, before);
+        kernel.release(shape);
+    }
+    Ok(())
+}
+
+#[test]
 fn native_revolve_honours_cancellation() {
     if !native() {
         return;

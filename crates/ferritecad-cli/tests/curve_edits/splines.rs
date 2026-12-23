@@ -52,17 +52,22 @@ fn moved(f: &Drawing) -> EditChange {
     replace(f, g)
 }
 
-fn side_bore(
-    k: &mut OcctKernel,
-    ctx: &OperationContext,
-) -> Result<String, Box<dyn std::error::Error>> {
-    use ferritecad_types::Transform;
-    let mut f = drawing(vec![periodic()], vec![], true);
+fn prism(profile: SketchCurve, height: f64) -> ferritecad_types::Result<Drawing> {
+    let mut f = drawing(vec![profile], vec![], true);
     f.doc.write_changes(&[EditChange::SetExpression {
         object: f.feature,
         slot: ExpressionSlot::ExtrudeDistance,
-        expression: mm(12.),
+        expression: mm(height),
     }])?;
+    Ok(f)
+}
+
+fn drill(
+    f: &mut Drawing,
+    center: Point2,
+    radius: f64,
+) -> Result<ferritecad_types::ObjectId, Box<dyn std::error::Error>> {
+    use ferritecad_types::Transform;
     let plane = uuid(110).parse()?;
     let sketch = uuid(111).parse()?;
     let cut = uuid(112).parse()?;
@@ -87,10 +92,7 @@ fn side_bore(
             curves: vec![SketchCurve {
                 id: id(1),
                 construction: false,
-                geometry: SketchGeometry::Circle {
-                    center: point(4., 6.),
-                    radius: 2.,
-                },
+                geometry: SketchGeometry::Circle { center, radius },
             }],
             constraints: vec![],
         }),
@@ -107,6 +109,18 @@ fn side_bore(
             end_condition: EndCondition::Blind { distance: mm(60.) },
         },
     }])?;
+    Ok(cut)
+}
+
+#[path = "measurements.rs"]
+mod measurements;
+
+fn side_bore(
+    k: &mut OcctKernel,
+    ctx: &OperationContext,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let mut f = prism(periodic(), 12.)?;
+    let cut = drill(&mut f, point(4., 6.), 2.)?;
     let b = rebuild_cold(&f.doc, k, ctx)?;
     assert!(b.all_built(), "{:?}", b.report());
     let shape = b.shape(cut).expect("drilled prism");
