@@ -17,6 +17,28 @@ fn snapshot(path: &Path) -> ferritecad_scene::LoadedScene {
     .expect("scene")
 }
 
+pub(crate) fn live_scene(
+    renderer: &mut crate::Renderer,
+    path: &Path,
+) -> crate::LiveScene<crate::PreparedSnapshot> {
+    let loaded = snapshot(path);
+    let picture = std::sync::Arc::new(loaded.snapshot);
+    crate::LiveScene {
+        edit_source: Some(crate::sketch_facts::read(path).expect("facts")),
+        document: Some(path.to_owned()),
+        prepared: renderer.prepare(picture.clone()).expect("upload"),
+        catalogue: loaded.catalogue,
+        faces: loaded.faces,
+        edges: loaded.edges,
+        vertices: loaded.vertices,
+        visibility: Visibility::new(&picture),
+        selection: crate::Selection::Nothing,
+        hovered: Hovered::Nothing,
+        sketch_solves: loaded.sketch_solves,
+        sketches: Default::default(),
+    }
+}
+
 fn preview(
     ctx: &egui::Context,
     editor: &mut crate::sketch::Editor,
@@ -48,22 +70,8 @@ fn four_picks_remove_the_second_during_preview_and_apply_the_visible_list() {
     let reading = crate::sketch_facts::read(&path).expect("facts");
     let body = reading.fillet_bodies[0].body;
     let current = Some(reading.version);
-    let loaded = snapshot(&path);
-    let picture = std::sync::Arc::new(loaded.snapshot);
-    let scene = crate::LiveScene {
-        edit_source: Some(reading.clone()),
-        document: Some(path.clone()),
-        prepared: renderer.prepare(picture.clone()).expect("upload"),
-        catalogue: loaded.catalogue,
-        faces: loaded.faces,
-        edges: loaded.edges,
-        vertices: loaded.vertices,
-        visibility: Visibility::new(&picture),
-        selection: crate::Selection::Nothing,
-        hovered: Hovered::Nothing,
-        sketch_solves: loaded.sketch_solves,
-        sketches: Default::default(),
-    };
+    let scene = live_scene(&mut renderer, &path);
+    let picture = scene.prepared.snapshot().clone();
     let mut camera = Camera::new();
     camera.resize(800, 800);
     camera.look_from(StandardView::Top);

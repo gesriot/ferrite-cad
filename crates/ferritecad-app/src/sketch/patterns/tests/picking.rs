@@ -192,3 +192,59 @@ fn native_stale_and_ambiguous_edge_picks_cannot_supply_a_direction() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn a_saved_pattern_takes_an_edge_of_its_body() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("saved.fcad");
+    let (mut w, mut ui) = saved(
+        &path,
+        &[EditChange::AddFeature {
+            object: id(8),
+            body: id(2),
+            name: None,
+            feature: FeatureAddition::Pattern {
+                source: hole(),
+                transform: linear(X, 2.),
+            },
+        }],
+    )?;
+    let mut renderer = match crate::Renderer::new() {
+        Ok(renderer) => renderer,
+        Err(e) if e.kind() == ferritecad_types::ErrorKind::Unsupported => {
+            ferritecad_fixtures::native_dependencies(&[(false, "GPU")]);
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    };
+    let scene =
+        crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &current(&w));
+    let picture = scene.prepared.snapshot();
+    let edge = (0..picture.meshes()[0].edge_count().expect("edges"))
+        .filter_map(|i| picture.edge_of(0, i))
+        .find(|edge| scene.edges.of(*edge, picture).len() == 1)
+        .expect("named edge");
+    ui.press(&mut w, "Selected edge", true);
+    crate::edge_selection::update(
+        &mut w.creates.sketch,
+        &scene,
+        &w.sessions,
+        true,
+        false,
+        [false; 2],
+        [true; 2],
+    );
+    let shown = Some(version(&w));
+    w.creates
+        .sketch
+        .picker()
+        .expect("picker")
+        .click(&scene, shown, Marked::Edge(edge));
+    let after = text(&ui.settle(&mut w));
+    let form = w.creates.sketch.patterns.form.as_ref().expect("draft");
+    assert!(form.edge.is_some(), "{after:?}");
+    Ok(())
+}

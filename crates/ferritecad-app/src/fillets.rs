@@ -219,12 +219,7 @@ impl Editor {
         self.radius = Some(RadiusDraft {
             picker: crate::edge_selection::Picker::new(
                 source.version,
-                source
-                    .objects
-                    .iter()
-                    .find(|o| o.id == feature)
-                    .and_then(|o| o.parent)
-                    .unwrap_or(feature),
+                source.body_of(feature).unwrap_or(feature),
                 crate::edge_selection::Kind::Vertex,
             ),
             label: source.object_name(feature).to_owned(),

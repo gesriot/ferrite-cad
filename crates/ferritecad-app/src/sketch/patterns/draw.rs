@@ -111,7 +111,7 @@ impl Form {
         });
         if self.direction.is_none() {
             self.picker.begin_frame();
-            if let Some(choice) = self.picker.input(ui, crate::edge_selection::Kind::Edge) {
+            for choice in self.picker.input(ui, crate::edge_selection::Kind::Edge) {
                 match choice {
                     Ok(edge) => self.use_edge(edge),
                     Err(reason) => self.refusal = Some(reason),

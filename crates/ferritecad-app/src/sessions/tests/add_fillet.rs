@@ -1396,4 +1396,4 @@ fn a_viewport_pixel_supplies_the_stored_edge_and_a_stale_scene_cannot_add_it() {
 }
 
 #[path = "form_picking.rs"]
-mod form_picking;
+pub(crate) mod form_picking;

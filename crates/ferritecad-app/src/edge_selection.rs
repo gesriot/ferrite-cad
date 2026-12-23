@@ -135,7 +135,8 @@ pub(crate) struct Picker {
     names: BTreeMap<ReferenceMeaning, Marked>,
     choices: [Vec<ReferenceMeaning>; 3],
     cursor: [usize; 3],
-    pending: Option<(Kind, Choice)>,
+    /// Clicks since the last drawn frame, in order. A slow frame can bring several.
+    pending: Vec<(Kind, Choice)>,
     pointer: Hovered,
     hot: Option<Marked>,
     marks: Vec<Marked>,
@@ -154,7 +155,7 @@ impl Picker {
             names: Default::default(),
             choices: Default::default(),
             cursor: [0; 3],
-            pending: None,
+            pending: Vec::new(),
             pointer: Hovered::Nothing,
             hot: None,
             marks: Vec::new(),
@@ -173,8 +174,8 @@ impl Picker {
             || scene.edit_source.as_ref().map(|s| s.version) != current;
         let picture = snapshot.pick_of(0);
         if self.stale || self.picture != picture {
-            if self.pending.is_some() {
-                self.pending = Some((self.primary, Err(Self::STALE.into())));
+            if !self.pending.is_empty() {
+                self.pending = vec![(self.primary, Err(Self::STALE.into()))];
             }
             self.names.clear();
             self.outlines.clear();
@@ -281,7 +282,7 @@ impl Picker {
     }
 
     pub(crate) fn receive(&mut self, kind: Kind, choice: Choice) {
-        self.pending = Some((kind, choice));
+        self.pending.push((kind, choice));
     }
 
     pub(crate) fn begin_frame(&mut self) {
@@ -290,7 +291,7 @@ impl Picker {
     }
 
     /// Tab focuses this hint. Browse the accepted names with the arrows.
-    pub(crate) fn input(&mut self, ui: &mut egui::Ui, kind: Kind) -> Option<Choice> {
+    pub(crate) fn input(&mut self, ui: &mut egui::Ui, kind: Kind) -> Vec<Choice> {
         use egui::{Key, Modifiers};
         let label = match kind {
             Kind::Edge => "Click an edge in the viewport",
@@ -302,11 +303,13 @@ impl Picker {
             .on_hover_text(
                 "Tab to focus. Left and Right browse. Enter or Space selects or removes.",
             );
-        if self.pending.as_ref().is_some_and(|(k, _)| *k == kind) {
-            return self.pending.take().map(|(_, pick)| pick);
-        }
-        if !response.has_focus() || !ui.is_enabled() {
-            return None;
+        let clicks: Vec<_> = self
+            .pending
+            .extract_if(.., |(k, _)| *k == kind)
+            .map(|(_, pick)| pick)
+            .collect();
+        if !clicks.is_empty() || !response.has_focus() || !ui.is_enabled() {
+            return clicks;
         }
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(
@@ -327,14 +330,12 @@ impl Picker {
         });
         let options = &self.choices[kind as usize];
         if options.is_empty() {
-            return select.then(|| {
-                Err(if self.stale {
-                    Self::STALE
-                } else {
-                    "No named geometry available."
-                }
-                .into())
-            });
+            let reason = if self.stale {
+                Self::STALE
+            } else {
+                "No named geometry available."
+            };
+            return select.then(|| Err(reason.to_owned())).into_iter().collect();
         }
         let index = &mut self.cursor[kind as usize];
         *index = (*index + options.len() + usize::from(next) - usize::from(back)) % options.len();
@@ -345,16 +346,19 @@ impl Picker {
             *index + 1,
             options.len()
         ));
-        select.then(|| {
-            Ok(PickedEntity {
-                reference: EntityReference::new(meaning),
-                description: format!(
-                    "{} {:.6}",
-                    kind.entity().as_str(),
-                    meaning.digest.to_string()
-                ),
+        select
+            .then(|| {
+                Ok(PickedEntity {
+                    reference: EntityReference::new(meaning),
+                    description: format!(
+                        "{} {:.6}",
+                        kind.entity().as_str(),
+                        meaning.digest.to_string()
+                    ),
+                })
             })
-        })
+            .into_iter()
+            .collect()
     }
 
     pub(crate) fn row(&mut self, ui: &mut egui::Ui, item: &PickedEntity, text: String) {
@@ -396,7 +400,7 @@ pub(crate) fn draw(
     labels: &Labels,
 ) -> bool {
     let mut changed = false;
-    if let Some(choice) = picker.input(ui, kind) {
+    for choice in picker.input(ui, kind) {
         match choice {
             Ok(item) => {
                 toggle(entries, item);
@@ -496,5 +500,37 @@ mod tests {
         assert!(send(Some(Key::Space)).is_empty());
         send(Some(Key::ArrowLeft));
         assert_eq!(send(Some(Key::Enter)), [names[0]]);
+    }
+
+    #[test]
+    fn two_clicks_before_a_frame_both_change_the_list() {
+        let (_dir, path, src) = crate::fillets::tests::session_apply::fixture(0);
+        let mut form = crate::fillets::Editor::default();
+        assert!(form.begin(&path, &src, src.fillet_bodies[0].body));
+        let picker = form.picker().expect("picker");
+        let labels = Labels::new(&src);
+        let [a, b] = [[33., 3.25], [-4.5, 15.5]].map(|point| PickedEntity {
+            reference: crate::feature_tests::fixture_corner(&src, point).reference,
+            description: String::new(),
+        });
+        let mut list = Vec::new();
+        let ctx = egui::Context::default();
+        for (clicks, left) in [
+            (vec![&a, &b], vec![&a, &b]),
+            (vec![&a, &a], vec![&b, &a]),
+            (vec![&b, &a], vec![]),
+        ] {
+            for item in clicks {
+                picker.receive(Kind::Edge, Ok(item.clone()));
+            }
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                draw(ui, Kind::Edge, &mut list, picker, &mut None, &labels);
+            });
+            output.textures_delta.clear();
+            assert_eq!(
+                list.iter().map(|v| v.reference.meaning).collect::<Vec<_>>(),
+                left.iter().map(|v| v.reference.meaning).collect::<Vec<_>>()
+            );
+        }
     }
 }

@@ -279,7 +279,7 @@ impl Editor {
         };
         let body = match &target {
             Target::Add(target) => target.body,
-            Target::Edit { .. } => object.parent.unwrap_or(id),
+            Target::Edit { .. } => source.body_of(id).unwrap_or(id),
         };
         self.form = Some(Form {
             edit_name: match &target {

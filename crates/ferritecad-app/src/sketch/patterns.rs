@@ -388,7 +388,7 @@ impl Editor {
         };
         let body = match &target {
             Target::Add(target) => target.body,
-            Target::Edit { .. } => record.parent.unwrap_or(id),
+            Target::Edit { .. } => source.body_of(id).unwrap_or(id),
         };
         self.form = Some(Box::new(Form {
             new_feature: ObjectId::new(),

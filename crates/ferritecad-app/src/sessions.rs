@@ -1345,7 +1345,7 @@ pub(crate) mod tests {
     use ferritecad_types::ObjectId;
     mod add_chamfer;
     mod add_cut;
-    mod add_fillet;
+    pub(crate) mod add_fillet;
     mod analytic;
     mod angle;
     mod chamfer;

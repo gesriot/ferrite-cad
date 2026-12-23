@@ -69,7 +69,7 @@ impl Variable {
     ) -> bool {
         let mut changed = ui.checkbox(&mut self.enabled, "Variable radius").changed();
         if self.enabled {
-            if let Some(choice) = picker.input(ui, crate::edge_selection::Kind::Vertex) {
+            for choice in picker.input(ui, crate::edge_selection::Kind::Vertex) {
                 match choice {
                     Ok(item) => {
                         self.start = Some(item);

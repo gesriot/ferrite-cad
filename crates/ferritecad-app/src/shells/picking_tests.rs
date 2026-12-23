@@ -146,3 +146,49 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
         [meaning]
     );
 }
+
+#[test]
+fn a_saved_shell_takes_another_face_of_its_body() {
+    if !native() {
+        return;
+    }
+    let f = Fixture::new(Blank::Box);
+    let mut w = f.saved(f.top, constant(1.));
+    let mut renderer = match crate::Renderer::new() {
+        Ok(renderer) => renderer,
+        Err(e) if e.kind() == ferritecad_types::ErrorKind::Unsupported => {
+            ferritecad_fixtures::native_dependencies(&[(false, "GPU")]);
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    let scene =
+        crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &path(&w));
+    let picture = scene.prepared.snapshot();
+    let side = (0..picture.meshes()[0].face_count())
+        .filter_map(|i| picture.face_of(0, i))
+        .find(|face| {
+            matches!(scene.faces.of(*face, picture), [m] if m.digest == f.side.meaning.digest)
+        })
+        .expect("side face");
+    let mut ui = Ui::new(&mut w);
+    ui.settle(&mut w);
+    let current = Some(version(&w));
+    crate::edge_selection::update(
+        &mut w.creates.sketch,
+        &scene,
+        &w.sessions,
+        true,
+        false,
+        [false; 2],
+        [true; 2],
+    );
+    w.creates
+        .sketch
+        .picker()
+        .expect("picker")
+        .click(&scene, current, Marked::Face(side));
+    let after = text(&ui.settle(&mut w));
+    let label = format!("Extrude · face {:.6}", f.side.meaning.digest.to_string());
+    assert!(after.contains(&label), "{after:?}");
+}
