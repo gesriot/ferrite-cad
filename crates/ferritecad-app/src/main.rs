@@ -288,6 +288,10 @@ enum AppEvent {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::FbxExport>>,
     },
+    StepExported {
+        generation: exports::ExportGeneration,
+        result: Box<Result<ferritecad_jobs::StepExport>>,
+    },
     StlExported {
         generation: exports::ExportGeneration,
         result: Result<ferritecad_jobs::StlExport>,
@@ -472,16 +476,14 @@ impl Status {
 }
 
 /// The extension the export dialog filters on and suggests.
-const FBX_EXTENSION: &str = "fbx";
-
 /// What the export dialog offers as a name for the file.
 ///
 /// The document's own name with the format's extension, because that is the
 /// name a person would type: the two files are the same model, and a viewer
 /// that suggested anything else would be inventing a name for it.
-fn suggested_export_name(document: &Path) -> String {
+fn suggested_export_name(document: &Path, format: exports::ModelFormat) -> String {
     let stem = document.file_stem().unwrap_or(document.as_os_str());
-    format!("{}.{FBX_EXTENSION}", stem.to_string_lossy())
+    format!("{}.{}", stem.to_string_lossy(), format.extension())
 }
 
 /// What a started export runs, and where its answer goes.
@@ -490,6 +492,7 @@ fn suggested_export_name(document: &Path) -> String {
 /// decision to start is made; an export that starts is one that has a document
 /// on screen, which is what the invariant below says.
 fn spawner(
+    format: exports::ModelFormat,
     document: Option<PathBuf>,
     lease: Option<Arc<ferritecad_jobs::Snapshot>>,
     proxy: EventLoopProxy<AppEvent>,
@@ -505,15 +508,31 @@ fn spawner(
                 // The working copy is held until the export is over, whatever the
                 // window has done to the document in the meantime.
                 let _lease = lease;
-                exports::run_export(&document, &destination, replace, &context)
+                match format {
+                    exports::ModelFormat::Fbx => AppEvent::Exported {
+                        generation,
+                        result: Box::new(exports::run_export(
+                            &document,
+                            &destination,
+                            replace,
+                            &context,
+                        )),
+                    },
+                    exports::ModelFormat::Step => AppEvent::StepExported {
+                        generation,
+                        result: Box::new(exports::run_step_export(
+                            &document,
+                            &destination,
+                            replace,
+                            &context,
+                        )),
+                    },
+                }
             },
-            move |result| {
+            move |event| {
                 // A closed event loop is an ordinary end state, and there is
                 // nowhere useful to report a failed wake-up after it.
-                let _ = proxy.send_event(AppEvent::Exported {
-                    generation,
-                    result: Box::new(result),
-                });
+                let _ = proxy.send_event(event);
             },
         )
     }
@@ -2880,6 +2899,17 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
+            AppEvent::StepExported { generation, result } => {
+                exports::finish_step_export(
+                    &mut self.exports,
+                    &mut self.input,
+                    generation,
+                    *result,
+                );
+                if self.input.take_redraw() {
+                    self.request_frame_now(event_loop);
+                }
+            }
             AppEvent::StlExported { generation, result } => {
                 exports::finish_stl_export(&mut self.exports, &mut self.input, generation, result);
                 if self.input.take_redraw() {
@@ -3581,7 +3611,9 @@ impl ApplicationHandler<AppEvent> for App {
                         // question that is on screen with one about the file
                         // they have just chosen.
                         if chosen.export {
-                            self.ask_where_to_export();
+                            self.ask_where_to_export(exports::ModelFormat::Fbx);
+                        } else if chosen.export_step {
+                            self.ask_where_to_export(exports::ModelFormat::Step);
                         }
                         match chosen.stl {
                             ferritecad_ui::StlChoice::Begin => self.begin_stl(),
@@ -3848,7 +3880,7 @@ impl App {
     /// Nothing is read, no kernel is opened and no file is touched until a
     /// path comes back. A cancelled dialog is an answer and does nothing at
     /// all.
-    fn ask_where_to_export(&mut self) {
+    fn ask_where_to_export(&mut self, format: exports::ModelFormat) {
         if self.creates.busy() {
             return;
         }
@@ -3870,9 +3902,9 @@ impl App {
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         self.ask_file(
-            dialogs::Task::Fbx,
+            dialogs::Task::Model(format),
             dir,
-            Some(suggested_export_name(&document)),
+            Some(suggested_export_name(&document, format)),
         );
     }
 
@@ -4779,7 +4811,7 @@ impl App {
     ///
     /// Split from the dialog so that everything this decides can be exercised
     /// with an injected `Option<PathBuf>`, exactly as opening a document is.
-    fn export_to(&mut self, chosen: Option<PathBuf>) {
+    fn export_to(&mut self, format: exports::ModelFormat, chosen: Option<PathBuf>) {
         if self.creates.busy() {
             return;
         }
@@ -4810,13 +4842,14 @@ impl App {
         let proxy = self.proxy.clone();
         // A question about replacing a file is answered later, about this very
         // working copy.
+        self.exports.format = format;
         self.exports.hold(lease.clone());
         exports::begin_export(
             &mut self.exports,
             &mut self.input,
             alias.as_deref(),
             chosen,
-            spawner(document.clone(), lease, proxy),
+            spawner(format, document, lease, proxy),
         );
         if self.exports.pending().is_none() {
             self.exports.hold(None);
@@ -4839,6 +4872,7 @@ impl App {
         }
         // The working copy the question was asked about, not whatever is current by
         // the time it is answered.
+        let format = self.exports.format;
         let lease = self.exports.held();
         let document = lease
             .as_ref()
@@ -4859,7 +4893,7 @@ impl App {
             &mut self.input,
             alias.as_deref(),
             choice,
-            spawner(document.clone(), lease, proxy),
+            spawner(format, document, lease, proxy),
         );
     }
 

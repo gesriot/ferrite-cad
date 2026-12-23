@@ -3,14 +3,12 @@
 //!
 //! # The work is not here
 //!
-//! What an export *is* — the cold read, geometry, serialization and atomic
-//! publication — belongs to [`ferritecad_jobs::export_document_as_fbx`] and
-//! [`ferritecad_jobs::export_document_as_stl`], the same operations the
-//! shipped commands call. Nothing in this file writes a byte of FBX or STL, decides
-//! what a file should contain, or knows what an exit code is. What is here is
-//! everything that is about a *window*: when the action is offered, which
-//! document it applies to, what happens while it runs, and what the user is
-//! shown afterwards.
+//! The CLI and window share the cold read, geometry, serialization and atomic
+//! publication in [`ferritecad_jobs::export_document_as_step`],
+//! [`ferritecad_jobs::export_document_as_fbx`] and
+//! [`ferritecad_jobs::export_document_as_stl`]. The window decides
+//! when the action is offered, which document it applies to, what happens
+//! while it runs, and what the user is shown afterwards.
 //!
 //! # Which document is exported
 //!
@@ -38,6 +36,8 @@
 //! runs on a thread that owns its own kernel session, reports back as one more
 //! event, and is cancelled — and joined — before this process ends.
 
+#[cfg(test)]
+mod step_tests;
 mod stl;
 pub(crate) use stl::{
     StlIntent, begin_stl_export, confirm_stl_export, finish_stl_export, run_stl_export,
@@ -224,6 +224,12 @@ pub(crate) enum ExportStatus {
         file: WroteFile,
         omissions: Vec<OmittedWords>,
     },
+    /// A published STEP file with its unit and any omitted Bodies.
+    WroteStep {
+        destination: String,
+        complete: bool,
+        details: String,
+    },
     /// A complete STL of one native Body; FBX omissions do not apply.
     WroteStl {
         complete: bool,
@@ -283,6 +289,18 @@ impl ExportStatus {
             Self::Wrote { destination, .. } => {
                 format!("{EXPORTED_WITH_OMISSIONS}: {destination}")
             }
+            Self::WroteStep {
+                destination,
+                complete,
+                ..
+            } => {
+                let state = if *complete {
+                    "Exported STEP"
+                } else {
+                    "Partial STEP export"
+                };
+                format!("{state}: {destination}")
+            }
             Self::WroteStl {
                 destination,
                 body,
@@ -321,6 +339,10 @@ impl ExportStatus {
         }
         Some(ExportOutcome {
             line,
+            step: match self {
+                Self::WroteStep { details, .. } => Some(details),
+                _ => None,
+            },
             stl: match self {
                 Self::WroteStl {
                     destination,
@@ -347,6 +369,30 @@ impl ExportStatus {
     }
 }
 
+/// The button determines the writer, even if a user types a different extension.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ModelFormat {
+    #[default]
+    Fbx,
+    Step,
+}
+
+impl ModelFormat {
+    pub(crate) fn extension(self) -> &'static str {
+        match self {
+            Self::Fbx => "fbx",
+            Self::Step => "step",
+        }
+    }
+
+    fn source_refusal(self) -> &'static str {
+        match self {
+            Self::Fbx => SOURCE_IS_DESTINATION,
+            Self::Step => ferritecad_jobs::STEP_EXPORT_SOURCE_IS_DESTINATION,
+        }
+    }
+}
+
 /// Every export this window has started and not yet finished with.
 ///
 /// The same shape as the loads beside it, and for the same reasons: one
@@ -366,6 +412,8 @@ pub(crate) struct Exports {
     /// list: a second choice replaces the first, because the question is about
     /// the file the user just named.
     pending: Option<PathBuf>,
+    /// The format chosen with the snapshot, retained across confirmation.
+    pub(crate) format: ModelFormat,
     stl_form: Option<stl::StlForm>,
     pending_stl: Option<StlIntent>,
     /// The working copy a waiting replace-question will read when it is answered.
@@ -639,7 +687,14 @@ pub(crate) fn begin_export(
     chosen: Option<PathBuf>,
     spawn: impl FnOnce(&Path, bool, ExportGeneration, &CancelToken) -> JoinHandle<()>,
 ) -> Option<ExportGeneration> {
-    begin_export_for(exports, input, source, chosen, SOURCE_IS_DESTINATION, spawn)
+    begin_export_for(
+        exports,
+        input,
+        source,
+        chosen,
+        exports.format.source_refusal(),
+        spawn,
+    )
 }
 
 fn begin_export_for(
@@ -695,7 +750,14 @@ pub(crate) fn confirm_export(
     choice: ReplaceChoice,
     spawn: impl FnOnce(&Path, bool, ExportGeneration, &CancelToken) -> JoinHandle<()>,
 ) -> Option<ExportGeneration> {
-    confirm_export_for(exports, input, source, choice, SOURCE_IS_DESTINATION, spawn)
+    confirm_export_for(
+        exports,
+        input,
+        source,
+        choice,
+        exports.format.source_refusal(),
+        spawn,
+    )
 }
 
 fn confirm_export_for(
@@ -771,6 +833,49 @@ pub(crate) fn finish_export(
     )
 }
 
+pub(crate) fn finish_step_export(
+    exports: &mut Exports,
+    input: &mut ViewportInput,
+    generation: ExportGeneration,
+    outcome: Result<ferritecad_jobs::StepExport>,
+) -> bool {
+    finish_outcome(
+        exports,
+        input,
+        generation,
+        outcome.map(|file| {
+            let mut details = format!("{} bytes · {}", file.bytes, file.unit.symbol());
+            for omitted in &file.omissions {
+                let reason = omitted
+                    .reason
+                    .strip_prefix("invalid input: ")
+                    .unwrap_or(&omitted.reason);
+                details.push_str(&format!("\nOmitted {}: {reason}", omitted.name));
+            }
+            ExportStatus::WroteStep {
+                destination: display(&file.destination),
+                complete: file.omissions.is_empty(),
+                details,
+            }
+        }),
+    )
+}
+
+pub(crate) fn run_step_export(
+    document: &Path,
+    destination: &Path,
+    replace: bool,
+    context: &OperationContext,
+) -> Result<ferritecad_jobs::StepExport> {
+    ferritecad_jobs::export_document_as_step(
+        document,
+        destination,
+        existing(replace),
+        OcctKernel::new,
+        context,
+    )
+}
+
 fn finish_outcome(
     exports: &mut Exports,
     input: &mut ViewportInput,
@@ -813,8 +918,8 @@ fn display(path: &Path) -> String {
 /// export is still running, which is the whole property: the window stays
 /// alive while a document is written out.
 pub(crate) fn spawn_export<T: Send + 'static>(
-    export: impl FnOnce() -> Result<T> + Send + 'static,
-    deliver: impl FnOnce(Result<T>) + Send + 'static,
+    export: impl FnOnce() -> T + Send + 'static,
+    deliver: impl FnOnce(T) + Send + 'static,
 ) -> JoinHandle<()> {
     std::thread::spawn(move || deliver(export()))
 }

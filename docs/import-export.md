@@ -49,6 +49,12 @@ A blocking native read can finish before the job observes cancellation.
 ferritecad export-step model.fcad -o model.step --json
 ```
 
+In the window choose **Export STEP…** beside the mesh exports. The suggested
+filename uses the document name with a `.step` extension. The background job
+reads the accepted version, including unsaved edits. Check the Export section
+for the result and the reasons for any omissions. Use **Cancel export** to
+stop a running job.
+
 Use STEP AP214 for exact solid geometry. Each shown Body is one named
 product, even if a cut left several separate solids. Equal names stay
 separate. A saved history rollback exports the selected result. Imported

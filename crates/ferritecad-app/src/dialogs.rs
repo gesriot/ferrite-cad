@@ -13,6 +13,7 @@ pub(crate) enum Action {
     Open,
     SaveAs,
     ExportFbx,
+    ExportStep,
     ExportStl,
 }
 
@@ -22,6 +23,7 @@ impl Action {
             Self::Open => "Open a document",
             Self::SaveAs => "Save As",
             Self::ExportFbx => "Export FBX",
+            Self::ExportStep => "Export STEP",
             Self::ExportStl => "Export STL",
         }
     }
@@ -244,6 +246,7 @@ mod tests {
             Action::Open,
             Action::SaveAs,
             Action::ExportFbx,
+            Action::ExportStep,
             Action::ExportStl,
         ] {
             assert_eq!(
@@ -294,6 +297,7 @@ mod tests {
             Action::Open,
             Action::SaveAs,
             Action::ExportFbx,
+            Action::ExportStep,
             Action::ExportStl,
         ] {
             assert_eq!(

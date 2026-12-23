@@ -63,6 +63,8 @@ pub struct Chosen {
     /// this is reported, by whatever owns a window, because a panel that could
     /// name a path would be a panel that had already decided to write one.
     pub export: bool,
+    /// Request an exact STEP file of the accepted model.
+    pub export_step: bool,
     /// The user has stopped waiting for the document being read.
     pub cancel: bool,
     /// The user has stopped waiting for the export being written.
@@ -748,6 +750,8 @@ pub struct ExportOutcome<'a> {
     /// The file, once there is one. Absent while an export is running and
     /// after one that published nothing.
     pub file: Option<PublishedFile<'a>>,
+    /// Published STEP units and any omitted Bodies with their reasons.
+    pub step: Option<&'a str>,
     /// STL has body/triangle facts, not FBX nodes, materials or omissions.
     pub stl: Option<crate::PublishedStl<'a>>,
     /// Everything the published file has no triangles for, in scene order.
@@ -776,7 +780,12 @@ pub fn export_panel(ui: &mut egui::Ui, outcome: Option<ExportOutcome<'_>>) {
         return;
     };
     ui.label(EXPORT);
-    ui.add(egui::Label::new(outcome.line).truncate());
+    if let Some(details) = outcome.step {
+        ui.add(egui::Label::new(outcome.line).wrap());
+        ui.add(egui::Label::new(details).wrap());
+    } else {
+        ui.add(egui::Label::new(outcome.line).truncate());
+    }
     if let Some(file) = outcome.file {
         egui::Grid::new("ferritecad export file")
             .num_columns(2)
@@ -1391,6 +1400,9 @@ pub fn toolbar_actions(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
         // hidden, on the same terms as every other action here, and disabled
         // exactly while there is no document that was accepted: an Open that
         // failed or was given up on leaves nothing to write out.
+        chosen.export_step = ui
+            .add_enabled(activity.can_export, egui::Button::new("Export STEP…"))
+            .clicked();
         chosen.export = ui
             .add_enabled(activity.can_export, egui::Button::new(EXPORT_FBX))
             .clicked();
@@ -2024,6 +2036,27 @@ mod tests {
         });
         output.textures_delta.clear();
         assert!(!quiet.export, "an untouched toolbar asked for an export");
+    }
+
+    #[test]
+    fn step_is_beside_the_mesh_exports_and_requires_an_accepted_scene() {
+        let context = egui::Context::default();
+        let activity = Activity {
+            can_export: true,
+            can_export_stl: true,
+            ..Default::default()
+        };
+        let output = toolbar_at_width(&context, activity, 988.);
+        let centre = visible_toolbar_text(&output, "Export STEP…", 988.).center();
+        for label in [EXPORT_FBX, "Export STL…"] {
+            let neighbour = visible_toolbar_text(&output, label, 988.).center();
+            assert!((centre.y - neighbour.y).abs() < 1.);
+            assert!(centre.x < neighbour.x);
+        }
+        let press = click_on(&context, centre, activity);
+        assert!(press.export_step);
+        assert!(!press.export && !press.open && press.stl == crate::StlChoice::default());
+        assert!(!click_on(&context, centre, Activity::default()).export_step);
     }
 
     fn toolbar_at_width(

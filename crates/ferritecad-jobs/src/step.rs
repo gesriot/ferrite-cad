@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 
 use crate::publish::{Existing, check_export_paths, publish_bytes};
 
-const SAME: &str = "the native document cannot also be the STEP output";
+/// Refusal shared by both destination choosers and the job.
+pub const STEP_EXPORT_SOURCE_IS_DESTINATION: &str =
+    "the native document cannot also be the STEP output";
 
 /// A Body excluded from a published STEP file.
 #[derive(Debug)]
@@ -50,7 +52,12 @@ pub fn export_document_as_step<K: GeometryKernel>(
     context: &OperationContext,
 ) -> Result<StepExport> {
     context.check_cancelled()?;
-    check_export_paths(source, destination, existing, SAME)?;
+    check_export_paths(
+        source,
+        destination,
+        existing,
+        STEP_EXPORT_SOURCE_IS_DESTINATION,
+    )?;
     let doc = Document::open_read_only(source)?;
     let mut kernel = open_kernel()?;
     let progress = context.progress().clone();
@@ -127,7 +134,14 @@ pub fn export_document_as_step<K: GeometryKernel>(
     built.release_all(&mut kernel);
     let (bytes, bodies, imports) = encoded?;
     doc.close()?;
-    publish_bytes(source, destination, existing, SAME, &bytes, context)?;
+    publish_bytes(
+        source,
+        destination,
+        existing,
+        STEP_EXPORT_SOURCE_IS_DESTINATION,
+        &bytes,
+        context,
+    )?;
     Ok(StepExport {
         destination: destination.to_path_buf(),
         bodies,

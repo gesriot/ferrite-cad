@@ -57,7 +57,9 @@ mod session;
 pub use live::{LiveDocument, LiveEvaluator, PendingRevision};
 mod step;
 mod stl;
-pub use step::{StepExport, StepOmission, export_document_as_step};
+pub use step::{
+    STEP_EXPORT_SOURCE_IS_DESTINATION, StepExport, StepOmission, export_document_as_step,
+};
 mod validate;
 
 pub use recovery::{
