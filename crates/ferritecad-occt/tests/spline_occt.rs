@@ -31,6 +31,15 @@ fn check(
         let (n, v) = k.shape_stats(body)?;
         assert_eq!(n, faces);
         assert!((v / volume - 1.).abs() < 1e-7, "{v} vs {volume}");
+        if body == shape {
+            let (after, names) = k.encode_shape_with(shape, &side)?;
+            assert_eq!(bytes, after);
+            assert_eq!(slots, names);
+            assert_eq!(
+                side,
+                naming::generated(k, shape, NamingInput::Curve(id), SubShapeKind::Face)
+            );
+        }
         let mesh = k.tessellate(
             body,
             &TessellationParams::default(),
@@ -95,14 +104,19 @@ fn revolving_a_closed_cubic_sweeps_the_area_along_its_centroid() -> Result<()> {
         ProfileLoop::closed_curve(curve)?,
         vec![],
     )?;
-    let turn = k
-        .revolve(
-            &RevolveRequest::new(profile, RevolveAxis::PlaneY, RevolveTurn::Full),
-            &OperationContext::default(),
-        )?
-        .shape;
-    check(&mut k, turn, id, 1, volume)?;
-    k.release(turn);
+    for (angle, faces, fraction) in [
+        (RevolveTurn::Full, 1, 1.),
+        (RevolveTurn::Partial(PartialTurn::new(0.7 * PI)?), 3, 0.35),
+    ] {
+        let turn = k
+            .revolve(
+                &RevolveRequest::new(profile.clone(), RevolveAxis::PlaneY, angle),
+                &OperationContext::default(),
+            )?
+            .shape;
+        check(&mut k, turn, id, faces, volume * fraction)?;
+        k.release(turn);
+    }
     Ok(())
 }
 

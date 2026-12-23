@@ -54,11 +54,14 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_SurfaceOfRevolution.hxx>
 #include <Geom_SweptSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
+#include <ShapeUpgrade_ShapeDivideClosed.hxx>
+#include <ShapeUpgrade_ShapeDivideContinuity.hxx>
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -387,14 +390,43 @@ bool has_cubic_sweep(const TopoDS_Shape &shape) {
   return false;
 }
 
+TopoDS_Shape split_for_measurement(ShapeUpgrade_ShapeDivide &divide, const TopoDS_Shape &shape) {
+  const bool changed = divide.Perform();
+  if (!changed && divide.Status(ShapeExtend_OK)) return shape;
+  if (!changed || divide.Status(ShapeExtend_FAIL) || divide.Result().IsNull())
+    throw std::runtime_error("could not split a spline for measurement");
+  return divide.Result();
+}
+
+// Fixed quadrature needs a smooth patch on each side of a C2 knot.
+// Shape healing may change shared edges and tolerances. Only the private
+// copy is disposable, the session shape and its naming map must stay intact.
+TopoDS_Shape smooth_patches(const TopoDS_Shape &shape) {
+  BRepBuilderAPI_Copy copy(shape, true, false);
+  auto patches = copy.Shape();
+  // A closed meridian can share a seam with itself. Open it before
+  // splitting at knots or the divider can discard part of the revolution.
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    TopLoc_Location location;
+    auto surface = BRep_Tool::Surface(TopoDS::Face(it.Current()), location);
+    if (auto trim = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface))
+      surface = trim->BasisSurface();
+    if (!surface->IsKind(STANDARD_TYPE(Geom_SurfaceOfRevolution))) continue;
+    ShapeUpgrade_ShapeDivideClosed seams(patches);
+    patches = split_for_measurement(seams, patches);
+    break;
+  }
+  ShapeUpgrade_ShapeDivideContinuity divide(patches);
+  divide.SetSurfaceCriterion(GeomAbs_C3);
+  divide.SetBoundaryCriterion(GeomAbs_C3);
+  divide.SetPCurveCriterion(GeomAbs_C3);
+  divide.SetTolerance(1e-7);
+  return split_for_measurement(divide, patches);
+}
+
 double volume_integral(const TopoDS_Shape &shape) {
   GProp_GProps properties;
-  if (has_cubic_sweep(shape)) {
-    if (BRepGProp::VolumePropertiesGK(shape, properties, 1e-11, false, true) < 0.)
-      throw std::runtime_error("could not integrate a spline volume");
-    return properties.Mass();
-  }
-  BRepGProp::VolumeProperties(shape, properties);
+  BRepGProp::VolumeProperties(has_cubic_sweep(shape) ? smooth_patches(shape) : shape, properties);
   return properties.Mass();
 }
 
