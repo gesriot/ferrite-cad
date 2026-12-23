@@ -215,6 +215,7 @@ impl Candidate {
             .ok_or_else(|| CadError::input(format!("unknown object {}", edge.dependency)))?;
         let valid = match edge.role {
             DependencyRole::Plane => matches!(target.payload, ObjectPayload::DatumPlane(_)),
+            DependencyRole::ToolBody => matches!(target.payload, ObjectPayload::Body(_)),
             DependencyRole::Profile => matches!(target.payload, ObjectPayload::Sketch(_)),
             DependencyRole::Predecessor | DependencyRole::BodyTip | DependencyRole::Support => {
                 target
@@ -371,6 +372,19 @@ impl Candidate {
             if let ObjectPayload::Pattern(p) = &o.payload {
                 p.check_sources(|id| self.objects.get(&id).map(|o| &o.payload))?;
             }
+        }
+        if self
+            .objects
+            .values()
+            .any(|o| matches!(o.payload, ObjectPayload::Combine(_)))
+        {
+            let mut records = self.objects.values().collect::<Vec<_>>();
+            records.sort_by_key(|o| (o.parent, o.ordinal, o.id));
+            crate::combine::check(
+                records
+                    .into_iter()
+                    .map(|o| (o.id, o.name.as_deref(), &o.payload)),
+            )?;
         }
         let new_parameters = self.prepare_edits(eps)?;
         let mut old: BTreeSet<_> = document

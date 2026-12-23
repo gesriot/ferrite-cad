@@ -389,7 +389,8 @@ FcOcctStatus fc_occt_pattern_axis(FcOcctSession *session, uint64_t shape, uint64
  * On success `*out_shape` receives a session-local shape identifier.
  */
 FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
-                         uint64_t target, uint64_t tool, const FcOcctPattern *pattern,
+                         uint64_t target, const uint64_t *tool_ids, size_t tool_count,
+                         int32_t simplify, const FcOcctPattern *pattern,
                          FcOcctCancelFn cancel, void *cancel_context,
                          uint64_t *out_shape, double *out_removed_volume,
                          FcOcctError *out_error) FC_OCCT_NOEXCEPT;

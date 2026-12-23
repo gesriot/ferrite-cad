@@ -74,7 +74,7 @@ pub(super) fn node_key(
 
 impl RebuildResult {
     pub(super) fn reuse_node(&mut self, id: ObjectId, old: &Self) {
-        if let Some(shape) = old.shape(id) {
+        if let Some(&shape) = old.shapes.get(&id) {
             self.shapes.insert(id, shape);
         }
         if let Some(plane) = old.plane(id) {

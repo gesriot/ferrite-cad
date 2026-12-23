@@ -68,6 +68,7 @@ impl OcctKernel {
         &mut self,
         request: &BooleanRequest,
         layout: Option<ferritecad_kernel::PatternLayout>,
+        body_tools: Option<&[ShapeHandle]>,
         context: &OperationContext,
     ) -> Result<OperationResult> {
         context.check_cancelled()?;
@@ -75,9 +76,17 @@ impl OcctKernel {
         let tool = self.raw(request.tool())?;
 
         context.progress().report(0.0);
-        let (raw, removed_volume) =
+        let (raw, removed_volume) = if let Some(handles) = body_tools {
+            let tools = handles
+                .iter()
+                .map(|&s| self.raw(s))
+                .collect::<Result<Vec<_>>>()?;
             self.session
-                .boolean(request.kind(), target, tool, layout, context.cancel())?;
+                .combine_bodies(request.kind(), target, &tools, context.cancel())?
+        } else {
+            self.session
+                .boolean(request.kind(), target, tool, layout, context.cancel())?
+        };
         context.progress().report(1.0);
 
         let shape = ShapeHandle::new(self.session_id, raw);
@@ -1137,7 +1146,24 @@ impl GeometryKernel for OcctKernel {
         request: &BooleanRequest,
         context: &OperationContext,
     ) -> Result<OperationResult> {
-        self.combine(request, None, context)
+        self.combine(request, None, None, context)
+    }
+    fn combine_bodies(
+        &mut self,
+        kind: ferritecad_kernel::BooleanKind,
+        target: ShapeHandle,
+        tools: &[ShapeHandle],
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let first = *tools
+            .first()
+            .ok_or_else(|| CadError::input("Combine requires a tool"))?;
+        self.combine(
+            &BooleanRequest::new(kind, target, first)?,
+            None,
+            Some(tools),
+            context,
+        )
     }
     fn pattern(
         &mut self,
@@ -1145,7 +1171,7 @@ impl GeometryKernel for OcctKernel {
         layout: ferritecad_kernel::PatternLayout,
         context: &OperationContext,
     ) -> Result<OperationResult> {
-        self.combine(request, Some(layout), context)
+        self.combine(request, Some(layout), None, context)
     }
 
     fn draft_faces(

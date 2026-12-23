@@ -532,7 +532,7 @@ fn wrong_editor_target() -> Result<()> {
                 object,
                 operation: Cut,
             },
-            "operation belongs to an Extrude, Revolve, Loft, Sweep or Helix",
+            "operation belongs to an Extrude, Revolve, Loft, Sweep, Helix or Combine",
         ),
         (
             EditChange::SetReversed {

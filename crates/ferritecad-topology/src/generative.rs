@@ -86,6 +86,7 @@ pub struct ModelNaming {
     sweeps: BTreeMap<ObjectId, NamingOperation>,
     roots: BTreeMap<ObjectId, BTreeSet<NamingInput>>,
     outer_curves: BTreeMap<ObjectId, BTreeSet<StableEntityId>>,
+    tool_sources: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) previous: BTreeMap<ObjectId, ObjectId>,
     pub features: BTreeMap<ObjectId, FeatureNaming>,
     inherited: BTreeSet<ObjectId>,
@@ -277,6 +278,24 @@ impl ModelNaming {
                 }
                 ObjectPayload::Draft(_) => NamingOperation::Draft,
                 ObjectPayload::Shell(_) => NamingOperation::Shell,
+                ObjectPayload::Combine(c) => {
+                    if !object.suppressed {
+                        self.tool_sources.insert(
+                            object.id,
+                            c.tools
+                                .iter()
+                                .filter_map(|tool| {
+                                    let ObjectPayload::Body(body) = &objects.get(tool)?.payload
+                                    else {
+                                        return None;
+                                    };
+                                    body.shown_feature()
+                                })
+                                .collect(),
+                        );
+                    }
+                    boolean_operation(c.operation)?
+                }
                 ObjectPayload::KeepSolids(_) => NamingOperation::KeepSolids,
                 _ => continue,
             };
@@ -324,7 +343,34 @@ impl ModelNaming {
         Ok(())
     }
 
+    // Ownership stays a forest. A Combine also admits the shown prefix
+    // of each explicitly referenced tool, recursively, for name resolution.
     fn in_lineage(&self, at: ObjectId, ancestor: ObjectId) -> bool {
+        if self.in_history(at, ancestor) {
+            return true;
+        }
+        if self.tool_sources.is_empty() {
+            return false;
+        }
+        let mut todo = vec![at];
+        let mut seen = BTreeSet::new();
+        while let Some(id) = todo.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            for (&combine, sources) in &self.tool_sources {
+                if self.in_history(id, combine) {
+                    if sources.iter().any(|&s| self.in_history(s, ancestor)) {
+                        return true;
+                    }
+                    todo.extend(sources);
+                }
+            }
+        }
+        false
+    }
+
+    fn in_history(&self, at: ObjectId, ancestor: ObjectId) -> bool {
         self.lineage
             .get(&at)
             .zip(self.lineage.get(&ancestor))

@@ -29,6 +29,8 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetSuppressed { .. }
             | crate::EditChange::SetRollback { .. }
             | crate::EditChange::SetExpressionText { .. }
+            | crate::EditChange::SetCombineTools { .. }
+            | crate::EditChange::SetKeepTools { .. }
             | crate::EditChange::SetKeepSelection { .. }
             | crate::EditChange::AddDatumPlane { .. }
             | crate::EditChange::SetDatumFace { .. }

@@ -17,9 +17,10 @@ pub enum DependencyRole {
     /// The feature whose result this feature consumes.
     ///
     /// A feature that changes an existing solid reads the *result of another
-    /// feature*, and that is what this edge records. It deliberately does not
-    /// name a body: a body's own edge points at its tip feature, so an edge
-    /// from a feature to a body would close the loop tip → feature → body →
+    /// feature*, and that is what this edge records. It never names its own
+    /// Body. Combine reads other Bodies through ToolBody. The target Body
+    /// already points to its tip feature, so an edge from a feature to
+    /// its own Body would close the loop tip → feature → body →
     /// tip, and the evaluation order this module computes would be impossible
     /// rather than merely awkward. Which body a feature belongs to is not
     /// stored twice — it is the body that can reach the feature through these
@@ -29,6 +30,8 @@ pub enum DependencyRole {
     BodyTip,
     /// The feature result supplying a face or vertex by reference.
     Support,
+    /// Another Body whose shown result supplies a boolean tool.
+    ToolBody,
     /// A named value an expression reads.
     Parameter,
 }
@@ -39,6 +42,7 @@ impl DependencyRole {
             Self::Profile => "profile",
             Self::Plane => "plane",
             Self::Predecessor => "predecessor",
+            Self::ToolBody => "tool_body",
             Self::BodyTip => "body_tip",
             Self::Support => "support",
             Self::Parameter => "parameter",
@@ -50,6 +54,7 @@ impl DependencyRole {
             "profile" => Ok(Self::Profile),
             "plane" => Ok(Self::Plane),
             "predecessor" => Ok(Self::Predecessor),
+            "tool_body" => Ok(Self::ToolBody),
             "body_tip" => Ok(Self::BodyTip),
             "support" => Ok(Self::Support),
             "parameter" => Ok(Self::Parameter),

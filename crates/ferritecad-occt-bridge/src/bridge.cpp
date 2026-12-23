@@ -182,7 +182,7 @@ struct PlanarCurve {
 // Without a stored planar pcurve OCCT projects the edge at each query. Fillet
 // tangency makes many such queries on the same face-edge pairs.
 template <typename Name>
-void prepare_result(ShapeRecord &record, std::initializer_list<TopoDS_Shape> inputs, Name name) {
+void prepare_result(ShapeRecord &record, const std::vector<TopoDS_Shape> &inputs, Name name) {
   std::vector<PlanarCurve> missing;
   for (TopExp_Explorer f(record.shape, TopAbs_FACE); f.More(); f.Next()) {
     const auto face = TopoDS::Face(f.Current());
@@ -2149,7 +2149,8 @@ FcOcctStatus fc_occt_pattern_axis(FcOcctSession *session, uint64_t shape, uint64
 }
 
 FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
-                         uint64_t target, uint64_t tool, const FcOcctPattern *pattern,
+                         uint64_t target, const uint64_t *tool_ids, size_t tool_count,
+                         int32_t simplify, const FcOcctPattern *pattern,
                          FcOcctCancelFn cancel, void *cancel_context,
                          uint64_t *out_shape, double *out_removed_volume,
                          FcOcctError *out_error) noexcept {
@@ -2165,6 +2166,11 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
       return FC_OCCT_INVALID_INPUT;
     }
     const std::string operation = kind == 0 ? "cut" : kind == 1 ? "fuse" : "common";
+    if (!tool_ids || tool_count == 0 || (pattern && tool_count != 1)) {
+      write_error(out_error, "invalid boolean tool list");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const uint64_t tool = tool_ids[0];
     if (target == tool && kind == 0) {
       write_error(out_error, "a cut needs two different shapes");
       return FC_OCCT_INVALID_INPUT;
@@ -2199,9 +2205,19 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     arguments.Append(target_found->second.shape);
     TopTools_ListOfShape tools;
     std::vector<ShapeRecord> copies;
+    std::vector<TopoDS_Shape> inputs{target_found->second.shape};
     if (!pattern) {
-      tools.Append(tool_found->second.shape);
+      for (size_t i = 0; i < tool_count; ++i) {
+        const auto item = session->shapes.find(tool_ids[i]);
+        if (item == session->shapes.end()) {
+          write_error(out_error, "a boolean tool was released or never existed");
+          return FC_OCCT_UNKNOWN_HANDLE;
+        }
+        tools.Append(item->second.shape);
+        inputs.push_back(item->second.shape);
+      }
     } else {
+      inputs.push_back(tool_found->second.shape);
       if (pattern->count < 2 || pattern->count > (pattern->kind == 3 ? 1001u : 1000u) ||
           pattern->kind > 3 ||
           (pattern->kind == 3 && (!pattern->translations || !pattern->missing || kind != 0)) ||
@@ -2273,6 +2289,9 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
       return FC_OCCT_KERNEL;
     }
 
+    // Remove internal seams between coplanar Body faces before asking
+    // for history. SimplifyResult merges its changes into the same history.
+    if (simplify) algorithm.SimplifyResult();
     const TopoDS_Shape &produced = algorithm.Shape();
     // Validate the complete result before recording its provenance.
     const TopoDS_Shape &result_shape = produced;
@@ -2295,12 +2314,16 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     }
 
     naming_inventory(target_found->second);
-    naming_inventory(tool_found->second);
+    for (size_t i = 0; i < tool_count; ++i)
+      naming_inventory(session->shapes.at(tool_ids[i]));
 
-    prepare_result(record, {target_found->second.shape, tool_found->second.shape}, [&] {
+    prepare_result(record, inputs, [&] {
       naming_inventory(record);
       naming_operation(record, algorithm, target, target_found->second);
-      if (!pattern) naming_operation(record, algorithm, tool, tool_found->second);
+      if (!pattern) {
+        for (size_t i = 0; i < tool_count; ++i)
+          naming_operation(record, algorithm, tool_ids[i], session->shapes.at(tool_ids[i]));
+      }
       for (size_t i = 0; i < copies.size(); ++i)
         naming_operation(record, algorithm, tool, copies[i], i + 1);
     });

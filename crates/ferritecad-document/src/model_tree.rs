@@ -24,15 +24,24 @@ pub struct ObjectLabels(BTreeMap<ObjectId, String>);
 impl ObjectLabels {
     /// Count stored objects once, before adding any references or status annotations.
     pub fn new(objects: &[ObjectRecord]) -> Self {
+        Self::from_rows(
+            objects
+                .iter()
+                .map(|o| (o.id, o.name.as_deref(), &o.payload)),
+        )
+    }
+
+    /// Build the same labels for pending or evaluated rows in document order.
+    pub fn from_rows<'a>(
+        rows: impl Iterator<Item = (ObjectId, Option<&'a str>, &'a ObjectPayload)>,
+    ) -> Self {
         let mut groups = BTreeMap::<_, Vec<_>>::new();
-        for o in objects {
-            let label = o
-                .name
-                .as_deref()
+        for (id, name, payload) in rows {
+            let label = name
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| o.payload.display_kind())
+                .unwrap_or_else(|| payload.display_kind())
                 .replace(['\n', '\r'], " ");
-            groups.entry(label).or_default().push(o.id);
+            groups.entry(label).or_default().push(id);
         }
         let mut names = BTreeMap::new();
         for (name, ids) in groups {
