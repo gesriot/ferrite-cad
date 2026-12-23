@@ -8,6 +8,7 @@ mod geometry;
 mod integration;
 mod offset;
 mod paint;
+mod point_line;
 mod prediction;
 mod rules;
 mod shapes;

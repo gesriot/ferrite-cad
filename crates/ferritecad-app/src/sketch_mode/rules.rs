@@ -278,6 +278,14 @@ impl Button {
                 let (a, b) = points()?;
                 Rule::Vertical { a, b }
             }
+            Self::Distance
+                if matches!(
+                    selection,
+                    [Selection::Curve(_), _] | [_, Selection::Curve(_)]
+                ) =>
+            {
+                super::point_line::measure(curves, selection)?
+            }
             Self::Distance => {
                 let (a, b) = points()?;
                 let (p, q) = (at(a)?, at(b)?);
@@ -348,6 +356,12 @@ impl Button {
 
 pub(super) fn set_number(rule: &mut Rule, text: &str, diameter: bool) -> Result<(), String> {
     let (slot, value) = match rule {
+        Rule::PointLineDistance { distance, .. } => (
+            distance,
+            parse_length(text)
+                .map_err(|_| super::point_line::ZERO)?
+                .get(),
+        ),
         Rule::Distance { distance, .. } => (distance, parse_length(text)?.get()),
         Rule::Radius { radius, .. } => (radius, parse_radius(text, diameter)?.get()),
         Rule::DirectedAngle { angle, .. } => (angle, parse_angle(text)?.radians()),
