@@ -10,6 +10,7 @@ use ferritecad_types::{CadError, ObjectId, Result};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Loft,
+    Sweep,
     Extrude,
     Revolve,
     Helix,
@@ -17,6 +18,7 @@ pub(crate) enum Kind {
 impl Kind {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::Sweep => "Sweep",
             Self::Loft => "Loft",
             Self::Extrude => "Extrude",
             Self::Revolve => "Revolve",
@@ -59,6 +61,11 @@ pub(super) struct Saved {
 
 #[derive(Debug)]
 enum Fields {
+    Sweep {
+        profile: ObjectId,
+        path: ObjectId,
+        reversed: bool,
+    },
     Loft {
         sections: Vec<ObjectId>,
         ruled: bool,
@@ -146,6 +153,7 @@ pub(super) struct Draft {
     pub saved: Option<Box<Saved>>,
     pub kind: Kind,
     pub sketch: ObjectId,
+    pub path: Option<ObjectId>,
     pub operation: SolidOperation,
     pub body: Option<ObjectId>,
     pub sections: Vec<ObjectId>,
@@ -168,6 +176,7 @@ impl Draft {
             new_feature: ObjectId::new(),
             kind,
             sketch,
+            path: None,
             operation: SolidOperation::NewBody,
             body,
             sections: if kind == Kind::Loft {
@@ -190,6 +199,17 @@ impl Draft {
 
     pub fn edit(object: &ObjectRecord, body: Option<ObjectId>) -> Option<Self> {
         let (mut draft, fields, operation, regions, value) = match &object.payload {
+            ObjectPayload::Sweep(s) => {
+                let mut draft = Self::new(Kind::Sweep, s.profile, body);
+                draft.path = Some(s.path);
+                draft.reversed = s.reversed;
+                let fields = Fields::Sweep {
+                    profile: s.profile,
+                    path: s.path,
+                    reversed: s.reversed,
+                };
+                (draft, fields, s.operation, 0, None)
+            }
             ObjectPayload::Loft(loft) => {
                 let mut draft = Self::new(Kind::Loft, *loft.profiles.first()?, body);
                 draft.sections.clone_from(&loft.profiles);
@@ -268,7 +288,7 @@ impl Draft {
             number: SavedNumber::new(
                 value,
                 match draft.kind {
-                    Kind::Loft => String::new(),
+                    Kind::Sweep | Kind::Loft => String::new(),
                     Kind::Extrude => draft.distance.clone(),
                     Kind::Revolve => draft.angle.clone(),
                     Kind::Helix => draft.pitch.clone(),
@@ -321,6 +341,31 @@ impl Draft {
             });
         }
         match &saved.fields {
+            Fields::Sweep {
+                profile,
+                path,
+                reversed,
+            } => {
+                if self.sketch != *profile {
+                    changes.push(EditChange::SetSweepProfile {
+                        object,
+                        profile: self.sketch,
+                    });
+                }
+                let selected = self.sweep_path()?;
+                if selected != *path {
+                    changes.push(EditChange::SetSweepPath {
+                        object,
+                        path: selected,
+                    });
+                }
+                if self.reversed != *reversed {
+                    changes.push(EditChange::SetReversed {
+                        object,
+                        reversed: self.reversed,
+                    });
+                }
+            }
             Fields::Loft { sections, ruled } => {
                 if self.sections != *sections {
                     changes.push(EditChange::SetLoftProfiles {
@@ -413,11 +458,22 @@ impl Draft {
         Ok(changes)
     }
 
+    fn sweep_path(&self) -> Result<ObjectId> {
+        self.path
+            .ok_or_else(|| CadError::input("Choose a path sketch."))
+    }
+
     pub fn changes(&self, objects: &[ObjectRecord]) -> Result<Vec<EditChange>> {
         if let Some(saved) = &self.saved {
             return self.edit_changes(saved);
         }
         let feature = match self.kind {
+            Kind::Sweep => FeatureAddition::Sweep {
+                profile: self.sketch,
+                path: self.sweep_path()?,
+                reversed: self.reversed,
+                operation: self.operation,
+            },
             Kind::Loft => FeatureAddition::Loft {
                 profiles: self.sections.clone(),
                 ruled: self.ruled,

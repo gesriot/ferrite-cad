@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Create or edit a sweep through the ordinary tab-owned saved-object form.
 mod loft;
+mod path;
 mod request;
 use crate::{sketch::accepted::Accepted, sketch_facts::Source};
 use ferritecad_document::{
@@ -72,6 +73,7 @@ struct Form {
     heading: String,
     links: Option<(Option<String>, String)>,
     profiles: Vec<loft::Profile>,
+    route: Option<path::Chooser>,
     has_spline: bool,
     axes: Vec<(RevolveAxis, String)>,
     bodies: Vec<Body>,
@@ -136,13 +138,14 @@ impl Editor {
             version: source.version,
             links: None,
             profiles: loft::choices(source, kind),
-            heading: if kind == Kind::Loft {
+            route: path::Chooser::new(source, accepted, kind),
+            heading: if matches!(kind, Kind::Loft | Kind::Sweep) {
                 kind.label().into()
             } else {
                 format!("{} {}", kind.label(), source.object_name(object.id))
             },
             has_spline: request::has_spline(presentation),
-            axes: if kind == Kind::Loft {
+            axes: if matches!(kind, Kind::Loft | Kind::Sweep) {
                 Vec::new()
             } else {
                 request::axes(presentation)
@@ -172,7 +175,7 @@ impl Editor {
         let Some(draft) = Draft::edit(object, row.1) else {
             return false;
         };
-        let (profile, axes, has_spline) = if draft.kind == Kind::Loft {
+        let (profile, axes, has_spline) = if matches!(draft.kind, Kind::Loft | Kind::Sweep) {
             (None, Vec::new(), false)
         } else {
             let Some(presentation) = accepted.presentation(source, draft.sketch) else {
@@ -198,6 +201,7 @@ impl Editor {
             objects: Vec::new(),
             heading: format!("Edit {}", object_label(source, object)),
             profiles: loft::choices(source, draft.kind),
+            route: path::Chooser::new(source, accepted, draft.kind),
             links: Some((profile, format!("Body: {body}"))),
             axes,
             has_spline,
@@ -297,6 +301,12 @@ impl Editor {
                     });
             }
             match draft.kind {
+                Kind::Sweep => form.route.as_mut().expect("sweep inputs").draw(
+                    ui,
+                    &mut draft.sketch,
+                    &mut draft.path,
+                    &mut draft.reversed,
+                ),
                 Kind::Loft => loft::draw(ui, &mut draft.sections, &mut draft.ruled, &form.profiles),
                 Kind::Helix => {
                     for (label, value, formula) in [
@@ -384,7 +394,7 @@ impl Editor {
                 }
             }
             match saved.map_or(0, |s| s.regions) {
-                _ if draft.kind == Kind::Loft => {}
+                _ if matches!(draft.kind, Kind::Loft | Kind::Sweep) => {}
                 _ if draft.kind == Kind::Helix => {
                     ui.label("Use one region without holes on one side of the axis.");
                 }
@@ -399,6 +409,7 @@ impl Editor {
         });
         let changes = form.draft.changes(&form.objects);
         let unchanged = matches!(&changes, Ok(c) if c.is_empty());
+        let missing_path = form.draft.kind == Kind::Sweep && form.draft.path.is_none();
         if changes.is_ok() {
             form.problem.clear();
         }
@@ -409,7 +420,7 @@ impl Editor {
             preview,
             form.version,
             &changes,
-            self.can_apply && !unchanged,
+            self.can_apply && !unchanged && !missing_path,
             |ui| {
                 if unchanged {
                     ui.small(format!(
@@ -418,7 +429,8 @@ impl Editor {
                     ));
                 }
                 let problem = (!form.problem.is_empty()).then_some(form.problem.as_str());
-                if problem.is_none()
+                if !missing_path
+                    && problem.is_none()
                     && let Err(error) = &changes
                 {
                     ui.label(format!("Preview unavailable: {error}"));

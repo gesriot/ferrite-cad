@@ -128,6 +128,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
                 ModelEdit::Extrude,
                 ModelEdit::Revolve,
                 ModelEdit::Loft,
+                ModelEdit::Sweep,
                 ModelEdit::Helix,
             ]);
         }
@@ -159,7 +160,6 @@ fn open_editor(
 ) -> bool {
     let id = asked.row.0;
     match asked.edit {
-        ModelEdit::EditSweep => false,
         ModelEdit::Sketch => creates
             .sketch
             .viewport
@@ -178,6 +178,12 @@ fn open_editor(
             id,
             crate::sweeps::Kind::Revolve,
         ),
+        ModelEdit::Sweep => {
+            creates
+                .sketch
+                .sweeps
+                .begin_with(path, source, accepted, id, crate::sweeps::Kind::Sweep)
+        }
         ModelEdit::Loft => {
             creates
                 .sketch
@@ -193,6 +199,7 @@ fn open_editor(
         ModelEdit::EditExtrude
         | ModelEdit::EditRevolve
         | ModelEdit::EditLoft
+        | ModelEdit::EditSweep
         | ModelEdit::EditHelix => creates
             .sketch
             .sweeps
@@ -475,13 +482,14 @@ impl Command {
             .find(|o| o.id == row.id.0)
             .ok_or("This object is no longer in the document.")?;
         match self {
-            Self::Edit(ModelEdit::EditSweep) => {
-                return Err("Use the command line to edit a Sweep.".into());
-            }
             Self::Edit(edit) => {
                 if matches!(
                     edit,
-                    ModelEdit::Extrude | ModelEdit::Revolve | ModelEdit::Loft | ModelEdit::Helix
+                    ModelEdit::Extrude
+                        | ModelEdit::Revolve
+                        | ModelEdit::Loft
+                        | ModelEdit::Sweep
+                        | ModelEdit::Helix
                 ) {
                     crate::sweeps::available(source, object)?;
                 }
@@ -789,6 +797,17 @@ impl crate::App {
             return;
         };
         let can_pick = !self.sessions.busy() && !self.creates.running();
+        if self.creates.sketch.sweeps.choosing_path() {
+            if !context && can_pick {
+                self.creates.sketch.sweeps.pick(
+                    self.input.camera(),
+                    egui::pos2(x, y),
+                    live.egui.pixels_per_point(),
+                );
+                self.input.request_redraw();
+            }
+            return;
+        }
         let picker = self.creates.sketch.picker();
         if (live.preview.is_some() || live.feature_input.active()) && (context || picker.is_none())
         {

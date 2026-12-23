@@ -5155,6 +5155,11 @@ impl App {
         };
         let result = if let Some(trial) = &live.preview {
             self.input.frame_extent(trial.snapshot().bounds())
+        } else if live.scene.prepared.snapshot().bounds().is_none()
+            && self.creates.sketch.sweeps.choosing_path()
+        {
+            self.input
+                .frame_extent(self.creates.sketch.sweeps.sketch_bounds())
         } else {
             let model = live.feature_input.scene(&live.scene);
             frame_scene(
@@ -5187,6 +5192,9 @@ impl App {
             return;
         };
 
+        if self.creates.sketch.sweeps.choosing_path() {
+            return;
+        }
         if live.preview.is_some() && self.creates.sketch.picker().is_none() {
             return;
         }
@@ -5490,6 +5498,7 @@ impl Live {
             scene.hovered = Hovered::Nothing;
         }
 
+        let sweep_path = sections.sketch.sweeps.choosing_path();
         let picking = sections.sketch.picker().is_some();
         let snapshot = scene.prepared.snapshot();
         interface_frame::prepare(scene, snapshot, |panel_scene| {
@@ -5540,7 +5549,7 @@ impl Live {
             if preview.is_some()
                 && let Some(bounds) = pictures.display.snapshot().bounds()
             {
-                if pictures.pick.snapshot().bounds().is_none() {
+                if !sweep_path && pictures.pick.snapshot().bounds().is_none() {
                     camera.frame(bounds)?;
                 } else {
                     camera = camera.with_depth_for(bounds);
@@ -18590,3 +18599,7 @@ mod test_names;
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/curve_edits.rs"]
 mod curve_fixtures;
+
+#[cfg(test)]
+#[path = "../../ferritecad-fixtures/tests/support/path_model.rs"]
+mod path_model;

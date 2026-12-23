@@ -91,10 +91,17 @@ pub(super) fn layout(
             workspace::region_of(answers.central, ui.ctx().pixels_per_point(), surface_size);
         placement =
             workspace::place_view(input, region, visibility.bounds(snapshot), viewport_ready);
+        if placement.is_ok() && !region.is_empty() && snapshot.bounds().is_none() {
+            placement = view.sections.sketch.sweeps.fit_inputs(input);
+        }
         if placement.is_ok() {
             if let Some(picker) = view.sections.sketch.picker() {
                 picker.paint(ui.ctx(), input.camera(), region, snapshot, visibility);
             }
+            view.sections
+                .sketch
+                .sweeps
+                .paint(ui.ctx(), input.camera(), region);
             axes::paint(ui.ctx(), input.camera(), region);
             view.sections
                 .sketch

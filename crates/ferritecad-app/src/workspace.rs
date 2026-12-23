@@ -378,7 +378,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         navigation,
         |row| {
             if !view.sections.creating {
-                view.sections.sketch.sweeps.add_section(row.0);
+                view.sections.sketch.sweeps.choose_sketch(row.0);
             }
         },
         |key| {
@@ -387,6 +387,10 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 .unwrap_or_default()
         },
     );
+    view.sections
+        .sketch
+        .sweeps
+        .hover_sketch(navigation.hovered.map(|row| row.0));
 }
 
 pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>> {

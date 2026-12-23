@@ -44,6 +44,7 @@ fn check_drawing(curves: Vec<ferritecad_document::SketchCurve>) {
                 ModelEdit::Extrude,
                 ModelEdit::Revolve,
                 ModelEdit::Loft,
+                ModelEdit::Sweep,
                 ModelEdit::Helix,
             ]
         );

@@ -4,8 +4,7 @@ use super::*;
 mod curve_edits;
 mod native;
 mod owner;
-#[path = "../../../ferritecad-fixtures/tests/support/path_model.rs"]
-mod path_model;
+use crate::path_model;
 mod rollback;
 mod widgets;
 
@@ -405,7 +404,7 @@ pub(crate) fn press_edit(source: &ExtrudeEditSource, id: ObjectId, edit: ModelEd
 }
 
 #[test]
-fn sweep_is_visible_with_disabled_edit_and_a_reason() -> Result<()> {
+fn sweep_offers_edit_on_the_saved_feature() -> Result<()> {
     use path_model::{base, id, quarter, ring, sketch, square, sweep};
     if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
         return Ok(());
@@ -444,10 +443,6 @@ fn sweep_is_visible_with_disabled_edit_and_a_reason() -> Result<()> {
         .into_iter()
         .find(|o| o.command == Command::Edit(ModelEdit::EditSweep))
         .expect("command");
-    assert!(
-        edit.available
-            .expect_err("read only")
-            .contains("command line")
-    );
+    edit.available.expect("editable");
     Ok(())
 }

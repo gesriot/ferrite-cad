@@ -47,6 +47,9 @@ pitch, turns and direction in the form.
 For [**Loft…**](loft.md), select the first sketch. Add the other sections
 in the tree or the form, then check their order before applying.
 
+For [**Sweep…**](sweep-path.md), select the section sketch, then pick a
+different sketch for the path in the tree, the list or the view.
+
 For [**Hole…**](holes.md), select a sketch with one or more main points.
 Check the count and choose the target in the form if several bodies qualify.
 

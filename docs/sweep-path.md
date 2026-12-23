@@ -20,6 +20,24 @@ about the path.
    the section. Sweep conservatively checks the whole projected width
    even when the section narrows at some heights.
 
+## In the window
+
+1. Select the closed section sketch in the tree and choose **Sweep…**.
+   **Path** is active first. Click the path in the tree or on a line in
+   the view, or choose its name from the list.
+2. **Section** is blue and **Path** is orange. Point to a row to see its
+   sketch highlighted. To replace either sketch, click the role and pick
+   again. The same sketch cannot fill both roles.
+3. Choose **New body**, or select **Add**, **Cut** or **Intersect** and
+   check the target body. Choose **Reverse** to use the other direction
+   on a closed path or the other eligible end of an open path.
+4. Check **Preview**. If a bend is too tight, try a smaller section or
+   choose a wider bend. If the path has a corner, use a smooth path.
+   Choose **Apply** to commit one step, or **Cancel** to discard it.
+5. To change a saved feature, including one that failed to build, choose
+   **Edit Sweep…** on the operation. The body stays fixed. **Undo**
+   restores the previous choices.
+
 ## Edit requests
 
 Use a feature like this in [`add_body`](edit-transactions.md).
@@ -52,7 +70,6 @@ joint is the seam. Travel starts along the profile normal. Reverse
 changes direction at the same seam.
 
 Use `inspect --json` or `rebuild --cold --json` to read `sweeps`.
-The window displays the Body and the saved Sweep. Use the CLI to edit it.
 Each side is named by its section curve and path curve. Changing
 dimensions or reordering the curves keeps those names.
 
