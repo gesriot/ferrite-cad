@@ -32,6 +32,7 @@ arc between its ends for a radius.
 | Horizontal | Two handles or one line, **Horizontal** | Keep the same sketch Y. | `horizontal`: points `a`, `b` |
 | Vertical | Two handles or one line, **Vertical** | Keep the same sketch X. | `vertical`: points `a`, `b` |
 | EqualLength | Two lines, **Equal** | Keep their lengths equal while allowing either direction. | `equal_length`: segments `a`, `b` |
+| Radius difference | **Offset** with **Keep distance** on arcs or circles | Keep the second radius smaller or larger than the first by a positive length. | `radius_difference` with `source`, `copy`, `side` (`smaller` or `larger`) and `distance` |
 | Parallel | Two lines, **Parallel** | Keep directions parallel, including opposite directions. Offset remains free. | `parallel`: segments `a`, `b` |
 | Perpendicular | Two lines, **Perpendicular** | Hold a right angle between the directions. | `perpendicular`: segments `a`, `b` |
 | Collinear | Two lines, **Collinear** | Hold both lines on the same infinite line. Separate finite segments can stay apart. | `collinear`: segments `a`, `b` |
@@ -129,8 +130,15 @@ solver report. The panel shows remaining degrees of freedom and redundant rules.
 lengths and horizontal/vertical sides can leave a rectangle free to translate; fixing
 one corner anchors it. Redundancy depends on the solver's starting positions. Collinear
 uses two point-on-line equations under one rule identity; partial redundancy need not
-appear in the list of redundant rules. If a rule conflicts, the draft retains its last
-accepted state and shows the diagnosis with the implicated identities.
+appear in the list of redundant rules.
+
+The sketch highlights redundant rules and their curves in amber. A conflict keeps
+the last accepted drawing and marks the conflicting rules and curves in red. Click
+a rule in the message to select its marker. A rejected dimension edit shows the
+attempted value in the message and keeps the previous value on the drawing.
+Distance between two lines can propose both Parallel and a dimension. Each rule
+labelled **not added** has its own preview marker. Selecting a preview leaves
+the sketch and its undo history unchanged.
 
 Without PlaneGCS the window explains: `This build has no sketch solver, so constraints cannot be added.`
 Rebuilding a constrained sketch reports the missing component:
@@ -1177,11 +1185,21 @@ print("AXIS_CLOSED_REVOLVE_OK", json.dumps({
 ## Offset copies
 
 [Offset a chain](edit-transactions.md#offset-a-chain) creates ordinary
-curves. Coincident joins each pair of neighbouring ends. Each copied line
-is parallel to its source. Each arc or circle shares its source centre
-through Coincident. The [initial construction](decisions/0033-sketch-offset.md)
-preserves tangent joints and makes sharp corners at intersections.
+curves. The [initial construction](decisions/0033-sketch-offset.md) keeps
+tangent ends together and makes sharp corners at intersections. Each
+arc or circle shares its source centre through Coincident.
 
-The distance only sets the initial spacing. You cannot change the whole
-wall thickness later with a single dimension. Add further constraints to
-keep a particular spacing or tangency during later edits.
+By default, Coincident joins the ends and Parallel keeps each copied
+line parallel to its source. The distance sets the initial spacing.
+
+Select **Keep distance** before placing the copy to dimension it. After
+Finish, open **Parameters** and change the indicated length, for example
+`Offset1`. A signed radius difference links each circle or run of tangent
+arcs to its source. Changing the source radius moves the copy with it.
+
+At a smooth joint with an arc, put **Tangent** on the source first.
+Keep distance transfers that joint to the copy. A line tangent at both
+ends needs no further rules. A line tangent at one end keeps Parallel.
+Other lines use Parallel and a perpendicular distance. Sharp corners
+keep Coincident. The [same length](decisions/0036-offset-distance.md)
+drives the whole chain.

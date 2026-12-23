@@ -3,12 +3,15 @@
 //! hover geometry and the curves that will be appended to the document.
 use super::geometry::{Path, distance};
 use crate::{
-    EditChange, Point2, Sketch, SketchConstraint, SketchConstraintRule as Rule, SketchCurve,
-    SketchGeometry as Geometry, SketchPointRef as Point, SketchPointSelector as At,
-    SketchSegmentRef,
+    EditChange, Expression, LineSide, Point2, RadiusSide, Sketch, SketchConstraint,
+    SketchConstraintRule as Rule, SketchCurve, SketchGeometry as Geometry, SketchLabels,
+    SketchPointRef as Point, SketchPointSelector as At, SketchSegmentRef, SketchTangency,
 };
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId as Id};
 use std::collections::{BTreeSet, VecDeque};
+
+mod seed;
+pub(crate) use seed::OffsetTargets;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,11 +31,29 @@ struct Member {
 }
 
 impl Member {
+    fn endpoint(self, start: bool) -> Point {
+        Point::new(
+            self.id,
+            if start != self.reversed {
+                At::Start
+            } else {
+                At::End
+            },
+        )
+    }
+
     fn reverse(mut self) -> Self {
         self.path = self.path.reversed();
         self.reversed = !self.reversed;
         self
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Links {
+    tangent_to_next: bool,
+    tangent_ends: u8,
+    inherits_radius: bool,
 }
 
 /// A chain follows the stored direction of the chosen curve, even when
@@ -159,7 +180,13 @@ impl OffsetChain {
         self.members.iter().map(|m| m.id)
     }
 
-    pub fn change(&self, sketch: ObjectId, distance: f64, side: OffsetSide) -> EditChange {
+    pub fn change(
+        &self,
+        sketch: ObjectId,
+        distance: f64,
+        side: OffsetSide,
+        keep_distance: Option<String>,
+    ) -> EditChange {
         EditChange::OffsetCurves {
             sketch,
             curves: std::iter::once(self.anchor)
@@ -167,6 +194,7 @@ impl OffsetChain {
                 .collect(),
             distance,
             side,
+            keep_distance,
         }
     }
 
@@ -217,6 +245,11 @@ impl OffsetChain {
     }
 
     pub fn preview(&self, amount: f64, side: OffsetSide) -> Result<Vec<Geometry>> {
+        if amount == 0. {
+            return Err(CadError::input(
+                "Offset needs a positive distance. For zero use Point on curve or Collinear.",
+            ));
+        }
         if !amount.is_finite() || amount <= self.eps {
             return Err(CadError::input(
                 "enter a positive offset distance above the sketch tolerance",
@@ -283,8 +316,62 @@ impl OffsetChain {
         Ok(result)
     }
 
-    pub(super) fn append(&self, sketch: &mut Sketch, amount: f64, side: OffsetSide) -> Result<()> {
+    // At a smooth joint the normal distance has zero derivative along
+    // the tangent. Constrain the joint directly and let it carry the gap.
+    fn links(&self, sketch: &Sketch, labels: &SketchLabels, keep: bool) -> Result<Vec<Links>> {
+        let mut links = vec![Links::default(); self.members.len()];
+        if !keep {
+            return Ok(links);
+        }
+        for (i, j) in self.joints() {
+            let (a, b) = (self.members[i], self.members[j]);
+            let arcs = (a.path.sweep_sign().is_some(), b.path.sweep_sign().is_some());
+            if arcs == (false, false) {
+                continue;
+            }
+            let ends = (a.endpoint(false), b.endpoint(true));
+            let tangent = sketch.constraints.iter().any(|c| match c.rule {
+                Rule::Tangent(SketchTangency::Ends { a, b }) => ends == (a, b) || ends == (b, a),
+                Rule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
+                    (a.id, b.id) == (curve_a, curve_b) || (a.id, b.id) == (curve_b, curve_a)
+                }
+                _ => false,
+            });
+            if !tangent {
+                if distance(a.path.tangent(a.path.length), b.path.tangent(0.))
+                    <= ferritecad_types::Tolerance::DEFAULT_ANGULAR
+                {
+                    return Err(CadError::input(format!(
+                        "Add Tangent between {} and {} before using Keep distance.",
+                        labels.curve(a.id),
+                        labels.curve(b.id)
+                    )));
+                }
+                continue;
+            }
+            links[i].tangent_to_next = true;
+            links[i].tangent_ends += 1;
+            links[j].tangent_ends += 1;
+            links[j].inherits_radius = arcs == (true, true);
+        }
+        // A closed run of tangent arcs has no first joint.
+        if links.iter().all(|l| l.inherits_radius) {
+            links[0].inherits_radius = false;
+        }
+        Ok(links)
+    }
+
+    pub(super) fn append(
+        &self,
+        sketch: &mut Sketch,
+        labels: &SketchLabels,
+        amount: f64,
+        side: OffsetSide,
+        parameter: Option<&str>,
+    ) -> Result<()> {
         let pieces = self.preview(amount, side)?;
+        let left = side == self.left_side();
+        let links = self.links(sketch, labels, parameter.is_some())?;
         let mut ids = Vec::new();
         let mut add = |rule| {
             sketch.constraints.push(SketchConstraint {
@@ -292,26 +379,48 @@ impl OffsetChain {
                 rule,
             })
         };
-        for (m, geometry) in self.members.iter().zip(pieces) {
+        for ((m, geometry), link) in self.members.iter().zip(pieces).zip(&links) {
             let id = Id::new();
             ids.push(id);
-            let segment =
-                |id, from, to| SketchSegmentRef::new(Point::new(id, from), Point::new(id, to));
-            add(if matches!(geometry, Geometry::Line { .. }) {
-                Rule::Parallel {
-                    a: if m.reversed {
-                        segment(m.id, At::End, At::Start)
-                    } else {
-                        segment(m.id, At::Start, At::End)
-                    },
-                    b: segment(id, At::Start, At::End),
-                }
-            } else {
-                Rule::Coincident {
+            if let Some(sign) = m.path.sweep_sign() {
+                add(Rule::Coincident {
                     a: Point::new(m.id, At::Center),
                     b: Point::new(id, At::Center),
+                });
+                if let Some(name) = parameter
+                    && !link.inherits_radius
+                {
+                    add(Rule::RadiusDifference {
+                        source: m.id,
+                        copy: id,
+                        side: if left == (sign > 0.) {
+                            RadiusSide::Smaller
+                        } else {
+                            RadiusSide::Larger
+                        },
+                        distance: Expression::new(name, amount)?,
+                    });
                 }
-            });
+            } else if link.tangent_ends < 2 {
+                add(Rule::Parallel {
+                    a: SketchSegmentRef::new(m.endpoint(true), m.endpoint(false)),
+                    b: SketchSegmentRef::new(Point::new(id, At::Start), Point::new(id, At::End)),
+                });
+                if let Some(name) = parameter
+                    && link.tangent_ends == 0
+                {
+                    add(Rule::PointLineDistance {
+                        point: Point::new(id, At::Start),
+                        line: m.id,
+                        side: if left != m.reversed {
+                            LineSide::Left
+                        } else {
+                            LineSide::Right
+                        },
+                        distance: Expression::new(name, amount)?,
+                    });
+                }
+            }
             sketch.curves.push(SketchCurve {
                 id,
                 geometry,
@@ -319,9 +428,12 @@ impl OffsetChain {
             });
         }
         for (i, j) in self.joints() {
-            add(Rule::Coincident {
-                a: Point::new(ids[i], At::End),
-                b: Point::new(ids[j], At::Start),
+            let a = Point::new(ids[i], At::End);
+            let b = Point::new(ids[j], At::Start);
+            add(if links[i].tangent_to_next {
+                Rule::Tangent(SketchTangency::Ends { a, b })
+            } else {
+                Rule::Coincident { a, b }
             });
         }
         Ok(())

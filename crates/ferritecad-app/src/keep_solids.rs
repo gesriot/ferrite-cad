@@ -131,7 +131,7 @@ impl Commands {
                     _ => continue,
                 };
                 let title = format!(
-                    "{label} {} — {}",
+                    "{label} {} – {}",
                     object.name.as_deref().unwrap_or("Unnamed"),
                     object.id
                 );
@@ -265,7 +265,7 @@ mod tests {
         for _ in 0..4 {
             output = draw(vec![]);
         }
-        label(&output, &format!("Body same — {body}"));
+        label(&output, &format!("Body same – {body}"));
         draw(click(label(&output, "All")));
         let request = commands.take_request().expect("All for the Body");
         let inserted = request.changes[0].object();

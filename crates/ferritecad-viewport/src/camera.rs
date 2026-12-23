@@ -707,6 +707,25 @@ impl Camera {
         }
     }
 
+    /// Widen the clipping interval for a temporary scene without changing
+    /// the eye, target, projection scale or subsequent zoom limits.
+    pub fn with_depth_for(mut self, (lo, hi): ([f32; 3], [f32; 3])) -> Self {
+        let reach = |i: usize| {
+            (lo[i] - self.target[i])
+                .abs()
+                .max((hi[i] - self.target[i]).abs())
+        };
+        let radius = reach(0).hypot(reach(1)).hypot(reach(2));
+        if radius.is_finite() && radius > self.radius {
+            let (near, far) = depth_range(self.distance(), radius);
+            if far.is_finite() {
+                self.near = self.near.min(near);
+                self.far = self.far.max(far);
+            }
+        }
+        self
+    }
+
     /// The matrix a vertex shader multiplies by, column-major.
     ///
     /// Finite at every size, including none: see the module documentation.

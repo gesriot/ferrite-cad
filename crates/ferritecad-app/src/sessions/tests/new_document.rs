@@ -237,7 +237,7 @@ fn matrix() {
         assert_eq!(s.logical_path(), None, "{name}");
         assert!(s.untitled() && s.dirty() && s.can_save(), "{name}");
         assert_eq!(s.name().as_deref(), Some("Untitled"));
-        assert_eq!(s.title(), "*Untitled — FerriteCAD");
+        assert_eq!(s.title(), "*Untitled – FerriteCAD");
         let private = s.private_directory().expect("private").to_path_buf();
         assert_eq!(shown_as(&private.join("v0.fcad")), "Untitled");
         let created = s.export_path().expect("current");
@@ -298,7 +298,7 @@ fn matrix() {
         saved(s, SaveTarget::As(file.clone()));
         assert_eq!(s.logical_path(), Some(file.as_path()));
         assert!(!s.untitled() && !s.dirty());
-        assert_eq!(s.title(), format!("{name}.fcad — FerriteCAD"));
+        assert_eq!(s.title(), format!("{name}.fcad – FerriteCAD"));
         assert_eq!(
             sql(&file),
             sql(&current),
@@ -433,7 +433,7 @@ fn the_first_save_names_the_document_and_only_then_continues_once() {
     let mut s = Sessions::default();
     s.adopt(session);
     assert!(s.untitled() && s.dirty() && s.can_save() && s.can_save_as());
-    assert_eq!(s.title(), "*Untitled — FerriteCAD");
+    assert_eq!(s.title(), "*Untitled – FerriteCAD");
     let private = s.private_directory().expect("private").to_path_buf();
     assert_eq!(shown_as(&private.join("v0.fcad")), "Untitled");
     assert_eq!(
@@ -504,7 +504,7 @@ fn the_first_save_names_the_document_and_only_then_continues_once() {
     );
     assert_eq!(s.logical_path(), Some(file.as_path()));
     assert!(!s.untitled() && !s.dirty());
-    assert_eq!(s.title(), "first.fcad — FerriteCAD");
+    assert_eq!(s.title(), "first.fcad – FerriteCAD");
     assert_eq!(
         shown_as(&private.join("v0.fcad")),
         file.display().to_string()

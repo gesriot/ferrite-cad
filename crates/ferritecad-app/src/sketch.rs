@@ -14,6 +14,7 @@ pub(crate) mod patterns;
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
+    pub(crate) preview: Preview,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) holes: crate::holes::Editor,
@@ -205,6 +206,28 @@ impl Editor {
                 self.chamfers.choices(ui, can_begin, path, source);
             });
     }
+    pub(crate) fn preview_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        idle: bool,
+    ) -> Option<crate::sessions::preview::Request> {
+        if let Some(draft) = self
+            .sweeps
+            .preview()
+            .or_else(|| self.holes.preview())
+            .or_else(|| self.shells.preview())
+        {
+            self.preview.draw(ui, draft);
+        } else if !self.patterns.active()
+            && !self.cuts.active()
+            && !self.fillets.active()
+            && !self.chamfers.active()
+        {
+            self.preview = Preview::default();
+        }
+        self.preview.input.take().filter(|_| idle)
+    }
+
     pub(crate) fn draw(
         &mut self,
         ui: &mut egui::Ui,
@@ -229,17 +252,67 @@ impl Editor {
         }
         if self.cuts.active() {
             self.cuts.set_outcome(outcome);
-            self.cuts.draw(ui, running);
+            self.cuts.draw(ui, running, &mut self.preview);
             return;
         }
         if self.fillets.active() {
             self.fillets.set_outcome(outcome);
-            self.fillets.draw(ui, running);
+            self.fillets.draw(ui, running, &mut self.preview);
             return;
         }
         if self.chamfers.active() {
             self.chamfers.set_outcome(outcome);
-            self.chamfers.draw(ui, running);
+            self.chamfers.draw(ui, running, &mut self.preview);
+        }
+    }
+}
+
+/// Shared by the sidebar and floating editors. The form supplies the current
+/// transaction inside its own layout, after reading this frame's controls.
+#[derive(Default, Debug)]
+pub(crate) struct Preview {
+    off: bool,
+    pub(crate) feedback: crate::sessions::preview::Feedback,
+    input: Option<crate::sessions::preview::Request>,
+}
+impl Preview {
+    pub(crate) fn changes(
+        &mut self,
+        ui: &mut egui::Ui,
+        expected: ferritecad_document::DocumentVersion,
+        changes: ferritecad_types::Result<Vec<ferritecad_document::EditChange>>,
+    ) {
+        // Cut, Fillet and Chamfer already validate beside the input, including
+        // when to stay quiet about an empty field. Don't duplicate that message.
+        self.draw(
+            ui,
+            Ok(crate::sessions::preview::Request {
+                expected,
+                changes: changes.unwrap_or_default(),
+            }),
+        );
+    }
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        draft: ferritecad_types::Result<crate::sessions::preview::Request>,
+    ) {
+        let mut enabled = !self.off;
+        ui.checkbox(&mut enabled, "Preview");
+        self.off = !enabled;
+        self.input = None;
+        if !enabled {
+            return;
+        }
+        match draft {
+            Ok(input) if input.changes.is_empty() => {}
+            Ok(input) => {
+                self.feedback.draw(ui, &input);
+                self.input = Some(input);
+            }
+            Err(error) => {
+                ui.label(format!("Preview unavailable: {error}"));
+            }
         }
     }
 }

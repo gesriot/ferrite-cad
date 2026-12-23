@@ -19,7 +19,7 @@ deleted afterwards; the two canonical reports must be byte-identical.
 
 `fcad-measured.fbx` and `fcad-legacy.fbx` are one scene written by one writer,
 differing only in whether the document recorded identities. The second has the
-digest `0d1a5ba1e7bded87f1c9aa76f2e7d66575f5e986ac45f6a089f1c58adcd9a721` —
+digest `0d1a5ba1e7bded87f1c9aa76f2e7d66575f5e986ac45f6a089f1c58adcd9a721` –
 byte for byte the file this repository committed as `fcad-measured.fbx` before
 §22B-1e3b. Comparing the two imports is therefore not "the new file looks
 right"; it is "the new file and the old file differ in the channel and in
@@ -28,7 +28,7 @@ nothing the editor can see".
 `fcad-identity-escaping.fbx` carries the definition keys chosen to break the
 wire grammar. `fcad-renamed.fbx` is a **neutral test variant**: the same
 identities under different designations, built by naming different strings. It
-is not a STEP reimport — this build has no reimport semantics — and nothing
+is not a STEP reimport – this build has no reimport semantics – and nothing
 here presents it as one.
 
 ## What was asserted, and what came back
@@ -44,7 +44,7 @@ projects produced byte-identical canonical reports.
 | --- | --- |
 | a vanilla `ModelImporter` reads both properties on every object | yes, 9 of 9 |
 | every value stayed in the domain it was written in | yes |
-| the join is unambiguous — one placement per value, and the two domains disjoint | yes, 9 distinct placement identities |
+| the join is unambiguous – one placement per value, and the two domains disjoint | yes, 9 distinct placement identities |
 | placements of one definition share one `Mesh` | yes, 4 placements on 1 mesh |
 | the designations a person reads did not move | yes, 0 of 8 comparable objects |
 | the hierarchy did not move | yes, 0 parents moved |
@@ -56,8 +56,8 @@ projects produced byte-identical canonical reports.
 | a placement is found again by its identity after every designation changed | yes, 9 of 9 joined |
 
 The last row is the one the channel exists for. In `fcad-renamed.fbx` every
-designation is different — eight of the nine, plus the root, which this editor
-names after the asset file — and all nine placements were still found again by
+designation is different – eight of the nine, plus the root, which this editor
+names after the asset file – and all nine placements were still found again by
 their placement identity.
 
 ## What was measured and deliberately not judged
@@ -79,8 +79,8 @@ not change any of them.
 | the designation this editor gives the model root | `fcad-measured` / `fcad-legacy`, that is, the asset's file name |
 
 The bold row is the price, and it is exactly the price §22B-1e2a measured. The
-channel makes a placement **findable** again after a rename — nine of nine
-joined by identity — and it does **not** make the editor's own serialised
+channel makes a placement **findable** again after a rename – nine of nine
+joined by identity – and it does **not** make the editor's own serialised
 references survive that rename: eight of nine local file identifiers moved,
 because in this editor an identifier is derived from the visible name. A
 project that had a reference to one of those objects still has to re-resolve
@@ -162,7 +162,7 @@ credited as a kill.
 Every one of those is a defect the measurement must *notice*, rather than a
 question deleted from it. Deleting an assertion about a file that satisfies it
 changes nothing and survives for the right reason, which is not a mutation
-campaign — the first draft of this campaign contained exactly such a mutant, it
+campaign – the first draft of this campaign contained exactly such a mutant, it
 survived, and it was replaced rather than explained away.
 
 [`scripts/check_file_record.sh`](../../tools/unity-identity-file/scripts/check_file_record.sh)

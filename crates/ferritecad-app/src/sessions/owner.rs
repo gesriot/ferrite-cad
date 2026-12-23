@@ -140,6 +140,13 @@ impl Port {
         }
     }
 
+    /// FIFO with the next Edit or Draw. Discarding a large revision can
+    /// take hundreds of milliseconds, so Cancel never waits for the owner.
+    pub(super) fn discard(&self, address: Address) {
+        let (acknowledge, _) = mpsc::channel();
+        let _ = self.0.send(Command::Finish(address, false, acknowledge));
+    }
+
     pub(super) fn finish(&self, address: Address, accept: bool) {
         let (acknowledge, finished) = mpsc::channel();
         if self

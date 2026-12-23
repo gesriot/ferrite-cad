@@ -87,7 +87,9 @@ enum {
   /* Put points[0] on circles[0], including the support of an arc. */
   FC_GCS_POINT_ON_CIRCLE = 19,
   /* Signed value from points[0] to the infinite line points[1] -> points[2]. */
-  FC_GCS_POINT_LINE_DISTANCE = 20
+  FC_GCS_POINT_LINE_DISTANCE = 20,
+  /* Radius of circles[1] minus radius of circles[0] equals value. */
+  FC_GCS_RADIUS_DIFFERENCE = 21
 };
 
 /* One circle of the sketch: a centre that is one of the sketch's points, and a

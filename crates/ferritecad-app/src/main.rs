@@ -47,9 +47,8 @@ mod keep_solids;
 mod last_tabs;
 #[cfg(target_os = "macos")]
 mod macos_quit;
-mod sketch_conflicts;
-use commands::Chosen;
 mod numeric;
+mod sketch_conflicts;
 use numeric::{
     can_add_chamfer, can_add_cut, can_add_fillet, can_apply_chamfer_distance, can_apply_cut,
     can_apply_fillet_radius, can_keep_solids,
@@ -87,8 +86,8 @@ use ferritecad_scene::{
 use ferritecad_types::{CadError, Result};
 use ferritecad_ui::{
     Activity, FRAME_ALL_KEY, FRAME_KEY, GeometryUnavailable, HIDE_KEY, Hover, ISOLATE_KEY,
-    NewChoice, PROJECTION_KEY, PointerButton, RowVisibility, SHOW_ALL_KEY, Selected, SolvedSketch,
-    VIEWS, ViewportEvent, ViewportInput,
+    PROJECTION_KEY, PointerButton, RowVisibility, SHOW_ALL_KEY, Selected, SolvedSketch, VIEWS,
+    ViewportEvent, ViewportInput,
 };
 use ferritecad_viewport::{
     Camera, EdgePickId, FacePickId, Hovered, Marked, PickId, Projection, RenderSnapshot,
@@ -259,6 +258,10 @@ enum AppEvent {
         /// The session the reading was made from, when it was an Open: the model
         /// shown and the model Save writes are one reading of the file.
         session: Option<Box<sessions::OpenTab>>,
+    },
+    Previewed {
+        address: sessions::Address,
+        result: Box<Result<ferritecad_jobs::ProducedStep>>,
     },
     /// An Apply's edit has finished: a private version, or why not.
     Applied {
@@ -597,7 +600,7 @@ const PRODUCT_NAME: &str = "FerriteCAD";
 fn window_title(document: Option<&Path>) -> String {
     match document {
         None => PRODUCT_NAME.to_owned(),
-        Some(path) => format!("{} — {PRODUCT_NAME}", short_name(path)),
+        Some(path) => format!("{} – {PRODUCT_NAME}", short_name(path)),
     }
 }
 
@@ -1806,6 +1809,7 @@ struct Live {
     renderer: Renderer,
     surface: WindowSurface,
     scene: LiveScene<PreparedSnapshot>,
+    preview: Option<PreparedSnapshot>,
     egui: egui::Context,
     egui_state: egui_winit::State,
     egui_renderer: egui_wgpu::Renderer,
@@ -2753,6 +2757,21 @@ impl ApplicationHandler<AppEvent> for App {
                 self.input.request_redraw();
                 self.request_frame_now(event_loop);
             }
+            AppEvent::Previewed { address, result } => {
+                if let Some(live) = self.live.as_mut() {
+                    if let Some(picture) =
+                        self.sessions.finish_preview(address, *result, |candidate| {
+                            live.renderer.prepare_keyed(
+                                Arc::new(candidate.snapshot.clone()),
+                                &candidate.mesh_keys,
+                            )
+                        })
+                    {
+                        live.preview = Some(picture);
+                    }
+                    self.request_frame_now(event_loop);
+                }
+            }
             AppEvent::Applied { generation, result } => {
                 let edited = self.sessions.finish_apply(generation, *result);
                 self.after_step(generation, edited);
@@ -3418,8 +3437,11 @@ impl ApplicationHandler<AppEvent> for App {
                 });
                 let (form, sketch) = self.creates.forms();
                 let (dialog_failure, path_entry) = self.dialogs.view();
+                let feedback = self.sessions.preview_feedback();
+                sketch.preview.feedback = feedback.clone();
                 match live.draw(
                     &mut self.input,
+                    &feedback,
                     activity,
                     Sections {
                         model,
@@ -3501,7 +3523,28 @@ impl ApplicationHandler<AppEvent> for App {
                 ) {
                     // A button pressed during this frame reaches the camera
                     // the same way a keystroke does, through the reducer.
-                    Ok((mut chosen, replace, asked, pointed_row, interface_has_pointer)) => {
+                    Ok(None) => {}
+                    Ok(Some((answers, interface_has_pointer))) => {
+                        let workspace::Answers {
+                            mut chosen,
+                            replace,
+                            asked,
+                            pointed_row,
+                            preview,
+                            ..
+                        } = answers;
+                        let proxy = self.proxy.clone();
+                        let now = Instant::now();
+                        let deadline =
+                            self.sessions.preview(preview, now, move |address, result| {
+                                let _ = proxy.send_event(AppEvent::Previewed {
+                                    address,
+                                    result: Box::new(result),
+                                });
+                            });
+                        if let Some(deadline) = deadline {
+                            self.request_frame_at(event_loop, deadline);
+                        }
                         if self.path_frame() {
                             return;
                         }
@@ -4668,6 +4711,7 @@ impl App {
         match closed {
             Ok(next) => {
                 if !self.sessions.has_session() {
+                    live.preview = None;
                     // The document the forms and exports were about is gone.
                     self.edits.cancel();
                     self.creates.sketch.finish_session_change();
@@ -5264,11 +5308,16 @@ impl App {
         let Some(live) = self.live.as_ref() else {
             return;
         };
-        if let Err(error) = frame_scene(
-            &live.scene.visibility,
-            live.scene.prepared.snapshot(),
-            &mut self.input,
-        ) {
+        let result = if let Some(trial) = &live.preview {
+            self.input.frame_extent(trial.snapshot().bounds())
+        } else {
+            frame_scene(
+                &live.scene.visibility,
+                live.scene.prepared.snapshot(),
+                &mut self.input,
+            )
+        };
+        if let Err(error) = result {
             journal::report(format_args!("ferritecad: {error}"));
         }
     }
@@ -5292,6 +5341,9 @@ impl App {
             return;
         };
 
+        if live.preview.is_some() {
+            return;
+        }
         let answer = match hover_request(row, interface_has_pointer, question) {
             // The list said which one, which needs no pixel read at all. A row
             // names a definition and can say nothing about a face, edge or
@@ -5418,6 +5470,7 @@ impl App {
         // Forms about the saved objects of the replaced picture ended in
         // `present` (§30P: a tab shown again brought back its own).
         committed?;
+        live.preview = None;
         exports::leave_document(&mut self.exports, &mut self.input);
         // The picture is current; the name on the window is the same fact: the
         // session's logical name (never the private file the picture was read
@@ -5530,6 +5583,7 @@ impl App {
         );
 
         Ok(Live {
+            preview: None,
             window,
             renderer,
             surface: window_surface,
@@ -5565,15 +5619,10 @@ impl Live {
     fn draw(
         &mut self,
         input: &mut ViewportInput,
+        feedback: &sessions::preview::Feedback,
         activity: Activity<'_>,
         sections: Sections<'_>,
-    ) -> Result<(
-        Chosen,
-        ferritecad_ui::ReplaceChoice,
-        NewChoice,
-        Option<usize>,
-        bool,
-    )> {
+    ) -> Result<Option<(workspace::Answers, bool)>> {
         // Taken apart so the picture can be read while the surface is being
         // drawn into: these are different fields, and only the compiler needs
         // telling. It also means the list below describes the catalogue itself
@@ -5587,6 +5636,7 @@ impl Live {
             egui_state,
             egui_renderer,
             viewport_ready,
+            preview,
             ..
         } = self;
 
@@ -5606,13 +5656,7 @@ impl Live {
             let Some(frame) = surface.begin(renderer)? else {
                 // No area, nobody watching, or the compositor was busy. Leave
                 // egui input queued for the next drawable frame.
-                return Ok((
-                    Chosen::default(),
-                    ferritecad_ui::ReplaceChoice::default(),
-                    NewChoice::default(),
-                    None,
-                    false,
-                ));
+                return Ok(None);
             };
             let surface_size = frame.size();
 
@@ -5643,22 +5687,36 @@ impl Live {
             // have the size the layout left.
             placement?;
             let region = input.region();
-            let frame = frame.draw_scene(
-                &scene.prepared,
-                input.camera(),
-                scene.selection.marked(),
-                scene.hovered,
-                &scene.visibility,
-                region,
-            )?;
-
-            let workspace::Answers {
-                chosen,
-                replace,
-                asked,
-                pointed_row,
-                ..
-            } = answers;
+            // Layout may have changed or closed the form in this very frame.
+            // Never replace any accepted selection, edit source or pick table.
+            feedback.retain_picture(preview, answers.preview.as_ref());
+            let frame = if let Some(picture) = preview {
+                let mut camera = *input.camera();
+                if let Some(bounds) = picture.snapshot().bounds() {
+                    if scene.prepared.snapshot().bounds().is_none() {
+                        camera.frame(bounds)?;
+                    } else {
+                        camera = camera.with_depth_for(bounds);
+                    }
+                }
+                frame.draw_scene(
+                    picture,
+                    &camera,
+                    Marked::Nothing,
+                    Hovered::Nothing,
+                    &Visibility::default(),
+                    region,
+                )?
+            } else {
+                frame.draw_scene(
+                    &scene.prepared,
+                    input.camera(),
+                    scene.selection.marked(),
+                    scene.hovered,
+                    &scene.visibility,
+                    region,
+                )?
+            };
             // Asked after the pass, when egui knows the areas it just laid out.
             // `EventResponse::consumed` deliberately means something narrower for
             // CursorMoved and is false for an idle pointer over a toolbar.
@@ -5682,7 +5740,7 @@ impl Live {
                 &mut output.textures_delta,
             );
             frame.present();
-            Ok((chosen, replace, asked, pointed_row, interface_has_pointer))
+            Ok(Some((answers, interface_has_pointer)))
         })
     }
 }
@@ -6313,7 +6371,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "a.fcad — FerriteCAD"
+            "a.fcad – FerriteCAD"
         );
         assert!(
             can_export(&scene),
@@ -6399,7 +6457,7 @@ mod tests {
         assert_eq!(scene.document.as_deref(), Some(Path::new("part.fcad")));
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "part.fcad — FerriteCAD"
+            "part.fcad – FerriteCAD"
         );
         assert!(can_export(&scene));
 
@@ -6460,7 +6518,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "a.fcad — FerriteCAD",
+            "a.fcad – FerriteCAD",
             "a failed Open renamed the window"
         );
         // And the two accounts stay apart: the reading failed, and that is a
@@ -6529,7 +6587,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "a.fcad — FerriteCAD",
+            "a.fcad – FerriteCAD",
             "a reading that was given up on renamed the window"
         );
         assert_eq!(
@@ -6590,7 +6648,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "quick.fcad — FerriteCAD",
+            "quick.fcad – FerriteCAD",
             "a stale answer renamed the window"
         );
 
@@ -6638,7 +6696,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "Плита 91×53×17.fcad — FerriteCAD"
+            "Плита 91×53×17.fcad – FerriteCAD"
         );
 
         let next = loads
@@ -6648,7 +6706,7 @@ mod tests {
             .expect("a second load started");
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "Плита 91×53×17.fcad — FerriteCAD",
+            "Плита 91×53×17.fcad – FerriteCAD",
             "asking for another document renamed the window before it arrived"
         );
 
@@ -6661,7 +6719,7 @@ mod tests {
         );
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "Плита 91×53×17.fcad — FerriteCAD",
+            "Плита 91×53×17.fcad – FerriteCAD",
             "a failed Open renamed the window"
         );
 
@@ -6692,7 +6750,7 @@ mod tests {
         assert_eq!(scene.document.as_deref(), Some(Path::new("empty.fcad")));
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "empty.fcad — FerriteCAD"
+            "empty.fcad – FerriteCAD"
         );
         assert!(can_export(&scene), "an empty document is not a document");
 
@@ -6725,7 +6783,7 @@ mod tests {
             "a non-UTF-8 name was dropped rather than shown: {title}"
         );
         assert!(
-            title.ends_with(" — FerriteCAD"),
+            title.ends_with(" – FerriteCAD"),
             "a non-UTF-8 name was not titled as a document: {title}"
         );
 
@@ -16918,7 +16976,7 @@ mod tests {
         assert_eq!(*camera.camera(), framing);
         assert_eq!(
             window_title(scene.document.as_deref()),
-            "shown.fcad — FerriteCAD",
+            "shown.fcad – FerriteCAD",
             "a document whose picture was refused renamed the window"
         );
         let page = section_page(&scene.sketch_solves);
@@ -18689,7 +18747,7 @@ mod tests {
         assert_eq!(window_title(None), PRODUCT_NAME);
         assert_eq!(
             window_title(Some(Path::new("/work/plate.fcad"))),
-            "plate.fcad — FerriteCAD"
+            "plate.fcad – FerriteCAD"
         );
     }
 }

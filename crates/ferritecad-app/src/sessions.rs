@@ -30,6 +30,7 @@ mod outcome;
 mod owner;
 pub(crate) use outcome::Outcome;
 mod presentation;
+pub(crate) mod preview;
 pub(crate) use owner::{OpenTab, Target};
 #[cfg(test)]
 pub(crate) mod test_open;
@@ -227,6 +228,7 @@ pub(crate) struct Sessions {
     session: Option<DocumentSession>,
     owner: Option<owner::Owner>,
     operation: Option<Operation>,
+    trial: Option<preview::Trial>,
     reserved: Option<Reserved>,
     issued: u64,
     /// What the user was on their way to when they pressed Save.
@@ -414,6 +416,7 @@ impl Sessions {
     }
 
     pub(crate) fn hold_recovery(&mut self, generation: u64) {
+        self.cancel_preview();
         self.reserved = Some(Reserved::Recover(generation));
     }
 
@@ -429,6 +432,7 @@ impl Sessions {
         if self.busy() {
             return false;
         }
+        self.cancel_preview();
         self.reserved = Some(Reserved::Switch(generation));
         true
     }
@@ -531,8 +535,8 @@ impl Sessions {
     pub(crate) fn title(&self) -> String {
         match (self.name(), self.dirty()) {
             (None, _) => PRODUCT_NAME.to_owned(),
-            (Some(name), false) => format!("{name} — {PRODUCT_NAME}"),
-            (Some(name), true) => format!("*{name} — {PRODUCT_NAME}"),
+            (Some(name), false) => format!("{name} – {PRODUCT_NAME}"),
+            (Some(name), true) => format!("*{name} – {PRODUCT_NAME}"),
         }
     }
 
@@ -555,6 +559,7 @@ impl Sessions {
     /// The session of the document that was just accepted replaces the old one,
     /// which is dropped here and takes its private files with it.
     pub(crate) fn adopt(&mut self, opened: impl Into<OpenTab>) {
+        self.cancel_preview();
         let OpenTab { session, owner } = opened.into();
         self.reserved = None;
         // Whatever was in flight belonged to the document being replaced: its
@@ -584,6 +589,13 @@ impl Sessions {
         changes: Vec<ferritecad_document::EditChange>,
         deliver: impl FnOnce(Address, Result<ProducedStep>) + Send + 'static,
     ) -> Option<Address> {
+        if self.busy() {
+            return None;
+        }
+        if let Some((address, step)) = self.promote(expected, &changes) {
+            deliver(address, Ok(step));
+            return Some(address);
+        }
         let port = self.owner.as_ref()?.port.clone();
         self.start_apply(|ticket, address, token| {
             port.edit(
@@ -617,12 +629,22 @@ impl Sessions {
         if self.busy() {
             return None;
         }
+        self.cancel_preview();
         let session = self.session.as_mut()?;
         let ticket = session.begin_step();
         self.issued += 1;
         let generation = self.issued;
         let cancel = CancelToken::new();
         let worker = spawn(ticket, self.address(generation), &cancel);
+        self.install_apply(generation, cancel, worker);
+        Some(self.address(generation))
+    }
+    fn install_apply(
+        &mut self,
+        generation: u64,
+        cancel: CancelToken,
+        worker: Option<JoinHandle<()>>,
+    ) {
         self.operation = Some(Operation {
             generation,
             kind: Kind::Apply,
@@ -634,7 +656,6 @@ impl Sessions {
         });
         self.refusal = None;
         self.status = "Applying the change…".to_owned();
-        Some(self.address(generation))
     }
 
     /// The answer of the edit worker.
@@ -673,27 +694,9 @@ impl Sessions {
             Err(error) => {
                 self.resolve(address, false);
                 self.operation = None;
-                self.status = if error.kind() == ErrorKind::Cancellation {
-                    "Cancelled; nothing was changed.".to_owned()
-                } else {
-                    match kind {
-                        Kind::Checkpoint(CheckpointKind::Create) => {
-                            format!("The checkpoint was not created: {error}")
-                        }
-                        Kind::Checkpoint(CheckpointKind::Restore) => {
-                            format!("The checkpoint was not restored: {error}")
-                        }
-                        Kind::Checkpoint(CheckpointKind::Delete) => {
-                            format!("The checkpoint was not deleted: {error}")
-                        }
-                        _ => format!(
-                            "Could not apply the change: {}",
-                            ferritecad_eval::RebuildRefusal::message(&error)
-                        ),
-                    }
-                };
-                self.refusal = ferritecad_eval::RebuildRefusal::details(&error)
-                    .map(|details| Outcome::refusal(&self.status, details));
+                let failure = Outcome::failure(kind, &error);
+                self.status.clone_from(&failure.text);
+                self.refusal = failure.details.is_some().then_some(failure);
                 return Edited::Failed;
             }
         };
@@ -767,6 +770,7 @@ impl Sessions {
         if self.busy() {
             return None;
         }
+        self.cancel_preview();
         let session = self.session.as_mut()?;
         let ticket = session.begin_step();
         let kind = action.kind();
@@ -840,6 +844,7 @@ impl Sessions {
         if self.busy() {
             return None;
         }
+        self.cancel_preview();
         let session = self.session.as_ref()?;
         let request = if undo {
             session.begin_undo()?
@@ -1033,6 +1038,7 @@ impl Sessions {
         if self.busy() {
             return None;
         }
+        self.cancel_preview();
         let session = self.session.as_ref()?;
         let kind = match target {
             SaveTarget::InPlace => Kind::Save,
@@ -1123,6 +1129,7 @@ impl Sessions {
 
     /// Stops and joins everything; the session and its private files go with it.
     pub(crate) fn stop_all(&mut self) {
+        self.cancel_preview();
         self.reserved = None;
         if let Some(mut operation) = self.operation.take() {
             operation.cancel.cancel();
@@ -1524,7 +1531,7 @@ pub(crate) mod tests {
         let f = fixture();
         let mut sessions = open(&f);
         assert!(!sessions.dirty() && !sessions.busy());
-        assert_eq!(sessions.title(), "plate.fcad — FerriteCAD");
+        assert_eq!(sessions.title(), "plate.fcad – FerriteCAD");
 
         let (generation, edited) = apply(&mut sessions, f.feature, 25.0);
         let Edited::Show(path) = edited else {
@@ -1541,7 +1548,7 @@ pub(crate) mod tests {
             "a version nobody has seen is not accepted"
         );
         assert!(!sessions.can_undo());
-        assert_eq!(sessions.title(), "plate.fcad — FerriteCAD");
+        assert_eq!(sessions.title(), "plate.fcad – FerriteCAD");
         assert_eq!(sessions.staged_path(generation), Some(path));
 
         // The picture is ready: bind (the window's show) makes it current...
@@ -1549,7 +1556,7 @@ pub(crate) mod tests {
             .bind(Bind::Staged)
             .expect("committed with the scene");
         assert!(sessions.dirty());
-        assert_eq!(sessions.title(), "*plate.fcad — FerriteCAD");
+        assert_eq!(sessions.title(), "*plate.fcad – FerriteCAD");
         // ...and finishing the scene closes the operation.
         assert!(sessions.finish_scene(generation, Ok(())));
         assert!(!sessions.busy() && sessions.can_undo() && !sessions.can_redo());
@@ -1823,7 +1830,7 @@ pub(crate) mod tests {
             }
         );
         assert!(!sessions.dirty());
-        assert_eq!(sessions.title(), "kept.fcad — FerriteCAD");
+        assert_eq!(sessions.title(), "kept.fcad – FerriteCAD");
         assert_eq!(height_of(&kept), 25.0);
         assert_eq!(sessions.logical_path(), Some(kept.as_path()));
     }
@@ -2697,7 +2704,7 @@ pub(crate) mod tests {
             .expect("name")
             .to_string_lossy()
             .into_owned();
-        assert_eq!(sessions.title(), format!("{name} — {PRODUCT_NAME}"));
+        assert_eq!(sessions.title(), format!("{name} – {PRODUCT_NAME}"));
 
         // The same change through the command line, which is what the window must
         // reach: the old `edit with extrude_distance`, unchanged.
@@ -2727,7 +2734,7 @@ pub(crate) mod tests {
         // Apply: accepted into the session, the file on disk untouched.
         apply_native(&mut sessions, feature, height);
         assert!(sessions.dirty());
-        assert_eq!(sessions.title(), format!("*{name} — {PRODUCT_NAME}"));
+        assert_eq!(sessions.title(), format!("*{name} – {PRODUCT_NAME}"));
         assert_eq!(
             std::fs::read(source).expect("source"),
             original,

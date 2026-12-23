@@ -38,7 +38,7 @@ AP203 assembly comes from the shipped `export-fbx` route over the shared
 Pinned `ufbx` 0.23.0 is the independent oracle: FBX object numbers read from
 the retained DOM, object classes, names, hierarchy, geometry sharing and the
 custom properties. The editor is never asked which FerriteCAD definition an
-object is by name — §22B-1c already measured that several definitions of one
+object is by name – §22B-1c already measured that several definitions of one
 real assembly carry the same designation.
 
 One boundary matters here. `FerriteCADDefinitionKey` currently contains only
@@ -57,15 +57,15 @@ check between two programs, not a security digest.
 
 A real `ScriptableObject` asset is created in the project, given real references
 to the tracked Mesh, Material and GameObject sub-assets, and saved. Unity writes
-each one to disk as `{fileID, guid, type}` — the same pair a prefab, a scene or
+each one to disk as `{fileID, guid, type}` – the same pair a prefab, a scene or
 a material writes. The measurement then reads that file back **as text** to
 confirm the stored `fileID` really is the object's local file identifier, and
 after the reimport resolves the reference twice by two independent routes: the
 reloaded asset, and the stored identifier put back through `GlobalObjectId`. The
 run is refused if the two disagree. They never did.
 
-`GlobalObjectId` was examined for every sub-asset of every import — 764 of them
-in the portable measurement, 3 384 in the AP203 one — and every single one is
+`GlobalObjectId` was examined for every sub-asset of every import – 764 of them
+in the portable measurement, 3 384 in the AP203 one – and every single one is
 exactly `GlobalObjectId_V1-1-<asset guid>-<local file identifier as unsigned 64
 bits>-0`. Not one is anything else. Because that holds, the recorded tables
 carry the two components rather than a third copy of them, and the verifier
@@ -73,8 +73,8 @@ refuses the run if a single row ever stops matching. The tracked references keep
 theirs in full, because that is the string the measurement actually parses
 back.
 
-Meaning is compared on the pair a project file stores — asset GUID and local
-file identifier — and never on a C# object reference. Reimporting hands back a
+Meaning is compared on the pair a project file stores – asset GUID and local
+file identifier – and never on a C# object reference. Reimporting hands back a
 different managed instance for the same persisted object; the first version of
 this probe compared instances and called every kept reference broken.
 
@@ -84,8 +84,8 @@ The probe sets `ModelImporter.sortHierarchyByName = false`.
 
 Unity applies that sort **after** the custom-property callbacks have run, so the
 source-local keys the callback reports land on the wrong finished objects. The first
-version of this probe did exactly that: it put `step.product_definition#50` — a
-one-slot definition — on the object holding the two-slot `#100`, and the run
+version of this probe did exactly that: it put `step.product_definition#50` – a
+one-slot definition – on the object holding the two-slot `#100`, and the run
 died asking for a material slot that was not there. That refusal is in the
 failing-first log, with the whole mis-joined hierarchy it printed.
 
@@ -103,8 +103,8 @@ The order differs; the set of (type, name, local file identifier) triples is
 
 The sort reorders the hierarchy and moves no identifier; even the numbered
 disambiguation suffixes stay attached to the same objects. The same control runs
-on the real AP203 assembly, where the reordering is much larger — the first
-three children go from `ANY`, `ANY`, `ANY 1` to `ANY`, `ANY`, `ANY 4` — and the
+on the real AP203 assembly, where the reordering is much larger – the first
+three children go from `ANY`, `ANY`, `ANY 1` to `ANY`, `ANY`, `ANY 4` – and the
 identifiers are unchanged there too. If that ever stops being true, the verifier
 refuses the whole run rather than reporting a result about the probe.
 
@@ -125,8 +125,8 @@ repeated_material_slot_names 2        two slots of one mesh share a name
 
 Those four counts are the brief's scenarios 7, 8, 9 and 10. They are asserted by
 the verifier, so a scenario cannot pass because the confusion it is about was
-never in the file. Every definition has a vertex count no other one has — 3, 4,
-5 and 6 in the base document, 7 for the one an insertion adds — so a silent
+never in the file. Every definition has a vertex count no other one has – 3, 4,
+5 and 6 in the base document, 7 for the one an insertion adds – so a silent
 retarget is visible without trusting any name, key or position.
 
 ## Failing-first
@@ -141,7 +141,7 @@ stopped meaning the same FerriteCAD object: s01-byte-identical-reimport
 mesh:definition=step.product_definition#50 -> retargeted_to_another_definition
 ```
 
-That first failure was the probe's, not Unity's — it is the instance-comparison
+That first failure was the probe's, not Unity's – it is the instance-comparison
 defect described above, and it is recorded here because the fix for it changed
 what the measurement is allowed to conclude. The corrected probe answers
 `same_semantic` for every reference in scenario 1. Both the failure and its
@@ -151,8 +151,8 @@ rather than remembered.
 
 ## What Unity did
 
-Ten scenarios; each tracks the same ten references — four meshes, three
-materials and three placements — for a hundred rows. `same_semantic` means the
+Ten scenarios; each tracks the same ten references – four meshes, three
+materials and three placements – for a hundred rows. `same_semantic` means the
 reference still denotes the same FerriteCAD definition, and for a placement the
 same occurrence of it.
 
@@ -166,16 +166,16 @@ Per scenario, `.` is kept and a capital is a break:
 
 | scenario | Mesh | Material | GameObject | warning |
 | --- | --- | --- | --- | --- |
-| 1 — the same bytes at the same path | . . . . | . . . | . . . | unchanged |
-| 2 — an unchanged document exported again | . . . . | . . . | . . . | unchanged |
-| 3 — one display name, keys unchanged | . **R** . **M** | . . . | **R** **M** **M** | disappeared |
-| 4a — an unrelated earlier definition added | . . . . | **M** **R** **M** | . . . | unchanged |
-| 4b — an unrelated earlier definition removed | *removed* . . . | **R** **M** **M** | . . . | unchanged |
-| 5 — two unrelated definitions swapped | . . . . | . . **M** | . . . | **changed** |
-| 6a — a sibling occurrence inserted | . . **M** . | . . . | . . . | unchanged |
-| 6b — a sibling occurrence removed | . . . . | . . . | . . . | unchanged |
-| 6c — two sibling occurrences swapped | . . . . | . . . | . . . | **changed** |
-| 12 — one definition and its placement removed | . . . *removed* | . . . | . **M** **R** | disappeared |
+| 1 – the same bytes at the same path | . . . . | . . . | . . . | unchanged |
+| 2 – an unchanged document exported again | . . . . | . . . | . . . | unchanged |
+| 3 – one display name, keys unchanged | . **R** . **M** | . . . | **R** **M** **M** | disappeared |
+| 4a – an unrelated earlier definition added | . . . . | **M** **R** **M** | . . . | unchanged |
+| 4b – an unrelated earlier definition removed | *removed* . . . | **R** **M** **M** | . . . | unchanged |
+| 5 – two unrelated definitions swapped | . . . . | . . **M** | . . . | **changed** |
+| 6a – a sibling occurrence inserted | . . **M** . | . . . | . . . | unchanged |
+| 6b – a sibling occurrence removed | . . . . | . . . | . . . | unchanged |
+| 6c – two sibling occurrences swapped | . . . . | . . . | . . . | **changed** |
+| 12 – one definition and its placement removed | . . . *removed* | . . . | . **M** **R** | disappeared |
 
 `R` is a silent retarget: the reference resolves, nothing warns, and it now
 denotes a different FerriteCAD definition. `M` is a null reference to an object
@@ -191,7 +191,7 @@ reference meant got a **new Unity name**, and therefore a new local file
 identifier. No other row in the table has that flag set.
 
 The fifteenth is different in kind. In scenario 12 the definition the reference
-meant is gone, so there is no object left whose name could have changed —
+meant is gone, so there is no object left whose name could have changed –
 instead its local file identifier was **inherited** by the surviving same-named
 twin, and the reference now resolves to that twin. A project holding it would
 show a part that still renders, in the right place, and is the wrong part.
@@ -203,7 +203,7 @@ show a part that still renders, in the right place, and is the wrong part.
 * **A Mesh takes its Unity name from a Model node, not from the FBX Geometry.**
   The writer names geometries `Alpha Part #2` with a position appended; Unity
   shows `Alpha Part`. This is why the uniqueness warning fires on meshes even
-  though the writer's geometry names are unique — and why scenario 6a broke a
+  though the writer's geometry names are unique – and why scenario 6a broke a
   mesh reference: inserting a placement before the existing ones changed which
   node the shared mesh is named after.
 * **A Material keeps the writer's name in full, `Shell #1`.** That `#1` is the
@@ -217,13 +217,13 @@ show a part that still renders, in the right place, and is the wrong part.
 * Scenario 3 is the most alarming edit: **renaming one definition's display name,
   with every durable key unchanged, moved a Mesh reference from a four-vertex
   part onto a six-vertex part.** The warning *disappeared* in that scenario,
-  because the rename removed the name collision — the warning went away exactly
+  because the rename removed the name collision – the warning went away exactly
   as the references broke.
 
 ### The warning is not the signal
 
 The warning is present in every scenario where almost everything survives, and
-**absent** in exactly the two — 3 and 12 — where the worst breaks happen. It
+**absent** in exactly the two – 3 and 12 – where the worst breaks happen. It
 reports a name collision inside one import; it does not report a relink failure
 between two.
 
@@ -275,7 +275,7 @@ across the thirty-four definitions that have geometry:
 | `МГИФ.773754.239` | 4 |
 | `УДШ-3 из ШД-БП` | 3 |
 
-The editor warns thirty times, and the arithmetic is exact — one warning per
+The editor warns thirty times, and the arithmetic is exact – one warning per
 definition beyond the first in each group, 25 + 3 + 2:
 
 ```text
@@ -290,25 +290,25 @@ every geometry name in this file is unique, and every mesh collision Unity
 reports is a node designation.
 
 The anchors are chosen from the file by rule rather than by hand: the
-definitions whose designations repeat, the one with the most placements —
-twelve — and a spread over the rest. Six meshes, three materials and four
+definitions whose designations repeat, the one with the most placements –
+twelve – and a spread over the rest. Six meshes, three materials and four
 placements, twenty-six tracked references across the two scenarios.
 
 Five of the six tracked meshes are ones Unity named `ANY` and the sixth is
-`МГИФ.773754.239` — that is, the anchors are exactly the objects the warning
+`МГИФ.773754.239` – that is, the anchors are exactly the objects the warning
 names, not bystanders.
 
 **All twenty-six survive.** Both scenarios are byte-identical reimports, because
 two independent exports of this document are byte-identical, which was checked
 directly. So the real assembly reproduces the warning at full strength and
-breaks nothing — and the portable measurement above shows why that is not
+breaks nothing – and the portable measurement above shows why that is not
 reassurance: the identity the warning points at is the Unity name, and this
 document's names only stay put because its bytes do.
 
 The editor also welds vertices on this assembly: 75 of its 108 placed meshes
 arrive with fewer vertices than the file has, for example 47 626 against 50 710.
 The join between a durable key and a finished object therefore cannot be checked
-by vertex count here, and is checked by the geometry-sharing partition instead —
+by vertex count here, and is checked by the geometry-sharing partition instead –
 two definitions share one mesh in the editor exactly when they share one
 geometry in the file. That check is exact in both documents and is what the
 portable measurement uses as well; the vertex counts are additionally required
@@ -317,7 +317,7 @@ to match exactly on the portable document, where nothing is welded.
 ## Repeatability
 
 * Two runs in two freshly created, separately deleted temporary projects
-  produced byte-identical canonical reports — including every local file
+  produced byte-identical canonical reports – including every local file
   identifier. The only project-dependent values are the asset GUIDs, which are
   tokenised, and a GUID Unity prints inside one of its own warnings, tokenised
   the same way.
@@ -356,9 +356,9 @@ anchor, a zero-check run, an imported file left in the repository, and a probe
 that does not compile. The last is explicitly not counted as a kill, and a
 missing editor returns its own exit code that is neither a kill nor a survivor.
 
-The half of this that needs no editor and no kernel — re-joining both recorded
+The half of this that needs no editor and no kernel – re-joining both recorded
 measurements to the independent `ufbx` reading, rebuilding the transition tables
-and running the nineteen semantic mutants — is
+and running the nineteen semantic mutants – is
 `tools/unity-fbx-identity/scripts/check_identity_record.sh`, and CI runs it on
 every push. Unity itself stays local, on the one measured version, exactly as
 §22B-1a decided. A recorded measurement no gate ever reads is a file, not a
@@ -407,7 +407,7 @@ confirms a real copy of the version is still caught.
 * **The probe changes one importer setting**, and the control above shows it
   moves no identifier. It does not prove the setting is irrelevant to every
   other importer behaviour, only to the identifiers this slice measures.
-* **Only sub-assets a placement reaches are tracked** — Mesh through
+* **Only sub-assets a placement reaches are tracked** – Mesh through
   `MeshFilter`, Material through `MeshRenderer`, and the GameObject itself.
   Avatars, animation clips and imported textures do not exist in these files
   and are not measured.
@@ -431,7 +431,7 @@ unresolved multi-source boundary, so this slice stops before choosing a fix.
 | Unity cannot be matched to a durable FerriteCAD identity | **open outside one source** | the callback delivers only the source-local `FerriteCADDefinitionKey`; the join is verified in both one-source files, but a multi-source document may repeat that key and the property omits `ImportedSourceId` |
 | keeping references would need the visible names changed | **open** | identity *is* the visible name today; whether it can stop being that without changing what a user sees is precisely the §22B-1e2 question, and this slice does not answer it |
 | Unity ignores or unstably treats FBX object IDs | **yes for the design decision** | changing the numbers did not move identifiers in six scenarios, so object numbers cannot preserve references on their own; no universal claim about every importer path is made |
-| Model, Mesh and Material need incompatible identity schemes | **no** | all three are name plus type plus a collision counter — but the *name* comes from three different places, which is a real complication rather than an incompatibility |
+| Model, Mesh and Material need incompatible identity schemes | **no** | all three are name plus type plus a collision counter – but the *name* comes from three different places, which is a real complication rather than an incompatibility |
 | a new persisted occurrence identity or a schema change would be needed | **yes**, for Model | a placement's durable identity is (definition, occurrence) and FerriteCAD persists only the first half |
 | the warning reproduces but no gate shows a broken reference | **yes**, on the real assembly alone | the AP203 assembly warns thirty times and keeps all twenty-six references, because its bytes do not change; the portable document shows the same mechanism breaking references as soon as they do |
 | results differ between clean projects or independent runs | **no** | two clean projects, byte-identical reports, every local file identifier included |
@@ -461,10 +461,10 @@ This is what the measurement supports. It is not implemented here.
   and its Model names are already ambiguous. Anything §22B-1e2 does about Mesh
   identity has to work through a node name, because that is the only name Unity
   reads and the only place the designation exists.
-* *Model (Unity `GameObject`)* — same rule, on the node's own name. The durable
+* *Model (Unity `GameObject`)* – same rule, on the node's own name. The durable
   FerriteCAD identity of a placement is (definition identity, occurrence). Only
   the first half is persisted today.
-* *Material* — same rule, on the FBX material name. The durable identity is
+* *Material* – same rule, on the FBX material name. The durable identity is
   (definition identity, slot index), plus the placement identity when a node
   overrides the colour, because such an override is a separate binding and must
   not merge with the definition's own slot.
@@ -509,7 +509,7 @@ thing. Both `FerriteCADNodeKey` and the FBX object numbers are positional today,
 and both moved without meaning to.
 
 **Shared meshes.** A geometry with several placements takes its Unity name from
-one of them, and which one depends on order — that is scenario 6a. A stable
+one of them, and which one depends on order – that is scenario 6a. A stable
 geometry identity therefore cannot come from a placement at all; it has to come
 from the definition. Whatever is done must keep `sharedMesh` reference-equal
 across placements, which §22B-1a and §22B-1b2 already require.

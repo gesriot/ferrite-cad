@@ -756,6 +756,9 @@ impl crate::App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
+        if live.preview.is_some() {
+            return;
+        }
         // Rounded rather than truncated, and refused outside the picture: a
         // pointer position is a float in window coordinates and the frame is a
         // grid of pixels.

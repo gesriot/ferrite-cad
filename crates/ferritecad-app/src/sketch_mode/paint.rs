@@ -54,7 +54,23 @@ impl Editor {
                 ));
             }
         };
+        let marks = draft.marks();
         for curve in &draft.state.curves {
+            if let Some(ink) = marks.curve(curve.id) {
+                let points = geometry::projected(camera, plane, &curve.geometry);
+                if let [point] = points.as_slice() {
+                    painter.circle_stroke(
+                        at(*point),
+                        SKETCH_POINT_PIXELS / scale / 2. + 2.,
+                        egui::Stroke::new(2., ink),
+                    );
+                } else {
+                    painter.add(egui::Shape::line(
+                        points.into_iter().map(at).collect(),
+                        egui::Stroke::new(6., ink),
+                    ));
+                }
+            }
             let rgb = if self.offset_tool.selected.contains(&curve.id)
                 || draft
                     .state
@@ -114,7 +130,7 @@ impl Editor {
             }
         }
         let mut occupied: Vec<egui::Rect> = Vec::new();
-        for c in &draft.state.constraints {
+        for c in draft.state.constraints.iter().chain(&draft.proposals) {
             use crate::sketch::{dimension, ink};
             let Some((pos, words, marker)) = caption(
                 c,
@@ -127,9 +143,13 @@ impl Editor {
             let Some(mut pos) = project(pos) else {
                 continue;
             };
-            let selected = draft.state.selected.contains(&Selection::Constraint(c.id));
+            let selected = draft.state.selected.contains(&Selection::Constraint(c.id))
+                || draft.preview_selected == Some(c.id);
             let hot = self.hovered == Some(Selection::Constraint(c.id));
             let mut style = ink::label_style(selected, hot, marker);
+            if let Some(tint) = marks.rule(c.id) {
+                style = (egui::Stroke::new(2., tint), tint);
+            }
             if selected {
                 style.0.color = colour(SKETCH_SELECTED_COLOUR);
             }
@@ -346,7 +366,7 @@ fn caption(
         )),
         _ => None,
     };
-    let anchor = if let R::Radius { curve, .. } = c.rule {
+    let anchor = if let R::RadiusDifference { copy: curve, .. } | R::Radius { curve, .. } = c.rule {
         circular_anchor(curve)?
     } else if let R::Tangent(ferritecad_document::SketchTangency::Curves { curve_a, curve_b }) =
         c.rule
@@ -375,6 +395,13 @@ fn caption(
         R::Collinear { .. } => "Col",
         R::EqualLength { .. } => "Eq",
         R::Coincident { .. } => return Some((anchor, "Coincident".into(), true)),
+        R::RadiusDifference { distance, .. } => {
+            return Some((
+                anchor,
+                format!("ΔR {}", units.length(distance.value())),
+                false,
+            ));
+        }
         R::Distance { distance, .. } | R::PointLineDistance { distance, .. } => {
             return Some((anchor, units.length(distance.value()), false));
         }

@@ -1,4 +1,4 @@
-# Unity asset identity across a reimport — the §22B-1e1 measurement
+# Unity asset identity across a reimport – the §22B-1e1 measurement
 
 This measures one thing: whether a reference a Unity project already holds into
 a FerriteCAD FBX still means the same FerriteCAD object after the document is
@@ -11,7 +11,7 @@ is a contract for a later slice rather than a fix.
 ## What it is not
 
 * Not a smoke test of import. §22B-1a to §22B-1d already measured that the
-  content arrives — hierarchy, transforms, shared meshes, materials, custom
+  content arrives – hierarchy, transforms, shared meshes, materials, custom
   properties. This asks a different question and gets a different answer.
 * Not a check that a reference is non-null. A reference that resolves to some
   object is not a reference that survived; it may now point at a different
@@ -46,7 +46,7 @@ places, so a result about one of them is not a result about the others.
 
 A real `ScriptableObject` asset is created, given real references to the tracked
 Mesh, Material and GameObject sub-assets, and saved. Unity writes each one to
-disk as `{fileID, guid, type}` — the same pair a prefab, a scene or a material
+disk as `{fileID, guid, type}` – the same pair a prefab, a scene or a material
 would write. The document is then exported again over the same asset path, the
 editor reimports it, and the reference is resolved twice by two independent
 routes: through the reloaded asset, and by putting the stored identifier back
@@ -56,14 +56,14 @@ The verdict is then decided on *meaning*, established from the stable
 source-local key in these one-source files and cross-checked against a vertex
 count `ufbx` read from the same bytes:
 
-* `same_semantic` — still the same FerriteCAD definition, and for a placement
+* `same_semantic` – still the same FerriteCAD definition, and for a placement
   still the same occurrence of it;
-* `same_definition_other_occurrence` — the definition survived, the occurrence
+* `same_definition_other_occurrence` – the definition survived, the occurrence
   did not;
-* `retargeted_to_another_definition` — resolved, silently, to a different part;
-* `missing_though_object_still_exported` — null, although the object it meant
+* `retargeted_to_another_definition` – resolved, silently, to a different part;
+* `missing_though_object_still_exported` – null, although the object it meant
   is still in the file;
-* `missing_because_object_was_removed` — null because the document dropped it.
+* `missing_because_object_was_removed` – null because the document dropped it.
 
 `FerriteCADNodeKey` is reported beside the verdict and never inside it: the
 writer derives that key from a position in the scene, so folding it into
@@ -105,7 +105,7 @@ The probe sets `ModelImporter.sortHierarchyByName = false`.
 
 Unity applies that sort *after* the custom-property callbacks have run, so the
 source-local keys the callback reports would be attached to the wrong finished
-objects — the first version of this probe did exactly that and put
+objects – the first version of this probe did exactly that and put
 `step.product_definition#50` on a node whose geometry has four vertices instead
 of three. Turning the sort off makes the callback order and the finished order
 the same.
@@ -118,17 +118,17 @@ verifier refuses the whole run rather than reporting a result about the probe.
 
 ## The recorded measurement
 
-* `expected/identity-report.json` — what the editor did, canonical, no
+* `expected/identity-report.json` – what the editor did, canonical, no
   timestamps, no absolute paths, GUIDs tokenised in first-seen order.
-* `expected/identity-oracle-report.json` — what `ufbx` read from the same bytes.
-* `expected/identity-plan.json` — the scenarios, by file name.
-* `expected/identity-transitions.json` — the join: verdict, name, local file
+* `expected/identity-oracle-report.json` – what `ufbx` read from the same bytes.
+* `expected/identity-plan.json` – the scenarios, by file name.
+* `expected/identity-transitions.json` – the join: verdict, name, local file
   identifier, FBX object number and node key on both sides of each change.
-* `expected/complex-*.json` — the same four for the real AP203 assembly.
+* `expected/complex-*.json` – the same four for the real AP203 assembly.
 
 Local file identifiers are left exactly as Unity produced them, because they
 are the measurement. GUIDs are tokenised, because a GUID is new in every
-project and this slice is not about them — and the two clean-project runs prove
+project and this slice is not about them – and the two clean-project runs prove
 that everything else is not.
 
 The reading of these numbers, the honest limits and the contract handed to

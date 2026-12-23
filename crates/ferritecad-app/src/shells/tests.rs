@@ -755,3 +755,17 @@ fn native_shell_is_offered_on_a_solid_body_and_adds_after_its_rollback_marker() 
 #[path = "../../../ferritecad-fixtures/tests/support/draft_model.rs"]
 mod draft_model;
 mod drafting;
+
+#[test]
+fn preview_shell_cancel() {
+    if !native() {
+        return;
+    }
+    let f = Fixture::new(Blank::Box);
+    let mut w = open(&f.path, Drawn::Native);
+    enter(&mut w, f.body, ModelEdit::Shell);
+    let mut ui = Ui::new(&mut w);
+    pick(&mut w, &mut ui, f.top);
+    ui.type_value(&mut w, "1", "2");
+    crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
+}

@@ -187,7 +187,11 @@ impl Prepared {
             if constraint.parameters().iter().any(|v| !v.is_finite()) {
                 return Err(NotFinite::ConstraintParameter(id).into());
             }
-            if let Constraint::PointLineDistance {
+            if let Constraint::RadiusDifference {
+                signed_distance: 0.,
+                ..
+            }
+            | Constraint::PointLineDistance {
                 signed_distance: 0.,
                 ..
             } = constraint

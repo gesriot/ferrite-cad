@@ -272,7 +272,7 @@ fn hover_and_form_name_the_selected_body_even_when_names_match() {
         assert_ne!(both.body_label(bodies[0]), both.body_label(bodies[1]));
         for (id, name) in bodies.into_iter().zip(names) {
             let expected = if names[0] == names[1] {
-                format!("Body {name} — {}", &id.to_string()[28..])
+                format!("Body {name} – {}", &id.to_string()[28..])
             } else {
                 format!("Body {name}")
             };
@@ -325,7 +325,7 @@ fn equal_names_and_equal_uuid_suffixes_require_the_full_ids() {
     other.id = second;
     source.objects.push(other);
     for body in [id, second] {
-        assert_eq!(source.body_label(body), format!("Plate — {body}"));
+        assert_eq!(source.body_label(body), format!("Plate – {body}"));
     }
 }
 

@@ -1,6 +1,6 @@
 # 4. A feature names the result it modifies; a body names its tip
 
-**Status:** accepted, and narrow — it decides one thing and leaves the rest open.
+**Status:** accepted, and narrow – it decides one thing and leaves the rest open.
 [ADR 0006](0006-generic-modelling-core.md) D6 supersedes the sections on
 `target_body` and on the payload layout: the field, its `TargetBody` role,
 payload versions and capabilities no longer exist.
@@ -9,7 +9,7 @@ payload versions and capabilities no longer exist.
 
 Before §26A a body's history was one feature long, so nothing had ever had to
 say what a feature's *input* was. The payload had a field that looked like the
-answer — `Extrude.target_body` — and the validator required a `TargetBody`
+answer – `Extrude.target_body` – and the validator required a `TargetBody`
 dependency edge whenever it was set. A body, separately, names its
 `tip_feature` and requires a `BodyTip` edge.
 
@@ -21,9 +21,9 @@ cut --TargetBody--> body --BodyTip--> cut
 
 That is a cycle, and `evaluation_order` cannot order it. It is not a check that
 could be relaxed: there is genuinely no order in which both objects can be
-evaluated after the other. Two other things were in the way as well —
+evaluated after the other. Two other things were in the way as well –
 `convert::extrude_request` refuses every boolean by name, and `GeometryKernel`
-had no boolean at all — but those are missing implementations. The cycle is a
+had no boolean at all – but those are missing implementations. The cycle is a
 modelling error, and removing the refusals would not have fixed it.
 
 ## What was decided
@@ -58,7 +58,7 @@ feature as its tip (`body.shared-tip`). Bodies with different tips must also
 have disjoint predecessor histories (`body.shared-history`): exposing an older
 feature through another body would duplicate part of the same history.
 `evaluation_order` still runs over the
-whole graph, so the cycle check is not bypassed — it is simply never reached by
+whole graph, so the cycle check is not bypassed – it is simply never reached by
 a document this build writes.
 
 ## What happens to `target_body`
@@ -75,8 +75,8 @@ is the reason the new field exists.
 ## Why the layout moved with it
 
 `previous` is an `Option` that serialises away when absent, so a build written
-before it existed would decode a feature that has one, drop the field, and — on
-the first rewrite — produce a feature that starts a body of its own out of
+before it existed would decode a feature that has one, drop the field, and – on
+the first rewrite – produce a feature that starts a body of its own out of
 nowhere. The history would still look plausible and the solid would be wrong.
 
 So a feature holding a predecessor is stored at **payload v2** and declares

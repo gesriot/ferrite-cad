@@ -66,7 +66,7 @@ pub fn recovery_panel(ui: &mut egui::Ui, panel: RecoveryPanel<'_>) -> RecoveryCh
         }
         for (index, offer) in panel.offers.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("{} — copy written {}", offer.name, offer.written));
+                ui.label(format!("{} – copy written {}", offer.name, offer.written));
                 if ui
                     .add_enabled(panel.can_act, egui::Button::new(RECOVER))
                     .clicked()
@@ -167,7 +167,7 @@ mod tests {
             output.textures_delta.clear();
             assert!(
                 output.shapes.iter().any(|clipped| matches!(&clipped.shape,
-                    egui::Shape::Text(text) if text.galley.text().contains("plate.fcad — copy written"))),
+                    egui::Shape::Text(text) if text.galley.text().contains("plate.fcad – copy written"))),
                 "the name and confirmed time are shown"
             );
             let recover = output

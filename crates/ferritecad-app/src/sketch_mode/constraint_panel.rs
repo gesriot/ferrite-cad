@@ -32,14 +32,8 @@ pub(super) fn controls(
             1 => "1 degree of freedom".into(),
             n => format!("{n} degrees of freedom"),
         });
-        // Removing an unrelated curve can renumber operands without a new solve.
-        if !report.redundant().is_empty() {
-            let labels = draft.labels();
-            for &id in report.redundant() {
-                ui.label(format!("Redundant: {}", labels.constraint(id)));
-            }
-        }
     }
+    draft.issues(ui);
     let [Selection::Constraint(id)] = *draft.state.selected.as_slice() else {
         *field = None;
         return;

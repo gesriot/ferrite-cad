@@ -64,6 +64,7 @@ impl<T: Clone + PartialEq> History<T> {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    new_feature: ObjectId,
     body_label: String,
     labels: crate::edge_selection::Labels,
     source: PathBuf,
@@ -86,7 +87,7 @@ impl Draft {
             distance_mm,
         };
         let target = self.choice.target.as_ref().expect("form has target");
-        target.addition(feature.feature()?, "Chamfer")?;
+        target.addition_for(self.new_feature, feature.feature()?, "Chamfer")?;
         Ok(feature)
     }
     fn confirmed(&self) -> Option<EdgeChamfer> {
@@ -109,6 +110,14 @@ struct DistanceDraft {
 }
 
 impl DistanceDraft {
+    fn changes(&self, mm: f64) -> Result<Vec<ferritecad_document::EditChange>> {
+        Ok(vec![ferritecad_document::EditChange::constant(
+            self.choice.object,
+            ferritecad_document::ExpressionSlot::ChamferDistance,
+            mm,
+        )?])
+    }
+
     /// The typed distance, judged by the document's own rule.
     fn distance(&self, typed: &str) -> Result<f64> {
         let distance_mm = typed
@@ -273,6 +282,7 @@ impl Editor {
             ..Default::default()
         };
         self.draft = Some(Draft {
+            new_feature: ObjectId::new(),
             body_label: source.body_label(body),
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
@@ -309,7 +319,7 @@ impl Editor {
             if rows.choice(
                 ui,
                 format!(
-                    "Edit Chamfer distance {} — {} (d{} mm)…",
+                    "Edit Chamfer distance {} – {} (d{} mm)…",
                     choice.name.as_deref().unwrap_or("Unnamed chamfer"),
                     choice.object,
                     choice.expression.value()
@@ -322,7 +332,12 @@ impl Editor {
         }
     }
 
-    fn draw_distance(&mut self, ui: &mut egui::Ui, running: bool) {
+    fn draw_distance(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        preview: &mut crate::sketch::Preview,
+    ) {
         let Some(draft) = &mut self.distance else {
             return;
         };
@@ -381,14 +396,7 @@ impl Editor {
                             source: draft.source.clone(),
                             expected: draft.version,
 
-                            changes: vec![
-                                ferritecad_document::EditChange::constant(
-                                    saved.object,
-                                    ferritecad_document::ExpressionSlot::ChamferDistance,
-                                    *distance_mm,
-                                )
-                                .expect("validated expression"),
-                            ],
+                            changes: draft.changes(*distance_mm).expect("validated expression"),
                             destination: PathBuf::new(),
                         });
                     }
@@ -461,14 +469,9 @@ impl Editor {
                                     source: draft.source.clone(),
                                     expected: draft.version,
 
-                                    changes: vec![
-                                        ferritecad_document::EditChange::constant(
-                                            saved.object,
-                                            ferritecad_document::ExpressionSlot::ChamferDistance,
-                                            distance_mm,
-                                        )
+                                    changes: draft
+                                        .changes(distance_mm)
                                         .expect("validated expression"),
-                                    ],
                                     destination: PathBuf::new(),
                                 });
                             }
@@ -485,6 +488,17 @@ impl Editor {
                          Save or Undo them first.",
                     );
                 }
+                preview.changes(
+                    ui,
+                    draft.version,
+                    draft.distance(&draft.typed).and_then(|v| {
+                        if v == saved.expression.value() {
+                            Ok(vec![])
+                        } else {
+                            draft.changes(v)
+                        }
+                    }),
+                );
                 if running {
                     ui.label("Working… Draft retained until acceptance. Cancel job in toolbar.");
                 }
@@ -494,9 +508,14 @@ impl Editor {
         }
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        preview: &mut crate::sketch::Preview,
+    ) {
         if self.distance.is_some() {
-            self.draw_distance(ui, running);
+            self.draw_distance(ui, running, preview);
             return;
         }
         let Some(draft) = &mut self.draft else {
@@ -564,7 +583,11 @@ impl Editor {
                             source: draft.source.clone(),
                             expected: draft.version,
                             changes: target
-                                .addition(chamfer.feature().expect("validated number"), "Chamfer")
+                                .addition_for(
+                                    draft.new_feature,
+                                    chamfer.feature().expect("validated number"),
+                                    "Chamfer",
+                                )
                                 .expect("validated draft"),
                             destination: PathBuf::new(),
                         });
@@ -632,7 +655,8 @@ impl Editor {
                                     source: draft.source.clone(),
                                     expected: draft.version,
                                     changes: target
-                                        .addition(
+                                        .addition_for(
+                                            draft.new_feature,
                                             chamfer.feature().expect("validated number"),
                                             "Chamfer",
                                         )
@@ -655,6 +679,13 @@ impl Editor {
                 ui.small(
                     "This document changes with Add chamfer; the file on disk changes only on \
                      Save.",
+                );
+                preview.changes(
+                    ui,
+                    draft.version,
+                    draft.chamfer(&draft.typed).and_then(|c| {
+                        target.addition_for(draft.new_feature, c.feature()?, "Chamfer")
+                    }),
                 );
                 if running {
                     ui.label(
@@ -738,7 +769,7 @@ pub(crate) mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| e.draw(ui, running),
+            |ui| e.draw(ui, running, &mut Default::default()),
         );
         o.textures_delta.clear();
         o

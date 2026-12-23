@@ -24,7 +24,8 @@ or allocating document identities.
 
 ## Consequences
 
-The distance specifies the initial geometry. Later edits can change the
-spacing and tangency. A point-to-point distance cannot in general express
-the perpendicular separation of two lines. There is no persistent offset
-dimension or change to the storage format.
+By default the distance sets the initial geometry. Later edits can change
+spacing and tangency. With [Keep distance](0036-offset-distance.md) one
+length parameter drives perpendicular distances and concentric radii.
+That option transfers explicit tangent joints to the copy and omits
+line rules already implied by tangency. The original rules stay intact.

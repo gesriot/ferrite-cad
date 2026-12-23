@@ -85,7 +85,7 @@ fn checkpoint_steps_keep_the_picture_are_unsaved_and_undo_like_any_step() {
     let a = create(&mut s, "  Twelve high ");
     assert_eq!(a.name, "Twelve high");
     assert!(s.dirty(), "an added checkpoint is not lost to a clean mark");
-    assert_eq!(s.title(), "*plate.fcad — FerriteCAD");
+    assert_eq!(s.title(), "*plate.fcad – FerriteCAD");
     assert!(s.status.starts_with("Checkpoint created"), "{}", s.status);
     assert_eq!(
         a.model,

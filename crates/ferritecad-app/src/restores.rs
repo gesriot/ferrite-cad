@@ -280,7 +280,7 @@ impl Restores {
             });
             for (path, outcome) in set.paths.iter().zip(outcomes) {
                 if let Some(Outcome::Failed(why) | Outcome::NotOpened(why)) = outcome {
-                    lines.push(format!("{} — not opened: {why}", display_name(path)));
+                    lines.push(format!("{} – not opened: {why}", display_name(path)));
                 }
             }
         }

@@ -22,10 +22,37 @@ impl Sessions {
 }
 
 impl Outcome<String> {
-    pub(super) fn refusal(text: &str, details: String) -> Self {
+    pub(crate) fn plain(text: String) -> Self {
         Self {
-            text: text.to_owned(),
-            details: Some(details),
+            text,
+            details: None,
+        }
+    }
+
+    pub(super) fn failure(kind: super::Kind, error: &ferritecad_types::CadError) -> Self {
+        use super::{CheckpointKind, Kind};
+        use ferritecad_eval::RebuildRefusal;
+        let text = match kind {
+            _ if error.kind() == ferritecad_types::ErrorKind::Cancellation => {
+                "Cancelled; nothing was changed.".to_owned()
+            }
+            Kind::Checkpoint(CheckpointKind::Create) => {
+                format!("The checkpoint was not created: {error}")
+            }
+            Kind::Checkpoint(CheckpointKind::Restore) => {
+                format!("The checkpoint was not restored: {error}")
+            }
+            Kind::Checkpoint(CheckpointKind::Delete) => {
+                format!("The checkpoint was not deleted: {error}")
+            }
+            _ => format!(
+                "Could not apply the change: {}",
+                RebuildRefusal::message(error)
+            ),
+        };
+        Self {
+            text,
+            details: RebuildRefusal::details(error),
         }
     }
 }

@@ -13,7 +13,7 @@ Since §21A-2a the product side of that decision has an address:
 `crates/ferritecad-sketch-solver` owns the contract, the FFI, the MIT bridge,
 the build detection and the native session's lifetime. The bench is a client of
 it and keeps no copy of the boundary, so the reference implementation and the
-corpus stay independent of the chosen path — which is what makes the last
+corpus stay independent of the chosen path – which is what makes the last
 section of this document true rather than hopeful.
 
 ## What the comparison found
@@ -86,7 +86,7 @@ through the loader's search path against a build tree, which is not a package.
 - **Sparsity is unresolved.** The local LM is dense and cubic per iteration.
   planegcs's diagnosis and solver paths have not been characterized at larger
   scale, and its sparse options have not been exercised here.
-- **Conflict messages are a sketch of one.** Naming the constraints is done —
+- **Conflict messages are a sketch of one.** Naming the constraints is done –
   in the caller's own identifiers, and since §21A-2a for contradictory
   dimensions too, which used to come back as "the solver could not answer"
   because the shim read planegcs's negative degree-of-freedom count as a

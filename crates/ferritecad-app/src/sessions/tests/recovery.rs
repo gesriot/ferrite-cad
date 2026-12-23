@@ -305,7 +305,7 @@ fn a_recovered_document_is_untitled_named_recovered_and_takes_over_its_record() 
     // The window binds it exactly as it binds an Open.
     s.bind(Bind::Open(Box::new(session.into()))).expect("bound");
     written(&s);
-    assert_eq!(s.title(), "*plate.fcad (recovered) — FerriteCAD");
+    assert_eq!(s.title(), "*plate.fcad (recovered) – FerriteCAD");
     assert!(s.untitled() && s.recovered() && s.dirty() && !s.can_undo());
     // Dialogs suggest `plate (recovered)`, in the folder dialogs start in.
     let suggestion = s.suggestion().expect("suggestion");
@@ -326,7 +326,7 @@ fn a_recovered_document_is_untitled_named_recovered_and_takes_over_its_record() 
     // The first Save is a Save As; the source is never written.
     let out = f.root.path().join("recovered.fcad");
     saved(&mut s, SaveTarget::As(out.clone()));
-    assert_eq!(s.title(), "recovered.fcad — FerriteCAD");
+    assert_eq!(s.title(), "recovered.fcad – FerriteCAD");
     assert!(!s.recovered());
     assert_eq!(settle(&s), Some(RecoveryStatus::Off));
     assert!(copies(root.path()).is_empty());
@@ -359,7 +359,7 @@ fn stub_recovery_is_refused_at_the_picture_and_keeps_the_record_and_the_open_doc
     assert_eq!(found[0].content, before.current().version().content);
     assert_eq!(
         s.title(),
-        "plate.fcad — FerriteCAD",
+        "plate.fcad – FerriteCAD",
         "the open document stays"
     );
 }
@@ -640,7 +640,7 @@ fn native_a_killed_window_recovers_named_untitled_and_edited_models_as_accepted(
         written(&s);
         assert_eq!(
             s.title(),
-            format!("*{name} (recovered) — FerriteCAD"),
+            format!("*{name} (recovered) – FerriteCAD"),
             "{mode}"
         );
         assert_eq!(records(root.path()), 1, "{mode}: adopted, not duplicated");
@@ -1025,7 +1025,7 @@ fn native_recovery_window_scenario_on_session_files_passes_the_comparator_and_it
     .expect("recovered");
     d.bind(Bind::Open(Box::new(session))).expect("bound");
     written(&d);
-    assert_eq!(d.title(), "*Untitled (recovered) — FerriteCAD");
+    assert_eq!(d.title(), "*Untitled (recovered) – FerriteCAD");
     saved(&mut d, SaveTarget::As(r.join("empty-recovered.fcad")));
     d.decide_exit();
     d.stop_all();

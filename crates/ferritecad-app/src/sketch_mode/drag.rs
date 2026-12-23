@@ -2,10 +2,13 @@
 //! A point or circle rim owns its press until release or cancellation.
 use super::{
     Editor, Selection,
-    draft::{Draft, State, Tool, solve_message},
+    draft::{Draft, State, Tool},
     geometry, rules,
 };
-use ferritecad_document::{Point2, Sketch, SketchGeometry, SketchPointRef, SketchPointSelector};
+use ferritecad_document::{
+    Expression, Point2, Sketch, SketchConstraint, SketchConstraintRule as Rule, SketchGeometry,
+    SketchPointRef, SketchPointSelector,
+};
 use ferritecad_eval::SketchDrag;
 use ferritecad_types::StableEntityId;
 use ferritecad_ui::{PointerButton, ViewportEvent, ViewportInput};
@@ -42,6 +45,7 @@ impl Handle {
 enum Motion {
     Armed,
     Free,
+    LinkedRim(StableEntityId),
     Constrained(Box<SketchDrag>),
     Stationary,
 }
@@ -75,6 +79,10 @@ impl Gesture {
                     .any(|c| c.rule.holds_radius_of(circle));
                 self.motion = if held {
                     Motion::Stationary
+                } else if draft.state.constraints.iter().any(|c| {
+                    matches!(c.rule, Rule::RadiusDifference { source, copy, .. } if source == circle || copy == circle)
+                }) {
+                    Motion::LinkedRim(circle)
                 } else {
                     Motion::Free
                 };
@@ -100,7 +108,7 @@ impl Gesture {
         self.motion = match SketchDrag::begin_with_units(sketch, draft.sketch, point, draft.units) {
             Ok(drag) => Motion::Constrained(Box::new(drag)),
             Err(e) => {
-                draft.message = solve_message(e, &draft.name);
+                draft.refused(ferritecad_eval::SketchConflict::in_sketch(e, &draft.name));
                 Motion::Stationary
             }
         };
@@ -134,7 +142,35 @@ impl Gesture {
                     }
                     _ => unreachable!("only a selectable point or circle rim can own a drag"),
                 }
-                draft.message.clear();
+                draft.clear_message();
+            }
+            Motion::LinkedRim(circle) => {
+                // A temporary radius drives the press. Never save this rule or
+                // its degree count, only the geometry held by the actual rules.
+                let radius = (target.x - self.anchor.x).hypot(target.y - self.anchor.y);
+                if !radius.is_finite() || radius <= 0. {
+                    return;
+                }
+                let mut sketch = Sketch {
+                    plane: draft.planes[draft.plane].id,
+                    curves: draft.state.curves.clone(),
+                    constraints: draft.state.constraints.clone(),
+                };
+                sketch.constraints.push(SketchConstraint {
+                    id: StableEntityId::new(),
+                    rule: Rule::Radius {
+                        curve: *circle,
+                        radius: Expression::constant(radius).expect("finite radius"),
+                    },
+                });
+                match super::draft::solve_drawing(&sketch, draft.sketch, &draft.name, draft.units) {
+                    Ok(Some((solved, _))) => {
+                        draft.state.curves = solved.curves;
+                        draft.clear_message();
+                    }
+                    Ok(None) => draft.message = NO_SOLVER.into(),
+                    Err(error) => draft.refused(error),
+                }
             }
             Motion::Constrained(drag) => {
                 #[cfg(test)]
@@ -142,9 +178,11 @@ impl Gesture {
                 match drag.move_to(target) {
                     Ok(solved) => {
                         draft.state.curves = solved.curves;
-                        draft.message.clear();
+                        draft.clear_message();
                     }
-                    Err(e) => draft.message = solve_message(e, &draft.name),
+                    Err(e) => {
+                        draft.refused(ferritecad_eval::SketchConflict::in_sketch(e, &draft.name))
+                    }
                 }
             }
             Motion::Armed | Motion::Stationary => {}
@@ -159,7 +197,9 @@ impl Gesture {
             .zip(&self.before.curves)
             .any(|(a, b)| match &self.motion {
                 Motion::Free => a.geometry != b.geometry,
-                Motion::Constrained(_) => !super::prediction::agrees(&a.geometry, &b.geometry),
+                Motion::LinkedRim(_) | Motion::Constrained(_) => {
+                    !super::prediction::agrees(&a.geometry, &b.geometry)
+                }
                 Motion::Armed | Motion::Stationary => false,
             });
         if changed {
@@ -174,7 +214,7 @@ impl Gesture {
 pub(super) fn cancel(gesture: &mut Option<Gesture>, draft: &mut Draft) {
     if let Some(g) = gesture.take() {
         draft.state = g.before;
-        draft.message.clear();
+        draft.clear_message();
     }
 }
 
