@@ -216,6 +216,11 @@ impl OcctKernel {
         self.session.shape_stats(self.raw(shape)?)
     }
 
+    /// Total area of a swept solid in square millimetres.
+    pub fn sweep_area(&mut self, shape: ShapeHandle) -> Result<f64> {
+        self.session.sweep_area(self.raw(shape)?)
+    }
+
     /// The analytic surface one named face lies on.
     ///
     /// The one way to tell a solid whose side really is a cylinder from one
@@ -691,6 +696,58 @@ impl GeometryKernel for OcctKernel {
         Ok(history)
     }
 
+    fn sweep_path(
+        &mut self,
+        request: &ferritecad_kernel::SweepPathRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let profile = &request.profile;
+        if profile.regions().len() != 1 || !profile.inner().is_empty() || request.path.is_empty() {
+            return Err(CadError::input(
+                "Sweep needs 1 outer wire without holes and 1 nonempty path",
+            ));
+        }
+        let section = profile.outer().segments();
+        let curves: Vec<_> = section.iter().chain(&request.path).collect();
+        let planes = [plane_of(profile.plane()), plane_of(&request.path_plane)];
+        let lengths = [section.len(), request.path.len()];
+        context.progress().report(0.);
+        let raw = self.session.sweep_path(
+            &planes,
+            [
+                &sweep_segments(profile),
+                &wire_segments(&request.path.iter().collect::<Vec<_>>()),
+            ],
+            lengths,
+            request.closed,
+            context.cancel(),
+        )?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Sweep);
+        self.naming_curves
+            .insert(shape, curves.into_iter().cloned().collect());
+        self.section_planes.insert(
+            shape,
+            request
+                .planes
+                .into_iter()
+                .zip(lengths)
+                .flat_map(|(plane, n)| std::iter::repeat_n(plane, n))
+                .collect(),
+        );
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
     fn helix(
         &mut self,
         request: &ferritecad_kernel::HelixRequest,
@@ -1003,6 +1060,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
             Some(NamingOperation::Loft) => "Loft",
+            Some(NamingOperation::Sweep) => "Sweep",
             Some(NamingOperation::Helix) => "Helix",
             Some(NamingOperation::Draft) => "Draft",
             None => "restored operation",
@@ -1485,11 +1543,13 @@ fn plane_of(plane: &SketchPlane) -> ffi::Plane {
 // The leading records keep their logical indices for naming. Each
 // spline adds a run of poles after the last logical edge.
 fn sweep_segments(profile: &ferritecad_kernel::Profile) -> Vec<ffi::Segment> {
-    let mut segments: Vec<_> = profile
-        .segments()
-        .map(|s| segment_of(&s.geometry))
-        .collect();
-    for s in profile.segments() {
+    let curves: Vec<_> = profile.segments().collect();
+    wire_segments(&curves)
+}
+
+fn wire_segments(curves: &[&ferritecad_kernel::ProfileSegment]) -> Vec<ffi::Segment> {
+    let mut segments: Vec<_> = curves.iter().map(|s| segment_of(&s.geometry)).collect();
+    for s in curves {
         if let SegmentGeometry::Spline(curve) = &s.geometry {
             for (i, p) in curve.poles.iter().enumerate() {
                 segments.push(ffi::Segment {

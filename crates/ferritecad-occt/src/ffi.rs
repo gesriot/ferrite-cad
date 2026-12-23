@@ -386,6 +386,27 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_sweep_area(
+        session: *mut RawSession,
+        shape: u64,
+        out_area: *mut f64,
+        out_error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_sweep_path(
+        session: *mut RawSession,
+        planes: *const Plane,
+        section: *const Segment,
+        section_count: usize,
+        path: *const Segment,
+        path_count: usize,
+        section_lengths: *const usize,
+        closed: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
     fn fc_occt_loft(
         session: *mut RawSession,
         planes: *const Plane,
@@ -1152,6 +1173,46 @@ impl Session {
             )
         };
         interpret(status, &error, "building a helix")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn sweep_area(&mut self, shape: u64) -> Result<f64> {
+        let mut area = 0.;
+        let mut error = RawError::empty();
+        // SAFETY: both outputs are live through the call.
+        let status = unsafe { fc_occt_sweep_area(self.raw, shape, &mut area, &mut error) };
+        interpret(status, &error, "measuring Sweep area")?;
+        Ok(area)
+    }
+
+    pub(crate) fn sweep_path(
+        &mut self,
+        planes: &[Plane; 2],
+        wires: [&[Segment]; 2],
+        lengths: [usize; 2],
+        closed: bool,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: one length per plane, arrays and token live for the call.
+        let status = unsafe {
+            fc_occt_sweep_path(
+                self.raw,
+                planes.as_ptr(),
+                wires[0].as_ptr(),
+                wires[0].len(),
+                wires[1].as_ptr(),
+                wires[1].len(),
+                lengths.as_ptr(),
+                i32::from(closed),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building a Sweep")?;
         Ok(shape)
     }
 

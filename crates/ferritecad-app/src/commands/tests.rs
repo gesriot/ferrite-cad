@@ -4,6 +4,8 @@ use super::*;
 mod curve_edits;
 mod native;
 mod owner;
+#[path = "../../../ferritecad-fixtures/tests/support/path_model.rs"]
+mod path_model;
 mod rollback;
 mod widgets;
 
@@ -400,4 +402,52 @@ pub(crate) fn press_edit(source: &ExtrudeEditSource, id: ObjectId, edit: ModelEd
     assert_eq!(action.row, key);
     assert_eq!(action.edit, Command::Edit(edit));
     action.row.0
+}
+
+#[test]
+fn sweep_is_visible_with_disabled_edit_and_a_reason() -> Result<()> {
+    use path_model::{base, id, quarter, ring, sketch, square, sweep};
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("seal.fcad");
+    let mut doc = base(
+        &path,
+        square(0.)?,
+        ring(),
+        ferritecad_types::Transform::IDENTITY,
+    )?;
+    let mut spare = quarter(20.);
+    spare.curves[0].id = path_model::curve(90);
+    doc.write_changes(&[
+        sketch(30, spare),
+        sweep(ferritecad_document::SolidOperation::NewBody, false),
+    ])?;
+    doc.close()?;
+    let (loaded, _tab) = crate::sessions::open_for_view(
+        root.path(),
+        &path,
+        &ferritecad_kernel::OperationContext::default(),
+    )?;
+    assert_eq!(loaded.snapshot.meshes().len(), 1);
+    let source: ExtrudeEditSource = loaded.edit_source.expect("facts").into();
+    let key = (id(7), Some(id(2)), None);
+    let row = source
+        .model_tree
+        .rows
+        .iter()
+        .find(|r| r.id == key)
+        .expect("Sweep");
+    assert_eq!(row.kind, "Sweep");
+    let edit = offers(&source, key, Ok(Access::Idle))
+        .into_iter()
+        .find(|o| o.command == Command::Edit(ModelEdit::EditSweep))
+        .expect("command");
+    assert!(
+        edit.available
+            .expect_err("read only")
+            .contains("command line")
+    );
+    Ok(())
 }

@@ -181,6 +181,16 @@ pub enum EditChange {
         object: ObjectId,
         ruled: bool,
     },
+    /// Replace the Sweep profile sketch.
+    SetSweepProfile {
+        object: ObjectId,
+        profile: ObjectId,
+    },
+    /// Replace the Sweep path sketch.
+    SetSweepPath {
+        object: ObjectId,
+        path: ObjectId,
+    },
     /// Replace the axis without replacing the profile.
     SetHelixAxis {
         object: ObjectId,
@@ -350,6 +360,13 @@ pub enum FeatureAddition {
         reversed: bool,
         operation: crate::SolidOperation,
     },
+    /// Transport a section along another sketch.
+    Sweep {
+        profile: ObjectId,
+        path: ObjectId,
+        reversed: bool,
+        operation: crate::SolidOperation,
+    },
     /// Build a constant-pitch helical sweep.
     Helix {
         profile: ObjectId,
@@ -427,6 +444,18 @@ impl FeatureAddition {
                 profile: *profile,
                 regions: regions.clone(),
                 end_condition: end_condition.clone(),
+                reversed: *reversed,
+                operation: *operation,
+                previous,
+            }),
+            Self::Sweep {
+                profile,
+                path,
+                reversed,
+                operation,
+            } => ObjectPayload::Sweep(crate::Sweep {
+                profile: *profile,
+                path: *path,
                 reversed: *reversed,
                 operation: *operation,
                 previous,
@@ -555,6 +584,8 @@ impl EditChange {
             | Self::SetLoftProfiles { .. }
             | Self::SetLoftRuled { .. }
             | Self::SetHelixHandedness { .. }
+            | Self::SetSweepProfile { .. }
+            | Self::SetSweepPath { .. }
             | Self::SetHelixAxis { .. }
             | Self::SetOperation { .. }
             | Self::SetReversed { .. }
@@ -622,6 +653,8 @@ impl EditChange {
             | Self::SetLoftProfiles { object, .. }
             | Self::SetLoftRuled { object, .. }
             | Self::SetHelixHandedness { object, .. }
+            | Self::SetSweepProfile { object, .. }
+            | Self::SetSweepPath { object, .. }
             | Self::SetHelixAxis { object, .. }
             | Self::SetOperation { object, .. }
             | Self::SetReversed { object, .. }
@@ -829,6 +862,20 @@ impl EditChange {
                 loft.ruled = *ruled;
                 return Ok(());
             }
+            Self::SetSweepProfile { profile, .. } => {
+                let ObjectPayload::Sweep(s) = payload else {
+                    return Err(CadError::input("the profile belongs to a Sweep"));
+                };
+                s.profile = *profile;
+                return Ok(());
+            }
+            Self::SetSweepPath { path, .. } => {
+                let ObjectPayload::Sweep(s) = payload else {
+                    return Err(CadError::input("the path belongs to a Sweep"));
+                };
+                s.path = *path;
+                return Ok(());
+            }
             Self::SetHelixAxis { axis, .. } => {
                 let ObjectPayload::Helix(h) = payload else {
                     return Err(CadError::input("helix axis belongs to a Helix"));
@@ -848,10 +895,11 @@ impl EditChange {
                     ObjectPayload::Extrude(e) => e.operation = *operation,
                     ObjectPayload::Revolve(r) => r.operation = *operation,
                     ObjectPayload::Loft(loft) => loft.operation = *operation,
+                    ObjectPayload::Sweep(h) => h.operation = *operation,
                     ObjectPayload::Helix(h) => h.operation = *operation,
                     _ => {
                         return Err(CadError::input(
-                            "operation belongs to an Extrude, Revolve, Loft or Helix",
+                            "operation belongs to an Extrude, Revolve, Loft, Sweep or Helix",
                         ));
                     }
                 }
@@ -860,8 +908,13 @@ impl EditChange {
             Self::SetReversed { reversed, .. } => {
                 match payload {
                     ObjectPayload::Extrude(e) => e.reversed = *reversed,
+                    ObjectPayload::Sweep(h) => h.reversed = *reversed,
                     ObjectPayload::Helix(h) => h.reversed = *reversed,
-                    _ => return Err(CadError::input("reversed belongs to an Extrude or Helix")),
+                    _ => {
+                        return Err(CadError::input(
+                            "reversed belongs to an Extrude, Sweep or Helix",
+                        ));
+                    }
                 }
                 return Ok(());
             }
@@ -1014,6 +1067,8 @@ impl EditChange {
             | Self::SetLoftProfiles { .. }
             | Self::SetLoftRuled { .. }
             | Self::SetHelixHandedness { .. }
+            | Self::SetSweepProfile { .. }
+            | Self::SetSweepPath { .. }
             | Self::SetHelixAxis { .. }
             | Self::SetOperation { .. }
             | Self::SetReversed { .. }
@@ -1162,6 +1217,7 @@ macro_rules! visit_slots {
             }
             ObjectPayload::KeepSolids(_)
             | ObjectPayload::Loft(_)
+            | ObjectPayload::Sweep(_)
             | ObjectPayload::DatumPlane(crate::DatumPlane::Fixed { .. })
             | ObjectPayload::Body(_)
             | ObjectPayload::Parameter(_)
@@ -1379,6 +1435,8 @@ impl Document {
                     | EditChange::SetLoftProfiles { .. }
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
+                    | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }
                     | EditChange::SetReversed { .. }

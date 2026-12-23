@@ -435,7 +435,7 @@ jobs:
           python3 - <<'PY'
           import os, shutil
           from pathlib import Path
-          for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix",
+          for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix", "sweep-path",
                          "variable-fillet", "shell-offset", "sketch-splines"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-0-${{ matrix.name }}.tsv")
@@ -457,7 +457,7 @@ jobs:
           python3 - <<'PY'
           import os, shutil
           from pathlib import Path
-          for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix",
+          for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix", "sweep-path",
                          "variable-fillet", "shell-offset", "sketch-splines", "sketch-arcs"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-1-${{ matrix.name }}.tsv")
@@ -476,6 +476,7 @@ jobs:
             draft-*-${{ matrix.name }}.tsv
             loft-*-${{ matrix.name }}.tsv
             helix-*-${{ matrix.name }}.tsv
+            sweep-path-*-${{ matrix.name }}.tsv
             variable-fillet-*-${{ matrix.name }}.tsv
             sketch-splines-*-${{ matrix.name }}.tsv
             sketch-arcs-1-${{ matrix.name }}.tsv

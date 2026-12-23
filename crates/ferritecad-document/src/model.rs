@@ -34,6 +34,8 @@ pub enum ObjectKind {
     Revolve,
     /// A solid through ordered section sketches.
     Loft,
+    /// One section swept along a planar path.
+    Sweep,
     /// A section swept around and along an axis.
     Helix,
     /// One edge of an earlier feature's result, rounded (§28A).
@@ -64,6 +66,7 @@ impl ObjectKind {
             Self::ImportedStep => "exchange.step.imported",
             Self::Revolve => "feature.revolve",
             Self::Loft => "feature.loft",
+            Self::Sweep => "feature.sweep",
             Self::Helix => "feature.helix",
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
@@ -87,6 +90,7 @@ impl ObjectKind {
             "exchange.step.imported" => Some(Self::ImportedStep),
             "feature.revolve" => Some(Self::Revolve),
             "feature.loft" => Some(Self::Loft),
+            "feature.sweep" => Some(Self::Sweep),
             "feature.helix" => Some(Self::Helix),
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
@@ -106,6 +110,7 @@ impl ObjectKind {
             Self::Extrude
                 | Self::Revolve
                 | Self::Loft
+                | Self::Sweep
                 | Self::Helix
                 | Self::Fillet
                 | Self::Chamfer
@@ -128,6 +133,7 @@ impl ObjectKind {
             Self::ImportedStep => "imported STEP",
             Self::Revolve => "Revolve",
             Self::Loft => "Loft",
+            Self::Sweep => "Sweep",
             Self::Helix => "Helix",
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
@@ -1143,6 +1149,23 @@ pub struct Loft {
     pub previous: Option<ObjectId>,
 }
 
+/// Transport one planar section along a tangent chain in another sketch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sweep {
+    /// Sketch with one region without holes.
+    pub profile: ObjectId,
+    /// Sketch whose non-construction curves form the path.
+    pub path: ObjectId,
+    /// Reverse traversal when either direction is possible.
+    #[serde(default)]
+    pub reversed: bool,
+    /// How to combine this tool with the Body.
+    pub operation: SolidOperation,
+    /// Absent only for NewBody.
+    pub previous: Option<ObjectId>,
+}
+
 /// A solid swept about a directed sketch axis at constant pitch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1845,6 +1868,8 @@ pub enum ObjectPayload {
     Revolve(Revolve),
     /// A solid through ordered section sketches.
     Loft(Loft),
+    /// One section swept along a planar path.
+    Sweep(Sweep),
     /// A section swept around and along an axis.
     Helix(Helix),
     /// One rounded edge of an earlier result (§28A).
@@ -1882,6 +1907,7 @@ impl ObjectPayload {
                 references.extend(e.end_condition.support().map(|id| (id, R::Support)));
             }
             Self::Revolve(r) => references.push((r.profile, R::Profile)),
+            Self::Sweep(s) => references.extend([(s.profile, R::Profile), (s.path, R::Profile)]),
             Self::Helix(h) => references.push((h.profile, R::Profile)),
             Self::Loft(loft) => references.extend(loft.profiles.iter().map(|id| (*id, R::Profile))),
             Self::Draft(d) => references.push((d.plane, R::Plane)),
@@ -1928,6 +1954,7 @@ impl ObjectPayload {
             Self::Extrude(_) => ObjectKind::Extrude.as_str(),
             Self::Revolve(_) => ObjectKind::Revolve.as_str(),
             Self::Loft(_) => ObjectKind::Loft.as_str(),
+            Self::Sweep(_) => ObjectKind::Sweep.as_str(),
             Self::Helix(_) => ObjectKind::Helix.as_str(),
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
@@ -1973,6 +2000,7 @@ impl ObjectPayload {
             Self::Extrude(v) => Envelope::encode(name, v)?,
             Self::Revolve(v) => Envelope::encode(name, v)?,
             Self::Loft(v) => Envelope::encode(name, v)?,
+            Self::Sweep(v) => Envelope::encode(name, v)?,
             Self::Helix(v) => Envelope::encode(name, v)?,
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
@@ -2017,6 +2045,7 @@ impl ObjectPayload {
             ObjectKind::Extrude => Self::Extrude(envelope.decode()?),
             ObjectKind::Revolve => Self::Revolve(envelope.decode()?),
             ObjectKind::Loft => Self::Loft(envelope.decode()?),
+            ObjectKind::Sweep => Self::Sweep(envelope.decode()?),
             ObjectKind::Helix => Self::Helix(envelope.decode()?),
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
@@ -2085,6 +2114,7 @@ impl ObjectPayload {
                 }
                 Ok(())
             }
+            Self::Sweep(_) => Ok(()),
             Self::Loft(_) => Ok(()),
             Self::Helix(h) => {
                 validate_amount(h.pitch.value(), "pitch", " mm")?;
@@ -2194,6 +2224,14 @@ impl ObjectPayload {
                 }
                 validate_sweep_history(loft.operation, loft.previous)
             }
+            Self::Sweep(s) => {
+                if s.profile == s.path {
+                    return Err(CadError::input(
+                        "Sweep needs 2 different sketches, choose a separate path",
+                    ));
+                }
+                validate_sweep_history(s.operation, s.previous)
+            }
             Self::Helix(h) => validate_sweep_history(h.operation, h.previous),
             Self::Fillet(f) => {
                 if let Some(variable) = &f.variable {
@@ -2221,6 +2259,7 @@ impl ObjectPayload {
             Self::Extrude(extrude) => extrude.previous,
             Self::Revolve(revolve) => revolve.previous,
             Self::Loft(loft) => loft.previous,
+            Self::Sweep(sweep) => sweep.previous,
             Self::Helix(helix) => helix.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
