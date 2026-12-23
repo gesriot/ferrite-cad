@@ -964,6 +964,11 @@ impl Renderer {
             .as_ref()
             .map(|t| t.create_view(&Default::default()));
 
+        let resolved = attachments
+            .resolved
+            .as_ref()
+            .map(|t| t.create_view(&Default::default()));
+        let destination = resolved.as_ref().unwrap_or(view);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -977,12 +982,12 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ferritecad viewport window pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: colour.as_ref().unwrap_or(view),
+                    view: colour.as_ref().unwrap_or(destination),
                     depth_slice: None,
-                    resolve_target: (colour.is_some() && transfer.is_none()).then_some(view),
+                    resolve_target: colour.as_ref().map(|_| destination),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: if colour.is_some() && transfer.is_none() {
+                        store: if colour.is_some() {
                             wgpu::StoreOp::Discard
                         } else {
                             wgpu::StoreOp::Store
@@ -1453,7 +1458,7 @@ impl Renderer {
         // in wgpu's uncaptured-error handler, which would panic the process.
         let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let internal = self.device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let display = transfer.map(|output| window::pipeline(&self.device, format.samples, output));
+        let display = transfer.map(|output| window::pipeline(&self.device, output));
         let model = needs_model.then(|| {
             build_pipeline(
                 &self.device,
@@ -4006,8 +4011,12 @@ mod tests {
         // 177 / 255 with the sRGB transfer gives byte 217.
         assert_eq!(single[centre], 177);
         let srgb = surface_pixels(&mut renderer, &prepared, &camera, format.add_srgb_suffix());
-        assert_eq!(regular[centre], 217, "missing display transfer");
-        assert_eq!(srgb[centre], 217);
+        let adapter = renderer.adapter().get_info();
+        assert_eq!(
+            (regular[centre], srgb[centre]),
+            (217, 217),
+            "missing display transfer on {adapter:?}"
+        );
         // The coloured grid axes have different red and blue components.
         let intermediate = |pixels: &[u8]| {
             let green = pixels[centre];
@@ -4047,6 +4056,7 @@ mod tests {
             );
         }
         let targets = renderer.window_targets.as_ref().expect("targets");
+        assert!(targets.resolved.is_none());
         if targets.colour.is_some() {
             assert!(intermediate(&srgb) > 80);
             assert!(
@@ -4099,6 +4109,9 @@ mod tests {
                 (targets.depth.width(), targets.depth.height()),
                 (size, size)
             );
+            let resolved = targets.resolved.as_ref().expect("plain surface transfer");
+            assert_eq!(resolved.sample_count(), 1);
+            assert_eq!(resolved.size(), targets.depth.size());
             if let Some(colour) = &targets.colour {
                 assert_eq!(colour.size(), targets.depth.size());
                 assert_eq!(colour.sample_count(), targets.depth.sample_count());

@@ -64,6 +64,7 @@ pub(super) struct Attachments {
     target: Target,
     pub depth: Texture,
     pub colour: Option<Texture>,
+    pub resolved: Option<Texture>,
     source: Option<wgpu::BindGroup>,
 }
 
@@ -78,12 +79,12 @@ impl Attachments {
         size: wgpu::Extent3d,
         transfer: Option<&wgpu::RenderPipeline>,
     ) -> Self {
-        let create = |label, format, usage| {
+        let create = |label, format, sample_count, usage| {
             owned_texture(device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size,
                 mip_level_count: 1,
-                sample_count: target.samples,
+                sample_count,
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
@@ -91,33 +92,34 @@ impl Attachments {
             }))
         };
         let transient = wgpu::TextureUsages::TRANSIENT_ATTACHMENT;
-        let colour = if transfer.is_some() {
-            Some(create(
-                "window samples",
+        // Only the single-sample result is sampled. The GL backend can
+        // resolve a renderbuffer even when it cannot read an MSAA texture.
+        let colour = (target.samples > 1)
+            .then(|| create("window colour", target.format, target.samples, transient));
+        let resolved = transfer.map(|_| {
+            create(
+                "resolved window colour",
                 target.format,
+                1,
                 wgpu::TextureUsages::TEXTURE_BINDING,
-            ))
-        } else {
-            (target.samples > 1).then(|| create("window colour", target.format, transient))
-        };
-        let source = transfer.map(|pipeline| {
-            let view = colour
-                .as_ref()
-                .expect("sampled colour")
-                .create_view(&Default::default());
+            )
+        });
+        let source = transfer.zip(resolved.as_ref()).map(|(pipeline, texture)| {
+            let view = texture.create_view(&Default::default());
             device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("window samples"),
+                label: Some("resolved window colour"),
                 layout: &pipeline.get_bind_group_layout(0),
                 entries: &[wgpu::BindGroupEntry {
-                    binding: u32::from(target.samples > 1),
+                    binding: 0,
                     resource: wgpu::BindingResource::TextureView(&view),
                 }],
             })
         });
         Self {
             target,
-            depth: create("window depth", DEPTH_FORMAT, transient),
+            depth: create("window depth", DEPTH_FORMAT, target.samples, transient),
             colour,
+            resolved,
             source,
         }
     }
@@ -147,11 +149,7 @@ impl Attachments {
     }
 }
 
-pub(super) fn pipeline(
-    device: &wgpu::Device,
-    samples: u32,
-    output: TextureFormat,
-) -> wgpu::RenderPipeline {
+pub(super) fn pipeline(device: &wgpu::Device, output: TextureFormat) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("window colour transfer"),
         source: wgpu::ShaderSource::Wgsl(include_str!("../display.wgsl").into()),
@@ -167,7 +165,7 @@ pub(super) fn pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: Some(if samples == 1 { "single" } else { "resolve" }),
+            entry_point: Some("present"),
             compilation_options: Default::default(),
             targets: &[Some(output.into())],
         }),
