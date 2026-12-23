@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 39. Join an open spline to a line or arc
 
-**Status** proposed.
+**Status** accepted.
 
 ## Storage
 
