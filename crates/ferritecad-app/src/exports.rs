@@ -36,8 +36,6 @@
 //! runs on a thread that owns its own kernel session, reports back as one more
 //! event, and is cancelled — and joined — before this process ends.
 
-#[cfg(test)]
-mod step_tests;
 mod stl;
 pub(crate) use stl::{
     StlIntent, begin_stl_export, confirm_stl_export, finish_stl_export, run_stl_export,
@@ -1011,6 +1009,9 @@ pub(crate) fn refuse_working_folder(
     );
     input.request_redraw();
 }
+
+#[cfg(test)]
+mod step_tests;
 
 #[cfg(test)]
 #[allow(clippy::panic, reason = "a gate that cannot fail is not a gate")]
