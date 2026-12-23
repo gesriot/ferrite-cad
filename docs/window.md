@@ -10,7 +10,10 @@ place and disables competing actions.
 
 The first window fits the screen. Drag either panel divider to adjust its
 width. On exit, FerriteCAD remembers both widths, the window size and its
-position in the same user folder as the list of tabs. If a display is
+position in the same user folder as the list of tabs. If you quit while
+maximized or in full screen, the next launch uses the last normal size and
+position with the latest panel widths. Damaged settings are replaced on
+exit. Settings from a newer version are left intact. If a display is
 disconnected, the window returns to an available screen. On systems that
 control window placement, the desktop chooses the position.
 

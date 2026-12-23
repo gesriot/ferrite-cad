@@ -29,6 +29,8 @@ print(binary)
 PY
 )
 for scenario in "$@"; do
+  FERRITECAD_TABS_DIR=$(mktemp -d "$TMPDIR/tabs.XXXXXXXX")
+  export FERRITECAD_TABS_DIR
   export FCAD_MEMORY_STRESS_CASE="$scenario" FCAD_MEMORY_STRESS_OUTPUT="$out/$scenario.jsonl"
   seconds=3600
   if [[ $scenario == step ]]; then seconds=7200; fi

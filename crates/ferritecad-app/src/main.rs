@@ -1775,6 +1775,7 @@ impl FrameScheduler {
 /// What exists only once a window does.
 struct Live {
     window: Arc<Window>,
+    normal_bounds: window_size::NormalBounds,
     renderer: Renderer,
     surface: WindowSurface,
     scene: LiveScene<PreparedSnapshot>,
@@ -2675,8 +2676,9 @@ impl ApplicationHandler<AppEvent> for App {
         // the tab list ends the recovery worker once no tab's lane is left.
         self.sessions.stop_all();
         self.tabs.stop_all();
-        if let Some(live) = &self.live {
-            window_size::remember(&live.window, &live.egui);
+        if let Some(live) = &mut self.live {
+            live.normal_bounds.observe(&live.window);
+            live.normal_bounds.remember(&live.egui);
         }
     }
 
@@ -3037,7 +3039,9 @@ impl ApplicationHandler<AppEvent> for App {
                     self.input.request_redraw();
                 }
             }
+            WindowEvent::Moved(_) => live.normal_bounds.observe(&live.window),
             WindowEvent::Resized(size) => {
+                live.normal_bounds.observe(&live.window);
                 if size.width == 0 || size.height == 0 {
                     live.renderer.release_targets();
                 }
@@ -5292,11 +5296,11 @@ impl App {
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
         let egui = egui::Context::default();
-        let window = Arc::new(
-            window_size::create(event_loop, &egui, PRODUCT_NAME).map_err(|error| {
+        let (window, normal_bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
+            .map_err(|error| {
                 ferritecad_types::CadError::rendering_because("creating the window", error)
-            })?,
-        );
+            })?;
+        let window = Arc::new(window);
 
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -5356,6 +5360,7 @@ impl App {
         );
 
         Ok(Live {
+            normal_bounds,
             preview: None,
             window,
             renderer,

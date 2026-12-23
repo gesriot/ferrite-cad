@@ -5,7 +5,7 @@ use winit::{
     dpi::{LogicalSize, PhysicalPosition},
     event_loop::ActiveEventLoop,
     monitor::MonitorHandle,
-    window::{Window, WindowAttributes},
+    window::Window,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,32 +135,94 @@ fn load(folder: &Folder) -> Option<Layout> {
     Layout::decode(&folder.read_layout().ok()??)
 }
 
-fn restore(folder: Option<&Folder>, screens: &[Screen], ctx: &egui::Context) -> WindowAttributes {
+/// Keep the most recent ordinary frame independently of panel widths.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NormalBounds {
+    size: LogicalSize<f64>,
+    position: Option<PhysicalPosition<i32>>,
+}
+
+impl NormalBounds {
+    pub(crate) fn observe(&mut self, window: &Window) {
+        if window.is_minimized() == Some(true) {
+            return;
+        }
+        self.update(
+            window.is_maximized(),
+            window.fullscreen().is_some(),
+            window.inner_size().to_logical(window.scale_factor()),
+            window.outer_position().ok(),
+        );
+    }
+
+    fn update(
+        &mut self,
+        maximized: bool,
+        fullscreen: bool,
+        size: LogicalSize<f64>,
+        position: Option<PhysicalPosition<i32>>,
+    ) {
+        if !maximized && !fullscreen && size.width > 0. && size.height > 0. {
+            *self = Self { size, position };
+        }
+    }
+
+    fn save(
+        self,
+        folder: &Folder,
+        panels: [f32; 2],
+    ) -> Result<(), crate::last_tabs::LastTabsError> {
+        let bytes = Layout {
+            size: self.size,
+            position: self.position,
+            panels,
+        }
+        .encode();
+        if Layout::decode(bytes.as_bytes()).is_none() {
+            return Ok(());
+        }
+        folder.publish_layout(bytes.as_bytes())
+    }
+
+    pub(crate) fn remember(self, ctx: &egui::Context) {
+        let Some(panels) = crate::workspace::panel_widths(ctx) else {
+            return;
+        };
+        if let Err(error) = Folder::default_place().and_then(|folder| self.save(&folder, panels)) {
+            crate::journal::report(format_args!(
+                "ferritecad: could not save the window layout – {error}"
+            ));
+        }
+    }
+}
+
+fn restore(folder: Option<&Folder>, screens: &[Screen], ctx: &egui::Context) -> NormalBounds {
     let saved = folder.and_then(load);
     if let Some(layout) = saved {
         crate::workspace::restore_widths(ctx, layout.panels);
     }
     let (size, position) = fit(saved, screens);
-    let attrs = Window::default_attributes().with_inner_size(size);
-    if let Some(at) = position {
-        attrs.with_position(at)
-    } else {
-        attrs
-    }
+    NormalBounds { size, position }
 }
 
 pub(crate) fn create(
     event_loop: &ActiveEventLoop,
     ctx: &egui::Context,
     title: &str,
-) -> Result<Window, winit::error::OsError> {
+) -> Result<(Window, NormalBounds), winit::error::OsError> {
     let screens: Vec<_> = event_loop
         .primary_monitor()
         .into_iter()
         .chain(event_loop.available_monitors())
         .map(Screen::from)
         .collect();
-    let attrs = restore(Folder::default_place().ok().as_ref(), &screens, ctx).with_title(title);
+    let normal = restore(Folder::default_place().ok().as_ref(), &screens, ctx);
+    let mut attrs = Window::default_attributes()
+        .with_inner_size(normal.size)
+        .with_title(title);
+    if let Some(at) = normal.position {
+        attrs = attrs.with_position(at);
+    }
     // AppKit constructs the content rectangle first. Position the complete
     // frame before showing it so that the title bar cannot shift each launch.
     #[cfg(target_os = "macos")]
@@ -168,32 +230,9 @@ pub(crate) fn create(
         let window = event_loop.create_window(attrs.with_visible(false))?;
         window.set_outer_position(position);
         window.set_visible(true);
-        return Ok(window);
+        return Ok((window, normal));
     }
-    event_loop.create_window(attrs)
-}
-
-pub(crate) fn remember(window: &Window, ctx: &egui::Context) {
-    let Some(panels) = crate::workspace::panel_widths(ctx) else {
-        return;
-    };
-    let size = window.inner_size().to_logical(window.scale_factor());
-    let layout = Layout {
-        size,
-        position: window.outer_position().ok(),
-        panels,
-    };
-    let bytes = layout.encode();
-    if Layout::decode(bytes.as_bytes()).is_none() {
-        return;
-    }
-    if let Err(error) =
-        Folder::default_place().and_then(|folder| folder.publish_layout(bytes.as_bytes()))
-    {
-        crate::journal::report(format_args!(
-            "ferritecad: could not save the window layout – {error}"
-        ));
-    }
+    Ok((event_loop.create_window(attrs)?, normal))
 }
 
 #[cfg(test)]
@@ -229,8 +268,8 @@ mod tests {
         let folder = Folder::at(temp.path()).expect("restart");
         let ctx = egui::Context::default();
         let attrs = restore(Some(&folder), &[screen()], &ctx);
-        assert_eq!(attrs.inner_size, Some(saved.size.into()));
-        assert_eq!(attrs.position, saved.position.map(Into::into));
+        assert_eq!(attrs.size, saved.size);
+        assert_eq!(attrs.position, saved.position);
         assert_eq!(crate::workspace::panel_widths(&ctx), Some(saved.panels));
         assert_eq!(std::fs::read(folder.descriptor()).expect("unchanged"), list);
     }
@@ -248,7 +287,7 @@ mod tests {
         assert!(fit(None, &[small]).0.width <= 960.);
         let ctx = egui::Context::default();
         let attrs = restore(Some(&folder), &[screen()], &ctx);
-        assert_eq!(attrs.inner_size, Some(default.into()));
+        assert_eq!(attrs.size, default);
         for bytes in [
             b"\xff".as_slice(),
             b"v2 988 768 auto 200 320",
@@ -259,8 +298,48 @@ mod tests {
         ] {
             std::fs::write(temp.path().join("window-layout"), bytes).expect("damaged");
             let attrs = restore(Some(&folder), &[screen()], &ctx);
-            assert_eq!(attrs.inner_size, Some(default.into()));
+            assert_eq!(attrs.size, default);
             assert_eq!(crate::workspace::panel_widths(&ctx), None);
+        }
+    }
+
+    #[test]
+    fn exit_repairs_damaged_settings_but_preserves_newer_versions() {
+        let temp = tempfile::tempdir().expect("settings");
+        let folder = Folder::at(temp.path()).expect("folder");
+        let file = temp.path().join("window-layout");
+        let wanted = layout();
+        for damaged in [b"garbage".as_slice(), b"v1 invalid", b"\xff", b""] {
+            std::fs::write(&file, damaged).expect("damage");
+            let mut normal = restore(Some(&folder), &[screen()], &egui::Context::default());
+            assert_eq!(normal.size, fit(None, &[screen()]).0);
+            normal.update(false, false, wanted.size, wanted.position);
+            normal.save(&folder, wanted.panels).expect("repair");
+            let ctx = egui::Context::default();
+            assert_eq!(restore(Some(&folder), &[screen()], &ctx), normal);
+            assert_eq!(crate::workspace::panel_widths(&ctx), Some(wanted.panels));
+        }
+        for newer in [b"v2".as_slice(), b"v2 123 456 unknown", b"v10 \xff"] {
+            std::fs::write(&file, newer).expect("new format");
+            let normal = restore(Some(&folder), &[screen()], &egui::Context::default());
+            assert!(normal.save(&folder, wanted.panels).is_err());
+            assert_eq!(std::fs::read(&file).expect("preserved"), newer);
+        }
+    }
+
+    #[test]
+    fn maximized_and_fullscreen_keep_normal_bounds_and_current_panel_widths() {
+        let temp = tempfile::tempdir().expect("settings");
+        let folder = Folder::at(temp.path()).expect("folder");
+        let saved = layout();
+        for (maximized, fullscreen) in [(true, false), (false, true)] {
+            let mut normal = restore(None, &[screen()], &egui::Context::default());
+            normal.update(false, false, saved.size, saved.position);
+            normal.save(&folder, saved.panels).expect("initial");
+            normal.update(maximized, fullscreen, screen().size, Some(screen().origin));
+            let panels = [260., 342.];
+            normal.save(&folder, panels).expect("exit");
+            assert_eq!(load(&folder), Some(Layout { panels, ..saved }));
         }
     }
 

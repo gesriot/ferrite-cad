@@ -137,6 +137,21 @@ impl std::error::Error for LastTabsError {
 
 type Outcome<T> = std::result::Result<T, LastTabsError>;
 
+fn newer_layout(bytes: &[u8]) -> bool {
+    let Some(version) = bytes.strip_prefix(b"v") else {
+        return false;
+    };
+    // Compare decimal digits without overflowing on a long version number.
+    let mut digits = version
+        .iter()
+        .copied()
+        .take_while(u8::is_ascii_digit)
+        .skip_while(|&d| d == b'0');
+    digits
+        .next()
+        .is_some_and(|first| first > b'1' || digits.next().is_some())
+}
+
 /// The folder that holds the descriptor.
 #[derive(Debug, Clone)]
 pub(crate) struct Folder {
@@ -177,26 +192,25 @@ impl Folder {
     /// The last published list. `None` when there is none (no folder, no
     /// descriptor). Reads only: no folder is made, nothing is written or removed.
     pub(crate) fn read(&self) -> Outcome<Option<LastTabs>> {
-        self.read_file(self.descriptor())?
+        self.read_file(self.descriptor(), None)?
             .as_deref()
             .map(parse)
             .transpose()
     }
 
     pub(crate) fn read_layout(&self) -> Outcome<Option<Vec<u8>>> {
-        self.read_file(self.root.join("window-layout"))
+        self.read_file(self.root.join("window-layout"), None)
     }
 
     pub(crate) fn publish_layout(&self, bytes: &[u8]) -> Outcome<()> {
         self.make_folder()?;
-        // Refuse links and foreign files, as for the tab list.
+        // Even oversized garbage can be repaired. Inspect just the version
+        // before replacing a regular file, preserving future formats.
         if self
-            .read_layout()?
-            .is_some_and(|old| !old.starts_with(b"v1 "))
+            .read_file(self.root.join("window-layout"), Some(HEADER_LIMIT as u64))?
+            .is_some_and(|old| newer_layout(&old))
         {
-            return Err(LastTabsError::Foreign(
-                "unrecognized window layout".to_owned(),
-            ));
+            return Err(LastTabsError::Foreign("newer window layout".to_owned()));
         }
         let partial = self
             .root
@@ -205,7 +219,7 @@ impl Folder {
         sync_folder(&self.root).map_err(|e| LastTabsError::io("syncing window layout", e))
     }
 
-    fn read_file(&self, path: PathBuf) -> Outcome<Option<Vec<u8>>> {
+    fn read_file(&self, path: PathBuf, prefix: Option<u64>) -> Outcome<Option<Vec<u8>>> {
         if !plain(&self.root, true)? {
             return Ok(None);
         }
@@ -219,7 +233,7 @@ impl Folder {
                     path.display()
                 )));
             }
-            if listed.len() > MAX_BYTES {
+            if prefix.is_none() && listed.len() > MAX_BYTES {
                 return Err(LastTabsError::TooLarge(listed.len()));
             }
             let file = File::open(&path)
@@ -237,11 +251,11 @@ impl Folder {
             }) {
                 continue;
             }
-            if opened.len() > MAX_BYTES {
+            if prefix.is_none() && opened.len() > MAX_BYTES {
                 return Err(LastTabsError::TooLarge(opened.len()));
             }
             let mut bytes = Vec::new();
-            file.take(MAX_BYTES + 1)
+            file.take(prefix.unwrap_or(MAX_BYTES + 1))
                 .read_to_end(&mut bytes)
                 .map_err(|error| LastTabsError::io(format!("reading {}", path.display()), error))?;
             if bytes.len() as u64 > MAX_BYTES {
