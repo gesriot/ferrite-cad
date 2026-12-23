@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 37. Interpolate sketch points as one cubic spline
 
-**Status** proposed.
+**Status** accepted.
 
 ## Identity
 
@@ -10,6 +10,24 @@ curve. Each point has a stable ID and a position in sketch coordinates.
 A rule names the curve and the point ID, including at either end. Inserting
 a neighbour or reversing the profile walk preserves those references.
 The curve ID names the swept side. Individual spans do not name faces.
+
+## Storage contract
+
+The geometry map contains exactly `kind: "spline"`, a required boolean
+`closed` (including `false`) and an ordered array `points`. Each entry
+contains a permanent `id` and an `at` map with `x` and `y` in millimetres.
+A point reference keeps the curve ID and uses
+`at: {"spline_point": "<point UUID>"}`. There are no positional aliases
+for the first and last points. Removing a referenced point requires
+removing its rule in the same edit.
+
+The kind `spline` permanently specifies the construction below. There
+is no `interpolation` field. The open and closed reference cases pin the
+binary64 bits of every pole and knot. A future change such as prescribed
+end tangents must introduce a new field or kind. Reject unknown fields
+on a spline, its points and their positions so older readers cannot
+silently construct a different curve. Legacy geometry readers and the
+four existing selector strings retain their CBOR representation.
 
 ## Construction
 
@@ -62,6 +80,12 @@ span independently gives 100.068464528168 mm². At 5 mm height, fixed
 quadrature gave 500.121234449374 mm³, a relative error of 0.000442.
 Gauss–Kronrod quadrature with span integration reduced the error below
 9 × 10⁻¹³. Use the same volume measurement after archive reload.
+
+Choose the integration method from the basis of a swept surface. A
+prism clipped between z = 3 + x/10 and z = 8 + x/10 still has a constant
+vertical thickness of 5 mm. Both original edges have disappeared. An
+edge-only check gave 500.136244827047 mm³ for that solid. The side
+retains the cubic even after both oblique cuts.
 
 ## Consequences
 

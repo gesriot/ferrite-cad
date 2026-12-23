@@ -547,3 +547,6 @@ mod point_line_distance;
 
 #[path = "offset.rs"]
 mod offset;
+
+#[path = "splines.rs"]
+mod splines;

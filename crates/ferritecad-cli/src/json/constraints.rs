@@ -9,13 +9,13 @@ use serde::Serialize;
 #[derive(Serialize)]
 pub(crate) struct Point {
     curve_id: StableEntityId,
-    at: &'static str,
+    at: ferritecad_document::SketchPointSelector,
 }
 impl From<SketchPointRef> for Point {
     fn from(p: SketchPointRef) -> Self {
         Self {
             curve_id: p.curve,
-            at: p.at.as_str(),
+            at: p.at,
         }
     }
 }
@@ -281,8 +281,17 @@ pub(crate) struct Curve {
     geometry: Geometry,
 }
 #[derive(Serialize)]
+struct InterpolationPoint {
+    id: StableEntityId,
+    at_mm: [f64; 2],
+}
+#[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Geometry {
+    Spline {
+        closed: bool,
+        points: Vec<InterpolationPoint>,
+    },
     Point {
         at_mm: [f64; 2],
     },
@@ -310,6 +319,18 @@ impl Curve {
             label: label.to_owned(),
             construction: c.construction,
             geometry: match c.geometry {
+                SketchGeometry::Spline {
+                    ref points, closed, ..
+                } => Geometry::Spline {
+                    closed,
+                    points: points
+                        .iter()
+                        .map(|p| InterpolationPoint {
+                            id: p.id,
+                            at_mm: [p.at.x, p.at.y],
+                        })
+                        .collect(),
+                },
                 SketchGeometry::Point { at } => Geometry::Point {
                     at_mm: [at.x, at.y],
                 },

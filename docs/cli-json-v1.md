@@ -156,6 +156,11 @@ Every curve has `curve_id`, `construction` and tagged `geometry`:
 | `line` | `start_mm`, `end_mm` |
 | `circle` | `center_mm`, `radius_mm` |
 | `arc` | `center_mm`, `radius_mm`, `start_angle_deg`, `end_angle_deg` |
+| `spline` | `closed` and ordered `points`, each with `id` and `at_mm` |
+
+For any interpolation point of a spline, including either end, the
+selector's `at` is `{"spline_point":"<point UUID>"}`. Inserting a neighbour
+can change the displayed ordinal while the saved ID stays the same.
 
 Each constraint has `constraint_id` and a tagged `rule`. A point selector
 contains `curve_id` and `at`. A segment contains point selectors `from` and

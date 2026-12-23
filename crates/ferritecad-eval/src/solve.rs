@@ -391,18 +391,22 @@ fn conflicting_constraints(
 /// A constraint that reached into one would then fail to resolve and be
 /// refused, which is the honest answer: this build cannot say where that point
 /// went.
-fn stored_points(geometry: &SketchGeometry) -> &'static [SketchPointSelector] {
+fn stored_points(geometry: &SketchGeometry) -> Vec<SketchPointSelector> {
     use SketchPointSelector::{At, Center, End, Start};
     match geometry {
-        SketchGeometry::Point { .. } => &[At],
-        SketchGeometry::Line { .. } => &[Start, End],
+        SketchGeometry::Point { .. } => vec![At],
+        SketchGeometry::Line { .. } => vec![Start, End],
         // A circle's centre is a point of the sketch like any other, so it is
         // solved for like any other and `Fixed` pins it with no second
         // vocabulary. Its radius is not a point and is carried separately; see
         // [`Translation::read`].
-        SketchGeometry::Circle { .. } => &[Center],
-        SketchGeometry::Arc { .. } => &[Center, Start, End],
-        _ => &[],
+        SketchGeometry::Circle { .. } => vec![Center],
+        SketchGeometry::Arc { .. } => vec![Center, Start, End],
+        SketchGeometry::Spline { points, .. } => points
+            .iter()
+            .map(|p| SketchPointSelector::SplinePoint(p.id))
+            .collect(),
+        _ => vec![],
     }
 }
 
@@ -417,6 +421,14 @@ fn write_point(
     value: Point2,
 ) -> Result<()> {
     match (selector, geometry) {
+        (SketchPointSelector::SplinePoint(id), SketchGeometry::Spline { points, .. }) => {
+            let point = points
+                .iter_mut()
+                .find(|p| p.id == id)
+                .ok_or_else(|| CadError::constraint("missing spline point in solver result"))?;
+            point.at = value;
+            Ok(())
+        }
         (SketchPointSelector::At, SketchGeometry::Point { at }) => {
             *at = value;
             Ok(())
@@ -440,6 +452,7 @@ fn write_point(
                 SketchGeometry::Point { .. } => "point",
                 SketchGeometry::Line { .. } => "line",
                 SketchGeometry::Circle { .. } => "circle",
+                SketchGeometry::Spline { .. } => "spline",
                 SketchGeometry::Arc { .. } => "arc",
                 _ => "shape this build does not know",
             }
@@ -526,7 +539,7 @@ impl Translation {
                     radius,
                 ));
             }
-            for &selector in stored_points(&curve.geometry) {
+            for selector in stored_points(&curve.geometry) {
                 let reference = SketchPointRef::new(curve.id, selector);
                 let Some(at) = stored_coordinate(&curve.geometry, selector) else {
                     continue;
@@ -960,7 +973,7 @@ impl Translation {
                 }
                 *radius = answered.radius;
             }
-            for &selector in stored_points(&curve.geometry) {
+            for selector in stored_points(&curve.geometry) {
                 let reference = SketchPointRef::new(curve.id, selector);
                 let Some(&id) = self.point_of.get(&reference) else {
                     continue;
@@ -1173,6 +1186,9 @@ fn solved_arc(
 /// Where a stored point is now.
 fn stored_coordinate(geometry: &SketchGeometry, selector: SketchPointSelector) -> Option<Point2> {
     match (selector, geometry) {
+        (SketchPointSelector::SplinePoint(id), SketchGeometry::Spline { points, .. }) => {
+            points.iter().find(|p| p.id == id).map(|p| p.at)
+        }
         (SketchPointSelector::At, SketchGeometry::Point { at }) => Some(*at),
         (SketchPointSelector::Start, SketchGeometry::Line { start, .. }) => Some(*start),
         (SketchPointSelector::End, SketchGeometry::Line { end, .. }) => Some(*end),
@@ -1274,6 +1290,78 @@ mod tests {
             id: StableEntityId::new(),
             rule,
         }
+    }
+
+    #[test]
+    fn spline_rules_follow_the_same_internal_point_after_neighbour_edits() -> Result<()> {
+        use SketchConstraintRule as R;
+        use ferritecad_document::{Expression, SplinePoint};
+        if !solver::is_available() {
+            return Ok(());
+        }
+        let [id, edge] = std::array::from_fn(|_| StableEntityId::new());
+        let make = |x, y| SplinePoint {
+            id: StableEntityId::new(),
+            at: Point2 { x, y },
+        };
+        let mut points = vec![make(0., -2.), make(3., 2.), make(8., 1.), make(12., 0.)];
+        let reference = |p: SplinePoint| at(id, SketchPointSelector::SplinePoint(p.id));
+        let a = reference(points[1]);
+        let b = reference(points[2]);
+        let end = at(edge, SketchPointSelector::End);
+        let constraints = vec![
+            rule(R::Fixed {
+                point: a,
+                x: Expression::constant(4.)?,
+                y: Expression::constant(3.)?,
+            }),
+            rule(R::Horizontal { a, b }),
+            rule(R::Distance {
+                a,
+                b,
+                distance: Expression::constant(5.)?,
+            }),
+            rule(R::Coincident { a: b, b: end }),
+        ];
+        for i in 0..3 {
+            match i {
+                1 => points.insert(1, make(1., 0.)),
+                2 => {
+                    points.remove(1);
+                }
+                _ => {}
+            }
+            let spline = SketchCurve {
+                id,
+                construction: false,
+                geometry: SketchGeometry::Spline {
+                    points: points.clone(),
+                    closed: false,
+                },
+            };
+            let drawing = sketch(
+                vec![spline, line(edge, (10., 8.), (8., 2.))],
+                constraints.clone(),
+            );
+            let (answer, report) = solved(&drawing, ObjectId::new())?.expect("constrained");
+            assert!(report.redundant().is_empty());
+            for (p, x, y) in [
+                (a, 4., 3.),
+                (b, 9., 3.),
+                (end, 9., 3.),
+                (reference(points[0]), 0., -2.),
+            ] {
+                let geometry = &answer
+                    .curves
+                    .iter()
+                    .find(|c| c.id == p.curve)
+                    .expect("curve")
+                    .geometry;
+                let q = stored_coordinate(geometry, p.at).expect("same point");
+                assert!((q.x - x).hypot(q.y - y) < 1e-7, "{p} solved to {q:?}");
+            }
+        }
+        Ok(())
     }
 
     #[test]

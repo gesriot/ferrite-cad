@@ -16,6 +16,11 @@ change. Each point reference gives a `curve` UUID and an `at` selector. A line h
 segment reference has two point references, `from` and `to`. A numeric field
 has `value` and `unit`.
 
+On a spline, the CLI names any interpolation point with
+`{"curve":"<curve UUID>","at":{"spline_point":"<point UUID>"}}`.
+Use the same form at the ends. A spline can supply a point for a rule.
+Point on curve cannot use it as the target.
+
 Both the window and CLI accept `start`, `end` and `center` on an arc. The ends follow the
 stored angles in both directions. A solve that reverses the sweep, collapses the
 radius or arc length to the linear tolerance or below, or reaches a full turn

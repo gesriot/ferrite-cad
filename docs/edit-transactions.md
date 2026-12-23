@@ -53,6 +53,19 @@ Curve geometry keeps its kind. `set_construction` switches the saved flag and
 take their final value. Setting a construction or suppression flag to the saved
 value adds no content change.
 
+For a `spline`, send `closed` and the ordered `points` in the geometry.
+Each point has an `id` and an `at` with lengths `x` and `y`. For example,
+one point may be written as
+
+```json
+{"id":"<point UUID>","at":{"x":{"value":2,"unit":"mm"},"y":{"value":4,"unit":"mm"}}}
+```
+
+To insert, move or remove points, send the complete new array with
+`set_curve_geometry`. Keep each surviving point's UUID. A closed curve
+needs three distinct points. Leave out the repeated first point. See
+[ADR 0037](decisions/0037-sketch-splines.md) for the exact interpolation.
+
 For example, put these four changes into an existing empty sketch. The stored
 directions and order need not follow the loop. Substitute five UUIDs.
 

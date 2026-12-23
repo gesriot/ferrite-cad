@@ -72,6 +72,20 @@ pub fn sketch_drawing(presentation: &SketchPresentation) -> Result<SketchDrawing
             SketchStyle::Model
         };
         match curve.geometry() {
+            SketchGeometry::Spline { points, closed, .. } => {
+                let coords: Vec<_> = points.iter().map(|p| p.at).collect();
+                let curve = ferritecad_document::CubicSpline::interpolate(
+                    &coords,
+                    *closed,
+                    ferritecad_types::Tolerance::DEFAULT_LINEAR,
+                )?;
+                let stroke = curve
+                    .polyline(0.001)
+                    .into_iter()
+                    .map(|p| world(&plane, p.x, p.y))
+                    .collect::<Result<Vec<_>>>()?;
+                builder.stroke(style, &stroke)?;
+            }
             SketchGeometry::Point { at } => {
                 builder.point(style, world(&plane, at.x, at.y)?)?;
             }
