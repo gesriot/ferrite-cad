@@ -1947,7 +1947,9 @@ FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *plane
     pipe.SetIsBuildHistory(true);
     pipe.SetMode(frame.Direction());
     pipe.SetTolerance(1.e-9, 1.e-9, 1.e-9);
-    pipe.SetMaxSegments(256);
+    // The limit applies to one path curve. A long spline needs several
+    // segments for each of its spans. Every pole is a record in path_count.
+    pipe.SetMaxSegments(static_cast<Standard_Integer>(std::max<size_t>(256, 32 * path_count)));
     pipe.SetMaxDegree(14);
     pipe.Add(wires.front(), first, false, false);
     Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);

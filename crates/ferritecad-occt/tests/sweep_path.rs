@@ -127,64 +127,77 @@ fn clamped_spline_path() -> Result<()> {
     {
         return Ok(());
     }
-    let mut rail = bend(10.);
-    rail.curves.truncate(1);
-    let points = [(0., 10.), (-1., 17.), (-5., 25.), (-6., 32.)]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (x, y))| SplinePoint {
-            id: curve(30 + i),
-            at: Point2 { x, y },
-        })
+    // Forty points need more segments along one face than four.
+    let short = vec![(0., 10.), (-1., 17.), (-5., 25.), (-6., 32.)];
+    let long = (0..40)
+        .map(f64::from)
+        .map(|i| (5. * (0.5 * i).sin(), 10. + 4. * i))
         .collect();
-    rail.curves.push(SketchCurve {
-        id: curve(11),
-        construction: false,
-        geometry: SketchGeometry::Spline {
-            points,
-            closed: false,
-        },
-    });
-    rail.constraints.push(SketchConstraint {
-        id: curve(50),
-        rule: SketchConstraintRule::Tangent(SketchTangency::SplineEnd {
-            spline: SketchPointRef::new(curve(11), SketchPointSelector::SplinePoint(curve(30))),
-            neighbour: SketchPointRef::new(curve(10), SketchPointSelector::End),
-        }),
-    });
-    let fit = rail.curves[1].fit_spline(&rail.curves, &rail.constraints, 1e-7)?;
-    let ferritecad_kernel::SegmentGeometry::Spline(s) =
-        ferritecad_eval::fitted_spline_geometry(&fit, false)?
-    else {
-        unreachable!()
-    };
-    // Integrate |C'| with a composite midpoint rule on each cubic.
-    let mut distance = 10.;
-    for [a, b, c, d] in s.spans {
-        let n = 16384;
-        for i in 0..n {
-            let t = (i as f64 + 0.5) / n as f64;
-            let speed = |a, b, c, d| {
-                3. * ((b - a) * (1. - t) * (1. - t) + 2. * t * (1. - t) * (c - b) + t * t * (d - c))
-            };
-            let dx: f64 = speed(a.x, b.x, c.x, d.x);
-            distance += dx.hypot(speed(a.y, b.y, c.y, d.y)) / n as f64;
+    for path in [short, long] {
+        let mut rail = bend(10.);
+        rail.curves.truncate(1);
+        let points = path
+            .into_iter()
+            .enumerate()
+            .map(|(i, (x, y))| SplinePoint {
+                id: curve(200 + i),
+                at: Point2 { x, y },
+            })
+            .collect();
+        rail.curves.push(SketchCurve {
+            id: curve(11),
+            construction: false,
+            geometry: SketchGeometry::Spline {
+                points,
+                closed: false,
+            },
+        });
+        rail.constraints.push(SketchConstraint {
+            id: curve(50),
+            rule: SketchConstraintRule::Tangent(SketchTangency::SplineEnd {
+                spline: SketchPointRef::new(
+                    curve(11),
+                    SketchPointSelector::SplinePoint(curve(200)),
+                ),
+                neighbour: SketchPointRef::new(curve(10), SketchPointSelector::End),
+            }),
+        });
+        let fit = rail.curves[1].fit_spline(&rail.curves, &rail.constraints, 1e-7)?;
+        let ferritecad_kernel::SegmentGeometry::Spline(s) =
+            ferritecad_eval::fitted_spline_geometry(&fit, false)?
+        else {
+            unreachable!()
+        };
+        // Integrate |C'| with a composite midpoint rule on each cubic.
+        let mut distance = 10.;
+        for [a, b, c, d] in s.spans {
+            let n = 16384;
+            for i in 0..n {
+                let t = (i as f64 + 0.5) / n as f64;
+                let speed = |a, b, c, d| {
+                    3. * ((b - a) * (1. - t) * (1. - t)
+                        + 2. * t * (1. - t) * (c - b)
+                        + t * t * (d - c))
+                };
+                let dx: f64 = speed(a.x, b.x, c.x, d.x);
+                distance += dx.hypot(speed(a.y, b.y, c.y, d.y)) / n as f64;
+            }
         }
+        let tmp = tempfile::tempdir()?;
+        let mut doc = base(
+            &tmp.path().join("spline.fcad"),
+            square(0.)?,
+            rail,
+            Transform::IDENTITY,
+        )?;
+        doc.write_changes(&[sweep(SolidOperation::NewBody, false)])?;
+        let mut k = OcctKernel::new()?;
+        let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+        verify(&b, &mut k, 4. * distance, 10)?;
+        let area = k.sweep_area(b.shape(id(7)).expect("body"))?;
+        assert!((area - (8. * distance + 8.)).abs() < area * 1e-7);
+        b.release_all(&mut k);
     }
-    let tmp = tempfile::tempdir()?;
-    let mut doc = base(
-        &tmp.path().join("spline.fcad"),
-        square(0.)?,
-        rail,
-        Transform::IDENTITY,
-    )?;
-    doc.write_changes(&[sweep(SolidOperation::NewBody, false)])?;
-    let mut k = OcctKernel::new()?;
-    let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
-    verify(&b, &mut k, 4. * distance, 10)?;
-    let area = k.sweep_area(b.shape(id(7)).expect("body"))?;
-    assert!((area - (8. * distance + 8.)).abs() < area * 1e-7);
-    b.release_all(&mut k);
     Ok(())
 }
 
