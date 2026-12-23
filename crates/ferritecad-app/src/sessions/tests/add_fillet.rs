@@ -221,7 +221,7 @@ fn gate(name: &str) {
     // Dirty base: height, then the left wall's two vertices.
     let ph = root.path().join("peer-height.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &base.to_string(),
             "extrude_distance",
             "9.25",
@@ -879,7 +879,7 @@ fn compare_gui(root: &Path) {
     let body = target.body;
     let height = tmp.path().join("height.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &target.base_feature.to_string(),
             "extrude_distance",
             "9.25",

@@ -931,7 +931,7 @@ pub(crate) mod tests {
 
         let ui = root.path().join("worker.fcad");
         request.destination = ui.clone();
-        assert!(crate::apply_tests::apply_and_save(request));
+        assert!(crate::tests::apply::apply_and_save(request));
         assert!(e.active(), "the form waits for the new picture");
         let input = root.path().join("request.json");
         std::fs::write(
@@ -1018,7 +1018,7 @@ pub(crate) mod tests {
         assert_eq!(request.changes[0].object(), feature);
         let ui = root.path().join("worker.fcad");
         request.destination = ui.clone();
-        assert!(crate::apply_tests::apply_and_save(request));
+        assert!(crate::tests::apply::apply_and_save(request));
         assert!(e.active(), "the form waits for the new picture");
         let input = root.path().join("request.json");
         std::fs::write(&input, format!(r#"{{"request_version":1,"changes":[{{"kind":"set_expression","object":"{feature}","slot":{{"kind":"fillet_radius"}},"value":4.8125,"unit":"mm"}}]}}"#)).expect("input");

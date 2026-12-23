@@ -1141,7 +1141,7 @@ fn native_drafts_of_two_models_apply_after_returning_and_save_like_the_command_l
     // The command line does the same three things to the untouched files.
     let a_height = user.join("a-height.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &feature.to_string(),
             "extrude_distance",
             "9.5",
@@ -1459,7 +1459,7 @@ fn compare_drafts_with_controls(root: &Path) {
             let reading = crate::sketch_facts::read(&a_peer).expect("peer");
             let applied = work.path().join("a-30.fcad");
             {
-                let request = crate::apply_tests::expression_request(
+                let request = crate::tests::apply::expression_request(
                     &ferritecad_fixtures::expression_slot(
                         &reading,
                         ferritecad_document::ExpressionSlot::ExtrudeDistance,

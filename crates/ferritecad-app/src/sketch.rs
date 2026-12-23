@@ -931,7 +931,7 @@ pub(crate) mod tests {
             if occupied {
                 std::fs::write(&request.destination, b"keep").expect("sentinel");
             }
-            assert_eq!(crate::apply_tests::apply_and_save(request), !occupied);
+            assert_eq!(crate::tests::apply::apply_and_save(request), !occupied);
             if occupied {
                 assert_eq!(
                     std::fs::read(root.path().join("occupied.fcad")).expect("sentinel"),

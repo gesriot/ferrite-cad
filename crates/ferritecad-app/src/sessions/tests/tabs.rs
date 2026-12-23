@@ -1263,7 +1263,7 @@ fn native_two_tabs_alternate_applies_undo_restore_exports_and_saves_like_the_com
     let a_version = crate::sketch_facts::read(&a_file).expect("a").version;
     let a_peer = user.join("a-peer.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &a_feature.to_string(),
             "extrude_distance",
             "26",
@@ -1526,7 +1526,7 @@ fn peers_with_circle(
     let reading = crate::sketch_facts::read(&a).expect("a");
     let a_peer = work.join("a-peer.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &reading,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,

@@ -398,7 +398,7 @@ fn analytic_gate(
     let peer1 = root.join("peer-height.fcad");
     let peer2 = root.join("peer-geometry.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &feature.to_string(),
             "extrude_distance",
             &numbers.height.to_string(),

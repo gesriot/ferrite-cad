@@ -355,7 +355,7 @@ fn gate(count: usize, height: bool, name: &str) {
         apply_native(&mut s, selected(&opened, 0).base_feature, 15.25);
         let out = root.path().join("peer-height.fcad");
         {
-            let request = crate::apply_tests::expression_request(
+            let request = crate::tests::apply::expression_request(
                 &selected(&opened, 0).base_feature.to_string(),
                 "extrude_distance",
                 "15.25",
@@ -878,7 +878,7 @@ fn native_compare_real_cut_gui_artifacts_with_negative_controls() {
     let reading = crate::sketch_facts::read(&source).expect("reading");
     let height = tmp.path().join("height.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &selected(&reading, 0).base_feature.to_string(),
             "extrude_distance",
             "15.25",

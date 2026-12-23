@@ -27,9 +27,6 @@
 //! its own thread and comes back as one more event. The window opens on an
 //! empty scene and gains the model when the model is ready.
 
-#[cfg(test)]
-#[allow(clippy::panic)]
-mod apply_tests;
 mod chamfers;
 mod checkpoints;
 mod creates;
@@ -3813,7 +3810,7 @@ impl App {
             &self.restores,
             path,
         ) {
-            self.read_document(path);
+            self.open(path);
         }
     }
 
@@ -3826,7 +3823,7 @@ impl App {
             &mut self.input,
             &self.restores,
         ) {
-            self.read_document(path);
+            self.open(path);
         }
     }
 
@@ -3840,7 +3837,7 @@ impl App {
             &mut self.input,
             &self.restores,
         ) {
-            self.read_document(path);
+            self.open(path);
         }
     }
 
@@ -4874,7 +4871,7 @@ impl App {
     /// Whatever was being read is abandoned. The reading that replaces it is
     /// the only one whose answer can reach the screen, however the two
     /// readings finish relative to each other.
-    fn read_document(&mut self, path: PathBuf) {
+    fn open(&mut self, path: PathBuf) {
         // §30O: a file that is open already (by any name) is shown in its tab, not
         // opened a second time as a competing writer. Other copies are other tabs.
         match self.tabs.opening(&self.sessions, &path) {
@@ -5839,6 +5836,7 @@ mod transaction_tests;
 #[cfg(test)]
 #[allow(clippy::panic, reason = "a gate that cannot fail is not a gate")]
 mod tests {
+    pub(crate) mod apply;
     use std::time::Duration;
 
     use ferritecad_kernel::TessellationParams;
