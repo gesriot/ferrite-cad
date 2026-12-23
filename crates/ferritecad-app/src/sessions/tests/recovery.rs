@@ -756,7 +756,7 @@ fn compare_gui(root: &Path) {
     let opened = crate::sketch_facts::read(&source).expect("reading");
     let peer = work.path().join("peer.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &opened,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,

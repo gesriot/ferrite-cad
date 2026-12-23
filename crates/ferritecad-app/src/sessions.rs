@@ -2670,7 +2670,7 @@ pub(crate) mod tests {
         // reach: the old `edit with extrude_distance`, unchanged.
         let peer = root.join("cli-edit.fcad");
         {
-            let request = crate::apply_tests::expression_request(
+            let request = crate::tests::apply::expression_request(
                 &feature.to_string(),
                 "extrude_distance",
                 &height.to_string(),
@@ -2880,7 +2880,7 @@ pub(crate) mod tests {
         let peer1 = root.join("peer-height.fcad");
         let peer2 = root.join("peer-vertices.fcad");
         {
-            let request = crate::apply_tests::expression_request(
+            let request = crate::tests::apply::expression_request(
                 &feature.to_string(),
                 "extrude_distance",
                 &height.to_string(),
@@ -3542,7 +3542,7 @@ pub(crate) mod tests {
         let peer1 = root.join("peer-height.fcad");
         let peer2 = root.join("peer-constraints.fcad");
         {
-            let request = crate::apply_tests::expression_request(
+            let request = crate::tests::apply::expression_request(
                 &feature.to_string(),
                 "extrude_distance",
                 &height.to_string(),

@@ -968,7 +968,7 @@ fn compare_new_outputs(root: &Path) {
     let reading = crate::sketch_facts::read(&origin).expect("origin");
     let peer = peer_root.path().join("edited.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &reading,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,

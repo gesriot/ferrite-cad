@@ -1158,7 +1158,7 @@ fn recovered_peer(inputs: &Path, work: &Path) -> PathBuf {
     let reading = crate::sketch_facts::read(&plate).expect("plate");
     let peer = work.join("c-peer.fcad");
     {
-        let request = crate::apply_tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &reading,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,
