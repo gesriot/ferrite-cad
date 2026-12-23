@@ -52,6 +52,10 @@ pub(super) fn projected(
     geometry: &SketchGeometry,
 ) -> Vec<[f64; 2]> {
     let points = match geometry {
+        SketchGeometry::Spline { points, closed } => {
+            let positions: Vec<_> = points.iter().map(|p| p.at).collect();
+            super::spline::stroke(&positions, *closed)
+        }
         SketchGeometry::Point { at } => vec![*at],
         SketchGeometry::Line { start, end } => vec![*start, *end],
         SketchGeometry::Circle { center, radius } => {

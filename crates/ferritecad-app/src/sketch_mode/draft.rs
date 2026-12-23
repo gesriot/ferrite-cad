@@ -73,6 +73,7 @@ pub(super) enum Tool {
     Rectangle,
     ThreePointArc,
     CenterArc,
+    Spline,
     Trim,
     Extend,
     Offset,
@@ -88,6 +89,7 @@ impl Tool {
             Self::Rectangle => "Rectangle",
             Self::ThreePointArc => "3-point arc",
             Self::CenterArc => "Center arc",
+            Self::Spline => "Spline",
             Self::Trim => "Trim",
             Self::Extend => "Extend",
             Self::Offset => "Offset",
@@ -123,8 +125,9 @@ fn polyline_joints(
     joints
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Pending {
+    Spline(Vec<Point2>),
     Line {
         first: Point2,
         last: Point2,
@@ -219,6 +222,12 @@ impl Draft {
     }
 
     pub fn history(&mut self, undo: bool) {
+        if matches!(self.pending, Some(Pending::Spline(_))) {
+            if undo {
+                self.back_point();
+            }
+            return;
+        }
         let (from, to) = if undo {
             (&mut self.undo, &mut self.redo)
         } else {
@@ -237,7 +246,7 @@ impl Draft {
         }
     }
 
-    fn add(&mut self, geometry: SketchGeometry) {
+    pub(super) fn add(&mut self, geometry: SketchGeometry) {
         self.begin_step();
         self.state.curves.push(SketchCurve {
             id: StableEntityId::new(),
@@ -249,6 +258,7 @@ impl Draft {
     pub fn click(&mut self, point: Point2) {
         match self.tool {
             Tool::Select | Tool::Trim | Tool::Extend | Tool::Offset => {}
+            Tool::Spline => self.spline_click(point),
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
             Tool::Line => match self.pending {
                 Some(Pending::Line { first, last, sides }) => {
@@ -326,6 +336,10 @@ impl Draft {
     }
 
     pub fn delete(&mut self) {
+        if self.selected_spline_point().is_some() {
+            self.edit_spline_point(false);
+            return;
+        }
         let selected = &self.state.selected;
         let mut next = self.state.clone();
         next.curves
@@ -490,6 +504,10 @@ impl Draft {
                     return false;
                 }
             }
+        }
+        if let Err(error) = super::spline::check(&next.curves) {
+            self.refused(error);
+            return false;
         }
         self.undo.push(std::mem::replace(&mut self.state, next));
         self.redo.clear();

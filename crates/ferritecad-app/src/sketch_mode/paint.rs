@@ -91,6 +91,13 @@ impl Editor {
             } else {
                 SKETCH_STROKE_PIXELS
             };
+            if let SketchGeometry::Spline { points, .. } = &curve.geometry {
+                for p in points {
+                    if let Some(pos) = geometry::screen(camera, plane, p.at) {
+                        painter.circle_filled(at(pos), 3.0, colour(rgb));
+                    }
+                }
+            }
             draw(&curve.geometry, colour(rgb), width);
         }
         for curve in self.offset_tool.preview() {
@@ -249,7 +256,32 @@ impl Editor {
                 painter.galley(area.min + egui::vec2(8., 6.), text, egui::Color32::WHITE);
             }
         }
-        if let (Some(pending), Some(cursor)) = (draft.pending, self.cursor) {
+        if let Some(Pending::Spline(points)) = &draft.pending {
+            let mut next = points.clone();
+            let closed = points.len() >= 3 && self.cursor.as_ref() == points.first();
+            if let Some(cursor) = self.cursor
+                && !closed
+                && Some(&cursor) != points.last()
+            {
+                next.push(cursor);
+            }
+            let rgb = colour(SKETCH_SELECTED_COLOUR);
+            let line: Vec<_> = super::spline::stroke(&next, closed)
+                .into_iter()
+                .filter_map(project)
+                .collect();
+            if line.len() > 1 {
+                painter.add(egui::Shape::line(line, egui::Stroke::new(1.5, rgb)));
+            }
+            for (i, pos) in points.iter().copied().enumerate() {
+                if let Some(p) = project(pos) {
+                    painter.circle_filled(p, 3., rgb);
+                    if i == 0 && points.len() >= 3 {
+                        painter.circle_stroke(p, 6., egui::Stroke::new(1., rgb));
+                    }
+                }
+            }
+        } else if let (Some(pending), Some(cursor)) = (draft.pending.clone(), self.cursor) {
             let preview = |g| {
                 draw(
                     &g,
@@ -258,6 +290,7 @@ impl Editor {
                 )
             };
             match pending {
+                Pending::Spline(_) => unreachable!("painted separately"),
                 Pending::Line { last: start, .. }
                 | Pending::Arc {
                     first: start,

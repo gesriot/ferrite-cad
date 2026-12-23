@@ -591,3 +591,4 @@ mod trimming;
 
 mod offset;
 mod point_line_distance;
+mod splines;

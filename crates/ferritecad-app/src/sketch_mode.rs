@@ -14,6 +14,7 @@ mod prediction;
 mod rules;
 mod shapes;
 mod snapping;
+mod spline;
 mod support;
 #[cfg(test)]
 pub(crate) use integration::apply_viewport_input;
@@ -306,6 +307,7 @@ impl Editor {
             &self.labels,
         );
         let pending = match draft.pending {
+            Some(Pending::Spline(ref points)) => points.clone(),
             Some(Pending::Line { first, last, .. }) => vec![first, last],
             Some(Pending::Circle(center) | Pending::Rectangle(center)) => vec![center],
             Some(Pending::Arc { first, second }) => std::iter::once(first).chain(second).collect(),
@@ -317,8 +319,8 @@ impl Editor {
             plane,
             at,
         );
-        let anchor = match (draft.tool, draft.pending) {
-            (Tool::Line, Some(Pending::Line { last, .. })) => Some(last),
+        let anchor = match (draft.tool, &draft.pending) {
+            (Tool::Line, Some(Pending::Line { last, .. })) => Some(*last),
             _ => None,
         };
         let (point, snapped) = self.snapping.resolve(point, object, anchor, camera, plane);
@@ -376,7 +378,7 @@ impl Editor {
                 ui.label(format!("Plane: {}", draft.planes[draft.plane].name));
             }
             ui.horizontal_wrapped(|ui| {
-                // Keep both tool rows and the selected rule's details visible at 768 pt.
+                // Keep the tool rows and the selected rule's details visible at 768 pt.
                 ui.spacing_mut().item_spacing.x = 4.;
                 ui.spacing_mut().button_padding.x = 2.;
                 for tool in [
@@ -390,7 +392,18 @@ impl Editor {
                     Tool::Trim,
                     Tool::Extend,
                     Tool::Offset,
+                    Tool::Spline,
                 ] {
+                    if matches!(tool, Tool::Trim | Tool::Extend | Tool::Offset)
+                        && draft.selected_spline()
+                    {
+                        ui.add_enabled(false, egui::Button::selectable(false, tool.label()))
+                            .on_disabled_hover_text(format!(
+                                "{} cannot use a spline. Clear the selection to edit other curves.",
+                                tool.label()
+                            ));
+                        continue;
+                    }
                     if tool == Tool::Offset && !ferritecad_eval::solver_available() {
                         ui.add_enabled(false, egui::Button::selectable(false, tool.label()))
                             .on_disabled_hover_text("Offset needs a sketch solver.");
@@ -403,12 +416,15 @@ impl Editor {
                         self.highlight = None;
                         self.offset_tool.reset();
                         self.status.clear();
-                        if tool == Tool::Offset {
+                        if matches!(tool, Tool::Offset | Tool::Spline) {
                             draft.state.selected.clear();
                         }
                         draft.pending = None;
                         draft.clear_message();
                     }
+                }
+                if draft.tool == Tool::Select {
+                    draft.spline_point_panel(ui);
                 }
             });
             ui.horizontal(|ui| {
@@ -429,7 +445,12 @@ impl Editor {
                         }
                     });
             });
-            let placing = if draft.tool == Tool::Offset {
+            let placing = if draft.tool == Tool::Spline {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                draft.spline_panel(ui, panel_enabled);
+                draft.pending.is_some()
+            } else if draft.tool == Tool::Offset {
                 self.rectangle_fields = None;
                 self.value_field = None;
                 self.offset_tool.panel(ui, draft)
@@ -451,11 +472,22 @@ impl Editor {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(
-                        !draft.state.selected.is_empty(),
-                        egui::Button::new("Delete"),
+                // Keep Undo and Redo in place when a spline point is deselected.
+                let mut delete = egui::Button::new(if draft.selected_spline_point().is_some() {
+                    "Delete point"
+                } else {
+                    "Delete"
+                });
+                if draft.state.curves.iter().any(|c| {
+                    matches!(
+                        c.geometry,
+                        ferritecad_document::SketchGeometry::Spline { .. }
                     )
+                }) {
+                    delete = delete.min_size(egui::vec2(82., 0.));
+                }
+                if ui
+                    .add_enabled(!draft.state.selected.is_empty(), delete)
                     .clicked()
                 {
                     self.offset_tool.reset();
@@ -472,7 +504,10 @@ impl Editor {
                     draft.toggle();
                 }
                 if ui
-                    .add_enabled(!draft.undo.is_empty(), egui::Button::new("Undo"))
+                    .add_enabled(
+                        !draft.undo.is_empty() || matches!(draft.pending, Some(Pending::Spline(_))),
+                        egui::Button::new("Undo"),
+                    )
                     .clicked()
                 {
                     self.offset_tool.reset();
@@ -480,7 +515,11 @@ impl Editor {
                     draft.history(true);
                 }
                 if ui
-                    .add_enabled(!draft.redo.is_empty(), egui::Button::new("Redo"))
+                    .add_enabled(
+                        !draft.redo.is_empty()
+                            && !matches!(draft.pending, Some(Pending::Spline(_))),
+                        egui::Button::new("Redo"),
+                    )
                     .clicked()
                 {
                     self.offset_tool.reset();

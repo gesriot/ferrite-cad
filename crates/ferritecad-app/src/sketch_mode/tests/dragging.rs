@@ -779,3 +779,76 @@ fn rejected_parallel_probe_marks_the_rule_and_both_lines() {
     }
     assert!(draft.changes().expect("unchanged").is_empty());
 }
+
+#[test]
+fn constrained_spline_drag_and_insertion_keep_the_same_internal_handle() {
+    if !native() {
+        return;
+    }
+    let points: Vec<_> = [point(-10., 0.), point(0., 0.), point(10., 8.)]
+        .into_iter()
+        .map(|at| ferritecad_document::SplinePoint {
+            id: StableEntityId::new(),
+            at,
+        })
+        .collect();
+    let spline = curve(SketchGeometry::Spline {
+        points: points.clone(),
+        closed: false,
+    });
+    let handle = |i: usize| SketchPointRef::new(spline.id, S::SplinePoint(points[i].id));
+    let (a, b) = (handle(0), handle(1));
+    let (_, _, _, mut rules) = horizontal();
+    if let Rule::Fixed { point, .. } = &mut rules[0] {
+        *point = a;
+    }
+    rules[1] = Rule::Horizontal { a, b };
+    let (_f, mut w, mut ui) = fixture(vec![spline], rules, Drawn::Native);
+    press(&mut w, points[1].at);
+    let actual = movement(&mut w, point(3., 4.));
+    frame(&mut w);
+    release(&mut w);
+    near(at(&w, b), point(actual.x, 0.));
+    near(at(&w, a), points[0].at);
+    ui.press(&mut w, "Undo", true);
+    near(at(&w, b), points[1].at);
+    super::window::click(&mut w, points[1].at, false);
+    ui.press(&mut w, "Delete point", false);
+    assert!(d(&w).message.contains("before deleting"));
+    assert!(d(&w).undo.is_empty());
+    super::window::click(&mut w, points[0].at, false);
+    ui.press(&mut w, "Insert after", false);
+    near(at(&w, b), points[1].at);
+    let request = finish(&mut w, &mut ui);
+    assert!(request.changes.iter().any(|c| matches!(c,EditChange::SetCurveGeometry{geometry:SketchGeometry::Spline{points,..},..} if points.len()==4 && S::SplinePoint(points[2].id)==b.at)));
+    super::tools::parity(&mut w, request);
+}
+
+#[test]
+fn free_spline_drag_refuses_a_collapsed_span_and_undo_restores_the_same_ids() {
+    let points: Vec<_> = [point(-8., 0.), point(0., 6.), point(8., 0.)]
+        .into_iter()
+        .map(|at| ferritecad_document::SplinePoint {
+            id: StableEntityId::new(),
+            at,
+        })
+        .collect();
+    let stroke = curve(SketchGeometry::Spline {
+        points: points.clone(),
+        closed: false,
+    });
+    let handle = SketchPointRef::new(stroke.id, S::SplinePoint(points[1].id));
+    let (_f, mut w, mut ui) = fixture(vec![stroke], vec![], Drawn::Mock);
+    press(&mut w, points[1].at);
+    movement(&mut w, points[0].at);
+    release(&mut w);
+    assert!(d(&w).message.contains("distinct"), "{}", d(&w).message);
+    near(at(&w, handle), points[1].at);
+    assert!(d(&w).undo.is_empty());
+    press(&mut w, points[1].at);
+    let actual = movement(&mut w, point(3., 7.));
+    release(&mut w);
+    near(at(&w, handle), actual);
+    ui.press(&mut w, "Undo", true);
+    near(at(&w, handle), points[1].at);
+}

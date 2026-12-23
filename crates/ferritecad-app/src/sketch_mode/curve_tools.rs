@@ -23,6 +23,14 @@ impl Draft {
     ) -> Result<Option<SketchGeometry>, String> {
         let sketch = self.sketch;
         let eps = Tolerance::default().linear();
+        if self
+            .state
+            .curves
+            .iter()
+            .any(|c| c.id == curve && matches!(c.geometry, SketchGeometry::Spline { .. }))
+        {
+            return Err(format!("{} cannot use a spline.", self.tool.label()));
+        }
         let (point, end) = self
             .state
             .curves

@@ -381,7 +381,7 @@ fn pending_finish_blocks_shortcuts_and_viewport_edits_until_publication() {
             d.undo.clone(),
             d.redo.clone(),
             d.tool,
-            d.pending,
+            d.pending.clone(),
         )
     };
     let radius = snapshot(&w).0.constraints[0].clone();

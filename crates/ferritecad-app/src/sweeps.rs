@@ -62,6 +62,7 @@ struct Form {
     heading: String,
     links: Option<(Option<String>, String)>,
     profiles: Vec<loft::Profile>,
+    has_spline: bool,
     axes: Vec<(RevolveAxis, String)>,
     bodies: Vec<Body>,
     draft: Draft,
@@ -147,6 +148,7 @@ impl Editor {
                     object.name.as_deref().unwrap_or("Unnamed")
                 )
             },
+            has_spline: request::has_spline(presentation),
             axes: if kind == Kind::Loft {
                 Vec::new()
             } else {
@@ -177,8 +179,8 @@ impl Editor {
         let Some(draft) = Draft::edit(object, row.1) else {
             return false;
         };
-        let (profile, axes) = if draft.kind == Kind::Loft {
-            (None, Vec::new())
+        let (profile, axes, has_spline) = if draft.kind == Kind::Loft {
+            (None, Vec::new(), false)
         } else {
             let Some(presentation) = accepted.presentation(source, draft.sketch) else {
                 return false;
@@ -189,6 +191,7 @@ impl Editor {
             (
                 Some(format!("Profile: {}", object_label(profile))),
                 request::axes(presentation),
+                request::has_spline(presentation),
             )
         };
         let body = row
@@ -204,6 +207,7 @@ impl Editor {
             profiles: loft::choices(source, draft.kind),
             links: Some((profile, format!("Body: {body}"))),
             axes,
+            has_spline,
             bodies: Vec::new(),
             draft,
             problem: String::new(),
@@ -293,6 +297,10 @@ impl Editor {
                     .show_ui(ui, |ui| {
                         for (axis, label) in &form.axes {
                             ui.selectable_value(&mut draft.axis, *axis, label);
+                        }
+                        if form.has_spline {
+                            ui.add_enabled(false, egui::Button::selectable(false, "Spline"))
+                                .on_disabled_hover_text("A spline cannot be an axis. Choose a straight line or a sketch axis.");
                         }
                     });
             }

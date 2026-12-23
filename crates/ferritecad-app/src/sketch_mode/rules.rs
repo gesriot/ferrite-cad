@@ -30,6 +30,10 @@ impl Selection {
 pub(super) fn handles(curve: &SketchCurve) -> Vec<(P, Point2)> {
     let at = |s, p| (P::new(curve.id, s), p);
     match curve.geometry {
+        G::Spline { ref points, .. } => points
+            .iter()
+            .map(|p| at(S::SplinePoint(p.id), p.at))
+            .collect(),
         G::Line { start, end } => vec![at(S::Start, start), at(S::End, end)],
         G::Point { at: p } => vec![at(S::At, p)],
         G::Circle { center, .. } => vec![at(S::Center, center)],
@@ -153,6 +157,30 @@ impl Button {
     ) -> Result<Rule, String> {
         if !available {
             return Err(NO_SOLVER.into());
+        }
+        if self == Self::Tangent
+            && selection.iter().any(|s| {
+                matches!(
+                    s,
+                    Selection::Point(P {
+                        at: S::SplinePoint(_),
+                        ..
+                    })
+                ) || curves
+                    .iter()
+                    .any(|c| s.whole() == Some(c.id) && matches!(c.geometry, G::Spline { .. }))
+            })
+        {
+            return Err("Tangent cannot use a spline.".into());
+        }
+        if self == Self::PointOnCurve
+            && selection.iter().any(|s| {
+                curves
+                    .iter()
+                    .any(|c| s.whole() == Some(c.id) && matches!(c.geometry, G::Spline { .. }))
+            })
+        {
+            return Err("Point on curve needs a line, circle or arc as its target.".into());
         }
         let line = |id| {
             let c = curves.iter().find(|c| c.id == id)?;

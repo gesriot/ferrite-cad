@@ -484,6 +484,13 @@ pub(super) fn object_label(object: &ObjectRecord) -> String {
     )
 }
 
+pub(super) fn has_spline(presentation: &SketchPresentation) -> bool {
+    presentation
+        .curves()
+        .iter()
+        .any(|c| matches!(c.geometry(), SketchGeometry::Spline { .. }))
+}
+
 pub(super) fn axes(presentation: &SketchPresentation) -> Vec<(RevolveAxis, String)> {
     let mut axes = vec![
         (RevolveAxis::SketchX, "Sketch X".into()),

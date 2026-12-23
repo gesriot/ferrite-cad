@@ -130,6 +130,18 @@ impl Gesture {
                 use SketchGeometry as G;
                 use SketchPointSelector as S;
                 match (&mut curve.geometry, selector) {
+                    (G::Spline { points, closed }, Some(S::SplinePoint(id))) => {
+                        let Some(index) = points.iter().position(|p| p.id == id) else {
+                            return;
+                        };
+                        let previous = points[index].at;
+                        points[index].at = target;
+                        if let Err(error) = super::spline::validate(points, *closed) {
+                            points[index].at = previous;
+                            draft.refused(error);
+                            return;
+                        }
+                    }
                     (G::Line { start, .. }, Some(S::Start)) => *start = target,
                     (G::Line { end, .. }, Some(S::End)) => *end = target,
                     (G::Circle { center, .. }, Some(S::Center)) => *center = target,
@@ -165,6 +177,10 @@ impl Gesture {
                 });
                 match super::draft::solve_drawing(&sketch, draft.sketch, &draft.name, draft.units) {
                     Ok(Some((solved, _))) => {
+                        if let Err(error) = super::spline::check(&solved.curves) {
+                            draft.refused(error);
+                            return;
+                        }
                         draft.state.curves = solved.curves;
                         draft.clear_message();
                     }
@@ -177,6 +193,10 @@ impl Gesture {
                 SAMPLES.with(|n| n.set(n.get() + 1));
                 match drag.move_to(target) {
                     Ok(solved) => {
+                        if let Err(error) = super::spline::check(&solved.curves) {
+                            draft.refused(error);
+                            return;
+                        }
                         draft.state.curves = solved.curves;
                         draft.clear_message();
                     }
