@@ -2489,22 +2489,6 @@ fn solved_sketches(words: &[SolveWords]) -> Vec<SolvedSketch<'_>> {
         .collect()
 }
 
-#[cfg(test)]
-fn inspected<'a>(
-    selection: &Selection,
-    catalogue: &'a [CatalogueEntry],
-    identities: &'a [String],
-    faces: &'a [ferritecad_ui::TopologyName<'a>],
-    edges: &'a [ferritecad_ui::TopologyName<'a>],
-    vertices: &'a [ferritecad_ui::TopologyName<'a>],
-    snapshot: &RenderSnapshot,
-) -> Option<Selected<'a>> {
-    let definition = selection.owning_definition(snapshot)?;
-    let entry = catalogue.get(definition)?;
-    let described = describe(entry, identities.get(definition)?);
-    interface_frame::inspect(selection, Some(described), faces, edges, vertices)
-}
-
 /// What the interface should say about a chosen definition.
 ///
 /// The conversion lives here because this is where both halves are known: the
@@ -5824,6 +5808,21 @@ mod tests {
     use ferritecad_viewport::PickId;
 
     use super::*;
+
+    fn inspected<'a>(
+        selection: &Selection,
+        catalogue: &'a [CatalogueEntry],
+        identities: &'a [String],
+        faces: &'a [ferritecad_ui::TopologyName<'a>],
+        edges: &'a [ferritecad_ui::TopologyName<'a>],
+        vertices: &'a [ferritecad_ui::TopologyName<'a>],
+        snapshot: &RenderSnapshot,
+    ) -> Option<Selected<'a>> {
+        let definition = selection.owning_definition(snapshot)?;
+        let entry = catalogue.get(definition)?;
+        let described = describe(entry, identities.get(definition)?);
+        interface_frame::inspect(selection, Some(described), faces, edges, vertices)
+    }
 
     /// A picture with nothing catalogued, for tests that only look at where
     /// the camera ends up.
