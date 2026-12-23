@@ -54,6 +54,9 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_SweptSurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
 #include <BRepBndLib.hxx>
@@ -360,20 +363,33 @@ bool has_free_shapes(const TopoDS_Shape &shape) {
   return false;
 }
 
-double volume_integral(const TopoDS_Shape &shape) {
-  GProp_GProps properties;
-  // The default fixed quadrature can miss entire intervals of a
-  // multi-span cubic. Inspect the B-rep so archives use the same rule.
-  for (TopExp_Explorer it(shape, TopAbs_EDGE); it.More(); it.Next()) {
-    double first, last;
-    const auto curve = BRep_Tool::Curve(TopoDS::Edge(it.Current()), first, last);
+// Intersecting a spline extrusion with oblique planes can replace both
+// end curves. Its side still carries the original cubic as a basis curve.
+bool has_cubic_sweep(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    TopLoc_Location location;
+    auto surface = BRep_Tool::Surface(TopoDS::Face(it.Current()), location);
+    if (auto trim = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface))
+      surface = trim->BasisSurface();
+    const auto swept = Handle(Geom_SweptSurface)::DownCast(surface);
+    if (swept.IsNull()) continue;
+    auto curve = swept->BasisCurve();
+    if (auto trim = Handle(Geom_TrimmedCurve)::DownCast(curve))
+      curve = trim->BasisCurve();
     const auto spline = Handle(Geom_BSplineCurve)::DownCast(curve);
     if (spline.IsNull() || spline->Degree() != 3 || spline->IsRational() ||
         spline->NbKnots() < 3 || spline->Multiplicity(1) != 4) continue;
     bool simple = spline->Multiplicity(spline->NbKnots()) == 4;
     for (int knot = 2; simple && knot < spline->NbKnots(); ++knot)
       simple = spline->Multiplicity(knot) == 1;
-    if (!simple) continue;
+    if (simple) return true;
+  }
+  return false;
+}
+
+double volume_integral(const TopoDS_Shape &shape) {
+  GProp_GProps properties;
+  if (has_cubic_sweep(shape)) {
     if (BRepGProp::VolumePropertiesGK(shape, properties, 1e-11, false, true) < 0.)
       throw std::runtime_error("could not integrate a spline volume");
     return properties.Mass();

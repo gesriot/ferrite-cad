@@ -106,14 +106,8 @@ fn revolving_a_closed_cubic_sweeps_the_area_along_its_centroid() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn closed_cubic_has_one_side_and_preserves_its_volume_through_a_cut() -> Result<()> {
-    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
-        return Ok(());
-    }
-    let mut k = OcctKernel::new()?;
-    let context = OperationContext::default();
-    let curve = segment(
+fn irregular() -> Result<ProfileSegment> {
+    segment(
         &[
             (0., 0.),
             (6., -1.),
@@ -124,7 +118,82 @@ fn closed_cubic_has_one_side_and_preserves_its_volume_through_a_cut() -> Result<
             (-3., 3.),
         ],
         true,
+    )
+}
+
+#[test]
+fn spline_side_keeps_its_volume_when_both_caps_are_cut_obliquely() -> Result<()> {
+    use ferritecad_types::{Point3, Vec3};
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let context = OperationContext::default();
+    let curve = irregular()?;
+    // Clip a tall prism to 3 + x/10 <= z <= 8 + x/10. Neither cap
+    // survives, and the vertical thickness is 5 mm everywhere.
+    let expected = area(&curve) * 5.;
+    let prism = Profile::new(
+        SketchPlane::world_xy(),
+        ProfileLoop::closed_curve(curve)?,
+        vec![],
     )?;
+    let stock = k
+        .extrude(
+            &ExtrudeRequest::new(prism, ExtrudeExtent::blind(12.)?, false),
+            &context,
+        )?
+        .shape;
+    let xz = SketchPlane::new(Point3::new(0., 30., 0.)?, Vec3::X, Vec3::new(0., -1., 0.)?)?;
+    let corners = [(-20., 1.), (20., 5.), (20., 10.), (-20., 6.), (-20., 1.)];
+    let mut edges = vec![];
+    for w in corners.windows(2) {
+        edges.push(ProfileSegment::new(
+            StableEntityId::new(),
+            SegmentGeometry::line(
+                PlanarPoint::new(w[0].0, w[0].1)?,
+                PlanarPoint::new(w[1].0, w[1].1)?,
+            )?,
+        ));
+    }
+    let slab = Profile::new(xz, ProfileLoop::new(edges)?, vec![])?;
+    let clip = k
+        .extrude(
+            &ExtrudeRequest::new(slab, ExtrudeExtent::blind(60.)?, false),
+            &context,
+        )?
+        .shape;
+    let body = k
+        .boolean(
+            &BooleanRequest::new(BooleanKind::Common, stock, clip)?,
+            &context,
+        )?
+        .shape;
+    let (bytes, slots) = k.encode_shape_with(body, &[])?;
+    let (restored, _) = k.decode_shape_with(&bytes, &slots)?;
+    for shape in [body, restored] {
+        k.validate_solids(shape)?;
+        let (count, actual) = k.shape_stats(shape)?;
+        assert_eq!(count, 3);
+        assert!(
+            (actual / expected - 1.).abs() < 1e-7,
+            "{actual} vs {expected}"
+        );
+        k.release(shape);
+    }
+    k.release(clip);
+    k.release(stock);
+    Ok(())
+}
+
+#[test]
+fn closed_cubic_has_one_side_and_preserves_its_volume_through_a_cut() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let context = OperationContext::default();
+    let curve = irregular()?;
     let id = curve.label;
     let extrude = |s| -> Result<_> {
         let profile = Profile::new(
