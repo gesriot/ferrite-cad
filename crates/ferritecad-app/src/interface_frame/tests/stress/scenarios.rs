@@ -283,8 +283,9 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
                 .renderer
                 .release_targets();
             f.settle();
-            // Metal releases window colour and depth, pointer depth and IDs, and staging.
-            assert_eq!(memory::live_resources(), (buffers - 1, textures - 4));
+            // The plain target releases multisample colour, resolved colour and
+            // depth, plus pointer depth, IDs and the staging buffer.
+            assert_eq!(memory::live_resources(), (buffers - 1, textures - 5));
             log.sample(f, "minimised", 0);
         }
         "sketch" => {
