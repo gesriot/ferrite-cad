@@ -6,7 +6,11 @@ use std::f64::consts::FRAC_PI_2;
 
 fn smooth(w: &Window) {
     let state = &d(w).state;
-    let fit = state.curves[0]
+    let fit = state
+        .curves
+        .iter()
+        .find(|c| matches!(c.geometry, SketchGeometry::Spline { .. }))
+        .expect("spline")
         .fit_spline(&state.curves, &state.constraints, 1e-7)
         .expect("fitted stroke");
     let SketchGeometry::Line { start, end } = state.curves[1].geometry else {
@@ -17,7 +21,12 @@ fn smooth(w: &Window) {
         start_angle,
         radius,
         ..
-    } = state.curves[2].geometry
+    } = state
+        .curves
+        .iter()
+        .find(|c| matches!(c.geometry, SketchGeometry::Arc { .. }))
+        .expect("arc")
+        .geometry
     else {
         unreachable!()
     };
@@ -40,6 +49,12 @@ fn spline_tangent_replaces_snaps_survives_drag_and_releases_a_deleted_line() {
     if !native() {
         return;
     }
+    for arc_first in [true, false] {
+        check_joint(arc_first);
+    }
+}
+
+fn check_joint(arc_first: bool) {
     let points = [point(-5., 0.), point(0., 3.), point(5., 0.)].map(|at| SplinePoint {
         id: StableEntityId::new(),
         at,
@@ -61,7 +76,11 @@ fn spline_tangent_replaces_snaps_survives_drag_and_releases_a_deleted_line() {
         (handle(2), SketchPointRef::new(cap.id, S::Start)),
     ];
     let rules = joints.map(|(a, b)| Rule::Coincident { a, b }).to_vec();
-    let (_f, mut w, mut ui) = fixture(vec![stroke, side, cap], rules, Drawn::Native);
+    let mut curves = vec![stroke, side, cap];
+    if arc_first {
+        curves.reverse();
+    }
+    let (_f, mut w, mut ui) = fixture(curves, rules, Drawn::Native);
     for (a, b) in joints {
         let pos = at(&w, a);
         click(&mut w, pos, false);
@@ -69,8 +88,15 @@ fn spline_tangent_replaces_snaps_survives_drag_and_releases_a_deleted_line() {
         let before = d(&w).state.clone();
         ui.press(&mut w, "Tangent", false);
         assert_eq!(d(&w).state.constraints.len(), 2);
-        assert!(d(&w).state.constraints.iter().any(|c| matches!(c.rule,
-            Rule::Tangent(SketchTangency::SplineEnd{spline,neighbour}) if (spline,neighbour)==(a,b))),"{}",d(&w).message);
+        let joint = Rule::Tangent(SketchTangency::SplineEnd {
+            spline: a,
+            neighbour: b,
+        });
+        assert!(
+            d(&w).state.constraints.iter().any(|c| c.rule == joint),
+            "{}",
+            d(&w).message
+        );
         ui.press(&mut w, "Undo", true);
         assert_eq!(d(&w).state, before);
         ui.press(&mut w, "Redo", true);

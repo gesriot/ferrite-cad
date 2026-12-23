@@ -7,7 +7,7 @@ use super::{
 };
 use ferritecad_document::{
     Expression, Point2, Sketch, SketchConstraint, SketchConstraintRule as Rule, SketchGeometry,
-    SketchPointRef, SketchPointSelector,
+    SketchPointRef, SketchPointSelector, SketchTangency,
 };
 use ferritecad_eval::SketchDrag;
 use ferritecad_types::StableEntityId;
@@ -333,13 +333,19 @@ impl Editor {
                     shift,
                     &self.labels,
                 );
+                let joins_spline = |point| {
+                    draft.state.constraints.iter().any(|c| {
+                        matches!(c.rule, Rule::Tangent(SketchTangency::SplineEnd { neighbour, .. })
+                            if neighbour == point)
+                    })
+                };
                 let (handle, anchor, carried) = match hit {
-                    // Arc handles select rule operands on click. They do not own
-                    // a free drag: an arc's endpoints are angles, not XY slots.
+                    // An arc alone has no free XY drag. At a tangent joint the
+                    // spline shares this handle, even if the arc was drawn first.
                     Some(Selection::Point(p))
                         if draft.state.curves.iter().any(|c| {
                             c.id == p.curve && matches!(c.geometry, SketchGeometry::Arc { .. })
-                        }) =>
+                        }) && !joins_spline(p) =>
                     {
                         return false;
                     }
