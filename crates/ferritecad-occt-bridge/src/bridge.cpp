@@ -13,6 +13,7 @@
 #include "step_identity.hpp"
 #include "step_document.hpp"
 #include "next_boundary.hpp"
+#include "spline_mesh.hpp"
 
 #include <XSControl_WorkSession.hxx>
 
@@ -3759,7 +3760,9 @@ FcOcctStatus fc_occt_tessellate(
     }
     // The default context reads CSF_MeshAlgo. An explicit Watson context
     // keeps the same triangulation regardless of the process environment.
-    mesher.Perform(new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson), indicator->Start());
+    Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
+    context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
+    mesher.Perform(context, indicator->Start());
 
     const Standard_Integer mesh_status = mesher.GetStatusFlags();
     if ((mesh_status & IMeshData_UserBreak) != 0 ||
