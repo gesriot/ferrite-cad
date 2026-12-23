@@ -82,7 +82,8 @@ struct Form {
     // None requests a named edge. Keep the last pick while trying another direction.
     direction: Option<Vec3>,
     edge: Option<PickedEntity>,
-    selected: Option<Result<PickedEntity, String>>,
+    picker: crate::edge_selection::Picker,
+    labels: crate::edge_selection::Labels,
     origin: [String; 3],
     reversed: bool,
     count: Number,
@@ -231,30 +232,23 @@ impl Form {
         }
     }
 
-    fn use_edge(&mut self) {
-        match &self.selected {
-            Some(Ok(pick)) => {
-                let mut edge = pick.clone();
-                // Re-selecting the same meaning must not replace its diagnostic UUID.
-                if let Target::Edit { geometry, .. } = self.target
-                    && let PatternGeometry::Linear {
-                        direction: PatternDirection::Edge { reference },
-                        ..
-                    }
-                    | PatternGeometry::Circular {
-                        axis: PatternAxis::Edge { reference },
-                        ..
-                    } = geometry
-                    && edge.reference.meaning == reference.meaning
-                {
-                    edge.reference = reference;
-                }
-                self.edge = Some(edge);
-                self.refusal = None;
+    fn use_edge(&mut self, mut edge: PickedEntity) {
+        // Re-selecting the same meaning must not replace its diagnostic UUID.
+        if let Target::Edit { geometry, .. } = self.target
+            && let PatternGeometry::Linear {
+                direction: PatternDirection::Edge { reference },
+                ..
             }
-            Some(Err(reason)) => self.refusal = Some(reason.clone()),
-            None => {}
+            | PatternGeometry::Circular {
+                axis: PatternAxis::Edge { reference },
+                ..
+            } = geometry
+            && edge.reference.meaning == reference.meaning
+        {
+            edge.reference = reference;
         }
+        self.edge = Some(edge);
+        self.refusal = None;
     }
 }
 
@@ -278,13 +272,11 @@ impl Editor {
         self.pending.take()
     }
 
-    pub(crate) fn set_selected(&mut self, selected: &Result<PickedEntity, String>) {
-        if let Some(form) = &mut self.form
-            && form.kind != Kind::Mirror
-            && form.direction.is_none()
-        {
-            form.selected = Some(selected.clone());
-        }
+    pub(crate) fn picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
+        self.form
+            .as_mut()
+            .filter(|f| f.kind != Kind::Mirror && f.direction.is_none())
+            .map(|f| &mut f.picker)
     }
 
     pub(crate) fn begin(
@@ -394,6 +386,10 @@ impl Editor {
             }
             _ => return false,
         };
+        let body = match &target {
+            Target::Add(target) => target.body,
+            Target::Edit { .. } => record.parent.unwrap_or(id),
+        };
         self.form = Some(Box::new(Form {
             new_feature: ObjectId::new(),
             path: path.into(),
@@ -404,7 +400,12 @@ impl Editor {
             kind,
             direction,
             edge,
-            selected: None,
+            labels: crate::edge_selection::Labels::new(source),
+            picker: crate::edge_selection::Picker::new(
+                source.version,
+                body,
+                crate::edge_selection::Kind::Edge,
+            ),
             origin: [origin.x, origin.y, origin.z].map(|v| v.to_string()),
             reversed,
             count,

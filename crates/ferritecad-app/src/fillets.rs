@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Draft fields over stored geometry; the shared transaction judges Apply.
 mod variable;
-use crate::feature_facts::{EdgeChoice as FilletChoice, PickedEdge, PickedEntity};
+use crate::feature_facts::{EdgeChoice as FilletChoice, PickedEdge};
 use crate::operation::{Action, Panel, message};
 use crate::sketch_facts::Source as ExtrudeEditSource;
 use crate::sweeps::SavedNumber;
@@ -24,6 +24,7 @@ struct Typed {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    picker: crate::edge_selection::Picker,
     new_feature: ObjectId,
     body_label: String,
     labels: crate::edge_selection::Labels,
@@ -62,6 +63,7 @@ impl Draft {
 /// are submitted together.
 #[derive(Debug)]
 struct RadiusDraft {
+    picker: crate::edge_selection::Picker,
     label: String,
     source: PathBuf,
     version: DocumentVersion,
@@ -119,8 +121,6 @@ impl RadiusDraft {
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
-    selected: Option<std::result::Result<PickedEdge, String>>,
-    vertex: Option<std::result::Result<PickedEntity, String>>,
     draft: Option<Draft>,
     radius: Option<RadiusDraft>,
     pending_apply: Option<EditRequest>,
@@ -135,31 +135,15 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
-    pub(crate) fn set_selected(
-        &mut self,
-        selected: Option<std::result::Result<PickedEdge, String>>,
-    ) {
-        self.selected = selected;
-    }
-
-    pub(crate) fn update_vertex(
-        &mut self,
-        shown: Option<DocumentVersion>,
-        current: Option<DocumentVersion>,
-        marked: ferritecad_viewport::Marked,
-        names: &ferritecad_scene::VertexNames,
-        snapshot: &ferritecad_viewport::RenderSnapshot,
-    ) {
-        self.vertex = match marked {
-            ferritecad_viewport::Marked::Vertex(vertex) => {
-                Some(crate::edge_selection::Kind::Vertex.pick(
-                    shown,
-                    current,
-                    Some(names.of(vertex, snapshot)),
-                ))
-            }
-            _ => None,
-        };
+    pub(crate) fn picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
+        if let Some(d) = &mut self.draft {
+            d.picker.vertex = d.typed.variable.enabled;
+            return Some(&mut d.picker);
+        }
+        self.radius
+            .as_mut()
+            .filter(|d| d.variable.enabled)
+            .map(|d| &mut d.picker)
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -233,6 +217,16 @@ impl Editor {
             return false;
         };
         self.radius = Some(RadiusDraft {
+            picker: crate::edge_selection::Picker::new(
+                source.version,
+                source
+                    .objects
+                    .iter()
+                    .find(|o| o.id == feature)
+                    .and_then(|o| o.parent)
+                    .unwrap_or(feature),
+                crate::edge_selection::Kind::Vertex,
+            ),
             label: source.object_name(feature).to_owned(),
             variable: Variable::from_saved(fillet.variable.as_ref()),
             saved: fillet.variable.clone(),
@@ -278,6 +272,11 @@ impl Editor {
             ..Default::default()
         };
         self.draft = Some(Draft {
+            picker: crate::edge_selection::Picker::new(
+                source.version,
+                body,
+                crate::edge_selection::Kind::Edge,
+            ),
             new_feature: ObjectId::new(),
             body_label: source.object_name(body).to_owned(),
             labels: crate::edge_selection::Labels::new(source),
@@ -299,6 +298,7 @@ impl Editor {
         let Some(draft) = &mut self.radius else {
             return;
         };
+        draft.picker.begin_frame();
         let panel = Panel::fields(ui, "Edit Fillet radius", running, |ui| {
             ui.label(&draft.label);
             ui.small(format!(
@@ -328,7 +328,7 @@ impl Editor {
             }
             if draft.variable.draw(
                 ui,
-                self.vertex.as_ref(),
+                &mut draft.picker,
                 &draft.labels,
                 draft.saved.as_ref(),
                 &mut draft.refusal,
@@ -386,13 +386,14 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
+        draft.picker.begin_frame();
         let panel = Panel::fields(ui, "Fillet selected edges", running, |ui| {
             ui.label(format!("Body {}", draft.body_label));
             if crate::edge_selection::draw(
                 ui,
                 crate::edge_selection::Kind::Edge,
                 &mut draft.typed.edges,
-                self.selected.as_ref(),
+                &mut draft.picker,
                 &mut draft.refusal,
                 &draft.labels,
             ) {
@@ -415,7 +416,7 @@ impl Editor {
             });
             if draft.typed.variable.draw(
                 ui,
-                self.vertex.as_ref(),
+                &mut draft.picker,
                 &draft.labels,
                 None,
                 &mut draft.refusal,

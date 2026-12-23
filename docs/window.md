@@ -36,8 +36,8 @@ pick. With several bodies, select the one to change. Hover over an available
 shows the same name, including the number for Bodies with matching names.
 
 For a [variable fillet](fillets-and-chamfers.md#variable-radius), add one
-edge, check **Variable radius**, pick the start vertex and choose **Use
-selected vertex**. Set **End radius** at the other end. The same controls
+edge, check **Variable radius**, click the start vertex.
+Set **End radius** at the other end. The same controls
 appear in **Edit Fillet radius…**.
 
 With a single sketch and nothing selected, **Extrude…**, **Revolve…** and
@@ -66,8 +66,21 @@ Change a value and pause briefly. During **Calculating preview…** the window
 keeps the last successful preview on screen, or the original model if this
 is the first change. **Preview shown** means the picture matches the form.
 
-To pick another face or edge, turn off **Preview**. This brings back the
-original model for picking. Turn it on again to check your new selection.
+Keep **Preview** on while choosing edges for Fillet or Chamfer and faces for
+Shell or Draft. Click an edge or face to add it. Click it again to remove it,
+even if the preview has rounded the edge or opened the face. The blue marks
+show your list on the original body. Point to a row to highlight its geometry
+in amber, or point to the geometry to find its row. You can also use **Remove
+edge** or **Remove face**.
+
+To choose with the keyboard, press Tab until the picking instruction shows
+a counter. Use Left and Right to browse the original geometry and Enter or
+Space to choose. For a list, choosing the same item again removes it. For a
+start vertex or pattern axis, choosing another item replaces the previous one.
+
+Only the original body supplies names. To see it without the preview, clear
+**Preview**. Apply a change first if you want to pick a newly created edge.
+
 An invalid value or a failed operation also brings back the original model.
 Correct the value in the form to try again. If **Details** is available,
 expand it to see the underlying errors.

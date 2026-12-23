@@ -782,7 +782,9 @@ impl crate::App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        if live.preview.is_some() {
+        let can_pick = !self.sessions.busy() && !self.creates.running();
+        let picker = self.creates.sketch.picker();
+        if live.preview.is_some() && (context || picker.is_none()) {
             return;
         }
         // Rounded rather than truncated, and refused outside the picture: a
@@ -813,6 +815,16 @@ impl crate::App {
             &live.scene.vertices,
         );
         self.input.request_redraw();
+        if !context
+            && let Some(picker) = picker
+            && can_pick
+        {
+            picker.click(
+                &live.scene,
+                self.sessions.export_source().map(|s| s.version()),
+                live.scene.selection.marked(),
+            );
+        }
         let Some(source) = live.scene.edit_source.as_ref() else {
             return;
         };

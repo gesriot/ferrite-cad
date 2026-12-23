@@ -41,18 +41,7 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
     use crate::sketch_mode::tests::widgets::rect;
     let before = ui.settle(&mut w);
     assert!(text(&before).contains(&"Click a face in the viewport".into()));
-    let add = rect(&before, "Add selected face", false);
-    ui.press(&mut w, "Add selected face", false);
-    assert!(
-        w.creates
-            .sketch
-            .shells
-            .form
-            .as_ref()
-            .expect("Shell draft")
-            .refusal
-            .is_none()
-    );
+    let hint = rect(&before, "Click a face in the viewport", false);
     let scene = w.picture(&path(&w)).expect("visible picture");
     let mut renderer = match crate::Renderer::new() {
         Ok(renderer) => renderer,
@@ -101,14 +90,24 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
     let current = version(&w);
     let mut stale = current;
     stale.content = ferritecad_types::ContentHash::of_bytes(b"another revision");
-    w.creates
-        .sketch
-        .shells
-        .update(Some(stale), Some(current), marked, &scene.faces, &picture);
+    let Marked::Face(face) = marked else {
+        panic!("face")
+    };
+    let choose = |w: &mut Window, shown| {
+        let input = Kind::Face.pick(
+            Some(shown),
+            Some(current),
+            Some(scene.faces.of(face, &picture)),
+        );
+        w.creates
+            .sketch
+            .picker()
+            .expect("picker")
+            .receive(Kind::Face, input);
+    };
+    choose(&mut w, stale);
     let after = ui.settle(&mut w);
-    assert!(!text(&after).contains(&"Click a face in the viewport".into()));
-    assert_eq!(add, rect(&after, "Add selected face", false));
-    ui.press(&mut w, "Add selected face", false);
+    assert_eq!(hint, rect(&after, "Click a face in the viewport", false));
     assert!(
         text(&ui.settle(&mut w)).contains(
             &"the scene is older than the document; wait for the current scene".to_owned()
@@ -124,21 +123,14 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
             .faces
             .is_empty()
     );
-    w.creates
-        .sketch
-        .shells
-        .update(Some(current), Some(current), marked, &scene.faces, &picture);
-    ui.press(&mut w, "Add selected face", false);
-    ui.press(&mut w, "Add selected face", false);
-    assert!(
-        text(&ui.settle(&mut w)).contains(&"this face meaning is already in the list".to_owned())
-    );
     let label = format!("Extrude · face {:.6}", meaning.digest.to_string());
+    choose(&mut w, current);
+    assert!(text(&ui.settle(&mut w)).contains(&label));
+    choose(&mut w, current);
+    assert!(!text(&ui.settle(&mut w)).contains(&label));
+    choose(&mut w, current);
     assert!(text(&ui.settle(&mut w)).contains(&label));
     ui.type_value(&mut w, "1", "2");
-    assert!(
-        !text(&ui.settle(&mut w)).contains(&"this face meaning is already in the list".to_owned())
-    );
     let req = request(&mut w, &mut ui, "Apply");
     let [
         EditChange::AddFeature {

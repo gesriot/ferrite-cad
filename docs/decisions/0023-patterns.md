@@ -95,7 +95,7 @@ ones. Select features in Model with **Add selected feature** and
 linear direction or the circular axis. The axis passes through a point in
 millimetres that defaults to the origin. Show any other saved direction as
 **Saved: …** and retain it until another direction is chosen. Use the shared
-reference picker for **Use selected edge** and list datum planes, including
+reference picker for **Selected edge** and list datum planes, including
 face datums, for a mirror.
 
 Show count, spacing or angle and **Reversed** where applicable. Preserve

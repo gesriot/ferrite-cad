@@ -77,8 +77,10 @@ fn native_rim_pixel_roundtrips_as_a_circular_axis_and_matches_the_cold_cli() -> 
     w.creates
         .sketch
         .patterns
-        .set_selected(&Edge.pick(v, v, Some(names)));
-    ui.press(&mut w, "Use selected edge", true);
+        .picker()
+        .expect("edge picker")
+        .receive(Edge, Edge.pick(v, v, Some(names)));
+    ui.settle(&mut w);
     ui.type_value(&mut w, "2", "6");
     let req = request(&mut w, &mut ui, "Apply");
     let [
@@ -179,8 +181,10 @@ fn native_stale_and_ambiguous_edge_picks_cannot_supply_a_direction() -> Result<(
         w.creates
             .sketch
             .patterns
-            .set_selected(&Edge.pick(Some(shown), Some(v), Some(&names)));
-        ui.press(&mut w, "Use selected edge", true);
+            .picker()
+            .expect("edge picker")
+            .receive(Edge, Edge.pick(Some(shown), Some(v), Some(&names)));
+        ui.settle(&mut w);
         assert!(text(&ui.settle(&mut w)).contains(&expected.to_owned()));
         let draft = w.creates.sketch.patterns.form.as_ref().expect("draft");
         assert!(draft.edge.is_none());

@@ -1179,6 +1179,19 @@ impl RenderSnapshot {
         })
     }
 
+    /// Triangle indices of this face in its definition's packed mesh.
+    pub fn indices_of_face(&self, face: FacePickId) -> Option<&[u32]> {
+        let mesh = &self.meshes[self.definition_of_face(face)?];
+        let ordinal = (face.raw - mesh.pick_bases[0] - 1) as usize;
+        // Mesh validation requires the face ranges to partition the indices in order.
+        let first = mesh.face_index_counts[..ordinal]
+            .iter()
+            .map(|&n| n as usize)
+            .sum::<usize>();
+        mesh.indices
+            .get(first..first + mesh.face_index_counts[ordinal] as usize)
+    }
+
     /// Where one face of one definition is, in every placement of it.
     ///
     /// The face's own triangles rather than its definition's box: selecting a

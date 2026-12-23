@@ -23,17 +23,19 @@ fn settle(ctx: &egui::Context, e: &mut Editor) {
 fn typed(e: &Editor) -> Typed {
     e.draft.as_ref().expect("draft").typed.clone()
 }
-// Supply the fixture's declared meaning as the scene selection, then exercise
-// the real Add selected edge button. Native viewport coverage lives separately.
-fn corner_at(e: &mut Editor, at: [f64; 2]) -> (usize, crate::feature_tests::FixtureCorner, String) {
+// Feed a resolved corner through the same single-use input as a click.
+fn corner_at(e: &mut Editor, at: [f64; 2]) -> crate::feature_tests::FixtureCorner {
     let reading = crate::sketch_facts::read(&e.draft.as_ref().expect("draft").source)
         .expect("fixture reading");
     let corner = crate::feature_tests::fixture_corner(&reading, at);
-    e.set_selected(Some(Ok(crate::feature_facts::PickedEdge {
-        reference: corner.reference,
-        description: "Fixture edge".into(),
-    })));
-    (0, corner, "Add selected edge".into())
+    e.picker().expect("edge picker").receive(
+        crate::edge_selection::Kind::Edge,
+        Ok(crate::feature_facts::PickedEdge {
+            reference: corner.reference,
+            description: "Fixture edge".into(),
+        }),
+    );
+    corner
 }
 
 /// The Add form's own widgets, as the window leaves them: a corner chosen by its
@@ -57,8 +59,8 @@ pub(crate) fn typed_add(
     let ctx = egui::Context::default();
     let e = &mut c.sketch.fillets;
     settle(&ctx, e);
-    let (_, corner, label) = corner_at(e, at);
-    click(&ctx, e, &label);
+    let corner = corner_at(e, at);
+    frame(&ctx, e, false);
     radius(&ctx, e, radius_text);
     click(&ctx, e, "Apply");
     let request = e.take_add_request().expect("valid widget Add request");
@@ -96,8 +98,8 @@ fn add_fillet_reads_the_current_fields_on_clean_and_dirty_documents() {
     ] {
         assert!(painted(&out, label), "{label}");
     }
-    let (_, corner, label) = corner_at(e, [-4.5, 15.5]);
-    click(&ctx, e, &label);
+    let corner = corner_at(e, [-4.5, 15.5]);
+    frame(&ctx, e, false);
     radius(&ctx, e, "3.06250");
     click(&ctx, e, "Apply");
     assert!(e.take_add_request().is_none(), "disabled asked");
@@ -301,8 +303,8 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     // the draft stays and nothing is asked.
     click(&ctx, e, "Apply");
     assert!(e.take_add_request().is_none(), "no corner");
-    let (_, _, beside) = corner_at(e, [-4.5, 3.25]);
-    click(&ctx, e, &beside);
+    let _ = corner_at(e, [-4.5, 3.25]);
+    frame(&ctx, e, false);
     assert!(!painted(&frame(&ctx, e, false), "finite fillet radius"));
     {
         let (text, why) = ("banana", "finite");
@@ -371,4 +373,30 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
 /// The Add form's whole draft (corner, radius text, refusal).
 pub(crate) fn add_draft_state(e: &crate::sketch::Editor) -> String {
     format!("{:?}", e.fillets.draft)
+}
+
+#[test]
+fn switching_tabs_keeps_each_edge_list_and_pending_pick_with_its_form() {
+    use crate::sessions::tests::tabs::{Drawn, Window};
+    let (_a, first, _) = fixture(0);
+    let (_b, second, _) = fixture(0);
+    let mut w = Window::new(Drawn::Mock, None);
+    let ctx = egui::Context::default();
+    let mut checks = Vec::new();
+    for (path, point) in [(first, PLATE[0]), (second, PLATE[1])] {
+        w.open(&path);
+        let src = w.scene.edit_source.as_ref().expect("open");
+        let form = &mut w.creates.sketch.fillets;
+        assert!(form.begin(&path, src, src.fillet_bodies[0].body));
+        let corner = corner_at(form, point);
+        checks.push((w.sessions.tab(), corner.reference));
+    }
+    for (tab, expected) in checks.iter().cycle().take(4) {
+        w.switch(*tab);
+        let form = &mut w.creates.sketch.fillets;
+        settle(&ctx, form);
+        let list = typed(form).edges;
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].reference, *expected);
+    }
 }

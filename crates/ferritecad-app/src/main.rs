@@ -1772,6 +1772,22 @@ impl FrameScheduler {
     }
 }
 
+/// Both passes use the same screen coordinates. Only display can substitute
+/// a candidate. Pick identities always belong to the accepted name tables.
+struct Pictures<'a> {
+    display: &'a PreparedSnapshot,
+    pick: &'a PreparedSnapshot,
+}
+
+impl LiveScene<PreparedSnapshot> {
+    fn pictures<'a>(&'a self, preview: Option<&'a PreparedSnapshot>) -> Pictures<'a> {
+        Pictures {
+            display: preview.unwrap_or(&self.prepared),
+            pick: &self.prepared,
+        }
+    }
+}
+
 /// What exists only once a window does.
 struct Live {
     window: Arc<Window>,
@@ -5140,7 +5156,7 @@ impl App {
             return;
         };
 
-        if live.preview.is_some() {
+        if live.preview.is_some() && self.creates.sketch.picker().is_none() {
             return;
         }
         let answer = match hover_request(row, interface_has_pointer, question) {
@@ -5193,7 +5209,7 @@ impl App {
             return Ok(Hit::NOTHING);
         };
         live.renderer.pointer_hit(
-            &live.scene.prepared,
+            live.scene.pictures(live.preview.as_ref()).pick,
             camera,
             &live.scene.visibility,
             x,
@@ -5443,6 +5459,7 @@ impl Live {
             scene.hovered = Hovered::Nothing;
         }
 
+        let picking = sections.sketch.picker().is_some();
         let snapshot = scene.prepared.snapshot();
         interface_frame::prepare(scene, snapshot, |panel_scene| {
             let Some(frame) = surface.begin(renderer)? else {
@@ -5482,33 +5499,39 @@ impl Live {
             // Layout may have changed or closed the form in this very frame.
             // Never replace any accepted selection, edit source or pick table.
             feedback.retain_picture(preview, answers.preview.as_ref());
-            let frame = if let Some(picture) = preview {
-                let mut camera = *input.camera();
-                if let Some(bounds) = picture.snapshot().bounds() {
-                    if scene.prepared.snapshot().bounds().is_none() {
-                        camera.frame(bounds)?;
-                    } else {
-                        camera = camera.with_depth_for(bounds);
-                    }
+            let pictures = scene.pictures(preview.as_ref());
+            let mut camera = *input.camera();
+            if preview.is_some()
+                && let Some(bounds) = pictures.display.snapshot().bounds()
+            {
+                if pictures.pick.snapshot().bounds().is_none() {
+                    camera.frame(bounds)?;
+                } else {
+                    camera = camera.with_depth_for(bounds);
                 }
-                frame.draw_scene(
-                    picture,
-                    &camera,
-                    Marked::Nothing,
-                    Hovered::Nothing,
-                    &Visibility::default(),
-                    region,
-                )?
-            } else {
-                frame.draw_scene(
-                    &scene.prepared,
-                    input.camera(),
-                    scene.selection.marked(),
-                    scene.hovered,
-                    &scene.visibility,
-                    region,
-                )?
-            };
+            }
+            let overlay = picking || preview.is_some();
+            let all_visible = Visibility::default();
+            let frame = frame.draw_scene(
+                pictures.display,
+                &camera,
+                if overlay {
+                    Marked::Nothing
+                } else {
+                    scene.selection.marked()
+                },
+                if overlay {
+                    Hovered::Nothing
+                } else {
+                    scene.hovered
+                },
+                if preview.is_some() {
+                    &all_visible
+                } else {
+                    &scene.visibility
+                },
+                region,
+            )?;
             // Asked after the pass, when egui knows the areas it just laid out.
             // `EventResponse::consumed` deliberately means something narrower for
             // CursorMoved and is false for an idle pointer over a toolbar.

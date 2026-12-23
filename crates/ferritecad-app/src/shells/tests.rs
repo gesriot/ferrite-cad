@@ -146,11 +146,11 @@ fn pick(w: &mut Window, ui: &mut Ui, reference: EntityReference) {
     let scene = w.picture(&path(w)).expect("viewport picture");
     let face = face_in(&scene, reference);
     let v = Some(version(w));
-    w.creates
-        .sketch
-        .shells
-        .update(v, v, Marked::Face(face), &scene.faces, &scene.snapshot);
-    ui.press(w, "Add selected face", false);
+    w.creates.sketch.shells.picker().expect("picker").receive(
+        Kind::Face,
+        Kind::Face.pick(v, v, Some(scene.faces.of(face, &scene.snapshot))),
+    );
+    ui.settle(w);
 }
 
 fn request(w: &mut Window, ui: &mut Ui, button: &str) -> EditRequest {

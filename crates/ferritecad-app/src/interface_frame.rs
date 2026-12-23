@@ -92,6 +92,9 @@ pub(super) fn layout(
         placement =
             workspace::place_view(input, region, visibility.bounds(snapshot), viewport_ready);
         if placement.is_ok() {
+            if let Some(picker) = view.sections.sketch.picker() {
+                picker.paint(ui.ctx(), input.camera(), region, snapshot, visibility);
+            }
             axes::paint(ui.ctx(), input.camera(), region);
             view.sections
                 .sketch

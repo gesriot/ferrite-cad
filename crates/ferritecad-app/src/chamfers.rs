@@ -17,6 +17,7 @@ struct Typed {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    picker: crate::edge_selection::Picker,
     new_feature: ObjectId,
     body_label: String,
     labels: crate::edge_selection::Labels,
@@ -78,7 +79,6 @@ impl DistanceDraft {
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
-    selected: Option<std::result::Result<PickedEdge, String>>,
     draft: Option<Draft>,
     distance: Option<DistanceDraft>,
     /// §30H: the distance the user asked to apply to the open document.
@@ -94,11 +94,8 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
-    pub(crate) fn set_selected(
-        &mut self,
-        selected: Option<std::result::Result<PickedEdge, String>>,
-    ) {
-        self.selected = selected;
+    pub(crate) fn picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
+        self.draft.as_mut().map(|d| &mut d.picker)
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -210,6 +207,11 @@ impl Editor {
             ..Default::default()
         };
         self.draft = Some(Draft {
+            picker: crate::edge_selection::Picker::new(
+                source.version,
+                body,
+                crate::edge_selection::Kind::Edge,
+            ),
             new_feature: ObjectId::new(),
             body_label: source.object_name(body).to_owned(),
             labels: crate::edge_selection::Labels::new(source),
@@ -313,13 +315,14 @@ impl Editor {
         let Some(target) = draft.choice.target.clone() else {
             return;
         };
+        draft.picker.begin_frame();
         let panel = Panel::fields(ui, "Chamfer selected edges", running, |ui| {
             ui.label(format!("Body {}", draft.body_label));
             if crate::edge_selection::draw(
                 ui,
                 crate::edge_selection::Kind::Edge,
                 &mut draft.typed.edges,
-                self.selected.as_ref(),
+                &mut draft.picker,
                 &mut draft.refusal,
                 &draft.labels,
             ) {
