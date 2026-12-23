@@ -140,6 +140,7 @@ pub(super) enum Pending {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct State {
+    pub offsets: BTreeMap<String, (ObjectId, f64)>,
     pub curves: Vec<SketchCurve>,
     pub constraints: Vec<SketchConstraint>,
     pub selected: Vec<Selection>,
@@ -157,6 +158,7 @@ pub(super) struct Draft {
     pub sketch: ObjectId,
     pub name: String,
     pub message: String,
+    pub parameter_names: BTreeSet<String>,
     pub rejected: Option<super::issues::Diagnosis>,
     pub proposals: Vec<SketchConstraint>,
     pub preview_selected: Option<StableEntityId>,
@@ -192,6 +194,7 @@ impl Draft {
             sketch: ObjectId::new(),
             name,
             message: String::new(),
+            parameter_names: BTreeSet::new(),
             rejected: None,
             proposals: Vec::new(),
             preview_selected: None,
@@ -546,6 +549,22 @@ impl Draft {
     ) -> Result<Vec<EditChange>, String> {
         let sketch = self.sketch;
         let mut changes = Vec::new();
+        for (name, &(object, distance)) in &self.state.offsets {
+            if self
+                .state
+                .constraints
+                .iter()
+                .filter_map(dimension)
+                .any(|(_, e)| e.references_parameter(name))
+            {
+                changes.push(EditChange::AddParameter {
+                    object,
+                    name: name.clone(),
+                    dimension: ferritecad_types::Dimension::Length,
+                    expression: format!("{distance} mm"),
+                });
+            }
+        }
         let drawing = Sketch {
             plane: match &self.original {
                 Some(stored) => stored.plane,
@@ -559,7 +578,8 @@ impl Draft {
         let (drawing, geometry) = if self.state.cut.is_some() {
             let saved = self.stored_drawing(&drawing, solve)?;
             if let Some(original) = &self.original {
-                return Ok(super::curve_tools::changes(sketch, original, &saved));
+                changes.extend(super::curve_tools::changes(sketch, original, &saved));
+                return Ok(changes);
             }
             (saved, Vec::new())
         } else {
@@ -676,9 +696,9 @@ pub(super) fn dimension(
     use ferritecad_document::{ExpressionSlot as S, SketchConstraintRule as R};
     let constraint = c.id;
     match &c.rule {
-        R::Distance { distance, .. } | R::PointLineDistance { distance, .. } => {
-            Some((S::Distance { constraint }, distance))
-        }
+        R::RadiusDifference { distance, .. }
+        | R::Distance { distance, .. }
+        | R::PointLineDistance { distance, .. } => Some((S::Distance { constraint }, distance)),
         R::Radius { radius, .. } => Some((S::Radius { constraint }, radius)),
         R::DirectedAngle { angle, .. } => Some((S::DirectedAngle { constraint }, angle)),
         _ => None,

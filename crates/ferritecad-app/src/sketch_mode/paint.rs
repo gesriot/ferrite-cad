@@ -366,7 +366,7 @@ fn caption(
         )),
         _ => None,
     };
-    let anchor = if let R::Radius { curve, .. } = c.rule {
+    let anchor = if let R::RadiusDifference { copy: curve, .. } | R::Radius { curve, .. } = c.rule {
         circular_anchor(curve)?
     } else if let R::Tangent(ferritecad_document::SketchTangency::Curves { curve_a, curve_b }) =
         c.rule
@@ -395,6 +395,13 @@ fn caption(
         R::Collinear { .. } => "Col",
         R::EqualLength { .. } => "Eq",
         R::Coincident { .. } => return Some((anchor, "Coincident".into(), true)),
+        R::RadiusDifference { distance, .. } => {
+            return Some((
+                anchor,
+                format!("ΔR {}", units.length(distance.value())),
+                false,
+            ));
+        }
         R::Distance { distance, .. } | R::PointLineDistance { distance, .. } => {
             return Some((anchor, units.length(distance.value()), false));
         }

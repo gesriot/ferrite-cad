@@ -62,12 +62,12 @@ impl Source {
                 && other.name.as_deref().unwrap_or("Unnamed") == name
         }) {
             if suffix(other.id) == suffix(id) {
-                return format!("{name} — {id}");
+                return format!("{name} – {id}");
             }
             duplicate = true;
         }
         if duplicate {
-            format!("{name} — {:08x}", suffix(id))
+            format!("{name} – {:08x}", suffix(id))
         } else {
             name.to_owned()
         }

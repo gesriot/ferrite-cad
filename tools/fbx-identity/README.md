@@ -9,7 +9,7 @@ implementation of the wire grammar, and the evidence.
 
 The shipped route, end to end and nothing fabricated. `import-step` publishes
 an `.fcad` from the committed STEP fixture, the external STEP is deleted, and
-`export-fbx` writes the FBX from the stored bytes alone — twice, in two
+`export-fbx` writes the FBX from the stored bytes alone – twice, in two
 processes, so a value minted at export time cannot survive. Then pinned `ufbx`
 0.23.0 reads the file in strict mode and prints every node's identity
 properties verbatim, and [`scripts/join_identity.py`](scripts/join_identity.py)
@@ -47,7 +47,7 @@ a value invented for a document that recorded nothing.
 `join_identity.py` only means something while it can still tell a wrong file
 from a right one, and every way it could stop being able to compiles and runs.
 [`scripts/check_join.py`](scripts/check_join.py) therefore hands it one
-transcript that must be accepted and one per defect that must be refused — and
+transcript that must be accepted and one per defect that must be refused – and
 for each refusal it requires the message that names *that* defect rather than
 merely a non-zero exit. Requiring the message is the point: a joiner with two
 overlapping comparisons of one fact would refuse a bad transcript whichever of

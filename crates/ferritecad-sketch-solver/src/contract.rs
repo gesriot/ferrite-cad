@@ -202,6 +202,12 @@ pub enum Constraint {
         line: (PointId, PointId),
         curve: CircularCurve,
     },
+    /// Radius of b minus radius of a, with an explicit nonzero sign.
+    RadiusDifference {
+        a: CircularCurve,
+        b: CircularCurve,
+        signed_distance: f64,
+    },
     /// The initial centres and radii select internal or external tangency.
     TangentCircles { a: CircularCurve, b: CircularCurve },
     /// Each vector runs from the joint end to the opposite end or arc centre.
@@ -232,9 +238,10 @@ impl Constraint {
     /// references and solved against another.
     pub(crate) fn points(&self) -> Vec<PointId> {
         match *self {
-            Self::Radius { .. } | Self::ArcRadius { .. } | Self::TangentCircles { .. } => {
-                Vec::new()
-            }
+            Self::Radius { .. }
+            | Self::ArcRadius { .. }
+            | Self::RadiusDifference { .. }
+            | Self::TangentCircles { .. } => Vec::new(),
             Self::Symmetric { a, b, axis } => vec![a, b, axis.0, axis.1],
             Self::Midpoint { point, segment } => vec![point, segment.0, segment.1],
             Self::TangentLine { line, .. } => vec![line.0, line.1],
@@ -261,7 +268,7 @@ impl Constraint {
             Self::Radius { circle, .. } => vec![CircularCurve::Circle(circle)],
             Self::ArcRadius { arc, .. } => vec![CircularCurve::Arc(arc)],
             Self::TangentLine { curve, .. } | Self::PointOnCircle { curve, .. } => vec![curve],
-            Self::TangentCircles { a, b } => vec![a, b],
+            Self::RadiusDifference { a, b, .. } | Self::TangentCircles { a, b } => vec![a, b],
             _ => Vec::new(),
         }
     }
@@ -270,7 +277,10 @@ impl Constraint {
     pub(crate) fn parameters(&self) -> Vec<f64> {
         match *self {
             Self::Fixed { x, y, .. } => vec![x, y],
-            Self::PointLineDistance {
+            Self::RadiusDifference {
+                signed_distance, ..
+            }
+            | Self::PointLineDistance {
                 signed_distance, ..
             } => vec![signed_distance],
             Self::Distance { distance, .. } => vec![distance],

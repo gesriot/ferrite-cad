@@ -7,6 +7,28 @@ use ferritecad_document::{ExpressionSlot, LineSide};
 use ferritecad_ui::ModelEdit;
 
 #[test]
+fn only_zero_suggests_a_geometric_relation() {
+    let original = R::PointLineDistance {
+        point: P::new(StableEntityId::new(), At),
+        line: StableEntityId::new(),
+        side: LineSide::Right,
+        distance: size(5.),
+    };
+    let mut rule = original.clone();
+    for text in ["", "abc", "  ", "-2", "NaN", "inf"] {
+        let error = rules::parse_length(text).expect_err("invalid length");
+        assert_eq!(rules::set_number(&mut rule, text, false), Err(error));
+    }
+    for text in ["0", " -0.0 ", "0e2"] {
+        assert_eq!(
+            rules::set_number(&mut rule, text, false),
+            Err(point_line::ZERO.into())
+        );
+    }
+    assert_eq!(rule, original);
+}
+
+#[test]
 fn either_pick_order_measures_the_same_infinite_support() {
     use Selection::{Curve, Point};
     let target = line([1., 2.], [4., 6.]);

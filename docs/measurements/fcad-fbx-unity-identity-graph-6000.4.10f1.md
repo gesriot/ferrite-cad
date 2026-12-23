@@ -66,12 +66,12 @@ change what the editor *is*:
 | `fbxclaim` | registers a `ScriptedImporter` that claims `fbx` | 54 |
 
 Each mode ran **twice**, in two separately created and separately deleted clean
-projects, and the two canonical reports are byte-identical — including every
+projects, and the two canonical reports are byte-identical – including every
 local file identifier. The only project-dependent values are the asset GUIDs,
 which are tokenised.
 
-Every sub-asset identifier was examined — 7 121 in the graph run and 1 594 in the
-scripted one — and every one is exactly `GlobalObjectId_V1-1-<asset guid>-<local
+Every sub-asset identifier was examined – 7 121 in the graph run and 1 594 in the
+scripted one – and every one is exactly `GlobalObjectId_V1-1-<asset guid>-<local
 file identifier as unsigned 64 bits>-0`. Not one is anything else.
 
 Pinned `ufbx` 0.23.0 is the independent oracle over all sixty files. Both
@@ -87,10 +87,10 @@ a run in which they read different bytes.
 
 §22B-1e2a's rewriter changed names and properties. This slice needs a
 *structural* transformer, so the claim it makes is bigger and is checked rather
-than believed. It says it touches exactly three named sections — the two
+than believed. It says it touches exactly three named sections – the two
 `Count:` numbers in `Definitions`, new `Model` blocks and two edits inside
 existing ones in `Objects`, and new or re-pointed `C: "OO"` lines in
-`Connections` — and pinned `ufbx` compares every variant with the control on
+`Connections` – and pinned `ufbx` compares every variant with the control on
 everything else, across all twelve documents:
 
 | variant | geometry arrays | material colours | control object numbers | control world transforms | objects added |
@@ -143,12 +143,12 @@ transform exactly as the control has them; the verifier refuses otherwise.
 
 ### What each graph did, in one line each
 
-* **`g-flat`** — the product as it ships. The source-local key names two
+* **`g-flat`** – the product as it ships. The source-local key names two
   definitions, so 72 of its 216 tracked anchors come back `ambiguous_join`: not
   kept, not broken, *inexpressible*. Of the rest, 16 are lost, 5 of them by
   silently resolving to a different part.
 
-* **`g-flat-id`** — the same graph with the source-qualified identity and the
+* **`g-flat-id`** – the same graph with the source-qualified identity and the
   durable occurrence identity carried as invisible properties. The ambiguity
   goes to **zero** and the shared `Mesh` becomes one object per definition. The
   reference behaviour does **not** improve: 24 of 216 anchors are still lost, 9
@@ -156,29 +156,29 @@ transform exactly as the control has them; the verifier refuses otherwise.
   identity is still the visible name plus its collision counter. That is
   §22B-1e2a's result, reproduced here as the control for the topology question.
 
-* **`g-carrier`** — a machine-named carrier at the scene root does claim the
+* **`g-carrier`** – a machine-named carrier at the scene root does claim the
   geometry first, and one shared `Mesh` per definition survives. It is a
   negative result on four separate counts, all of them measured: Unity **invented
   a root** because the file no longer has one top-level node; the import gained
   **7 GameObjects and 6 MeshRenderers** that draw the geometry a second time at
   the origin; a person reads **6 machine-named nodes and 30 machine-named
-  sub-assets**; and the import raised **errors**, not warnings — `The mesh of
-  Alpha Part has 1 sub meshes but the renderer is using 2 materials` — because
+  sub-assets**; and the import raised **errors**, not warnings – `The mesh of
+  Alpha Part has 1 sub meshes but the renderer is using 2 materials` – because
   the carrier has no material connections of its own.
 
-* **`g-carrier-detached`** — the answer to "does the carrier have to be
+* **`g-carrier-detached`** – the answer to "does the carrier have to be
   visible" is that a carrier with no parent connection is **not imported at
   all**. The file carries 17 `Model` objects; the import publishes 11, the same
   11 as the control, with the same identifiers. An unparented `Model` cannot
   separate definition from occurrence because Unity never builds it.
 
-* **`g-two-level`** — the only graph that removed the `Identifier uniqueness
+* **`g-two-level`** – the only graph that removed the `Identifier uniqueness
   violation` **entirely**. It moves the `Mesh` identity onto the definition:
   mesh losses fall from 3 to 1 and the shared `Mesh` survives. It fixes nothing
   else. `GameObject` losses stay at 5 and `Material` losses stay at 16, because
   the occurrence nodes keep their designations and the `Material` objects keep
   the writer's names. The price is **8 extra GameObjects**, all machine-named
-  and all visible in the hierarchy, and **38 machine-named sub-assets** — the
+  and all visible in the hierarchy, and **38 machine-named sub-assets** – the
   meshes and the machine nodes' components.
 
 ### The reference table, per graph and per type
@@ -213,15 +213,15 @@ possible, so nothing below is an artefact of the ambiguity:
 
 Two things are worth naming. First, inserting or removing an unrelated
 definition breaks **material** references and nothing else, because the
-production writer's material names carry a global position suffix — `Early #0`,
-`Shell #1`, `Shell #2` — and inserting a definition renumbers them. Second,
+production writer's material names carry a global position suffix – `Early #0`,
+`Shell #1`, `Shell #2` – and inserting a definition renumbers them. Second,
 every "retargeted" cell is a reference that resolved silently to a different
 part, with no warning and no missing-object marker.
 
 ## B. The `.meta` identity table
 
 Unity 6000.4.10f1 does write `internalIDToNameTable:` into a model's `.fbx.meta`
-— and, for this model, it writes it **empty**. The measured facts:
+– and, for this model, it writes it **empty**. The measured facts:
 
 | question | measured |
 | --- | --- |
@@ -230,14 +230,14 @@ Unity 6000.4.10f1 does write `internalIDToNameTable:` into a model's `.fbx.meta`
 | which types it covers here | none: no `GameObject` (class 1), no `Mesh` (43), no `Material` (21) |
 | is there a public API that writes it | **no member of `AssetImporter` or `ModelImporter` names it** |
 | what public API does name the *other* table | `AddRemap`, `GetExternalObjectMap`, `RemoveRemap`, `SupportsRemappedAssetType`, `ModelImporter.SearchAndRemapMaterials` |
-| does editing the serialized metadata by hand work | **no**: two hand-written rows — one for a real `Mesh`'s identifier, one for an identifier nothing produced — survived on disk across a reimport and changed **nothing**: no visible name moved, no local file identifier moved, and no object appeared at the invented identifier |
+| does editing the serialized metadata by hand work | **no**: two hand-written rows – one for a real `Mesh`'s identifier, one for an identifier nothing produced – survived on disk across a reimport and changed **nothing**: no visible name moved, no local file identifier moved, and no object appeared at the invented identifier |
 | does the table survive a re-export | vacuously: it is empty before and after |
 | does it survive a real change | vacuously, for the same reason |
 | does deleting the `.meta` change the identifiers | **no**: every local file identifier came back unchanged |
 | must a sidecar exist before the first import | a `.meta` written **before** the first import **is** honoured: Unity took the GUID it asked for and kept its table entry |
 
 So the honest status is stronger than "undocumented": in this editor version,
-for this asset type, **no measured path writes the identity table at all** —
+for this asset type, **no measured path writes the identity table at all** –
 not a public API, and not editing the serialized metadata by hand. The stop
 condition "undocumented `.meta` editing is the only working path" is therefore
 **not** met, because undocumented editing did not work either.
@@ -256,7 +256,7 @@ on the report's own first line, and no row below is behaviour of an exported
 FBX.
 
 The key is a `SourceAssetIdentifier`: a **type plus a visible name**. On the
-control document, **6** such keys already name more than one object —
+control document, **6** such keys already name more than one object –
 `Mesh:Alpha Part`, `Mesh:Twin Part`, `GameObject:Beta Part`, and the
 `Transform`, `MeshFilter` and `MeshRenderer` of the same node. The key cannot
 address those apart, so a durable identity cannot be reconstructed into it.
@@ -279,7 +279,7 @@ address those apart, so a durable identity cannot be reconstructed into it.
 | external content after the FBX changed it | unchanged, but nothing uses it | **unchanged**: the project shows a colour the file no longer has | unchanged, but nothing uses it |
 
 Two results decide this row of the decision table. `Mesh` and `GameObject`
-remaps are **accepted and ignored** — a report that stopped at "the setting was
+remaps are **accepted and ignored** – a report that stopped at "the setting was
 accepted" would have called that a working mechanism. And the one type the
 model importer does honour, `Material`, makes the previously stored reference
 **missing** and then keeps showing content the FBX no longer has, because an
@@ -290,17 +290,17 @@ measured, from the documents and **before** any remap exists, because an
 honoured remap also removes the sub-asset it replaces and a probe that inferred
 "the file changed it" from "the name is gone" would confuse the two. Only the
 `Material` row is measured on an object the documents change, which is exactly
-why it is the row the stale-content result comes from — and the verifier now
+why it is the row the stale-content result comes from – and the verifier now
 refuses a remap report where no row is.
 
 ## D. `ScriptedImporter` and `AddObjectToAsset`, per type
 
 The probe importer owns a **test** extension, `.fcadsyn`. It is not a FerriteCAD
 importer, it reads no FBX, and it is not a package. It reads a synthetic
-document carrying the same confusions as the FBX ones — two `ImportedSourceId`s
+document carrying the same confusions as the FBX ones – two `ImportedSourceId`s
 sharing `step.product_definition#42`, two definitions sharing a designation, one
 definition placed twice, several material slots, a structural node and an
-omitted one — and it builds every object with
+omitted one – and it builds every object with
 `ctx.AddObjectToAsset(identifier, object)` where the identifier is derived from
 the durable identity alone: `fcad|mesh|<source>/<key>`,
 `fcad|material|<source>/<key>|<slot>`,
@@ -325,13 +325,13 @@ That is the central finding of part D. For `Mesh` and `Material`,
 warning names the object as `fcad|root/<transform path>`, so a `GameObject`'s
 identity under a `ScriptedImporter` is the **hierarchy path**, not the
 identifier. Three of eleven placements moved when a designation moved, and
-across the twelve transitions 4 references were lost — 2 missing, 1 retargeted
-and 1 whose object was genuinely removed — every one of them a `GameObject`.
+across the twelve transitions 4 references were lost – 2 missing, 1 retargeted
+and 1 whose object was genuinely removed – every one of them a `GameObject`.
 
 Two further facts:
 
-* A deliberate identifier collision — every material slot given
-  `fcad|material|collision` — was **not** merged and **not** refused. All 7
+* A deliberate identifier collision – every material slot given
+  `fcad|material|collision` – was **not** merged and **not** refused. All 7
   materials were still published, and Unity emitted `Identifier uniqueness
   violation` and disambiguated them itself. That is a different answer from
   §22B-1e2a's FBX-side collision, which folded two materials with different
@@ -346,7 +346,7 @@ Two further facts:
 ## E. The two questions the brief asks by name
 
 **Shared `Mesh` and human names together.** Two FBX graphs keep both:
-`g-flat-id` and `g-carrier-detached` — which are, measurably, the same import.
+`g-flat-id` and `g-carrier-detached` – which are, measurably, the same import.
 The `ScriptedImporter` keeps both as well. **None of the three keeps every
 reference**, so no measured mechanism keeps a shared `Mesh`, human names and
 durable references at once.
@@ -378,9 +378,9 @@ here is chosen.**
 | public API | the FBX format | **none found** | `AddRemap`, public | `ScriptedImporter`, public | the FBX format | the FBX format |
 | user workflow | unchanged | a sidecar in version control | one external asset per object, re-pointed by hand on every rename | install a package, export a different extension | tokens in the hierarchy and asset lists | unchanged |
 | production cost | writer change + occurrence id | no measured path writes it | a project-side convention and a tool to maintain it | a package, an importer and a file format | writer change + occurrence id | none |
-| best measured variant | `g-flat-id` — the graph that keeps the most, which is the flat one | — | `Material` only | `Mesh` and `Material` | — | ships today |
-| what it costs to get that | nothing visible, and it still loses 24 of 216 references | — | the old reference goes missing, and stale content | a Unity package and a non-`.fbx` extension | every visible name | — |
-| the graph that keeps the most *references* | `g-two-level` and `g-carrier`, 194 of 216 — and only by moving the `Mesh`, for 8 visible machine-named nodes or an invented root | — | — | — | — | — |
+| best measured variant | `g-flat-id` – the graph that keeps the most, which is the flat one | – | `Material` only | `Mesh` and `Material` | – | ships today |
+| what it costs to get that | nothing visible, and it still loses 24 of 216 references | – | the old reference goes missing, and stale content | a Unity package and a non-`.fbx` extension | every visible name | – |
+| the graph that keeps the most *references* | `g-two-level` and `g-carrier`, 194 of 216 – and only by moving the `Mesh`, for 8 visible machine-named nodes or an invented root | – | – | – | – | – |
 
 ## Stop-and-report
 
@@ -394,7 +394,7 @@ here is chosen.**
   keeps `fbx`.
 * **External remapped assets would be required** for the one type `AddRemap`
   honours, and they bring a missing reference and stale content with them.
-* **Undocumented `.meta` editing is not the only working path — it is not a
+* **Undocumented `.meta` editing is not the only working path – it is not a
   working path.** Nothing measured writes that table.
 * **A new persisted occurrence identity is still required**, by every
   mechanism, and is still not sufficient.
@@ -429,7 +429,7 @@ mutant dies from a check that understands the defect rather than from "these
 bytes are not the recorded bytes". Plus seven harness controls: an anchor that
 matches nothing, an anchor that matches twice, a stale backup, a probe that
 does not compile, a prewritten report, a zero-check run, and an imported file
-left in the repository — each refused.
+left in the repository – each refused.
 
 ### Three honest survivors, and one equivalent mutant
 
@@ -442,8 +442,8 @@ drawn somewhere else. It is named as a survivor rather than quietly fixed.
 The fix is a check that understands the defect: every placement now records the
 world transform of the geometry **under** it, not only its own, and the
 verifier refuses when that moves. The same run also records, per variant, how
-much geometry is drawn outside any placement at all — 6 nodes for `g-carrier`,
-0 for every other graph — which is counted rather than refused, because for a
+much geometry is drawn outside any placement at all – 6 nodes for `g-carrier`,
+0 for every other graph – which is counted rather than refused, because for a
 carrier graph that is the measured price and not a fault of the harness.
 
 `a_scripted_identifier_that_is_not_the_durable_identity` **survived** the

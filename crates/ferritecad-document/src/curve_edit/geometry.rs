@@ -48,6 +48,13 @@ pub(super) fn distance(a: Point2, b: Point2) -> f64 {
 }
 
 impl Path {
+    pub fn sweep_sign(self) -> Option<f64> {
+        match self.support {
+            Support::Round { sign, .. } => Some(sign),
+            Support::Line { .. } => None,
+        }
+    }
+
     pub fn new(g: &Geometry, eps: f64) -> Option<Self> {
         use Support::*;
         let (support, length) = match *g {
@@ -106,6 +113,24 @@ impl Path {
         match self.support {
             Support::Round { radius, .. } => Some(TAU * radius),
             Support::Line { .. } => None,
+        }
+    }
+
+    pub fn tangent(self, t: f64) -> Point2 {
+        match self.support {
+            Support::Line { unit, .. } => unit,
+            Support::Round {
+                radius,
+                start,
+                sign,
+                ..
+            } => {
+                let (y, x) = (start + sign * t / radius).sin_cos();
+                Point2 {
+                    x: -sign * y,
+                    y: sign * x,
+                }
+            }
         }
     }
 

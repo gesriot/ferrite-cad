@@ -1,4 +1,4 @@
-# The remaining Unity identity mechanisms, and an alternative FBX graph — §22B-1e2b
+# The remaining Unity identity mechanisms, and an alternative FBX graph – §22B-1e2b
 
 §22B-1e2a measured names, custom properties and a companion postprocessor on
 the **flat** production FBX graph, and said in its own conclusion that it had
@@ -70,7 +70,7 @@ Every file is the production writer's output or that output transformed:
 
 * `crates/ferritecad-export/examples/fbx_channel_documents.rs` builds twelve
   documents through `ExportSceneBuilder` and writes them with
-  `write_fbx_ascii_7400` — the shipped writer, called the way the shipped route
+  `write_fbx_ascii_7400` – the shipped writer, called the way the shipped route
   calls it. It is §22B-1e2a's generator, reused unchanged.
 * `scripts/rewrite_graph.py` is handed those bytes and changes exactly three
   named sections: the two `Count:` numbers in `Definitions`, new `Model` blocks
@@ -88,10 +88,10 @@ world transform or existing object number differs from the control's.
 
 ## What is measured, per graph
 
-Twelve document changes — byte-identical, re-export, a designation change,
+Twelve document changes – byte-identical, re-export, a designation change,
 inserting, removing and reordering a definition, inserting, removing and
 reordering a sibling placement, removing the tracked definition with its only
-placement, changing a material and reusing a material designation — with the
+placement, changing a material and reusing a material designation – with the
 same eighteen tracked references each time: six meshes, five materials and
 seven placements. Beside them, per variant: the `GameObject`, `MeshFilter`,
 `MeshRenderer`, `Mesh` and `Material` counts, whether Unity had to invent a
@@ -104,22 +104,22 @@ transform, and every visible name.
 A real `ScriptableObject` is created, given real references to the tracked
 `Mesh`, `Material` and `GameObject` sub-assets, and saved; Unity writes each as
 `{fileID, guid, type}`. The document is exported again over the same asset
-path, and the reference is resolved twice — through the reloaded asset and by
+path, and the reference is resolved twice – through the reloaded asset and by
 putting the stored identifier back through `GlobalObjectId`. The two must
 agree.
 
 The verdict is decided on meaning, cross-checked against a witness the identity
 scheme did not supply: a vertex count for a mesh, a colour for a material, the
-placement's own **world** position for a `GameObject` — world rather than local,
+placement's own **world** position for a `GameObject` – world rather than local,
 because a graph that inserts a node between a placement and the root would
 otherwise get a free pass.
 
 * `same_semantic`;
 * `same_definition_other_occurrence`;
-* `retargeted_to_another_definition` — resolved, silently, to a different part;
+* `retargeted_to_another_definition` – resolved, silently, to a different part;
 * `missing_though_object_still_exported`;
 * `missing_because_object_was_removed`;
-* `ambiguous_join` — the identity could not name this object at all. Not a kept
+* `ambiguous_join` – the identity could not name this object at all. Not a kept
   reference and not a broken one, and never reported as either.
 
 ## What it is not
@@ -155,24 +155,24 @@ structural half of the join.
 
 ## The recorded measurement
 
-* `expected/graph-report.json` — the five graphs a stock editor reads.
-* `expected/meta-report.json` — what 6000.4.10f1 writes into a `.fbx.meta`,
+* `expected/graph-report.json` – the five graphs a stock editor reads.
+* `expected/meta-report.json` – what 6000.4.10f1 writes into a `.fbx.meta`,
   what public API names it, and what a direct edit does.
-* `expected/remap-report.json` — `AddRemap` for `Mesh`, `Material` and
+* `expected/remap-report.json` – `AddRemap` for `Mesh`, `Material` and
   `GameObject`.
-* `expected/scripted-report.json` — `AddObjectToAsset` for the same three.
-* `expected/fbxclaim-report.json` — what happened when a `ScriptedImporter`
+* `expected/scripted-report.json` – `AddObjectToAsset` for the same three.
+* `expected/fbxclaim-report.json` – what happened when a `ScriptedImporter`
   claimed `fbx`.
-* `expected/graph-oracle-report.json` — what pinned `ufbx` 0.23.0 read from the
+* `expected/graph-oracle-report.json` – what pinned `ufbx` 0.23.0 read from the
   same sixty files.
-* `expected/*-plan.json` — the scenarios.
-* `expected/graph-decision.json` — the join: every transition, the variant
+* `expected/*-plan.json` – the scenarios.
+* `expected/graph-decision.json` – the join: every transition, the variant
   summaries, the three mechanism summaries, the decision table and the stop
   conditions.
 
 Local file identifiers are left exactly as Unity produced them, because they
 are the measurement. GUIDs are tokenised, because a GUID is new in every
-project — and a mutant that leaves them untokenised is killed only by the
+project – and a mutant that leaves them untokenised is killed only by the
 second clean project, which is how this harness proves that second project is
 load-bearing.
 

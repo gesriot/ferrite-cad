@@ -85,11 +85,15 @@ Click to place it, or press **Esc** to clear the chain. If a curve collapses,
 two neighbours cannot meet or the copy crosses itself, reduce the distance
 or try the other side. One **Undo** removes the whole copy. Choose **Finish**
 to save the sketch. Offset uses PlaneGCS for the [new constraints](sketch-constraints.md#offset-copies).
-The distance sets the initial spacing and cannot drive later changes.
+The default copy has free spacing. To adjust the whole chain later, select
+**Keep distance** before placing it. Note the parameter name shown beside
+the option. After **Finish**, edit that length in **Parameters**.
 
 For a wall, draw a 40 × 30 mm rectangle, enter 5 mm and pick its bottom edge.
 Click inside for a 30 × 20 mm inner boundary. Finish and extrude by 5 mm.
-The wall volume is 3000 mm³. Placing the copy outside instead gives 4000 mm³.
+The wall volume is 3000 mm³. With **Keep distance**, reducing the length to
+3 mm gives a 34 × 24 mm inner boundary and a wall volume of 1920 mm³.
+Placing the initial 5 mm copy outside instead gives 4000 mm³.
 
 ## Dragging and snapping
 

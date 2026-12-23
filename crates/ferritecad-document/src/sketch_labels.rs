@@ -97,6 +97,21 @@ impl SketchLabels {
                 self.units.length(x.value()),
                 self.units.length(y.value())
             ),
+            RadiusDifference {
+                source,
+                copy,
+                side,
+                ref distance,
+            } => format!(
+                "Radius of {} is {} {} than {}",
+                self.curve(copy),
+                self.units.length(distance.value()),
+                match side {
+                    crate::RadiusSide::Smaller => "smaller",
+                    crate::RadiusSide::Larger => "larger",
+                },
+                self.curve(source)
+            ),
             PointLineDistance {
                 point,
                 line,

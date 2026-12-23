@@ -190,6 +190,7 @@ pub(super) enum Change {
         curves: Vec<StableEntityId>,
         distance: Number,
         side: ferritecad_document::OffsetSide,
+        keep_distance: Option<String>,
     },
     RemoveCurve {
         sketch: ObjectId,
@@ -429,7 +430,9 @@ impl Change {
                 curves,
                 distance,
                 side,
+                keep_distance,
             } => EditChange::OffsetCurves {
+                keep_distance,
                 sketch,
                 curves,
                 distance: distance.base(Dimension::Length)?,
@@ -595,11 +598,17 @@ pub(super) enum Tangency {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Rule {
+    RadiusDifference {
+        source: StableEntityId,
+        copy: StableEntityId,
+        side: ferritecad_document::RadiusSide,
+        distance: Measure,
+    },
     PointLineDistance {
         point: PointRef,
         line: StableEntityId,
         side: ferritecad_document::LineSide,
-        distance: Number,
+        distance: Measure,
     },
     PointOnCurve {
         point: PointRef,
@@ -685,6 +694,17 @@ impl Rule {
                 point: point.into(),
                 segment: segment.into(),
             },
+            Self::RadiusDifference {
+                source,
+                copy,
+                side,
+                distance,
+            } => R::RadiusDifference {
+                source,
+                copy,
+                side,
+                distance: distance.read(Dimension::Length)?,
+            },
             Self::PointLineDistance {
                 point,
                 line,
@@ -694,7 +714,7 @@ impl Rule {
                 point: point.into(),
                 line,
                 side,
-                distance: distance.expression(Dimension::Length)?,
+                distance: distance.read(Dimension::Length)?,
             },
             Self::PointOnCurve { point, curve } => R::PointOnCurve {
                 point: point.into(),

@@ -9,9 +9,9 @@ to a person.
 ## The two questions §22B-1e1 could not answer
 
 §22B-1e1 measured documents containing **one** imported source. Inside such a
-file the `FerriteCADDefinitionKey` the writer exports — which contains only the
+file the `FerriteCADDefinitionKey` the writer exports – which contains only the
 source-local key returned by `definition_key`, and not the `ImportedSourceId`
-stored beside it — is unambiguous, and that slice said so and stopped there.
+stored beside it – is unambiguous, and that slice said so and stopped there.
 
 Two STEP sources may legally both contain `step.product_definition#42`. So the
 first question is whether the current property is a durable identity at all
@@ -30,14 +30,14 @@ that are deleted afterwards. Nothing imported is committed: no `.fbx`, no
 
 Two editor modes, because one candidate is not a property of a file:
 
-* **vanilla** — stock Unity, four candidates, 48 scenarios, 18 532 editor-side
+* **vanilla** – stock Unity, four candidates, 48 scenarios, 18 532 editor-side
   checks;
-* **companion** — the same editor with a FerriteCAD companion `AssetPostprocessor`
+* **companion** – the same editor with a FerriteCAD companion `AssetPostprocessor`
   renaming objects from the designations the file carries, 24 scenarios, 9 179
   checks.
 
 Each mode ran twice, in two separately created and separately deleted clean
-projects, and the two canonical reports are byte-identical — including every
+projects, and the two canonical reports are byte-identical – including every
 local file identifier. The only project-dependent values are the asset GUIDs,
 which are tokenised.
 
@@ -48,8 +48,8 @@ more than one geometry. Both programs hash every file with the same 64-bit
 FNV-1a, and the verifier refuses a run in which they read different bytes. That
 is a content check between two programs, not a security digest.
 
-Every sub-asset identifier was examined — 5 487 in the vanilla run, 2 667 in the
-companion one — and every one is exactly `GlobalObjectId_V1-1-<asset guid>-<local
+Every sub-asset identifier was examined – 5 487 in the vanilla run, 2 667 in the
+companion one – and every one is exactly `GlobalObjectId_V1-1-<asset guid>-<local
 file identifier as unsigned 64 bits>-0`. Not one is anything else, so the
 recorded tables carry the two components rather than a third copy of them.
 
@@ -85,7 +85,7 @@ structural_nodes                 2    an assembly root and a sub-frame
 omitted_nodes                    1    a definition this build could not tessellate
 ```
 
-Every definition has a vertex count no other one has — 3 to 9 — so a silent
+Every definition has a vertex count no other one has – 3 to 9 – so a silent
 retarget is visible without trusting any name, key or position. The two
 definitions that share `step.product_definition#42` have 8 and 9 vertices and
 different colours.
@@ -109,7 +109,7 @@ sources. It is kept in
 rather than remembered. The same assertion passes for every candidate that
 carries `ImportedSourceId` beside the source-local key.
 
-## 1 — The multi-source collision
+## 1 – The multi-source collision
 
 Read from the file, without the editor: **one** source-local key names two
 different geometries in every one of these documents, under every candidate.
@@ -117,7 +117,7 @@ The candidates differ in what they carry *beside* it.
 
 | candidate | join the probe used | definitions it cannot tell apart | ambiguous anchors |
 | --- | --- | --- | --- |
-| `a-control` | `FerriteCADDefinitionKey` | 1 — `key:step.product_definition#42` | 144 of 432 |
+| `a-control` | `FerriteCADDefinitionKey` | 1 – `key:step.product_definition#42` | 144 of 432 |
 | `b-ordinal` | `FerriteCADDefinitionId` | 0 | 0 |
 | `b-occurrence` | `FerriteCADDefinitionId` | 0 | 0 |
 | `c-property` | `FerriteCADDefinitionId` | 0 | 0 |
@@ -139,7 +139,7 @@ A native body's `ObjectId` was **not** measured. These documents contain
 imported definitions only; §22B-1b2 already establishes that a body's durable
 identity is its `ObjectId`, and this slice does not extend that claim.
 
-## 2 — Identity apart from the designation
+## 2 – Identity apart from the designation
 
 ### What Unity names each kind after
 
@@ -169,7 +169,7 @@ designation and matches nothing the file spells, which is the point of that
 candidate.
 
 The imported model's own root is named after the **asset file**, in every
-candidate including the companion one — `d-companion_s01-byte-identical`, not
+candidate including the companion one – `d-companion_s01-byte-identical`, not
 `Assembly Root` and not the token. Its local file identifier is nevertheless
 identical across all three namings, so the model root's identifier does not
 depend on its name at all. That is the one object whose visible name the FBX
@@ -179,14 +179,14 @@ cannot reach.
 
 | candidate | visible node, mesh and material names | the editor's uniqueness warning on the base document |
 | --- | --- | --- |
-| `a-control` | designations (`Alpha Part`, `Shell #1`) | 2 — `Name:Alpha Part, Type:Mesh`, `Name:Twin Part, Type:Mesh` |
+| `a-control` | designations (`Alpha Part`, `Shell #1`) | 2 – `Name:Alpha Part, Type:Mesh`, `Name:Twin Part, Type:Mesh` |
 | `b-ordinal`, `b-occurrence` | machine tokens (`fcad~019ffc72-…~step.product_definition#100~occ~0`) | **0** |
 | `c-property` | machine tokens; the designation is in `FerriteCADDisplayName` | **0** |
 | `d-companion` | designations | **10** |
 
 Candidate C **does not work without the companion**. Its bytes carry the
 designation, and a stock editor never reads it: the hierarchy, the mesh list
-and the material list all show the token. That is measured, not assumed — the
+and the material list all show the token. That is measured, not assumed – the
 verifier refuses a run in which a vanilla import shows anything other than what
 the file spells.
 
@@ -206,10 +206,10 @@ the control's two:
 1 x                                  'Name:Twin, Type:Material'
 ```
 
-Stock Unity disambiguates duplicate siblings itself — the control's hierarchy
+Stock Unity disambiguates duplicate siblings itself – the control's hierarchy
 reads `Alpha Part`, `Alpha Part 1`, `Alpha Part 2`. The companion renames after
 that has happened, so three objects end up literally called `Alpha Part`, and
-the collision the machine names had removed comes back — on `GameObject`,
+the collision the machine names had removed comes back – on `GameObject`,
 `Transform`, `MeshFilter`, `MeshRenderer` and `Material`, **five object kinds
 the control never warned about, and not on `Mesh`, which is the only kind the
 control did warn about**.
@@ -241,12 +241,12 @@ follow it. Machine-visible names still stabilise all three with one scheme;
 what this result rules out is treating a humanising rename as if it preserved
 all three kinds alike.
 
-## 3 — Placement identity
+## 3 – Placement identity
 
 Only inside the measurement, each placement was given a synthetic persistent
 occurrence UUID. Nothing about the document schema changed. `b-ordinal` names a
-placement by its ordinal among the placements of its definition — the only
-occurrence identity FerriteCAD persists today — and `b-occurrence` names it by
+placement by its ordinal among the placements of its definition – the only
+occurrence identity FerriteCAD persists today – and `b-occurrence` names it by
 the UUID. They differ in that one field and nothing else.
 
 | scenario | `b-ordinal` | `b-occurrence` |
@@ -262,7 +262,7 @@ this section:
 
 * A shared Mesh takes its name from **the first Model node that references it**.
 * Under `b-ordinal` that node's name ends in `occ~0` whichever placement is
-  first, so inserting an earlier sibling leaves the mesh's name unchanged — by
+  first, so inserting an earlier sibling leaves the mesh's name unchanged – by
   accident, because the ordinal of the first placement is always zero.
 * Under `b-occurrence` the first node's name ends in the inserted placement's
   UUID, so the mesh's name, and its identifier, moved:
@@ -291,10 +291,10 @@ evidence that the two schemes cannot be told apart by placement references
 alone in these transitions, and that they *can* be told apart by what happens
 to a shared mesh.
 
-## 4 — What the name channel does to a token
+## 4 – What the name channel does to a token
 
 Six documents, one naming question each, imported once. All fifty-one
-sub-assets are accounted for in each, and every outcome is named — there is no
+sub-assets are accounted for in each, and every outcome is named – there is no
 catch-all row.
 
 | probe | longest name in the file | non-ASCII object names | what the editor did |
@@ -312,8 +312,8 @@ identifiers, so the editor does not fold them and a designation cannot be
 smuggled through that door either. No mangling of Cyrillic.
 
 The collision case is the one that matters, and it is why no hash token can be
-called safe without it. Two FBX objects — object numbers 25769803781 and
-25769803782, two `Material`s with different colours — were given one token:
+called safe without it. Two FBX objects – object numbers 25769803781 and
+25769803782, two `Material`s with different colours – were given one token:
 
 ```text
 1 x Identifier uniqueness violation: 'Name:fcad~c011~occ, Type:Mesh'
@@ -327,14 +327,14 @@ refuse, it does not error, and one of the two colours is gone. Any scheme that
 hashes a durable identity into a name therefore needs a stated collision policy
 and a typed refusal before the first byte is written, in the same way the writer
 already refuses an unrepresentable transform and an out-of-range colour. The
-control probe — the same token scheme without a deliberate collision — merges
+control probe – the same token scheme without a deliberate collision – merges
 nothing, so the merge above is a property of the collision and not of the
 scheme's shape.
 
-## 5 — The twelve reimport scenarios
+## 5 – The twelve reimport scenarios
 
-Each candidate tracks the same eighteen references — six meshes, five materials
-and seven placements — across the same twelve document changes. `.` is a kept
+Each candidate tracks the same eighteen references – six meshes, five materials
+and seven placements – across the same twelve document changes. `.` is a kept
 reference; `x` is honestly missing because the document dropped the object; `R`
 is a **silent retarget**; `M` is a null reference to an object the document
 still exports; `O` is the same definition with a changed material; `?` is an
@@ -371,7 +371,7 @@ Read across the rows:
   a material whose colour genuinely changed. The `Identifier uniqueness
   violation` disappears entirely.
 * **The removed object never retargets under any machine-named candidate.** It
-  becomes a null reference — `missing_because_object_was_removed` — which is
+  becomes a null reference – `missing_because_object_was_removed` – which is
   what the §22B-1e1 contract requires.
 * **The companion restores the human names and the instability together.**
   Under `d-companion` a designation change breaks three placement references in
@@ -379,8 +379,8 @@ Read across the rows:
   becomes missing rather than changed. The Mesh column is unaffected, because a
   Mesh's identifier was already fixed before the rename.
 
-Two scenarios also made the editor's own import-determinism guard fire —
-`Importer(FBXImporter) generated inconsistent result for asset(...)` — on
+Two scenarios also made the editor's own import-determinism guard fire –
+`Importer(FBXImporter) generated inconsistent result for asset(...)` – on
 reordering siblings and on changing a material, for every machine-named
 candidate. That is Unity saying it imported one asset twice and got two
 different artefacts; §22B-1e1 saw the same guard on reordering.
@@ -388,7 +388,7 @@ different artefacts; §22B-1e1 saw the same guard on reordering.
 ## Repeatability
 
 * Two runs per mode, in four freshly created and separately deleted temporary
-  projects, produced byte-identical canonical reports — including every local
+  projects, produced byte-identical canonical reports – including every local
   file identifier.
 * `a-control` was measured in both modes and its reports agree exactly, so the
   companion postprocessor is inert on a document that carries no designation
@@ -453,9 +453,9 @@ the repository. The non-compiling probe is explicitly not counted as a kill, and
 a missing editor returns its own exit code that is neither a kill nor a
 survivor.
 
-The half that needs no editor and no kernel — re-joining both recorded runs to
+The half that needs no editor and no kernel – re-joining both recorded runs to
 the independent `ufbx` reading, rebuilding the decision record and running the
-twenty-five semantic mutants — is
+twenty-five semantic mutants – is
 `tools/unity-identity-channel/scripts/check_channel_record.sh`, and CI runs it
 on every push.
 
@@ -475,7 +475,7 @@ on every push.
 * **The companion postprocessor here is a probe, not a package.** It is thirty
   lines that read three custom properties and assign three names. A shipped
   FerriteCAD Unity package would have to be versioned, distributed, installed
-  before the first import, and kept working across editor versions — none of
+  before the first import, and kept working across editor versions – none of
   which is measured. What *is* measured is that its rename works and what it
   costs.
 * **The rename is measured on `OnPostprocessModel` only.** Other importer hooks,
@@ -517,7 +517,7 @@ an eighth stop condition from the brief. No product policy is chosen here.
 Four options, what each is proved to do, what it is not proved to do, what a
 user would see, and what it would take. **The choice is the user's.**
 
-### A — stable Unity references, machine-visible names
+### A – stable Unity references, machine-visible names
 
 `b-occurrence` or `c-property`, shipped as they are measured.
 
@@ -540,7 +540,7 @@ user would see, and what it would take. **The choice is the user's.**
   a canonical export form for it; a stated collision policy with a typed refusal;
   a durable occurrence identity in the document schema.
 
-### B — human names, unstable references
+### B – human names, unstable references
 
 Today's behaviour, `a-control`, left alone.
 
@@ -556,11 +556,11 @@ Today's behaviour, `a-control`, left alone.
   the wrong part after an edit that changed no identity.
 * **What it takes**: nothing, and it leaves §22B-1e1's finding unfixed.
 
-### C — a FerriteCAD Unity companion package
+### C – a FerriteCAD Unity companion package
 
 `d-companion`: `c-property`'s bytes plus an `AssetPostprocessor`.
 
-* **Proved**: the rename works — every node, mesh and material shows its
+* **Proved**: the rename works – every node, mesh and material shows its
   designation; it is deterministic and identical in two clean projects; it is
   inert on a document carrying no designation; a Mesh's identifier is fixed
   before the rename and therefore survives it.
@@ -568,7 +568,7 @@ Today's behaviour, `a-control`, left alone.
   computed *after* the rename, so a designation change breaks three placement
   references exactly as the control does, a changed material's reference goes
   missing rather than changing, and the uniqueness warning returns on four
-  object kinds the control never warned about — because the rename creates
+  object kinds the control never warned about – because the rename creates
   duplicates that Unity had already disambiguated. The model root keeps the
   asset's name regardless.
 * **Not proved**: that a shipped, versioned, installable package behaves as this
@@ -581,7 +581,7 @@ Today's behaviour, `a-control`, left alone.
   "what happens before it is installed" answer, and the writer and schema work
   of option A underneath it.
 
-### D — a new durable occurrence identity and schema change as a prerequisite
+### D – a new durable occurrence identity and schema change as a prerequisite
 
 * **Proved**: a placement has no persisted identity today; the ordinal used in
   its place is positional, and §22B-1e1 measured positional keys moving for no
@@ -590,7 +590,7 @@ Today's behaviour, `a-control`, left alone.
   under it.
 * **Proved against it as a complete answer**: it does not fix a shared Mesh, and
   in the one scenario that separates the two schemes it loses a mesh reference
-  the ordinal keeps — because Unity names a Mesh after the first Model node that
+  the ordinal keeps – because Unity names a Mesh after the first Model node that
   references it, and that node's name must distinguish placements.
 * **Not proved**: that any FBX-side naming can give a shared Mesh an identity
   that is a function of its definition. Nothing measured here does.

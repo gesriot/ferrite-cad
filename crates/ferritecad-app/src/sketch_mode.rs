@@ -189,6 +189,12 @@ impl Editor {
         if draft.original.is_none() {
             draft.prepare_offsets(source);
         }
+        draft
+            .parameter_names
+            .extend(source.objects.iter().filter_map(|o| match &o.payload {
+                ObjectPayload::Parameter(p) => Some(p.name.clone()),
+                _ => None,
+            }));
         draft.units = source.sketch_units;
         let version = source.version;
         *self = Self {
