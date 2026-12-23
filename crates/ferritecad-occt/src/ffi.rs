@@ -106,6 +106,18 @@ struct RawSession {
 }
 
 #[repr(C)]
+struct StepProduct {
+    shape: u64,
+    name: *const c_char,
+}
+
+#[repr(C)]
+struct StepSource {
+    bytes: *const u8,
+    length: usize,
+}
+
+#[repr(C)]
 struct RawBytes {
     _opaque: [u8; 0],
 }
@@ -554,6 +566,19 @@ unsafe extern "C" {
         out_shape: *mut u64,
         out_error: *mut RawError,
     ) -> i32;
+    fn fc_occt_write_step(
+        session: *mut RawSession,
+        products: *const StepProduct,
+        count: usize,
+        sources: *const StepSource,
+        imports: usize,
+        unit: *const c_char,
+        timestamp: *const c_char,
+        system: *const c_char,
+        out_buffer: *mut *mut RawBytes,
+        out_error: *mut RawError,
+    ) -> i32;
+
     fn fc_occt_import_step(
         session: *mut RawSession,
         bytes: *const u8,
@@ -936,6 +961,64 @@ impl Drop for OwnedMesh {
             // SAFETY: `self.0` was returned by the bridge and has not been freed.
             unsafe { fc_occt_mesh_free(self.0) };
         }
+    }
+}
+
+impl Session {
+    pub(crate) fn write_step(
+        &mut self,
+        products: &[(u64, &str)],
+        model: &ferritecad_kernel::StepModel<'_>,
+    ) -> Result<Vec<u8>> {
+        use std::ffi::CString;
+        let text = |s: &str| {
+            CString::new(s).map_err(|_| CadError::input("STEP text contains a null character"))
+        };
+        let unit = text(model.unit.symbol())?;
+        let timestamp = text(model.modified_at)?;
+        let system = text(concat!("FerriteCAD ", env!("CARGO_PKG_VERSION")))?;
+        let names = products
+            .iter()
+            .map(|(_, name)| text(name))
+            .collect::<Result<Vec<_>>>()?;
+        let entries: Vec<_> = products
+            .iter()
+            .zip(&names)
+            .map(|((shape, _), name)| StepProduct {
+                shape: *shape,
+                name: name.as_ptr(),
+            })
+            .collect();
+        let sources: Vec<_> = model
+            .sources
+            .iter()
+            .map(|s| StepSource {
+                bytes: s.as_ptr(),
+                length: s.len(),
+            })
+            .collect();
+        let mut handle = std::ptr::null_mut();
+        let mut error = RawError::empty();
+        // SAFETY: The arrays, source buffers and terminated strings outlive
+        // the call. OwnedBytes takes the sole reference to the result.
+        let status = unsafe {
+            fc_occt_write_step(
+                self.raw,
+                entries.as_ptr(),
+                entries.len(),
+                sources.as_ptr(),
+                sources.len(),
+                unit.as_ptr(),
+                timestamp.as_ptr(),
+                system.as_ptr(),
+                &mut handle,
+                &mut error,
+            )
+        };
+        let owned = OwnedBytes(handle);
+        const WHAT: &str = "writing a STEP file";
+        interpret(status, &error, WHAT)?;
+        owned.to_vec(WHAT)
     }
 }
 

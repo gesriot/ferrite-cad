@@ -25,7 +25,7 @@ you intend to edit. Separate commands open separate snapshots.
 | 2 | Execution failed. Read the error. An argument error also exits 2 and prints clap text. |
 | 4 | STEP document published with reader diagnostics. Read the successful result. |
 | 5 | STEP reader rejected the input. Read the error and its reader findings. |
-| 6 | Incomplete export. FBX published a file. STL omitted the requested Body and wrote no file. Read the successful result. |
+| 6 | Incomplete export. FBX or STEP published a file. STL omitted the requested Body and wrote no file. Read the successful result. |
 | 7 | Serialization or delivery of stdout failed. The report may be truncated or absent. Check the destination before retrying a write. |
 
 ### Errors
@@ -237,6 +237,16 @@ The result has `destination`, `body_id`, nullable `body_name`, `length_unit`
 mesh has an empty omission list. For an omitted Body the result names it by
 `body_id` and nullable `body_name` in `omissions`, reports zero triangles and
 bytes, and retains the requested destination even though no file was published.
+
+## Export STEP
+
+The result has `destination`, `bytes`, `unit` (the declared length unit),
+`bodies` (native Bodies written), `imports` (stored STEP sources written),
+`complete`, `omissions` and `rebuild`. One Body may contain multiple solids.
+One source may contain multiple products. An omission has the Body UUID
+`id`, its display `name` and a `reason`. An empty list means `complete` is
+true. With omissions the file is published, `ok` is true and the command
+exits 6.
 
 ## Export FBX
 

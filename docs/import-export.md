@@ -2,8 +2,8 @@
 
 The editable model lives in a [native document](file-format.md). Import places
 a STEP scene and its source bytes in that document. Export rebuilds from a
-document snapshot and writes a separate file. Neither mesh export creates a
-parametric feature history in the destination.
+document snapshot and writes a separate file. The exchange files carry the result
+without a parametric feature history.
 
 ## Import STEP
 
@@ -43,6 +43,30 @@ the source, including a hard link to it. Use `--force` to replace an existing
 destination. Cancellation before publication discards the pending output.
 A blocking native read can finish before the job observes cancellation.
 
+## Export STEP
+
+```sh
+ferritecad export-step model.fcad -o model.step --json
+```
+
+Use STEP AP214 for exact solid geometry. Each shown Body is one named
+product, even if a cut left several separate solids. Equal names stay
+separate. A saved history rollback exports the selected result. Imported
+assemblies retain their hierarchy, placements, names and colours. The file
+uses the document length unit, or the original recognised length unit for
+a standalone STEP import.
+
+Exit 0 means all products were written. Exit 6 means a file was published
+with omissions. Check the list before sending it for manufacture. A failed
+Body's repair preview, an empty Body and a suppressed result without a shape
+are left out. If nothing remains, the file has an empty data section.
+
+Use `--force` to replace a destination. The source and its aliases are
+protected. A cancelled export discards its temporary output. A native transfer
+can finish before cancellation is observed. The header uses the document
+modification time and FerriteCAD version. It contains no local path, user
+or host name. See [the STEP export decision](decisions/0042-step-export.md).
+
 ## Export STL
 
 ```sh
@@ -50,7 +74,7 @@ ferritecad export-stl assembly.fcad --solid BODY_ID -o part.stl --json
 ```
 
 Select one native Body by UUID or unambiguous name. A single Body can be
-selected implicitly. Use FBX for an imported scene or a hierarchy. In the
+selected implicitly. Use STEP or FBX for an imported hierarchy. In the
 window use **Export STL…**, choose from the native Bodies and select a path.
 The window confirms replacement of an existing file. Window exports use an
 accepted snapshot from the active tab, including edits still awaiting Save.

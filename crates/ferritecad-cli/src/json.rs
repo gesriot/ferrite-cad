@@ -43,6 +43,7 @@ pub enum Operation {
     CreateAnnularExtrude,
     ExportStl,
     ExportFbx,
+    ExportStep,
     ImportStep,
     Validate,
     ListRecovery,
@@ -837,7 +838,7 @@ pub fn emit<T: Serialize>(operation: Operation, result: Result<T>) -> ExitCode {
     emit_with_exit(operation, result.map(|result| (result, 0)))
 }
 
-/// A published noticed import (4) or partial FBX (6) is successful. Delivery failure
+/// A noticed import (4) or a partial FBX or STEP file (6) is successful. Delivery failure
 /// still takes precedence, through exactly the same envelope and fallible I/O.
 pub fn emit_with_exit<T: Serialize>(operation: Operation, result: Result<(T, u8)>) -> ExitCode {
     let (outcome, exit) = match result {

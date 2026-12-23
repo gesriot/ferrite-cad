@@ -12,6 +12,7 @@
 #include "shape_session.hpp"
 #include "step_identity.hpp"
 #include "step_document.hpp"
+#include "step_writer.hpp"
 #include "next_boundary.hpp"
 #include "spline_mesh.hpp"
 
@@ -2943,15 +2944,6 @@ static FcOcctStatus read_step_document(
     ImportShapes imported_shapes(session);
     ++session->pass_counts.step_transfers;
 
-    // Open CASCADE prints to stdout by default, which would end up in
-    // whatever the host application does with its own output. Done once for
-    // the process: rewriting global state on every import is unnecessary and
-    // was one of the two unisolated suspects in the macOS abort.
-    static std::once_flag quieten;
-    std::call_once(quieten, []() {
-      Message::DefaultMessenger()->ChangePrinters().Clear();
-    });
-
     std::vector<uint8_t> encoded;
     encoded.reserve(4096);
     encoded.push_back('F');
@@ -3291,8 +3283,7 @@ FcOcctStatus ferritecad::import_step(
     // does not isolate which global caused the abort. Serialise the whole
     // operation at the narrowest common boundary: callers get a safe contract
     // without this comment pretending the evidence distinguishes the cause.
-    static std::mutex import_lock;
-    const std::lock_guard<std::mutex> serialise(import_lock);
+    const std::lock_guard<std::mutex> serialise(ferritecad::step_mutex());
 
     Handle(TDocStd_Application) app = new TDocStd_Application();
     Handle(TDocStd_Document) doc;
@@ -3419,6 +3410,27 @@ bool fillet_neighbours(BRepFilletAPI_MakeFillet &builder, const TopoDS_Shape &so
 }  // namespace
 
 extern "C" {
+FcOcctStatus fc_occt_write_step(FcOcctSession *session,
+                                const FcOcctStepProduct *products, size_t count,
+                                const FcOcctStepSource *sources, size_t imports,
+                                const char *unit, const char *timestamp, const char *system,
+                                FcOcctBytes **out_buffer, FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (out_buffer) *out_buffer = nullptr;
+    if (!session || !unit || !timestamp || !system || !out_buffer ||
+        (count && !products) || (imports && !sources)) {
+      write_error(out_error, "invalid STEP output arguments");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const std::lock_guard<std::mutex> serialise(ferritecad::step_mutex());
+    auto result = std::make_unique<FcOcctBytes>();
+    result->data = ferritecad::write_step(*session, products, count, sources, imports,
+                                           unit, timestamp, system);
+    *out_buffer = result.release();
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
                                  size_t length, FcOcctBytes **out_buffer,
                                  FcOcctError *out_error) noexcept {

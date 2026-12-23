@@ -598,6 +598,17 @@ FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
                                  size_t length, FcOcctBytes **out_buffer,
                                  FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* The session retains the shapes. The caller borrows the UTF-8 strings
+ * and source arrays to this call and owns the returned byte buffer. */
+typedef struct { uint64_t shape; const char *name; } FcOcctStepProduct;
+typedef struct { const uint8_t *bytes; size_t length; } FcOcctStepSource;
+
+FcOcctStatus fc_occt_write_step(FcOcctSession *session,
+                                const FcOcctStepProduct *products, size_t count,
+                                const FcOcctStepSource *sources, size_t imports,
+                                const char *unit, const char *timestamp, const char *system,
+                                FcOcctBytes **out_buffer, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
 /* Linear law from a sub-shape vertex on the target to the other endpoint. */
 typedef struct FcOcctVariableFillet {
   uint64_t start;

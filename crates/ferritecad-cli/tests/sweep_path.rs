@@ -272,3 +272,68 @@ fn refuse_bad_paths_without_writing_an_output() -> Result<()> {
     }
     Ok(())
 }
+
+#[path = "support/step_roundtrip.rs"]
+mod step_roundtrip;
+
+#[test]
+fn step_sweep_along_a_clamped_spline() -> Result<()> {
+    if !available()
+        || !ferritecad_fixtures::native_dependencies(&[(
+            ferritecad_eval::solver_available(),
+            "PLANEGCS",
+        )])
+    {
+        return Ok(());
+    }
+    let mut rail = bend(10.);
+    rail.curves.truncate(1);
+    let points = [(0., 10.), (-1., 17.), (-5., 25.), (-6., 32.)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (x, y))| SplinePoint {
+            id: curve(200 + i),
+            at: Point2 { x, y },
+        })
+        .collect();
+    rail.curves.push(SketchCurve {
+        id: curve(11),
+        construction: false,
+        geometry: SketchGeometry::Spline {
+            points,
+            closed: false,
+        },
+    });
+    rail.constraints.push(SketchConstraint {
+        id: curve(50),
+        rule: SketchConstraintRule::Tangent(SketchTangency::SplineEnd {
+            spline: SketchPointRef::new(curve(11), SketchPointSelector::SplinePoint(curve(200))),
+            neighbour: SketchPointRef::new(curve(10), SketchPointSelector::End),
+        }),
+    });
+    let fit = rail.curves[1].fit_spline(&rail.curves, &rail.constraints, 1e-7)?;
+    let ferritecad_kernel::SegmentGeometry::Spline(s) =
+        ferritecad_eval::fitted_spline_geometry(&fit, false)?
+    else {
+        unreachable!()
+    };
+    // Integrate the speed of each cubic independently of the solid.
+    let mut distance = 10.;
+    for [a, b, c, d] in s.spans {
+        for i in 0..16384 {
+            let t = (f64::from(i) + 0.5) / 16384.;
+            let u = 1. - t;
+            let speed = |a: f64, b: f64, c: f64, d: f64| {
+                3. * ((b - a) * u * u + 2. * t * u * (c - b) + t * t * (d - c))
+            };
+            distance += speed(a.x, b.x, c.x, d.x).hypot(speed(a.y, b.y, c.y, d.y)) / 16384.;
+        }
+    }
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("spline.fcad");
+    let mut doc = base(&path, square(0.)?, rail, Transform::IDENTITY)?;
+    doc.write_changes(&[sweep(NewBody, false)])?;
+    doc.close()?;
+    step_roundtrip::check(&path, 4. * distance)?;
+    Ok(())
+}

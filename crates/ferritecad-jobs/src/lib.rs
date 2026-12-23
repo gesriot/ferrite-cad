@@ -55,7 +55,9 @@ mod recovery;
 mod save;
 mod session;
 pub use live::{LiveDocument, LiveEvaluator, PendingRevision};
+mod step;
 mod stl;
+pub use step::{StepExport, StepOmission, export_document_as_step};
 mod validate;
 
 pub use recovery::{
