@@ -228,3 +228,43 @@ fn native_cylinder_uses_the_exact_circle_and_surface_in_both_readers() -> Result
 fn native_closed_shell_reports_its_cavity_separately_in_both_readers() -> Result<()> {
     in_both_units(Solid::Wall)
 }
+
+#[test]
+fn details_print_no_digits_beyond_the_measured_accuracy() {
+    let print = |unit, geometry| lines(&Measured { unit, geometry });
+    let body = |size: f64, volume, area| Measurement::Body {
+        dimensions: [size, 20.000_000_03, 20.],
+        volume,
+        area,
+        solids: 1,
+        cavities: 0,
+        cavity_volume: 0.,
+    };
+    let text = print(
+        Unit::Millimeter,
+        body(13.0384602624, 5724.134019625, 24_000.),
+    );
+    assert!(text.contains("\n13.03846 × 20 × 20 mm\n"), "{text}");
+    assert!(
+        text.contains("Volume  5724.13402 mm³\nArea  24000 mm²"),
+        "{text}"
+    );
+    assert!(text.ends_with("Cavity volume  0 mm³"), "{text}");
+    // One millimetre is 0.001 m. A coarse unit needs more places.
+    let text = print(Unit::Meter, body(0.012_345_678_9, 2.4e-5, 1_234_567_891.));
+    assert!(
+        text.contains("\n0.012345679 × 20.00000003 × 20 m\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Volume  0.000024 m³\nArea  1234567891 m²"),
+        "{text}"
+    );
+    let corner = Measurement::Vertex {
+        point: [6.1e-16, -2e-9, -10.5],
+    };
+    assert_eq!(
+        print(Unit::Millimeter, corner),
+        "X  0 mm\nY  0 mm\nZ  -10.5 mm"
+    );
+}

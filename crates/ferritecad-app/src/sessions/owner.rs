@@ -386,7 +386,7 @@ mod measurement_tests {
         for _ in 0..10 {
             assert_eq!(
                 &*cache.read(&port, first, a, &ctx),
-                "Cannot measure: invalid input: empty body"
+                "Cannot measure: empty body"
             );
             assert!(rx.try_recv().is_err());
         }
@@ -397,7 +397,7 @@ mod measurement_tests {
         fresh.send(Err(CadError::input("missing solid")));
         assert_eq!(
             &*cache.read(&port, second, b, &ctx),
-            "Cannot measure: invalid input: missing solid"
+            "Cannot measure: missing solid"
         );
         assert_eq!(&*cache.read(&port, second, a, &ctx), waiting);
         drop(sent(second, a));

@@ -5,6 +5,7 @@ use ferritecad_document::DocumentVersion;
 use ferritecad_eval::{MeasureTarget, Measured};
 use ferritecad_kernel::Measurement;
 use ferritecad_scene::{SceneItem, Selection};
+use ferritecad_types::CadError;
 use ferritecad_ui::ModelNavigation;
 use std::{
     collections::BTreeMap,
@@ -48,6 +49,7 @@ impl Cache {
             port.measure(version, target, move |result| {
                 let message = match result {
                     Ok(m) => lines(&m),
+                    Err(CadError::Input { message, .. }) => format!("Cannot measure: {message}"),
                     Err(reason) => format!("Cannot measure: {reason}"),
                 };
                 if tx.send(message.into()).is_ok() {
@@ -124,18 +126,29 @@ impl Sessions {
     }
 }
 
+fn trimmed(text: String) -> String {
+    if !text.contains('.') {
+        return text;
+    }
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 fn lines(measured: &Measured) -> String {
     let unit = measured.unit.symbol();
-    let number = |v: f64| {
-        let text = format!("{v:.9}");
-        let short = text.trim_end_matches('0').trim_end_matches('.');
-        if v == 0. {
-            "0".to_owned()
-        } else if v.abs() < 1e-6 {
-            format!("{v:.8e}")
-        } else {
-            short.to_owned()
+    // Lengths are exact to 1e-7 mm. Print one digit less, so that a residue
+    // such as 20.00000003 or 6e-16 does not look like geometry.
+    let places = (6. + measured.unit.per_base_unit().log10()).round() as usize;
+    let number = |v: f64| match trimmed(format!("{v:.places$}")) {
+        text if text == "-0" => "0".to_owned(),
+        text => text,
+    };
+    // Nine significant digits for areas and volumes, exact to 1e-7 relative.
+    let amount = |v: f64| {
+        if v != 0. && v.abs() < 1e-6 {
+            return format!("{v:.8e}");
         }
+        let digits = if v == 0. { 0. } else { v.abs().log10().floor() };
+        trimmed(format!("{v:.*}", (8. - digits).max(0.) as usize))
     };
     let radius =
         |r: Option<f64>| r.map_or_else(String::new, |r| format!("\nRadius  {} {unit}", number(r)));
@@ -153,9 +166,9 @@ fn lines(measured: &Measured) -> String {
                 "Size (X × Y × Z)\n{x} × {y} × {z} {unit}\n\
                  Volume  {} {unit}³\nArea  {} {unit}²\n\
                  Solids  {solids}\nCavities  {cavities}\nCavity volume  {} {unit}³",
-                number(*volume),
-                number(*area),
-                number(*cavity_volume)
+                amount(*volume),
+                amount(*area),
+                amount(*cavity_volume)
             )
         }
         Measurement::Face {
@@ -164,7 +177,7 @@ fn lines(measured: &Measured) -> String {
             radius: r,
         } => format!(
             "Surface  {surface}\nArea  {} {unit}²{}",
-            number(*area),
+            amount(*area),
             radius(*r)
         ),
         Measurement::Edge { length, radius: r } => {
