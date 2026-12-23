@@ -1776,6 +1776,8 @@ impl FrameScheduler {
 struct Live {
     window: Arc<Window>,
     normal_bounds: window_size::NormalBounds,
+    /// The window moved or resized since its bounds were last read.
+    bounds_changed: bool,
     renderer: Renderer,
     surface: WindowSurface,
     scene: LiveScene<PreparedSnapshot>,
@@ -2659,6 +2661,17 @@ impl ApplicationHandler<AppEvent> for App {
         }
     }
 
+    /// Reads the bounds once the events have settled. Windows reports the move
+    /// before it marks the window maximized, and macOS sends every step of the
+    /// zoom animation, so an event alone can pass a growing window off as normal.
+    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(live) = &mut self.live
+            && std::mem::take(&mut live.bounds_changed)
+        {
+            live.normal_bounds.observe(&live.window);
+        }
+    }
+
     /// The last thing the loop does, whichever way it came to an end.
     ///
     /// Every exit passes through here – the close button, a surface that could
@@ -3039,9 +3052,9 @@ impl ApplicationHandler<AppEvent> for App {
                     self.input.request_redraw();
                 }
             }
-            WindowEvent::Moved(_) => live.normal_bounds.observe(&live.window),
+            WindowEvent::Moved(_) => live.bounds_changed = true,
             WindowEvent::Resized(size) => {
-                live.normal_bounds.observe(&live.window);
+                live.bounds_changed = true;
                 if size.width == 0 || size.height == 0 {
                     live.renderer.release_targets();
                 }
@@ -5361,6 +5374,7 @@ impl App {
 
         Ok(Live {
             normal_bounds,
+            bounds_changed: false,
             preview: None,
             window,
             renderer,
