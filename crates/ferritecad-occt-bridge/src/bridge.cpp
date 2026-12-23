@@ -53,8 +53,15 @@
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_SurfaceOfRevolution.hxx>
+#include <Geom_SweptSurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
+#include <ShapeUpgrade_ShapeDivideClosed.hxx>
+#include <ShapeUpgrade_ShapeDivideContinuity.hxx>
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -297,7 +304,8 @@ void name_sections(ShapeRecord &record, Builder &builder,
       if (record.naming_history.size() == before) naming_deleted(record, 0, i, kind);
     };
     link(edges[i], 3);
-    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE) continue;
+    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE ||
+        segments[i].kind == FC_OCCT_CLOSED_SPLINE) continue;
     link(TopExp::FirstVertex(edges[i], true), 4);
     link(TopExp::LastVertex(edges[i], true), 5);
   }
@@ -318,7 +326,8 @@ void naming_sweep(ShapeRecord &record, Sweep &sweep,
     else naming_deleted(record, 0, i, 3);
     naming_link(record, 0, i, 3, 2, sweep.FirstShape(edges[i]));
     naming_link(record, 0, i, 3, 2, sweep.LastShape(edges[i]));
-    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE) continue;
+    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE ||
+        segments[i].kind == FC_OCCT_CLOSED_SPLINE) continue;
     for (int end = 0; end < 2; ++end) {
       const auto vertex = end ? TopExp::LastVertex(edges[i], true)
                               : TopExp::FirstVertex(edges[i], true);
@@ -357,9 +366,67 @@ bool has_free_shapes(const TopoDS_Shape &shape) {
   return false;
 }
 
+// Intersecting a spline extrusion with oblique planes can replace both
+// end curves. Its side still carries the original cubic as a basis curve.
+bool has_cubic_sweep(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    TopLoc_Location location;
+    auto surface = BRep_Tool::Surface(TopoDS::Face(it.Current()), location);
+    if (auto trim = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface))
+      surface = trim->BasisSurface();
+    const auto swept = Handle(Geom_SweptSurface)::DownCast(surface);
+    if (swept.IsNull()) continue;
+    auto curve = swept->BasisCurve();
+    if (auto trim = Handle(Geom_TrimmedCurve)::DownCast(curve))
+      curve = trim->BasisCurve();
+    const auto spline = Handle(Geom_BSplineCurve)::DownCast(curve);
+    if (spline.IsNull() || spline->Degree() != 3 || spline->IsRational() ||
+        spline->NbKnots() < 3 || spline->Multiplicity(1) != 4) continue;
+    bool simple = spline->Multiplicity(spline->NbKnots()) == 4;
+    for (int knot = 2; simple && knot < spline->NbKnots(); ++knot)
+      simple = spline->Multiplicity(knot) == 1;
+    if (simple) return true;
+  }
+  return false;
+}
+
+TopoDS_Shape split_for_measurement(ShapeUpgrade_ShapeDivide &divide, const TopoDS_Shape &shape) {
+  const bool changed = divide.Perform();
+  if (!changed && divide.Status(ShapeExtend_OK)) return shape;
+  if (!changed || divide.Status(ShapeExtend_FAIL) || divide.Result().IsNull())
+    throw std::runtime_error("could not split a spline for measurement");
+  return divide.Result();
+}
+
+// Fixed quadrature needs a smooth patch on each side of a C2 knot.
+// Shape healing may change shared edges and tolerances. Only the private
+// copy is disposable, the session shape and its naming map must stay intact.
+TopoDS_Shape smooth_patches(const TopoDS_Shape &shape) {
+  BRepBuilderAPI_Copy copy(shape, true, false);
+  auto patches = copy.Shape();
+  // A closed meridian can share a seam with itself. Open it before
+  // splitting at knots or the divider can discard part of the revolution.
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    TopLoc_Location location;
+    auto surface = BRep_Tool::Surface(TopoDS::Face(it.Current()), location);
+    if (auto trim = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface))
+      surface = trim->BasisSurface();
+    if (!surface->IsKind(STANDARD_TYPE(Geom_SurfaceOfRevolution))) continue;
+    ShapeUpgrade_ShapeDivideClosed seams(patches);
+    patches = split_for_measurement(seams, patches);
+    break;
+  }
+  ShapeUpgrade_ShapeDivideContinuity divide(patches);
+  divide.SetSurfaceCriterion(GeomAbs_C3);
+  divide.SetBoundaryCriterion(GeomAbs_C3);
+  divide.SetPCurveCriterion(GeomAbs_C3);
+  divide.SetTolerance(1e-7);
+  return split_for_measurement(divide, patches);
+}
+
 double volume_integral(const TopoDS_Shape &shape) {
   GProp_GProps properties;
-  BRepGProp::VolumeProperties(shape, properties);
+  BRepGProp::VolumeProperties(has_cubic_sweep(shape) ? smooth_patches(shape) : shape, properties);
   return properties.Mass();
 }
 
@@ -1088,7 +1155,33 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     }
     partitioned += loop_segment_counts[l];
   }
-  if (partitioned != segment_count) {
+  // Each extra record belongs to one spline. Validate the entire
+  // partition before using the pole data or constructing any topology.
+  std::map<size_t, std::pair<size_t, size_t>> runs;
+  size_t next = partitioned;
+  for (size_t i = 0; i < partitioned; ++i) {
+    if (segments[i].kind != FC_OCCT_SEGMENT_SPLINE &&
+        segments[i].kind != FC_OCCT_CLOSED_SPLINE) continue;
+    const size_t start = next;
+    while (next < segment_count && segments[next].kind == FC_OCCT_SPLINE_POLE) ++next;
+    if (next == segment_count || segments[next].kind != FC_OCCT_SPLINE_LAST ||
+        next - start < 3 || next - start >= static_cast<size_t>(std::numeric_limits<int>::max())) {
+      write_error(out_error, "a cubic spline needs a complete run of at least four poles");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    ++next;
+    for (size_t j = start; j < next; ++j) {
+      const auto &p = segments[j];
+      if (!std::isfinite(p.start_x) || !std::isfinite(p.start_y) ||
+          (j < next - 2 && (!std::isfinite(p.end_x) ||
+           (j > start && p.end_x <= segments[j - 1].end_x)))) {
+        write_error(out_error, "a spline needs finite poles and increasing knots");
+        return FC_OCCT_INVALID_INPUT;
+      }
+    }
+    runs.emplace(i, std::make_pair(start, next - start));
+  }
+  if (next != segment_count) {
     write_error(out_error, "the loop lengths account for " +
                                std::to_string(partitioned) + " of " +
                                std::to_string(segment_count) + " segments");
@@ -1105,7 +1198,8 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
   for (size_t l = 0, at = 0; l < loop_count; at += loop_segment_counts[l], ++l) {
     const size_t length = loop_segment_counts[l];
     closed_curve[l] =
-        length == 1 && segments[at].kind == FC_OCCT_SEGMENT_CIRCLE;
+        length == 1 && (segments[at].kind == FC_OCCT_SEGMENT_CIRCLE ||
+                        segments[at].kind == FC_OCCT_CLOSED_SPLINE);
     if (length < 2 && !closed_curve[l]) {
       write_error(out_error, "loop " + std::to_string(l) +
                                  " needs at least two segments or one closed "
@@ -1115,7 +1209,8 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     }
     if (!closed_curve[l]) {
       for (size_t i = at; i < at + length; ++i) {
-        if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE) {
+        if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE ||
+            segments[i].kind == FC_OCCT_CLOSED_SPLINE) {
           write_error(out_error,
                       "segment " + std::to_string(i) +
                           " is a closed curve, which is a whole loop rather "
@@ -1123,10 +1218,11 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
           return FC_OCCT_INVALID_INPUT;
         }
       }
-    } else if (!std::isfinite(segments[at].center_x) ||
+    } else if (segments[at].kind == FC_OCCT_SEGMENT_CIRCLE &&
+               (!std::isfinite(segments[at].center_x) ||
                !std::isfinite(segments[at].center_y) ||
                !std::isfinite(segments[at].radius) ||
-               segments[at].radius <= 0.0) {
+               segments[at].radius <= 0.0)) {
       write_error(out_error, "a circular loop needs a finite centre and a "
                              "positive radius");
       return FC_OCCT_INVALID_INPUT;
@@ -1161,6 +1257,23 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     return origin.Translated(along_x + along_y + along_n);
   };
 
+  const auto spline_curve = [&](size_t index) {
+    const auto &run = runs.at(index);
+    const int n = static_cast<int>(run.second);
+    NCollection_Array1<gp_Pnt> poles(1, n);
+    NCollection_Array1<double> knots(1, n - 2);
+    NCollection_Array1<int> multiplicities(1, n - 2);
+    for (int i = 0; i < n; ++i) {
+      const auto &p = segments[run.first + i];
+      poles(i + 1) = to_model(p.start_x, p.start_y, base_offset);
+      if (i < n - 2) {
+        knots(i + 1) = p.end_x;
+        multiplicities(i + 1) = (i == 0 || i == n - 3) ? 4 : 1;
+      }
+    }
+    return Handle(Geom_BSplineCurve)(new Geom_BSplineCurve(poles, knots, multiplicities, 3));
+  };
+
   // Corner vertices are built once and shared between adjacent edges.
   //
   // This is not a micro-optimisation. BRepBuilderAPI_MakeWire welds the
@@ -1180,7 +1293,7 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
   // loop, so loop 1's last segment closes onto loop 1's first rather than
   // onto the boundary's.
   std::vector<TopoDS_Vertex> corners;
-  edges.reserve(edges.size() + segment_count);
+  edges.reserve(edges.size() + partitioned);
   wires.reserve(wires.size() + loop_count);
   for (size_t l = 0, at = 0; l < loop_count; at += loop_segment_counts[l], ++l) {
     const size_t length = loop_segment_counts[l];
@@ -1189,7 +1302,7 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
       const FcOcctSegment &segment = segments[at + i];
       double x = 0.0;
       double y = 0.0;
-      if (segment.kind == FC_OCCT_SEGMENT_LINE) {
+      if (segment.kind == FC_OCCT_SEGMENT_LINE || segment.kind == FC_OCCT_SEGMENT_SPLINE) {
         x = segment.start_x;
         y = segment.start_y;
       } else if (segment.kind == FC_OCCT_SEGMENT_ARC) {
@@ -1211,7 +1324,15 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     }
 
     BRepBuilderAPI_MakeWire wire;
-    if (closed_curve[l]) {
+    if (closed_curve[l] && segments[at].kind == FC_OCCT_CLOSED_SPLINE) {
+      const auto curve = spline_curve(at);
+      if (!curve->IsClosed()) {
+        write_error(out_error, "the spline does not close");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      edges.push_back(BRepBuilderAPI_MakeEdge(curve).Edge());
+      wire.Add(edges.back());
+    } else if (closed_curve[l]) {
       // One analytic circle on the sketch plane, at the base of the sweep.
       // BRepBuilderAPI_MakeEdge on a gp_Circ builds the whole closed edge and
       // chooses its own seam vertex; no vertex of ours is involved, so there
@@ -1236,6 +1357,8 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
       TopoDS_Edge edge;
       if (segment.kind == FC_OCCT_SEGMENT_LINE) {
         edge = BRepBuilderAPI_MakeEdge(from, to);
+      } else if (segment.kind == FC_OCCT_SEGMENT_SPLINE) {
+        edge = BRepBuilderAPI_MakeEdge(spline_curve(at + i), from, to);
       } else {
         // Three points define the arc unambiguously, which avoids having to
         // agree with OCCT about parameterisation and sweep direction.
@@ -2245,11 +2368,8 @@ FcOcctStatus fc_occt_shape_stats(FcOcctSession *session, uint64_t shape,
          it.Next()) {
       ++faces;
     }
-    GProp_GProps properties;
-    BRepGProp::VolumeProperties(found->second.shape, properties);
-
     *out_face_count = faces;
-    *out_volume = properties.Mass();
+    *out_volume = volume_integral(found->second.shape);
     return FC_OCCT_OK;
   });
 }

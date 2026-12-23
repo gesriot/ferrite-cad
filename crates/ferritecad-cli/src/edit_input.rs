@@ -512,8 +512,19 @@ impl Point {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct InterpolationPoint {
+    id: StableEntityId,
+    at: Point,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Geometry {
+    Spline {
+        points: Vec<InterpolationPoint>,
+        closed: bool,
+    },
     Point {
         at: Point,
     },
@@ -535,6 +546,18 @@ pub(super) enum Geometry {
 impl Geometry {
     fn into_geometry(self) -> Result<SketchGeometry> {
         Ok(match self {
+            Self::Spline { points, closed } => SketchGeometry::Spline {
+                points: points
+                    .into_iter()
+                    .map(|p| {
+                        Ok(ferritecad_document::SplinePoint {
+                            id: p.id,
+                            at: p.at.into_point()?,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+                closed,
+            },
             Self::Point { at } => SketchGeometry::Point {
                 at: at.into_point()?,
             },
@@ -592,6 +615,10 @@ pub(super) struct Constraint {
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum Tangency {
+    SplineEnd {
+        spline: PointRef,
+        neighbour: PointRef,
+    },
     Curves {
         curve_a: StableEntityId,
         curve_b: StableEntityId,
@@ -686,6 +713,10 @@ impl Rule {
                 Tangency::Curves { curve_a, curve_b } => {
                     SketchTangency::Curves { curve_a, curve_b }
                 }
+                Tangency::SplineEnd { spline, neighbour } => SketchTangency::SplineEnd {
+                    spline: spline.into(),
+                    neighbour: neighbour.into(),
+                },
                 Tangency::Ends { a, b } => SketchTangency::Ends {
                     a: a.into(),
                     b: b.into(),

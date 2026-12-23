@@ -130,6 +130,18 @@ impl Gesture {
                 use SketchGeometry as G;
                 use SketchPointSelector as S;
                 match (&mut curve.geometry, selector) {
+                    (G::Spline { points, closed }, Some(S::SplinePoint(id))) => {
+                        let Some(index) = points.iter().position(|p| p.id == id) else {
+                            return;
+                        };
+                        let previous = points[index].at;
+                        points[index].at = target;
+                        if let Err(error) = super::spline::validate(points, *closed) {
+                            points[index].at = previous;
+                            draft.refused(error);
+                            return;
+                        }
+                    }
                     (G::Line { start, .. }, Some(S::Start)) => *start = target,
                     (G::Line { end, .. }, Some(S::End)) => *end = target,
                     (G::Circle { center, .. }, Some(S::Center)) => *center = target,
@@ -165,6 +177,12 @@ impl Gesture {
                 });
                 match super::draft::solve_drawing(&sketch, draft.sketch, &draft.name, draft.units) {
                     Ok(Some((solved, _))) => {
+                        if let Err(error) =
+                            super::spline::check(&solved.curves, &draft.state.constraints)
+                        {
+                            draft.refused(error);
+                            return;
+                        }
                         draft.state.curves = solved.curves;
                         draft.clear_message();
                     }
@@ -177,6 +195,12 @@ impl Gesture {
                 SAMPLES.with(|n| n.set(n.get() + 1));
                 match drag.move_to(target) {
                     Ok(solved) => {
+                        if let Err(error) =
+                            super::spline::check(&solved.curves, &draft.state.constraints)
+                        {
+                            draft.refused(error);
+                            return;
+                        }
                         draft.state.curves = solved.curves;
                         draft.clear_message();
                     }
@@ -302,29 +326,32 @@ impl Editor {
                 };
                 let (x, y) = input.region().local(press);
                 let hit = geometry::selection(
-                    &draft.state.curves,
+                    &draft.state,
                     input.camera(),
                     plane,
                     [f64::from(x), f64::from(y)],
-                    &draft.state.selected,
                     shift,
                     &self.labels,
                 );
+                let on_arc = |point: SketchPointRef| {
+                    draft.state.curves.iter().any(|c| {
+                        c.id == point.curve && matches!(c.geometry, SketchGeometry::Arc { .. })
+                    })
+                };
                 let (handle, anchor, carried) = match hit {
-                    // Arc handles select rule operands on click. They do not own
-                    // a free drag: an arc's endpoints are angles, not XY slots.
-                    Some(Selection::Point(p))
-                        if draft.state.curves.iter().any(|c| {
-                            c.id == p.curve && matches!(c.geometry, SketchGeometry::Arc { .. })
-                        }) =>
-                    {
-                        return false;
+                    Some(Selection::Point(point)) => {
+                        let carried = rules::coincident_with(&draft.state.constraints, point);
+                        // Arcs alone have no free XY drag. A line or spline
+                        // sharing the point has, even if an arc was drawn first.
+                        if carried.iter().all(|&p| on_arc(p)) {
+                            return false;
+                        }
+                        (
+                            Handle::Point(point),
+                            rules::position(&draft.state.curves, point).expect("selected handle"),
+                            carried,
+                        )
                     }
-                    Some(Selection::Point(point)) => (
-                        Handle::Point(point),
-                        rules::position(&draft.state.curves, point).expect("selected handle"),
-                        rules::coincident_with(&draft.state.constraints, point),
-                    ),
                     Some(Selection::Curve(id)) => {
                         let curve = draft
                             .state

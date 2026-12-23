@@ -194,7 +194,7 @@ impl Candidate<'_> {
             } else if m.contains("intersect or touch") {
                 "the profile curves intersect or touch"
             } else if m.contains("no main Line") {
-                "there is no main line, arc or circle"
+                "there is no main line, arc, circle or spline"
             } else {
                 "the drawing gives no usable profile"
             };

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Analytic intersections and ray parity for closed Line/Arc/Circle boundaries.
+//! Intersections and ray parity for closed profile boundaries.
+pub(crate) mod cubic;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use ferritecad_kernel::{
@@ -17,7 +18,6 @@ pub(crate) fn profile(plane: SketchPlane, loops: Vec<ProfileLoop>) -> Result<Pro
                     if i == j && x >= y {
                         continue;
                     }
-                    let (points, overlap) = intersections(first.geometry, second.geometry);
                     let adjacent =
                         i == j && (y == x + 1 || (x == 0 && y + 1 == a.segments().len()));
                     let allowed = |point| {
@@ -31,7 +31,14 @@ pub(crate) fn profile(plane: SketchPlane, loops: Vec<ProfileLoop>) -> Result<Pro
                                 .flatten()
                                 .any(|p| close(p, point))
                     };
-                    if overlap || points.into_iter().any(|p| !allowed(p)) {
+                    let intersects = match (&first.geometry, &second.geometry) {
+                        (G::Spline(s), g) | (g, G::Spline(s)) => cubic::hits(s, g, &allowed),
+                        (a, b) => {
+                            let (points, overlap) = intersections(a, b);
+                            overlap || points.into_iter().any(|p| !allowed(p))
+                        }
+                    };
+                    if intersects {
                         return Err(CadError::input(format!(
                             "profile curves {} and {} intersect or touch; \
                              check for self-intersections",
@@ -47,7 +54,7 @@ pub(crate) fn profile(plane: SketchPlane, loops: Vec<ProfileLoop>) -> Result<Pro
     let contained: Vec<Vec<bool>> = loops
         .iter()
         .map(|a| {
-            let p = boundary_point(a.segments()[0].geometry);
+            let p = boundary_point(&a.segments()[0].geometry);
             loops.iter().map(|b| contains(b, p)).collect()
         })
         .collect();
@@ -98,8 +105,8 @@ fn along(a: P, d: P, t: f64) -> P {
         y: a.y + d.y * t,
     }
 }
-fn circle(g: G) -> (P, f64) {
-    match g {
+fn circle(g: &G) -> (P, f64) {
+    match *g {
         G::Circle { center, radius } | G::Arc { center, radius, .. } => (center, radius),
         _ => unreachable!("only circular geometry reaches this helper"),
     }
@@ -110,8 +117,8 @@ fn at(center: P, radius: f64, angle: f64) -> P {
         y: center.y + radius * angle.sin(),
     }
 }
-fn boundary_point(g: G) -> P {
-    match g {
+fn boundary_point(g: &G) -> P {
+    match *g {
         G::Line { start, .. } => start,
         G::Arc {
             center,
@@ -120,11 +127,12 @@ fn boundary_point(g: G) -> P {
             ..
         } => at(center, radius, start_angle),
         G::Circle { center, radius } => at(center, radius, 0.),
-        _ => unreachable!("conversion admits only Line, Arc and Circle"),
+        G::Spline(ref s) => s.poles[0],
+        _ => unreachable!("unsupported profile geometry"),
     }
 }
-fn intervals(g: G) -> Vec<(f64, f64)> {
-    match g {
+fn intervals(g: &G) -> Vec<(f64, f64)> {
+    match *g {
         G::Circle { .. } => vec![(0., TAU)],
         G::Arc {
             start_angle,
@@ -142,8 +150,8 @@ fn intervals(g: G) -> Vec<(f64, f64)> {
         _ => unreachable!("circular geometry"),
     }
 }
-fn on(g: G, p: P) -> bool {
-    match g {
+fn on(g: &G, p: P) -> bool {
+    match *g {
         G::Line { start, end } => {
             let d = sub(end, start);
             let t = dot(sub(p, start), d) / dot(d, d);
@@ -160,11 +168,11 @@ fn on(g: G, p: P) -> bool {
     }
 }
 
-fn intersections(a: G, b: G) -> (Vec<P>, bool) {
+fn intersections(a: &G, b: &G) -> (Vec<P>, bool) {
     let mut points = Vec::new();
-    if let G::Line { start: p, end: p1 } = a {
+    if let G::Line { start: p, end: p1 } = *a {
         let d = sub(p1, p);
-        if let G::Line { start: q, end: q1 } = b {
+        if let G::Line { start: q, end: q1 } = *b {
             let e = sub(q1, q);
             let denominator = cross(d, e);
             if denominator != 0. {
@@ -259,7 +267,12 @@ fn contains(boundary: &ProfileLoop, point: P) -> bool {
                     crossings += usize::from(x > point.x);
                 }
             }
-            g @ (G::Circle { .. } | G::Arc { .. }) => {
+            G::Spline(ref s) => {
+                for &span in &s.spans {
+                    crossings += usize::from(cubic::crosses(span, point, 48));
+                }
+            }
+            ref g @ (G::Circle { .. } | G::Arc { .. }) => {
                 let (center, radius) = circle(g);
                 for (lo, hi) in intervals(g) {
                     let mut breaks = vec![lo];

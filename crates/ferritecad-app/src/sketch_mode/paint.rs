@@ -40,11 +40,8 @@ impl Editor {
                 egui::Id::new("sketch drawing overlay"),
             ))
             .with_clip_rect(clip);
-        let draw = |geometry: &SketchGeometry, colour, width| {
-            let points: Vec<_> = geometry::projected(camera, plane, geometry)
-                .into_iter()
-                .map(at)
-                .collect();
+        let paint = |pixels: Vec<[f64; 2]>, colour, width| {
+            let points: Vec<_> = pixels.into_iter().map(at).collect();
             if let [point] = points.as_slice() {
                 painter.circle_filled(*point, SKETCH_POINT_PIXELS / scale / 2., colour);
             } else {
@@ -54,10 +51,13 @@ impl Editor {
                 ));
             }
         };
+        let draw = |geometry: &SketchGeometry, colour, width| {
+            paint(geometry::projected(camera, plane, geometry), colour, width)
+        };
         let marks = draft.marks();
         for curve in &draft.state.curves {
+            let points = geometry::projected_curve(camera, plane, &draft.state, curve);
             if let Some(ink) = marks.curve(curve.id) {
-                let points = geometry::projected(camera, plane, &curve.geometry);
                 if let [point] = points.as_slice() {
                     painter.circle_stroke(
                         at(*point),
@@ -66,7 +66,7 @@ impl Editor {
                     );
                 } else {
                     painter.add(egui::Shape::line(
-                        points.into_iter().map(at).collect(),
+                        points.iter().copied().map(at).collect(),
                         egui::Stroke::new(6., ink),
                     ));
                 }
@@ -91,7 +91,14 @@ impl Editor {
             } else {
                 SKETCH_STROKE_PIXELS
             };
-            draw(&curve.geometry, colour(rgb), width);
+            if let SketchGeometry::Spline { points, .. } = &curve.geometry {
+                for p in points {
+                    if let Some(pos) = geometry::screen(camera, plane, p.at) {
+                        painter.circle_filled(at(pos), 3.0, colour(rgb));
+                    }
+                }
+            }
+            paint(points, colour(rgb), width);
         }
         for curve in self.offset_tool.preview() {
             draw(curve, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
@@ -249,7 +256,32 @@ impl Editor {
                 painter.galley(area.min + egui::vec2(8., 6.), text, egui::Color32::WHITE);
             }
         }
-        if let (Some(pending), Some(cursor)) = (draft.pending, self.cursor) {
+        if let Some(Pending::Spline(points)) = &draft.pending {
+            let mut next = points.clone();
+            let closed = points.len() >= 3 && self.cursor.as_ref() == points.first();
+            if let Some(cursor) = self.cursor
+                && !closed
+                && Some(&cursor) != points.last()
+            {
+                next.push(cursor);
+            }
+            let rgb = colour(SKETCH_SELECTED_COLOUR);
+            let line: Vec<_> = super::spline::stroke(&next, closed)
+                .into_iter()
+                .filter_map(project)
+                .collect();
+            if line.len() > 1 {
+                painter.add(egui::Shape::line(line, egui::Stroke::new(1.5, rgb)));
+            }
+            for (i, pos) in points.iter().copied().enumerate() {
+                if let Some(p) = project(pos) {
+                    painter.circle_filled(p, 3., rgb);
+                    if i == 0 && points.len() >= 3 {
+                        painter.circle_stroke(p, 6., egui::Stroke::new(1., rgb));
+                    }
+                }
+            }
+        } else if let (Some(pending), Some(cursor)) = (draft.pending.clone(), self.cursor) {
             let preview = |g| {
                 draw(
                     &g,
@@ -258,6 +290,7 @@ impl Editor {
                 )
             };
             match pending {
+                Pending::Spline(_) => unreachable!("painted separately"),
                 Pending::Line { last: start, .. }
                 | Pending::Arc {
                     first: start,
@@ -327,7 +360,14 @@ fn joint_center(
         SketchConstraintRule as R, SketchPointSelector as S, SketchTangency,
     };
     match *rule {
-        R::Coincident { a, b } | R::Tangent(SketchTangency::Ends { a, b }) => [a, b]
+        R::Coincident { a, b }
+        | R::Tangent(
+            SketchTangency::Ends { a, b }
+            | SketchTangency::SplineEnd {
+                spline: a,
+                neighbour: b,
+            },
+        ) => [a, b]
             .into_iter()
             .filter(|p| matches!(p.at, S::Start | S::End))
             .find_map(

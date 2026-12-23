@@ -51,6 +51,7 @@ fn solved_drawing(sketch: &Sketch, solved: Option<(Sketch, usize)>) -> Result<(S
             Geometry::Point { .. } => 2,
             Geometry::Line { .. } => 4,
             Geometry::Circle { .. } => 3,
+            Geometry::Spline { ref points, .. } => points.len() * 2,
             Geometry::Arc { .. } => 5,
         })
         .sum();
@@ -85,28 +86,60 @@ impl EditChange {
     fn cut(
         &self,
         curves: &[crate::SketchCurve],
+        constraints: &[crate::SketchConstraint],
         curve: &crate::SketchCurve,
         eps: f64,
     ) -> Result<cuts::Cut> {
+        let refusal = || {
+            CadError::unsupported(
+                "Trim and Extend cannot use a spline as a curve or cutting boundary",
+            )
+        };
+        if matches!(curve.geometry, Geometry::Spline { .. }) {
+            return Err(refusal());
+        }
         let path = Path::new(&curve.geometry, eps)
             .ok_or_else(|| CadError::input("choose a nondegenerate line, circle or arc"))?;
         let hits = cuts::hits(curves, curve.id, path, eps);
-        match *self {
+        let cut = match *self {
             Self::TrimCurve { point, .. } => cuts::trim(curve, path, point, hits, eps),
             Self::ExtendCurve { end, .. } => cuts::extend(curve, path, end, hits, eps),
             _ => unreachable!("checked curve edit"),
+        };
+        // A spline outside the edited interval is irrelevant. Never skip
+        // one that could change the nearest boundary of that interval.
+        for other in curves {
+            if let Geometry::Spline { .. } = &other.geometry {
+                let spline = other.fit_spline(curves, constraints, eps)?;
+                let changed = cut.as_ref().ok().and_then(|c| Path::new(&c.highlight, eps));
+                let support = changed.unwrap_or(path);
+                let extend = changed.is_none() && matches!(self, Self::ExtendCurve { .. });
+                if spline
+                    .spans
+                    .into_iter()
+                    .any(|span| support.may_meet(span, extend, eps, 40))
+                {
+                    return Err(refusal());
+                }
+            }
         }
+        cut
     }
 
     /// Portion removed or added by this edit in the already solved drawing.
     /// No constraints are changed and no solver runs during a hover.
-    pub fn curve_highlight(&self, curves: &[crate::SketchCurve], eps: f64) -> Result<Geometry> {
+    pub fn curve_highlight(
+        &self,
+        curves: &[crate::SketchCurve],
+        constraints: &[crate::SketchConstraint],
+        eps: f64,
+    ) -> Result<Geometry> {
         let (id, _) = self.subject()?;
         let curve = curves
             .iter()
             .find(|c| c.id == id)
             .ok_or_else(|| CadError::input("choose a curve in this drawing"))?;
-        Ok(self.cut(curves, curve, eps)?.highlight)
+        Ok(self.cut(curves, constraints, curve, eps)?.highlight)
     }
 
     /// Apply a curve edit to stored coordinates, transferring constraints
@@ -161,7 +194,12 @@ impl EditChange {
             Vec::new()
         } else {
             let pieces = self
-                .cut(&drawing.curves, &drawing.curves[index], eps)?
+                .cut(
+                    &drawing.curves,
+                    &drawing.constraints,
+                    &drawing.curves[index],
+                    eps,
+                )?
                 .pieces;
             let (removed_constraints, released) =
                 transfer::transfer(&mut edited, &drawing, id, &pieces, eps);
@@ -229,6 +267,24 @@ impl EditChange {
 fn matches_geometry(a: &Geometry, b: &Geometry, eps: f64) -> bool {
     use Geometry::*;
     match (a, b) {
+        (
+            Spline {
+                points: p,
+                closed: a,
+                ..
+            },
+            Spline {
+                points: q,
+                closed: b,
+                ..
+            },
+        ) => {
+            a == b
+                && p.len() == q.len()
+                && p.iter()
+                    .zip(q)
+                    .all(|(u, v)| u.id == v.id && distance(u.at, v.at) <= eps)
+        }
         (Point { at: a }, Point { at: b }) => distance(*a, *b) <= eps,
         (Line { start: a, end: b }, Line { start: c, end: d }) => {
             distance(*a, *c) <= eps && distance(*b, *d) <= eps

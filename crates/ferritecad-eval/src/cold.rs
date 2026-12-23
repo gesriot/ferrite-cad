@@ -1480,7 +1480,12 @@ fn section_centre(profile: &ferritecad_kernel::Profile) -> Result<ferritecad_typ
     for segment in segments {
         let point = match segment.geometry {
             ferritecad_kernel::SegmentGeometry::Circle { center, .. } => center,
-            geometry => geometry.start()?,
+            ferritecad_kernel::SegmentGeometry::Spline(_) => {
+                return Err(CadError::unsupported(
+                    "Loft does not yet support spline sections",
+                ));
+            }
+            ref geometry => geometry.start()?,
         };
         let p = profile.plane().to_model(point)?;
         sum = [sum[0] + p.x, sum[1] + p.y, sum[2] + p.z];

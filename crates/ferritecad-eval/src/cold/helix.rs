@@ -102,6 +102,11 @@ fn range(profile: &Profile, origin: PlanarPoint, x: f64, y: f64) -> Result<(f64,
                     }
                 }
             }
+            SegmentGeometry::Spline(_) => {
+                return Err(CadError::unsupported(
+                    "Helix does not yet support a spline profile",
+                ));
+            }
             _ => return Err(CadError::unsupported("unknown Helix segment")),
         }
     }

@@ -45,7 +45,7 @@ find_package(OpenCASCADE REQUIRED COMPONENTS
 # their transitive toolkit dependencies, including those of STEP and XDE.
 set(_occt_link_libs
   TKernel TKMath TKG3d TKGeomBase TKBRep TKTopAlgo
-  TKPrim TKBO TKFillet TKOffset TKMesh
+  TKPrim TKBO TKFillet TKOffset TKMesh TKShHealing
   TKLCAF TKXSBase TKDESTEP TKXCAF
 )
 foreach(_occt_lib IN LISTS _occt_link_libs)
