@@ -14,7 +14,7 @@ in the list. For each additional wall, click it in the viewport and choose
 **Add selected face**. Use **Remove face** to correct the list.
 
 Choose the neutral plane from the saved datums, set the angle in degrees
-and check **Reversed** to pull against the normal. Choose **Add draft**.
+and check **Reversed** to pull against the normal. Choose **Apply**.
 To adjust or repair a saved feature, select it in Model, choose
 **Edit Draft…**, change the faces or settings and choose **Apply**.
 Use **Parameters…** to change an angle defined by a formula.

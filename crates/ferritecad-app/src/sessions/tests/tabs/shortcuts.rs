@@ -39,13 +39,7 @@ fn press(
     stroke.resolve(
         &w.tabs,
         confirming,
-        crate::can_open(
-            &w.creates,
-            &w.edits,
-            &w.sessions,
-            &w.input,
-            &Restores::default(),
-        ),
+        crate::can_open(&w.creates, &w.sessions, &w.input, &Restores::default()),
         w.can_leave(),
         &w.sessions,
     )
@@ -208,7 +202,6 @@ fn open_uses_the_file_dialog_even_over_idle_new_but_not_during_a_drag() {
                     &mut w.creates,
                     &w.tabs,
                     &mut w.sessions,
-                    &w.edits,
                     &mut w.input,
                     &Restores::default(),
                     file
@@ -239,7 +232,7 @@ fn close_uses_the_active_tab_button_and_keeps_form_and_unsaved_questions() {
         w.tabs.close_step(
             &w.sessions,
             w.sessions.tab(),
-            crate::form_open(&w.edits, &w.creates.sketch),
+            crate::form_open(&w.creates.sketch),
         )
     };
     assert_eq!(close(&w), Some(CloseStep::Now));

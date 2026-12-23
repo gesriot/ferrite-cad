@@ -143,6 +143,11 @@ pub(super) enum Change {
         object: ObjectId,
         expression: String,
     },
+    /// Rename a stored object without changing its identity.
+    RenameObject {
+        object: ObjectId,
+        name: String,
+    },
     RenameParameter {
         object: ObjectId,
         name: String,
@@ -373,6 +378,7 @@ impl Change {
             Self::SetParameter { object, expression } => {
                 EditChange::SetParameter { object, expression }
             }
+            Self::RenameObject { object, name } => EditChange::RenameObject { object, name },
             Self::RenameParameter { object, name } => EditChange::RenameParameter { object, name },
             Self::RemoveObject { object } => EditChange::RemoveObject { object },
             Self::SetSuppressed { object, suppressed } => {

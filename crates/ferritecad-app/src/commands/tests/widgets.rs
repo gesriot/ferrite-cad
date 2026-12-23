@@ -130,6 +130,28 @@ fn real_tree_buttons_context_menus_and_shortcuts_share_the_command_catalogue() {
             )
             .0;
         }
+        if !entity {
+            let at = rect(&output, "Commands", false).center();
+            frame(
+                &ctx,
+                clicks(at, egui::PointerButton::Primary),
+                &source,
+                row,
+                &mut navigation,
+                false,
+                Ok(Access::Idle),
+            );
+            output = frame(
+                &ctx,
+                vec![],
+                &source,
+                row,
+                &mut navigation,
+                false,
+                Ok(Access::Idle),
+            )
+            .0;
+        }
         for offer in offers(&source, row, Ok(Access::Idle)) {
             assert!(rect(&output, offer.label, false).is_positive());
         }
@@ -206,7 +228,7 @@ fn real_tree_buttons_context_menus_and_shortcuts_share_the_command_catalogue() {
                 Ok(Access::Idle),
             )
             .0;
-            let at = rect(&output, "Ref: Selected Cut · Cut", false).center();
+            let at = rect(&output, "Selected Cut · Cut", false).center();
             frame(
                 &ctx,
                 clicks(at, egui::PointerButton::Secondary),

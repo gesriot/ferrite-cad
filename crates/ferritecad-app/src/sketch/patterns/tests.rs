@@ -81,7 +81,11 @@ fn request(w: &mut Window, ui: &mut Ui, button: &str) -> EditRequest {
 fn open_form(path: &Path, object: ObjectId, edit: ModelEdit) -> (Window, Ui) {
     let mut w = open(path, Drawn::Native);
     let ui = Ui::new(&mut w);
-    enter(&mut w, object, edit);
+    if edit == ModelEdit::EditPattern {
+        w.open_from_tree(object, edit);
+    } else {
+        enter(&mut w, object, edit);
+    }
     (w, ui)
 }
 
@@ -206,7 +210,7 @@ fn add_row(w: &mut Window, ui: &mut Ui) -> EditRequest {
     add_source(w, ui, id(6));
     ui.press(w, "X", true);
     ui.type_value(w, "2", "5");
-    request(w, ui, "Add pattern")
+    request(w, ui, "Apply")
 }
 
 #[test]
@@ -267,7 +271,7 @@ fn native_whole_mirror_in_a_face_datum_matches_cli_and_reopens_for_edit() -> Res
     let (mut w, mut ui) = mirror();
     crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     let (mut w, mut ui) = mirror();
-    let req = request(&mut w, &mut ui, "Add mirror");
+    let req = request(&mut w, &mut ui, "Apply");
     let object = req.changes[0].object();
     compare(
         &path,
@@ -280,14 +284,14 @@ fn native_whole_mirror_in_a_face_datum_matches_cli_and_reopens_for_edit() -> Res
         24000. - 180. * PI,
         54,
     )?;
-    enter(&mut w, object, ModelEdit::EditMirror);
+    w.open_from_tree(object, ModelEdit::EditMirror);
     let labels = text(&ui.settle(&mut w));
     assert!(labels.contains(&"Edit Mirror".into()));
     assert!(!labels.contains(&"Linear".into()));
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.take_model_request().is_none());
     ui.press(&mut w, "Centre plane", true);
-    ui.press(&mut w, "Unnamed", true);
+    ui.press(&mut w, "datum plane", true);
     let edit = request(&mut w, &mut ui, "Apply");
     assert_eq!(
         edit.changes,

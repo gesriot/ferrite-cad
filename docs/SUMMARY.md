@@ -69,6 +69,7 @@
   - [34. Hold a point on one side of a line at a driving distance](decisions/0034-point-line-distance.md)
   - [35. Preview a pending edit in the active tab](decisions/0035-operation-preview.md)
   - [36. Drive a copied chain with one length parameter](decisions/0036-offset-distance.md)
+  - [38. Rename a model object by identity](decisions/0038-object-names.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)

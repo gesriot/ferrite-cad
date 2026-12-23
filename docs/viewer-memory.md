@@ -85,10 +85,11 @@ leaves an incomplete measurement.
 
 Build the ordinary release viewer with the native paths above, source
 `tools/occt/test-env.sh` and run `cargo build --release -p ferritecad-app --all-features`.
-Start each case separately, with a fresh log path:
+Start each case separately with a fresh log and an isolated folder for tabs and window settings.
 
 ```sh
-python3 tools/watch-viewer-memory.py --log /private/tmp/native-case.jsonl \
+run=$(mktemp -d /private/tmp/native-case.XXXXXXXX) || exit 1
+FERRITECAD_TABS_DIR="$run/tabs" python3 tools/watch-viewer-memory.py --log "$run/native-case.jsonl" \
   --limit-mib 1536 --seconds 3600 -- /bin/bash -c \
   'source tools/occt/test-env.sh && exec target/release/ferritecad-viewer'
 ```

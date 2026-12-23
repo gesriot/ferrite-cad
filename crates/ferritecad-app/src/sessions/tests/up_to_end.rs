@@ -102,7 +102,7 @@ fn native_referenced_end_draws_the_boss_height_and_cut_form_explains_editing() {
                 )),
                 ..Default::default()
             },
-            |ui| editor.choices(ui, true, Some(&path), Some(&source)),
+            |ui| crate::cuts::edit_note(ui, &source, pockets.second),
         );
         visible |= output.shapes.iter().any(|s| {
             matches!(&s.shape,

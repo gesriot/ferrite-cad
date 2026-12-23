@@ -80,7 +80,7 @@ fn native_rim_pixel_roundtrips_as_a_circular_axis_and_matches_the_cold_cli() -> 
         .set_selected(&Edge.pick(v, v, Some(names)));
     ui.press(&mut w, "Use selected edge", true);
     ui.type_value(&mut w, "2", "6");
-    let req = request(&mut w, &mut ui, "Add pattern");
+    let req = request(&mut w, &mut ui, "Apply");
     let [
         EditChange::AddFeature {
             feature:

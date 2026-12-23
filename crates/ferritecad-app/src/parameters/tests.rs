@@ -89,7 +89,6 @@ fn select(window: &mut Window, id: ObjectId) {
 fn availability(window: &Window, confirming: bool) -> commands::Availability {
     commands::availability(
         &window.creates,
-        &window.edits,
         &window.sessions,
         &window.tabs,
         &crate::Loads::default(),
@@ -112,7 +111,6 @@ fn launch(window: &mut Window, command: Command) -> Result<Launch, String> {
         window.scene.edit_source.as_ref().expect("source"),
         &window.scene.sketches,
         &mut window.creates,
-        &window.edits,
         &window.sessions,
         &window.tabs,
         &crate::Loads::default(),
@@ -772,7 +770,7 @@ fn parameters_park_with_their_tab_and_keep_the_existing_close_undo_checkpoint_gu
         .expect("form")
         .add_text = "unfinished".into();
     let state = format!("{:?}", w.creates.sketch.parameters);
-    let form_open = crate::form_open(&w.edits, &w.creates.sketch);
+    let form_open = crate::form_open(&w.creates.sketch);
     assert!(
         form_open,
         "Parameters holds document Undo/Redo through the existing guard"
@@ -792,7 +790,6 @@ fn parameters_park_with_their_tab_and_keep_the_existing_close_undo_checkpoint_gu
         &mut w.tabs,
         &w.sessions,
         &mut w.creates,
-        &w.edits,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
         &w.input,
@@ -808,7 +805,6 @@ fn parameters_park_with_their_tab_and_keep_the_existing_close_undo_checkpoint_gu
         &mut w.tabs,
         &w.sessions,
         &mut w.creates,
-        &w.edits,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
         &w.input,

@@ -48,7 +48,7 @@ fn native_helix_square_one_and_two_and_a_half_turns() -> Result<()> {
     let coil = feature_id(&req);
     assert_eq!(feature(&req.changes[0]), feature(&sweep("one")?));
     accepted(&mut w, req, coil, 6, 80. * PI)?;
-    enter(&mut w, coil, ModelEdit::EditHelix);
+    w.open_from_tree(coil, ModelEdit::EditHelix);
     untouched(&mut w, &mut ui);
     ui.type_value(&mut w, "5", "5.000");
     untouched(&mut w, &mut ui);

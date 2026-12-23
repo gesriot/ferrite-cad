@@ -71,7 +71,6 @@ pub(crate) struct Window {
     pub(crate) tabs: Tabs,
     pub(crate) checkpoint_name: String,
     /// §30P: the shown tab's forms, as `App` holds them (`creates.sketch`).
-    pub(crate) edits: crate::edits::Edits,
     pub(crate) creates: crate::creates::Creates,
     pub(crate) private: tempfile::TempDir,
     pub(crate) drawn: Drawn,
@@ -105,7 +104,6 @@ impl Window {
             sessions: Sessions::default(),
             tabs: Tabs::new(store.map(|store| RecoveryRecorder::start(store.clone(), || {}))),
             checkpoint_name: String::new(),
-            edits: crate::edits::Edits::default(),
             creates: crate::creates::Creates::default(),
             private: tempfile::tempdir().expect("private root"),
             drawn,
@@ -1265,7 +1263,7 @@ fn native_two_tabs_alternate_applies_undo_restore_exports_and_saves_like_the_com
     let a_version = crate::sketch_facts::read(&a_file).expect("a").version;
     let a_peer = user.join("a-peer.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &a_feature.to_string(),
             "extrude_distance",
             "26",
@@ -1528,7 +1526,7 @@ fn peers_with_circle(
     let reading = crate::sketch_facts::read(&a).expect("a");
     let a_peer = work.join("a-peer.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &reading,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,
@@ -1891,21 +1889,16 @@ fn quit_waits_for_open_forms_and_foreground_work_even_when_tabs_are_clean() {
     let file = user.path().join("clean.fcad");
     plate(&file, 12.0);
     let original = std::fs::read(&file).expect("source");
-    for held in ["new", "edit", "load", "session", "switch"] {
+    for held in ["new", "load", "session", "switch"] {
         let mut w = Window::new(Drawn::Mock, None);
         w.open(&file);
         let tab = w.sessions.tab();
         let current = w.sessions.export_path().expect("accepted");
         let mut creates = crate::creates::Creates::default();
-        let mut edits = crate::edits::Edits::default();
         let mut loads = crate::Loads::default();
         let exports = crate::exports::Exports::default();
         match held {
             "new" => assert!(crate::creates::open_form(&mut creates, &mut w.input)),
-            "edit" => {
-                let reading = crate::sketch_facts::read(&current).expect("facts");
-                crate::edits::tests::start_copy(&mut edits, &current, &reading);
-            }
             "load" => {
                 loads.open(
                     Some(&file),
@@ -1929,7 +1922,6 @@ fn quit_waits_for_open_forms_and_foreground_work_even_when_tabs_are_clean() {
             &creates,
             &loads,
             &exports,
-            &edits,
             &w.input,
         );
         if held == "new" {
@@ -1940,7 +1932,6 @@ fn quit_waits_for_open_forms_and_foreground_work_even_when_tabs_are_clean() {
                 &mut w.tabs,
                 &mut w.sessions,
                 &mut creates,
-                &mut edits,
                 &loads,
                 &exports,
                 &mut w.input,
@@ -1969,7 +1960,6 @@ fn quit_waits_for_open_forms_and_foreground_work_even_when_tabs_are_clean() {
         &crate::creates::Creates::default(),
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
-        &crate::edits::Edits::default(),
         &w.input,
     ));
     assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);

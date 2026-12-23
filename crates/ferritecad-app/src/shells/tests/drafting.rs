@@ -64,17 +64,11 @@ fn native_four_picks_match_cli_at_both_neutral_sections() -> Result<()> {
             text(&frame).iter().filter(|s| *s == "Remove face").count(),
             4
         );
-        for label in [
-            "Neutral plane",
-            "Reversed",
-            "Angle (°)",
-            "Add draft",
-            "Cancel",
-        ] {
+        for label in ["Neutral plane", "Reversed", "Angle (°)", "Apply", "Cancel"] {
             let r = rect(&frame, label, true);
             assert!(r.bottom() < 768. && r.right() < 988., "{label}: {r:?}");
         }
-        let req = request(&mut w, &mut ui, "Add draft");
+        let req = request(&mut w, &mut ui, "Apply");
         let [
             EditChange::AddFeature {
                 object,
@@ -118,7 +112,7 @@ fn native_saved_angle_refusal_and_direction_edit_preserve_the_transaction() -> R
     let old = version(&w);
     let file = super::path(&w);
     let bytes = std::fs::read(&file)?;
-    enter(&mut w, id(7), ModelEdit::EditDraft);
+    w.open_from_tree(id(7), ModelEdit::EditDraft);
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.take_model_request().is_none());
@@ -212,7 +206,7 @@ fn native_adding_a_face_clears_the_refusal_of_an_empty_draft() -> Result<()> {
             .iter()
             .any(|s| s.starts_with("Could not apply the change:"))
     };
-    ui.press(&mut w, "Add draft", true);
+    ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.take_model_request().is_none());
     assert!(refused(&mut ui, &mut w));
     pick(&mut w, &mut ui, walls[0]);

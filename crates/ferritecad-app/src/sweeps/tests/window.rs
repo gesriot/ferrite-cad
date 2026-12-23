@@ -273,7 +273,6 @@ fn revolve_widgets(partial: bool, line_axis: bool) {
         &w.creates,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
-        &w.edits,
         &w.sessions,
     ));
     let mut ui = Ui::new(&mut w);
@@ -551,7 +550,6 @@ fn sweep_lifecycle(editing: bool) {
     );
     let idle = commands::availability(
         &w.creates,
-        &w.edits,
         &w.sessions,
         &w.tabs,
         &crate::Loads::default(),
@@ -761,7 +759,6 @@ fn apply_requires_idle_and_enabled_owner_permission() {
         &w.creates,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
-        &w.edits,
         &w.sessions,
     ));
     let ctx = egui::Context::default();
@@ -778,7 +775,7 @@ fn apply_requires_idle_and_enabled_owner_permission() {
                     events,
                     ..Default::default()
                 },
-                |ui| editor.draw(ui, running, Default::default()),
+                |ui| editor.draw(ui, running, Default::default(), &mut Default::default()),
             );
             output.textures_delta.clear();
             output

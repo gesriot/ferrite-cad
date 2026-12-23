@@ -1118,10 +1118,11 @@ pub struct DocumentWriter<'a> {
 }
 
 impl DocumentWriter<'_> {
-    /// An edit changes the payload, not ownership or claims on attached source bytes.
-    pub(crate) fn update_payload(
+    /// Preserve ownership and claims on attached source bytes across edits.
+    pub(crate) fn update_object(
         &mut self,
         id: ObjectId,
+        name: Option<&str>,
         payload: &ObjectPayload,
         suppressed: bool,
     ) -> Result<()> {
@@ -1131,12 +1132,13 @@ impl DocumentWriter<'_> {
         let changed = self
             .tx
             .execute(
-                "UPDATE objects SET payload=?1,payload_hash=?2 WHERE id=?3 AND kind=?4",
+                "UPDATE objects SET payload=?1,payload_hash=?2,name=?5 WHERE id=?3 AND kind=?4",
                 params![
                     bytes,
                     hash.as_bytes().as_slice(),
                     id.to_bytes().as_slice(),
-                    payload.type_name()
+                    payload.type_name(),
+                    name
                 ],
             )
             .map_err(|e| CadError::io(format!("updating payload of object {id}"), e))?;

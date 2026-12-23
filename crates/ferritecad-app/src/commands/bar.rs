@@ -361,7 +361,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     Ok(Start::Fillet(id, _) | Start::Chamfer(id, _) | Start::Cut(id)) => {
                         button.on_hover_ui(|ui| {
                             if let Some(source) = self.scene.edit_source {
-                                ui.label(format!("Body {}", source.body_label(id)));
+                                ui.label(format!("Body {}", source.object_name(id)));
                             }
                         });
                     }

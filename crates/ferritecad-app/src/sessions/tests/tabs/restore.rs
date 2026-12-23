@@ -56,12 +56,7 @@ impl Window {
         let outcome = match (awaited, read) {
             (true, Ok((scene, session))) => {
                 let shown = session.current().path().to_path_buf();
-                let outcome =
-                    self.present(&shown, Ok(scene), Bind::Open(Box::new(session)), upload);
-                self.creates
-                    .sketch
-                    .draft_load_finished(&shown, outcome.is_ok());
-                outcome
+                self.present(&shown, Ok(scene), Bind::Open(Box::new(session)), upload)
             }
             (true, Err(error)) => Err(error),
             (false, read) => read.map(|_| ()),
@@ -77,7 +72,6 @@ impl Window {
             &self.creates,
             loads,
             &Exports::default(),
-            &self.edits,
             &self.sessions,
             &self.input,
             &Recoveries::default(),
@@ -87,13 +81,7 @@ impl Window {
 
     /// `can_open` for this window: the toolbar's Open and its handler.
     fn can_open_now(&self, restores: &Restores) -> bool {
-        crate::can_open(
-            &self.creates,
-            &self.edits,
-            &self.sessions,
-            &self.input,
-            restores,
-        )
+        crate::can_open(&self.creates, &self.sessions, &self.input, restores)
     }
 
     /// `App::restore` and every answer to its end: each file read (or refused by
@@ -120,7 +108,6 @@ impl Window {
                             &self.creates,
                             &loads,
                             &Exports::default(),
-                            &self.edits,
                             &self.sessions,
                             &self.input,
                         ),
@@ -140,7 +127,7 @@ impl Window {
 
     /// `end_window_quit` with this window's own form state.
     pub(super) fn end_quit(&mut self, restores: &mut Restores) -> QuitEnd {
-        let form = crate::form_open(&self.edits, &self.creates.sketch);
+        let form = crate::form_open(&self.creates.sketch);
         crate::end_window_quit(&mut self.tabs, &mut self.sessions, form, restores)
     }
 
@@ -152,7 +139,6 @@ impl Window {
             &self.creates,
             &Loads::default(),
             &Exports::default(),
-            &self.edits,
             &self.input,
         )
     }
@@ -350,7 +336,6 @@ fn quit_keeps_the_saved_files_only_when_the_window_really_ends() {
         &mut w.tabs,
         &mut w.sessions,
         &mut w.creates,
-        &mut w.edits,
         &Loads::default(),
         &Exports::default(),
         &mut w.input,

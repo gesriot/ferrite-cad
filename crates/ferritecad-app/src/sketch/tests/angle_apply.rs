@@ -2,7 +2,7 @@
 //! §30E: actual angle widgets using the window's production availability predicate.
 use super::*;
 use crate::sketch_facts::Source as ExtrudeEditSource;
-use crate::{Loads, creates, edits, exports, numeric, sessions};
+use crate::{Loads, creates, exports, numeric, sessions};
 
 pub(crate) const RADIAL: [[f64; 2]; 4] = [[2.75, -3.25], [7.5, -3.25], [7.5, 9.5], [2.75, 9.5]];
 
@@ -12,7 +12,6 @@ struct Window {
     creates: creates::Creates,
     loads: Loads,
     exports: exports::Exports,
-    edits: edits::Edits,
 }
 impl Window {
     fn open(path: &Path) -> Self {
@@ -32,18 +31,11 @@ impl Window {
             creates: Default::default(),
             loads: Default::default(),
             exports: Default::default(),
-            edits: Default::default(),
         }
     }
     fn ready(&self) -> bool {
         self.creates.sketch.sweeps.active()
-            && numeric::can_apply(
-                &self.creates,
-                &self.loads,
-                &self.exports,
-                &self.edits,
-                &self.sessions,
-            )
+            && numeric::can_apply(&self.creates, &self.loads, &self.exports, &self.sessions)
     }
     fn tell(&mut self) {
         self.creates.sketch.sweeps.set_apply(self.ready());
@@ -121,7 +113,6 @@ pub(crate) fn typed_angle(
             &creates,
             &Loads::default(),
             &exports::Exports::default(),
-            &edits::Edits::default(),
             sessions,
         );
     assert!(ready, "the form's own Apply must be available in idle");
@@ -253,20 +244,6 @@ fn angle_apply_busy_guards_first_prove_a_changed_request_is_available() {
     assert!(!w.ready(), "export replacement pending");
     w.exports = exports::Exports::default();
     assert!(w.ready());
-    let plate = path.with_file_name("height-plate.fcad");
-    ferritecad_jobs::create_document(
-        ferritecad_jobs::CreateDocumentRequest::new(
-            &plate,
-            ferritecad_jobs::NewDocument::SamplePlate(Default::default()),
-            "test",
-        ),
-        &ferritecad_kernel::OperationContext::default(),
-    )
-    .expect("plate");
-    let plate_reading = crate::sketch_facts::read(&plate).expect("plate");
-    edits::tests::start_copy(&mut w.edits, &plate, &plate_reading);
-    assert!(!w.ready());
-    w.edits.stop_all();
     w.form().dismiss();
     assert!(creates::open_form(&mut w.creates, &mut input));
     assert!(begin(w.form(), &path, &reading, feature(&reading)));

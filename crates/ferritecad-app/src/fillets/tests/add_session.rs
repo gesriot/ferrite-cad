@@ -5,26 +5,14 @@ use super::session_apply::{fixture, selected};
 use super::*;
 use crate::cuts::tests::add_session::{dirty, opened};
 use crate::feature_tests::RequestFacts;
-use crate::{Loads, can_add_fillet, can_apply_fillet_radius, creates, edits, exports, sessions};
+use crate::{Loads, can_add_fillet, can_apply_fillet_radius, creates, exports, sessions};
 
 fn ready(c: &creates::Creates, s: &sessions::Sessions) -> bool {
-    can_add_fillet(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    )
+    can_add_fillet(c, &Loads::default(), &exports::Exports::default(), s)
 }
 fn tell(c: &mut creates::Creates, s: &sessions::Sessions) {
-    let radius = can_apply_fillet_radius(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    );
-    c.sketch.fillets.set_session(true, radius, s.dirty());
+    let radius = can_apply_fillet_radius(c, &Loads::default(), &exports::Exports::default(), s);
+    c.sketch.fillets.set_session(true, radius);
     c.sketch.fillets.set_add(ready(c, s));
 }
 fn settle(ctx: &egui::Context, e: &mut Editor) {
@@ -72,15 +60,14 @@ pub(crate) fn typed_add(
     let (_, corner, label) = corner_at(e, at);
     click(&ctx, e, &label);
     radius(&ctx, e, radius_text);
-    click(&ctx, e, "Add fillet");
+    click(&ctx, e, "Apply");
     let request = e.take_add_request().expect("valid widget Add request");
     assert_eq!(request.fillet().edges[0].meaning, corner.reference.meaning);
-    assert!(e.take_request().is_none(), "Add is not the copy");
     (c.sketch, request)
 }
 
 #[test]
-fn add_fillet_reads_current_selection_confirm_is_draft_only_and_copy_is_clean_only() {
+fn add_fillet_reads_the_current_fields_on_clean_and_dirty_documents() {
     let (_root, path, reading) = fixture(1);
     let mut s = opened(&path);
     let body = reading.fillet_bodies[0].body;
@@ -91,13 +78,7 @@ fn add_fillet_reads_current_selection_confirm_is_draft_only_and_copy_is_clean_on
     assert!(c.busy(), "New and Open still wait for this form");
     assert!(ready(&c, &s), "the Add form must not block its own Add");
     assert!(
-        !can_apply_fillet_radius(
-            &c,
-            &Loads::default(),
-            &exports::Exports::default(),
-            &edits::Edits::default(),
-            &s
-        ),
+        !can_apply_fillet_radius(&c, &Loads::default(), &exports::Exports::default(), &s),
         "the radius edit's Apply never serves the Add form"
     );
     let ctx = egui::Context::default();
@@ -107,28 +88,23 @@ fn add_fillet_reads_current_selection_confirm_is_draft_only_and_copy_is_clean_on
     settle(&ctx, e);
     let out = frame(&ctx, e, false);
     for label in [
-        "Add fillet",
+        "Apply",
         "Click an edge in the viewport",
-        "Confirm draft edge and radius",
+        "Preview",
+        "Cancel",
         "Fillet selected edges",
-        "This document changes with Add fillet",
     ] {
         assert!(painted(&out, label), "{label}");
     }
-    assert!(
-        !painted(&out, "Apply radius"),
-        "no radius Apply on the Add form"
-    );
-    assert!(!painted(&out, "new copy"), "the window title is not a copy");
     let (_, corner, label) = corner_at(e, [-4.5, 15.5]);
     click(&ctx, e, &label);
     radius(&ctx, e, "3.06250");
-    click(&ctx, e, "Add fillet");
+    click(&ctx, e, "Apply");
     assert!(e.take_add_request().is_none(), "disabled asked");
     // The window says what it computes: one press, one request, nothing confirmed.
     tell(&mut c, &s);
     let e = &mut c.sketch.fillets;
-    click(&ctx, e, "Add fillet");
+    click(&ctx, e, "Apply");
     let request = e.take_add_request().expect("unconfirmed current selection");
     assert!(e.take_add_request().is_none(), "one press, one request");
     assert_eq!(request.addition().1, body);
@@ -137,36 +113,13 @@ fn add_fillet_reads_current_selection_confirm_is_draft_only_and_copy_is_clean_on
     assert_eq!(request.fillet().edges[0].meaning.producer, base);
     assert_eq!(request.fillet().edges[0].meaning, corner.reference.meaning);
     assert_eq!(request.fillet().radius_mm, 3.0625);
-    assert!(
-        e.draft.as_ref().expect("draft").applied.is_none(),
-        "Add did not confirm the draft"
-    );
-    assert!(e.take_request().is_none() && e.take_apply_request().is_none());
+    assert!(e.take_apply_request().is_none());
     assert_eq!(typed(e).edges.len(), 1);
     assert_eq!(typed(e).radius, "3.06250");
-    // Confirm records the draft for the copy workflow only: it asks the window
-    // for nothing, and only then is the copy offered.
-    assert!(!painted(&frame(&ctx, e, false), "Save fillet copy…"));
-    click(&ctx, e, "Confirm draft edge and radius");
-    assert!(e.take_add_request().is_none() && e.take_request().is_none());
-    assert_eq!(
-        e.draft.as_ref().expect("draft").applied.as_ref(),
-        Some(&typed(e))
-    );
-    // A clean document keeps the copy workflow.
-    click(&ctx, e, "Save fillet copy…");
-    assert_eq!(
-        e.take_request().expect("clean copy").fillet().radius_mm,
-        3.0625
-    );
-    // Dirty: copy disabled with words, Add still adds.
     dirty(&mut s, base);
     tell(&mut c, &s);
     let e = &mut c.sketch.fillets;
-    assert!(painted(&frame(&ctx, e, false), "unsaved changes"));
-    click(&ctx, e, "Save fillet copy…");
-    assert!(e.take_request().is_none(), "a dirty copy asked");
-    click(&ctx, e, "Add fillet");
+    click(&ctx, e, "Apply");
     assert!(
         e.take_add_request().is_some(),
         "Add works on a dirty document"
@@ -184,12 +137,11 @@ fn add_fillet_busy_guard_proves_idle_request_then_excludes_other_work_and_forms(
     settle(&ctx, &mut c.sketch.fillets);
     let mut ex = exports::Exports::default();
     let mut loads = Loads::default();
-    for mode in 0..5 {
+    for mode in 0..4 {
         loads.stop_all();
         loads = Loads::default();
         ex.stop_all();
         ex = exports::Exports::default();
-        let mut ed = edits::Edits::default();
         let mut generation = None;
         match mode {
             0 => {
@@ -212,9 +164,6 @@ fn add_fillet_busy_guard_proves_idle_request_then_excludes_other_work_and_forms(
                 )
                 .expect("export");
             }
-            3 => {
-                crate::edits::tests::start_copy(&mut ed, &path, &reading);
-            }
             _ => {
                 let form = std::mem::take(&mut c.sketch);
                 assert!(creates::open_form(
@@ -224,10 +173,10 @@ fn add_fillet_busy_guard_proves_idle_request_then_excludes_other_work_and_forms(
                 c.sketch = form;
             }
         }
-        let available = can_add_fillet(&c, &loads, &ex, &ed, &s);
+        let available = can_add_fillet(&c, &loads, &ex, &s);
         assert!(!available, "busy mode {mode}");
         c.sketch.fillets.set_add(available);
-        click(&ctx, &mut c.sketch.fillets, "Add fillet");
+        click(&ctx, &mut c.sketch.fillets, "Apply");
         assert!(c.sketch.fillets.take_add_request().is_none(), "mode {mode}");
         if let Some(g) = generation {
             s.cancel();
@@ -243,7 +192,7 @@ fn add_fillet_busy_guard_proves_idle_request_then_excludes_other_work_and_forms(
     for _ in 0..3 {
         frame(&ctx, e, true);
     }
-    let at = find(&frame(&ctx, e, true), "Add fillet").expect("Add fillet painted while running");
+    let at = find(&frame(&ctx, e, true), "Apply").expect("Add fillet painted while running");
     press(&ctx, e, at, true);
     assert!(e.take_add_request().is_none(), "a running form asked");
     // The radius form, another editor's form, no session, a closed form: never Add.
@@ -285,7 +234,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     // the form is on the accepted snapshot, not the user's file.
     for (session_idle, opens) in [(false, false), (true, true)] {
         let mut c = creates::Creates::default();
-        c.sketch.fillets.set_session(session_idle, false, true);
+        c.sketch.fillets.set_session(session_idle, false);
         let ctx = egui::Context::default();
         let draw = |c: &mut creates::Creates, events: Vec<egui::Event>| {
             let mut out = ctx.run_ui(
@@ -350,7 +299,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     );
     // No corner, not a number, below the minimum, above half the shorter side:
     // the draft stays and nothing is asked.
-    click(&ctx, e, "Add fillet");
+    click(&ctx, e, "Apply");
     assert!(e.take_add_request().is_none(), "no corner");
     let (_, _, beside) = corner_at(e, [-4.5, 3.25]);
     click(&ctx, e, &beside);
@@ -359,7 +308,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
         let (text, why) = ("banana", "finite");
         radius(&ctx, e, text);
         let out = frame(&ctx, e, false);
-        click(&ctx, e, "Add fillet");
+        click(&ctx, e, "Apply");
         assert!(e.take_add_request().is_none(), "{text}");
         assert_eq!(typed(e).radius, text);
         assert_eq!(typed(e).edges.len(), 1);
@@ -375,7 +324,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     }
     for text in ["0.005", "6.2"] {
         radius(&ctx, e, text);
-        click(&ctx, e, "Add fillet");
+        click(&ctx, e, "Apply");
         assert!(
             e.take_add_request().is_some(),
             "the evaluator judges geometric bounds"
@@ -388,7 +337,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text().starts_with("Document: Could not apply") => {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Could not apply") => {
                 Some((s.clip_rect, t.visual_bounding_rect()))
             }
             _ => None,
@@ -419,7 +368,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     ));
 }
 
-/// The Add form's whole draft (corner, radius text, confirmed draft, refusal).
+/// The Add form's whole draft (corner, radius text, refusal).
 pub(crate) fn add_draft_state(e: &crate::sketch::Editor) -> String {
     format!("{:?}", e.fillets.draft)
 }

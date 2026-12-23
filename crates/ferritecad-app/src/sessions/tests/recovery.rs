@@ -39,7 +39,6 @@ fn recovery_reserves_document_mutation_and_cancel_rejects_its_late_answer() {
         &crate::creates::Creates::default(),
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
-        &crate::edits::Edits::default(),
         &sessions,
     ));
     assert!(
@@ -757,7 +756,7 @@ fn compare_gui(root: &Path) {
     let opened = crate::sketch_facts::read(&source).expect("reading");
     let peer = work.path().join("peer.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &opened,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,

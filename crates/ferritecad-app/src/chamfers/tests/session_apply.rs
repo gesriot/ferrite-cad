@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! §30H: real widgets using the handler's production predicate.
 use super::*;
-use crate::{Loads, can_apply_chamfer_distance, creates, edits, exports, sessions};
+use crate::{Loads, can_apply_chamfer_distance, creates, exports, sessions};
 
 /// The corner this slice chamfers: the second and third Lines of the clockwise
 /// plate, neither its first corner nor its first Line.
@@ -52,16 +52,10 @@ pub(crate) fn saved_of(path: &std::path::Path) -> crate::feature_tests::EdgeObse
 }
 
 fn ready(c: &creates::Creates, s: &sessions::Sessions) -> bool {
-    can_apply_chamfer_distance(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    )
+    can_apply_chamfer_distance(c, &Loads::default(), &exports::Exports::default(), s)
 }
 fn tell(c: &mut creates::Creates, s: &sessions::Sessions) {
-    c.sketch.chamfers.set_session(true, ready(c, s), s.dirty());
+    c.sketch.chamfers.set_session(true, ready(c, s));
 }
 fn opened(path: &Path) -> sessions::Sessions {
     let mut s = sessions::Sessions::default();
@@ -87,7 +81,7 @@ pub(crate) fn typed_distance(
         frame(&ctx, &mut c.sketch.chamfers, false);
     }
     new_distance(&ctx, &mut c.sketch.chamfers, value);
-    click(&ctx, &mut c.sketch.chamfers, "Apply distance");
+    click(&ctx, &mut c.sketch.chamfers, "Apply");
     let r = c
         .sketch
         .chamfers
@@ -122,11 +116,9 @@ pub(crate) fn visible_outcome(
     }
 }
 
-/// Apply reads the current unconfirmed text; Confirm draft number only feeds the
-/// form's own request history and the clean copy; a numerically unchanged
-/// distance offers no Apply but still a copy; the Add form has no session Apply.
+/// Apply reads the current text and ignores a numerically unchanged distance.
 #[test]
-fn distance_current_text_draft_history_noop_clean_copy_and_add_exclusion() {
+fn distance_current_text_noop_and_add_exclusion() {
     let (_root, path, reading) = fixture();
     let s = opened(&path);
     let chosen = saved_of(&path);
@@ -142,37 +134,21 @@ fn distance_current_text_draft_history_noop_clean_copy_and_add_exclusion() {
     let mut c = creates::Creates::default();
     c.sketch = form;
     let e = &mut c.sketch.chamfers;
-    assert!(
-        !e.distance.as_ref().expect("draft").history.can_undo(),
-        "Apply is not a draft confirmation"
-    );
     let ctx = egui::Context::default();
     for _ in 0..3 {
         frame(&ctx, e, false);
     }
-    assert!(painted(
-        &frame(&ctx, e, false),
-        "Confirm the draft number before saving a copy."
-    ));
-    // The form's own history: confirmed requests, Undo/Redo request, no Apply.
-    click(&ctx, e, "Confirm draft number");
-    assert!(e.take_apply_request().is_none());
     new_distance(&ctx, e, "4.5");
-    click(&ctx, e, "Confirm draft number");
-    assert!(e.take_apply_request().is_none());
-    let history = e.distance.as_ref().expect("draft").history.clone();
-    assert_eq!(history.states, ["2.375", "3.06250", "4.5"]);
-    click(&ctx, e, "Undo request");
-    assert_eq!(e.distance.as_ref().expect("draft").typed, "3.06250");
-    click(&ctx, e, "Redo request");
-    assert_eq!(e.distance.as_ref().expect("draft").typed, "4.5");
-    click(&ctx, e, "Undo request");
-    assert!(
-        e.take_apply_request().is_none(),
-        "draft moves apply nothing"
+    click(&ctx, e, "Apply");
+    assert_eq!(
+        e.take_apply_request().expect("changed value").changes[0]
+            .expression()
+            .expect("expression")
+            .value(),
+        4.5
     );
-    // Apply after a draft Undo uses what the field now says.
-    click(&ctx, e, "Apply distance");
+    new_distance(&ctx, e, "3.06250");
+    click(&ctx, e, "Apply");
     assert_eq!(
         e.take_apply_request().expect("current text").changes[0]
             .expression()
@@ -180,31 +156,11 @@ fn distance_current_text_draft_history_noop_clean_copy_and_add_exclusion() {
             .value(),
         3.0625
     );
-    assert!(e.distance.as_ref().expect("draft").history.can_redo());
-    // The clean copy of the confirmed request.
-    click(&ctx, e, "Save distance copy…");
-    assert_eq!(
-        e.take_distance_request().expect("clean copy").changes[0]
-            .expression()
-            .expect("expression")
-            .value(),
-        3.0625
-    );
     // Another spelling of the stored number is no change.
     new_distance(&ctx, e, "2.3750");
-    click(&ctx, e, "Apply distance");
+    click(&ctx, e, "Apply");
     assert!(e.take_apply_request().is_none());
     assert!(painted(&frame(&ctx, e, false), "nothing to apply"));
-    // CLI copy confirmation is still meaningful for the same numeric distance.
-    click(&ctx, e, "Confirm draft number");
-    click(&ctx, e, "Save distance copy…");
-    assert_eq!(
-        e.take_distance_request().expect("no-op copy").changes[0]
-            .expression()
-            .expect("expression")
-            .value(),
-        2.375
-    );
     e.dismiss();
     // Add Chamfer: the plain plate's creation form has no session Apply.
     let (_plain_root, plain, plain_reading) = crate::fillets::tests::plate();
@@ -218,12 +174,7 @@ fn distance_current_text_draft_history_noop_clean_copy_and_add_exclusion() {
         frame(&ctx, &mut c.sketch.chamfers, false);
     }
     let out = frame(&ctx, &mut c.sketch.chamfers, false);
-    assert!(!painted(&out, "Apply distance"));
-    assert!(painted(&out, "Confirm draft edge and distance"));
-    assert!(
-        painted(&out, "Add chamfer"),
-        "§30K: the Add form has its own Add"
-    );
+    assert!(painted(&out, "Chamfer selected edges"));
 }
 
 /// The predicate first offers a changed idle request, then refuses it while
@@ -240,10 +191,9 @@ fn distance_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
     for _ in 0..3 {
         frame(&ctx, &mut c.sketch.chamfers, false);
     }
-    for mode in 0..6 {
+    for mode in 0..5 {
         let mut loads = Loads::default();
         let mut ex = exports::Exports::default();
-        let mut ed = edits::Edits::default();
         let mut generation = None;
         let mut other = None;
         match mode {
@@ -270,9 +220,6 @@ fn distance_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
                 .expect("export");
             }
             3 => {
-                crate::edits::tests::start_copy(&mut ed, &path, &reading);
-            }
-            4 => {
                 // An existing Fillet's form beside this one: not its own form.
                 let (root, fillets, fillet_reading) =
                     crate::fillets::tests::session_apply::fixture(1);
@@ -298,10 +245,10 @@ fn distance_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
                 c.sketch = form;
             }
         }
-        let available = can_apply_chamfer_distance(&c, &loads, &ex, &ed, &s);
+        let available = can_apply_chamfer_distance(&c, &loads, &ex, &s);
         assert!(!available, "busy mode {mode}");
-        c.sketch.chamfers.set_session(true, available, s.dirty());
-        click(&ctx, &mut c.sketch.chamfers, "Apply distance");
+        c.sketch.chamfers.set_session(true, available);
+        click(&ctx, &mut c.sketch.chamfers, "Apply");
         assert!(c.sketch.chamfers.take_apply_request().is_none());
         if let Some(g) = generation {
             s.cancel();
@@ -312,7 +259,7 @@ fn distance_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
         }
         loads.stop_all();
         ex.stop_all();
-        if mode < 5 {
+        if mode < 4 {
             assert!(ready(&c, &s), "mode {mode} left the guard closed");
         }
     }
@@ -329,19 +276,14 @@ fn distance_busy_guard_proves_changed_idle_request_and_excludes_other_work() {
 }
 
 /// With unsaved changes the existing Chamfer's form opens on the accepted
-/// snapshot, Add stays shut, the copy says why and the handler refuses it before
-/// any dialog; refused text stays exactly as typed, the document outcome is read
+/// snapshot. Refused text stays exactly as typed. The document outcome is read
 /// inside the form, and an accepted scene closes it.
 #[test]
-fn distance_dirty_discovery_copy_reason_refusal_retains_text_and_acceptance_closes_form() {
+fn distance_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
     let (_root, path, _reading) = fixture();
     let original = std::fs::read(&path).expect("source");
     let mut s = opened(&path);
     let chosen = saved_of(&path);
-    assert!(
-        !crate::numeric::refuse_unsaved_copy(&mut s),
-        "a clean copy is offered"
-    );
     let (tx, rx) = std::sync::mpsc::channel();
     let g = s
         .begin_apply(|t, _, _| {
@@ -372,79 +314,17 @@ fn distance_dirty_discovery_copy_reason_refusal_retains_text_and_acceptance_clos
     let mut c = creates::Creates::default();
     tell(&mut c, &s);
     let ctx = egui::Context::default();
-    let choice_frame = |c: &mut creates::Creates,
-                        source: &ExtrudeEditSource,
-                        file: &Path,
-                        can_begin: bool,
-                        events| {
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(988., 768.),
-                )),
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                crate::commands::bar::tests::add_entry(
-                    ui,
-                    &mut c.sketch,
-                    file,
-                    source,
-                    source.chamfer_bodies[0].body,
-                    can_begin,
-                );
-                c.sketch
-                    .chamfers
-                    .choices(ui, can_begin, Some(file), Some(source))
-            },
-        );
-        output.textures_delta.clear();
-        output
-    };
-    let press = |c: &mut creates::Creates,
-                 source: &ExtrudeEditSource,
-                 file: &Path,
-                 can_begin: bool,
-                 label: &str| {
-        let mut out = choice_frame(c, source, file, can_begin, Vec::new());
-        for _ in 0..3 {
-            out = choice_frame(c, source, file, can_begin, Vec::new());
-        }
-        let at = find(&out, label).unwrap_or_else(|| panic!("not painted: {label}"));
-        for pressed in [true, false] {
-            choice_frame(
-                c,
-                source,
-                file,
-                can_begin,
-                vec![
-                    egui::Event::PointerMoved(at),
-                    egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: Default::default(),
-                    },
-                ],
-            );
-        }
-    };
-    // §30K: Add Chamfer adds into the open document, so it opens while dirty when
-    // the session is idle (it was shut here before §30K).
     let (_plain_root, plain, plain_reading) = crate::fillets::tests::plate();
-    press(&mut c, &plain_reading, &plain, true, "Chamfer…");
+    assert!(
+        c.sketch
+            .chamfers
+            .begin(&plain, &plain_reading, plain_reading.chamfer_bodies[0].body)
+    );
     assert!(c.sketch.chamfers.adding(), "Add opens while dirty and idle");
     c.sketch.chamfers.dismiss();
-    // The existing Chamfer's form opens though the copy workflows' gate is shut.
-    press(
-        &mut c,
-        &reading,
-        &current,
-        false,
-        &format!("Edit Chamfer distance same – {}", chosen.feature),
-    );
+    let id =
+        crate::commands::press_edit(&reading, chosen.feature, ferritecad_ui::ModelEdit::Chamfer);
+    assert!(c.sketch.chamfers.begin_distance(&current, &reading, id));
     assert!(c.sketch.chamfers.editing_distance());
     assert!(ready(&c, &s), "the dirty form may Apply");
     tell(&mut c, &s);
@@ -459,24 +339,19 @@ fn distance_dirty_discovery_copy_reason_refusal_retains_text_and_acceptance_clos
     }
     for (text, why) in [("banana", "finite"), ("0", "positive"), ("inf", "finite")] {
         new_distance(&ctx, e, text);
-        click(&ctx, e, "Apply distance");
+        click(&ctx, e, "Apply");
         assert!(e.take_apply_request().is_none(), "{text}");
         assert_eq!(e.distance.as_ref().expect("draft").typed, text);
         assert!(painted(&frame(&ctx, e, false), why), "{text}: {why}");
     }
     new_distance(&ctx, e, "3.125");
-    click(&ctx, e, "Confirm draft number");
-    click(&ctx, e, "Save distance copy…");
-    assert!(e.take_distance_request().is_none(), "dirty copy");
-    assert!(painted(&frame(&ctx, e, false), "unsaved changes"));
-    // The handler refuses it again before any dialog, in words.
-    assert!(crate::numeric::refuse_unsaved_copy(&mut s));
-    assert!(s.status.contains("unsaved changes"), "{}", s.status);
+    click(&ctx, e, "Apply");
+    assert!(e.take_apply_request().is_some());
     e.set_outcome("Could not apply the change: Chamfer UUID solved bound".into());
     assert!(painted(&frame(&ctx, e, false), "Chamfer UUID solved bound"));
     assert_eq!(e.distance.as_ref().expect("draft").typed, "3.125");
     assert_eq!(std::fs::read(&path).expect("source"), original);
     c.sketch.finish_session_change();
     assert!(!c.sketch.active());
-    assert_eq!(c.sketch.chamfers.session(), (true, true, true));
+    assert_eq!(c.sketch.chamfers.session(), (true, true));
 }

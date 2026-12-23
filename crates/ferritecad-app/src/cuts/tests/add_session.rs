@@ -4,29 +4,17 @@
 use super::session_apply::{fixture, selected};
 use super::*;
 use crate::feature_tests::RequestFacts;
-use crate::{Loads, can_add_cut, can_apply_cut, creates, edits, exports, sessions};
+use crate::{Loads, can_add_cut, can_apply_cut, creates, exports, sessions};
 
 /// A disk inside the real concave outline and clear of the fixture's three tools.
 pub(crate) const FIRST: (&str, &str, &str, &str) = ("19.25", "30.5", "2.125", "4.875");
 
 fn ready(c: &creates::Creates, s: &sessions::Sessions) -> bool {
-    can_add_cut(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    )
+    can_add_cut(c, &Loads::default(), &exports::Exports::default(), s)
 }
 fn tell(c: &mut creates::Creates, s: &sessions::Sessions) {
-    let edit = can_apply_cut(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    );
-    c.sketch.cuts.set_session(true, edit, s.dirty());
+    let edit = can_apply_cut(c, &Loads::default(), &exports::Exports::default(), s);
+    c.sketch.cuts.set_session(true, edit);
     c.sketch.cuts.set_add(ready(c, s));
 }
 pub(crate) fn opened(path: &Path) -> sessions::Sessions {
@@ -72,7 +60,7 @@ pub(crate) fn typed_add(
         }
         None => click(&ctx, e, "Through all"),
     }
-    click(&ctx, e, "Add cut");
+    click(&ctx, e, "Apply");
     let request = e.take_add_request().expect("valid widget Add request");
     (c.sketch, request)
 }
@@ -106,7 +94,7 @@ pub(crate) fn dirty(s: &mut sessions::Sessions, id: ObjectId) {
 }
 
 #[test]
-fn add_cut_reads_current_fields_draft_history_stays_separate_and_copy_is_clean_only() {
+fn add_cut_reads_the_current_fields_on_clean_and_dirty_documents() {
     let (_root, path, reading) = fixture(3);
     let mut s = opened(&path);
     let body = reading.cut_bodies[0].body;
@@ -116,13 +104,7 @@ fn add_cut_reads_current_fields_draft_history_stays_separate_and_copy_is_clean_o
     assert!(c.busy(), "New and Open still wait for this form");
     assert!(ready(&c, &s), "the Add form must not block its own Add");
     assert!(
-        !can_apply_cut(
-            &c,
-            &Loads::default(),
-            &exports::Exports::default(),
-            &edits::Edits::default(),
-            &s
-        ),
+        !can_apply_cut(&c, &Loads::default(), &exports::Exports::default(), &s),
         "the edit's Apply cut never serves the Add form"
     );
     let ctx = egui::Context::default();
@@ -131,28 +113,20 @@ fn add_cut_reads_current_fields_draft_history_stays_separate_and_copy_is_clean_o
     let e = &mut c.sketch.cuts;
     settle(&ctx, e);
     let out = frame(&ctx, e, false);
-    for label in [
-        "Add cut",
-        "Confirm draft numbers",
-        "Undo",
-        "Redo",
-        "Add circular cut",
-    ] {
+    for label in ["Apply", "Preview", "Cancel", "Add circular cut"] {
         assert!(painted(&out, label), "{label}");
     }
-    assert!(!painted(&out, "Apply cut"), "no edit Apply on the Add form");
-    assert!(!painted(&out, "new copy"), "the window title is not a copy");
     let (x, y, r, depth) = FIRST;
     enter_field(&ctx, e, "Centre X (mm):", x);
     enter_field(&ctx, e, "Centre Y (mm):", y);
     enter_field(&ctx, e, "Radius (mm):", r);
     enter_field(&ctx, e, "Depth (mm):", depth);
-    click(&ctx, e, "Add cut");
+    click(&ctx, e, "Apply");
     assert!(e.take_add_request().is_none(), "disabled asked");
     // The window says what it computes: one press, one request, fields unconfirmed.
     tell(&mut c, &s);
     let e = &mut c.sketch.cuts;
-    click(&ctx, e, "Add cut");
+    click(&ctx, e, "Apply");
     let request = e.take_add_request().expect("unconfirmed current fields");
     assert!(e.take_add_request().is_none(), "one press, one request");
     assert_eq!(request.addition().1, body);
@@ -164,50 +138,21 @@ fn add_cut_reads_current_fields_draft_history_stays_separate_and_copy_is_clean_o
         request.circle().extent,
         CutExtent::Blind { depth_mm: 4.875 }
     );
-    assert!(
-        e.draft.as_ref().expect("draft").history.undo.is_empty(),
-        "Add did not confirm the draft"
-    );
-    assert!(e.take_apply_request().is_none() && e.take_request().is_none());
+    assert!(e.take_apply_request().is_none());
     // Through all is read as intent; unused depth text cannot leak in.
     click(&ctx, e, "Through all");
-    click(&ctx, e, "Add cut");
+    click(&ctx, e, "Apply");
     assert_eq!(
         e.take_add_request().expect("through").circle().extent,
         CutExtent::ThroughAll
     );
     click(&ctx, e, "Blind depth");
-    // Confirm draft numbers is the draft's only: it asks the window for nothing.
-    click(&ctx, e, "Confirm draft numbers");
-    assert!(e.take_add_request().is_none() && e.take_request().is_none());
-    assert_eq!(e.draft.as_ref().expect("draft").history.undo.len(), 1);
-    click(&ctx, e, "Undo");
-    assert_eq!(
-        typed(e),
-        Numbers::default(),
-        "draft Undo restores the empty draft"
-    );
-    assert_eq!(e.draft.as_ref().expect("draft").history.redo.len(), 1);
-    click(&ctx, e, "Add cut");
-    assert!(e.take_add_request().is_none(), "empty fields are not a Cut");
-    assert_eq!(
-        e.draft.as_ref().expect("draft").history.redo.len(),
-        1,
-        "the empty press lost the draft's Redo"
-    );
-    click(&ctx, e, "Redo");
+    assert_eq!(typed(e).depth, "4.875");
     assert_eq!(typed(e).radius, "2.125");
-    // A clean document keeps the copy workflow.
-    click(&ctx, e, "Save cut copy…");
-    assert!(e.take_request().is_some(), "clean copy remains available");
-    // Dirty: copy disabled with words, Add still adds.
     dirty(&mut s, selected(&reading, 0).base_feature);
     tell(&mut c, &s);
     let e = &mut c.sketch.cuts;
-    assert!(painted(&frame(&ctx, e, false), "unsaved changes"));
-    click(&ctx, e, "Save cut copy…");
-    assert!(e.take_request().is_none(), "a dirty copy asked");
-    click(&ctx, e, "Add cut");
+    click(&ctx, e, "Apply");
     assert!(
         e.take_add_request().is_some(),
         "Add works on a dirty document"
@@ -230,12 +175,11 @@ fn add_cut_busy_guard_proves_idle_request_then_excludes_other_work_and_forms() {
     settle(&ctx, &mut c.sketch.cuts);
     let mut ex = exports::Exports::default();
     let mut loads = Loads::default();
-    for mode in 0..5 {
+    for mode in 0..4 {
         loads.stop_all();
         loads = Loads::default();
         ex.stop_all();
         ex = exports::Exports::default();
-        let mut ed = edits::Edits::default();
         let mut generation = None;
         match mode {
             0 => {
@@ -258,9 +202,6 @@ fn add_cut_busy_guard_proves_idle_request_then_excludes_other_work_and_forms() {
                 )
                 .expect("export");
             }
-            3 => {
-                crate::edits::tests::start_copy(&mut ed, &path, &reading);
-            }
             _ => {
                 let form = std::mem::take(&mut c.sketch);
                 assert!(creates::open_form(
@@ -270,10 +211,10 @@ fn add_cut_busy_guard_proves_idle_request_then_excludes_other_work_and_forms() {
                 c.sketch = form;
             }
         }
-        let available = can_add_cut(&c, &loads, &ex, &ed, &s);
+        let available = can_add_cut(&c, &loads, &ex, &s);
         assert!(!available, "busy mode {mode}");
         c.sketch.cuts.set_add(available);
-        click(&ctx, &mut c.sketch.cuts, "Add cut");
+        click(&ctx, &mut c.sketch.cuts, "Apply");
         assert!(c.sketch.cuts.take_add_request().is_none(), "mode {mode}");
         if let Some(g) = generation {
             s.cancel();
@@ -297,7 +238,7 @@ fn add_cut_busy_guard_proves_idle_request_then_excludes_other_work_and_forms() {
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == "Add cut" => {
+            egui::Shape::Text(t) if t.galley.text() == "Apply" => {
                 Some(t.visual_bounding_rect().center())
             }
             _ => None,
@@ -356,7 +297,7 @@ fn add_cut_dirty_discovery_refusals_keep_text_status_dismissal_and_unsupported_b
     // Opens on a dirty document only when the window says the session is idle.
     for (session_idle, opens) in [(false, false), (true, true)] {
         let mut c = creates::Creates::default();
-        c.sketch.cuts.set_session(session_idle, false, true);
+        c.sketch.cuts.set_session(session_idle, false);
         let ctx = egui::Context::default();
         let draw = |c: &mut creates::Creates, events: Vec<egui::Event>| {
             let mut out = ctx.run_ui(
@@ -418,14 +359,14 @@ fn add_cut_dirty_discovery_refusals_keep_text_status_dismissal_and_unsupported_b
     // negative radius; not a number: the form keeps the text and asks nothing.
     for (x, y, radius) in [("19.25", "30.5", "-1"), ("19.25", "30.5", "NaN")] {
         fill(&ctx, e, x, y, radius, "4.875");
-        click(&ctx, e, "Add cut");
+        click(&ctx, e, "Apply");
         assert!(e.take_add_request().is_none(), "({x}, {y}) r{radius}");
         assert_eq!(typed(e).center_x, x);
         assert_eq!(typed(e).radius, radius);
     }
     for (x, y) in [("70", "42"), ("31.125", "42.375")] {
         fill(&ctx, e, x, y, "1.625", "4.875");
-        click(&ctx, e, "Add cut");
+        click(&ctx, e, "Apply");
         assert!(
             e.take_add_request().is_some(),
             "geometry is decided by Apply"
@@ -438,7 +379,7 @@ fn add_cut_dirty_discovery_refusals_keep_text_status_dismissal_and_unsupported_b
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text().starts_with("Document: Could not apply") => {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Could not apply") => {
                 Some((s.clip_rect, t.visual_bounding_rect()))
             }
             _ => None,

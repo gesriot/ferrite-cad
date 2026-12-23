@@ -166,7 +166,6 @@ impl WindowFrame {
         let w = &mut self.window;
         let next = w.close(w.sessions.tab()).expect("close shown tab");
         if !w.sessions.has_session() {
-            w.edits.cancel();
             w.creates.sketch.finish_session_change();
         }
         if let Some(next) = next {

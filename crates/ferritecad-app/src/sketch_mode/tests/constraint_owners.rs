@@ -178,7 +178,7 @@ fn route(
     event: ferritecad_ui::ViewportEvent,
     claimed: bool,
 ) {
-    let editable = input_editable(&w.creates, &w.edits, &w.sessions);
+    let editable = input_editable(&w.creates, &w.sessions);
     let editor = &mut w.creates.sketch.viewport;
     editor.route(&mut w.input, event, claimed, editable, false);
     if let Some((x, y)) = w.input.take_pick() {

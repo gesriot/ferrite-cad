@@ -386,7 +386,7 @@ fn gate(name: &str) {
     apply_native(&mut s, selected(&opened, 0).base_feature, 15.25);
     let peer_height = root.path().join("peer-height.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &selected(&opened, 0).base_feature.to_string(),
             "extrude_distance",
             "15.25",
@@ -636,6 +636,7 @@ fn gate(name: &str) {
             ferritecad_document::EditChange::AddFeature { object, .. } => Some(*object),
             ferritecad_document::EditChange::AddParameter { .. }
             | ferritecad_document::EditChange::SetParameter { .. }
+            | ferritecad_document::EditChange::RenameObject { .. }
             | ferritecad_document::EditChange::RenameParameter { .. }
             | ferritecad_document::EditChange::RemoveObject { .. }
             | ferritecad_document::EditChange::SetSuppressed { .. }
@@ -843,7 +844,7 @@ fn compare_gui(root: &Path) {
     let body = reading.cut_bodies[0].body;
     let height = tmp.path().join("height.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &selected(&reading, 0).base_feature.to_string(),
             "extrude_distance",
             "15.25",

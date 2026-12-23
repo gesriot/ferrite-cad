@@ -32,7 +32,6 @@ mod checkpoints;
 mod creates;
 mod cuts;
 mod dialogs;
-mod edits;
 mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
 mod commands;
@@ -48,6 +47,7 @@ mod last_tabs;
 #[cfg(target_os = "macos")]
 mod macos_quit;
 mod numeric;
+mod operation;
 mod sketch_conflicts;
 use numeric::{
     can_add_chamfer, can_add_cut, can_add_fillet, can_apply_chamfer_distance, can_apply_cut,
@@ -68,6 +68,7 @@ mod sketch_mode;
 use shortcuts::{Shortcut, Stroke};
 mod sweeps;
 mod tabs;
+mod window_size;
 mod workspace;
 
 use std::ffi::{OsStr, OsString};
@@ -290,19 +291,6 @@ enum AppEvent {
     StlExported {
         generation: exports::ExportGeneration,
         result: Result<ferritecad_jobs::StlExport>,
-    },
-    /// A saved edit has finished; opening its output is a separate event.
-    SketchEdited {
-        generation: u64,
-        result: Result<ferritecad_jobs::EditedDocument>,
-    },
-    FilletRadiusEdited {
-        generation: u64,
-        result: Result<ferritecad_jobs::EditedDocument>,
-    },
-    ChamferDistanceEdited {
-        generation: u64,
-        result: Result<ferritecad_jobs::EditedDocument>,
     },
     /// A new document has been made with its picture, or has finished failing
     /// to be (§30L): a candidate session that is accepted or dropped as one.
@@ -876,12 +864,11 @@ fn can_recover(
     creates: &creates::Creates,
     loads: &Loads,
     exports: &exports::Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
     recoveries: &recoveries::Recoveries,
 ) -> bool {
-    can_leave_tab(creates, loads, exports, edits, sessions, input) && !recoveries.running()
+    can_leave_tab(creates, loads, exports, sessions, input) && !recoveries.running()
 }
 
 /// §30R: whether Open may start: everything [`may_leave_tab`] asks except that New
@@ -892,12 +879,11 @@ fn can_recover(
 /// document ask.
 fn can_open(
     creates: &creates::Creates,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
     restores: &restores::Restores,
 ) -> bool {
-    idle_but_for_new(creates, edits, sessions, input).is_ok() && !restores.running()
+    idle_but_for_new(creates, sessions, input).is_ok() && !restores.running()
 }
 
 /// §30R: whether Reopen saved files may start: what Recover waits for (nothing
@@ -911,18 +897,17 @@ fn can_restore(
     creates: &creates::Creates,
     loads: &Loads,
     exports: &exports::Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
     recoveries: &recoveries::Recoveries,
     restores: &restores::Restores,
 ) -> bool {
-    can_recover(creates, loads, exports, edits, sessions, input, recoveries) && restores.can_begin()
+    can_recover(creates, loads, exports, sessions, input, recoveries) && restores.can_begin()
 }
 
-/// Document Undo and Redo wait until the active draft is closed and the copy worker is idle.
-fn form_open(edits: &edits::Edits, sketch: &sketch::Editor) -> bool {
-    edits.running() || sketch.active()
+/// Document Undo and Redo wait until the active draft is closed.
+fn form_open(sketch: &sketch::Editor) -> bool {
+    sketch.active()
 }
 
 /// §30P: why another tab cannot be shown or closed right now.
@@ -933,32 +918,30 @@ const LEAVE_WAIT: &str = "Another tab can be shown or closed once the current op
 /// shown, or a new one added by Open, New or Recover. The one answer the tab row,
 /// the toolbar's Open and New, Recover and all their handlers share: no session
 /// operation (Apply, Add, Undo, Redo, Save, a switch, Recover), New (its form or
-/// worker), copy worker or pointer gesture holds the window. An idle form over the
+/// worker) or pointer gesture holds the window. An idle form over the
 /// shown document does not: it stays with its tab (`Tabs::bind`), or is set aside
 /// while New is open (`Tabs::set_aside`). Open asks the same without New being
 /// unfinished ([`can_open`]); everything else asks [`can_leave_tab`].
 fn may_leave_tab(
     creates: &creates::Creates,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
 ) -> Result<(), ferritecad_ui::TabBlock<'static>> {
     if creates.making_new() {
         return Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT));
     }
-    idle_but_for_new(creates, edits, sessions, input)
+    idle_but_for_new(creates, sessions, input)
 }
 
-/// What [`may_leave_tab`] asks besides New itself: no session operation, copy
-/// worker or pointer gesture. Open (§30T) and idle-New Quit (§30W) ask it
+/// What [`may_leave_tab`] asks besides New itself: no session operation
+/// or pointer gesture. Open (§30T) and idle-New Quit (§30W) ask it
 /// without New itself holding the transition.
 fn idle_but_for_new(
     creates: &creates::Creates,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
 ) -> Result<(), ferritecad_ui::TabBlock<'static>> {
-    if edits.running() || sessions.busy() {
+    if sessions.busy() {
         Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT))
     } else if creates.sketch.gesturing() || input.is_dragging() {
         Err(ferritecad_ui::TabBlock::Gesture)
@@ -973,25 +956,23 @@ fn tab_availability(
     creates: &creates::Creates,
     loads: &Loads,
     exports: &exports::Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
 ) -> Result<(), ferritecad_ui::TabBlock<'static>> {
     if !document_io_idle(loads, exports) {
         return Err(ferritecad_ui::TabBlock::Operation(LEAVE_WAIT));
     }
-    may_leave_tab(creates, edits, sessions, input)
+    may_leave_tab(creates, sessions, input)
 }
 
 fn can_leave_tab(
     creates: &creates::Creates,
     loads: &Loads,
     exports: &exports::Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
 ) -> bool {
-    tab_availability(creates, loads, exports, edits, sessions, input).is_ok()
+    tab_availability(creates, loads, exports, sessions, input).is_ok()
 }
 
 /// §30U: the narrow Close-form entry, using the same foreground guards as ×.
@@ -999,12 +980,11 @@ fn ask_form_close(
     tabs: &mut tabs::Tabs,
     sessions: &sessions::Sessions,
     creates: &mut creates::Creates,
-    edits: &edits::Edits,
     loads: &Loads,
     exports: &exports::Exports,
     input: &ViewportInput,
 ) -> Option<tabs::FormCloseId> {
-    if !can_leave_tab(creates, loads, exports, edits, sessions, input) {
+    if !can_leave_tab(creates, loads, exports, sessions, input) {
         return None;
     }
     tabs.ask_form_close(sessions, &mut creates.sketch)
@@ -1062,12 +1042,11 @@ fn choose_open(
     creates: &mut creates::Creates,
     tabs: &tabs::Tabs,
     sessions: &mut sessions::Sessions,
-    edits: &edits::Edits,
     input: &mut ViewportInput,
     restores: &restores::Restores,
     path: PathBuf,
 ) -> Option<PathBuf> {
-    if !can_open(creates, edits, sessions, input, restores) {
+    if !can_open(creates, sessions, input, restores) {
         input.request_redraw();
         return None;
     }
@@ -1093,13 +1072,12 @@ fn stop_new_for_open(
     creates: &mut creates::Creates,
     tabs: &mut tabs::Tabs,
     sessions: &mut sessions::Sessions,
-    edits: &edits::Edits,
     input: &mut ViewportInput,
     restores: &restores::Restores,
 ) -> Option<PathBuf> {
     let (path, _) = creates.asking()?;
     let path = path.to_path_buf();
-    if !can_open(creates, edits, sessions, input, restores) {
+    if !can_open(creates, sessions, input, restores) {
         sessions.status = "Wait for the current operation to finish before giving up New; \
                            nothing was discarded."
             .to_owned();
@@ -1124,12 +1102,11 @@ fn open_after_new(
     creates: &mut creates::Creates,
     tabs: &tabs::Tabs,
     sessions: &mut sessions::Sessions,
-    edits: &edits::Edits,
     input: &mut ViewportInput,
     restores: &restores::Restores,
 ) -> Option<PathBuf> {
     let path = creates.new_ended()?;
-    if !can_open(creates, edits, sessions, input, restores) {
+    if !can_open(creates, sessions, input, restores) {
         sessions.status = format!(
             "{} was not opened: wait for the current operation to finish, then choose it again.",
             short_name(&path)
@@ -1137,7 +1114,7 @@ fn open_after_new(
         input.request_redraw();
         return None;
     }
-    choose_open(creates, tabs, sessions, edits, input, restores, path)
+    choose_open(creates, tabs, sessions, input, restores, path)
 }
 
 /// New is serialized with document loads and exports. Viewing remains available.
@@ -1185,10 +1162,9 @@ fn can_create(
     creates: &creates::Creates,
     loads: &Loads,
     exports: &exports::Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
 ) -> bool {
-    !creates.running() && document_io_idle(loads, exports) && !edits.running() && !sessions.busy()
+    !creates.running() && document_io_idle(loads, exports) && !sessions.busy()
 }
 
 /// What the sections under the toolbar show this frame.
@@ -1204,12 +1180,8 @@ struct Sections<'a> {
     path_entry: Option<&'a mut dialogs::Entry>,
     sketch: &'a mut sketch::Editor,
     creating: bool,
-    edits: &'a mut edits::Edits,
     stl_form: Option<&'a mut ferritecad_ui::StlExportForm>,
     can_edit: bool,
-    /// The other editors are unavailable only because the document has unsaved
-    /// changes (ADR 0005): the form says so rather than leaving buttons grey.
-    held_back: bool,
     /// The session's own last line (what Apply, Undo or Save last did), shown
     /// inside open forms so a refusal is not hidden behind them.
     document_outcome: sessions::Outcome<&'a str>,
@@ -1565,7 +1537,6 @@ fn begin_window_quit(
     creates: &creates::Creates,
     loads: &Loads,
     exports: &exports::Exports,
-    edits: &edits::Edits,
     input: &ViewportInput,
 ) -> bool {
     // The accepted model may be clean while a form or a worker holds newer
@@ -1573,7 +1544,7 @@ fn begin_window_quit(
     // an existing Quit pass whose Save may still be running.
     if tabs.closing_form()
         || tabs.quitting()
-        || !can_quit_window(creates, loads, exports, edits, sessions, input)
+        || !can_quit_window(creates, loads, exports, sessions, input)
     {
         sessions.status = "Wait for the current operation to finish, or close the open form, \
                            before quitting."
@@ -1593,13 +1564,12 @@ fn can_quit_window(
     creates: &creates::Creates,
     loads: &Loads,
     exports: &exports::Exports,
-    edits: &edits::Edits,
     sessions: &sessions::Sessions,
     input: &ViewportInput,
 ) -> bool {
     creates.quit_idle()
         && creates.asking().is_none()
-        && idle_but_for_new(creates, edits, sessions, input).is_ok()
+        && idle_but_for_new(creates, sessions, input).is_ok()
         && document_io_idle(loads, exports)
 }
 
@@ -1609,7 +1579,6 @@ fn answer_window_quit_new(
     tabs: &mut tabs::Tabs,
     sessions: &mut sessions::Sessions,
     creates: &mut creates::Creates,
-    edits: &mut edits::Edits,
     loads: &Loads,
     exports: &exports::Exports,
     input: &mut ViewportInput,
@@ -1618,7 +1587,7 @@ fn answer_window_quit_new(
 ) -> bool {
     if tabs.quit_new_question() != Some(id)
         || creates.quit_new_loss(id).is_none()
-        || !can_quit_window(creates, loads, exports, edits, sessions, input)
+        || !can_quit_window(creates, loads, exports, sessions, input)
     {
         return false;
     }
@@ -1806,6 +1775,9 @@ impl FrameScheduler {
 /// What exists only once a window does.
 struct Live {
     window: Arc<Window>,
+    normal_bounds: window_size::NormalBounds,
+    /// The window moved or resized since its bounds were last read.
+    bounds_changed: bool,
     renderer: Renderer,
     surface: WindowSurface,
     scene: LiveScene<PreparedSnapshot>,
@@ -2622,7 +2594,6 @@ struct App {
     loads: Loads,
     exports: exports::Exports,
     creates: creates::Creates,
-    edits: edits::Edits,
     /// The shown tab's session: the one owner of what is accepted, what is saved
     /// and what can be undone. The picture in `live` is derived from it. Empty
     /// (no session) when no document is open.
@@ -2690,6 +2661,17 @@ impl ApplicationHandler<AppEvent> for App {
         }
     }
 
+    /// Reads the bounds once the events have settled. Windows reports the move
+    /// before it marks the window maximized, and macOS sends every step of the
+    /// zoom animation, so an event alone can pass a growing window off as normal.
+    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(live) = &mut self.live
+            && std::mem::take(&mut live.bounds_changed)
+        {
+            live.normal_bounds.observe(&live.window);
+        }
+    }
+
     /// The last thing the loop does, whichever way it came to an end.
     ///
     /// Every exit passes through here – the close button, a surface that could
@@ -2699,7 +2681,6 @@ impl ApplicationHandler<AppEvent> for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         // Signal creation before waiting for any older kernel worker: waiting
         // first could let a new document publish after the window was closed.
-        self.edits.stop_all();
         self.creates.stop_all();
         self.loads.stop_all();
         self.exports.stop_all();
@@ -2708,6 +2689,10 @@ impl ApplicationHandler<AppEvent> for App {
         // the tab list ends the recovery worker once no tab's lane is left.
         self.sessions.stop_all();
         self.tabs.stop_all();
+        if let Some(live) = &mut self.live {
+            live.normal_bounds.observe(&live.window);
+            live.normal_bounds.remember(&live.egui);
+        }
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
@@ -2720,42 +2705,6 @@ impl ApplicationHandler<AppEvent> for App {
                 if self.input.take_redraw() {
                     self.request_frame_now(event_loop);
                 }
-            }
-            AppEvent::SketchEdited { generation, result } => {
-                if let Some(path) = sketch::finish_edit(
-                    &mut self.creates.sketch,
-                    &mut self.edits,
-                    generation,
-                    result,
-                ) {
-                    self.open(path);
-                }
-                self.input.request_redraw();
-                self.request_frame_now(event_loop);
-            }
-            AppEvent::FilletRadiusEdited { generation, result } => {
-                if let Some(path) = fillets::finish_fillet_radius(
-                    &mut self.creates.sketch,
-                    &mut self.edits,
-                    generation,
-                    result,
-                ) {
-                    self.open(path);
-                }
-                self.input.request_redraw();
-                self.request_frame_now(event_loop);
-            }
-            AppEvent::ChamferDistanceEdited { generation, result } => {
-                if let Some(path) = chamfers::finish_chamfer_distance(
-                    &mut self.creates.sketch,
-                    &mut self.edits,
-                    generation,
-                    result,
-                ) {
-                    self.open(path);
-                }
-                self.input.request_redraw();
-                self.request_frame_now(event_loop);
             }
             AppEvent::Previewed { address, result } => {
                 if let Some(live) = self.live.as_mut() {
@@ -2810,7 +2759,6 @@ impl ApplicationHandler<AppEvent> for App {
                     self.finish_parameters(generation, accepted);
                     if accepted {
                         // The forms described the picture that was replaced.
-                        self.edits.cancel();
                         self.refresh_title();
                     }
                 }
@@ -3084,8 +3032,7 @@ impl ApplicationHandler<AppEvent> for App {
                         Requested::Projection => self.swap_projection(),
                     },
                     Some(Shortcut::Look(view)) => {
-                        let editable =
-                            sketch_mode::input_editable(&self.creates, &self.edits, &self.sessions);
+                        let editable = sketch_mode::input_editable(&self.creates, &self.sessions);
                         self.creates.sketch.viewport.route(
                             &mut self.input,
                             ViewportEvent::Look(view),
@@ -3105,7 +3052,9 @@ impl ApplicationHandler<AppEvent> for App {
                     self.input.request_redraw();
                 }
             }
+            WindowEvent::Moved(_) => live.bounds_changed = true,
             WindowEvent::Resized(size) => {
+                live.bounds_changed = true;
                 if size.width == 0 || size.height == 0 {
                     live.renderer.release_targets();
                 }
@@ -3136,11 +3085,11 @@ impl ApplicationHandler<AppEvent> for App {
                 // holds: the same two questions `settled` and `document_idle` ask.
                 let settled = can_begin_new(&self.creates, &self.loads, &self.exports)
                     && !self.sessions.busy();
-                let idle = settled && !form_open(&self.edits, &self.creates.sketch);
+                let idle = settled && !form_open(&self.creates.sketch);
                 // §30P: a form held as made on another version is over once closed.
                 if !self.tabs.closing_form()
                     && !self.tabs.quitting()
-                    && !form_open(&self.edits, &self.creates.sketch)
+                    && !form_open(&self.creates.sketch)
                 {
                     self.sessions.release_stale_draft();
                 }
@@ -3148,7 +3097,6 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.creates,
                     &self.loads,
                     &self.exports,
-                    &self.edits,
                     &self.sessions,
                     &self.input,
                 );
@@ -3160,12 +3108,10 @@ impl ApplicationHandler<AppEvent> for App {
                     // document on screen.
                     can_export: can_export(&live.scene)
                         && !self.creates.busy()
-                        && !self.edits.running()
                         && !self.sessions.busy()
                         && !self.exports.configuring_stl(),
                     can_export_stl: can_export_stl(&live.scene)
                         && !self.creates.busy()
-                        && !self.edits.running()
                         && !self.sessions.busy()
                         && !self.exports.configuring_stl(),
                     // And offered a way to stop only while there is one to
@@ -3196,13 +3142,7 @@ impl ApplicationHandler<AppEvent> for App {
                     // One document-changing action at a time; viewing remains available.
                     // §30Q: an idle form of the shown tab holds neither.
                     can_create_document: leave.is_ok(),
-                    can_open: can_open(
-                        &self.creates,
-                        &self.edits,
-                        &self.sessions,
-                        &self.input,
-                        &self.restores,
-                    ),
+                    can_open: can_open(&self.creates, &self.sessions, &self.input, &self.restores),
                     can_cancel_create: self.creates.can_cancel(),
                     can_save: settled && self.sessions.can_save(),
                     can_save_as: settled && self.sessions.can_save_as(),
@@ -3222,67 +3162,34 @@ impl ApplicationHandler<AppEvent> for App {
                 // And what the last New did, on the same terms as the export
                 // beside it: written when its answer arrived and borrowed for
                 // this frame.
-                // The other editors read a source and write a new file, and then open
-                // it as the document: with unsaved changes that would silently
-                // drop them, so they wait for Save or Undo (ADR 0005).
-                let can_edit = !self.edits.running()
-                    && !self.sessions.busy()
-                    && !self.sessions.dirty()
-                    && can_begin_new(&self.creates, &self.loads, &self.exports);
-                let cut_apply = can_apply_cut(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.edits,
-                    &self.sessions,
-                );
-                let cut_add = can_add_cut(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.edits,
-                    &self.sessions,
-                );
+                let can_edit =
+                    numeric::can_apply(&self.creates, &self.loads, &self.exports, &self.sessions);
+                let cut_apply =
+                    can_apply_cut(&self.creates, &self.loads, &self.exports, &self.sessions);
+                let cut_add =
+                    can_add_cut(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let radius_apply = can_apply_fillet_radius(
                     &self.creates,
                     &self.loads,
                     &self.exports,
-                    &self.edits,
                     &self.sessions,
                 );
-                let fillet_add = can_add_fillet(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.edits,
-                    &self.sessions,
-                );
+                let fillet_add =
+                    can_add_fillet(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let distance_apply = can_apply_chamfer_distance(
                     &self.creates,
                     &self.loads,
                     &self.exports,
-                    &self.edits,
                     &self.sessions,
                 );
-                let chamfer_add = can_add_chamfer(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.edits,
-                    &self.sessions,
-                );
-                let creatable = can_create(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.edits,
-                    &self.sessions,
-                );
+                let chamfer_add =
+                    can_add_chamfer(&self.creates, &self.loads, &self.exports, &self.sessions);
+                let creatable =
+                    can_create(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let can_recover = can_recover(
                     &self.creates,
                     &self.loads,
                     &self.exports,
-                    &self.edits,
                     &self.sessions,
                     &self.input,
                     &self.recoveries,
@@ -3292,7 +3199,6 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.creates,
                     &self.loads,
                     &self.exports,
-                    &self.edits,
                     &self.sessions,
                     &self.input,
                     &self.recoveries,
@@ -3310,7 +3216,6 @@ impl ApplicationHandler<AppEvent> for App {
                 let reopen_report = self.restores.report();
                 let model_available = commands::availability(
                     &self.creates,
-                    &self.edits,
                     &self.sessions,
                     &self.tabs,
                     &self.loads,
@@ -3318,20 +3223,10 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.input,
                     self.model_confirmation.is_some(),
                 );
-                let sketch_apply = numeric::can_apply(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.edits,
-                    &self.sessions,
-                );
-                let keep_ready = can_keep_solids(
-                    &self.creates,
-                    &self.loads,
-                    &self.exports,
-                    &self.edits,
-                    &self.sessions,
-                );
+                let sketch_apply =
+                    numeric::can_apply(&self.creates, &self.loads, &self.exports, &self.sessions);
+                let keep_ready =
+                    can_keep_solids(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let (export_status, stl_form) = self.exports.presentation();
                 let (export_line, export_omissions) = exports::words(export_status);
                 let export = exports::shown(export_status, &export_line, &export_omissions);
@@ -3344,17 +3239,16 @@ impl ApplicationHandler<AppEvent> for App {
                 // Finish and sweep Apply use their handler's guard, `can_apply`.
                 // `settled` counts the open form itself as busy.
                 self.creates.sketch.set_model_apply(sketch_apply);
-                self.creates.sketch.cuts.set_session(
-                    session_idle && !self.edits.running(),
-                    cut_apply,
-                    self.sessions.dirty(),
-                );
+                self.creates
+                    .sketch
+                    .cuts
+                    .set_session(session_idle, cut_apply);
                 self.creates.sketch.cuts.set_add(cut_add);
                 edge_selection::update(
                     &mut self.creates.sketch,
                     &live.scene,
                     &self.sessions,
-                    session_idle && !self.edits.running(),
+                    session_idle,
                     keep_ready,
                     [radius_apply, distance_apply],
                     [fillet_add, chamfer_add],
@@ -3378,7 +3272,7 @@ impl ApplicationHandler<AppEvent> for App {
                 };
                 let checkpoint_allowed = checkpoints::availability(
                     settled && live.scene.document.is_some(),
-                    form_open(&self.edits, &self.creates.sketch),
+                    form_open(&self.creates.sketch),
                     checkpoint_source.as_deref(),
                     &self.checkpoint_name,
                 );
@@ -3417,13 +3311,8 @@ impl ApplicationHandler<AppEvent> for App {
                     .creates
                     .asking()
                     .map(|(path, losing)| (short_name(path), losing));
-                let can_discard = can_open(
-                    &self.creates,
-                    &self.edits,
-                    &self.sessions,
-                    &self.input,
-                    &self.restores,
-                );
+                let can_discard =
+                    can_open(&self.creates, &self.sessions, &self.input, &self.restores);
                 let close_question = self.tabs.form_close_question(&self.sessions);
                 let quit_question = self.tabs.quit_form_question(&self.sessions);
                 let quit_new_question = self.tabs.quit_new_question();
@@ -3451,10 +3340,8 @@ impl ApplicationHandler<AppEvent> for App {
                         dialog_failure,
                         path_entry,
                         can_edit,
-                        held_back: self.sessions.dirty() && !self.sessions.busy(),
                         document_outcome: self.sessions.outcome(),
                         stl_form,
-                        edits: &mut self.edits,
                         export,
                         replacing: replacing.as_deref(),
                         form,
@@ -3553,7 +3440,6 @@ impl ApplicationHandler<AppEvent> for App {
                                 &mut self.tabs,
                                 &mut self.sessions,
                                 &mut self.creates,
-                                &mut self.edits,
                                 &self.loads,
                                 &self.exports,
                                 &mut self.input,
@@ -3676,21 +3562,9 @@ impl ApplicationHandler<AppEvent> for App {
                         if chosen.redo_document {
                             self.move_document(false);
                         }
-                        if chosen.cancel_edit {
-                            self.edits.cancel();
-                            self.input.request_redraw();
-                        }
                         if let Some(request) = self.creates.sketch.take_model_request() {
                             self.apply_expressions(
                                 numeric::can_apply,
-                                request.expected,
-                                request.changes,
-                            );
-                        }
-                        if let Some(request) = self.creates.sketch.take_cut_request() {
-                            self.ask_where_to_edit(
-                                numeric::Form::Cut,
-                                request.source,
                                 request.expected,
                                 request.changes,
                             );
@@ -3705,47 +3579,7 @@ impl ApplicationHandler<AppEvent> for App {
                         if let Some(request) = self.creates.sketch.cuts.take_add_request() {
                             self.apply_expressions(can_add_cut, request.expected, request.changes);
                         }
-                        if let Some(request) = self.creates.sketch.take_cut_edit_request() {
-                            self.ask_where_to_edit(
-                                numeric::Form::Cut,
-                                request.source,
-                                request.expected,
-                                request.changes,
-                            );
-                        }
-                        if let Some(request) = self.creates.sketch.take_fillet_request() {
-                            self.ask_where_to_edit(
-                                numeric::Form::Fillet,
-                                request.source,
-                                request.expected,
-                                request.changes,
-                            );
-                        }
-                        if let Some(request) = self.creates.sketch.take_fillet_radius_request() {
-                            self.ask_where_to_edit(
-                                numeric::Form::Radius,
-                                request.source,
-                                request.expected,
-                                request.changes,
-                            );
-                        }
                         self.apply_edge_and_piece_requests();
-                        if let Some(request) = self.creates.sketch.take_chamfer_request() {
-                            self.ask_where_to_edit(
-                                numeric::Form::Chamfer,
-                                request.source,
-                                request.expected,
-                                request.changes,
-                            );
-                        }
-                        if let Some(request) = self.creates.sketch.take_chamfer_distance_request() {
-                            self.ask_where_to_edit(
-                                numeric::Form::Distance,
-                                request.source,
-                                request.expected,
-                                request.changes,
-                            );
-                        }
                         if chosen.cancel_create {
                             self.creates.cancel(&mut self.input);
                         }
@@ -3883,8 +3717,7 @@ impl ApplicationHandler<AppEvent> for App {
                 ) {
                     journal::report(format_args!("ferritecad: {error}"));
                 }
-                let editable =
-                    sketch_mode::input_editable(&self.creates, &self.edits, &self.sessions);
+                let editable = sketch_mode::input_editable(&self.creates, &self.sessions);
                 self.creates.sketch.viewport.window_event(
                     &mut self.input,
                     &other,
@@ -3930,7 +3763,6 @@ impl App {
             loads: Loads::default(),
             exports: exports::Exports::default(),
             creates: creates::Creates::default(),
-            edits: edits::Edits::default(),
             sessions: sessions::Sessions::default(),
             tabs: tabs::Tabs::new(recorder),
             recoveries,
@@ -3982,13 +3814,7 @@ impl App {
     fn can_open(&self) -> bool {
         !self.tabs.quitting()
             && !self.tabs.closing_form()
-            && can_open(
-                &self.creates,
-                &self.edits,
-                &self.sessions,
-                &self.input,
-                &self.restores,
-            )
+            && can_open(&self.creates, &self.sessions, &self.input, &self.restores)
     }
 
     /// §30Q: the person's Open — the dialog's choice, or the document named at
@@ -4001,12 +3827,11 @@ impl App {
             &mut self.creates,
             &self.tabs,
             &mut self.sessions,
-            &self.edits,
             &mut self.input,
             &self.restores,
             path,
         ) {
-            self.read_document(path);
+            self.open(path);
         }
     }
 
@@ -4016,11 +3841,10 @@ impl App {
             &mut self.creates,
             &mut self.tabs,
             &mut self.sessions,
-            &self.edits,
             &mut self.input,
             &self.restores,
         ) {
-            self.read_document(path);
+            self.open(path);
         }
     }
 
@@ -4031,11 +3855,10 @@ impl App {
             &mut self.creates,
             &self.tabs,
             &mut self.sessions,
-            &self.edits,
             &mut self.input,
             &self.restores,
         ) {
-            self.read_document(path);
+            self.open(path);
         }
     }
 
@@ -4050,7 +3873,7 @@ impl App {
     /// path comes back. A cancelled dialog is an answer and does nothing at
     /// all.
     fn ask_where_to_export(&mut self) {
-        if self.creates.busy() || self.edits.running() {
+        if self.creates.busy() {
             return;
         }
         // A toolbar cannot be drawn without a live window, and the document to
@@ -4078,7 +3901,7 @@ impl App {
     }
 
     fn begin_stl(&mut self) {
-        if self.creates.busy() || self.edits.running() {
+        if self.creates.busy() {
             return;
         }
         if let Some(live) = &self.live
@@ -4102,7 +3925,7 @@ impl App {
     }
 
     fn ask_where_to_export_stl(&mut self) {
-        if self.creates.busy() || self.edits.running() {
+        if self.creates.busy() {
             return;
         }
         let Some(intent) = self.exports.stl_intent() else {
@@ -4216,7 +4039,6 @@ impl App {
             &self.creates,
             &self.loads,
             &self.exports,
-            &self.edits,
             &self.sessions,
             &self.input,
             &self.recoveries,
@@ -4259,7 +4081,6 @@ impl App {
                 &self.creates,
                 &self.loads,
                 &self.exports,
-                &self.edits,
                 &self.sessions,
                 &self.input,
                 &self.recoveries,
@@ -4346,13 +4167,7 @@ impl App {
     fn can_create(&self) -> bool {
         !self.tabs.quitting()
             && !self.tabs.closing_form()
-            && can_create(
-                &self.creates,
-                &self.loads,
-                &self.exports,
-                &self.edits,
-                &self.sessions,
-            )
+            && can_create(&self.creates, &self.loads, &self.exports, &self.sessions)
     }
 
     /// Nothing that reads or replaces the document is running or waiting.
@@ -4368,7 +4183,7 @@ impl App {
         !self.tabs.quitting()
             && !self.tabs.closing_form()
             && self.settled()
-            && !form_open(&self.edits, &self.creates.sketch)
+            && !form_open(&self.creates.sketch)
     }
 
     /// Native Quit and window close share the same guarded exit (§30O: over every
@@ -4382,7 +4197,6 @@ impl App {
                 &self.creates,
                 &self.loads,
                 &self.exports,
-                &self.edits,
                 &self.input,
             )
         {
@@ -4398,7 +4212,7 @@ impl App {
     /// be asked or a tab that could not be shown stops it, closing nothing.
     fn continue_quit(&mut self, event_loop: &ActiveEventLoop) {
         while self.tabs.quitting() {
-            let form = form_open(&self.edits, &self.creates.sketch);
+            let form = form_open(&self.creates.sketch);
             match self.tabs.quit_step(&self.sessions, form) {
                 tabs::QuitStep::New => break,
                 tabs::QuitStep::Form => {
@@ -4486,7 +4300,6 @@ impl App {
                     &self.creates,
                     &self.loads,
                     &self.exports,
-                    &self.edits,
                     &self.sessions,
                     &self.input,
                 ) && self.tabs.confirm_quit_form(&self.sessions, id) =>
@@ -4566,7 +4379,6 @@ impl App {
                 &self.creates,
                 &self.loads,
                 &self.exports,
-                &self.edits,
                 &self.sessions,
                 &self.input,
             )
@@ -4581,7 +4393,6 @@ impl App {
                 &self.creates,
                 &self.loads,
                 &self.exports,
-                &self.edits,
                 &self.sessions,
                 &self.input,
             )
@@ -4620,14 +4431,13 @@ impl App {
             self.input.request_redraw();
             return;
         }
-        let form = form_open(&self.edits, &self.creates.sketch);
+        let form = form_open(&self.creates.sketch);
         match self.tabs.close_step(&self.sessions, tab, form) {
             Some(tabs::CloseStep::Form) => {
                 ask_form_close(
                     &mut self.tabs,
                     &self.sessions,
                     &mut self.creates,
-                    &self.edits,
                     &self.loads,
                     &self.exports,
                     &self.input,
@@ -4661,7 +4471,6 @@ impl App {
                     &self.creates,
                     &self.loads,
                     &self.exports,
-                    &self.edits,
                     &self.sessions,
                     &self.input,
                 ) || !self.tabs.confirm_form_close(&self.sessions, id)
@@ -4713,7 +4522,6 @@ impl App {
                 if !self.sessions.has_session() {
                     live.preview = None;
                     // The document the forms and exports were about is gone.
-                    self.edits.cancel();
                     self.creates.sketch.finish_session_change();
                     exports::leave_document(&mut self.exports, &mut self.input);
                     self.loads.document_replaced();
@@ -4898,7 +4706,6 @@ impl App {
             }
             // As after any accepted version (`show`): a form opened meanwhile
             // describes the version that was replaced.
-            self.edits.cancel();
             self.creates.sketch.finish_session_change();
             exports::leave_document(&mut self.exports, &mut self.input);
             self.refresh_title();
@@ -4915,7 +4722,7 @@ impl App {
                     .live
                     .as_ref()
                     .is_some_and(|live| live.scene.document.is_some()),
-            form_open(&self.edits, &self.creates.sketch),
+            form_open(&self.creates.sketch),
             current.as_deref(),
             &self.checkpoint_name,
         )
@@ -4997,7 +4804,7 @@ impl App {
     /// Split from the dialog so that everything this decides can be exercised
     /// with an injected `Option<PathBuf>`, exactly as opening a document is.
     fn export_to(&mut self, chosen: Option<PathBuf>) {
-        if self.creates.busy() || self.edits.running() {
+        if self.creates.busy() {
             return;
         }
         let lease = self.sessions.export_source();
@@ -5042,7 +4849,7 @@ impl App {
 
     /// Acts on the answer to the window's own replace question.
     fn answer_replace(&mut self, choice: ferritecad_ui::ReplaceChoice) {
-        if self.creates.busy() || self.edits.running() {
+        if self.creates.busy() {
             return;
         }
         if let Some(intent) = self.exports.pending_stl().cloned() {
@@ -5080,20 +4887,12 @@ impl App {
         );
     }
 
-    /// Opens a newly published copy after its form has closed.
-    fn open(&mut self, path: PathBuf) {
-        if self.creates.busy() || self.edits.running() {
-            return;
-        }
-        self.read_document(path);
-    }
-
     /// Starts reading a document on a thread of its own.
     ///
     /// Whatever was being read is abandoned. The reading that replaces it is
     /// the only one whose answer can reach the screen, however the two
     /// readings finish relative to each other.
-    fn read_document(&mut self, path: PathBuf) {
+    fn open(&mut self, path: PathBuf) {
         // §30O: a file that is open already (by any name) is shown in its tab, not
         // opened a second time as a competing writer. Other copies are other tabs.
         match self.tabs.opening(&self.sessions, &path) {
@@ -5464,9 +5263,6 @@ impl App {
                 renderer.prepare_sketches(prepared, drawings)
             },
         );
-        self.creates
-            .sketch
-            .draft_load_finished(document, committed.is_ok());
         // Forms about the saved objects of the replaced picture ended in
         // `present` (§30P: a tab shown again brought back its own).
         committed?;
@@ -5512,17 +5308,12 @@ impl App {
     }
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
-        let window = Arc::new(
-            event_loop
-                .create_window(
-                    Window::default_attributes()
-                        .with_title(PRODUCT_NAME)
-                        .with_inner_size(winit::dpi::LogicalSize::new(1024.0, 768.0)),
-                )
-                .map_err(|error| {
-                    ferritecad_types::CadError::rendering_because("creating the window", error)
-                })?,
-        );
+        let egui = egui::Context::default();
+        let (window, normal_bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
+            .map_err(|error| {
+                ferritecad_types::CadError::rendering_because("creating the window", error)
+            })?;
+        let window = Arc::new(window);
 
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -5549,7 +5340,6 @@ impl App {
         // happened.
         let prepared = renderer.prepare(Arc::new(SnapshotBuilder::new().build()))?;
 
-        let egui = egui::Context::default();
         let repaint_proxy = self.proxy.clone();
         egui.set_request_repaint_callback(move |request| {
             if request.viewport_id != egui::ViewportId::ROOT {
@@ -5583,6 +5373,8 @@ impl App {
         );
 
         Ok(Live {
+            normal_bounds,
+            bounds_changed: false,
             preview: None,
             window,
             renderer,
@@ -6061,6 +5853,7 @@ mod transaction_tests;
 #[cfg(test)]
 #[allow(clippy::panic, reason = "a gate that cannot fail is not a gate")]
 mod tests {
+    pub(crate) mod apply;
     use std::time::Duration;
 
     use ferritecad_kernel::TessellationParams;
@@ -15269,7 +15062,6 @@ mod tests {
         let mut dialogs = dialogs::Dialogs::default();
         for action in [
             dialogs::Action::Open,
-            dialogs::Action::Edit,
             dialogs::Action::ExportFbx,
             dialogs::Action::ExportStl,
         ] {
@@ -18155,10 +17947,8 @@ mod tests {
             &OperationContext::default(),
         )
         .expect("plate");
-        let reading = crate::sketch_facts::read(&path).expect("reading");
         let mut input = ViewportInput::new();
         let mut creates = creates::Creates::default();
-        let edits = edits::Edits::default();
         let mut sessions = sessions::Sessions::default();
         sessions.adopt(crate::sessions::test_open::open(&path).expect("session"));
         assert!(ask_new(
@@ -18170,16 +17960,14 @@ mod tests {
         let idle = |creates: &creates::Creates,
                     loads: &Loads,
                     exports: &exports::Exports,
-                    edits: &edits::Edits,
                     sessions: &sessions::Sessions| {
-            can_create(creates, loads, exports, edits, sessions)
+            can_create(creates, loads, exports, sessions)
         };
         assert!(
             idle(
                 &creates,
                 &Loads::default(),
                 &exports::Exports::default(),
-                &edits,
                 &sessions
             ),
             "the open New form may create"
@@ -18193,7 +17981,6 @@ mod tests {
             &creates,
             &loads,
             &exports::Exports::default(),
-            &edits,
             &sessions
         ));
         loads.stop_all();
@@ -18207,24 +17994,8 @@ mod tests {
             |_, _, _, _| std::thread::spawn(|| {}),
         )
         .expect("export");
-        assert!(!idle(
-            &creates,
-            &Loads::default(),
-            &exporting,
-            &edits,
-            &sessions
-        ));
+        assert!(!idle(&creates, &Loads::default(), &exporting, &sessions));
         exporting.stop_all();
-
-        let mut editing = edits::Edits::default();
-        edits::tests::start_copy(&mut editing, &path, &reading);
-        assert!(!idle(
-            &creates,
-            &Loads::default(),
-            &exports::Exports::default(),
-            &editing,
-            &sessions
-        ));
 
         sessions
             .begin_apply(|_, _, _| std::thread::spawn(|| {}))
@@ -18233,7 +18004,6 @@ mod tests {
             &creates,
             &Loads::default(),
             &exports::Exports::default(),
-            &edits,
             &sessions
         ));
         sessions.stop_all();
@@ -18256,7 +18026,6 @@ mod tests {
             &creates,
             &Loads::default(),
             &exports::Exports::default(),
-            &edits,
             &sessions
         ));
         creates.set_can_create(false);
@@ -18454,20 +18223,16 @@ mod tests {
     /// the other's work.
     #[test]
     fn document_undo_waits_for_an_open_form() {
-        let edits = edits::Edits::default();
         let mut sketch = sketch::Editor::default();
-        assert!(!form_open(&edits, &sketch));
+        assert!(!form_open(&sketch));
         sketch.dismiss();
-        assert!(!form_open(&edits, &sketch));
+        assert!(!form_open(&sketch));
         let (_root, path, reading) = fillets::tests::plate();
         let id = crate::sketch_mode::tests::curve_edits::sketch_id(&reading);
         assert!(sketch.begin_test_drawing(&path, &reading, id));
-        assert!(
-            form_open(&edits, &sketch),
-            "an open Sketch form did not hold Undo"
-        );
+        assert!(form_open(&sketch), "an open Sketch form did not hold Undo");
         sketch.dismiss();
-        assert!(!form_open(&edits, &sketch));
+        assert!(!form_open(&sketch));
     }
 
     /// Where a world point lands in the pixels of a camera, or `None` outside

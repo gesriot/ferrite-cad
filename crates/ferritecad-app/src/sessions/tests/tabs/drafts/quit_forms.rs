@@ -68,17 +68,16 @@ impl Window {
     }
     pub(super) fn complete_quit(&mut self, restores: &mut Restores) -> crate::QuitEnd {
         loop {
-            match self.tabs.quit_step(
-                &self.sessions,
-                crate::form_open(&self.edits, &self.creates.sketch),
-            ) {
+            match self
+                .tabs
+                .quit_step(&self.sessions, crate::form_open(&self.creates.sketch))
+            {
                 QuitStep::New => {
                     let id = self.tabs.quit_new_question().expect("New question");
                     assert!(crate::answer_window_quit_new(
                         &mut self.tabs,
                         &mut self.sessions,
                         &mut self.creates,
-                        &mut self.edits,
                         &Loads::default(),
                         &Exports::default(),
                         &mut self.input,
@@ -581,7 +580,6 @@ fn quit_keeps_foreground_new_export_and_gesture_holds() {
         &w.creates,
         &loads,
         &Exports::default(),
-        &w.edits,
         &w.input
     ));
     loads.stop_all();
@@ -601,7 +599,6 @@ fn quit_keeps_foreground_new_export_and_gesture_holds() {
         &w.creates,
         &Loads::default(),
         &exports,
-        &w.edits,
         &w.input
     ));
     assert!(w.begin_new());
@@ -610,11 +607,18 @@ fn quit_keeps_foreground_new_export_and_gesture_holds() {
     w.stop_quit();
     w.answer_new(ferritecad_ui::NewChoice::Cancel);
     assert!(w.distance_draft().is_some());
+    let pending = w
+        .sessions
+        .begin_apply(|_, _, _| std::thread::spawn(|| {}))
+        .expect("Apply");
     let source = w.sessions.export_path().expect("source");
     let reading = crate::sketch_facts::read(&source).expect("reading");
-    crate::edits::tests::start_copy(&mut w.edits, &source, &reading);
     assert!(!w.begin_quit());
-    w.edits.stop_all();
+    assert!(matches!(
+        w.sessions
+            .finish_apply(pending, Err(ferritecad_types::CadError::Cancelled)),
+        crate::sessions::Edited::Failed
+    ));
     w.creates.sketch.dismiss();
     assert!(w.creates.sketch.begin_test_drawing(
         &source,

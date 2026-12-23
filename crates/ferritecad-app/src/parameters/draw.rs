@@ -283,7 +283,7 @@ impl Draft {
                             .unwrap_or_else(|| "Parameter expression".into());
                         ui.label(format!(
                             "{} · {} · {slot}",
-                            object.name.as_deref().unwrap_or("Unnamed"),
+                            source.object_name(object.id),
                             object
                                 .payload
                                 .kind()
