@@ -71,7 +71,15 @@ enum {
    * This curve closes on itself, so it is a whole loop rather than one link of
    * a chain: it is accepted only as the single segment of a loop, and such a
    * loop has no corners. See fc_occt_extrude. */
-  FC_OCCT_SEGMENT_CIRCLE = 2
+  FC_OCCT_SEGMENT_CIRCLE = 2,
+  FC_OCCT_SEGMENT_SPLINE = 3,
+  FC_OCCT_CLOSED_SPLINE = 4,
+  /* Spline data follows the logical edges in traversal order. Each run
+   * contains n >= 4 poles (start_x, start_y), ending with SPLINE_LAST.
+   * The first n-2 end_x values are distinct knots. The first and last
+   * knots have multiplicity four. All interior knots are simple. */
+  FC_OCCT_SPLINE_POLE = 5,
+  FC_OCCT_SPLINE_LAST = 6
 };
 
 /* One profile segment, in the sketch plane's own 2D coordinates.
@@ -241,13 +249,13 @@ FcOcctStatus fc_occt_solid_count(FcOcctSession *session, uint64_t shape,
  * `segments` holds every segment of every loop, and `loop_segment_counts`
  * holds `loop_count` lengths that partition it: loop 0 owns the first
  * `loop_segment_counts[0]` entries, loop 1 the next, and so on. The lengths
- * must sum to exactly `segment_count`, and a sum that does not refuses the
- * call rather than sweeping part of a drawing. `region_loop_counts` partitions
+ * must account for exactly the logical edges. With the optional spline
+ * data they must consume exactly `segment_count` records. `region_loop_counts` partitions
  * these loops into regions. Each region starts with its outer loop, followed
  * by its holes. The caller establishes containment and disjointness.
  *
  * Each loop on its own is either two or more segments meeting at corners, or
- * exactly one FC_OCCT_SEGMENT_CIRCLE, which closes on itself. The circle form
+ * exactly one FC_OCCT_SEGMENT_CIRCLE or FC_OCCT_CLOSED_SPLINE. The closed form
  * has no corners, so it contributes no joints: the seam Open CASCADE puts on a
  * circular edge belongs to that edge's parameterisation and is never reported
  * as a corner of the drawing. A circle mixed into a longer loop is refused.

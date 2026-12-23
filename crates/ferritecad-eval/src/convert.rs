@@ -25,6 +25,30 @@ use crate::solve::SketchSolveReport;
 /// arithmetic and a gap any larger is a different sketch.
 pub(crate) const JOIN_TOLERANCE: f64 = 1.0e-6;
 
+/// Build one simple cubic edge from solved interpolation points in millimetres.
+/// This also checks a new stroke before the drawing is committed.
+pub fn spline_geometry(
+    points: &[ferritecad_document::Point2],
+    closed: bool,
+) -> Result<SegmentGeometry> {
+    let fit = ferritecad_document::CubicSpline::interpolate(
+        points,
+        closed,
+        ferritecad_types::Tolerance::DEFAULT_LINEAR,
+    )?;
+    let point = |p: ferritecad_document::Point2| PlanarPoint { x: p.x, y: p.y };
+    let geometry = ferritecad_kernel::SplineGeometry {
+        closed,
+        knots: fit.knots,
+        poles: fit.poles.into_iter().map(point).collect(),
+        spans: fit.spans.into_iter().map(|s| s.map(point)).collect(),
+    };
+    if crate::regions::cubic::self_intersects(&geometry) {
+        return Err(CadError::input("a spline crosses or touches itself"));
+    }
+    Ok(SegmentGeometry::Spline(Box::new(geometry)))
+}
+
 /// Reads a fixed datum's placement; dependent datums require an evaluated model.
 pub fn plane_from_datum(datum: &DatumPlane) -> Result<SketchPlane> {
     let DatumPlane::Fixed { placement } = datum else {

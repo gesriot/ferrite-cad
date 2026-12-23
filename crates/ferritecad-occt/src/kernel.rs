@@ -6,8 +6,8 @@ use ferritecad_kernel::{
     ArchiveSlot, BooleanRequest, BrepBlob, ChamferRequest, ExtrudeExtent, ExtrudeRequest,
     FaceSurface, FilletRequest, GeometryKernel, KernelIdentity, Mesh, MeshEdgeRange, MeshEdges,
     MeshFaceRange, MeshVertexRange, MeshVertices, OperationContext, OperationResult, ProfileLoop,
-    ProfileSegment, RevolveAxis, RevolveRequest, RevolveTurn, SegmentGeometry, SessionId,
-    ShapeHandle, ShellRequest, SketchPlane, SubShapeHandle, SubShapeKind, TessellationParams,
+    RevolveAxis, RevolveRequest, RevolveTurn, SegmentGeometry, SessionId, ShapeHandle,
+    ShellRequest, SketchPlane, SubShapeHandle, SubShapeKind, TessellationParams,
 };
 use ferritecad_types::{CadError, ContentHash, Result, Transform};
 
@@ -362,10 +362,7 @@ impl OcctKernel {
         end: ffi::EndLimit<'_>,
         context: &OperationContext,
     ) -> Result<OperationResult> {
-        let segments: Vec<_> = profile
-            .segments()
-            .map(|s| segment_of(&s.geometry))
-            .collect();
+        let segments = sweep_segments(profile);
         let loops: Vec<_> = profile.loops().map(|l| l.segments().len()).collect();
         let regions: Vec<_> = profile
             .regions()
@@ -388,7 +385,7 @@ impl OcctKernel {
         self.naming_operations
             .insert(shape, ferritecad_kernel::NamingOperation::Extrude);
         self.naming_curves
-            .insert(shape, profile.segments().copied().collect());
+            .insert(shape, profile.segments().cloned().collect());
         if let Err(error) = context.check_cancelled() {
             self.release(shape);
             return Err(error);
@@ -650,7 +647,6 @@ impl GeometryKernel for OcctKernel {
                         .naming_curves
                         .get(&shape)
                         .and_then(|curves| usize::try_from(row[1]).ok().and_then(|i| curves.get(i)))
-                        .copied()
                         .ok_or_else(|| {
                             CadError::kernel("history names an unknown profile curve")
                         })?;
@@ -705,12 +701,15 @@ impl GeometryKernel for OcctKernel {
         if profile.regions().len() != 1 || !profile.inner().is_empty() {
             return Err(CadError::input("a Helix needs one outer wire and no holes"));
         }
+        if profile
+            .segments()
+            .any(|s| matches!(s.geometry, SegmentGeometry::Spline(_)))
+        {
+            return Err(CadError::unsupported("Helix cannot sweep a spline profile"));
+        }
         let plane = profile.plane();
         let axis = model_axis(plane, request.axis)?;
-        let segments: Vec<_> = profile
-            .segments()
-            .map(|s| segment_of(&s.geometry))
-            .collect();
+        let segments = sweep_segments(profile);
         context.progress().report(0.);
         let raw =
             self.session
@@ -724,7 +723,7 @@ impl GeometryKernel for OcctKernel {
         self.naming_operations
             .insert(shape, ferritecad_kernel::NamingOperation::Helix);
         self.naming_curves
-            .insert(shape, profile.segments().copied().collect());
+            .insert(shape, profile.segments().cloned().collect());
         Ok(OperationResult {
             shape,
             removed_volume: 0.,
@@ -748,6 +747,12 @@ impl GeometryKernel for OcctKernel {
                 ));
             }
             planes.push(plane_of(profile.plane()));
+            if profile
+                .segments()
+                .any(|s| matches!(s.geometry, SegmentGeometry::Spline(_)))
+            {
+                return Err(CadError::unsupported("Loft cannot use a spline section"));
+            }
             let segments = profile.outer().segments();
             lengths.push(segments.len());
             curves.extend_from_slice(segments);
@@ -798,10 +803,7 @@ impl GeometryKernel for OcctKernel {
                 )));
             }
         };
-        let segments: Vec<_> = profile
-            .segments()
-            .map(|s| segment_of(&s.geometry))
-            .collect();
+        let segments = sweep_segments(profile);
         let loops: Vec<_> = profile.loops().map(|l| l.segments().len()).collect();
         context.progress().report(0.0);
         let raw = self.session.revolve(
@@ -824,7 +826,7 @@ impl GeometryKernel for OcctKernel {
         self.naming_operations
             .insert(shape, ferritecad_kernel::NamingOperation::Revolve);
         self.naming_curves
-            .insert(shape, profile.segments().copied().collect());
+            .insert(shape, profile.segments().cloned().collect());
         let assembled = (|| -> Result<OperationResult> {
             context.check_cancelled()?;
             Ok(OperationResult {
@@ -857,11 +859,7 @@ impl GeometryKernel for OcctKernel {
         let loops: Vec<&ProfileLoop> = profile.loops().collect();
         let loop_segment_counts: Vec<usize> =
             loops.iter().map(|entry| entry.segments().len()).collect();
-        let drawn: Vec<&ProfileSegment> = loops.iter().flat_map(|entry| entry.segments()).collect();
-        let segments: Vec<ffi::Segment> = drawn
-            .iter()
-            .map(|segment| segment_of(&segment.geometry))
-            .collect();
+        let segments = sweep_segments(profile);
 
         let (base_offset, top_offset) = match request.extent() {
             ExtrudeExtent::Blind { distance } => {
@@ -905,7 +903,7 @@ impl GeometryKernel for OcctKernel {
         self.naming_operations
             .insert(shape, ferritecad_kernel::NamingOperation::Extrude);
         self.naming_curves
-            .insert(shape, profile.segments().copied().collect());
+            .insert(shape, profile.segments().cloned().collect());
         let assembled = (|| -> Result<OperationResult> {
             context.check_cancelled()?;
             Ok(OperationResult {
@@ -1484,6 +1482,33 @@ fn plane_of(plane: &SketchPlane) -> ffi::Plane {
     }
 }
 
+// The leading records keep their logical indices for naming. Each
+// spline adds a run of poles after the last logical edge.
+fn sweep_segments(profile: &ferritecad_kernel::Profile) -> Vec<ffi::Segment> {
+    let mut segments: Vec<_> = profile
+        .segments()
+        .map(|s| segment_of(&s.geometry))
+        .collect();
+    for s in profile.segments() {
+        if let SegmentGeometry::Spline(curve) = &s.geometry {
+            for (i, p) in curve.poles.iter().enumerate() {
+                segments.push(ffi::Segment {
+                    kind: if i + 1 == curve.poles.len() {
+                        ffi::SPLINE_LAST
+                    } else {
+                        ffi::SPLINE_POLE
+                    },
+                    start_x: p.x,
+                    start_y: p.y,
+                    end_x: curve.knots.get(i).copied().unwrap_or_default(),
+                    ..ffi::Segment::zeroed()
+                });
+            }
+        }
+    }
+    segments
+}
+
 fn segment_of(geometry: &SegmentGeometry) -> ffi::Segment {
     let mut segment = ffi::Segment::zeroed();
     match geometry {
@@ -1512,6 +1537,17 @@ fn segment_of(geometry: &SegmentGeometry) -> ffi::Segment {
             segment.center_x = center.x;
             segment.center_y = center.y;
             segment.radius = *radius;
+        }
+        SegmentGeometry::Spline(s) => {
+            segment.kind = if s.closed {
+                ffi::CLOSED_SPLINE
+            } else {
+                ffi::SEGMENT_SPLINE
+            };
+            if let Some(first) = s.poles.first() {
+                segment.start_x = first.x;
+                segment.start_y = first.y;
+            }
         }
         // `SegmentGeometry` is non-exhaustive. An unknown variant reaching the
         // bridge as a zeroed line would be a silently wrong profile, so it is

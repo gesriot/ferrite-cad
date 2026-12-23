@@ -53,6 +53,10 @@ pub(crate) const SEGMENT_LINE: i32 = 0;
 pub(crate) const SEGMENT_ARC: i32 = 1;
 /// A whole circle: a closed curve, and so a whole profile on its own.
 pub(crate) const SEGMENT_CIRCLE: i32 = 2;
+pub(crate) const SEGMENT_SPLINE: i32 = 3;
+pub(crate) const CLOSED_SPLINE: i32 = 4;
+pub(crate) const SPLINE_POLE: i32 = 5;
+pub(crate) const SPLINE_LAST: i32 = 6;
 
 /// Must match the `FC_OCCT_SURFACE_*` constants in `ferritecad_occt.h`.
 const SURFACE_PLANE: i32 = 1;
@@ -1067,7 +1071,14 @@ impl Session {
         let partitioned: Option<usize> = loop_segment_counts
             .iter()
             .try_fold(0usize, |total, length| total.checked_add(*length));
-        if partitioned != Some(segments.len()) {
+        if partitioned
+            != Some(
+                segments
+                    .iter()
+                    .take_while(|s| !matches!(s.kind, SPLINE_POLE | SPLINE_LAST))
+                    .count(),
+            )
+        {
             return Err(CadError::input(format!(
                 "the loop lengths {loop_segment_counts:?} do not partition {} profile segments",
                 segments.len()

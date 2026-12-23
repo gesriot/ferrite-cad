@@ -48,6 +48,7 @@ pub use cache::{
 pub use cold::{CacheEvent, CacheOutcome, LiveModel, RebuildResult, rebuild_cached, rebuild_cold};
 pub use convert::{
     SketchEvaluation, extrude_request, plane_from_datum, profile_from_sketch, revolve_request,
+    spline_geometry,
 };
 pub use dirty::{DependentIndex, dirty_set};
 pub use document_graph::DocumentGraph;
