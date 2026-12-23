@@ -647,22 +647,21 @@ fn parameter_tree_context_and_table_delete_the_same_unused_object_and_keep_the_f
         let mut w = open(&f, Drawn::Mock);
         select(&mut w, spare);
         let mut ui = Ui::new(&mut w);
-        assert_eq!(
-            text(&ui.settle(&mut w))
-                .iter()
-                .filter(|s| *s == "Delete")
-                .count(),
-            2,
-            "both the table and tree buttons are visible"
-        );
-        let tree = ui
-            .press(&mut w, "Delete", false)
-            .model
-            .expect("tree button");
         let from_table = ui
             .press(&mut w, "Delete", true)
             .model
             .expect("table button");
+        ui.press(&mut w, "Commands", false);
+        let menu = ui.settle(&mut w);
+        assert_eq!(
+            text(&menu).iter().filter(|s| *s == "Delete").count(),
+            2,
+            "the table and the tree command menu both offer Delete"
+        );
+        let tree = ui
+            .press(&mut w, "Delete", true)
+            .model
+            .expect("tree command");
         assert_eq!(tree, from_table);
         let output = ui.settle(&mut w);
         let at = rect(&output, "spare · parameter", false).center();
