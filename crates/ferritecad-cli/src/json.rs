@@ -132,6 +132,7 @@ pub struct Inspection {
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
+    sweeps: Vec<serde_json::Value>,
     helices: Vec<serde_json::Value>,
     /// Point counts and common hole dimensions.
     holes: Vec<serde_json::Value>,
@@ -797,6 +798,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         fillets: fillet_rows(&document, &source.objects),
         chamfers,
         drafts: draft_rows(&document, &source.objects),
+        sweeps: sweep_rows(&source.objects),
         helices: helix_rows(&document, &source.objects),
         lofts: loft_rows(&source.objects),
         holes: hole_rows(&document, &source.objects),
@@ -892,6 +894,21 @@ fn emit_outcome<T: Serialize>(
         return ExitCode::from(EXIT_REPORT_DELIVERY);
     }
     exit
+}
+
+pub(super) fn sweep_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|obj| {
+            let ferritecad_document::ObjectPayload::Sweep(s) = &obj.payload else {
+                return None;
+            };
+            Some(serde_json::json!({
+                "feature_id":obj.id, "name":obj.name, "previous_feature_id":s.previous,
+                "profile":s.profile, "path":s.path, "operation":s.operation, "reversed":s.reversed,
+            }))
+        })
+        .collect()
 }
 
 pub(super) fn helix_rows(

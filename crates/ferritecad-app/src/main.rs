@@ -1772,6 +1772,22 @@ impl FrameScheduler {
     }
 }
 
+/// Both passes use the same screen coordinates. Only display can substitute
+/// a candidate. Pick identities always belong to the accepted name tables.
+struct Pictures<'a> {
+    display: &'a PreparedSnapshot,
+    pick: &'a PreparedSnapshot,
+}
+
+impl LiveScene<PreparedSnapshot> {
+    fn pictures<'a>(&'a self, preview: Option<&'a PreparedSnapshot>) -> Pictures<'a> {
+        Pictures {
+            display: preview.unwrap_or(&self.prepared),
+            pick: &self.prepared,
+        }
+    }
+}
+
 /// What exists only once a window does.
 struct Live {
     window: Arc<Window>,
@@ -2491,52 +2507,6 @@ fn solved_sketches(words: &[SolveWords]) -> Vec<SolvedSketch<'_>> {
         .collect()
 }
 
-/// What the read-only inspector shows about what is chosen.
-///
-/// One resolution for both halves of the interface: the row a list marks and
-/// the facts shown beside it come from the same selection, so they cannot
-/// describe different things. A chosen face, edge or vertex is described as
-/// that exact kind; a definition is described as the definition it is.
-fn inspected<'a>(
-    selection: &Selection,
-    catalogue: &'a [CatalogueEntry],
-    identities: &'a [String],
-    faces: &'a [ferritecad_ui::TopologyName<'a>],
-    edges: &'a [ferritecad_ui::TopologyName<'a>],
-    vertices: &'a [ferritecad_ui::TopologyName<'a>],
-    snapshot: &RenderSnapshot,
-) -> Option<Selected<'a>> {
-    let definition = selection.owning_definition(snapshot)?;
-    let entry = catalogue.get(definition)?;
-    let described = describe(entry, identities.get(definition)?);
-    match (selection, described) {
-        (Selection::Face(_), Selected::Body { name, object }) => Some(Selected::Face {
-            name,
-            object,
-            names: faces,
-        }),
-        // An edge, on the same terms and for the same reason: only a native
-        // body has durable edge names, so an edge of an imported definition is
-        // never chosen as an edge and never reaches here.
-        (Selection::Edge(_), Selected::Body { name, object }) => Some(Selected::Edge {
-            name,
-            object,
-            names: edges,
-        }),
-        // A corner, on the same terms and for the same reason: only a native
-        // body has durable corner names, so a corner of an imported definition
-        // is never chosen as a corner and never reaches here.
-        (Selection::Vertex(_), Selected::Body { name, object }) => Some(Selected::Vertex {
-            name,
-            object,
-            names: vertices,
-        }),
-        // An imported definition has no durable face names, so a face of one
-        // is never chosen as a face and never reaches here.
-        (_, described) => Some(described),
-    }
-}
-
 /// What the interface should say about a chosen definition.
 ///
 /// The conversion lives here because this is where both halves are known: the
@@ -3074,6 +3044,12 @@ impl ApplicationHandler<AppEvent> for App {
                 if live.occluded || !live.surface.is_drawable() {
                     return;
                 }
+                self.sessions.measure_selection(
+                    &live.scene,
+                    live.scene.prepared.snapshot(),
+                    self.tabs.model_navigation(self.sessions.tab()),
+                    &live.egui,
+                );
                 // Save As changes the logical name without opening a new scene.
                 // Preserve pending/failed Open messages, but name the accepted
                 // session rather than the last successfully opened filename.
@@ -5140,7 +5116,7 @@ impl App {
             return;
         };
 
-        if live.preview.is_some() {
+        if live.preview.is_some() && self.creates.sketch.picker().is_none() {
             return;
         }
         let answer = match hover_request(row, interface_has_pointer, question) {
@@ -5193,7 +5169,7 @@ impl App {
             return Ok(Hit::NOTHING);
         };
         live.renderer.pointer_hit(
-            &live.scene.prepared,
+            live.scene.pictures(live.preview.as_ref()).pick,
             camera,
             &live.scene.visibility,
             x,
@@ -5443,6 +5419,7 @@ impl Live {
             scene.hovered = Hovered::Nothing;
         }
 
+        let picking = sections.sketch.picker().is_some();
         let snapshot = scene.prepared.snapshot();
         interface_frame::prepare(scene, snapshot, |panel_scene| {
             let Some(frame) = surface.begin(renderer)? else {
@@ -5482,33 +5459,39 @@ impl Live {
             // Layout may have changed or closed the form in this very frame.
             // Never replace any accepted selection, edit source or pick table.
             feedback.retain_picture(preview, answers.preview.as_ref());
-            let frame = if let Some(picture) = preview {
-                let mut camera = *input.camera();
-                if let Some(bounds) = picture.snapshot().bounds() {
-                    if scene.prepared.snapshot().bounds().is_none() {
-                        camera.frame(bounds)?;
-                    } else {
-                        camera = camera.with_depth_for(bounds);
-                    }
+            let pictures = scene.pictures(preview.as_ref());
+            let mut camera = *input.camera();
+            if preview.is_some()
+                && let Some(bounds) = pictures.display.snapshot().bounds()
+            {
+                if pictures.pick.snapshot().bounds().is_none() {
+                    camera.frame(bounds)?;
+                } else {
+                    camera = camera.with_depth_for(bounds);
                 }
-                frame.draw_scene(
-                    picture,
-                    &camera,
-                    Marked::Nothing,
-                    Hovered::Nothing,
-                    &Visibility::default(),
-                    region,
-                )?
-            } else {
-                frame.draw_scene(
-                    &scene.prepared,
-                    input.camera(),
-                    scene.selection.marked(),
-                    scene.hovered,
-                    &scene.visibility,
-                    region,
-                )?
-            };
+            }
+            let overlay = picking || preview.is_some();
+            let all_visible = Visibility::default();
+            let frame = frame.draw_scene(
+                pictures.display,
+                &camera,
+                if overlay {
+                    Marked::Nothing
+                } else {
+                    scene.selection.marked()
+                },
+                if overlay {
+                    Hovered::Nothing
+                } else {
+                    scene.hovered
+                },
+                if preview.is_some() {
+                    &all_visible
+                } else {
+                    &scene.visibility
+                },
+                region,
+            )?;
             // Asked after the pass, when egui knows the areas it just laid out.
             // `EventResponse::consumed` deliberately means something narrower for
             // CursorMoved and is false for an idle pointer over a toolbar.
@@ -5862,6 +5845,21 @@ mod tests {
     use ferritecad_viewport::PickId;
 
     use super::*;
+
+    fn inspected<'a>(
+        selection: &Selection,
+        catalogue: &'a [CatalogueEntry],
+        identities: &'a [String],
+        faces: &'a [ferritecad_ui::TopologyName<'a>],
+        edges: &'a [ferritecad_ui::TopologyName<'a>],
+        vertices: &'a [ferritecad_ui::TopologyName<'a>],
+        snapshot: &RenderSnapshot,
+    ) -> Option<Selected<'a>> {
+        let definition = selection.owning_definition(snapshot)?;
+        let entry = catalogue.get(definition)?;
+        let described = describe(entry, identities.get(definition)?);
+        interface_frame::inspect(selection, Some(described), faces, edges, vertices)
+    }
 
     /// A picture with nothing catalogued, for tests that only look at where
     /// the camera ends up.

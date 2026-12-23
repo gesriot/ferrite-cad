@@ -7,7 +7,7 @@ use ferritecad_kernel::SplineGeometry;
 type Span = [P; 4];
 const RESOLUTION: f64 = 1e-9;
 
-fn split([a, b, c, d]: Span) -> [Span; 2] {
+pub(crate) fn split([a, b, c, d]: Span) -> [Span; 2] {
     let mid = |p: P, q: P| P {
         x: (p.x + q.x) * 0.5,
         y: (p.y + q.y) * 0.5,

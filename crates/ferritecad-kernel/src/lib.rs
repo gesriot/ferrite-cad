@@ -36,6 +36,8 @@ mod context;
 mod handle;
 mod identity;
 mod kernel;
+mod measurement;
+pub use measurement::Measurement;
 mod naming;
 mod profile;
 mod refusal;
@@ -59,7 +61,7 @@ pub use refusal::TessellationRefusal;
 pub use request::{
     BooleanKind, BooleanRequest, ChamferRequest, DraftRequest, ExtrudeExtent, ExtrudeRequest,
     FilletRequest, HelixRequest, LoftRequest, PartialTurn, PatternLayout, RevolveAxis,
-    RevolveRequest, RevolveTurn, ShellRequest, TessellationParams,
+    RevolveRequest, RevolveTurn, ShellRequest, SweepPathRequest, TessellationParams,
 };
 pub use result::{
     ArchiveSlot, BrepBlob, Mesh, MeshEdgeRange, MeshEdges, MeshFaceRange, MeshVertexRange,

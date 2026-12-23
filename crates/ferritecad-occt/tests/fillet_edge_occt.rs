@@ -146,6 +146,23 @@ fn one_selected_vertical_edge_is_rounded_and_every_tracked_face_is_accounted_for
                 kernel.face_surface(face).expect("surface"),
                 FaceSurface::Cylinder { radius: r }
             );
+            // The measured boundary replaces two straight strips with one
+            // quarter cylinder and removes the corner from each cap.
+            use ferritecad_kernel::Measurement;
+            let read = kernel.measure(result.shape, None).expect("rounded plate");
+            let Measurement::Body { volume, area, .. } = read else {
+                unreachable!()
+            };
+            let cap = W * D - removed / H;
+            let arc = PI * r / 2.;
+            let surface = 2. * cap + H * (2. * (W + D - r) + arc);
+            assert!((volume / (cap * H) - 1.).abs() <= 1e-7);
+            assert!((area / surface - 1.).abs() <= 1e-7);
+            let read = kernel.measure(result.shape, Some(face)).expect("round");
+            let Measurement::Face { area, .. } = read else {
+                unreachable!()
+            };
+            assert!((area / (arc * H) - 1.).abs() <= 1e-7);
             let (origin, axis) = kernel.cylinder_axis(face).expect("axis");
             assert!(axis[0].abs() < 1e-12 && axis[1].abs() < 1e-12);
             let [cx, cy] = corner_of(&corners, &labels, joint);

@@ -110,6 +110,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
             }
         }),
         Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
+        Some(ObjectPayload::Sweep(_)) => out.push(ModelEdit::EditSweep),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::KeepSolids(_)) => out.push(ModelEdit::EditKeepSolids),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
@@ -158,6 +159,7 @@ fn open_editor(
 ) -> bool {
     let id = asked.row.0;
     match asked.edit {
+        ModelEdit::EditSweep => false,
         ModelEdit::Sketch => creates
             .sketch
             .viewport
@@ -473,6 +475,9 @@ impl Command {
             .find(|o| o.id == row.id.0)
             .ok_or("This object is no longer in the document.")?;
         match self {
+            Self::Edit(ModelEdit::EditSweep) => {
+                return Err("Use the command line to edit a Sweep.".into());
+            }
             Self::Edit(edit) => {
                 if matches!(
                     edit,
@@ -572,6 +577,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditExtrude
                     | ModelEdit::EditRevolve
                     | ModelEdit::EditLoft
+                    | ModelEdit::EditSweep
                     | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
                     | ModelEdit::EditMirror
@@ -782,7 +788,9 @@ impl crate::App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        if live.preview.is_some() {
+        let can_pick = !self.sessions.busy() && !self.creates.running();
+        let picker = self.creates.sketch.picker();
+        if live.preview.is_some() && (context || picker.is_none()) {
             return;
         }
         // Rounded rather than truncated, and refused outside the picture: a
@@ -813,6 +821,16 @@ impl crate::App {
             &live.scene.vertices,
         );
         self.input.request_redraw();
+        if !context
+            && let Some(picker) = picker
+            && can_pick
+        {
+            picker.click(
+                &live.scene,
+                self.sessions.export_source().map(|s| s.version()),
+                live.scene.selection.marked(),
+            );
+        }
         let Some(source) = live.scene.edit_source.as_ref() else {
             return;
         };

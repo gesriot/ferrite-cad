@@ -549,7 +549,7 @@ fn virtual_definitions_keep_offscreen_width_height_and_pointer_responses() {
         for w in &trace.widgets {
             let i = definitions
                 .iter()
-                .position(|d| d.summary() == w.label)
+                .position(|d| matches!(d, Selected::Body{name:Some(n),..} if *n==w.label))
                 .expect("fixture row in the measured list");
             assert_eq!(w.row.top() - content.top(), offsets[i]);
             assert_eq!(w.selected, i == 900);
@@ -567,7 +567,7 @@ fn virtual_definitions_keep_offscreen_width_height_and_pointer_responses() {
                     && !w.selected
                     && definitions
                         .iter()
-                        .position(|d| d.summary() == w.label)
+                        .position(|d| matches!(d, Selected::Body{name:Some(n),..} if *n==w.label))
                         .expect("known definition")
                         % 3
                         == 1
@@ -575,7 +575,7 @@ fn virtual_definitions_keep_offscreen_width_height_and_pointer_responses() {
             .expect("fixture row in the measured list");
         let index = definitions
             .iter()
-            .position(|d| d.summary() == target.label)
+            .position(|d| matches!(d, Selected::Body{name:Some(n),..} if *n==target.label))
             .expect("fixture row in the measured list");
         let pos = target.button.center();
         assert_eq!(

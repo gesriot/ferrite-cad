@@ -336,7 +336,7 @@ pub(crate) fn through_all_request(
     Ok(ExtrudeRequest::new(profile, extent, reversed))
 }
 
-fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
+pub(crate) fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
     match &curve.geometry {
         SketchGeometry::Line { start, end } => {
             SegmentGeometry::line(planar(start.x, start.y)?, planar(end.x, end.y)?)

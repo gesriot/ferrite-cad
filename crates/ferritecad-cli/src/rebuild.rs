@@ -10,6 +10,8 @@
 //! Nothing here writes. Not the document, not the cache sidecar — a diagnostic
 //! that changes what it is diagnosing is worse than none.
 
+mod measurements;
+
 use std::process::ExitCode;
 
 use ferritecad_document::{Document, ObjectPayload, ObjectRecord};
@@ -63,8 +65,10 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         let objects = document.objects()?;
         Ok(serde_json::json!({
             "rebuild":built.report(),"feature_results":results,
+            "measurements":measurements::bodies(&document,&objects,&built,&mut kernel),
             "fillets":crate::json::fillet_rows(&document,&objects),
             "holes":crate::json::hole_rows(&document,&objects),
+            "sweeps":crate::json::sweep_rows(&objects),
             "helices":crate::json::helix_rows(&document,&objects),
             "lofts":crate::json::loft_rows(&objects),
             "shells":crate::json::shell_rows(&document,&objects),
@@ -278,6 +282,7 @@ fn report(
                     .expect("writing to a String cannot fail");
                 }
             }
+            ObjectPayload::Sweep(s) => line.push_str(&crate::render::sweep_detail(s)),
             ObjectPayload::Helix(h) => {
                 line.push_str(&crate::render::helix_detail(h, document.meta()));
             }

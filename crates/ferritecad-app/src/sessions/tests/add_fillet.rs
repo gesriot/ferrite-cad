@@ -1314,10 +1314,15 @@ fn a_viewport_pixel_supplies_the_stored_edge_and_a_stale_scene_cannot_add_it() {
     for _ in 0..3 {
         frame(&ctx, &mut editor.fillets, false);
     }
-    click(&ctx, &mut editor.fillets, "Add selected edge");
+    editor.picker().expect("edge picker").click(
+        &scene,
+        sessions.export_source().map(|s| s.version()),
+        scene.selection.marked(),
+    );
+    frame(&ctx, &mut editor.fillets, false);
     assert!(painted(
         &frame(&ctx, &mut editor.fillets, false),
-        "older than the document"
+        "The document changed"
     ));
     scene.edit_source = Some(reading);
     crate::edge_selection::update(
@@ -1329,7 +1334,12 @@ fn a_viewport_pixel_supplies_the_stored_edge_and_a_stale_scene_cannot_add_it() {
         [false; 2],
         [true; 2],
     );
-    click(&ctx, &mut editor.fillets, "Add selected edge");
+    editor.picker().expect("edge picker").click(
+        &scene,
+        sessions.export_source().map(|s| s.version()),
+        scene.selection.marked(),
+    );
+    frame(&ctx, &mut editor.fillets, false);
     radius(&ctx, &mut editor.fillets, "2.0");
     click(&ctx, &mut editor.fillets, "Apply");
     let request = editor
@@ -1384,3 +1394,6 @@ fn a_viewport_pixel_supplies_the_stored_edge_and_a_stale_scene_cannot_add_it() {
     assert_eq!(final_fillet.edges, wanted);
     assert_eq!(final_fillet.radius_mm.value(), 3.);
 }
+
+#[path = "form_picking.rs"]
+pub(crate) mod form_picking;

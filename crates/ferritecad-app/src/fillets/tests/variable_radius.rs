@@ -45,22 +45,12 @@ fn choose(w: &mut Window, ctx: &egui::Context, endpoint: EntityReference) -> Res
         .expect("visible endpoint of the original edge");
     let v = Some(version(w));
     let editor = &mut w.creates.sketch.fillets;
-    editor.set_selected(None);
-    editor.update_vertex(
-        v,
-        v,
-        ferritecad_viewport::Marked::Vertex(vertex),
-        &scene.vertices,
-        picture,
+    let kind = crate::edge_selection::Kind::Vertex;
+    editor.picker().expect("vertex picker").receive(
+        kind,
+        kind.pick(v, v, Some(scene.vertices.of(vertex, picture))),
     );
-    click(ctx, editor, "Use selected vertex");
-    editor.update_vertex(
-        v,
-        v,
-        ferritecad_viewport::Marked::Nothing,
-        &scene.vertices,
-        picture,
-    );
+    frame(ctx, editor, false);
     Ok(())
 }
 
@@ -204,8 +194,11 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
     choose(&mut w, &ctx, start)?;
     let editor = &mut w.creates.sketch.fillets;
     enter(&ctx, editor, "End radius (mm):", "4");
-    editor.set_selected(Some(Ok(edges[0].clone())));
-    click(&ctx, editor, "Add selected edge");
+    editor
+        .picker()
+        .expect("picker")
+        .receive(crate::edge_selection::Kind::Edge, Ok(edges[0].clone()));
+    frame(&ctx, editor, false);
     click(&ctx, editor, "Apply");
     let request = editor.take_add_request().expect("owner judges two edges");
     let mut invalid = add(edge, 1., Some(variable(start, 4.)));
@@ -230,11 +223,14 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
     assert!(painted(&frame(&ctx, editor, false), &shown));
     click(&ctx, editor, "Remove edge");
     click(&ctx, editor, "Remove edge");
-    editor.set_selected(Some(Ok(PickedEntity {
-        reference: edge,
-        description: String::new(),
-    })));
-    click(&ctx, editor, "Add selected edge");
+    editor.picker().expect("picker").receive(
+        crate::edge_selection::Kind::Edge,
+        Ok(crate::feature_facts::PickedEntity {
+            reference: edge,
+            description: String::new(),
+        }),
+    );
+    frame(&ctx, editor, false);
     click(&ctx, editor, "Apply");
     let req = editor.take_add_request().expect("corrected request");
     let mut expected = add(edge, 1., Some(variable(start, 4.)));
@@ -392,11 +388,14 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
     assert!(!painted(&after, "Saved the document."));
     assert_eq!(find(&after, "Variable radius"), Some(toggle));
     click(&ctx, e, "Variable radius");
-    e.vertex = Some(Ok(PickedEntity {
-        reference: EntityReference::new(start.meaning),
-        description: String::new(),
-    }));
-    click(&ctx, e, "Use selected vertex");
+    e.picker().expect("picker").receive(
+        crate::edge_selection::Kind::Vertex,
+        Ok(crate::feature_facts::PickedEntity {
+            reference: EntityReference::new(start.meaning),
+            description: String::new(),
+        }),
+    );
+    frame(&ctx, e, false);
     click(&ctx, e, "Apply");
     assert!(e.take_apply_request().is_none());
     assert_eq!(fs::read(&path)?, original);
@@ -404,11 +403,14 @@ fn toggling_back_preserves_the_stored_start_and_end_expression() -> Result<()> {
         digest: ferritecad_types::ContentHash::of_bytes(b"other end"),
         ..start.meaning
     });
-    e.vertex = Some(Ok(PickedEntity {
-        reference: other,
-        description: String::new(),
-    }));
-    click(&ctx, e, "Use selected vertex");
+    e.picker().expect("picker").receive(
+        crate::edge_selection::Kind::Vertex,
+        Ok(crate::feature_facts::PickedEntity {
+            reference: other,
+            description: String::new(),
+        }),
+    );
+    frame(&ctx, e, false);
     click(&ctx, e, "Apply");
     let expected = EditChange::SetFilletVariable {
         object: selected.feature,

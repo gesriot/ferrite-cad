@@ -183,6 +183,20 @@ where
 }
 
 impl<K: GeometryKernel, R> LiveEvaluator<K, R> {
+    /// Measure the accepted result on its owning thread. Prepared candidates remain private.
+    pub fn measure(
+        &mut self,
+        target: ferritecad_eval::MeasureTarget,
+        unit: ferritecad_types::Unit,
+    ) -> Result<ferritecad_eval::Measured> {
+        self.model
+            .accepted()
+            .ok_or_else(|| {
+                ferritecad_types::CadError::input("there is no accepted geometry to measure")
+            })?
+            .measure(&mut self.kernel, target, unit)
+    }
+
     pub fn accept(&mut self) {
         self.accepted = self.candidate.take().expect("prepared meshes");
         self.model.accept(&mut self.kernel);

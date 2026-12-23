@@ -146,6 +146,19 @@ pub trait GeometryKernel {
         context: &OperationContext,
     ) -> Result<OperationResult>;
 
+    /// Read properties from the shape geometry, in millimetres and their powers.
+    /// With no entity the target is the whole solid or compound.
+    fn measure(
+        &mut self,
+        shape: ShapeHandle,
+        entity: Option<SubShapeHandle>,
+    ) -> Result<crate::Measurement> {
+        let _ = (shape, entity);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not report geometric measurements",
+        ))
+    }
+
     /// Returns the model-space point of the exact named vertex.
     fn vertex_point(&mut self, vertex: SubShapeHandle) -> Result<ferritecad_types::Point3> {
         let _ = vertex;
@@ -276,6 +289,19 @@ pub trait GeometryKernel {
         let _ = (request, context);
         Err(ferritecad_types::CadError::unsupported(format!(
             "the {} kernel does not chamfer edges",
+            self.identity().id()
+        )))
+    }
+
+    /// Sweep a section along a planar path.
+    fn sweep_path(
+        &mut self,
+        request: &crate::SweepPathRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not build a Sweep",
             self.identity().id()
         )))
     }

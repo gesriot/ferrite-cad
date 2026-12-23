@@ -421,7 +421,7 @@ fn scenarios(
     for i in 0..samples + warmup {
         collect("redraw", i, frame.frame(vec![], None));
     }
-    let positions = frame.expose("definitions", "Plate · ");
+    let positions = frame.expose("definitions", "Plate #");
     for i in 0..samples + warmup {
         let mut at = positions[i % positions.len()];
         at.x += (i % 3) as f32;
@@ -455,9 +455,9 @@ fn scenarios(
             "paging moves definitions under the pointer"
         );
     }
-    frame.expose("definitions", "Plate · ");
+    frame.expose("definitions", "Plate #");
     for i in 0..samples + warmup {
-        let positions = frame.frame(vec![], Some("Plate · ")).targets;
+        let positions = frame.frame(vec![], Some("Plate #")).targets;
         let at = positions[i % positions.len()];
         let pointed = frame
             .frame(vec![egui::Event::PointerMoved(at)], None)

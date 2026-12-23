@@ -110,6 +110,11 @@ pub struct LiveModel {
 }
 
 impl LiveModel {
+    /// Read the last accepted version even while a replacement awaits publication.
+    pub fn accepted(&self) -> Option<&RebuildResult> {
+        self.accepted.as_ref()
+    }
+
     pub fn prepare(
         &mut self,
         document: &Document,

@@ -241,6 +241,7 @@ fn describe(
             },
             r.operation
         ),
+        ObjectPayload::Sweep(s) => sweep_detail(s),
         ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
         ObjectPayload::Draft(d) => draft_detail(d, meta),
@@ -349,6 +350,16 @@ fn sweep_operation(operation: ferritecad_document::SolidOperation) -> &'static s
         Op::Intersect => "Intersect",
         _ => "unsupported operation",
     }
+}
+
+pub(super) fn sweep_detail(s: &ferritecad_document::Sweep) -> String {
+    format!(
+        "{} on profile {} along path {} ({})",
+        sweep_operation(s.operation),
+        s.profile,
+        s.path,
+        if s.reversed { "reversed" } else { "forward" }
+    )
 }
 
 pub(super) fn helix_detail(

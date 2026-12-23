@@ -227,6 +227,32 @@ impl From<ferritecad_kernel::PatternLayout> for RawPattern {
     }
 }
 
+/// Matches FcOcctProperties in ferritecad_occt.h.
+#[derive(Default)]
+#[repr(C)]
+pub(crate) struct Properties {
+    pub dimensions: [f64; 3],
+    pub volume: f64,
+    pub area: f64,
+    pub cavity_volume: f64,
+    pub length: f64,
+    pub radius: f64,
+    pub solids: u64,
+    pub cavities: u64,
+    surface: [u8; 32],
+}
+
+impl Properties {
+    pub(crate) fn surface(&self) -> Result<String> {
+        CStr::from_bytes_until_nul(&self.surface)
+            .ok()
+            .and_then(|text| text.to_str().ok())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| CadError::kernel("invalid surface type from the bridge"))
+    }
+}
+
 type CancelFn = extern "C" fn(*mut c_void) -> i32;
 
 unsafe extern "C" {
@@ -386,6 +412,27 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_sweep_area(
+        session: *mut RawSession,
+        shape: u64,
+        out_area: *mut f64,
+        out_error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_sweep_path(
+        session: *mut RawSession,
+        planes: *const Plane,
+        section: *const Segment,
+        section_count: usize,
+        path: *const Segment,
+        path_count: usize,
+        section_lengths: *const usize,
+        closed: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
     fn fc_occt_loft(
         session: *mut RawSession,
         planes: *const Plane,
@@ -463,6 +510,14 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_measure(
+        session: *mut RawSession,
+        shape: u64,
+        kind: i32,
+        index: u64,
+        out: *mut Properties,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_shape_stats(
         session: *mut RawSession,
         shape: u64,
@@ -1155,6 +1210,46 @@ impl Session {
         Ok(shape)
     }
 
+    pub(crate) fn sweep_area(&mut self, shape: u64) -> Result<f64> {
+        let mut area = 0.;
+        let mut error = RawError::empty();
+        // SAFETY: both outputs are live through the call.
+        let status = unsafe { fc_occt_sweep_area(self.raw, shape, &mut area, &mut error) };
+        interpret(status, &error, "measuring Sweep area")?;
+        Ok(area)
+    }
+
+    pub(crate) fn sweep_path(
+        &mut self,
+        planes: &[Plane; 2],
+        wires: [&[Segment]; 2],
+        lengths: [usize; 2],
+        closed: bool,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: one length per plane, arrays and token live for the call.
+        let status = unsafe {
+            fc_occt_sweep_path(
+                self.raw,
+                planes.as_ptr(),
+                wires[0].as_ptr(),
+                wires[0].len(),
+                wires[1].as_ptr(),
+                wires[1].len(),
+                lengths.as_ptr(),
+                i32::from(closed),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building a Sweep")?;
+        Ok(shape)
+    }
+
     pub(crate) fn loft(
         &mut self,
         planes: &[Plane],
@@ -1503,6 +1598,41 @@ impl Session {
             unsafe { fc_occt_shape_stats(self.raw, shape, &mut faces, &mut volume, &mut error) };
         interpret(status, &error, "measuring a shape")?;
         Ok((faces, volume))
+    }
+
+    pub(crate) fn properties(
+        &mut self,
+        shape: u64,
+        entity: Option<ferritecad_kernel::SubShapeHandle>,
+    ) -> Result<Properties> {
+        use ferritecad_kernel::SubShapeKind;
+        // FC_OCCT_MEASURE_* in the C header.
+        let (kind, index) = match entity {
+            None => (0, 0),
+            Some(part) if part.kind() == SubShapeKind::Face => (1, part.index()),
+            Some(part) if part.kind() == SubShapeKind::Edge => (2, part.index()),
+            Some(_) => return Err(CadError::input("expected a face or an edge")),
+        };
+        let mut out = Properties::default();
+        let mut error = RawError::empty();
+        // SAFETY: both outputs are live for the call. The bridge checks the index and kind.
+        let status = unsafe { fc_occt_measure(self.raw, shape, kind, index, &mut out, &mut error) };
+        interpret(status, &error, "measuring geometry")?;
+        if out
+            .dimensions
+            .into_iter()
+            .chain([
+                out.volume,
+                out.area,
+                out.cavity_volume,
+                out.length,
+                out.radius,
+            ])
+            .any(|n| !n.is_finite() || n < 0.)
+        {
+            return Err(CadError::kernel("invalid geometric measurement"));
+        }
+        Ok(out)
     }
 
     /// The analytic surface one face of a shape lies on.
