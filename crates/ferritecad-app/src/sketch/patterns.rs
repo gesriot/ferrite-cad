@@ -72,6 +72,7 @@ enum Kind {
 
 #[derive(Debug)]
 struct Form {
+    new_feature: ObjectId,
     path: PathBuf,
     version: DocumentVersion,
     target: Target,
@@ -210,7 +211,8 @@ impl Form {
 
     fn changes(&self) -> Result<Vec<EditChange>> {
         match &self.target {
-            Target::Add(target) => target.addition(
+            Target::Add(target) => target.addition_for(
+                self.new_feature,
                 FeatureAddition::Pattern {
                     source: self.source(),
                     transform: self.transform()?,
@@ -393,6 +395,7 @@ impl Editor {
             _ => return false,
         };
         self.form = Some(Box::new(Form {
+            new_feature: ObjectId::new(),
             path: path.into(),
             version: source.version,
             target,

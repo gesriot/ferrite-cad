@@ -219,3 +219,21 @@ fn native_adding_a_face_clears_the_refusal_of_an_empty_draft() -> Result<()> {
     assert!(!refused(&mut ui, &mut w));
     Ok(())
 }
+
+#[test]
+fn preview_draft_cancel() -> ferritecad_types::Result<()> {
+    if !crate::feature_parity::native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    let Blank { doc, walls, .. } = stock(&path, Unit::Millimeter, false)?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    enter(&mut w, id(2), ModelEdit::Draft);
+    let mut ui = Ui::new(&mut w);
+    pick(&mut w, &mut ui, walls[0]);
+    ui.type_value(&mut w, "5", "3");
+    crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
+    Ok(())
+}

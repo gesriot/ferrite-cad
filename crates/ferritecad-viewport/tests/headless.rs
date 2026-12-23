@@ -1277,6 +1277,21 @@ fn zooming_approaches_the_target_without_ever_arriving() {
 }
 
 #[test]
+fn preview_depth_keeps_a_taller_plate_inside_the_same_view() {
+    let mut camera = Camera::new();
+    camera.resize(800, 600);
+    camera.look_from(StandardView::Isometric);
+    camera.frame(([0.; 3], [40., 40., 10.])).expect("plate");
+    let corner = [40., 0., 20.];
+    assert!(projected(&camera.view_projection(), corner)[2] < 0.);
+    let expanded = camera.with_depth_for(([0.; 3], [40., 40., 20.]));
+    assert!(inside_clip_volume(&expanded.view_projection(), corner));
+    assert_eq!(expanded.eye(), camera.eye());
+    assert_eq!(expanded.target(), camera.target());
+    assert_eq!(expanded.world_per_pixel(), camera.world_per_pixel());
+}
+
+#[test]
 fn zooming_keeps_the_model_between_the_clipping_planes() {
     let mut camera = framed();
 

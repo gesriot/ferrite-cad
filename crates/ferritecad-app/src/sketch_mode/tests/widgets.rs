@@ -3,6 +3,7 @@ use crate::commands;
 use crate::sessions::tests::tabs::Window;
 
 pub(crate) struct Ui {
+    pub(crate) preview: Option<crate::sessions::preview::Request>,
     pub(crate) ctx: egui::Context,
     pub(crate) picture: Option<std::sync::Arc<ferritecad_viewport::RenderSnapshot>>,
     pub(crate) menu: Option<commands::Menu>,
@@ -13,6 +14,7 @@ pub(crate) struct Ui {
 impl Ui {
     pub(crate) fn new(window: &mut Window) -> Self {
         let mut result = Self {
+            preview: None,
             ctx: egui::Context::default(),
             picture: None,
             menu: None,
@@ -121,6 +123,7 @@ impl Ui {
             |ui| answers = crate::workspace::compose(ui, &mut view),
         );
         output.textures_delta.clear();
+        self.preview = answers.preview;
         (output, answers.chosen)
     }
 

@@ -925,3 +925,24 @@ fn untouched(w: &mut Window, ui: &mut Ui) {
 mod helix;
 #[path = "loft.rs"]
 mod loft;
+
+#[test]
+fn preview_extrude_and_revolve_cancel() -> ferritecad_types::Result<()> {
+    if native() {
+        for (edit, old, new) in [
+            (ModelEdit::Extrude, "10", "14"),
+            (ModelEdit::Revolve, "90", "60"),
+        ] {
+            let f = Drawing::new(offset_rectangle(), false);
+            let mut w = open(&f.path, Drawn::Native);
+            enter(&mut w, f.sketch, edit);
+            let mut ui = Ui::new(&mut w);
+            if edit == ModelEdit::Revolve {
+                ui.press(&mut w, "Angle (°)", true);
+            }
+            ui.type_value(&mut w, old, new);
+            crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
+        }
+    }
+    Ok(())
+}

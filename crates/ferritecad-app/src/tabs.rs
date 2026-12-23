@@ -503,6 +503,7 @@ impl Tabs {
         let mut fresh = self.fresh();
         fresh.adopt(session);
         let tab = fresh.tab();
+        active.cancel_preview();
         let previous = std::mem::replace(active, fresh);
         let at = match previous.has_session() {
             true => {

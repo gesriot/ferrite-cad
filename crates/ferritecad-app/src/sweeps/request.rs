@@ -140,6 +140,9 @@ impl Saved {
 }
 #[derive(Debug)]
 pub(super) struct Draft {
+    // A new operation has one identity throughout editing, preview and Apply.
+    new_body: ObjectId,
+    new_feature: ObjectId,
     pub saved: Option<Box<Saved>>,
     pub kind: Kind,
     pub sketch: ObjectId,
@@ -161,6 +164,8 @@ impl Draft {
     pub fn new(kind: Kind, sketch: ObjectId, body: Option<ObjectId>) -> Self {
         Self {
             saved: None,
+            new_body: ObjectId::new(),
+            new_feature: ObjectId::new(),
             kind,
             sketch,
             operation: SolidOperation::NewBody,
@@ -445,15 +450,15 @@ impl Draft {
         let name = Some(crate::object_names::next(objects, self.kind.label()));
         Ok(vec![match self.operation {
             SolidOperation::NewBody => EditChange::AddBody {
-                object: ObjectId::new(),
+                object: self.new_body,
                 name: Some(crate::object_names::next(objects, "Body")),
-                feature_object: ObjectId::new(),
+                feature_object: self.new_feature,
                 feature_name: name,
                 feature,
             },
             SolidOperation::Add | SolidOperation::Cut | SolidOperation::Intersect => {
                 EditChange::AddFeature {
-                    object: ObjectId::new(),
+                    object: self.new_feature,
                     body: self
                         .body
                         .ok_or_else(|| CadError::input("The document has no body to change."))?,

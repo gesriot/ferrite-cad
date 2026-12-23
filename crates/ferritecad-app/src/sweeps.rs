@@ -80,6 +80,19 @@ impl Editor {
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
+    pub(crate) fn preview(
+        &self,
+    ) -> Option<ferritecad_types::Result<crate::sessions::preview::Request>> {
+        let form = self.form.as_ref()?;
+        Some(
+            form.draft
+                .changes(&form.objects)
+                .map(|changes| crate::sessions::preview::Request {
+                    expected: form.version,
+                    changes,
+                }),
+        )
+    }
     pub(crate) fn take_request(&mut self) -> Option<EditRequest> {
         self.pending.take()
     }

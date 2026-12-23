@@ -64,7 +64,12 @@ impl History {
 /// what an Apply is.
 #[derive(Debug, Clone)]
 enum Subject {
-    Add(Box<CutChoice>),
+    Add {
+        choice: Box<CutChoice>,
+        sketch: ObjectId,
+        circle: StableEntityId,
+        feature: ObjectId,
+    },
     /// Boxed: a saved cut carries every identity it keeps, and an enum sized
     /// for it would make the ordinary add draft carry the difference.
     Edit(Box<CutParameterChoice>),
@@ -73,7 +78,17 @@ enum Subject {
 impl Subject {
     fn changes(&self, cut: CircularCut) -> Result<Vec<ferritecad_document::EditChange>> {
         match self {
-            Self::Add(c) => cut.additions(c.target.as_ref().expect("form has target")),
+            Self::Add {
+                choice,
+                sketch,
+                circle,
+                feature,
+            } => cut.additions_for(
+                choice.target.as_ref().expect("form has target"),
+                *sketch,
+                *circle,
+                *feature,
+            ),
             Self::Edit(c) => cut.changes(c.saved.as_ref().expect("form has saved cut")),
         }
     }
@@ -170,7 +185,7 @@ impl Editor {
     pub(crate) fn adding(&self) -> bool {
         self.draft
             .as_ref()
-            .is_some_and(|d| matches!(d.subject, Subject::Add(_)))
+            .is_some_and(|d| matches!(d.subject, Subject::Add { .. }))
     }
     /// What the window's `can_add_cut` says, each frame.
     pub(crate) fn set_add(&mut self, can_add: bool) {
@@ -201,7 +216,12 @@ impl Editor {
             path,
             source,
             body,
-            Subject::Add(Box::new(choice.clone())),
+            Subject::Add {
+                choice: Box::new(choice.clone()),
+                sketch: ObjectId::new(),
+                circle: StableEntityId::new(),
+                feature: ObjectId::new(),
+            },
             Numbers::default(),
         )
     }
@@ -314,7 +334,12 @@ impl Editor {
             });
     }
 
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, running: bool) {
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        preview: &mut crate::sketch::Preview,
+    ) {
         let Some(draft) = &mut self.draft else {
             return;
         };
@@ -323,7 +348,7 @@ impl Editor {
         };
         let mut cancel = false;
         let title = match &draft.subject {
-            Subject::Add(_) => "Add circular cut",
+            Subject::Add { .. } => "Add circular cut",
             Subject::Edit(_) => "Edit circular cut",
         };
         crate::form_window(ui, title)
@@ -533,6 +558,11 @@ impl Editor {
                 if self.unsaved {
                     ui.small("Saving a copy is unavailable while the document has unsaved changes: Save or Undo them first. Add cut and Apply cut change this document; the file on disk changes only on Save.");
                 }
+                preview.changes(
+                    ui,
+                    draft.version,
+                    numbers(&draft.typed).and_then(|cut| draft.subject.changes(cut)),
+                );
                 if running {
                     ui.label("Working… Draft retained until acceptance. Cancel job in toolbar.");
                 }
@@ -579,7 +609,7 @@ struct Editing {
 impl Subject {
     fn shown(&self) -> Option<Shown> {
         match self {
-            Self::Add(choice) => {
+            Self::Add { choice, .. } => {
                 let target = choice.target.as_ref()?;
                 Some(Shown {
                     plane: target.plane,
@@ -678,7 +708,7 @@ pub(crate) mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| e.draw(ui, running),
+            |ui| e.draw(ui, running, &mut Default::default()),
         );
         o.textures_delta.clear();
         o

@@ -291,3 +291,14 @@ fn native_helix_uses_a_construction_line_and_keeps_both_flags_on_an_axis_edit() 
     );
     accepted(&mut w, edit, coil, 6, 80. * PI)
 }
+
+#[test]
+fn preview_helix_cancel() -> ferritecad_types::Result<()> {
+    if native() {
+        let dir = tempfile::tempdir()?;
+        let (mut w, mut ui) = new_helix(&dir.path().join("coil.fcad"), "one")?;
+        ui.type_value(&mut w, "1", "2.5");
+        crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
+    }
+    Ok(())
+}

@@ -257,10 +257,16 @@ fn native_whole_mirror_in_a_face_datum_matches_cli_and_reopens_for_edit() -> Res
         },
     }])?;
     doc.close()?;
-    let (mut w, mut ui) = open_form(&path, id(2), ModelEdit::Mirror);
-    ui.press(&mut w, "Whole body", true);
-    ui.press(&mut w, "Select plane", true);
-    ui.press(&mut w, "Centre plane", true);
+    let mirror = || {
+        let (mut w, mut ui) = open_form(&path, id(2), ModelEdit::Mirror);
+        ui.press(&mut w, "Whole body", true);
+        ui.press(&mut w, "Select plane", true);
+        ui.press(&mut w, "Centre plane", true);
+        (w, ui)
+    };
+    let (mut w, mut ui) = mirror();
+    crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
+    let (mut w, mut ui) = mirror();
     let req = request(&mut w, &mut ui, "Add mirror");
     let object = req.changes[0].object();
     compare(
@@ -298,3 +304,19 @@ fn native_whole_mirror_in_a_face_datum_matches_cli_and_reopens_for_edit() -> Res
 mod editing;
 mod picking;
 mod transaction;
+
+#[test]
+fn preview_pattern_cancel() -> ferritecad_types::Result<()> {
+    if !crate::feature_parity::native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    plate(&path, 60.)?.close()?;
+    let (mut w, mut ui) = open_form(&path, id(2), ModelEdit::Pattern);
+    add_source(&mut w, &mut ui, id(6));
+    ui.press(&mut w, "X", true);
+    ui.type_value(&mut w, "2", "5");
+    crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
+    Ok(())
+}

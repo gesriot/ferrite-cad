@@ -103,6 +103,7 @@ pub(crate) struct View<'a> {
 /// What the person asked for in this frame, and where the picture is.
 #[derive(Debug)]
 pub(crate) struct Answers {
+    pub(crate) preview: Option<crate::sessions::preview::Request>,
     pub(crate) chosen: commands::Chosen,
     pub(crate) replace: ReplaceChoice,
     pub(crate) asked: NewChoice,
@@ -117,6 +118,7 @@ impl Default for Answers {
             chosen: commands::Chosen::default(),
             replace: ReplaceChoice::default(),
             asked: NewChoice::default(),
+            preview: None,
             pointed_row: None,
             // No viewport until something has been laid out.
             central: egui::Rect::NOTHING,
@@ -454,6 +456,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             {
                 sections.sketch.patterns.draw(
                     ui,
+                    &mut sections.sketch.preview,
                     source,
                     navigation.selected,
                     sections.creating || sections.edits.running(),
@@ -471,11 +474,11 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             sections
                 .sketch
                 .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
-            sections.sketch.draw(
-                ui,
-                sections.creating || sections.edits.running(),
-                sections.document_outcome,
-            );
+            let running = sections.creating || sections.edits.running();
+            sections.sketch.draw(ui, running, sections.document_outcome);
+            answers.preview = sections
+                .sketch
+                .preview_controls(ui, !running && !sections.closing_form);
         });
         if sections.edits.running() {
             answers.chosen.cancel_edit = ui
