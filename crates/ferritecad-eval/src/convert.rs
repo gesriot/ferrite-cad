@@ -25,6 +25,38 @@ use crate::solve::SketchSolveReport;
 /// arithmetic and a gap any larger is a different sketch.
 pub(crate) const JOIN_TOLERANCE: f64 = 1.0e-6;
 
+/// Build one simple cubic edge from solved interpolation points in millimetres.
+/// This also checks a new stroke before the drawing is committed.
+pub fn spline_geometry(
+    points: &[ferritecad_document::Point2],
+    closed: bool,
+) -> Result<SegmentGeometry> {
+    let fit = ferritecad_document::CubicSpline::interpolate(
+        points,
+        closed,
+        ferritecad_types::Tolerance::DEFAULT_LINEAR,
+    )?;
+    fitted_spline_geometry(&fit, closed)
+}
+
+/// Validate a fitted cubic and convert the very same poles for the kernel.
+pub fn fitted_spline_geometry(
+    fit: &ferritecad_document::CubicSpline,
+    closed: bool,
+) -> Result<SegmentGeometry> {
+    let point = |p: ferritecad_document::Point2| PlanarPoint { x: p.x, y: p.y };
+    let geometry = ferritecad_kernel::SplineGeometry {
+        closed,
+        knots: fit.knots.clone(),
+        poles: fit.poles.iter().copied().map(point).collect(),
+        spans: fit.spans.iter().map(|s| s.map(point)).collect(),
+    };
+    if crate::regions::cubic::self_intersects(&geometry) {
+        return Err(CadError::input("a spline crosses or touches itself"));
+    }
+    Ok(SegmentGeometry::Spline(Box::new(geometry)))
+}
+
 /// Reads a fixed datum's placement; dependent datums require an evaluated model.
 pub fn plane_from_datum(datum: &DatumPlane) -> Result<SketchPlane> {
     let DatumPlane::Fixed { placement } = datum else {
@@ -146,12 +178,26 @@ fn evaluation_of(
     plane: SketchPlane,
     report: Option<SketchSolveReport>,
 ) -> Result<SketchEvaluation> {
-    for curve in &evaluated.curves {
+    let mut segments = Vec::new();
+    let presentation = SketchPresentation::of(id, plane, evaluated)?;
+    for (curve, shown) in evaluated.curves.iter().zip(presentation.curves()) {
         match &curve.geometry {
+            SketchGeometry::Spline { closed, .. } => {
+                let geometry =
+                    fitted_spline_geometry(shown.spline().expect("presented spline"), *closed)?;
+                if curve.bounds_profile() {
+                    segments.push(Ok(ProfileSegment::new(curve.id, geometry)));
+                }
+            }
             SketchGeometry::Point { .. }
             | SketchGeometry::Line { .. }
             | SketchGeometry::Arc { .. }
-            | SketchGeometry::Circle { .. } => {}
+            | SketchGeometry::Circle { .. } => {
+                if curve.bounds_profile() {
+                    segments
+                        .push(segment_geometry(curve).map(|g| ProfileSegment::new(curve.id, g)));
+                }
+            }
             other => {
                 return Err(CadError::unsupported(format!(
                     "sketch curve {} has geometry {other:?}, which is not implemented",
@@ -161,34 +207,22 @@ fn evaluation_of(
         }
     }
     Ok(SketchEvaluation {
-        profile: profile_from_curves(evaluated, plane),
-        presentation: SketchPresentation::of(id, plane, evaluated),
+        profile: profile_from_segments(segments, plane),
+        presentation,
         report,
     })
 }
 
-/// The profile arithmetic itself, over whichever coordinates it was given.
-///
-/// Unchanged by the solver's arrival, and deliberately so: a solved sketch is
-/// a sketch, and there is one account of what a closed loop of lines and arcs
-/// means rather than one for each way the coordinates were arrived at.
-fn profile_from_curves(sketch: &Sketch, plane: SketchPlane) -> Result<Profile> {
-    let model: Vec<&SketchCurve> = sketch
-        .curves
-        .iter()
-        .filter(|c| c.bounds_profile())
-        .collect();
-
-    if model.is_empty() {
+fn profile_from_segments(
+    segments: Vec<Result<ProfileSegment>>,
+    plane: SketchPlane,
+) -> Result<Profile> {
+    if segments.is_empty() {
         return Err(CadError::input(
-            "the sketch has no main Line, Arc or Circle, so it gives no profile",
+            "the sketch has no main Line, Arc, Circle or Spline, so it gives no profile",
         ));
     }
-
-    let segments = model
-        .iter()
-        .map(|c| Ok(ProfileSegment::new(c.id, segment_geometry(c)?)))
-        .collect::<Result<Vec<_>>>()?;
+    let segments = segments.into_iter().collect::<Result<Vec<_>>>()?;
     crate::regions::profile(plane, chain_loops(segments)?)
 }
 
@@ -477,6 +511,60 @@ mod tests {
                 start: Point2::new(start.0, start.1).expect("finite"),
                 end: Point2::new(end.0, end.1).expect("finite"),
             },
+        }
+    }
+
+    fn spline(points: &[(f64, f64)], closed: bool) -> SketchCurve {
+        SketchCurve {
+            id: StableEntityId::new(),
+            construction: false,
+            geometry: SketchGeometry::Spline {
+                closed,
+                points: points
+                    .iter()
+                    .map(|&(x, y)| ferritecad_document::SplinePoint {
+                        id: StableEntityId::new(),
+                        at: ferritecad_document::Point2 { x, y },
+                    })
+                    .collect(),
+            },
+        }
+    }
+
+    #[test]
+    fn spline_reversal_connects_either_end_and_preserves_the_side_label() -> Result<()> {
+        let s = spline(&[(0., 0.), (3., 4.), (8., 2.), (10., 0.)], false);
+        let id = s.id;
+        let forward =
+            fitted_spline_geometry(&s.fit_spline(std::slice::from_ref(&s), &[], 1e-7)?, false)?;
+        let drawing = sketch(vec![line((0., 0.), (10., 0.)), s]);
+        let profile =
+            profile_from_sketch(&drawing, ObjectId::new(), SketchPlane::world_xy())?.profile?;
+        let mut side = profile.outer().segments()[1].clone();
+        assert_eq!(side.label, id);
+        assert!(side.reversed);
+        side.reverse()?;
+        assert_eq!(side.geometry, forward);
+        Ok(())
+    }
+
+    #[test]
+    fn spline_refuses_degenerate_points_and_loops_before_publishing_a_drawing() {
+        for (points, closed, reason) in [
+            (&[(0., 0.)][..], false, "two points"),
+            (&[(0., 0.), (0., 0.)], false, "distinct"),
+            (&[(0., 0.), (2., 2.)], true, "three points"),
+            (&[(0., 0.), (2., 2.), (0., 0.)], true, "distinct"),
+            (
+                &[(0., 0.), (10., 10.), (0., 10.), (10., 0.)],
+                true,
+                "itself",
+            ),
+        ] {
+            let drawing = sketch(vec![spline(points, closed)]);
+            let e = profile_from_sketch(&drawing, ObjectId::new(), SketchPlane::world_xy())
+                .expect_err("bad spline");
+            assert!(e.to_string().contains(reason), "{e}");
         }
     }
 

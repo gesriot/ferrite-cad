@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
-# 37. Rename a model object by identity
+# 38. Rename a model object by identity
 
-**Status** proposed.
+**Status** accepted.
 
 ## Decision
 

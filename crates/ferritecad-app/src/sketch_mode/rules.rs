@@ -30,6 +30,10 @@ impl Selection {
 pub(super) fn handles(curve: &SketchCurve) -> Vec<(P, Point2)> {
     let at = |s, p| (P::new(curve.id, s), p);
     match curve.geometry {
+        G::Spline { ref points, .. } => points
+            .iter()
+            .map(|p| at(S::SplinePoint(p.id), p.at))
+            .collect(),
         G::Line { start, end } => vec![at(S::Start, start), at(S::End, end)],
         G::Point { at: p } => vec![at(S::At, p)],
         G::Circle { center, .. } => vec![at(S::Center, center)],
@@ -57,7 +61,14 @@ pub(super) fn coincident_with(constraints: &[SketchConstraint], point: P) -> Vec
     while let Some(&p) = group.get(next) {
         next += 1;
         for c in constraints {
-            if let Rule::Coincident { a, b } | Rule::Tangent(SketchTangency::Ends { a, b }) = c.rule
+            if let Rule::Coincident { a, b }
+            | Rule::Tangent(
+                SketchTangency::Ends { a, b }
+                | SketchTangency::SplineEnd {
+                    spline: a,
+                    neighbour: b,
+                },
+            ) = c.rule
             {
                 let other = if a == p {
                     b
@@ -153,6 +164,40 @@ impl Button {
     ) -> Result<Rule, String> {
         if !available {
             return Err(NO_SOLVER.into());
+        }
+        if self == Self::Tangent
+            && selection.iter().any(|s| {
+                matches!(
+                    s,
+                    Selection::Point(P {
+                        at: S::SplinePoint(_),
+                        ..
+                    })
+                ) || curves
+                    .iter()
+                    .any(|c| s.whole() == Some(c.id) && matches!(c.geometry, G::Spline { .. }))
+            })
+        {
+            if let [Selection::Point(a), Selection::Point(b)] = *selection {
+                let (spline, neighbour) = if matches!(a.at, S::SplinePoint(_)) {
+                    (a, b)
+                } else {
+                    (b, a)
+                };
+                return SketchTangency::spline_end(curves, spline, neighbour)
+                    .map(Rule::Tangent)
+                    .map_err(str::to_owned);
+            }
+            return Err("Select an open spline end and the end of a line or arc.".into());
+        }
+        if self == Self::PointOnCurve
+            && selection.iter().any(|s| {
+                curves
+                    .iter()
+                    .any(|c| s.whole() == Some(c.id) && matches!(c.geometry, G::Spline { .. }))
+            })
+        {
+            return Err("Point on curve needs a line, circle or arc as its target.".into());
         }
         let line = |id| {
             let c = curves.iter().find(|c| c.id == id)?;

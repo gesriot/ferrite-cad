@@ -249,6 +249,43 @@ impl Point2 {
     }
 }
 
+/// One interpolation point. Its position in the list is editable.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplinePoint {
+    pub id: StableEntityId,
+    #[serde(deserialize_with = "read_spline_position")]
+    pub at: Point2,
+}
+
+fn read_spline_position<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Point2, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Position {
+        x: f64,
+        y: f64,
+    }
+    let Position { x, y } = Position::deserialize(deserializer)?;
+    Ok(Point2 { x, y })
+}
+
+// Reject future interpolation options on this variant alone. Existing
+// geometry readers retain their original handling of unknown fields.
+fn read_spline<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<(Vec<SplinePoint>, bool), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Fields {
+        points: Vec<SplinePoint>,
+        closed: bool,
+    }
+    let Fields { points, closed } = Fields::deserialize(deserializer)?;
+    Ok((points, closed))
+}
+
 /// The shape of one sketch element.
 ///
 /// Angles are radians measured counter-clockwise from the sketch plane's local
@@ -274,12 +311,18 @@ pub enum SketchGeometry {
         start_angle: f64,
         end_angle: f64,
     },
+    #[serde(deserialize_with = "read_spline")]
+    Spline {
+        points: Vec<SplinePoint>,
+        closed: bool,
+    },
 }
 
 impl SketchGeometry {
     /// What to call this shape in a message about it.
     fn kind_name(&self) -> &'static str {
         match self {
+            Self::Spline { .. } => "spline",
             Self::Point { .. } => "point",
             Self::Line { .. } => "line",
             Self::Circle { .. } => "circle",
@@ -289,6 +332,15 @@ impl SketchGeometry {
 
     pub fn validate(&self) -> Result<()> {
         match self {
+            Self::Spline { points, closed, .. } => {
+                let coords: Vec<_> = points.iter().map(|p| p.at).collect();
+                crate::CubicSpline::interpolate(
+                    &coords,
+                    *closed,
+                    ferritecad_types::Tolerance::DEFAULT_LINEAR,
+                )?;
+                Ok(())
+            }
             Self::Point { at } => at.validate(),
             Self::Line { start, end } => {
                 start.validate()?;
@@ -350,11 +402,14 @@ pub enum SketchPointSelector {
     /// written by this build unreadable by any build that took the name at
     /// face value.
     Center,
+    /// Any interpolation point, including either end of an open spline.
+    SplinePoint(StableEntityId),
 }
 
 impl SketchPointSelector {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::SplinePoint(_) => "spline point",
             Self::At => "at",
             Self::Start => "start",
             Self::End => "end",
@@ -364,6 +419,9 @@ impl SketchPointSelector {
 
     /// Whether this selector names a point that the given geometry stores.
     fn fits(self, geometry: &SketchGeometry) -> bool {
+        if let (Self::SplinePoint(id), SketchGeometry::Spline { points, .. }) = (self, geometry) {
+            return points.iter().any(|p| p.id == id);
+        }
         matches!(
             (self, geometry),
             (Self::At, SketchGeometry::Point { .. })
@@ -399,6 +457,9 @@ impl SketchPointRef {
 
 impl std::fmt::Display for SketchPointRef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let SketchPointSelector::SplinePoint(id) = self.at {
+            return write!(f, "{}.spline_point({id})", self.curve);
+        }
         write!(f, "{}.{}", self.curve, self.at.as_str())
     }
 }
@@ -429,6 +490,11 @@ pub enum SketchTangency {
     Curves {
         curve_a: StableEntityId,
         curve_b: StableEntityId,
+    },
+    /// One open spline endpoint and the end of a line or arc.
+    SplineEnd {
+        spline: SketchPointRef,
+        neighbour: SketchPointRef,
     },
     /// The joint includes coincidence of the two ends.
     Ends {
@@ -591,7 +657,13 @@ impl SketchConstraintRule {
             Self::RadiusDifference { .. }
             | Self::Radius { .. }
             | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
-            Self::Tangent(SketchTangency::Ends { a, b }) => vec![a, b],
+            Self::Tangent(
+                SketchTangency::Ends { a, b }
+                | SketchTangency::SplineEnd {
+                    spline: a,
+                    neighbour: b,
+                },
+            ) => vec![a, b],
             Self::Symmetric { a, b, axis } => vec![a, b, axis.from, axis.to],
             Self::Midpoint { point, segment } => vec![point, segment.from, segment.to],
             Self::Fixed { point, .. }
@@ -749,7 +821,8 @@ impl SketchCurve {
         !self.construction
             && matches!(
                 self.geometry,
-                SketchGeometry::Line { .. }
+                SketchGeometry::Spline { .. }
+                    | SketchGeometry::Line { .. }
                     | SketchGeometry::Arc { .. }
                     | SketchGeometry::Circle { .. }
             )
@@ -788,9 +861,21 @@ impl Sketch {
             curve.geometry.validate()?;
         }
 
+        let mut point_ids = BTreeSet::new();
+        for curve in &self.curves {
+            if let SketchGeometry::Spline { points, .. } = &curve.geometry {
+                for p in points {
+                    if !point_ids.insert(p.id) || geometry_of.contains_key(&p.id) {
+                        return Err(CadError::input("each spline point needs its own ID"));
+                    }
+                }
+            }
+        }
+
+        let mut clamped = BTreeSet::new();
         let mut named = BTreeSet::new();
         for constraint in &self.constraints {
-            if !named.insert(constraint.id) {
+            if point_ids.contains(&constraint.id) || !named.insert(constraint.id) {
                 return Err(CadError::input(format!(
                     "sketch contains duplicate constraint id {}",
                     constraint.id
@@ -864,9 +949,21 @@ impl Sketch {
             }
             if let SketchConstraintRule::Tangent(tangent) = constraint.rule {
                 use SketchPointSelector::{End, Start};
+                let check_pair = |a, b| {
+                    if [a, b].iter().any(|id| {
+                        matches!(geometry_of.get(id), Some(SketchGeometry::Spline { .. }))
+                    }) {
+                        return Err(CadError::unsupported(format!(
+                            "{}. Use spline and neighbour to join an open spline end to a line or arc end",
+                            label()
+                        )));
+                    }
+                    Ok(())
+                };
                 let valid = match tangent {
                     SketchTangency::Curves { curve_a, curve_b } => {
                         use SketchGeometry::{Arc, Circle, Line};
+                        check_pair(curve_a, curve_b)?;
                         curve_a != curve_b
                             && matches!(
                                 (geometry_of[&curve_a], geometry_of[&curve_b]),
@@ -876,7 +973,19 @@ impl Sketch {
                                 ) | (Line { .. }, Arc { .. } | Circle { .. })
                             )
                     }
+                    SketchTangency::SplineEnd { spline, neighbour } => {
+                        SketchTangency::spline_end(&self.curves, spline, neighbour)
+                            .map_err(|why| CadError::input(format!("{}. {why}", label())))?;
+                        if !clamped.insert(spline) {
+                            return Err(CadError::input(format!(
+                                "{}. Remove the existing tangent at this spline end first",
+                                label()
+                            )));
+                        }
+                        true
+                    }
                     SketchTangency::Ends { a, b } => {
+                        check_pair(a.curve, b.curve)?;
                         a.curve != b.curve
                             && matches!(a.at, Start | End)
                             && matches!(b.at, Start | End)
@@ -897,6 +1006,22 @@ impl Sketch {
                         constraint.id, point
                     )));
                 };
+                if matches!(geometry, SketchGeometry::Spline { .. })
+                    && !matches!(point.at, SketchPointSelector::SplinePoint(_))
+                {
+                    return Err(CadError::input(format!(
+                        "{}. Use spline_point with the point ID, including at either end of a spline",
+                        label()
+                    )));
+                }
+                if matches!(point.at, SketchPointSelector::SplinePoint(_))
+                    && !point.at.fits(geometry)
+                {
+                    return Err(CadError::input(format!(
+                        "{}. This rule refers to a missing spline point. Remove the rule before deleting its point",
+                        label()
+                    )));
+                }
                 if !point.at.fits(geometry) {
                     return Err(CadError::input(format!(
                         "constraint {} names the {} of {}, which is a {} and has no such point",

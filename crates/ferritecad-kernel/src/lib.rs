@@ -55,7 +55,7 @@ pub use kernel::{
 };
 pub use profile::{
     FacePlane, PlanarPoint, Profile, ProfileLoop, ProfileRegion, ProfileSegment, SegmentGeometry,
-    SketchPlane,
+    SketchPlane, SplineGeometry,
 };
 pub use refusal::TessellationRefusal;
 pub use request::{

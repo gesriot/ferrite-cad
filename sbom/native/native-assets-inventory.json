@@ -99,6 +99,29 @@
     },
     {
       "asset": {
+        "bytes": 780,
+        "location": "repository",
+        "path": "crates/ferritecad-viewport-gpu/src/display.wgsl",
+        "sha256": "27660cc6b003b99fb7b196f6c78e16107a060587246f96962849be1f591ac3cd"
+      },
+      "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
+      "embeddedIn": [
+        "ferritecad-viewer"
+      ],
+      "id": "asset+path+crates/ferritecad-viewport-gpu/src/display.wgsl",
+      "name": "display.wgsl",
+      "notAStagedRuntimeFile": "compiled into a product executable. There is no separate file to stage and none is staged.",
+      "role": "embedded-asset",
+      "stagedRuntimeFile": false,
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "version": "0.0.1"
+    },
+    {
+      "asset": {
         "bytes": 4083,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/grid.wgsl",
@@ -122,10 +145,10 @@
     },
     {
       "asset": {
-        "bytes": 20222,
+        "bytes": 20651,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/shader.wgsl",
-        "sha256": "3727b9d46e434fe452582ceead59c38a6bf64fa016074a95029a780123e6ee51"
+        "sha256": "522c6b8919306feae668968f12a02d91efeb92a88520e43964bf1dfd508402f6"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [

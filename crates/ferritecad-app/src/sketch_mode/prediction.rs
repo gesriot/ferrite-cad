@@ -15,6 +15,22 @@ fn near(a: Point2, b: Point2) -> bool {
 pub(super) fn agrees(a: &SketchGeometry, b: &SketchGeometry) -> bool {
     use SketchGeometry::{Arc, Circle, Line, Point};
     match (a, b) {
+        (
+            SketchGeometry::Spline {
+                points: p,
+                closed: a,
+            },
+            SketchGeometry::Spline {
+                points: q,
+                closed: b,
+            },
+        ) => {
+            a == b
+                && p.len() == q.len()
+                && p.iter()
+                    .zip(q)
+                    .all(|(u, v)| u.id == v.id && near(u.at, v.at))
+        }
         (Point { at: a }, Point { at: b }) => near(*a, *b),
         (Line { start: a, end: e }, Line { start: b, end: f }) => near(*a, *b) && near(*e, *f),
         (
@@ -45,12 +61,25 @@ pub(super) fn agrees(a: &SketchGeometry, b: &SketchGeometry) -> bool {
     }
 }
 
+fn membership_changed(a: &SketchGeometry, b: &SketchGeometry) -> bool {
+    match (a, b) {
+        (SketchGeometry::Spline { points: p, .. }, SketchGeometry::Spline { points: q, .. }) => {
+            p.iter().map(|v| v.id).ne(q.iter().map(|v| v.id))
+        }
+        _ => false,
+    }
+}
+
 /// The request before geometry writes: retain only surviving curve and rule identities.
 pub(super) fn seed(original: Option<&Sketch>, drawing: &Sketch) -> Sketch {
     let mut seed = drawing.clone();
     for c in &mut seed.curves {
         if let Some(saved) = original.and_then(|s| s.curves.iter().find(|s| s.id == c.id)) {
-            c.geometry = saved.geometry.clone();
+            // A new point may already carry a rule. The first trial solve
+            // must use the edited membership even before coordinate writes.
+            if !membership_changed(&saved.geometry, &c.geometry) {
+                c.geometry = saved.geometry.clone();
+            }
         }
     }
     seed
@@ -121,8 +150,9 @@ pub(super) fn checked_seed(
     let predicted = first.as_ref().unwrap_or(&seed);
     let mut writes = Vec::new();
     for (i, (p, shown)) in predicted.curves.iter().zip(&drawing.curves).enumerate() {
-        if !agrees(&p.geometry, &shown.geometry)
-            && original.is_some_and(|s| s.curves.iter().any(|c| c.id == shown.id))
+        if let Some(saved) = original.and_then(|s| s.curves.iter().find(|c| c.id == shown.id))
+            && (membership_changed(&saved.geometry, &shown.geometry)
+                || !agrees(&p.geometry, &shown.geometry))
         {
             writes.push(i);
         }

@@ -73,14 +73,43 @@ impl OffsetChain {
             .iter()
             .find(|c| c.id == anchor)
             .ok_or_else(|| CadError::input("select a curve to offset"))?;
-        Self::build(
+        if matches!(seed.geometry, Geometry::Spline { .. }) {
+            return Err(CadError::unsupported("Offset does not support splines"));
+        }
+        let chain = Self::build(
             curves
                 .iter()
                 .filter(|c| c.construction == seed.construction),
             anchor,
             eps,
             false,
-        )
+        )?;
+        if !chain.closed {
+            let start = chain.members[0].path;
+            let end = chain.members.last().expect("anchor").path;
+            for c in curves
+                .iter()
+                .filter(|c| c.construction == seed.construction)
+            {
+                if let Geometry::Spline {
+                    closed: false,
+                    points,
+                    ..
+                } = &c.geometry
+                {
+                    for p in [points.first(), points.last()].into_iter().flatten() {
+                        if distance(p.at, start.point(0.)) <= eps
+                            || distance(p.at, end.point(end.length)) <= eps
+                        {
+                            return Err(CadError::unsupported(
+                                "Offset cannot follow a chain through a spline",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(chain)
     }
 
     pub(super) fn selected(curves: &[SketchCurve], ids: &[Id], eps: f64) -> Result<Self> {
@@ -89,6 +118,12 @@ impl OffsetChain {
             return Err(CadError::input("select each curve only once"));
         }
         let matching = curves.iter().filter(|c| selection.contains(&c.id));
+        if matching
+            .clone()
+            .any(|c| matches!(c.geometry, Geometry::Spline { .. }))
+        {
+            return Err(CadError::unsupported("Offset does not support splines"));
+        }
         if matching
             .clone()
             .filter(|c| Path::new(&c.geometry, eps).is_some())

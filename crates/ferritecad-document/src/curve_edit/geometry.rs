@@ -214,6 +214,28 @@ impl Path {
         (0. ..=self.length).contains(&t)
     }
 
+    // The ball around the first control point contains the entire span.
+    // A smaller distance requires subdivision before ruling out a cut.
+    pub(super) fn may_meet(self, span: [Point2; 4], extend: bool, eps: f64, depth: u8) -> bool {
+        let p = span[0];
+        let radius = span.iter().map(|&q| distance(q, p)).fold(0., f64::max);
+        let t = if extend {
+            self.projection(p)
+        } else {
+            self.nearest(p)
+        };
+        let gap = distance(p, self.point(t));
+        if gap > radius + eps {
+            return false;
+        }
+        if gap <= eps || depth == 0 || radius <= eps {
+            return true;
+        }
+        crate::spline::bisect(span)
+            .into_iter()
+            .any(|part| self.may_meet(part, extend, eps, depth - 1))
+    }
+
     pub fn intersections(self, other: Self, eps: f64) -> Vec<Point2> {
         use Support::*;
         match (self.support, other.support) {

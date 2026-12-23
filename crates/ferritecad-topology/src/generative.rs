@@ -214,6 +214,7 @@ impl ModelNaming {
                     if !matches!(
                         curve.geometry,
                         ferritecad_document::SketchGeometry::Circle { .. }
+                            | ferritecad_document::SketchGeometry::Spline { closed: true, .. }
                     ) {
                         roots.insert(root(Some(false)));
                         roots.insert(root(Some(true)));

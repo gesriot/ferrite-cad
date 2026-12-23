@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 36. Drive a copied chain with one length parameter
 
-**Status** proposed.
+**Status** accepted.
 
 ## Decision
 

@@ -67,7 +67,7 @@ fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64
                 At::Start => pieces.iter().find(|piece| piece.start.is_none())?.curve.id,
                 At::End => pieces.iter().find(|piece| piece.end.is_none())?.curve.id,
                 At::Center => first,
-                At::At => return None,
+                At::At | At::SplinePoint(_) => return None,
             };
         }
         Some(())
@@ -82,7 +82,13 @@ fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64
         | Rule::Distance { a, b, .. }
         | Rule::Horizontal { a, b }
         | Rule::Vertical { a, b }
-        | Rule::Tangent(SketchTangency::Ends { a, b }) => {
+        | Rule::Tangent(
+            SketchTangency::Ends { a, b }
+            | SketchTangency::SplineEnd {
+                spline: a,
+                neighbour: b,
+            },
+        ) => {
             remap(a)?;
             remap(b)?;
         }
@@ -157,6 +163,9 @@ fn position(drawing: &Sketch, point: Point, eps: f64) -> Option<crate::Point2> {
         .find(|c| c.id == point.curve)?
         .geometry;
     match (geometry, point.at) {
+        (Geometry::Spline { points, .. }, At::SplinePoint(id)) => {
+            points.iter().find(|p| p.id == id).map(|p| p.at)
+        }
         (Geometry::Point { at }, At::At) => Some(*at),
         (Geometry::Circle { center, .. } | Geometry::Arc { center, .. }, At::Center) => {
             Some(*center)

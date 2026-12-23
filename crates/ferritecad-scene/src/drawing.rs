@@ -72,6 +72,15 @@ pub fn sketch_drawing(presentation: &SketchPresentation) -> Result<SketchDrawing
             SketchStyle::Model
         };
         match curve.geometry() {
+            SketchGeometry::Spline { .. } => {
+                let curve = curve.spline().expect("presented spline");
+                let stroke = curve
+                    .polyline()
+                    .into_iter()
+                    .map(|p| world(&plane, p.x, p.y))
+                    .collect::<Result<Vec<_>>>()?;
+                builder.stroke(style, &stroke)?;
+            }
             SketchGeometry::Point { at } => {
                 builder.point(style, world(&plane, at.x, at.y)?)?;
             }

@@ -288,6 +288,11 @@ fn curve_json(curve: &ferritecad_document::SketchCurve) -> Value {
 
 fn geometry_units(value: &mut Value, unit: &str) {
     match value {
+        Value::Array(items) => {
+            for item in items {
+                geometry_units(item, unit);
+            }
+        }
         Value::Number(_) => *value = json!({"value":value, "unit":unit}),
         Value::Object(fields) => {
             for (key, value) in fields {
