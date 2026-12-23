@@ -162,7 +162,7 @@ fn spline_walls_follow_the_requested_deflection() -> Result<()> {
                 let indices =
                     &mesh.indices[r.first_index as usize..(r.first_index + r.index_count) as usize];
                 let mut worst = 0_f64;
-                for tri in indices.chunks_exact(3) {
+                for tri in indices.as_chunks::<3>().0 {
                     let [a, b, c] = [0, 1, 2].map(|i| {
                         [0, 1, 2].map(|j| f64::from(mesh.positions[3 * tri[i] as usize + j]))
                     });
