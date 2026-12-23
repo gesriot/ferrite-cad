@@ -325,7 +325,11 @@ mod tests {
             let hit = renderer
                 .pointer_hit(&prepared, camera, &visibility, x, y, 2.)
                 .expect("pointer");
-            let depth = renderer.window_depth.as_ref().expect("window depth");
+            let depth = &renderer
+                .window_targets
+                .as_ref()
+                .expect("window targets")
+                .depth;
             let targets = renderer.pointer_targets.as_ref().expect("pointer storage");
             assert_eq!((depth.width(), depth.height()), size);
             assert_eq!(targets.ids.size(), depth.size());
@@ -374,9 +378,10 @@ mod tests {
         assert!(renderer.pointer_targets.is_none());
         assert_eq!(
             renderer
-                .window_depth
+                .window_targets
                 .as_ref()
                 .expect("still visible")
+                .depth
                 .size(),
             depth3.size()
         );
@@ -388,6 +393,6 @@ mod tests {
                 .expect("minimised"),
             Hit::NOTHING
         );
-        assert!(renderer.pointer_targets.is_none() && renderer.window_depth.is_none());
+        assert!(renderer.pointer_targets.is_none() && renderer.window_targets.is_none());
     }
 }
