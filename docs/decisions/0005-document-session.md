@@ -101,10 +101,7 @@ Save conflict (changed, replaced by another document, or missing); Save busy
 (another saver holds the path); Save over a read-only file or a file with other
 hard links; Save As on an occupied path; Apply while another operation runs, on a
 document whose editor says it is unavailable, or whose snapshot changed; a stale
-worker answer; a scene that cannot be prepared. Remaining copy workflows (Cut copy, Fillet copy, Chamfer copy, Chamfer distance copy; creating a new document, Revolve included, is guarded by the question instead since §30L)
-are unavailable while the session is dirty – they
-read a source and write a *new* file, and silently reading the old file would drop
-the unsaved change – and work unchanged on a clean session.
+worker answer; a scene that cannot be prepared.
 
 ## Guarantee and its limit
 
@@ -126,29 +123,13 @@ session. AppKit Quit now enters the same guarded event-loop route as window
 close. Milestone 5C and the general beta are not complete.
 
 §30B–E now apply supported saved vertices, constraints, Circle/annulus geometry
-and partial Revolve angles through this same owner. Creation and copy workflows
-retain their own guards.
+and partial Revolve angles through this same owner.
 
-§30F now applies parameters of an existing supported circular Cut through this
-same session. Add Cut remains copy-only; existing-Cut copy still requires a clean
-document. See [Cut session contract](https://github.com/gesriot/ferrite-cad/blob/0ec4452d44dd9e19a9257878d4aa59d1ca6ed8f5/docs/generic-sweeps.md).
-
-§30G applies an existing Fillet radius through this session, including while dirty.
-Add Fillet and radius copy remain clean-only. See [Fillet session contract](../fillets-and-chamfers.md).
-
-§30H applies an existing Chamfer distance through this session, including while dirty.
-Add Chamfer and distance copy remain clean-only. See [Chamfer session contract](../fillets-and-chamfers.md).
-
-§30I adds a new circular Cut through this session, including while dirty. Cut
-copy, Add Fillet and Add Chamfer remain clean-only. See [Add Cut session contract](https://github.com/gesriot/ferrite-cad/blob/0ec4452d44dd9e19a9257878d4aa59d1ca6ed8f5/docs/generic-sweeps.md).
-
-§30J adds a new Fillet through this same session, including while dirty (**Add
-fillet**); Save fillet copy, Add Chamfer and the other copies remain clean-only. See
-[Add Fillet session contract](../fillets-and-chamfers.md).
-
-§30K adds the plate's one Chamfer through this same session, including while dirty
-(**Add chamfer**), on a free or closure-only plate only; Save chamfer copy and the
-other copies remain clean-only. See [Add Chamfer session contract](../fillets-and-chamfers.md).
+§30F–K bring changes to existing operations and the creation of new operations
+through the same session, including on dirty documents. This covers circular
+Cuts, Fillets and Chamfers. See [Fillet and Chamfer](../fillets-and-chamfers.md).
+The operation forms in Actions use Apply. To write a separate file, use
+Apply followed by Save As or run CLI `edit` against a saved document.
 
 ## §30L: a new document is a session before it is a file
 
@@ -196,7 +177,7 @@ a file before they have a model. The decision:
 * **Not decided here:** autosave, recovery, tabs, persistent revisions, a CLI
   session protocol. The command line's `create`, `create-sketch-*` and analytic
   create commands keep publishing the path they are given, with unchanged output
-  and exit codes. Copy workflows keep requiring a saved, clean document and say so.
+  and exit codes.
 
 Contract and checks: [../unnamed-document-session.md](https://github.com/gesriot/ferrite-cad/blob/8d6d2c1acebcefe118e1180347276d4b5308657a/docs/unnamed-document-session.md).
 

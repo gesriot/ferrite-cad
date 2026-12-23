@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Draft fields over stored geometry; the shared transaction judges Apply.
 use crate::feature_facts::{CircularCut, CutChoice, CutExtent, CutParameterChoice};
+use crate::operation::{Action, Panel, message};
 use crate::sketch_facts::Source as ExtrudeEditSource;
 use ferritecad_document::DocumentVersion;
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId};
 use std::path::{Path, PathBuf};
-
-const HISTORY_LIMIT: usize = 128;
 
 /// What the form holds, as text, before any of it is a number.
 ///
@@ -25,43 +24,6 @@ struct Numbers {
     through_all: bool,
 }
 
-/// Only applied requests belong to history, never half-typed input.
-#[derive(Debug, Clone, Default)]
-struct History {
-    undo: Vec<Numbers>,
-    redo: Vec<Numbers>,
-}
-impl History {
-    fn push(stack: &mut Vec<Numbers>, state: Numbers) {
-        if stack.len() == HISTORY_LIMIT {
-            stack.remove(0);
-        }
-        stack.push(state);
-    }
-    fn change(&mut self, applied: &mut Numbers, next: Numbers) {
-        if *applied != next {
-            Self::push(&mut self.undo, std::mem::replace(applied, next));
-            self.redo.clear();
-        }
-    }
-    fn undo(&mut self, applied: &mut Numbers) {
-        if let Some(previous) = self.undo.pop() {
-            Self::push(&mut self.redo, std::mem::replace(applied, previous));
-        }
-    }
-    fn redo(&mut self, applied: &mut Numbers) {
-        if let Some(next) = self.redo.pop() {
-            Self::push(&mut self.undo, std::mem::replace(applied, next));
-        }
-    }
-}
-
-/// Which of the two operations the open draft is for.
-///
-/// One draft, one window and one history for both: a cut's four numbers mean
-/// the same thing whether they are being added to a body or changed on a cut
-/// that is already in one, and two forms would be two places for the rule about
-/// what an Apply is.
 #[derive(Debug, Clone)]
 enum Subject {
     Add {
@@ -92,47 +54,21 @@ impl Subject {
             Self::Edit(c) => cut.changes(c.saved.as_ref().expect("form has saved cut")),
         }
     }
-    fn validate(&self, typed: &Numbers) -> Result<()> {
-        self.changes(numbers(typed)?).map(|_| ())
-    }
 }
 
 #[derive(Debug, Clone)]
 struct Draft {
     body_label: String,
+    edit_label: Option<String>,
     source: PathBuf,
     version: DocumentVersion,
     subject: Subject,
-    /// The saved numbers for an edit, or empty fields for a new cut. Apply is
-    /// still required, but its first Undo returns to this starting point.
-    initial: Numbers,
     typed: Numbers,
-    /// The last set of numbers a confirmed Apply accepted. All four describe one
-    /// tool, so Apply records them together as one history step.
-    applied: Option<Numbers>,
-    history: History,
-    refusal: Option<String>,
-}
-
-impl Draft {
-    fn request(&self, cut: CircularCut) -> EditRequest {
-        EditRequest {
-            source: self.source.clone(),
-            expected: self.version,
-            changes: self.subject.changes(cut).expect("validated draft"),
-            destination: PathBuf::new(),
-        }
-    }
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     draft: Option<Draft>,
-    pending: Option<EditRequest>,
-    /// The edit's own pending request beside the addition's. Two fields rather
-    /// than one enum, so the window keeps handing each operation to the worker
-    /// that already knows what to do with it.
-    pending_edit: Option<EditRequest>,
     pending_apply: Option<EditRequest>,
     /// §30I: the new Cut the Add form asked to add to the open document.
     pending_add: Option<EditRequest>,
@@ -140,8 +76,18 @@ pub(crate) struct Editor {
     can_apply: bool,
     /// Whether the window's `can_add_cut` allows the Add form's own Add now.
     can_add: bool,
-    unsaved: bool,
     outcome: crate::sessions::Outcome<String>,
+}
+
+pub(crate) fn edit_note(ui: &mut egui::Ui, source: &ExtrudeEditSource, id: ObjectId) {
+    if let Some(reason) = source
+        .cut_features
+        .iter()
+        .find(|cut| cut.feature == id)
+        .and_then(|cut| cut.refusal.as_deref())
+    {
+        ui.label(reason);
+    }
 }
 
 impl Editor {
@@ -149,17 +95,11 @@ impl Editor {
         self.draft.is_some()
     }
     pub(crate) fn dismiss(&mut self) {
-        let availability = (self.can_begin_edit, self.can_apply, self.unsaved);
+        let availability = (self.can_begin_edit, self.can_apply);
         let add = self.can_add;
         *self = Self::default();
-        self.set_session(availability.0, availability.1, availability.2);
+        self.set_session(availability.0, availability.1);
         self.can_add = add;
-    }
-    pub(crate) fn take_request(&mut self) -> Option<EditRequest> {
-        self.pending.take()
-    }
-    pub(crate) fn take_edit_request(&mut self) -> Option<EditRequest> {
-        self.pending_edit.take()
     }
 
     pub(crate) fn editing_saved(&self) -> bool {
@@ -167,13 +107,12 @@ impl Editor {
             .as_ref()
             .is_some_and(|d| matches!(d.subject, Subject::Edit(_)))
     }
-    pub(crate) fn set_session(&mut self, can_begin: bool, can_apply: bool, unsaved: bool) {
+    pub(crate) fn set_session(&mut self, can_begin: bool, can_apply: bool) {
         self.can_begin_edit = can_begin;
         self.can_apply = can_apply;
-        self.unsaved = unsaved;
     }
-    pub(crate) fn session(&self) -> (bool, bool, bool) {
-        (self.can_begin_edit, self.can_apply, self.unsaved)
+    pub(crate) fn session(&self) -> (bool, bool) {
+        (self.can_begin_edit, self.can_apply)
     }
     pub(crate) fn set_outcome(&mut self, outcome: crate::sessions::Outcome<&str>) {
         self.outcome = outcome.saved();
@@ -280,58 +219,15 @@ impl Editor {
         self.draft = Some(Draft {
             source: path.to_path_buf(),
             version: source.version,
-            body_label: source.body_label(body),
+            body_label: source.object_name(body).to_owned(),
+            edit_label: match &subject {
+                Subject::Edit(choice) => Some(source.object_name(choice.feature).to_owned()),
+                Subject::Add { .. } => None,
+            },
             subject,
-            initial: typed.clone(),
             typed,
-            applied: None,
-            history: History::default(),
-            refusal: None,
         });
         true
-    }
-
-    /// Edit the fields of a saved feature.
-    pub(crate) fn choices(
-        &mut self,
-        ui: &mut egui::Ui,
-        can_begin: bool,
-        path: Option<&Path>,
-        source: Option<&ExtrudeEditSource>,
-    ) {
-        if self.active() {
-            return;
-        }
-        let (Some(path), Some(source)) = (path, source) else {
-            return;
-        };
-        egui::ScrollArea::vertical()
-            .id_salt("cut-choices")
-            .max_height(190.)
-            .show(ui, |ui| {
-                let rows = ferritecad_ui::ScrollRows::clipped(ui);
-                // And one per cut already in a history, with the reason on the features
-                // whose numbers this slice cannot change — which includes the
-                // extrusion that started the body, whose distance `edit with extrude_distance` owns.
-                for choice in &source.cut_features {
-                    let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-                    if rows.choice(
-                        ui,
-                        format!(
-                            "Edit cut {} – {}…",
-                            choice.name.as_deref().unwrap_or("Unnamed cut"),
-                            choice.feature
-                        ),
-                        can_begin || self.can_begin_edit,
-                        refusal.map(String::as_str),
-                    ) {
-                        self.begin_edit(path, source, choice.feature);
-                    }
-                    if let Some(reason) = &choice.refusal {
-                        rows.label(ui, reason);
-                    }
-                }
-            });
     }
 
     pub(crate) fn draw(
@@ -346,36 +242,62 @@ impl Editor {
         let Some(shown) = draft.subject.shown() else {
             return;
         };
-        let mut cancel = false;
-        let title = match &draft.subject {
-            Subject::Add { .. } => "Add circular cut",
-            Subject::Edit(_) => "Edit circular cut",
+        let editing = shown.editing.is_some();
+        let title = if editing {
+            "Edit circular cut"
+        } else {
+            "Add circular cut"
         };
-        crate::form_window(ui, title)
-            .default_width(560.)
-            .resizable(false)
-            .show(ui.ctx(), |ui| {
-                if !self.outcome.text.is_empty() {
-                    ui.separator();
-                    self.outcome.draw(ui, "Document: ");
-                }
-                ui.label(
-                    "The tool is drawn on the part's own base XY plane and cuts along that \
-                     plane's normal (+Z).",
+        let panel = Panel::fields(ui, title, running, |ui| {
+            ui.label(format!("Body {}", draft.body_label));
+            ui.small(format!(
+                "Part {}, {} mm tall",
+                part_outline(&shown.boundary),
+                shown.height_mm
+            ));
+            for (label, field) in [
+                ("Centre X (mm):", &mut draft.typed.center_x),
+                ("Centre Y (mm):", &mut draft.typed.center_y),
+                ("Radius (mm):", &mut draft.typed.radius),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    ui.add(
+                        egui::TextEdit::singleline(field)
+                            .id_salt(label)
+                            .char_limit(32)
+                            .desired_width(110.),
+                    );
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.label("End:");
+                ui.radio_value(&mut draft.typed.through_all, false, "Blind depth");
+                ui.radio_value(&mut draft.typed.through_all, true, "Through all");
+            });
+            ui.horizontal(|ui| {
+                ui.label("Depth (mm):");
+                ui.add_enabled(
+                    !draft.typed.through_all,
+                    egui::TextEdit::singleline(&mut draft.typed.depth)
+                        .id_salt("Depth (mm):")
+                        .char_limit(32)
+                        .desired_width(110.),
                 );
+            });
+            if draft.typed.through_all {
+                ui.small(
+                    "Through all has no depth: its length follows the target along the \
+                             sketch normal at every rebuild.",
+                );
+            }
+
+            ui.collapsing("Cut details", |ui| {
+                ui.label("The tool starts on the base XY plane and cuts along its normal (+Z).");
                 ui.small(format!(
-                    "Body {} · plane {} · {}",
-                    draft.body_label,
-                    shown.plane,
-                    crate::sessions::shown_as(&draft.source)
+                    "Plane {} · feature {}",
+                    shown.plane, shown.modifies
                 ));
-                ui.small(format!(
-                    "Part {}, {} mm tall; the cut modifies feature {}",
-                    part_outline(&shown.boundary),
-                    shown.height_mm,
-                    shown.modifies,
-                ));
-                ui.small("Apply rebuilds the Cut and reports any failed features or lost names.");
                 match &shown.editing {
                     None => {
                         ui.label(
@@ -385,10 +307,16 @@ impl Editor {
                         );
                     }
                     Some(editing) => {
-                        ui.small(format!(
-                            "Editing cut {} · tool sketch {} · circle {}",
-                            editing.feature, editing.tool_sketch, editing.tool_curve
-                        ));
+                        ui.label(draft.edit_label.as_deref().expect("saved cut"));
+                        ui.collapsing("Identifiers", |ui| {
+                            for id in [
+                                editing.feature.to_string(),
+                                editing.tool_sketch.to_string(),
+                                editing.tool_curve.to_string(),
+                            ] {
+                                ui.monospace(id);
+                            }
+                        });
                         ui.small(format!(
                             "Saved: circle ({}, {}) r{} {} – {}",
                             editing.center_mm[0],
@@ -401,174 +329,55 @@ impl Editor {
                                 "a hole through the part"
                             },
                         ));
-
                     }
-                }
-
-                ui.add_enabled_ui(!running, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.button("Cancel cut draft").clicked() {
-                            cancel = true;
-                        }
-                        if ui
-                            .add_enabled(!draft.history.undo.is_empty(), egui::Button::new("Undo"))
-                            .clicked()
-                        {
-                            let mut applied = draft.applied.clone().unwrap_or_default();
-                            draft.history.undo(&mut applied);
-                            draft.typed = applied.clone();
-                            draft.applied = Some(applied);
-                            draft.refusal = None;
-                        }
-                        if ui
-                            .add_enabled(!draft.history.redo.is_empty(), egui::Button::new("Redo"))
-                            .clicked()
-                        {
-                            let mut applied = draft.applied.clone().unwrap_or_default();
-                            draft.history.redo(&mut applied);
-                            draft.typed = applied.clone();
-                            draft.applied = Some(applied);
-                            draft.refusal = None;
-                        }
-                    });
-                    for (label, field) in [
-                        ("Centre X (mm):", &mut draft.typed.center_x),
-                        ("Centre Y (mm):", &mut draft.typed.center_y),
-                        ("Radius (mm):", &mut draft.typed.radius),
-                    ] {
-                        ui.horizontal(|ui| {
-                            ui.label(label);
-                            ui.add(
-                                egui::TextEdit::singleline(field)
-                                    .id_salt(label)
-                                    .char_limit(32)
-                                    .desired_width(110.),
-                            );
-                        });
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label("End:");
-                        ui.radio_value(&mut draft.typed.through_all, false, "Blind depth");
-                        ui.radio_value(&mut draft.typed.through_all, true, "Through all");
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("Depth (mm):");
-                        ui.add_enabled(
-                            !draft.typed.through_all,
-                            egui::TextEdit::singleline(&mut draft.typed.depth)
-                                .id_salt("Depth (mm):")
-                                .char_limit(32)
-                                .desired_width(110.),
-                        );
-                    });
-                    if draft.typed.through_all {
-                        ui.small(
-                            "Through all has no depth: its length follows the target along the \
-                             sketch normal at every rebuild.",
-                        );
-                    }
-                    if let Some(editing) = &shown.editing {
-                        let parsed = numbers(&draft.typed);
-                        let differs = parsed.as_ref().is_ok_and(|c| {
-                            c.center_mm != editing.center_mm || c.radius_mm != editing.radius_mm
-                                || c.extent != editing.extent
-                        });
-                        let valid = draft.subject.validate(&draft.typed);
-                        if ui.add_enabled(self.can_apply && differs && valid.is_ok(),
-                            egui::Button::new("Apply cut")).clicked() {
-                            let cut = parsed.expect("validated fields");
-                            self.pending_apply = Some(draft.request(cut));
-                        }
-                        if let Err(error) = valid {
-                            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
-                        } else if !differs {
-                            ui.small("These are the stored numbers and end: there is nothing to apply.");
-                        }
-                    }
-                    if shown.editing.is_none() {
-                        // §30I: into the open document, no file name; the current valid
-                        // fields, whether or not the draft was confirmed.
-                        let valid = draft.subject.validate(&draft.typed);
-                        if ui
-                            .add_enabled(self.can_add && valid.is_ok(), egui::Button::new("Add cut"))
-                            .clicked()
-                        {
-                            let cut = numbers(&draft.typed).expect("validated fields");
-                            self.pending_add = Some(draft.request(cut));
-                        }
-                        if let Err(error) = valid {
-                            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
-                        }
-                    }
-                    if ui.button("Confirm draft numbers").clicked() {
-                        match draft.subject.validate(&draft.typed) {
-                            Ok(()) => {
-                                let mut applied = draft
-                                    .applied
-                                    .clone()
-                                    .unwrap_or_else(|| draft.initial.clone());
-                                draft.history.change(&mut applied, draft.typed.clone());
-                                draft.applied = Some(applied);
-                                draft.refusal = None;
-                            }
-                            Err(error) => draft.refusal = Some(error.to_string()),
-                        }
-                    }
-                    if let Some(refusal) = &draft.refusal {
-                        egui::ScrollArea::vertical()
-                            .id_salt("cut-refusal")
-                            .max_height(72.)
-                            .show(ui, |ui| {
-                                ui.colored_label(ui.visuals().error_fg_color, refusal);
-                            });
-                    }
-                    let confirmed = draft
-                        .applied
-                        .as_ref()
-                        .filter(|applied| **applied == draft.typed)
-                        .and_then(|applied| numbers(applied).ok());
-                    match confirmed {
-                        Some(cut) => {
-                            ui.small(format!(
-                                "Ready: circle ({}, {}) r{} {}",
-                                cut.center_mm[0],
-                                cut.center_mm[1],
-                                cut.radius_mm,
-                                describe(cut.extent)
-                            ));
-                            if ui.add_enabled(!self.unsaved, egui::Button::new("Save cut copy…")).clicked() {
-                                match &shown.editing {
-                                    None => {
-                                        self.pending = Some(draft.request(cut))
-                                    }
-                                    // The saved identity, never the text of a
-                                    // field: the form sends back the curve the
-                                    // document told it about.
-                                    Some(_) => {
-                                        self.pending_edit = Some(draft.request(cut))
-                                    }
-                                }
-                            }
-                        }
-                        None => {
-                            ui.small("Confirm the draft numbers and end before saving a copy.");
-                        }
-                    }
-                });
-                if self.unsaved {
-                    ui.small("Saving a copy is unavailable while the document has unsaved changes: Save or Undo them first. Add cut and Apply cut change this document; the file on disk changes only on Save.");
-                }
-                preview.changes(
-                    ui,
-                    draft.version,
-                    numbers(&draft.typed).and_then(|cut| draft.subject.changes(cut)),
-                );
-                if running {
-                    ui.label("Working… Draft retained until acceptance. Cancel job in toolbar.");
                 }
             });
-        if cancel {
-            self.dismiss();
+        });
+        let parsed = numbers(&draft.typed);
+        let differs = shown.editing.as_ref().is_none_or(|editing| {
+            parsed.as_ref().is_ok_and(|c| {
+                c.center_mm != editing.center_mm
+                    || c.radius_mm != editing.radius_mm
+                    || c.extent != editing.extent
+            })
+        });
+        let valid = parsed.and_then(|cut| draft.subject.changes(cut));
+        let allowed = if editing {
+            self.can_apply
+        } else {
+            self.can_add
+        };
+        let action = panel.finish(
+            ui,
+            preview,
+            draft.version,
+            &valid,
+            allowed && differs && valid.is_ok(),
+            |ui| {
+                if let Err(error) = &valid {
+                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                } else if !differs {
+                    ui.small("These are the stored numbers and end: there is nothing to apply.");
+                }
+                message(ui, None, Some(&self.outcome));
+            },
+        );
+        match action {
+            Action::Apply => {
+                let request = EditRequest {
+                    source: draft.source.clone(),
+                    expected: draft.version,
+                    changes: valid.expect("validated fields"),
+                    destination: PathBuf::new(),
+                };
+                if editing {
+                    self.pending_apply = Some(request);
+                } else {
+                    self.pending_add = Some(request);
+                }
+            }
+            Action::Cancel => self.dismiss(),
+            Action::None => {}
         }
     }
 }

@@ -183,6 +183,13 @@ changing only the profile would invalidate the fillet. The kernel decides what f
 References must resolve against the consumed result; the transaction never picks a
 nearby edge or face. Lost or ambiguous consumed names identify their consumers.
 
+## Rename an object
+
+Use `{"kind":"rename_object","object":"<UUID>","name":"Mounting plate"}` to
+give an object a nonblank, single-line name. The object keeps its UUID. For
+parameters this invokes `rename_parameter`, including its expression updates
+and name checks. Pass the stored name without any [display number](decisions/0038-object-names.md).
+
 ## Removal and suppression
 
 `remove_object` takes an object UUID. Include every intended dependent removal

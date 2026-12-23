@@ -8,6 +8,19 @@ document's status occupy the bottom strip. Panels scroll independently. The
 remaining rectangle is the 3D viewport. A modal decision keeps the panels in
 place and disables competing actions.
 
+The first window fits the screen. Drag either panel divider to adjust its
+width. On exit, FerriteCAD remembers both widths, the window size and its
+position in the same user folder as the list of tabs. If you quit while
+maximized or in full screen, the next launch uses the last normal size and
+position with the latest panel widths. Damaged settings are replaced on
+exit. Settings from a newer version are left intact. If a display is
+disconnected, the window returns to an available screen. On systems that
+control window placement, the desktop chooses the position.
+
+On supported graphics adapters the viewport smooths outlines and sketch
+strokes with four samples per pixel. Picking uses the same pixel thresholds
+with or without smoothing.
+
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
@@ -20,8 +33,7 @@ in the viewport. Each command uses the current result of that Body, including
 at a rollback position. A later tree click takes precedence over the picture
 pick. With several bodies, select the one to change. Hover over an available
 **Fillet…**, **Chamfer…** or **Cut…** button to see the target Body. The form
-shows the same name. Bodies with matching names show the last eight characters
-of their UUIDs. If those also match, the full UUIDs appear.
+shows the same name, including the number for Bodies with matching names.
 
 For a [variable fillet](fillets-and-chamfers.md#variable-radius), add one
 edge, check **Variable radius**, pick the start vertex and choose **Use
@@ -37,6 +49,15 @@ in the tree or the form, then check their order before applying.
 
 For [**Hole…**](holes.md), select a sketch with one or more main points.
 Check the count and choose the target in the form if several bodies qualify.
+
+Operation forms open in **Actions** beside the model. Scroll the fields to see
+more options. The preview controls, message and buttons stay below the fields.
+Use Tab to move between fields. Press Enter to apply a valid change or Escape
+to cancel after closing any open menu. A draft stays with its tab when you
+switch documents. **Parameters…** opens a separate table.
+
+To keep a copy, choose **Apply** and then [**Save As…**](document-session.md).
+You can also use [CLI edit](edit-transactions.md) on a saved file.
 
 ## Preview an operation
 
@@ -64,6 +85,11 @@ press started on a panel stays with the interface. The wheel over the model
 zooms about the pointer on the camera's target plane. Over a scrollable panel
 it scrolls that panel. Resize the viewport without changing model coordinates;
 when it has no drawable area it has no picks.
+
+The light follows the camera as you orbit. The indicator in the lower left
+shows the positive world axes in the current view. A letter at the centre
+means the axis points along the line of sight. Click through the indicator
+to pick the model underneath.
 
 Perspective is the initial projection. Press O to switch between perspective
 and orthographic while retaining the apparent size, target and orientation.
@@ -118,6 +144,16 @@ Independent objects are listed separately. If the history cannot be read, the
 window gives the reason instead of inferring an order. Selection and expansion
 follow object identities within their tab. They survive a rebuild when the
 object still exists. Selecting a tree row does not highlight its geometry in reverse.
+
+Double-click a sketch or operation to edit it, or select its row and press
+Enter. For a cut, Enter opens the extrusion settings. Use **Edit Cut…** in the
+row menu for a supported circular tool. Right-click a row or use **Commands**
+(Shift+F10) for all its commands. Press F2 for **Rename…**, then Enter to apply
+or Escape to cancel. Undo restores the old name.
+
+Rows with the same name carry numbers in document order. The same numbers
+appear in forms and rebuild messages. Open **Identifiers** under the selected
+row to copy its UUID.
 
 Hover and click use the same circular search in logical screen points. A
 visible corner closer than 7 points takes priority over an edge closer than
@@ -185,7 +221,7 @@ The window checks the portal descriptors in XDG_DATA_DIRS (by default
 `/usr/local/share:/usr/share`) and looks for an executable `zenity` in PATH.
 If neither is installed, the window explains the missing chooser and opens
 a path field with the suggested directory and filename. This works for Open,
-Save As (including the first Save), edited copies, FBX and STL.
+Save As (including the first Save), FBX and STL.
 
 An installed chooser can return no file after cancellation or a startup
 failure. No operation starts. Click **Type a path…** in the status strip to

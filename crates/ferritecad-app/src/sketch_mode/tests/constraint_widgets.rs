@@ -267,86 +267,105 @@ fn focused_dimensions_freeze_during_a_job_or_handle_capture_and_resume_on_click(
             point(5., 10.),
         ),
     ] {
-        let f = fixtures::Drawing::new(curves, false);
-        let mut w = open(&f.path, Drawn::Native);
-        enter(&mut w, f.sketch, ModelEdit::Sketch);
-        let mut ui = Ui::new(&mut w);
-        click(&mut w, first_pick, false);
-        if label == "Angle" {
-            click(&mut w, point(-5., 0.), true);
-        }
-        press_rule(&mut ui, &mut w, label);
-        ui.type_value(&mut w, initial, "20");
-        let field = |w: &Window| {
-            w.creates
-                .sketch
-                .viewport
-                .value_field
-                .as_ref()
-                .expect("selected dimension")
-                .2
-                .clone()
-        };
-        let state = |w: &Window| {
-            let draft = w
-                .creates
-                .sketch
-                .viewport
-                .draft
-                .as_ref()
-                .expect("open sketch");
-            (draft.state.clone(), draft.undo.clone(), draft.redo.clone())
-        };
-        assert_eq!(field(&w), "20");
-        let before = state(&w);
-        let request = EditRequest {
-            source: f.path.clone(),
-            expected: super::window::version(&w),
-            changes: vec![],
-            destination: f.path.with_extension("copy"),
-        };
-        let (finish, wait) = std::sync::mpsc::channel();
-        w.edits
-            .start(request, |_, _, _| {
-                std::thread::spawn(move || {
-                    let _ = wait.recv();
-                })
-            })
-            .expect("start edit worker");
-        assert!(w.edits.running());
-        ui.frame(&mut w, vec![egui::Event::Text("7".into())]);
-        match label {
-            "Radius" => {
-                ui.press(&mut w, "Diameter (Ø)", false);
+        for creating in [true, false] {
+            let f = fixtures::Drawing::new(curves.clone(), false);
+            let mut w = open(&f.path, Drawn::Native);
+            enter(&mut w, f.sketch, ModelEdit::Sketch);
+            let mut ui = Ui::new(&mut w);
+            click(&mut w, first_pick, false);
+            if label == "Angle" {
+                click(&mut w, point(-5., 0.), true);
             }
-            "Diameter" => {
-                ui.press(&mut w, "Radius (R)", false);
+            press_rule(&mut ui, &mut w, label);
+            ui.type_value(&mut w, initial, "20");
+            let field = |w: &Window| {
+                w.creates
+                    .sketch
+                    .viewport
+                    .value_field
+                    .as_ref()
+                    .expect("selected dimension")
+                    .2
+                    .clone()
+            };
+            let state = |w: &Window| {
+                let draft = w
+                    .creates
+                    .sketch
+                    .viewport
+                    .draft
+                    .as_ref()
+                    .expect("open sketch");
+                (draft.state.clone(), draft.undo.clone(), draft.redo.clone())
+            };
+            assert_eq!(field(&w), "20");
+            let before = state(&w);
+            let apply = (!creating).then(|| {
+                w.sessions
+                    .begin_apply(|_, _, _| std::thread::spawn(|| {}))
+                    .expect("Apply")
+            });
+            let create = creating.then(|| {
+                crate::creates::begin_create(
+                    &mut w.creates,
+                    &mut w.input,
+                    ferritecad_jobs::NewDocument::Empty,
+                    |_, _, _| std::thread::spawn(|| {}),
+                )
+                .expect("New")
+            });
+            assert!(!input_editable(&w.creates, &w.sessions));
+            ui.frame(&mut w, vec![egui::Event::Text("7".into())]);
+            match label {
+                "Radius" => {
+                    ui.press(&mut w, "Diameter (Ø)", false);
+                }
+                "Diameter" => {
+                    ui.press(&mut w, "Radius (R)", false);
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        assert_eq!(field(&w), "20", "{label} during a job");
-        assert_eq!(state(&w), before);
-        finish.send(()).expect("release worker");
-        w.edits.stop_all();
-        ui.type_value(&mut w, "20", "13.5");
-        assert_eq!(field(&w), "13.5");
-        assert_eq!(state(&w), before);
+            assert_eq!(field(&w), "20", "{label} during a job");
+            assert_eq!(state(&w), before);
+            super::dragging::press(&mut w, handle);
+            assert!(!w.creates.sketch.viewport.gesturing());
+            super::dragging::release(&mut w);
+            if let Some(pending) = apply {
+                assert!(matches!(
+                    w.sessions
+                        .finish_apply(pending, Err(ferritecad_types::CadError::Cancelled)),
+                    crate::sessions::Edited::Failed
+                ));
+            }
+            if let Some(id) = create {
+                crate::creates::finish_create(
+                    &mut w.creates,
+                    &mut w.input,
+                    id,
+                    Err(ferritecad_types::CadError::Cancelled),
+                );
+            }
+            assert!(input_editable(&w.creates, &w.sessions));
+            ui.type_value(&mut w, "20", "13.5");
+            assert_eq!(field(&w), "13.5");
+            assert_eq!(state(&w), before);
 
-        super::dragging::press(&mut w, handle);
-        assert!(w.creates.sketch.viewport.gesturing(), "{label} handle");
-        ui.frame(&mut w, vec![egui::Event::Text("7".into())]);
-        match label {
-            "Radius" => {
-                ui.press(&mut w, "Diameter (Ø)", false);
+            super::dragging::press(&mut w, handle);
+            assert!(w.creates.sketch.viewport.gesturing(), "{label} handle");
+            ui.frame(&mut w, vec![egui::Event::Text("7".into())]);
+            match label {
+                "Radius" => {
+                    ui.press(&mut w, "Diameter (Ø)", false);
+                }
+                "Diameter" => {
+                    ui.press(&mut w, "Radius (R)", false);
+                }
+                _ => {}
             }
-            "Diameter" => {
-                ui.press(&mut w, "Radius (R)", false);
-            }
-            _ => {}
+            assert_eq!(field(&w), "13.5", "{label} during capture");
+            assert_eq!(state(&w), before);
+            super::dragging::release(&mut w);
         }
-        assert_eq!(field(&w), "13.5", "{label} during capture");
-        assert_eq!(state(&w), before);
-        super::dragging::release(&mut w);
     }
 }
 
@@ -389,22 +408,17 @@ fn pending_finish_blocks_shortcuts_and_viewport_edits_until_publication() {
 
     // An edit worker can finish while this same draft is still on screen.
     let original = version(&w);
-    let request = EditRequest {
-        source: f.path.clone(),
-        expected: original,
-        changes: vec![],
-        destination: f.path.with_extension("copy"),
-    };
-    w.edits
-        .start(request, |_, _, _| std::thread::spawn(|| {}))
-        .expect("start worker");
+    let pending = w
+        .sessions
+        .begin_apply(|_, _, _| std::thread::spawn(|| {}))
+        .expect("Apply");
     let before = snapshot(&w);
-    assert!(!input_editable(&w.creates, &w.edits, &w.sessions));
+    assert!(!input_editable(&w.creates, &w.sessions));
     super::dragging::press(&mut w, point(0., 0.));
     assert!(!w.creates.sketch.viewport.gesturing());
     super::dragging::release(&mut w);
     click(&mut w, point(-4., 3.), false);
-    let editable = input_editable(&w.creates, &w.edits, &w.sessions);
+    let editable = input_editable(&w.creates, &w.sessions);
     assert!(
         w.creates
             .sketch
@@ -412,8 +426,12 @@ fn pending_finish_blocks_shortcuts_and_viewport_edits_until_publication() {
             .take_history(&mut w.input, true, editable)
     );
     assert_eq!(snapshot(&w), before);
-    w.edits.stop_all();
-    assert!(input_editable(&w.creates, &w.edits, &w.sessions));
+    assert!(matches!(
+        w.sessions
+            .finish_apply(pending, Err(ferritecad_types::CadError::Cancelled)),
+        crate::sessions::Edited::Failed
+    ));
+    assert!(input_editable(&w.creates, &w.sessions));
     ui.key(&mut w, egui::Key::Delete);
     assert_eq!(constraint_count(&w), 0);
     ui.press(&mut w, "Undo", true);
@@ -451,7 +469,7 @@ fn pending_finish_blocks_shortcuts_and_viewport_edits_until_publication() {
     } else {
         ModifiersState::CONTROL
     };
-    let editable = input_editable(&w.creates, &w.edits, &w.sessions);
+    let editable = input_editable(&w.creates, &w.sessions);
     for (modifiers, expected) in [
         (primary, crate::DocumentCommand::Undo),
         (

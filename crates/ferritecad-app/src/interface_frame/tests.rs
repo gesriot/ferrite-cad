@@ -166,7 +166,6 @@ impl WindowFrame {
                 &w.creates,
                 &Loads::default(),
                 &exports::Exports::default(),
-                &w.edits,
                 &w.sessions,
             );
             w.creates.sketch.sweeps.set_apply(apply);
@@ -183,7 +182,6 @@ impl WindowFrame {
         let tab = w.sessions.tab();
         let available = commands::availability(
             &w.creates,
-            &w.edits,
             &w.sessions,
             &w.tabs,
             &Loads::default(),
@@ -208,10 +206,8 @@ impl WindowFrame {
             dialog_failure: None,
             sketch,
             creating: false,
-            edits: &mut w.edits,
             stl_form: None,
             can_edit: true,
-            held_back: dirty,
             document_outcome: w.sessions.outcome(),
             export: None,
             replacing: None,
@@ -329,7 +325,12 @@ impl WindowFrame {
             .map_or(Hovered::Nothing, Hovered::Definition);
         hover(&mut w.scene.hovered, snapshot, hovered);
         assert_eq!(ctx.pixels_per_point(), 2.);
-        assert!(sample.rows >= w.scene.catalogue.len() && sample.shapes > 0 && sample.vertices > 0);
+        if w.creates.sketch.operation_open() {
+            assert_eq!(sample.rows, 0, "form replaces the definitions list");
+        } else {
+            assert!(sample.rows >= w.scene.catalogue.len());
+        }
+        assert!(sample.shapes > 0 && sample.vertices > 0);
         sample.targets.retain(|p| p.x > answers.central.right());
         sample.targets.sort_by(|a, b| a.y.total_cmp(&b.y));
         sample
@@ -520,7 +521,11 @@ fn six_interface_frames_on_three_bodies() {
     let path = frame_bodies(dir.path(), 3, false).expect("three plates");
     let mut names = Vec::new();
     scenarios(&path, None, 1, false, |name, _, s| {
-        assert!(s.rows >= 3);
+        if name == "form" {
+            assert_eq!(s.rows, 0);
+        } else {
+            assert!(s.rows >= 3);
+        }
         let row = s.report();
         for key in [
             "prepare_ns",

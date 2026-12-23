@@ -23,6 +23,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             crate::EditChange::AddConstraint { constraint, .. } => Some(constraint),
             crate::EditChange::AddParameter { .. }
             | crate::EditChange::SetParameter { .. }
+            | crate::EditChange::RenameObject { .. }
             | crate::EditChange::RenameParameter { .. }
             | crate::EditChange::RemoveObject { .. }
             | crate::EditChange::SetSuppressed { .. }

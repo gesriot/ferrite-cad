@@ -61,7 +61,7 @@ fn d(w: &Window) -> &Draft {
     w.creates.sketch.viewport.draft.as_ref().expect("open form")
 }
 fn event(w: &mut Window, event: E) {
-    let editable = input_editable(&w.creates, &w.edits, &w.sessions);
+    let editable = input_editable(&w.creates, &w.sessions);
     w.creates
         .sketch
         .viewport
@@ -336,7 +336,6 @@ fn choose_file(w: &mut Window, file: &std::path::Path) -> Option<std::path::Path
         &mut w.creates,
         &w.tabs,
         &mut w.sessions,
-        &w.edits,
         &mut w.input,
         &crate::restores::Restores::default(),
         file.into(),
@@ -350,7 +349,6 @@ fn quit(w: &mut Window) -> bool {
         &w.creates,
         &crate::Loads::default(),
         &crate::exports::Exports::default(),
-        &w.edits,
         &w.input,
     )
 }

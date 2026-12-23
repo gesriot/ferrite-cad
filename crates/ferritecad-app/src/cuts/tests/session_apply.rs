@@ -2,7 +2,7 @@
 //! §30F: real egui widgets and the same predicate the window handler uses.
 use super::*;
 use crate::feature_tests::RequestFacts;
-use crate::{Loads, can_apply_cut, creates, edits, exports, sessions};
+use crate::{Loads, can_apply_cut, creates, exports, sessions};
 
 pub(crate) const OUTLINE: [[f64; 2]; 6] = [
     [-2.5, -1.25],
@@ -104,16 +104,10 @@ pub(crate) fn selected(reading: &ExtrudeEditSource, index: usize) -> CutObservat
     }
 }
 fn ready(c: &creates::Creates, s: &sessions::Sessions) -> bool {
-    can_apply_cut(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    )
+    can_apply_cut(c, &Loads::default(), &exports::Exports::default(), s)
 }
 fn tell(c: &mut creates::Creates, s: &sessions::Sessions) {
-    c.sketch.cuts.set_session(true, ready(c, s), s.dirty());
+    c.sketch.cuts.set_session(true, ready(c, s));
 }
 fn opened(path: &Path) -> sessions::Sessions {
     let mut s = sessions::Sessions::default();
@@ -153,7 +147,7 @@ pub(crate) fn typed_cut(
         click(&ctx, e, "Blind depth");
         enter_field(&ctx, e, "Depth (mm):", depth);
     }
-    click(&ctx, e, "Apply cut");
+    click(&ctx, e, "Apply");
     let request = e
         .take_apply_request()
         .expect("changed valid widget request");
@@ -163,7 +157,7 @@ pub(crate) fn draft_state(e: &crate::sketch::Editor) -> String {
     format!("{:?}", e.cuts.draft)
 }
 #[test]
-fn cut_apply_current_fields_draft_history_noop_and_add_exclusion() {
+fn cut_apply_current_fields_noop_and_add_exclusion() {
     let (_root, path, reading) = fixture(3);
     let s = opened(&path);
     let saved = selected(&reading, 0);
@@ -177,31 +171,19 @@ fn cut_apply_current_fields_draft_history_noop_and_add_exclusion() {
         frame(&ctx, e, false);
     }
     enter_field(&ctx, e, "Centre X (mm):", "7.500");
-    click(&ctx, e, "Apply cut");
+    click(&ctx, e, "Apply");
     let r = e.take_apply_request().expect("unconfirmed fields");
     assert_eq!(r.circle().center_mm[0], 7.5);
     assert_eq!(r.cut_id(), saved.feature);
     assert_eq!(r.curve_id(), saved.tool_curve);
     assert_eq!(r.expected, reading.version);
     assert_eq!(r.circle().extent, CutExtent::ThroughAll);
-    assert!(e.draft.as_ref().expect("draft").history.undo.is_empty());
-    click(&ctx, e, "Confirm draft numbers");
-    assert!(e.take_apply_request().is_none());
-    click(&ctx, e, "Undo");
     enter_field(&ctx, e, "Centre X (mm):", "7.12500");
     // Unused text is deliberately different, but the same ThroughAll intent.
     e.draft.as_mut().expect("draft").typed.depth = "unused junk".into();
-    click(&ctx, e, "Apply cut");
+    click(&ctx, e, "Apply");
     assert!(e.take_apply_request().is_none());
-    assert_eq!(e.draft.as_ref().expect("draft").history.redo.len(), 1);
     assert!(painted(&frame(&ctx, e, false), "nothing to apply"));
-    click(&ctx, e, "Redo");
-    assert_eq!(e.draft.as_ref().expect("draft").typed.center_x, "7.500");
-    click(&ctx, e, "Save cut copy…");
-    assert!(
-        e.take_edit_request().is_some(),
-        "clean copy remains available"
-    );
     e.dismiss();
     assert!(e.begin(&path, &reading, reading.cut_bodies[0].body));
     // §30I: the Add form adds through its own predicate (`can_add_cut`), never
@@ -211,12 +193,7 @@ fn cut_apply_current_fields_draft_history_noop_and_add_exclusion() {
         frame(&ctx, &mut c.sketch.cuts, false);
     }
     let out = frame(&ctx, &mut c.sketch.cuts, false);
-    assert!(painted(&out, "Confirm draft numbers"));
-    assert!(painted(&out, "Add cut"));
-    assert!(
-        !painted(&out, "Apply cut"),
-        "the Add form offers no edit Apply"
-    );
+    assert!(painted(&out, "Add circular cut"));
     assert!(c.sketch.cuts.take_apply_request().is_none());
 }
 #[test]
@@ -240,12 +217,11 @@ fn cut_apply_busy_guard_proves_idle_request_then_excludes_other_work_and_forms()
         )
         .expect("load");
     let mut ex = exports::Exports::default();
-    for mode in 0..5 {
+    for mode in 0..4 {
         loads.stop_all();
         loads = Loads::default();
         ex.stop_all();
         ex = exports::Exports::default();
-        let mut ed = edits::Edits::default();
         let mut generation = None;
         match mode {
             0 => {
@@ -270,9 +246,6 @@ fn cut_apply_busy_guard_proves_idle_request_then_excludes_other_work_and_forms()
                 )
                 .expect("export");
             }
-            3 => {
-                crate::edits::tests::start_copy(&mut ed, &path, &reading);
-            }
             _ => {
                 let form = std::mem::take(&mut c.sketch);
                 assert!(creates::open_form(
@@ -282,10 +255,10 @@ fn cut_apply_busy_guard_proves_idle_request_then_excludes_other_work_and_forms()
                 c.sketch = form;
             }
         }
-        let available = can_apply_cut(&c, &loads, &ex, &ed, &s);
+        let available = can_apply_cut(&c, &loads, &ex, &s);
         assert!(!available, "busy mode {mode}");
-        c.sketch.cuts.set_session(true, available, s.dirty());
-        click(&ctx, &mut c.sketch.cuts, "Apply cut");
+        c.sketch.cuts.set_session(true, available);
+        click(&ctx, &mut c.sketch.cuts, "Apply");
         assert!(c.sketch.cuts.take_apply_request().is_none());
         if let Some(g) = generation {
             s.cancel();
@@ -308,7 +281,7 @@ fn cut_apply_busy_guard_proves_idle_request_then_excludes_other_work_and_forms()
     assert!(!ready(&c, &sessions::Sessions::default()));
 }
 #[test]
-fn cut_apply_dirty_discovery_copy_refusals_status_and_scene_dismissal() {
+fn cut_apply_dirty_discovery_refusals_status_and_scene_dismissal() {
     let (_root, path, reading) = fixture(3);
     let original = std::fs::read(&path).expect("source");
     let mut s = opened(&path);
@@ -344,70 +317,8 @@ fn cut_apply_dirty_discovery_copy_refusals_status_and_scene_dismissal() {
     let mut c = creates::Creates::default();
     tell(&mut c, &s);
     let ctx = egui::Context::default();
-    let label = format!(
-        "Edit cut {} – {}…",
-        reading
-            .cut_features
-            .iter()
-            .find(|f| f.feature == saved.feature)
-            .expect("choice")
-            .name
-            .as_deref()
-            .unwrap_or("Unnamed cut"),
-        saved.feature
-    );
-    let mut output = None;
-    for _ in 0..3 {
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1000., 900.),
-                )),
-                ..Default::default()
-            },
-            |ui| {
-                c.sketch
-                    .cuts
-                    .choices(ui, false, Some(&current), Some(&reading))
-            },
-        );
-        out.textures_delta.clear();
-        output = Some(out);
-    }
-    let out = output.expect("frame");
-    let at = out
-        .shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == label => {
-                Some(t.visual_bounding_rect().center())
-            }
-            _ => None,
-        })
-        .expect("dirty edit button");
-    for pressed in [true, false] {
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                events: vec![
-                    egui::Event::PointerMoved(at),
-                    egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: Default::default(),
-                    },
-                ],
-                ..Default::default()
-            },
-            |ui| {
-                c.sketch
-                    .cuts
-                    .choices(ui, false, Some(&current), Some(&reading))
-            },
-        );
-        out.textures_delta.clear();
-    }
+    let id = crate::commands::press_edit(&reading, saved.feature, ferritecad_ui::ModelEdit::Cut);
+    assert!(c.sketch.cuts.begin_edit(&current, &reading, id));
     assert!(
         c.sketch.cuts.editing_saved(),
         "dirty discovery must open Edit"
@@ -425,7 +336,7 @@ fn cut_apply_dirty_discovery_copy_refusals_status_and_scene_dismissal() {
         ("31.125", "1.625"),
     ] {
         fill(&ctx, e, x, "42.375", radius, "");
-        click(&ctx, e, "Apply cut");
+        click(&ctx, e, "Apply");
         assert_eq!(
             e.take_apply_request().is_some(),
             radius != "-1" && radius != "NaN"
@@ -433,20 +344,16 @@ fn cut_apply_dirty_discovery_copy_refusals_status_and_scene_dismissal() {
         assert_eq!(e.draft.as_ref().expect("draft").typed.center_x, x);
     }
     fill(&ctx, e, "7.5", "6.375", "1.625", "");
-    click(&ctx, e, "Confirm draft numbers");
-    assert!(painted(&frame(&ctx, e, false), "unsaved changes"));
-    click(&ctx, e, "Save cut copy…");
-    assert!(e.take_edit_request().is_none());
-    click(&ctx, e, "Apply cut");
+    click(&ctx, e, "Apply");
     assert!(e.take_apply_request().is_some());
     e.set_outcome("Could not apply: protected floor UUID remains named".into());
     let out = frame(&ctx, e, false);
-    assert!(painted(&out, "Document: Could not apply"));
+    assert!(painted(&out, "Could not apply"));
     let text = out
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text().starts_with("Document:") => {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Could not apply") => {
                 Some((s.clip_rect, t.visual_bounding_rect()))
             }
             _ => None,

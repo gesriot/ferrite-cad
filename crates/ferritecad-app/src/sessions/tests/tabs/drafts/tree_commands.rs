@@ -55,7 +55,6 @@ fn an_open_extrude_form_blocks_both_parameter_deletion_routes_without_losing_its
         let epoch = navigation.epoch;
         let idle = commands::availability(
             &w.creates,
-            &w.edits,
             &w.sessions,
             &w.tabs,
             &Loads::default(),
@@ -87,7 +86,6 @@ fn an_open_extrude_form_blocks_both_parameter_deletion_routes_without_losing_its
                 source,
                 &w.scene.sketches,
                 &mut w.creates,
-                &w.edits,
                 &w.sessions,
                 &w.tabs,
                 &Loads::default(),
@@ -154,7 +152,6 @@ fn a_tree_command_rejects_each_stale_address_before_submitting_an_edit() {
             &reading,
             &w.scene.sketches,
             &mut w.creates,
-            &w.edits,
             &w.sessions,
             &w.tabs,
             &Loads::default(),
@@ -328,7 +325,6 @@ fn ask(w: &mut Window, object: ObjectId, command: Command) -> Launch {
         source,
         &w.scene.sketches,
         &mut w.creates,
-        &w.edits,
         &w.sessions,
         &w.tabs,
         &Loads::default(),
@@ -506,7 +502,6 @@ fn native_picked_face_context_suppresses_the_same_feature_as_the_tree() {
         facts,
         &w.scene.sketches,
         &mut w.creates,
-        &w.edits,
         &w.sessions,
         &w.tabs,
         &Loads::default(),
@@ -598,15 +593,12 @@ fn native_tree_deletion_refusal_confirmation_and_single_undo_publish_atomically(
         };
         let document = Document::open_read_only(current.path()).expect("accepted");
         let closure = document.dependent_closure(used_sketch).expect("closure");
+        let labels = ferritecad_document::ObjectLabels::new(&document.objects().expect("objects"));
         let expected: Vec<_> = closure
             .iter()
             .map(|id| {
                 let row = document.object(*id).expect("object").expect("exists");
-                format!(
-                    "{} · {}",
-                    row.name.as_deref().unwrap_or("Unnamed"),
-                    row.payload.kind().expect("kind").label()
-                )
+                format!("{} · {}", labels.get(*id), row.payload.display_kind())
             })
             .collect();
         let context = egui::Context::default();

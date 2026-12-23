@@ -35,7 +35,6 @@ impl Ui {
     ) -> (egui::FullOutput, commands::Chosen) {
         let available = commands::availability(
             &w.creates,
-            &w.edits,
             &w.sessions,
             &w.tabs,
             &crate::Loads::default(),
@@ -47,14 +46,12 @@ impl Ui {
             &w.creates,
             &crate::Loads::default(),
             &crate::exports::Exports::default(),
-            &w.edits,
             &w.sessions,
         );
         let fillet = crate::numeric::can_add_fillet(
             &w.creates,
             &Default::default(),
             &Default::default(),
-            &w.edits,
             &w.sessions,
         );
         w.creates.sketch.fillets.set_add(fillet);
@@ -69,10 +66,8 @@ impl Ui {
                 dialog_failure: None,
                 sketch,
                 creating,
-                edits: &mut w.edits,
                 stl_form: None,
                 can_edit: false,
-                held_back: false,
                 document_outcome: w.sessions.outcome(),
                 export: None,
                 replacing: None,

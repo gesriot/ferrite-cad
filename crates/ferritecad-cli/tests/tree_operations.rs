@@ -1188,3 +1188,39 @@ fn native_suppression_ignores_failed_profile_but_requires_a_built_predecessor() 
     }
     Ok(())
 }
+
+#[test]
+fn native_rename_preserves_every_other_object_field_and_refuses_blank_or_multiline() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("plate.fcad");
+    let renamed = root.path().join("renamed.fcad");
+    ferritecad_fixtures::write_plate(&source)?;
+    let doc = Document::open_read_only(&source)?;
+    let body = ferritecad_fixtures::feature_changes::body(&doc)?;
+    let mut objects = doc.objects()?;
+    let original = doc.content_version()?;
+    doc.close()?;
+    let change = |name: &str| EditChange::RenameObject {
+        object: body,
+        name: name.into(),
+    };
+    for invalid in ["  ", "two\nlines"] {
+        let result = edit(&source, &renamed, &[change(invalid)])?;
+        assert_eq!(result["ok"], false);
+        let message = "invalid input: enter a non-empty, single-line object name";
+        assert_eq!(
+            result["error"]["message"],
+            format!("cannot edit object {body}: {message}")
+        );
+    }
+    accepted(edit(&source, &renamed, &[change("Mounting plate")])?);
+    let after = Document::open_read_only(&renamed)?;
+    let plate = objects.iter_mut().find(|o| o.id == body).expect("Body");
+    plate.name = Some("Mounting plate".into());
+    assert_eq!(after.objects()?, objects);
+    assert_ne!(after.content_version()?, original);
+    Ok(())
+}

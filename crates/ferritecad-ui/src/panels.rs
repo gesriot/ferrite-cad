@@ -23,8 +23,6 @@ use ferritecad_viewport::{PickId, StandardView};
 pub struct Chosen {
     /// §30U: decision about this tab's unfinished form.
     pub close_form: crate::CloseFormChoice,
-    /// Cancel the edit-copy worker while it is saving a document.
-    pub cancel_edit: bool,
     /// §30R: what was pressed in the offer to reopen the last window's files.
     pub reopen: crate::ReopenChoice,
     /// §30T: what was pressed in the question asked when a file is chosen while

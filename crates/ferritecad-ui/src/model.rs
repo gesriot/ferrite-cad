@@ -50,6 +50,8 @@ pub enum ModelEdit {
     /// Change the faces, neutral plane or pull of a saved Draft.
     EditDraft,
     EditHole,
+    /// Replace the saved choice of solid pieces.
+    EditKeepSolids,
     /// Repeat features or the entire Body along a line or about an axis.
     Pattern,
     /// Reflect features or the entire Body across a datum plane.
@@ -80,6 +82,7 @@ impl ModelEdit {
             Self::EditExtrude => "Edit Extrude…",
             Self::EditRevolve => "Edit Revolve…",
             Self::Shell => "Shell…",
+            Self::EditKeepSolids => "Edit kept solids…",
             Self::EditHole => "Edit Hole…",
             Self::EditShell => "Edit Shell…",
             Self::Draft => "Draft…",
@@ -118,8 +121,11 @@ pub struct ModelRow<'a> {
 
 impl ModelRow<'_> {
     fn label(&self) -> String {
-        let prefix = if self.key.1.is_some() { "Ref: " } else { "" };
-        format!("{prefix}{} · {}", self.name, self.kind)
+        if self.name == self.kind {
+            self.name.to_owned()
+        } else {
+            format!("{} · {}", self.name, self.kind)
+        }
     }
 
     fn solids_label(&self) -> Option<String> {
@@ -198,7 +204,6 @@ fn row_fingerprint(
         (
             row.name,
             row.kind,
-            row.key.1.is_some(),
             row.depth,
             parents.contains(&row.key),
             row.solid_count,
@@ -251,6 +256,8 @@ pub fn model_panel<C: Copy>(
     mut pick: impl FnMut(ModelKey),
     commands_for: impl Fn(ModelKey) -> Vec<ModelCommand<C>>,
 ) -> Option<ModelAction<C>> {
+    const OPEN: egui::KeyboardShortcut =
+        egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter);
     ui.heading("Model");
     if rows.is_empty() {
         ui.label("No stored model objects");
@@ -261,7 +268,7 @@ pub fn model_panel<C: Copy>(
     let mut hidden = HashSet::new();
     egui::ScrollArea::vertical()
         .id_salt(("model-rows", tab))
-        .max_height((ui.available_height() * 0.60).clamp(80., 360.))
+        .max_height((ui.available_height() - 132.).max(80.))
         .show_viewport(ui, |ui, viewport| {
             let mut layout = ScrollRows::new(ui, viewport);
             let dimensions = row_sizes(ui, tab, &layout, rows, &parents);
@@ -302,10 +309,10 @@ pub fn model_panel<C: Copy>(
                     continue;
                 }
                 let indent = row.depth as f32 * INDENT;
-                let has_children = parents.contains(&row.key);
                 if !layout.place(ui, size, navigation.selected == Some(row.key), 1) {
                     continue;
                 }
+                let has_children = parents.contains(&row.key);
                 ui.push_id((tab, row.key), |ui| {
                     ui.horizontal(|ui| {
                         ui.add_space(indent);
@@ -339,7 +346,21 @@ pub fn model_panel<C: Copy>(
                         }
                         let response = ui
                             .selectable_label(navigation.selected == Some(row.key), row.label())
-                            .on_hover_text(format!("{}\n{}", row.note, row.key.0));
+                            .on_hover_text(row.note);
+                        if response.double_clicked() && navigation.selected == Some(row.key) {
+                            let commands = commands_for(row.key);
+                            if let Some(edit) = commands
+                                .iter()
+                                .find(|c| c.available.is_ok() && c.shortcuts.contains(&OPEN))
+                            {
+                                asked = Some(ModelAction {
+                                    tab,
+                                    epoch: navigation.epoch,
+                                    row: row.key,
+                                    edit: edit.command,
+                                });
+                            }
+                        }
                         if response.clicked() || response.secondary_clicked() {
                             navigation.selected = Some(row.key);
                             navigation.picture = false;
@@ -376,36 +397,51 @@ pub fn model_panel<C: Copy>(
         });
     let row = rows.iter().find(|r| Some(r.key) == navigation.selected)?;
     ui.separator();
-    ui.label(format!("{} · {}", row.name, row.kind));
-    ui.label(row.note);
-    egui::CollapsingHeader::new("UUID")
-        .id_salt((tab, row.key, "uuid"))
-        .show(ui, |ui| {
-            ui.monospace(row.key.0.to_string());
-        });
     let commands = commands_for(row.key);
-    if let Some(edit) = model_commands(ui, &commands) {
+    let keyboard = ui.is_enabled()
+        && !ui.ctx().egui_wants_keyboard_input()
+        && !egui::Popup::is_any_open(ui.ctx());
+    let mut ask = |edit| {
         asked = Some(ModelAction {
             tab,
             epoch: navigation.epoch,
             row: row.key,
             edit,
         });
-    }
-    if ui.is_enabled() && !ui.ctx().egui_wants_keyboard_input() {
+    };
+    ui.push_id((tab, navigation.epoch, row.key), |ui| {
+        let menu = ui
+            .button("Commands")
+            .on_hover_text("Show commands (Shift+F10)");
+        if keyboard && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)) {
+            egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&menu));
+        }
+        egui::Popup::menu(&menu).show(|ui| {
+            if let Some(edit) = model_commands(ui, &commands) {
+                ask(edit);
+                ui.close();
+            }
+        });
+        ui.label(row.label());
+        ui.label(row.note);
+        ui.collapsing("Identifiers", |ui| {
+            let id = row.key.0.to_string();
+            if ui.button("Copy UUID").clicked() {
+                ui.ctx().copy_text(id.clone());
+            }
+            ui.monospace(id);
+        });
+    });
+    if keyboard {
         for command in &commands {
             if command.available.is_ok()
                 && command
                     .shortcuts
                     .iter()
-                    .any(|shortcut| ui.input_mut(|input| input.consume_shortcut(shortcut)))
+                    .any(|key| ui.input_mut(|i| i.consume_shortcut(key)))
             {
-                asked = Some(ModelAction {
-                    tab,
-                    epoch: navigation.epoch,
-                    row: row.key,
-                    edit: command.command,
-                });
+                ask(command.command);
+                break;
             }
         }
     }

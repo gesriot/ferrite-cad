@@ -92,6 +92,7 @@ fn run(arguments: &[&str]) -> Answer {
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
         .env("FERRITECAD_LOG_DIR", &journal)
+        .env("FERRITECAD_TABS_DIR", home.path().join("tabs"))
         .spawn()
         .expect("the viewer is built alongside this test");
     let pid = child.id();

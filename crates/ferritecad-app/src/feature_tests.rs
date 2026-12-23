@@ -45,6 +45,7 @@ impl RequestFacts for EditRequest {
                 } => Some((*object, *body, feature)),
                 EditChange::AddParameter { .. }
                 | EditChange::SetParameter { .. }
+                | EditChange::RenameObject { .. }
                 | EditChange::RenameParameter { .. }
                 | EditChange::RemoveObject { .. }
                 | EditChange::SetSuppressed { .. }
@@ -121,6 +122,7 @@ impl RequestFacts for EditRequest {
                 EditChange::AddSketch { sketch, .. } => Some(&sketch.curves[0].geometry),
                 EditChange::AddParameter { .. }
                 | EditChange::SetParameter { .. }
+                | EditChange::RenameObject { .. }
                 | EditChange::RenameParameter { .. }
                 | EditChange::RemoveObject { .. }
                 | EditChange::SetSuppressed { .. }
@@ -183,6 +185,7 @@ impl RequestFacts for EditRequest {
                 EditChange::AddFeature { .. }
                 | EditChange::AddParameter { .. }
                 | EditChange::SetParameter { .. }
+                | EditChange::RenameObject { .. }
                 | EditChange::RenameParameter { .. }
                 | EditChange::RemoveObject { .. }
                 | EditChange::SetSuppressed { .. }
@@ -245,6 +248,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddFeature { object, .. } => Some(*object),
                 EditChange::AddParameter { .. }
                 | EditChange::SetParameter { .. }
+                | EditChange::RenameObject { .. }
                 | EditChange::RenameParameter { .. }
                 | EditChange::RemoveObject { .. }
                 | EditChange::SetSuppressed { .. }
@@ -296,6 +300,7 @@ impl RequestFacts for EditRequest {
                 EditChange::AddSketch { sketch, .. } => Some(sketch.curves[0].id),
                 EditChange::AddParameter { .. }
                 | EditChange::SetParameter { .. }
+                | EditChange::RenameObject { .. }
                 | EditChange::RenameParameter { .. }
                 | EditChange::RemoveObject { .. }
                 | EditChange::SetSuppressed { .. }

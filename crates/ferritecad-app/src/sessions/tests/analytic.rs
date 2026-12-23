@@ -398,7 +398,7 @@ fn analytic_gate(
     let peer1 = root.join("peer-height.fcad");
     let peer2 = root.join("peer-geometry.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &feature.to_string(),
             "extrude_distance",
             &numbers.height.to_string(),
@@ -1239,6 +1239,7 @@ fn requested_circles(
                     } if *curve == id => Some(([center.x, center.y], *radius)),
                     ferritecad_document::EditChange::AddParameter { .. }
                     | ferritecad_document::EditChange::SetParameter { .. }
+                    | ferritecad_document::EditChange::RenameObject { .. }
                     | ferritecad_document::EditChange::RenameParameter { .. }
                     | ferritecad_document::EditChange::RemoveObject { .. }
                     | ferritecad_document::EditChange::SetSuppressed { .. }

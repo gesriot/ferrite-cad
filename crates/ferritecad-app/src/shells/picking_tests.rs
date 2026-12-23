@@ -139,7 +139,7 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
     assert!(
         !text(&ui.settle(&mut w)).contains(&"this face meaning is already in the list".to_owned())
     );
-    let req = request(&mut w, &mut ui, "Add shell");
+    let req = request(&mut w, &mut ui, "Apply");
     let [
         EditChange::AddFeature {
             feature: FeatureAddition::Shell { faces, .. },

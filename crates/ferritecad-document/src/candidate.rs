@@ -180,6 +180,20 @@ impl Candidate {
         Ok(ids)
     }
 
+    pub(crate) fn rename_object(&mut self, id: ObjectId, name: &str) -> Result<()> {
+        let row = self.edit(id)?;
+        if matches!(row.payload, ObjectPayload::Parameter(_)) {
+            return self.rename(id, name);
+        }
+        if name.trim().is_empty() || name.contains(char::is_control) {
+            return Err(CadError::input(
+                "enter a non-empty, single-line object name",
+            ));
+        }
+        row.name = Some(name.to_owned());
+        Ok(())
+    }
+
     pub(crate) fn rename(&mut self, id: ObjectId, name: &str) -> Result<()> {
         self.check_name(id, name)?;
         let p = self.parameter_mut(id)?;
@@ -403,7 +417,7 @@ impl Candidate {
                     (&o.payload, o.suppressed),
                 )?;
             } else {
-                writer.update_payload(o.id, &o.payload, o.suppressed)?;
+                writer.update_object(o.id, o.name.as_deref(), &o.payload, o.suppressed)?;
             }
         }
         for edge in old.difference(&new) {

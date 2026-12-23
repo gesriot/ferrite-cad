@@ -8,7 +8,17 @@ use ferritecad_document::{
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::ObjectId;
-use request::{Draft, End, object_label};
+use request::{Draft, End};
+
+fn object_label(source: &Source, object: &ObjectRecord) -> String {
+    let kind = object.payload.display_kind();
+    let name = source.object_name(object.id);
+    if name == kind && object.name.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        kind.to_owned()
+    } else {
+        format!("{kind} '{name}'")
+    }
+}
 pub(crate) use request::{Kind, SavedNumber};
 use std::path::{Path, PathBuf};
 
@@ -20,7 +30,7 @@ pub(crate) fn available(source: &Source, object: &ObjectRecord) -> Result<(), St
     {
         Some((_, reason)) => Err(format!(
             "{} gives no profile: {reason}",
-            object_label(object)
+            object_label(source, object)
         )),
         None => Ok(()),
     }
@@ -44,7 +54,7 @@ pub(crate) fn edit_available(source: &Source, object: &ObjectRecord) -> Result<(
         .ok_or("The profile is no longer in the document.")?;
     Err(format!(
         "Repair {} with Edit sketch first: it has no accepted drawing.",
-        object_label(profile)
+        object_label(source, profile)
     ))
 }
 
@@ -81,19 +91,6 @@ impl Editor {
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
-    pub(crate) fn preview(
-        &self,
-    ) -> Option<ferritecad_types::Result<crate::sessions::preview::Request>> {
-        let form = self.form.as_ref()?;
-        Some(
-            form.draft
-                .changes(&form.objects)
-                .map(|changes| crate::sessions::preview::Request {
-                    expected: form.version,
-                    changes,
-                }),
-        )
-    }
     pub(crate) fn take_request(&mut self) -> Option<EditRequest> {
         self.pending.take()
     }
@@ -129,8 +126,8 @@ impl Editor {
                     .find(|o| o.id == target.previous_feature)?;
                 Some(Body {
                     id: body.id,
-                    label: object_label(body),
-                    inserted_after: format!("Inserted after {}", object_label(shown)),
+                    label: object_label(source, body),
+                    inserted_after: format!("Inserted after {}", object_label(source, shown)),
                 })
             })
             .collect();
@@ -142,11 +139,7 @@ impl Editor {
             heading: if kind == Kind::Loft {
                 kind.label().into()
             } else {
-                format!(
-                    "{} {}",
-                    kind.label(),
-                    object.name.as_deref().unwrap_or("Unnamed")
-                )
+                format!("{} {}", kind.label(), source.object_name(object.id))
             },
             has_spline: request::has_spline(presentation),
             axes: if kind == Kind::Loft {
@@ -189,7 +182,7 @@ impl Editor {
                 return false;
             };
             (
-                Some(format!("Profile: {}", object_label(profile))),
+                Some(format!("Profile: {}", object_label(source, profile))),
                 request::axes(presentation),
                 request::has_spline(presentation),
             )
@@ -197,13 +190,13 @@ impl Editor {
         let body = row
             .1
             .and_then(find)
-            .map(object_label)
+            .map(|o| object_label(source, o))
             .unwrap_or_else(|| "None".into());
         self.form = Some(Form {
             path: path.to_owned(),
             version: source.version,
             objects: Vec::new(),
-            heading: format!("Edit {}", object_label(object)),
+            heading: format!("Edit {}", object_label(source, object)),
             profiles: loft::choices(source, draft.kind),
             links: Some((profile, format!("Body: {body}"))),
             axes,
@@ -220,12 +213,11 @@ impl Editor {
         ui: &mut egui::Ui,
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
+        preview: &mut crate::sketch::Preview,
     ) {
         let Some(form) = &mut self.form else { return };
-        ui.heading(&form.heading);
-        let mut requested = None;
-        let mut cancel = false;
-        ui.add_enabled_ui(!running, |ui| {
+        use crate::operation::{Action, Panel, message};
+        let panel = Panel::fields(ui, &form.heading, running, |ui| {
             let draft = &mut form.draft;
             if let Some((profile, body)) = &form.links {
                 if let Some(profile) = profile {
@@ -404,32 +396,41 @@ impl Editor {
                     ui.label(format!("The saved choice of {count} {noun} is kept."));
                 }
             }
-            let changes = saved.map(|_| draft.changes(&form.objects));
-            let unchanged = matches!(&changes, Some(Ok(changes)) if changes.is_empty());
-            if unchanged {
-                ui.label(format!(
-                    "The form matches the saved {}: there is nothing to apply.",
-                    draft.kind.label()
-                ));
-            }
-            #[cfg(test)]
-            crate::interface_frame::tests::reveal(ui, "sweep actions");
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(self.can_apply && !unchanged, egui::Button::new("Apply"))
-                    .clicked()
-                {
-                    requested = Some(changes.unwrap_or_else(|| draft.changes(&form.objects)));
-                }
-                cancel = ui.button("Cancel").clicked();
-            });
         });
-        ui.label(&form.problem);
-        outcome.draw(ui, "");
-        if let Some(changes) = requested {
-            match changes {
+        let changes = form.draft.changes(&form.objects);
+        let unchanged = matches!(&changes, Ok(c) if c.is_empty());
+        if changes.is_ok() {
+            form.problem.clear();
+        }
+        #[cfg(test)]
+        crate::interface_frame::tests::reveal(ui, "sweep actions");
+        let action = panel.finish(
+            ui,
+            preview,
+            form.version,
+            &changes,
+            self.can_apply && !unchanged,
+            |ui| {
+                if unchanged {
+                    ui.small(format!(
+                        "The form matches the saved {}: there is nothing to apply.",
+                        form.draft.kind.label()
+                    ));
+                }
+                let problem = (!form.problem.is_empty()).then_some(form.problem.as_str());
+                if problem.is_none()
+                    && let Err(error) = &changes
+                {
+                    ui.label(format!("Preview unavailable: {error}"));
+                }
+                message(ui, problem, Some(&outcome));
+            },
+        );
+        match action {
+            Action::Apply => match changes {
                 Ok(changes) => {
                     form.problem.clear();
+
                     self.pending = Some(EditRequest {
                         source: form.path.clone(),
                         expected: form.version,
@@ -438,10 +439,9 @@ impl Editor {
                     });
                 }
                 Err(error) => form.problem = error.to_string(),
-            }
-        }
-        if cancel {
-            *self = Self::default();
+            },
+            Action::Cancel => *self = Self::default(),
+            Action::None => {}
         }
     }
 }

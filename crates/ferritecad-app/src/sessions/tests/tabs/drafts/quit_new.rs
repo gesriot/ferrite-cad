@@ -26,7 +26,6 @@ impl Window {
             &mut self.tabs,
             &mut self.sessions,
             &mut self.creates,
-            &mut self.edits,
             &Loads::default(),
             &Exports::default(),
             &mut self.input,
@@ -816,7 +815,6 @@ fn idle_new_transition_checks_foreground_and_gestures_before_taking_any_form() {
         &w.creates,
         &loads,
         &Exports::default(),
-        &w.edits,
         &w.input
     ));
     loads.stop_all();
@@ -970,7 +968,7 @@ fn compare_new_outputs(root: &Path) {
     let reading = crate::sketch_facts::read(&origin).expect("origin");
     let peer = peer_root.path().join("edited.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &reading,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,

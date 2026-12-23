@@ -4,9 +4,7 @@
 use super::*;
 use crate::cuts::tests::add_session::{dirty, opened};
 use crate::feature_tests::RequestFacts;
-use crate::{
-    Loads, can_add_chamfer, can_apply_chamfer_distance, creates, edits, exports, sessions,
-};
+use crate::{Loads, can_add_chamfer, can_apply_chamfer_distance, creates, exports, sessions};
 
 /// The awkward free plate of §30G's gates with no edge feature yet: reversed
 /// rowids/ordinals, every name `same`, moved capability rowids, an optional
@@ -15,23 +13,11 @@ pub(crate) fn plate() -> (tempfile::TempDir, PathBuf, ExtrudeEditSource) {
     crate::fillets::tests::session_apply::fixture(0)
 }
 fn ready(c: &creates::Creates, s: &sessions::Sessions) -> bool {
-    can_add_chamfer(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    )
+    can_add_chamfer(c, &Loads::default(), &exports::Exports::default(), s)
 }
 fn tell(c: &mut creates::Creates, s: &sessions::Sessions) {
-    let apply = can_apply_chamfer_distance(
-        c,
-        &Loads::default(),
-        &exports::Exports::default(),
-        &edits::Edits::default(),
-        s,
-    );
-    c.sketch.chamfers.set_session(true, apply, s.dirty());
+    let apply = can_apply_chamfer_distance(c, &Loads::default(), &exports::Exports::default(), s);
+    c.sketch.chamfers.set_session(true, apply);
     c.sketch.chamfers.set_add(ready(c, s));
 }
 fn settle(ctx: &egui::Context, e: &mut Editor) {
@@ -41,9 +27,6 @@ fn settle(ctx: &egui::Context, e: &mut Editor) {
 }
 fn typed(e: &Editor) -> Typed {
     e.draft.as_ref().expect("draft").typed.clone()
-}
-fn history(e: &Editor) -> History<Typed> {
-    e.draft.as_ref().expect("draft").history.clone()
 }
 // Supply the fixture's declared meaning as the scene selection, then exercise
 // the real Add selected edge button. Native viewport coverage lives separately.
@@ -82,20 +65,106 @@ pub(crate) fn typed_add(
     let (_, corner, label) = corner_at(e, at);
     click(&ctx, e, &label);
     distance(&ctx, e, distance_text);
-    click(&ctx, e, "Add chamfer");
+    click(&ctx, e, "Apply");
     let request = e.take_add_request().expect("valid widget Add request");
     assert_eq!(request.chamfer().edges[0].meaning, corner.reference.meaning);
-    assert!(e.take_request().is_none(), "Add is not the copy");
-    assert!(!history(e).can_undo(), "Add confirmed nothing");
     (c.sketch, request)
 }
-/// The Add form's whole draft (corner, distance text, request history, refusal).
+/// The Add form's whole draft (corner, distance text, refusal).
 pub(crate) fn add_draft_state(e: &crate::sketch::Editor) -> String {
     format!("{:?}", e.chamfers.draft)
 }
 
 #[test]
-fn add_chamfer_reads_current_fields_request_history_stays_separate_and_copy_is_clean_only() {
+fn enter_activates_the_focused_control_and_only_submits_from_text_or_no_focus() {
+    use egui::{Event, Key};
+    let (_root, path, reading) = plate();
+    let session = opened(&path);
+    for target in [
+        "Cancel",
+        "Remove edge",
+        "Preview",
+        "Toolbar",
+        "1.0625",
+        "unfocused",
+    ] {
+        let (mut editor, _) = typed_add(&path, &reading, &session, [-4.5, 15.5], "1.0625");
+        let ctx = egui::Context::default();
+        let mut toolbar = false;
+        let mut draw = |key: Option<Key>| {
+            let events = key
+                .into_iter()
+                .flat_map(|key| {
+                    [true, false].map(|pressed| Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                })
+                .collect();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(300., 768.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    toolbar |= ui.button("Toolbar").clicked();
+                    editor.chamfers.draw(ui, false, &mut editor.preview);
+                },
+            );
+            out.textures_delta.clear();
+            out
+        };
+        draw(None);
+        let out = draw(None);
+        if target == "unfocused" {
+            assert!(!ctx.egui_wants_keyboard_input());
+        } else {
+            let point = find(&out, target).expect("visible form control");
+            let focused = || {
+                ctx.memory(|m| m.focused())
+                    .and_then(|id| ctx.read_response(id))
+                    .is_some_and(|r| r.rect.contains(point))
+            };
+            for _ in 0..12 {
+                draw(Some(Key::Tab));
+                if focused() {
+                    break;
+                }
+            }
+            assert!(focused(), "Tab did not reach {target}");
+        }
+        draw(Some(Key::Enter));
+        let applied = editor.chamfers.take_add_request().is_some();
+        assert_eq!(
+            applied,
+            matches!(target, "1.0625" | "unfocused"),
+            "{target}"
+        );
+        assert_eq!(toolbar, target == "Toolbar");
+        assert_eq!(editor.chamfers.draft.is_none(), target == "Cancel");
+        if target != "Cancel" {
+            assert_eq!(
+                typed(&editor.chamfers).edges.is_empty(),
+                target == "Remove edge"
+            );
+            assert_eq!(
+                editor.take_preview(true).is_some(),
+                !matches!(target, "Preview" | "Remove edge"),
+                "{target}"
+            );
+        }
+    }
+}
+
+#[test]
+fn add_chamfer_reads_the_current_fields_on_clean_and_dirty_documents() {
     let (_root, path, reading) = plate();
     let mut s = opened(&path);
     let body = reading.chamfer_bodies[0].body;
@@ -106,13 +175,7 @@ fn add_chamfer_reads_current_fields_request_history_stays_separate_and_copy_is_c
     assert!(c.busy(), "New and Open still wait for this form");
     assert!(ready(&c, &s), "the Add form must not block its own Add");
     assert!(
-        !can_apply_chamfer_distance(
-            &c,
-            &Loads::default(),
-            &exports::Exports::default(),
-            &edits::Edits::default(),
-            &s
-        ),
+        !can_apply_chamfer_distance(&c, &Loads::default(), &exports::Exports::default(), &s),
         "the distance edit's Apply never serves the Add form"
     );
     let ctx = egui::Context::default();
@@ -121,28 +184,18 @@ fn add_chamfer_reads_current_fields_request_history_stays_separate_and_copy_is_c
     let e = &mut c.sketch.chamfers;
     settle(&ctx, e);
     let out = frame(&ctx, e, false);
-    for label in [
-        "Add chamfer",
-        "Confirm draft edge and distance",
-        "Undo request",
-        "Redo request",
-        "Chamfer selected edges",
-        "This document changes with Add chamfer",
-    ] {
+    for label in ["Apply", "Preview", "Cancel", "Chamfer selected edges"] {
         assert!(painted(&out, label), "{label}");
     }
-    assert!(!painted(&out, "Apply distance"), "no distance Apply here");
-    assert!(!painted(&out, "Apply chamfer"), "renamed");
-    assert!(!painted(&out, "new copy"), "the window title is not a copy");
     let (_, corner, label) = corner_at(e, [-4.5, 15.5]);
     click(&ctx, e, &label);
     distance(&ctx, e, "1.06250");
-    click(&ctx, e, "Add chamfer");
+    click(&ctx, e, "Apply");
     assert!(e.take_add_request().is_none(), "disabled asked");
     // The window says what it computes: one press, one request, nothing confirmed.
     tell(&mut c, &s);
     let e = &mut c.sketch.chamfers;
-    click(&ctx, e, "Add chamfer");
+    click(&ctx, e, "Apply");
     let request = e.take_add_request().expect("unconfirmed current fields");
     assert!(e.take_add_request().is_none(), "one press, one request");
     assert_eq!(request.addition().1, body);
@@ -151,52 +204,24 @@ fn add_chamfer_reads_current_fields_request_history_stays_separate_and_copy_is_c
     assert_eq!(request.chamfer().edges[0].meaning.producer, base);
     assert_eq!(request.chamfer().edges[0].meaning, corner.reference.meaning);
     assert_eq!(request.chamfer().distance_mm, 1.0625);
-    assert!(!history(e).can_undo(), "Add confirmed nothing");
-    assert!(e.take_request().is_none() && e.take_apply_request().is_none());
-    // Confirm records the request in the form's own history only.
-    let first = typed(e);
-    click(&ctx, e, "Confirm draft edge and distance");
-    assert!(e.take_add_request().is_none() && e.take_request().is_none());
-    assert_eq!(history(e).states.len(), 2);
+    assert!(e.take_apply_request().is_none());
     click(&ctx, e, "Remove edge");
     let (_, _, other) = corner_at(e, [33., 3.25]);
     click(&ctx, e, &other);
     distance(&ctx, e, "2.5");
-    click(&ctx, e, "Confirm draft edge and distance");
-    let second = typed(e);
-    assert_eq!(history(e).states.len(), 3);
-    // Undo/Redo request move the fields, never the model or the window.
-    click(&ctx, e, "Undo request");
-    assert_eq!(typed(e), first);
-    assert_eq!(typed(e).edges.len(), 1);
-    assert!(e.take_add_request().is_none());
-    click(&ctx, e, "Redo request");
-    assert_eq!(typed(e), second);
-    click(&ctx, e, "Undo request");
-    // Add after a request Undo reads the restored fields and keeps the Redo.
-    click(&ctx, e, "Add chamfer");
+    click(&ctx, e, "Apply");
     assert_eq!(
         e.take_add_request()
-            .expect("restored fields")
+            .expect("changed edge")
             .chamfer()
             .distance_mm,
-        1.0625
+        2.5
     );
-    assert!(history(e).can_redo(), "Add kept the request Redo");
-    // A clean document keeps the copy workflow for the confirmed request.
-    click(&ctx, e, "Save chamfer copy…");
-    assert_eq!(
-        e.take_request().expect("clean copy").chamfer().distance_mm,
-        1.0625
-    );
-    // Dirty: copy disabled with words, Add still adds.
+    assert_eq!(typed(e).edges.len(), 1);
     dirty(&mut s, base);
     tell(&mut c, &s);
     let e = &mut c.sketch.chamfers;
-    assert!(painted(&frame(&ctx, e, false), "unsaved changes"));
-    click(&ctx, e, "Save chamfer copy…");
-    assert!(e.take_request().is_none(), "a dirty copy asked");
-    click(&ctx, e, "Add chamfer");
+    click(&ctx, e, "Apply");
     assert!(
         e.take_add_request().is_some(),
         "Add works on a dirty document"
@@ -214,12 +239,11 @@ fn add_chamfer_busy_guard_proves_idle_request_then_excludes_other_work_and_forms
     settle(&ctx, &mut c.sketch.chamfers);
     let mut ex = exports::Exports::default();
     let mut loads = Loads::default();
-    for mode in 0..5 {
+    for mode in 0..4 {
         loads.stop_all();
         loads = Loads::default();
         ex.stop_all();
         ex = exports::Exports::default();
-        let mut ed = edits::Edits::default();
         let mut generation = None;
         match mode {
             0 => {
@@ -242,9 +266,6 @@ fn add_chamfer_busy_guard_proves_idle_request_then_excludes_other_work_and_forms
                 )
                 .expect("export");
             }
-            3 => {
-                crate::edits::tests::start_copy(&mut ed, &path, &reading);
-            }
             _ => {
                 let form = std::mem::take(&mut c.sketch);
                 assert!(creates::open_form(
@@ -254,10 +275,10 @@ fn add_chamfer_busy_guard_proves_idle_request_then_excludes_other_work_and_forms
                 c.sketch = form;
             }
         }
-        let available = can_add_chamfer(&c, &loads, &ex, &ed, &s);
+        let available = can_add_chamfer(&c, &loads, &ex, &s);
         assert!(!available, "busy mode {mode}");
         c.sketch.chamfers.set_add(available);
-        click(&ctx, &mut c.sketch.chamfers, "Add chamfer");
+        click(&ctx, &mut c.sketch.chamfers, "Apply");
         assert!(
             c.sketch.chamfers.take_add_request().is_none(),
             "mode {mode}"
@@ -276,7 +297,7 @@ fn add_chamfer_busy_guard_proves_idle_request_then_excludes_other_work_and_forms
     for _ in 0..3 {
         frame(&ctx, e, true);
     }
-    let at = find(&frame(&ctx, e, true), "Add chamfer").expect("Add chamfer painted while running");
+    let at = find(&frame(&ctx, e, true), "Apply").expect("Add chamfer painted while running");
     press(&ctx, e, at, true);
     assert!(e.take_add_request().is_none(), "a running form asked");
     // Another editor's form, no session, a closed form: never Add.
@@ -310,7 +331,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
     // the form is on the accepted snapshot, not the user's file.
     for (session_idle, opens) in [(false, false), (true, true)] {
         let mut c = creates::Creates::default();
-        c.sketch.chamfers.set_session(session_idle, false, true);
+        c.sketch.chamfers.set_session(session_idle, false);
         let ctx = egui::Context::default();
         let draw = |c: &mut creates::Creates, events: Vec<egui::Event>| {
             let mut out = ctx.run_ui(
@@ -371,7 +392,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
     settle(&ctx, e);
     // No corner, not a number, below 0.001 mm, beyond the shorter side less
     // 0.01 mm (12.25 − 0.01): the draft stays, nothing is clamped or asked.
-    click(&ctx, e, "Add chamfer");
+    click(&ctx, e, "Apply");
     assert!(e.take_add_request().is_none(), "no corner");
     let (_, _, at) = corner_at(e, [-4.5, 3.25]);
     click(&ctx, e, &at);
@@ -380,7 +401,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
         let (text, why) = ("banana", "finite");
         distance(&ctx, e, text);
         let out = frame(&ctx, e, false);
-        click(&ctx, e, "Add chamfer");
+        click(&ctx, e, "Apply");
         assert!(e.take_add_request().is_none(), "{text}");
         assert_eq!(typed(e).distance, text);
         assert_eq!(typed(e).edges.len(), 1);
@@ -395,7 +416,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
         assert!(painted(&out, &shown), "the reason is shown in the form");
     }
     distance(&ctx, e, "12.24");
-    click(&ctx, e, "Add chamfer");
+    click(&ctx, e, "Apply");
     assert_eq!(
         e.take_add_request()
             .expect("the bound itself")
@@ -405,7 +426,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
     );
     for text in ["0.0005", "12.2401"] {
         distance(&ctx, e, text);
-        click(&ctx, e, "Add chamfer");
+        click(&ctx, e, "Apply");
         assert!(
             e.take_add_request().is_some(),
             "the evaluator judges geometric bounds"
@@ -418,7 +439,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text().starts_with("Document: Could not apply") => {
+            egui::Shape::Text(t) if t.galley.text().starts_with("Could not apply") => {
                 Some((s.clip_rect, t.visual_bounding_rect()))
             }
             _ => None,

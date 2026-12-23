@@ -239,7 +239,7 @@ fn matrix() {
         assert_eq!(s.name().as_deref(), Some("Untitled"));
         assert_eq!(s.title(), "*Untitled – FerriteCAD");
         let private = s.private_directory().expect("private").to_path_buf();
-        assert_eq!(shown_as(&private.join("v0.fcad")), "Untitled");
+        assert_eq!(s.name().as_deref(), Some("Untitled"));
         let created = s.export_path().expect("current");
 
         // The same model as the command line's, under the new-identity bijection.
@@ -435,7 +435,7 @@ fn the_first_save_names_the_document_and_only_then_continues_once() {
     assert!(s.untitled() && s.dirty() && s.can_save() && s.can_save_as());
     assert_eq!(s.title(), "*Untitled – FerriteCAD");
     let private = s.private_directory().expect("private").to_path_buf();
-    assert_eq!(shown_as(&private.join("v0.fcad")), "Untitled");
+    assert_eq!(s.name().as_deref(), Some("Untitled"));
     assert_eq!(
         s.suggestion().expect("suggestion"),
         PathBuf::from(".").join("Untitled")
@@ -505,10 +505,7 @@ fn the_first_save_names_the_document_and_only_then_continues_once() {
     assert_eq!(s.logical_path(), Some(file.as_path()));
     assert!(!s.untitled() && !s.dirty());
     assert_eq!(s.title(), "first.fcad – FerriteCAD");
-    assert_eq!(
-        shown_as(&private.join("v0.fcad")),
-        file.display().to_string()
-    );
+    assert_eq!(s.suggestion(), Some(file.clone()));
     assert_eq!(s.replacing(None), Replace::Go);
     s.stop_all();
 }
@@ -593,7 +590,7 @@ fn compare_gui(root: &Path) {
     let reading = crate::sketch_facts::read(&base).expect("base");
     let edited = peer.join("edited.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &reading,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,

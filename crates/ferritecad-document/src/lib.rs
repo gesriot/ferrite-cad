@@ -104,7 +104,7 @@ pub use sketch_constraints::{
 
 pub use height_edit::validate_extrude_distance;
 
-pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow};
+pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels};
 
 #[cfg(test)]
 mod test_changes;

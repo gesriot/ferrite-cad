@@ -2,8 +2,8 @@
 //! Presentation of a rejected candidate. Never infer acceptance from diagnostic text.
 use super::{FailedFeature, RebuildRefusal, RebuildReport};
 use ferritecad_document::{
-    Document, EndCondition, ObjectPayload as Payload, ObjectRecord, PatternTransform,
-    RevolveExtent, SketchUnits, SolidOperation,
+    Document, EndCondition, ObjectLabels, ObjectPayload as Payload, ObjectRecord, PatternTransform,
+    RevolveExtent, SketchUnits,
 };
 use ferritecad_types::{CadError, ObjectId};
 
@@ -52,45 +52,24 @@ impl RebuildReport {
     /// Describe a failed rebuild using the candidate's names and display units.
     /// The text report and the edit clients use this same projection.
     pub fn summary(&self, objects: &[ObjectRecord], units: SketchUnits) -> String {
-        Candidate { objects, units }.message(self)
+        Candidate {
+            objects,
+            units,
+            labels: ObjectLabels::new(objects),
+        }
+        .message(self)
     }
 }
 
 struct Candidate<'a> {
+    labels: ObjectLabels,
     objects: &'a [ObjectRecord],
     units: SketchUnits,
 }
 
-fn kind(payload: &Payload) -> &str {
-    match payload {
-        Payload::Extrude(e) if e.operation == SolidOperation::Cut => "Cut",
-        _ => payload.kind().expect("decoded object kind").label(),
-    }
-}
-
-fn label(o: &ObjectRecord) -> &str {
-    o.name
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| kind(&o.payload))
-}
-
 impl Candidate<'_> {
     fn name(&self, id: ObjectId) -> String {
-        let Some(o) = self.objects.iter().find(|o| o.id == id) else {
-            return "missing input".into();
-        };
-        let name = label(o);
-        let mut same = self.objects.iter().filter(|other| label(other) == name);
-        if same.clone().nth(1).is_some() {
-            // Rank among all homonyms, even if only one of them failed.
-            let i = same
-                .position(|other| other.id == id)
-                .expect("includes itself");
-            format!("{} #{}", name.replace(['\n', '\r'], " "), i + 1)
-        } else {
-            name.replace(['\n', '\r'], " ")
-        }
+        self.labels.get(id).to_owned()
     }
 
     fn message(&self, report: &RebuildReport) -> String {
@@ -126,7 +105,7 @@ impl Candidate<'_> {
             return f.message.clone();
         }
         let mut name = self.name(f.id);
-        let operation = kind(&o.payload);
+        let operation = o.payload.display_kind();
         if !name.starts_with(operation) {
             name = format!("{operation} ‘{name}’");
         }
@@ -342,7 +321,7 @@ impl Candidate<'_> {
         ] {
             reason = reason.strip_prefix(prefix).unwrap_or(reason);
         }
-        let prefix = format!("{} {} ", kind(&o.payload), o.id);
+        let prefix = format!("{} {} ", o.payload.display_kind(), o.id);
         reason = reason.strip_prefix(&prefix).unwrap_or(reason);
         // Unknown bridge diagnostics and persistent identifiers belong in Details.
         if reason.contains("Open CASCADE")

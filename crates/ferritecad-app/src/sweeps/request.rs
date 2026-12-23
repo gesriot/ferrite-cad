@@ -475,15 +475,6 @@ impl Draft {
     }
 }
 
-pub(super) fn object_label(object: &ObjectRecord) -> String {
-    let kind = object.payload.kind().expect("catalogued object has a kind");
-    format!(
-        "{} '{}'",
-        kind.label(),
-        object.name.as_deref().unwrap_or("Unnamed")
-    )
-}
-
 pub(super) fn has_spline(presentation: &SketchPresentation) -> bool {
     presentation
         .curves()

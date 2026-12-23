@@ -10,7 +10,6 @@ impl Window {
             &mut self.tabs,
             &self.sessions,
             &mut self.creates,
-            &self.edits,
             &Loads::default(),
             &Exports::default(),
             &self.input,
@@ -343,7 +342,6 @@ fn close_decisions_are_once_only_and_address_the_tab_attempt_and_snapshot() {
         &w.creates,
         &Loads::default(),
         &Exports::default(),
-        &w.edits,
         &w.input,
     ));
     let mut other = Sessions::default();
@@ -869,7 +867,7 @@ pub(super) fn compare_close(root: &Path) {
     let reading = crate::sketch_facts::read(&source).expect("source");
     let peer = work.path().join("peer.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &ferritecad_fixtures::expression_slot(
                 &reading,
                 ferritecad_document::ExpressionSlot::ExtrudeDistance,
@@ -973,7 +971,6 @@ fn close_request_preserves_foreground_work_and_gesture_holds() {
             &mut w.tabs,
             &w.sessions,
             &mut w.creates,
-            &w.edits,
             loads,
             exports,
             &w.input,
@@ -1040,12 +1037,17 @@ fn close_request_preserves_foreground_work_and_gesture_holds() {
     assert!(request(&mut w, &loads, &exports).is_none());
     w.answer_new(ferritecad_ui::NewChoice::Cancel);
     kept(&w);
-    let source = w.sessions.export_path().expect("source");
-    let reading = crate::sketch_facts::read(&source).expect("reading");
-    crate::edits::tests::start_copy(&mut w.edits, &source, &reading);
+    let pending = w
+        .sessions
+        .begin_apply(|_, _, _| std::thread::spawn(|| {}))
+        .expect("Apply");
     assert!(request(&mut w, &loads, &exports).is_none());
     kept(&w);
-    w.edits.stop_all();
+    assert!(matches!(
+        w.sessions
+            .finish_apply(pending, Err(ferritecad_types::CadError::Cancelled)),
+        crate::sessions::Edited::Failed
+    ));
     w.input
         .handle(ViewportEvent::PointerMoved { x: 10., y: 10. }, false);
     w.input

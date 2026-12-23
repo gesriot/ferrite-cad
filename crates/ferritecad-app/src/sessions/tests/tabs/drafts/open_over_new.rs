@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! §30T: Open while New is not finished. Through the window's own owners — `Creates`
+//! §30T: Open while New is not finished. Through the window's own owners – `Creates`
 //! (its form, its drawing, its creation worker held at a barrier), the reading's
-//! `Loads`, `Tabs`, each tab's `Sessions`, the window's `Edits` and `sketch::Editor`,
+//! `Loads`, `Tabs`, each tab's `Sessions`, the window's `sketch::Editor`,
 //! the arrival statement `present`, the dialog's `Dialogs::receive` and the free
 //! functions the window's handlers call (`choose_open`, `stop_new_for_open`,
 //! `open_after_new`, the predicates) — without a graphics device.
@@ -24,7 +24,6 @@ impl Window {
             &mut self.creates,
             &self.tabs,
             &mut self.sessions,
-            &self.edits,
             &mut self.input,
             restores,
             path.to_path_buf(),
@@ -37,7 +36,6 @@ impl Window {
             &mut self.creates,
             &mut self.tabs,
             &mut self.sessions,
-            &self.edits,
             &mut self.input,
             restores,
         )
@@ -49,7 +47,6 @@ impl Window {
             &mut self.creates,
             &self.tabs,
             &mut self.sessions,
-            &self.edits,
             &mut self.input,
             restores,
         )
@@ -109,7 +106,7 @@ impl Window {
 
 /// `can_open` for this window: the toolbar's Open and its handler.
 fn can_open_here(w: &Window, restores: &Restores) -> bool {
-    crate::can_open(&w.creates, &w.edits, &w.sessions, &w.input, restores)
+    crate::can_open(&w.creates, &w.sessions, &w.input, restores)
 }
 
 fn quit_allowed(w: &mut Window, loads: &Loads) -> bool {
@@ -119,7 +116,6 @@ fn quit_allowed(w: &mut Window, loads: &Loads) -> bool {
         &w.creates,
         loads,
         &Exports::default(),
-        &w.edits,
         &w.input,
     )
 }
@@ -176,7 +172,7 @@ fn open_over_an_unfinished_new_asks_first_and_discards_only_when_told() {
     assert!(w.tabs.has_aside() && w.distance_draft().is_none());
     // Open is offered; every other way out of New stays held.
     assert!(can_open_here(&w, &restores) && !w.can_leave());
-    assert!(!crate::may_leave_tab(&w.creates, &w.edits, &w.sessions, &w.input).is_ok());
+    assert!(!crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok());
 
     // The dialog's Cancel and Failed leave no choice: New and the model are as they were.
     let mut dialogs = Dialogs::default();
@@ -646,7 +642,7 @@ fn a_full_window_is_checked_before_anything_is_asked_or_discarded() {
 }
 
 /// Open gets one narrow exception, for New itself. Everything else that holds the
-/// window still holds Open — an operation, a pointer gesture, a copy worker, a
+/// window still holds Open – an operation, a pointer gesture, a
 /// Reopen — and nothing else gets the exception: the tab row, New, Recover, Reopen
 /// and the predicate for leaving a tab are as they were. Create still follows its
 /// own predicate, and a decision made after a worker answered is made against the
@@ -666,8 +662,7 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
     assert!(w.begin_new());
     w.fill_new("50", "30", "7");
 
-    let leave_tab =
-        |w: &Window| crate::may_leave_tab(&w.creates, &w.edits, &w.sessions, &w.input).is_ok();
+    let leave_tab = |w: &Window| crate::may_leave_tab(&w.creates, &w.sessions, &w.input).is_ok();
     let others = |w: &Window, restores: &Restores| {
         (
             w.can_leave(),
@@ -675,7 +670,6 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
                 &w.creates,
                 &Loads::default(),
                 &exports,
-                &w.edits,
                 &w.sessions,
                 &w.input,
                 &recoveries,
@@ -684,7 +678,6 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
                 &w.creates,
                 &Loads::default(),
                 &exports,
-                &w.edits,
                 &w.sessions,
                 &w.input,
                 &recoveries,
@@ -696,16 +689,10 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
     // New unfinished: Open yes, the rest no; Create asks its own predicate.
     assert!(can_open_here(&w, &restores));
     assert_eq!(others(&w, &restores), (false, false, false, false));
-    assert!(crate::can_create(
-        &w.creates,
-        &loads,
-        &exports,
-        &w.edits,
-        &w.sessions
-    ));
+    assert!(crate::can_create(&w.creates, &loads, &exports, &w.sessions));
     assert!(!w.begin_new(), "no second New");
 
-    // An operation, a gesture, a copy worker and a Reopen each hold Open as before.
+    // An operation, a gesture and a Reopen each hold Open as before.
     let running = w
         .sessions
         .begin_apply(|_, _, _| std::thread::spawn(|| {}))
@@ -725,29 +712,16 @@ fn open_alone_leaves_an_unfinished_new_and_every_other_hold_stays() {
     assert!(!can_open_here(&w, &restores), "a camera gesture holds Open");
     w.input.handle(ViewportEvent::GestureCancelled, false);
     assert!(can_open_here(&w, &restores));
-    let mut copying = crate::edits::Edits::default();
-    let request = {
-        let current = w.sessions.export_path().expect("shown");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        let feature = ferritecad_fixtures::expression_slot(
-            &reading,
-            ferritecad_document::ExpressionSlot::ExtrudeDistance,
-        )
-        .object;
-        crate::edits::tests::copy_request(
-            &current,
-            &reading,
-            feature,
-            20.0,
-            &user.path().join("copy-out.fcad"),
-        )
-    };
-    copying.start(request, |_, _, _| std::thread::spawn(|| {}));
-    assert!(
-        !crate::can_open(&w.creates, &copying, &w.sessions, &w.input, &restores),
-        "a copy worker holds Open"
-    );
-    copying.stop_all();
+    let pending = w
+        .sessions
+        .begin_apply(|_, _, _| std::thread::spawn(|| {}))
+        .expect("Apply");
+    assert!(!can_open_here(&w, &restores));
+    assert!(matches!(
+        w.sessions
+            .finish_apply(pending, Err(ferritecad_types::CadError::Cancelled)),
+        crate::sessions::Edited::Failed
+    ));
     restores.listed(Ok(Some(LastTabs {
         paths: vec![a_file.clone()],
         active: None,
@@ -985,7 +959,6 @@ fn open_over_new_recipe_on_owners(root: &Path) {
         &w.creates,
         &Loads::default(),
         &Exports::default(),
-        &w.edits,
         &w.input,
     ));
     assert_eq!(w.tabs.quit_step(&w.sessions, false), QuitStep::Exit);

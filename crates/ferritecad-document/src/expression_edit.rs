@@ -119,6 +119,11 @@ pub enum EditChange {
         object: ObjectId,
         expression: String,
     },
+    /// Rename a stored object without changing its identity.
+    RenameObject {
+        object: ObjectId,
+        name: String,
+    },
     RenameParameter {
         object: ObjectId,
         name: String,
@@ -536,6 +541,7 @@ impl EditChange {
             Self::SetExpression { expression, .. } => Some(expression),
             Self::AddParameter { .. }
             | Self::SetParameter { .. }
+            | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
             | Self::RemoveObject { .. }
             | Self::SetSuppressed { .. }
@@ -591,6 +597,7 @@ impl EditChange {
         match self {
             Self::AddParameter { object, .. }
             | Self::SetParameter { object, .. }
+            | Self::RenameObject { object, .. }
             | Self::RenameParameter { object, .. }
             | Self::RemoveObject { object }
             | Self::SetSuppressed { object, .. }
@@ -874,6 +881,7 @@ impl EditChange {
             }
             Self::AddParameter { .. }
             | Self::SetParameter { .. }
+            | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
             | Self::RemoveObject { .. }
             | Self::SetSuppressed { .. }
@@ -976,6 +984,7 @@ impl EditChange {
             }
             Self::AddParameter { .. }
             | Self::SetParameter { .. }
+            | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
             | Self::RemoveObject { .. }
             | Self::SetSuppressed { .. }
@@ -1279,6 +1288,9 @@ impl Document {
                             .expression
                             .source
                             .clone_from(expression);
+                    }
+                    EditChange::RenameObject { name, .. } => {
+                        candidate.rename_object(id, name).map_err(cannot_edit)?;
                     }
                     EditChange::RenameParameter { name, .. } => candidate.rename(id, name)?,
                     EditChange::RemoveObject { .. } => candidate.remove(id)?,

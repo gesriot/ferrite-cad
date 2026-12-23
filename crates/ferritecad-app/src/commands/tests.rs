@@ -156,7 +156,6 @@ fn a_pending_confirmation_uses_the_same_idle_gate_as_an_open_editor() {
     assert_eq!(
         availability(
             &Creates::default(),
-            &Edits::default(),
             &Sessions::default(),
             &Tabs::new(None),
             &Loads::default(),
@@ -220,6 +219,7 @@ fn catalogue_carries_the_same_labels_shortcuts_and_reasons_for_each_surface() {
         .into_iter()
         .map(Command::Edit)
         .chain([
+            Command::Rename,
             Command::Delete,
             Command::DeleteWithDependents,
             Command::Suppress,
@@ -350,4 +350,54 @@ fn rollback_catalogue_uses_the_body_marker_and_preserves_every_idle_guard() {
             );
         }
     }
+}
+
+pub(crate) fn press_edit(source: &ExtrudeEditSource, id: ObjectId, edit: ModelEdit) -> ObjectId {
+    use egui::PointerButton::Primary;
+    let ctx = egui::Context::default();
+    let key = source
+        .model_tree
+        .rows
+        .iter()
+        .find(|row| row.id.0 == id)
+        .expect("object")
+        .id;
+    let mut nav = ferritecad_ui::ModelNavigation {
+        selected: Some(key),
+        ..Default::default()
+    };
+    let mut frame = |events| {
+        let mut answer = None;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(988., 768.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ui.set_max_width(230.);
+                answer = ferritecad_ui::model_panel(
+                    ui,
+                    1,
+                    &crate::workspace::model_rows(Some(source)),
+                    &mut nav,
+                    |_| {},
+                    |k| offers(source, k, Ok(Access::Idle)),
+                );
+            },
+        );
+        output.textures_delta.clear();
+        (output, answer)
+    };
+    frame(vec![]);
+    let at = widgets::rect(&frame(vec![]).0, "Commands", false).center();
+    frame(widgets::clicks(at, Primary));
+    let at = widgets::rect(&frame(vec![]).0, edit.label(), false).center();
+    let action = frame(widgets::clicks(at, Primary)).1.expect("tree edit");
+    assert_eq!(action.row, key);
+    assert_eq!(action.edit, Command::Edit(edit));
+    action.row.0
 }

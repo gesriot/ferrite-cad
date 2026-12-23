@@ -103,7 +103,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
     let outcome = if content.loud {
         sentence(1500)
     } else {
-        String::new()
+        w.sessions.status.clone()
     };
     // A path or an identifier is one word: it cannot wrap, so it must scroll.
     let token = "x".repeat(400);
@@ -121,7 +121,6 @@ pub(in crate::sessions::tests::tabs) fn frame(
         &w.creates,
         &Loads::default(),
         &Exports::default(),
-        &w.edits,
         &w.sessions,
         &w.input,
     );
@@ -137,7 +136,6 @@ pub(in crate::sessions::tests::tabs) fn frame(
         .collect();
     let model_available = crate::commands::availability(
         &w.creates,
-        &w.edits,
         &w.sessions,
         &w.tabs,
         &Loads::default(),
@@ -162,10 +160,8 @@ pub(in crate::sessions::tests::tabs) fn frame(
         dialog_failure: (content.loud || content.outcomes).then_some(token.as_str()),
         sketch,
         creating: false,
-        edits: &mut w.edits,
         stl_form: None,
         can_edit: true,
-        held_back: content.loud,
         document_outcome: outcome.as_str().into(),
         export: None,
         replacing: None,
@@ -593,7 +589,7 @@ fn deliver(
 ) {
     let tell = |w: &mut Window, event: ViewportEvent, consumed: bool, wants: bool| {
         let claimed = claimed_by_interface(&event, consumed, wants);
-        let editable = crate::sketch_mode::input_editable(&w.creates, &w.edits, &w.sessions);
+        let editable = crate::sketch_mode::input_editable(&w.creates, &w.sessions);
         w.creates
             .sketch
             .viewport
@@ -926,10 +922,14 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
     let typed = w.distance_draft().expect("open").1.to_owned();
     assert_ne!(typed, before, "the keystroke reached the field");
 
-    // Groups above the editors appear (what the last New and the last dialog
-    // said) and go away again: the field is the same field, with the same text.
-    // Everything loud is not asked of this: it pushes the form out of the panel's
-    // view, and a field nobody can see is not drawn and so does not keep focus.
+    // Preview delivery and unrelated outcomes must leave the editor alone.
+    let preview = std::sync::Arc::new(
+        settle(&mut w, &ctx, SCREEN, 1.0, QUIET)
+            .answers
+            .preview
+            .expect("preview"),
+    );
+    w.creates.sketch.preview.feedback = crate::sessions::preview::Feedback::Ready(preview.clone());
     for content in [
         Content {
             outcomes: true,
@@ -948,5 +948,87 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
             "the field lost its identity when a group above it changed"
         );
         assert_eq!(w.distance_draft().expect("open").1, typed);
+    }
+    let ready = settle(&mut w, &ctx, SCREEN, 1., QUIET);
+    assert_eq!(
+        texts(
+            &ready.out,
+            "Preview shown. Turn off Preview to pick geometry."
+        )
+        .len(),
+        1
+    );
+    w.creates.sketch.sweeps.set_apply(true);
+    let enter = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    frame(&mut w, &ctx, SCREEN, 1., vec![enter], QUIET);
+    let request = w
+        .creates
+        .sketch
+        .sweeps
+        .take_request()
+        .expect("Enter applies the focused field");
+    assert_eq!(request.expected, preview.expected);
+    assert_eq!(request.changes, preview.changes);
+}
+
+#[test]
+fn operation_fields_and_footer_stay_beside_the_viewport() {
+    let mut w = Window::new(Drawn::Mock, None);
+    let (_root, _) = open_plates(&mut w, &[12.0]);
+    for screen in [(988., 768.), (1024., 768.)] {
+        let ctx = egui::Context::default();
+        let body = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
+        w.tabs.model_navigation(w.sessions.tab()).selected = Some((body, None, None));
+        for command in ["Fillet…", "Chamfer…", "Cut…", "Pattern…", "Mirror…"] {
+            w.sessions.status = "Previous action".into();
+            let idle = settle(&mut w, &ctx, screen, 1., QUIET);
+            let at = texts(&idle.out, command)[0].center();
+            for pressed in [None, Some(true), Some(false)] {
+                frame(&mut w, &ctx, screen, 1., pointer(at, pressed), QUIET);
+            }
+            assert!(w.creates.sketch.operation_open(), "{command}");
+            let laid = settle(&mut w, &ctx, screen, 1., QUIET);
+            let in_form = |frame: &Laid, label: &str| {
+                texts(&frame.out, label).iter().any(|r| {
+                    r.left() >= frame.answers.central.right()
+                        && r.bottom() <= frame.answers.central.bottom()
+                })
+            };
+            assert!(!in_form(&laid, "Previous action"));
+            w.sessions.status = "Current refusal".into();
+            let laid = settle(&mut w, &ctx, screen, 1., QUIET);
+            assert!(in_form(&laid, "Current refusal"));
+            let central = laid.answers.central;
+            assert_eq!(central, idle.answers.central, "{command}");
+            let overlaps = painted_over(&laid.out, central);
+            assert!(overlaps.is_empty(), "{command}: {overlaps:?}");
+            for label in ["Preview", "Apply", "Cancel"] {
+                let labels = texts(&laid.out, label);
+                assert_eq!(labels.len(), 1, "{command} {label}");
+                let r = labels[0];
+                assert!(
+                    r.left() >= central.right()
+                        && r.right() <= screen.0
+                        && r.top() >= central.top()
+                        && r.bottom() <= central.bottom(),
+                    "{command} {label} {r:?}"
+                );
+            }
+            let escape = egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            };
+            frame(&mut w, &ctx, screen, 1., vec![escape], QUIET);
+            assert!(!w.creates.sketch.active(), "{command} kept the draft");
+        }
     }
 }

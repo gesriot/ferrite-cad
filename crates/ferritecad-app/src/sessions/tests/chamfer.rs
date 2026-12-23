@@ -67,7 +67,7 @@ pub(super) fn peer(source: &Path, r: &EditRequest, out: &Path) {
     )
     .expect("request");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &r.changes[0].object().to_string(),
             "chamfer_distance",
             &r.changes[0]
@@ -362,7 +362,7 @@ fn gate(name: &str) {
     let mut accepted = vec![s.export_path().expect("initial")];
     let ph = root.path().join("height.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &base.to_string(),
             "extrude_distance",
             "9.25",

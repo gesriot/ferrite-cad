@@ -72,6 +72,7 @@ impl Settings {
 
 #[derive(Debug)]
 struct Form {
+    edit_name: Option<String>,
     new_feature: ObjectId,
     path: PathBuf,
     version: DocumentVersion,
@@ -192,16 +193,6 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
-    pub(crate) fn preview(&self) -> Option<Result<crate::sessions::preview::Request>> {
-        let form = self.form.as_ref()?;
-        Some(
-            form.changes()
-                .map(|changes| crate::sessions::preview::Request {
-                    expected: form.version,
-                    changes,
-                }),
-        )
-    }
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
@@ -287,6 +278,10 @@ impl Editor {
             }
         };
         self.form = Some(Form {
+            edit_name: match &target {
+                Target::Add(_) => None,
+                Target::Edit { object, .. } => Some(source.object_name(*object).to_owned()),
+            },
             new_feature: ObjectId::new(),
             path: path.into(),
             version: source.version,
@@ -326,6 +321,7 @@ impl Editor {
         ui: &mut egui::Ui,
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
+        preview: &mut crate::sketch::Preview,
     ) {
         let Some(form) = &mut self.form else {
             return;
@@ -334,15 +330,17 @@ impl Editor {
             form.dismissed = None;
         }
         let adding = matches!(form.target, Target::Add(_));
-        let (title, button, field, units) = match (form.settings.is_draft(), adding) {
-            (false, true) => ("Shell", "Add shell", "Thickness", "mm"),
-            (false, false) => ("Edit Shell", "Apply", "Thickness", "mm"),
-            (true, true) => ("Draft", "Add draft", "Angle", "°"),
-            (true, false) => ("Edit Draft", "Apply", "Angle", "°"),
+        let (title, field, units) = match (form.settings.is_draft(), adding) {
+            (false, true) => ("Shell", "Thickness", "mm"),
+            (false, false) => ("Edit Shell", "Thickness", "mm"),
+            (true, true) => ("Draft", "Angle", "°"),
+            (true, false) => ("Edit Draft", "Angle", "°"),
         };
-        ui.heading(title);
-        let mut cancel = false;
-        ui.add_enabled_ui(!running, |ui| {
+        use crate::operation::{Action, Panel, message};
+        let panel = Panel::fields(ui, title, running, |ui| {
+            if let Some(name) = &form.edit_name {
+                ui.label(name);
+            }
             let changed = egui::ScrollArea::vertical()
                 .id_salt(("faces", title))
                 .max_height(160.)
@@ -374,46 +372,46 @@ impl Editor {
                     form.dismissed = Some(outcome.text.to_owned());
                 }
             }
-
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(
-                        self.can_apply && !form.unchanged(),
-                        egui::Button::new(button),
-                    )
-                    .clicked()
-                {
-                    match form.changes() {
-                        Ok(changes) => {
-                            form.refusal = None;
-                            form.dismissed = None;
-                            self.pending = Some(EditRequest {
-                                source: form.path.clone(),
-                                expected: form.version,
-                                changes,
-                                destination: PathBuf::new(),
-                            });
-                        }
-                        Err(error) => {
-                            form.refusal = Some(if form.settings.is_draft() {
-                                format!("Could not apply the change: {error}")
-                            } else {
-                                error.to_string()
-                            })
-                        }
-                    }
-                }
-                cancel = ui.button("Cancel").clicked();
-            });
         });
-        if let Some(reason) = &form.refusal {
-            ui.label(reason);
-        }
-        if form.dismissed.is_none() {
-            outcome.draw(ui, "");
-        }
-        if cancel {
-            *self = Self::default();
+        let changes = form.changes();
+        let action = panel.finish(
+            ui,
+            preview,
+            form.version,
+            &changes,
+            self.can_apply && !form.unchanged(),
+            |ui| {
+                let problem = form.refusal.as_deref();
+                if problem.is_none()
+                    && let Err(error) = &changes
+                {
+                    ui.label(format!("Preview unavailable: {error}"));
+                }
+                message(ui, problem, form.dismissed.is_none().then_some(&outcome));
+            },
+        );
+        match action {
+            Action::Apply => match changes {
+                Ok(changes) => {
+                    form.refusal = None;
+                    form.dismissed = None;
+                    self.pending = Some(EditRequest {
+                        source: form.path.clone(),
+                        expected: form.version,
+                        changes,
+                        destination: PathBuf::new(),
+                    });
+                }
+                Err(error) => {
+                    form.refusal = Some(if form.settings.is_draft() {
+                        format!("Could not apply the change: {error}")
+                    } else {
+                        error.to_string()
+                    })
+                }
+            },
+            Action::Cancel => *self = Self::default(),
+            Action::None => {}
         }
     }
 }

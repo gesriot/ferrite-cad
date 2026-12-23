@@ -316,6 +316,7 @@ fn unnamed_sketch_refusal_uses_the_same_object_label_and_preserves_every_reason_
         .find(|o| o.id == f.sketch)
         .expect("sketch");
     object.name = None;
+    source.model_tree.labels = ferritecad_document::ObjectLabels::new(&source.objects);
     source.profile_failures = vec![(
         f.sketch,
         "invalid input: the complete profile reason".into(),
@@ -327,7 +328,7 @@ fn unnamed_sketch_refusal_uses_the_same_object_label_and_preserves_every_reason_
         .expect("sketch");
     assert_eq!(
         available(&source, object),
-        Err("sketch 'Unnamed' gives no profile: invalid input: the complete profile reason".into())
+        Err("sketch gives no profile: invalid input: the complete profile reason".into())
     );
 }
 

@@ -22,6 +22,9 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetParameter { object, expression } => json!({
             "kind":"set_parameter", "object":object, "expression":expression,
         }),
+        EditChange::RenameObject { object, name } => json!({
+            "kind":"rename_object", "object":object, "name":name,
+        }),
         EditChange::RenameParameter { object, name } => json!({
             "kind":"rename_parameter", "object":object, "name":name,
         }),

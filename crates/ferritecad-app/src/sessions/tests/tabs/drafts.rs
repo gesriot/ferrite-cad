@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! §30P: each tab keeps its own unfinished edit forms. Through the window's own
-//! owners — `Tabs`, each tab's `Sessions`, the window's `Edits` and
+//! owners – `Tabs`, each tab's `Sessions`, the window's
 //! `sketch::Editor`, the arrival statement
 //! `present` and the availability predicates the buttons and handlers share —
 //! without a graphics device.
@@ -44,7 +44,6 @@ impl Window {
             &self.creates,
             &Loads::default(),
             &Exports::default(),
-            &self.edits,
             &self.sessions,
             &self.input,
         )
@@ -56,7 +55,6 @@ impl Window {
             &self.creates,
             &Loads::default(),
             &Exports::default(),
-            &self.edits,
             &self.sessions,
         );
         self.creates.sketch.sweeps.set_apply(available);
@@ -86,8 +84,7 @@ impl Window {
     /// What the window's frame tells the open forms, from its own predicates.
     fn tell_forms(&mut self) {
         let (loads, exports) = (Loads::default(), Exports::default());
-        let sketch =
-            crate::numeric::can_apply(&self.creates, &loads, &exports, &self.edits, &self.sessions);
+        let sketch = crate::numeric::can_apply(&self.creates, &loads, &exports, &self.sessions);
         self.creates.sketch.viewport.set_apply(sketch);
     }
 
@@ -372,28 +369,23 @@ fn running_work_holds_the_window_and_failed_or_foreign_answers_keep_both_drafts(
     // Everything but an idle form holds the window, in the predicate the tab row
     // and the handlers share.
     let (loads, exports) = (Loads::default(), Exports::default());
-    let leave = |creates: &crate::creates::Creates, edits: &crate::edits::Edits, w: &Window| {
-        crate::can_leave_tab(creates, &loads, &exports, edits, &w.sessions, &w.input)
+    let leave = |creates: &crate::creates::Creates, w: &Window| {
+        crate::can_leave_tab(creates, &loads, &exports, &w.sessions, &w.input)
     };
-    assert!(leave(&w.creates, &w.edits, &w));
+    assert!(leave(&w.creates, &w));
     let mut new = crate::creates::Creates::default();
     assert!(crate::creates::open_form(&mut new, &mut w.input));
-    assert!(!leave(&new, &w.edits, &w), "the New form holds the window");
-    let mut copying = crate::edits::Edits::default();
-    let request = {
-        let current = w.sessions.export_path().expect("A");
-        let reading = crate::sketch_facts::read(&current).expect("reading");
-        crate::edits::tests::copy_request(
-            &current,
-            &reading,
-            feature_a,
-            20.0,
-            &user.path().join("copy-out.fcad"),
-        )
-    };
-    copying.start(request, |_, _, _| std::thread::spawn(|| {}));
-    assert!(!leave(&w.creates, &copying, &w), "a copy worker holds it");
-    copying.stop_all();
+    assert!(!leave(&new, &w), "the New form holds the window");
+    let pending = w
+        .sessions
+        .begin_apply(|_, _, _| std::thread::spawn(|| {}))
+        .expect("Apply");
+    assert!(!leave(&w.creates, &w));
+    assert!(matches!(
+        w.sessions
+            .finish_apply(pending, Err(ferritecad_types::CadError::Cancelled)),
+        crate::sessions::Edited::Failed
+    ));
     w.input
         .handle(ViewportEvent::PointerMoved { x: 10.0, y: 10.0 }, false);
     w.input
@@ -414,10 +406,10 @@ fn running_work_holds_the_window_and_failed_or_foreign_answers_keep_both_drafts(
     ));
     let (ctx, at) = crate::sketch::drag_tests::hold_vertex(&mut held.sketch);
     assert!(held.sketch.gesturing());
-    assert!(!leave(&held, &w.edits, &w), "a vertex drag holds it");
+    assert!(!leave(&held, &w), "a vertex drag holds it");
     crate::sketch::drag_tests::release_vertex(&ctx, &mut held.sketch, at);
     assert!(!held.sketch.gesturing());
-    assert!(leave(&held, &w.edits, &w), "its idle form does not");
+    assert!(leave(&held, &w), "its idle form does not");
     // A circle centre held in sketch mode also holds the transition.
     let mut circled = crate::creates::Creates::default();
     assert!(crate::sketch::analytic_tests::begin_saved_circle(
@@ -425,17 +417,14 @@ fn running_work_holds_the_window_and_failed_or_foreign_answers_keep_both_drafts(
         user.path()
     ));
     let (ctx, at) = crate::sketch::analytic_tests::hold_handle(&mut circled.sketch);
-    assert!(
-        !leave(&circled, &w.edits, &w),
-        "a held canvas handle holds it"
-    );
+    assert!(!leave(&circled, &w), "a held canvas handle holds it");
     crate::sketch::analytic_tests::release_handle(&ctx, &mut circled.sketch, at);
-    assert!(leave(&circled, &w.edits, &w), "its idle form does not");
+    assert!(leave(&circled, &w), "its idle form does not");
     // §31J: so does a pan of its view, which edits nothing.
     crate::sketch::navigation_tests::hold_camera(&mut w.input);
-    assert!(!leave(&circled, &w.edits, &w), "a held pan holds it");
+    assert!(!leave(&circled, &w), "a held pan holds it");
     crate::sketch::navigation_tests::release_camera(&mut w.input);
-    assert!(leave(&circled, &w.edits, &w), "its idle form does not");
+    assert!(leave(&circled, &w), "its idle form does not");
     let running = w
         .sessions
         .begin_apply(|_, _, _| std::thread::spawn(|| {}))
@@ -544,7 +533,7 @@ fn close_and_quit_keep_an_open_form_even_over_a_clean_model() {
     w.type_distance(feature, "21");
     w.open(&b_file);
     let b = w.sessions.tab();
-    let form = |w: &Window| crate::form_open(&w.edits, &w.creates.sketch);
+    let form = |w: &Window| crate::form_open(&w.creates.sketch);
 
     // Close of hidden, clean A with a form: shown first, then refused in words.
     assert!(!w.hidden(a).dirty());
@@ -575,7 +564,6 @@ fn close_and_quit_keep_an_open_form_even_over_a_clean_model() {
             &w.creates,
             &Loads::default(),
             &Exports::default(),
-            &w.edits,
             &w.input,
         )
     };
@@ -676,7 +664,7 @@ fn a_draft_made_on_another_version_comes_back_held_and_is_never_applied() {
     assert_eq!(height_in(&w.sessions), 20.0);
     // Cancel ends it; the window's frame then releases the hold.
     w.creates.sketch.dismiss();
-    assert!(!crate::form_open(&w.edits, &w.creates.sketch));
+    assert!(!crate::form_open(&w.creates.sketch));
     w.sessions.release_stale_draft();
     w.open_extrude_form();
     w.type_distance(feature, "22");
@@ -1153,7 +1141,7 @@ fn native_drafts_of_two_models_apply_after_returning_and_save_like_the_command_l
     // The command line does the same three things to the untouched files.
     let a_height = user.join("a-height.fcad");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &feature.to_string(),
             "extrude_distance",
             "9.5",
@@ -1471,7 +1459,7 @@ fn compare_drafts_with_controls(root: &Path) {
             let reading = crate::sketch_facts::read(&a_peer).expect("peer");
             let applied = work.path().join("a-30.fcad");
             {
-                let request = crate::edits::tests::expression_request(
+                let request = crate::tests::apply::expression_request(
                     &ferritecad_fixtures::expression_slot(
                         &reading,
                         ferritecad_document::ExpressionSlot::ExtrudeDistance,
@@ -1614,7 +1602,7 @@ fn native_tab_drafts_scenario_on_session_files_passes_the_comparator_and_its_con
         "b-unsaved",
     );
     // 10: Quit: B asked → Save; A shown; its open form stops the pass.
-    let form = |w: &Window| crate::form_open(&w.edits, &w.creates.sketch);
+    let form = |w: &Window| crate::form_open(&w.creates.sketch);
     let quit = |w: &mut Window| {
         crate::begin_window_quit(
             &mut w.tabs,
@@ -1622,7 +1610,6 @@ fn native_tab_drafts_scenario_on_session_files_passes_the_comparator_and_its_con
             &w.creates,
             &Loads::default(),
             &Exports::default(),
-            &w.edits,
             &w.input,
         )
     };

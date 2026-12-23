@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub(crate) struct Commands {
+    editing: Option<ObjectId>,
     selected: Option<Result<EntityReference, String>>,
     ready: bool,
     pending: Option<EditRequest>,
@@ -17,6 +18,16 @@ pub(crate) struct Commands {
 }
 
 impl Commands {
+    pub(crate) fn begin(&mut self, object: ObjectId) -> bool {
+        self.editing = Some(object);
+        self.refusal = None;
+        true
+    }
+
+    pub(crate) fn editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
     pub(crate) fn update(
         &mut self,
         scene: &crate::LiveScene<crate::PreparedSnapshot>,
@@ -91,10 +102,39 @@ impl Commands {
         self.refusal = None;
     }
 
+    fn buttons(&mut self, ui: &mut egui::Ui, path: &Path, source: &Source, target: Target) {
+        ui.add_enabled_ui(self.ready && source.refusal.is_none(), |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("Keep selected piece").clicked() {
+                    self.request(path, source, target, false);
+                }
+                if ui.button("All").clicked() {
+                    self.request(path, source, target, true);
+                }
+            });
+        });
+    }
+
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, path: Option<&Path>, source: Option<&Source>) {
         let (Some(path), Some(source)) = (path, source) else {
             return;
         };
+        if let Some(id) = self.editing {
+            ui.heading("Edit kept solids");
+            ui.label(source.object_name(id));
+            self.buttons(ui, path, source, Target::Feature(id));
+            if let Some(reason) = &self.refusal {
+                ui.colored_label(ui.visuals().error_fg_color, reason);
+            }
+            if ui
+                .add_enabled(self.ready, egui::Button::new("Cancel"))
+                .clicked()
+            {
+                self.editing = None;
+                self.refusal = None;
+            }
+            return;
+        }
         ui.collapsing("Keep solid pieces", |ui| {
             ui.label("Select a face, then keep its containing solid. All restores the full set.");
             ui.small(
@@ -130,11 +170,7 @@ impl Commands {
                     ObjectPayload::KeepSolids(_) => (Target::Feature(object.id), "KeepSolids"),
                     _ => continue,
                 };
-                let title = format!(
-                    "{label} {} – {}",
-                    object.name.as_deref().unwrap_or("Unnamed"),
-                    object.id
-                );
+                let title = format!("{label} {}", source.object_name(object.id));
                 let mut size = ferritecad_ui::ScrollRows::label_size(ui, title.as_str());
                 let note = notes.get(&object.id).copied();
                 if let Some(note) = note {
@@ -153,16 +189,7 @@ impl Commands {
                     if let Some(note) = note {
                         ui.small(note);
                     }
-                    ui.add_enabled_ui(self.ready && source.refusal.is_none(), |ui| {
-                        ui.horizontal(|ui| {
-                            if ui.button("Keep selected piece").clicked() {
-                                self.request(path, source, target, false);
-                            }
-                            if ui.button("All").clicked() {
-                                self.request(path, source, target, true);
-                            }
-                        });
-                    });
+                    self.buttons(ui, path, source, target);
                 });
             }
             if let Some(reason) = &self.refusal {
@@ -265,7 +292,7 @@ mod tests {
         for _ in 0..4 {
             output = draw(vec![]);
         }
-        label(&output, &format!("Body same – {body}"));
+        label(&output, &format!("Body {}", source.object_name(body)));
         draw(click(label(&output, "All")));
         let request = commands.take_request().expect("All for the Body");
         let inserted = request.changes[0].object();

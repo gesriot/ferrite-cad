@@ -4,7 +4,7 @@ Select a named edge in the viewport. Choose **Fillet…** or **Chamfer…** in t
 top bar or the edge menu. The edge is already in the list. For each additional
 edge, select it and choose **Add selected edge**. Use **Remove edge** to drop
 one from the list. Enter a radius for the fillet or a distance for the
-chamfer, then choose **Add fillet** or **Add chamfer**. A stale scene or an
+chamfer, then choose **Apply**. A stale scene or an
 edge with several stored meanings cannot supply a reference. To change a saved
 amount, select the feature and choose **Edit Fillet radius…** or
 **Edit Chamfer distance…**.
@@ -96,10 +96,10 @@ the start. Replace a missing edge in the same request if necessary.
    check **Variable radius**.
 2. Click one endpoint in the viewport. The edge stays in the list. Choose
    **Use selected vertex** to assign the start radius there.
-3. Enter **End radius** for the opposite end and choose **Add fillet**.
+3. Enter **End radius** for the opposite end and choose **Apply**.
 
 Use **Edit Fillet radius…** to change either radius. Clear **Variable radius**
-to use the start radius along the whole edge. Choose **Apply radius** to
+to use the start radius along the whole edge. Choose **Apply** to
 make all changes in one step. Edit saved formulas in **Parameters**.
 
 The original corners usually disappear when the edge is rounded. To choose

@@ -44,7 +44,7 @@ fn peer(source: &Path, r: &EditRequest, root: &Path, out: &Path) {
     )
     .expect("request");
     {
-        let request = crate::edits::tests::expression_request(
+        let request = crate::tests::apply::expression_request(
             &r.changes[0].object().to_string(),
             "revolve_angle",
             &crate::sketch::tests::angle_apply::radians(r).to_string(),

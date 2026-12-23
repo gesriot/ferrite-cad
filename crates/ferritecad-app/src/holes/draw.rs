@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::*;
+use crate::operation::{Action, Panel, message};
 
 impl Field {
     fn draw(&mut self, ui: &mut egui::Ui, label: &str) -> bool {
@@ -78,68 +79,70 @@ impl Editor {
         ui: &mut egui::Ui,
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
+        preview: &mut crate::sketch::Preview,
     ) {
         let Some(form) = self.form.as_mut() else {
             return;
         };
         let adding = form.saved.is_none();
-        if adding {
-            ui.heading("Hole");
+        let title = if adding {
+            "Hole".to_owned()
         } else {
-            ui.heading(format!("Edit Hole · {}", form.name));
-        }
-        ui.label(format!("Centres in {}", form.drawing));
-        ui.label(format!(
-            "{} {}",
-            form.count,
-            if form.count == 1 { "hole" } else { "holes" }
-        ));
-        if form.dismissed.as_deref() != Some(outcome.text) {
-            form.dismissed = None;
-        }
-        let mut cancel = false;
-        ui.add_enabled_ui(!running, |ui| {
+            format!("Edit Hole · {}", form.name)
+        };
+        let panel = Panel::fields(ui, &title, running, |ui| {
+            ui.label(format!("Centres in {}", form.drawing));
+            ui.label(format!(
+                "{} {}",
+                form.count,
+                if form.count == 1 { "hole" } else { "holes" }
+            ));
+            if form.dismissed.as_deref() != Some(outcome.text) {
+                form.dismissed = None;
+            }
             if form.controls(ui) {
                 form.refusal = None;
                 form.dismissed = Some(outcome.text.into());
             }
-            let changed = if adding {
-                form.body.is_some()
-            } else {
-                !form.changes().is_ok_and(|changes| changes.is_empty())
-            };
-            ui.horizontal(|ui| {
-                let label = if adding { "Add hole" } else { "Apply" };
-                if ui
-                    .add_enabled(self.can_apply && changed, egui::Button::new(label))
-                    .clicked()
-                {
-                    match form.changes() {
-                        Ok(changes) => {
-                            form.refusal = None;
-                            form.dismissed = None;
-                            self.pending = Some(EditRequest {
-                                source: form.path.clone(),
-                                expected: form.version,
-                                changes,
-                                destination: PathBuf::new(),
-                            });
-                        }
-                        Err(error) => {
-                            form.refusal = Some(format!("Could not apply the change: {error}"))
-                        }
-                    }
-                }
-                cancel = ui.button("Cancel").clicked();
-            });
         });
-        if let Some(reason) = &form.refusal {
-            ui.label(reason);
-        } else if form.dismissed.is_none() {
-            outcome.draw(ui, "");
-        }
-        if cancel {
-            *self = Self::default();
+        let changes = form.changes();
+        let changed = if adding {
+            form.body.is_some()
+        } else {
+            !matches!(&changes, Ok(c) if c.is_empty())
+        };
+        let action = panel.finish(
+            ui,
+            preview,
+            form.version,
+            &changes,
+            self.can_apply && changed,
+            |ui| {
+                let problem = form.refusal.as_deref();
+                if problem.is_none()
+                    && let Err(error) = &changes
+                {
+                    ui.label(format!("Preview unavailable: {error}"));
+                }
+                message(ui, problem, form.dismissed.is_none().then_some(&outcome));
+            },
+        );
+        match action {
+            Action::Apply => match changes {
+                Ok(changes) => {
+                    form.refusal = None;
+                    form.dismissed = None;
+                    self.pending = Some(EditRequest {
+                        source: form.path.clone(),
+                        expected: form.version,
+                        changes,
+                        destination: PathBuf::new(),
+                    });
+                }
+                Err(error) => form.refusal = Some(format!("Could not apply the change: {error}")),
+            },
+            Action::Cancel => *self = Self::default(),
+            Action::None => {}
         }
     }
 }

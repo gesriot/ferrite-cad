@@ -677,6 +677,7 @@ pub fn added_constraints(
             ferritecad_document::EditChange::AddConstraint { constraint, .. } => Some(constraint),
             ferritecad_document::EditChange::AddParameter { .. }
             | ferritecad_document::EditChange::SetParameter { .. }
+            | ferritecad_document::EditChange::RenameObject { .. }
             | ferritecad_document::EditChange::RenameParameter { .. }
             | ferritecad_document::EditChange::RemoveObject { .. }
             | ferritecad_document::EditChange::SetSuppressed { .. }

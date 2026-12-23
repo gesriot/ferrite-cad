@@ -378,6 +378,6 @@ fn preview_cut_cancel() -> ferritecad_types::Result<()> {
     ] {
         ui.type_beside(&mut w, label, value);
     }
-    cancel_using(&mut w, &mut ui, "Cancel cut draft");
+    cancel_using(&mut w, &mut ui, "Cancel");
     Ok(())
 }

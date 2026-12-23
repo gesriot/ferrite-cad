@@ -67,7 +67,7 @@ fn native_fillet_source_reaches_the_same_refusal_as_cli() -> Result<()> {
         0
     );
     add_source(&mut w, &mut ui, id(7));
-    refused(&path, &mut w, &mut ui, "Add pattern")
+    refused(&path, &mut w, &mut ui, "Apply")
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Resu
     w.tabs.model_navigation(w.sessions.tab()).selected = None;
     ui.press(&mut w, "Add selected feature", true);
     assert!(text(&ui.settle(&mut w)).contains(&"select a feature in Model first".into()));
-    ui.press(&mut w, "Ref: Unnamed · feature.extrude", false);
+    ui.press(&mut w, "Extrude", false);
     assert_eq!(
         w.tabs.model_navigation(w.sessions.tab()).selected,
         Some((id(3), Some(id(2)), None))
@@ -140,7 +140,7 @@ fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Resu
         features: vec![id(3), id(6)],
     };
     assert_eq!(draft(&w), ordered);
-    assert!(text(&ui.settle(&mut w)).contains(&"Unnamed · Cut".into()));
+    assert!(text(&ui.settle(&mut w)).contains(&"Cut".into()));
     ui.press(&mut w, "Whole body", true);
     add_source(&mut w, &mut ui, id(4));
     ui.press(&mut w, "Remove feature", false);
@@ -287,7 +287,7 @@ fn native_long_source_list_keeps_the_actions_visible_at_768_points() -> Result<(
     let form = w.creates.sketch.patterns.form.as_ref().expect("draft");
     assert_eq!(form.features, (20..60).map(id).collect::<Vec<_>>());
     let frame = ui.settle(&mut w);
-    for label in ["Add pattern", "Cancel"] {
+    for label in ["Apply", "Cancel"] {
         let rect = frame
             .shapes
             .iter()
