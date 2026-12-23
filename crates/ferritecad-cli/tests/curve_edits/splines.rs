@@ -52,6 +52,86 @@ fn moved(f: &Drawing) -> EditChange {
     replace(f, g)
 }
 
+fn side_bore(
+    k: &mut OcctKernel,
+    ctx: &OperationContext,
+) -> Result<String, Box<dyn std::error::Error>> {
+    use ferritecad_types::Transform;
+    let mut f = drawing(vec![periodic()], vec![], true);
+    f.doc.write_changes(&[EditChange::SetExpression {
+        object: f.feature,
+        slot: ExpressionSlot::ExtrudeDistance,
+        expression: mm(12.),
+    }])?;
+    let plane = uuid(110).parse()?;
+    let sketch = uuid(111).parse()?;
+    let cut = uuid(112).parse()?;
+    put(
+        &mut f.doc,
+        plane,
+        "XZ",
+        ObjectPayload::DatumPlane(DatumPlane::Fixed {
+            placement: Transform::from_rows([
+                [1., 0., 0., 0.],
+                [0., 0., -1., 30.],
+                [0., 1., 0., 0.],
+            ])?,
+        }),
+    );
+    put(
+        &mut f.doc,
+        sketch,
+        "Bore",
+        ObjectPayload::Sketch(Sketch {
+            plane,
+            curves: vec![SketchCurve {
+                id: id(1),
+                construction: false,
+                geometry: SketchGeometry::Circle {
+                    center: point(4., 6.),
+                    radius: 2.,
+                },
+            }],
+            constraints: vec![],
+        }),
+    );
+    f.doc.write_changes(&[EditChange::AddFeature {
+        object: cut,
+        body: f.body,
+        name: Some("Cut".into()),
+        feature: FeatureAddition::Extrude {
+            profile: sketch,
+            regions: vec![],
+            reversed: false,
+            operation: SolidOperation::Cut,
+            end_condition: EndCondition::Blind { distance: mm(60.) },
+        },
+    }])?;
+    let b = rebuild_cold(&f.doc, k, ctx)?;
+    assert!(b.all_built(), "{:?}", b.report());
+    let shape = b.shape(cut).expect("drilled prism");
+    let faces: Vec<_> = b.topology().features[&cut]
+        .topology
+        .entities(ferritecad_kernel::SubShapeKind::Face)
+        .collect();
+    let archive = k.encode_shape_with(shape, &faces)?;
+    let (n, volume) = k.shape_stats(shape)?;
+    assert_eq!(n, 4);
+    // Integrate the removed y thickness over the drill disk. With
+    // x = 4 + 2 sin(t), the weight is 8 cos²(t) on [-pi/2, pi/2].
+    // Bisect the two cubic crossings at each x. Simpson's rule with
+    // 1024 and 4096 intervals agrees within 1e-12 mm³.
+    let expected = 12. * 100.068464528168 - 126.213795446439;
+    assert!(
+        (volume / expected - 1.).abs() < 1e-7,
+        "{volume} vs {expected}"
+    );
+    assert_eq!(archive, k.encode_shape_with(shape, &faces)?);
+    let row = measurement::row("side-bore", &b, k, cut)?;
+    b.release_all(k);
+    Ok(row)
+}
+
 #[test]
 fn spline_body_rebuilds_on_point_edit_then_restores_the_same_names_from_cache() -> TestResult {
     if !crate::native() {
@@ -131,6 +211,7 @@ fn spline_body_rebuilds_on_point_edit_then_restores_the_same_names_from_cache() 
         measurement::row("reversed", &b, &mut k, f.feature)?
     )?;
     b.release_all(&mut k);
+    writeln!(table, "{}", side_bore(&mut k, &ctx)?)?;
     if let Some(dir) = std::env::var_os("FCAD_SWEEP_ARTIFACTS") {
         use std::io::Write as _;
         fs::File::create_new(Path::new(&dir).join("sketch-splines.tsv"))?

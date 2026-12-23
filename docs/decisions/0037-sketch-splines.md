@@ -78,8 +78,19 @@ inaccurate volume with fixed quadrature. For the points (0, 0), (6, -1),
 (10, 3), (8, 7), (4, 9), (0, 8) and (-3, 3) mm, integrating each cubic
 span independently gives 100.068464528168 mm². At 5 mm height, fixed
 quadrature gave 500.121234449374 mm³, a relative error of 0.000442.
-Gauss–Kronrod quadrature with span integration reduced the error below
-9 × 10⁻¹³. Use the same volume measurement after archive reload.
+Split a private copy at C2 knots by requesting C3 continuity of
+surfaces, boundaries and parameter curves. Apply fixed quadrature to
+these smooth patches, including after archive reload. This gives
+500.342322640841 mm³ and avoids expensive adaptive integration on
+trimmed sides. For a 12 mm prism drilled along Y with a 2 mm radius
+at (x, z) = (4, 6), the volume is 1074.607778879715 mm³. Independent
+integration over the drill disk gives 1074.607778891577 mm³.
+
+Open the seams of a revolution before dividing at knots. On a full
+turn of a closed four-point meridian, splitting directly gave only
+3662.14 mm³ against 7665.49 mm³ from the centroid theorem. Keep a
+shape that needs no division and fail measurement on a split error.
+The archived solid and all face names belong to the original shape.
 
 Choose the integration method from the basis of a swept surface. A
 prism clipped between z = 3 + x/10 and z = 8 + x/10 still has a constant
