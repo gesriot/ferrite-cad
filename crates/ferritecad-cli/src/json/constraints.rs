@@ -57,6 +57,11 @@ enum Rule {
         curve_b: StableEntityId,
     },
     #[serde(rename = "tangent")]
+    SplineEnd {
+        spline: Point,
+        neighbour: Point,
+    },
+    #[serde(rename = "tangent")]
     TangentEnds {
         a: Point,
         b: Point,
@@ -135,6 +140,12 @@ impl Rule {
         match r {
             SketchConstraintRule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
                 Self::TangentCurves { curve_a, curve_b }
+            }
+            SketchConstraintRule::Tangent(SketchTangency::SplineEnd { spline, neighbour }) => {
+                Self::SplineEnd {
+                    spline: spline.into(),
+                    neighbour: neighbour.into(),
+                }
             }
             SketchConstraintRule::Tangent(SketchTangency::Ends { a, b }) => Self::TangentEnds {
                 a: a.into(),

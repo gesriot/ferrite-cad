@@ -8,6 +8,7 @@ use ferritecad_document::{Expression, SketchConstraintRule as Rule, SketchPointS
 use ferritecad_ui::{ModelEdit, PointerButton, ViewportEvent as E};
 
 mod rim;
+mod spline_tangent;
 
 fn fixture(
     curves: Vec<SketchCurve>,

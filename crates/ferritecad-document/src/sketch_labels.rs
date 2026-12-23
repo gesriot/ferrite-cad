@@ -174,7 +174,13 @@ impl SketchLabels {
                 self.curve(curve_a),
                 self.curve(curve_b)
             ),
-            Tangent(SketchTangency::Ends { a, b }) => {
+            Tangent(
+                SketchTangency::Ends { a, b }
+                | SketchTangency::SplineEnd {
+                    spline: a,
+                    neighbour: b,
+                },
+            ) => {
                 format!("Tangent joint: {} and {}", self.point(a), self.point(b))
             }
             Symmetric { a, b, axis } => format!(

@@ -160,11 +160,13 @@ fn line_end_and_circle_centre_take_precedence_over_projected_curves() {
         let at = geometry::screen(&camera, plane, at).expect("fixture operation");
         assert_eq!(
             geometry::selection(
-                &[side.clone(), circle.clone()],
+                &super::draft::State {
+                    curves: vec![side.clone(), circle.clone()],
+                    ..Default::default()
+                },
                 &camera,
                 plane,
                 at,
-                &[],
                 false,
                 &[]
             ),

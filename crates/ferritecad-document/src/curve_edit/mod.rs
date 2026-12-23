@@ -86,6 +86,7 @@ impl EditChange {
     fn cut(
         &self,
         curves: &[crate::SketchCurve],
+        constraints: &[crate::SketchConstraint],
         curve: &crate::SketchCurve,
         eps: f64,
     ) -> Result<cuts::Cut> {
@@ -108,9 +109,8 @@ impl EditChange {
         // A spline outside the edited interval is irrelevant. Never skip
         // one that could change the nearest boundary of that interval.
         for other in curves {
-            if let Geometry::Spline { points, closed, .. } = &other.geometry {
-                let coordinates: Vec<_> = points.iter().map(|p| p.at).collect();
-                let spline = crate::CubicSpline::interpolate(&coordinates, *closed, eps)?;
+            if let Geometry::Spline { .. } = &other.geometry {
+                let spline = other.fit_spline(curves, constraints, eps)?;
                 let changed = cut.as_ref().ok().and_then(|c| Path::new(&c.highlight, eps));
                 let support = changed.unwrap_or(path);
                 let extend = changed.is_none() && matches!(self, Self::ExtendCurve { .. });
@@ -128,13 +128,18 @@ impl EditChange {
 
     /// Portion removed or added by this edit in the already solved drawing.
     /// No constraints are changed and no solver runs during a hover.
-    pub fn curve_highlight(&self, curves: &[crate::SketchCurve], eps: f64) -> Result<Geometry> {
+    pub fn curve_highlight(
+        &self,
+        curves: &[crate::SketchCurve],
+        constraints: &[crate::SketchConstraint],
+        eps: f64,
+    ) -> Result<Geometry> {
         let (id, _) = self.subject()?;
         let curve = curves
             .iter()
             .find(|c| c.id == id)
             .ok_or_else(|| CadError::input("choose a curve in this drawing"))?;
-        Ok(self.cut(curves, curve, eps)?.highlight)
+        Ok(self.cut(curves, constraints, curve, eps)?.highlight)
     }
 
     /// Apply a curve edit to stored coordinates, transferring constraints
@@ -189,7 +194,12 @@ impl EditChange {
             Vec::new()
         } else {
             let pieces = self
-                .cut(&drawing.curves, &drawing.curves[index], eps)?
+                .cut(
+                    &drawing.curves,
+                    &drawing.constraints,
+                    &drawing.curves[index],
+                    eps,
+                )?
                 .pieces;
             let (removed_constraints, released) =
                 transfer::transfer(&mut edited, &drawing, id, &pieces, eps);

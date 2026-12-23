@@ -162,14 +162,15 @@ fn hit_testing_uses_the_same_projected_line_circle_arc_and_point() {
         ),
     ];
     for (curve, witness) in shapes {
+        let state = draft::State {
+            curves: vec![curve.clone()],
+            ..Default::default()
+        };
         let projected = geometry::projected(&camera, plane, &curve.geometry);
         let at = geometry::screen(&camera, plane, witness).expect("screen");
         assert!(geometry::curve_distance(&projected, at) < 1e-10);
-        assert_eq!(
-            geometry::pick(std::slice::from_ref(&curve), &camera, plane, at),
-            Some(curve.id)
-        );
-        assert_eq!(geometry::pick(&[curve], &camera, plane, [799., 599.]), None);
+        assert_eq!(geometry::pick(&state, &camera, plane, at), Some(curve.id));
+        assert_eq!(geometry::pick(&state, &camera, plane, [799., 599.]), None);
     }
 }
 

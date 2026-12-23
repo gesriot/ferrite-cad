@@ -609,6 +609,10 @@ pub(super) struct Constraint {
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum Tangency {
+    SplineEnd {
+        spline: PointRef,
+        neighbour: PointRef,
+    },
     Curves {
         curve_a: StableEntityId,
         curve_b: StableEntityId,
@@ -703,6 +707,10 @@ impl Rule {
                 Tangency::Curves { curve_a, curve_b } => {
                     SketchTangency::Curves { curve_a, curve_b }
                 }
+                Tangency::SplineEnd { spline, neighbour } => SketchTangency::SplineEnd {
+                    spline: spline.into(),
+                    neighbour: neighbour.into(),
+                },
                 Tangency::Ends { a, b } => SketchTangency::Ends {
                     a: a.into(),
                     b: b.into(),

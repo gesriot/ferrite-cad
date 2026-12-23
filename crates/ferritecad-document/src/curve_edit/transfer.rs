@@ -82,7 +82,13 @@ fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64
         | Rule::Distance { a, b, .. }
         | Rule::Horizontal { a, b }
         | Rule::Vertical { a, b }
-        | Rule::Tangent(SketchTangency::Ends { a, b }) => {
+        | Rule::Tangent(
+            SketchTangency::Ends { a, b }
+            | SketchTangency::SplineEnd {
+                spline: a,
+                neighbour: b,
+            },
+        ) => {
             remap(a)?;
             remap(b)?;
         }

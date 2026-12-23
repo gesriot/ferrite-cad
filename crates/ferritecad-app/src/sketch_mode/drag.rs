@@ -177,7 +177,9 @@ impl Gesture {
                 });
                 match super::draft::solve_drawing(&sketch, draft.sketch, &draft.name, draft.units) {
                     Ok(Some((solved, _))) => {
-                        if let Err(error) = super::spline::check(&solved.curves) {
+                        if let Err(error) =
+                            super::spline::check(&solved.curves, &draft.state.constraints)
+                        {
                             draft.refused(error);
                             return;
                         }
@@ -193,7 +195,9 @@ impl Gesture {
                 SAMPLES.with(|n| n.set(n.get() + 1));
                 match drag.move_to(target) {
                     Ok(solved) => {
-                        if let Err(error) = super::spline::check(&solved.curves) {
+                        if let Err(error) =
+                            super::spline::check(&solved.curves, &draft.state.constraints)
+                        {
                             draft.refused(error);
                             return;
                         }
@@ -322,11 +326,10 @@ impl Editor {
                 };
                 let (x, y) = input.region().local(press);
                 let hit = geometry::selection(
-                    &draft.state.curves,
+                    &draft.state,
                     input.camera(),
                     plane,
                     [f64::from(x), f64::from(y)],
-                    &draft.state.selected,
                     shift,
                     &self.labels,
                 );

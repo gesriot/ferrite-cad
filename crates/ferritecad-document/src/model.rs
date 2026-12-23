@@ -491,6 +491,11 @@ pub enum SketchTangency {
         curve_a: StableEntityId,
         curve_b: StableEntityId,
     },
+    /// One open spline endpoint and the end of a line or arc.
+    SplineEnd {
+        spline: SketchPointRef,
+        neighbour: SketchPointRef,
+    },
     /// The joint includes coincidence of the two ends.
     Ends {
         a: SketchPointRef,
@@ -652,7 +657,13 @@ impl SketchConstraintRule {
             Self::RadiusDifference { .. }
             | Self::Radius { .. }
             | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
-            Self::Tangent(SketchTangency::Ends { a, b }) => vec![a, b],
+            Self::Tangent(
+                SketchTangency::Ends { a, b }
+                | SketchTangency::SplineEnd {
+                    spline: a,
+                    neighbour: b,
+                },
+            ) => vec![a, b],
             Self::Symmetric { a, b, axis } => vec![a, b, axis.from, axis.to],
             Self::Midpoint { point, segment } => vec![point, segment.from, segment.to],
             Self::Fixed { point, .. }
@@ -861,6 +872,7 @@ impl Sketch {
             }
         }
 
+        let mut clamped = BTreeSet::new();
         let mut named = BTreeSet::new();
         for constraint in &self.constraints {
             if point_ids.contains(&constraint.id) || !named.insert(constraint.id) {
@@ -937,22 +949,21 @@ impl Sketch {
             }
             if let SketchConstraintRule::Tangent(tangent) = constraint.rule {
                 use SketchPointSelector::{End, Start};
-                let curves = match tangent {
-                    SketchTangency::Curves { curve_a, curve_b } => [curve_a, curve_b],
-                    SketchTangency::Ends { a, b } => [a.curve, b.curve],
+                let check_pair = |a, b| {
+                    if [a, b].iter().any(|id| {
+                        matches!(geometry_of.get(id), Some(SketchGeometry::Spline { .. }))
+                    }) {
+                        return Err(CadError::unsupported(format!(
+                            "{}. Use spline and neighbour to join an open spline end to a line or arc end",
+                            label()
+                        )));
+                    }
+                    Ok(())
                 };
-                if curves
-                    .iter()
-                    .any(|id| matches!(geometry_of.get(id), Some(SketchGeometry::Spline { .. })))
-                {
-                    return Err(CadError::unsupported(format!(
-                        "{}. Tangency to a spline is not supported",
-                        label()
-                    )));
-                }
                 let valid = match tangent {
                     SketchTangency::Curves { curve_a, curve_b } => {
                         use SketchGeometry::{Arc, Circle, Line};
+                        check_pair(curve_a, curve_b)?;
                         curve_a != curve_b
                             && matches!(
                                 (geometry_of[&curve_a], geometry_of[&curve_b]),
@@ -962,7 +973,19 @@ impl Sketch {
                                 ) | (Line { .. }, Arc { .. } | Circle { .. })
                             )
                     }
+                    SketchTangency::SplineEnd { spline, neighbour } => {
+                        SketchTangency::spline_end(&self.curves, spline, neighbour)
+                            .map_err(|why| CadError::input(format!("{}. {why}", label())))?;
+                        if !clamped.insert(spline) {
+                            return Err(CadError::input(format!(
+                                "{}. Remove the existing tangent at this spline end first",
+                                label()
+                            )));
+                        }
+                        true
+                    }
                     SketchTangency::Ends { a, b } => {
+                        check_pair(a.curve, b.curve)?;
                         a.curve != b.curve
                             && matches!(a.at, Start | End)
                             && matches!(b.at, Start | End)

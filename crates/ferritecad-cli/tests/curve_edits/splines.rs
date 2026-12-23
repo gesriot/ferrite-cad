@@ -132,6 +132,126 @@ fn side_bore(
     Ok(row)
 }
 
+fn joint(point: usize, index: usize, end: SketchPointSelector) -> Rule {
+    Rule::Tangent(SketchTangency::SplineEnd {
+        spline: at(0, SplinePoint(id(200 + point))),
+        neighbour: at(index, end),
+    })
+}
+
+// The two neighbours initially point away from horizontal. Only their
+// solved directions give a symmetric crown above the straight sides.
+pub(super) fn tangent_row() -> Result<String, Box<dyn std::error::Error>> {
+    let curves = vec![
+        spline(false, &[(0., 0.), (5., 2.), (10., 0.)]),
+        line([-4., 1.], [0., 0.]),
+        arc(10., -3., 3., FRAC_PI_2 + 0.1, -FRAC_PI_2),
+        line([10., -6.], [-4., -6.]),
+        line([-4., -6.], [-4., 0.]),
+    ];
+    let f = drawing(
+        curves,
+        vec![
+            fixed(at(1, Start), -4., 0.),
+            fixed(at(1, End), 0., 0.),
+            fixed(at(2, Center), 10., -3.),
+            fixed(at(2, Start), 10., 0.),
+            Rule::Vertical {
+                a: at(2, Center),
+                b: at(2, End),
+            },
+            fixed(at(0, SplinePoint(id(201))), 5., 2.),
+            joint(0, 1, End),
+            joint(2, 2, Start),
+        ],
+        true,
+    );
+    let mut k = OcctKernel::new()?;
+    let b = rebuild_cold(&f.doc, &mut k, &OperationContext::default())?;
+    assert!(b.all_built(), "{:?}", b.report());
+    let presented = b.sketch_presentation(f.sketch).expect("solved drawing");
+    let fit = presented.curves()[0].spline().expect("clamped cubic");
+    let p = &fit.poles;
+    for pair in [&p[..2], &p[p.len() - 2..]] {
+        let angle = (pair[1].y - pair[0].y).atan2(pair[1].x - pair[0].x);
+        assert!(angle.abs() < 1e-9, "tangent angle {angle}");
+    }
+    // On the first half y=6t²-4t³, dx/dt=c+(5-c)(3t-1.5t²),
+    // c=sqrt(29). Double the integral for the symmetric half.
+    let area = 14. * 6. + 4.5 * PI + 13. - 0.6 * 29_f64.sqrt();
+    let (_, volume) = k.shape_stats(b.shape(f.feature).expect("solid"))?;
+    assert!(
+        (volume / (area * 3.) - 1.).abs() < 1e-7,
+        "{volume} vs {}",
+        area * 3.
+    );
+    let row = measurement::row("spline-tangent", &b, &mut k, f.feature)?;
+    b.release_all(&mut k);
+    Ok(row)
+}
+
+#[test]
+fn spline_tangent_cli_uses_named_ends_and_rejects_a_closed_spline() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    for closed in [false, true] {
+        let f = drawing(
+            vec![
+                spline(closed, &[(0., 0.), (3., 2.), (5., 0.)]),
+                line([-4., 0.], [0., 0.]),
+            ],
+            vec![],
+            false,
+        );
+        let path = f.root.path().join("joint.fcad");
+        let changes = [EditChange::AddConstraint {
+            sketch: f.sketch,
+            constraint: SketchConstraint {
+                id: id(10),
+                rule: joint(0, 1, End),
+            },
+        }];
+        if closed {
+            let out = edit(
+                &f.path,
+                &path,
+                &ferritecad_fixtures::edit_request_json(&changes),
+            );
+            assert!(!out.status.success());
+            assert!(
+                String::from_utf8_lossy(&out.stdout).contains("closed spline"),
+                "{out:?}"
+            );
+            continue;
+        }
+        accepted(&f.path, &path, &changes);
+        let info = response(
+            crate::cli()
+                .arg("inspect")
+                .arg(&path)
+                .arg("--json")
+                .output()?,
+            0,
+        );
+        let rule = &info["result"]["sketches"][0]["constraints"][0];
+        assert_eq!(rule["rule"]["kind"], "tangent");
+        assert_eq!(
+            rule["rule"]["spline"]["at"]["spline_point"],
+            serde_json::json!(id(200))
+        );
+        assert_eq!(rule["rule"]["neighbour"]["at"], "end");
+        assert!(
+            rule["label"]
+                .as_str()
+                .expect("caption")
+                .contains("Spline 1 point 1")
+        );
+        assert_eq!(saved(&f, &path).constraints[0].rule, joint(0, 1, End));
+    }
+    Ok(())
+}
+
 #[test]
 fn spline_body_rebuilds_on_point_edit_then_restores_the_same_names_from_cache() -> TestResult {
     if !crate::native() {

@@ -272,7 +272,7 @@ impl Editor {
             self.status.clear();
             if draft.tool == Tool::Offset {
                 let pick = if self.offset_tool.picking() {
-                    geometry::pick(&draft.state.curves, camera, plane, at)
+                    geometry::pick(&draft.state, camera, plane, at)
                 } else {
                     None
                 };
@@ -286,7 +286,7 @@ impl Editor {
                         self.status = reason;
                     }
                 }
-            } else if let Some(id) = geometry::pick(&draft.state.curves, camera, plane, at) {
+            } else if let Some(id) = geometry::pick(&draft.state, camera, plane, at) {
                 match draft.edit_at(id, point, click) {
                     Ok(span) => self.highlight = span,
                     Err(reason) if click => draft.message = reason,
@@ -298,11 +298,10 @@ impl Editor {
             return;
         }
         self.hovered = geometry::selection(
-            &draft.state.curves,
+            &draft.state,
             camera,
             plane,
             at,
-            &draft.state.selected,
             click && shift,
             &self.labels,
         );

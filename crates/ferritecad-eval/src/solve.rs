@@ -769,7 +769,11 @@ impl Translation {
                 point: point(at)?,
                 segment: segment(line)?,
             },
-            SketchConstraintRule::Coincident { a, b } => solver::Constraint::Coincident {
+            SketchConstraintRule::Tangent(SketchTangency::SplineEnd {
+                spline: a,
+                neighbour: b,
+            })
+            | SketchConstraintRule::Coincident { a, b } => solver::Constraint::Coincident {
                 a: point(a)?,
                 b: point(b)?,
             },

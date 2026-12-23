@@ -43,7 +43,7 @@ arc between its ends for a radius.
 | Collinear | Two lines, **Collinear** | Hold both lines on the same infinite line. Separate finite segments can stay apart. | `collinear`: segments `a`, `b` |
 | Radius | One circle or arc, **Radius** or **Diameter** | Hold its radius. Diameter input of 17 mm stores a radius of 8.5 mm under the same rule. | `radius`: circle or arc UUID `curve`, length `radius` |
 | DirectedAngle | Two lines in order, **Angle** | Turn counterclockwise in sketch XY from the first directed segment to the second. | `directed_angle`: segments `a`, `b`, quantity `angle` |
-| Tangent | Two supporting curves or two endpoints, **Tangent** | Make two supporting curves tangent or join two ends smoothly. | `tangent` with curve UUIDs `curve_a`, `curve_b` or end points `a`, `b` |
+| Tangent | Two supporting curves or two endpoints, **Tangent** | Make two supporting curves tangent or join two ends smoothly. | `tangent` with curve UUIDs `curve_a`, `curve_b`, endpoints `a`, `b` or `spline`, `neighbour` |
 | Symmetric | Two points and an axis line, **Symmetric** | Reflect one point into the other across the line through the axis. | `symmetric` with points `a`, `b` and segment `axis` |
 | Midpoint | A point and a line, **Midpoint** | Place a point halfway between the ends of a segment. | `midpoint` with `point` and `segment` |
 
@@ -92,7 +92,20 @@ both ends. **Tangent** replaces a Coincident rule on that pair in one step.
 Undo restores the original rule. To constrain the supporting curves instead,
 pick each curve away from its handles.
 
-For a joint, name `start` or `end` on each of two different lines or arcs.
+For an open spline, pick its first or last point and the end of a line
+or arc in either order. **Tangent** keeps the ends together and uses
+the solved direction of the line or arc. Each end can have one such
+joint. In a CLI edit the rule takes this form.
+
+```json
+{
+  "kind": "tangent",
+  "spline": {"curve": "<spline UUID>", "at": {"spline_point": "<point UUID>"}},
+  "neighbour": {"curve": "<line or arc UUID>", "at": "end"}
+}
+```
+
+For a joint between two lines or arcs, name `start` or `end` on each.
 The joint already includes coincidence. A line meets an arc at right angles
 to its radius. Two arcs have parallel radii at the joint, and two lines share
 a direction up to reversal. Use just one pair of operands per `tangent` rule.

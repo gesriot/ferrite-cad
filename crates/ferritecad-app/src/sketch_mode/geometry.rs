@@ -45,6 +45,30 @@ pub(super) fn screen(camera: &Camera, plane: SketchPlane, point: Point2) -> Opti
     ])
 }
 
+pub(super) fn projected_curve(
+    camera: &Camera,
+    plane: SketchPlane,
+    state: &super::draft::State,
+    curve: &SketchCurve,
+) -> Vec<[f64; 2]> {
+    if matches!(curve.geometry, SketchGeometry::Spline { .. }) {
+        return curve
+            .fit_spline(
+                &state.curves,
+                &state.constraints,
+                ferritecad_types::Tolerance::DEFAULT_LINEAR,
+            )
+            .map(|fit| {
+                fit.polyline(0.001)
+                    .into_iter()
+                    .filter_map(|p| screen(camera, plane, p))
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    projected(camera, plane, &curve.geometry)
+}
+
 /// The same screen polyline is painted and measured for selection.
 pub(super) fn projected(
     camera: &Camera,
@@ -52,10 +76,6 @@ pub(super) fn projected(
     geometry: &SketchGeometry,
 ) -> Vec<[f64; 2]> {
     let points = match geometry {
-        SketchGeometry::Spline { points, closed } => {
-            let positions: Vec<_> = points.iter().map(|p| p.at).collect();
-            super::spline::stroke(&positions, *closed)
-        }
         SketchGeometry::Point { at } => vec![*at],
         SketchGeometry::Line { start, end } => vec![*start, *end],
         SketchGeometry::Circle { center, radius } => {
@@ -122,17 +142,18 @@ pub(super) fn curve_distance(points: &[[f64; 2]], at: [f64; 2]) -> f64 {
 }
 
 pub(super) fn pick(
-    curves: &[SketchCurve],
+    state: &super::draft::State,
     camera: &Camera,
     plane: SketchPlane,
     at: [f64; 2],
 ) -> Option<StableEntityId> {
-    curves
+    state
+        .curves
         .iter()
         .map(|c| {
             (
                 c.id,
-                curve_distance(&projected(camera, plane, &c.geometry), at),
+                curve_distance(&projected_curve(camera, plane, state, c), at),
             )
         })
         .filter(|(_, d)| *d <= PICK_PIXELS)
@@ -173,11 +194,10 @@ pub(super) fn snap(
 
 /// Select what is painted. Among coincident handles, Shift can reach the other curve's end.
 pub(super) fn selection(
-    curves: &[SketchCurve],
+    state: &super::draft::State,
     camera: &Camera,
     plane: SketchPlane,
     at: [f64; 2],
-    selected: &[super::Selection],
     extend: bool,
     labels: &[(StableEntityId, [[f64; 2]; 2])],
 ) -> Option<super::Selection> {
@@ -189,7 +209,8 @@ pub(super) fn selection(
     {
         return Some(Selection::Constraint(*id));
     }
-    let mut points: Vec<_> = curves
+    let mut points: Vec<_> = state
+        .curves
         .iter()
         .flat_map(super::rules::handles)
         .filter_map(|(p, pos)| {
@@ -204,9 +225,9 @@ pub(super) fn selection(
             // Evaluating an arc end with sin/cos can move a shared point by a
             // fraction of a pixel even when both ends solve to the same place.
             .take_while(|(_, dist)| *dist - d < 0.01)
-            .find(|(p, _)| extend && !selected.contains(&Selection::Point(*p)))
+            .find(|(p, _)| extend && !state.selected.contains(&Selection::Point(*p)))
             .map_or(first, |(p, _)| *p);
         return Some(Selection::Point(choice));
     }
-    pick(curves, camera, plane, at).map(Selection::Curve)
+    pick(state, camera, plane, at).map(Selection::Curve)
 }

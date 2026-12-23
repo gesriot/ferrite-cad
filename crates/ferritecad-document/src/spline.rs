@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Document-defined cubic interpolation, independent of a modelling kernel.
+mod tangent;
 use crate::Point2 as P;
 use ferritecad_types::{CadError, Result};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CubicSpline {
     pub knots: Vec<f64>,
     pub poles: Vec<P>,
@@ -27,13 +28,19 @@ fn scale(t: f64, p: P) -> P {
 // Eliminate points 1..n-1 with the first second derivative
 // unknown held aside. The extra column gives its coefficient in each
 // solution. One final equation closes the cyclic system in linear time.
-fn second(h: &[f64], slopes: &[P], closed: bool) -> Vec<P> {
+fn second(h: &[f64], slopes: &[P], closed: bool, [left, right]: [Option<P>; 2]) -> Vec<P> {
     let n = h.len();
     let mut m = vec![P::ORIGIN; n + 1];
     let mut z = vec![0.; n + 1];
     let mut upper = vec![0.; n + 1];
     z[0] = 1.;
     z[n] = 1.;
+    // A clamped row reads 2h M0 + h M1 = 6 (slope - derivative).
+    // A free end keeps its zero row solution. Only a cyclic fit uses z.
+    if let Some(t) = left {
+        m[0] = scale(3. / h[0], add(slopes[0], -1., t));
+        upper[0] = 0.5;
+    }
     for i in 1..n {
         let a = h[i - 1];
         let b = h[i];
@@ -43,7 +50,12 @@ fn second(h: &[f64], slopes: &[P], closed: bool) -> Vec<P> {
         m[i] = scale(1. / pivot, add(rhs, -a, m[i - 1]));
         z[i] = -a * z[i - 1] / pivot;
     }
-    for i in (1..n).rev() {
+    if let Some(t) = right {
+        let step = h[n - 1];
+        let rhs = scale(6., add(t, -1., slopes[n - 1]));
+        m[n] = scale(1. / (step * (2. - upper[n - 1])), add(rhs, -step, m[n - 1]));
+    }
+    for i in (usize::from(left.is_none())..n).rev() {
         m[i] = add(m[i], -upper[i], m[i + 1]);
         z[i] -= upper[i] * z[i + 1];
     }
@@ -98,6 +110,10 @@ impl CubicSpline {
     }
 
     pub fn interpolate(points: &[P], closed: bool, eps: f64) -> Result<Self> {
+        Self::fit(points, closed, eps, [None; 2])
+    }
+
+    fn fit(points: &[P], closed: bool, eps: f64, directions: [Option<P>; 2]) -> Result<Self> {
         if points.len() < 2 {
             return Err(CadError::input("a spline needs at least two points"));
         }
@@ -127,7 +143,13 @@ impl CubicSpline {
             h.push(step);
             slopes.push(scale(1. / step, d));
         }
-        let m = second(&h, &slopes, closed);
+        let ends = [0, 1].map(|end| {
+            directions[end].map(|unit| {
+                let v = slopes[end * (n - 1)];
+                scale((v.x * v.x + v.y * v.y).sqrt(), unit)
+            })
+        });
+        let m = second(&h, &slopes, closed, ends);
         let mut poles = vec![points[0]];
         let mut spans = Vec::with_capacity(n);
         for i in 0..n {
@@ -296,6 +318,163 @@ mod tests {
     }
 
     #[test]
+    fn spline_tangent_clamps_either_or_both_ends_and_commutes_with_rigid_motion() -> Result<()> {
+        let points = [
+            P::ORIGIN,
+            P { x: 0.25, y: 0.3 },
+            P { x: 6., y: 3. },
+            P { x: 9., y: 2. },
+        ];
+        let rotate = |p: P| P {
+            x: 0.6 * p.x - 0.8 * p.y,
+            y: 0.8 * p.x + 0.6 * p.y,
+        };
+        let transform = |p| add(P { x: -17., y: 6. }, 1., rotate(p));
+        let a = Some(P { x: 0.6, y: 0.8 });
+        let b = Some(P { x: 0.8, y: -0.6 });
+        for ends in [[a, None], [None, b], [a, b]] {
+            let s = CubicSpline::fit(&points, false, 1e-7, ends)?;
+            let t = CubicSpline::fit(
+                &points.map(transform),
+                false,
+                1e-7,
+                ends.map(|e| e.map(rotate)),
+            )?;
+            for (p, q) in s.poles.iter().zip(t.poles) {
+                near(transform(*p), q);
+            }
+            let derivative = |i: usize| derivatives(s.spans[i], s.knots[i + 1] - s.knots[i]);
+            for i in 0..2 {
+                near(derivative(i)[1].0, derivative(i + 1)[0].0);
+                near(derivative(i)[1].1, derivative(i + 1)[0].1);
+            }
+            for (i, end) in ends.into_iter().enumerate() {
+                let (d, m) = derivative(i * 2)[i];
+                if let Some(u) = end {
+                    let angle = (u.x * d.y - u.y * d.x).atan2(u.x * d.x + u.y * d.y);
+                    assert!(angle.abs() < 1e-9, "{angle}");
+                    near(d, scale(s.knots[2 * i + 1] - s.knots[2 * i], u));
+                } else {
+                    near(m, P::ORIGIN);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spline_tangent_uses_signed_arc_travel_and_the_selected_end() -> Result<()> {
+        use std::f64::consts::FRAC_PI_2;
+        let mut s = drawing();
+        let G::Spline { points, .. } = &s.curves[0].geometry else {
+            unreachable!()
+        };
+        let ids = [points[0].id, points[2].id];
+        for (end, id) in ids.into_iter().enumerate() {
+            for selector in [At::Start, At::End] {
+                for sweep in [1., -1.] {
+                    let at_start = selector == At::Start;
+                    let angle = FRAC_PI_2;
+                    let (start_angle, end_angle) = if at_start {
+                        (angle, angle + sweep)
+                    } else {
+                        (angle - sweep, angle)
+                    };
+                    s.curves[1].geometry = G::Arc {
+                        center: P {
+                            x: end as f64 * 4.,
+                            y: -2.,
+                        },
+                        radius: 2.,
+                        start_angle,
+                        end_angle,
+                    };
+                    s.constraints = vec![SketchConstraint {
+                        id: Id::new(),
+                        rule: Rule::Tangent(SketchTangency::SplineEnd {
+                            spline: Point::new(s.curves[0].id, At::SplinePoint(id)),
+                            neighbour: Point::new(s.curves[1].id, selector),
+                        }),
+                    }];
+                    s.validate()?;
+                    let fit = s.curves[0].fit_spline(&s.curves, &s.constraints, 1e-7)?;
+                    let d = derivatives(fit.spans[end], fit.knots[end + 1] - fit.knots[end])[end].0;
+                    let expected = if (end == 0) == at_start {
+                        sweep
+                    } else {
+                        -sweep
+                    };
+                    assert!(d.y.atan2(d.x * expected).abs() < 1e-9, "{d:?}");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spline_tangent_requires_one_named_end_and_a_live_neighbour() -> Result<()> {
+        let mut s = drawing();
+        let G::Spline { points, .. } = &s.curves[0].geometry else {
+            unreachable!()
+        };
+        let (curve, line) = (s.curves[0].id, s.curves[1].id);
+        let joint = |id| SketchConstraint {
+            id: Id::new(),
+            rule: Rule::Tangent(SketchTangency::SplineEnd {
+                spline: Point::new(curve, At::SplinePoint(id)),
+                neighbour: Point::new(line, At::Start),
+            }),
+        };
+        let first = points[0].id;
+        s.constraints = vec![joint(points[1].id)];
+        assert!(s.validate().is_err());
+        s.constraints = vec![joint(first), joint(first)];
+        assert!(s.validate().is_err());
+        s.constraints.pop();
+        s.validate()?;
+        #[derive(serde::Deserialize, serde::Serialize, Debug)]
+        #[serde(untagged, deny_unknown_fields)]
+        enum Legacy {
+            Curves { curve_a: Id, curve_b: Id },
+            Ends { a: Point, b: Point },
+        }
+        let Rule::Tangent(joint) = s.constraints[0].rule else {
+            unreachable!()
+        };
+        let wire = ciborium::Value::serialized(&joint).expect("wire");
+        assert!(wire.deserialized::<Legacy>().is_err());
+        assert_eq!(wire.deserialized::<SketchTangency>().expect("joint"), joint);
+        let p = Point::new(line, At::Start);
+        let q = Point::new(s.curves[2].id, At::End);
+        for (old, new) in [
+            (
+                Legacy::Ends { a: p, b: q },
+                SketchTangency::Ends { a: p, b: q },
+            ),
+            (
+                Legacy::Curves {
+                    curve_a: p.curve,
+                    curve_b: q.curve,
+                },
+                SketchTangency::Curves {
+                    curve_a: p.curve,
+                    curve_b: q.curve,
+                },
+            ),
+        ] {
+            let mut a = vec![];
+            let mut b = vec![];
+            ciborium::into_writer(&old, &mut a).expect("legacy");
+            ciborium::into_writer(&new, &mut b).expect("current");
+            assert_eq!(a, b);
+        }
+        s.curves.remove(1);
+        assert!(s.validate().is_err());
+        s.constraints.clear();
+        s.validate()
+    }
+
+    #[test]
     fn spline_refuses_missing_and_duplicate_references_and_unsupported_rules() -> Result<()> {
         let mut s = drawing();
         let curve = s.curves[0].id;
@@ -408,7 +587,7 @@ mod tests {
             trim(s.curves[1].id, 1.),
         ] {
             assert!(
-                edit.curve_highlight(&s.curves, eps)
+                edit.curve_highlight(&s.curves, &s.constraints, eps)
                     .expect_err("spline boundary")
                     .to_string()
                     .contains("spline")
@@ -421,7 +600,7 @@ mod tests {
                 .contains("spline")
         );
         // The two lines at x=6 and x=9 bound a separate cut.
-        trim(s.curves[1].id, 7.).curve_highlight(&s.curves, eps)?;
+        trim(s.curves[1].id, 7.).curve_highlight(&s.curves, &s.constraints, eps)?;
         Ok(())
     }
 

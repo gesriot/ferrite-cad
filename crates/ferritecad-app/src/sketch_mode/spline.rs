@@ -25,10 +25,14 @@ pub(super) fn validate(points: &[SplinePoint], closed: bool) -> Result<()> {
     ferritecad_eval::spline_geometry(&positions, closed).map(drop)
 }
 
-pub(super) fn check(curves: &[SketchCurve]) -> Result<()> {
+pub(super) fn check(
+    curves: &[SketchCurve],
+    constraints: &[ferritecad_document::SketchConstraint],
+) -> Result<()> {
     for c in curves {
-        if let G::Spline { points, closed } = &c.geometry {
-            validate(points, *closed)?;
+        if let G::Spline { closed, .. } = &c.geometry {
+            let fit = c.fit_spline(curves, constraints, Tolerance::DEFAULT_LINEAR)?;
+            ferritecad_eval::fitted_spline_geometry(&fit, *closed)?;
         }
     }
     Ok(())
@@ -173,13 +177,15 @@ impl Draft {
             return;
         };
         let mut next = self.state.clone();
-        let G::Spline { points, closed } = &mut next.curves[i].geometry else {
+        let G::Spline { points, .. } = &mut next.curves[i].geometry else {
             return;
         };
         if insert {
-            let positions: Vec<_> = points.iter().map(|p| p.at).collect();
-            let fit = match CubicSpline::interpolate(&positions, *closed, Tolerance::DEFAULT_LINEAR)
-            {
+            let fit = match self.state.curves[i].fit_spline(
+                &self.state.curves,
+                &self.state.constraints,
+                Tolerance::DEFAULT_LINEAR,
+            ) {
                 Ok(s) => s,
                 Err(error) => {
                     self.refused(error);

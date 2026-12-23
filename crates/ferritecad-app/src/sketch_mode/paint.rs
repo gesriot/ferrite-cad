@@ -40,11 +40,8 @@ impl Editor {
                 egui::Id::new("sketch drawing overlay"),
             ))
             .with_clip_rect(clip);
-        let draw = |geometry: &SketchGeometry, colour, width| {
-            let points: Vec<_> = geometry::projected(camera, plane, geometry)
-                .into_iter()
-                .map(at)
-                .collect();
+        let paint = |pixels: Vec<[f64; 2]>, colour, width| {
+            let points: Vec<_> = pixels.into_iter().map(at).collect();
             if let [point] = points.as_slice() {
                 painter.circle_filled(*point, SKETCH_POINT_PIXELS / scale / 2., colour);
             } else {
@@ -54,10 +51,13 @@ impl Editor {
                 ));
             }
         };
+        let draw = |geometry: &SketchGeometry, colour, width| {
+            paint(geometry::projected(camera, plane, geometry), colour, width)
+        };
         let marks = draft.marks();
         for curve in &draft.state.curves {
+            let points = geometry::projected_curve(camera, plane, &draft.state, curve);
             if let Some(ink) = marks.curve(curve.id) {
-                let points = geometry::projected(camera, plane, &curve.geometry);
                 if let [point] = points.as_slice() {
                     painter.circle_stroke(
                         at(*point),
@@ -66,7 +66,7 @@ impl Editor {
                     );
                 } else {
                     painter.add(egui::Shape::line(
-                        points.into_iter().map(at).collect(),
+                        points.iter().copied().map(at).collect(),
                         egui::Stroke::new(6., ink),
                     ));
                 }
@@ -98,7 +98,7 @@ impl Editor {
                     }
                 }
             }
-            draw(&curve.geometry, colour(rgb), width);
+            paint(points, colour(rgb), width);
         }
         for curve in self.offset_tool.preview() {
             draw(curve, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
@@ -360,7 +360,14 @@ fn joint_center(
         SketchConstraintRule as R, SketchPointSelector as S, SketchTangency,
     };
     match *rule {
-        R::Coincident { a, b } | R::Tangent(SketchTangency::Ends { a, b }) => [a, b]
+        R::Coincident { a, b }
+        | R::Tangent(
+            SketchTangency::Ends { a, b }
+            | SketchTangency::SplineEnd {
+                spline: a,
+                neighbour: b,
+            },
+        ) => [a, b]
             .into_iter()
             .filter(|p| matches!(p.at, S::Start | S::End))
             .find_map(

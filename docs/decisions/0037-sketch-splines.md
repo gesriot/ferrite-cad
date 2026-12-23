@@ -23,8 +23,8 @@ removing its rule in the same edit.
 
 The kind `spline` permanently specifies the construction below. There
 is no `interpolation` field. The open and closed reference cases pin the
-binary64 bits of every pole and knot. A future change such as prescribed
-end tangents must introduce a new field or kind. Reject unknown fields
+binary64 bits of every pole and knot. Prescribed end tangents use a
+separate [rule](0039-spline-tangent.md). Reject unknown fields
 on a spline, its points and their positions so older readers cannot
 silently construct a different curve. Legacy geometry readers and the
 four existing selector strings retain their CBOR representation.
@@ -47,7 +47,7 @@ h[i-1] M[i-1] + 2 (h[i-1] + h[i]) M[i] + h[i] M[i+1]
     = 6 (D[i] - D[i-1])
 ```
 
-Use zero endpoint M values for open curves. For closed curves wrap all
+Use zero M at each free end of an open curve. For closed curves wrap all
 indices, including the last interval back to the first point. Repeat that
 first point only in the derived representation. Use simple interior knots
 and clamp both ends with multiplicity four. Pass the degree, poles and
@@ -66,8 +66,8 @@ part in either decision.
 Extrude, Cut and Revolve consume the same one-edge representation.
 Loft needs a section centre and Helix needs bounds relative to its
 axis. Both refuse spline profiles until those calculations support
-cubics. A spline cannot serve as an axis, a target for Point on curve,
-a tangency operand or an Offset chain member. Trim and Extend refuse a
+cubics. A spline cannot serve as an axis, a target for Point on curve
+or an Offset chain member. Trim and Extend refuse a
 spline subject or a spline boundary that could change the affected
 interval. An unrelated spline does not disable either edit.
 

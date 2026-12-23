@@ -70,8 +70,14 @@ select the stroke between points and choose **Delete**.
 
 Each completed spline, drag, insertion or deletion takes one Undo step.
 Constraints follow their original points when you insert or remove neighbours.
+To make a smooth joint, select an end of an open spline and Shift-click
+the end of a line or arc. If they already meet, click the same spot twice,
+holding Shift for the second click. Choose **Tangent**. Drag the line
+or a spline point to reshape the curve. The joint stays smooth. You can
+constrain both ends independently. Delete the tangent rule to free an end.
+
 A spline point can lie on a line, circle or arc. The spline itself cannot be
-a Point on curve target, a tangent partner or an axis. Trim, Extend and Offset
+a Point on curve target or an axis. Trim, Extend and Offset
 are unavailable on splines. Use a closed spline for an extrusion or cut, or
 join an open spline to the rest of the profile.
 

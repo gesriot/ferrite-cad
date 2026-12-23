@@ -177,7 +177,7 @@ contains `curve_id` and `at`. A segment contains point selectors `from` and
 | `radius` | `curve_id`, `radius` |
 | `equal_length`, `parallel`, `perpendicular`, `collinear` | Directed segments `a`, `b` |
 | `directed_angle` | Directed segments `a`, `b` and `angle` |
-| `tangent` | Curve IDs `curve_a`, `curve_b`, or point selectors `a`, `b` for a joint |
+| `tangent` | Curve IDs `curve_a`, `curve_b`, point selectors `a`, `b` for a joint, or `spline`, `neighbour` for a spline end |
 | `symmetric` | Point selectors `a`, `b` and segment `axis` |
 | `midpoint` | Point selector `point` and segment `segment` |
 

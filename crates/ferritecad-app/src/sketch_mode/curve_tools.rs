@@ -53,7 +53,7 @@ impl Draft {
         };
         if !click {
             return edit
-                .curve_highlight(&self.state.curves, eps)
+                .curve_highlight(&self.state.curves, &self.state.constraints, eps)
                 .map(Some)
                 .map_err(|e| e.to_string());
         }

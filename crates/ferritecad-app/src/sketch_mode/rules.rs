@@ -61,7 +61,14 @@ pub(super) fn coincident_with(constraints: &[SketchConstraint], point: P) -> Vec
     while let Some(&p) = group.get(next) {
         next += 1;
         for c in constraints {
-            if let Rule::Coincident { a, b } | Rule::Tangent(SketchTangency::Ends { a, b }) = c.rule
+            if let Rule::Coincident { a, b }
+            | Rule::Tangent(
+                SketchTangency::Ends { a, b }
+                | SketchTangency::SplineEnd {
+                    spline: a,
+                    neighbour: b,
+                },
+            ) = c.rule
             {
                 let other = if a == p {
                     b
@@ -171,7 +178,17 @@ impl Button {
                     .any(|c| s.whole() == Some(c.id) && matches!(c.geometry, G::Spline { .. }))
             })
         {
-            return Err("Tangent cannot use a spline.".into());
+            if let [Selection::Point(a), Selection::Point(b)] = *selection {
+                let (spline, neighbour) = if matches!(a.at, S::SplinePoint(_)) {
+                    (a, b)
+                } else {
+                    (b, a)
+                };
+                return SketchTangency::spline_end(curves, spline, neighbour)
+                    .map(Rule::Tangent)
+                    .map_err(str::to_owned);
+            }
+            return Err("Select an open spline end and the end of a line or arc.".into());
         }
         if self == Self::PointOnCurve
             && selection.iter().any(|s| {

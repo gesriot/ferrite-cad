@@ -394,8 +394,13 @@ impl Draft {
         let id = StableEntityId::new();
         // A tangent joint already enforces coincidence. Replace the snap in the
         // same undo step, including when it was saved before this edit.
-        if let SketchConstraintRule::Tangent(ferritecad_document::SketchTangency::Ends { a, b }) =
-            rule
+        if let SketchConstraintRule::Tangent(
+            ferritecad_document::SketchTangency::Ends { a, b }
+            | ferritecad_document::SketchTangency::SplineEnd {
+                spline: a,
+                neighbour: b,
+            },
+        ) = rule
         {
             next.constraints.retain(|c| {
                 !matches!(c.rule,
@@ -505,7 +510,7 @@ impl Draft {
                 }
             }
         }
-        if let Err(error) = super::spline::check(&next.curves) {
+        if let Err(error) = super::spline::check(&next.curves, &next.constraints) {
             self.refused(error);
             return false;
         }

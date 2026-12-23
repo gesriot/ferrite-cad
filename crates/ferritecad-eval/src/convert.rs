@@ -36,12 +36,20 @@ pub fn spline_geometry(
         closed,
         ferritecad_types::Tolerance::DEFAULT_LINEAR,
     )?;
+    fitted_spline_geometry(&fit, closed)
+}
+
+/// Validate a fitted cubic and convert the very same poles for the kernel.
+pub fn fitted_spline_geometry(
+    fit: &ferritecad_document::CubicSpline,
+    closed: bool,
+) -> Result<SegmentGeometry> {
     let point = |p: ferritecad_document::Point2| PlanarPoint { x: p.x, y: p.y };
     let geometry = ferritecad_kernel::SplineGeometry {
         closed,
-        knots: fit.knots,
-        poles: fit.poles.into_iter().map(point).collect(),
-        spans: fit.spans.into_iter().map(|s| s.map(point)).collect(),
+        knots: fit.knots.clone(),
+        poles: fit.poles.iter().copied().map(point).collect(),
+        spans: fit.spans.iter().map(|s| s.map(point)).collect(),
     };
     if crate::regions::cubic::self_intersects(&geometry) {
         return Err(CadError::input("a spline crosses or touches itself"));
@@ -171,10 +179,12 @@ fn evaluation_of(
     report: Option<SketchSolveReport>,
 ) -> Result<SketchEvaluation> {
     let mut segments = Vec::new();
-    for curve in &evaluated.curves {
+    let presentation = SketchPresentation::of(id, plane, evaluated)?;
+    for (curve, shown) in evaluated.curves.iter().zip(presentation.curves()) {
         match &curve.geometry {
-            SketchGeometry::Spline { .. } => {
-                let geometry = segment_geometry(curve)?;
+            SketchGeometry::Spline { closed, .. } => {
+                let geometry =
+                    fitted_spline_geometry(shown.spline().expect("presented spline"), *closed)?;
                 if curve.bounds_profile() {
                     segments.push(Ok(ProfileSegment::new(curve.id, geometry)));
                 }
@@ -198,7 +208,7 @@ fn evaluation_of(
     }
     Ok(SketchEvaluation {
         profile: profile_from_segments(segments, plane),
-        presentation: SketchPresentation::of(id, plane, evaluated),
+        presentation,
         report,
     })
 }
@@ -328,10 +338,6 @@ pub(crate) fn through_all_request(
 
 fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
     match &curve.geometry {
-        SketchGeometry::Spline { points, closed, .. } => {
-            let coords: Vec<_> = points.iter().map(|p| p.at).collect();
-            spline_geometry(&coords, *closed)
-        }
         SketchGeometry::Line { start, end } => {
             SegmentGeometry::line(planar(start.x, start.y)?, planar(end.x, end.y)?)
         }
@@ -529,7 +535,8 @@ mod tests {
     fn spline_reversal_connects_either_end_and_preserves_the_side_label() -> Result<()> {
         let s = spline(&[(0., 0.), (3., 4.), (8., 2.), (10., 0.)], false);
         let id = s.id;
-        let forward = segment_geometry(&s)?;
+        let forward =
+            fitted_spline_geometry(&s.fit_spline(std::slice::from_ref(&s), &[], 1e-7)?, false)?;
         let drawing = sketch(vec![line((0., 0.), (10., 0.)), s]);
         let profile =
             profile_from_sketch(&drawing, ObjectId::new(), SketchPlane::world_xy())?.profile?;

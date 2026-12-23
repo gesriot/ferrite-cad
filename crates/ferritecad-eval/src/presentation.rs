@@ -60,20 +60,35 @@ impl SketchPresentation {
     /// sketch is drawn on in its own local coordinates. Two sketches on two
     /// datums are two drawings in two places, and a presentation that assumed
     /// the world XY plane would put both of them in one.
-    pub(crate) fn of(sketch: ObjectId, plane: SketchPlane, evaluated: &Sketch) -> Self {
-        Self {
+    pub(crate) fn of(
+        sketch: ObjectId,
+        plane: SketchPlane,
+        evaluated: &Sketch,
+    ) -> ferritecad_types::Result<Self> {
+        Ok(Self {
             sketch,
             plane,
             curves: evaluated
                 .curves
                 .iter()
-                .map(|curve| PresentedCurve {
-                    id: curve.id,
-                    construction: curve.construction,
-                    geometry: curve.geometry.clone(),
+                .map(|curve| {
+                    Ok(PresentedCurve {
+                        id: curve.id,
+                        construction: curve.construction,
+                        geometry: curve.geometry.clone(),
+                        spline: if matches!(curve.geometry, SketchGeometry::Spline { .. }) {
+                            Some(Box::new(curve.fit_spline(
+                                &evaluated.curves,
+                                &evaluated.constraints,
+                                ferritecad_types::Tolerance::DEFAULT_LINEAR,
+                            )?))
+                        } else {
+                            None
+                        },
+                    })
                 })
-                .collect(),
-        }
+                .collect::<ferritecad_types::Result<_>>()?,
+        })
     }
 
     /// The sketch this drawing belongs to.
@@ -111,9 +126,15 @@ pub struct PresentedCurve {
     id: StableEntityId,
     construction: bool,
     geometry: SketchGeometry,
+    spline: Option<Box<ferritecad_document::CubicSpline>>,
 }
 
 impl PresentedCurve {
+    /// Cubic fitted to the solved points and neighbouring tangents.
+    pub fn spline(&self) -> Option<&ferritecad_document::CubicSpline> {
+        self.spline.as_deref()
+    }
+
     /// The identifier the document stores this curve under.
     ///
     /// The durable half of the naming scheme, and the only name for a curve

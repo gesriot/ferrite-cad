@@ -154,12 +154,11 @@ fn spline_point_can_supply_a_rule_operand_but_the_stroke_cannot_be_the_target() 
             .expect_err("spline target")
             .contains("target")
     );
-    assert!(
-        Button::Tangent
-            .rule(curves, &[Point(first), Point(other)], true)
-            .expect_err("spline end")
-            .contains("spline")
-    );
+    for pair in [[Point(first), Point(other)], [Point(other), Point(first)]] {
+        assert!(matches!(Button::Tangent.rule(curves, &pair, true),
+            Ok(R::Tangent(ferritecad_document::SketchTangency::SplineEnd { spline, neighbour }))
+                if spline == first && neighbour == other));
+    }
     d.select(Some(Point(first)), false);
     let before = d.state.clone();
     d.delete();
