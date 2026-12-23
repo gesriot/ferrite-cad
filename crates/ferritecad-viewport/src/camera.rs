@@ -666,7 +666,7 @@ impl Camera {
     ///
     /// One definition, so panning and an anchored zoom cannot disagree about
     /// which way the screen lies in the world.
-    fn screen_axes(&self) -> ([f32; 3], [f32; 3]) {
+    pub fn screen_axes(&self) -> ([f32; 3], [f32; 3]) {
         let forward = normalise(sub(self.target, self.eye)).unwrap_or([0.0, 1.0, 0.0]);
         let side = normalise(cross(forward, self.up)).unwrap_or([1.0, 0.0, 0.0]);
         (side, cross(side, forward))

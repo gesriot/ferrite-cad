@@ -8,6 +8,10 @@ document's status occupy the bottom strip. Panels scroll independently. The
 remaining rectangle is the 3D viewport. A modal decision keeps the panels in
 place and disables competing actions.
 
+On supported graphics adapters the viewport smooths outlines and sketch
+strokes with four samples per pixel. Picking uses the same pixel thresholds
+with or without smoothing.
+
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
@@ -47,6 +51,11 @@ press started on a panel stays with the interface. The wheel over the model
 zooms about the pointer on the camera's target plane. Over a scrollable panel
 it scrolls that panel. Resize the viewport without changing model coordinates;
 when it has no drawable area it has no picks.
+
+The light follows the camera as you orbit. The indicator in the lower left
+shows the positive world axes in the current view. A letter at the centre
+means the axis points along the line of sight. Click through the indicator
+to pick the model underneath.
 
 Perspective is the initial projection. Press O to switch between perspective
 and orthographic while retaining the apparent size, target and orientation.
