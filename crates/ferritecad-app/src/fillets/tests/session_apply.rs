@@ -269,48 +269,9 @@ fn radius_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
     let mut c = creates::Creates::default();
     tell(&mut c, &s);
     let ctx = egui::Context::default();
-    let choice_frame = |c: &mut creates::Creates, events| {
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(988., 768.),
-                )),
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                c.sketch
-                    .fillets
-                    .choices(ui, false, Some(&current), Some(&reading))
-            },
-        );
-        output.textures_delta.clear();
-        output
-    };
-    let mut out = choice_frame(&mut c, Vec::new());
-    for _ in 0..3 {
-        out = choice_frame(&mut c, Vec::new());
-    }
-    let at = find(
-        &out,
-        &format!("Edit Fillet radius same – {}", chosen.feature),
-    )
-    .expect("dirty Edit");
-    for pressed in [true, false] {
-        choice_frame(
-            &mut c,
-            vec![
-                egui::Event::PointerMoved(at),
-                egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Default::default(),
-                },
-            ],
-        );
-    }
+    let id =
+        crate::commands::press_edit(&reading, chosen.feature, ferritecad_ui::ModelEdit::Fillet);
+    assert!(c.sketch.fillets.begin_radius(&current, &reading, id));
     assert!(c.sketch.fillets.editing_radius());
     tell(&mut c, &s);
     let e = &mut c.sketch.fillets;

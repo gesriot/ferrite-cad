@@ -62,6 +62,7 @@ impl Draft {
 /// are submitted together.
 #[derive(Debug)]
 struct RadiusDraft {
+    label: String,
     source: PathBuf,
     version: DocumentVersion,
     choice: ExpressionSlotValue,
@@ -232,6 +233,7 @@ impl Editor {
             return false;
         };
         self.radius = Some(RadiusDraft {
+            label: source.object_name(feature).to_owned(),
             variable: Variable::from_saved(fillet.variable.as_ref()),
             saved: fillet.variable.clone(),
             labels: crate::edge_selection::Labels::new(source),
@@ -277,7 +279,7 @@ impl Editor {
         };
         self.draft = Some(Draft {
             new_feature: ObjectId::new(),
-            body_label: source.body_label(body),
+            body_label: source.object_name(body).to_owned(),
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
@@ -286,43 +288,6 @@ impl Editor {
             refusal: None,
         });
         true
-    }
-
-    /// Edit the fields of a saved feature.
-    pub(crate) fn choices(
-        &mut self,
-        ui: &mut egui::Ui,
-        can_begin: bool,
-        path: Option<&Path>,
-        source: Option<&ExtrudeEditSource>,
-    ) {
-        if self.active() {
-            return;
-        }
-        let (Some(path), Some(source)) = (path, source) else {
-            return;
-        };
-        let rows = ferritecad_ui::ScrollRows::clipped(ui);
-        for choice in source
-            .expression_slots
-            .iter()
-            .filter(|s| s.slot == ferritecad_document::ExpressionSlot::FilletRadius)
-        {
-            let refusal = source.refusal.as_ref();
-            if rows.choice(
-                ui,
-                format!(
-                    "Edit Fillet radius {} – {} (r{} mm)…",
-                    choice.name.as_deref().unwrap_or("Unnamed fillet"),
-                    choice.object,
-                    choice.expression.value()
-                ),
-                can_begin || self.can_begin_radius,
-                refusal.map(String::as_str),
-            ) {
-                self.begin_radius(path, source, choice.object);
-            }
-        }
     }
 
     fn draw_radius(
@@ -335,6 +300,7 @@ impl Editor {
             return;
         };
         let panel = Panel::fields(ui, "Edit Fillet radius", running, |ui| {
+            ui.label(&draft.label);
             ui.small(format!(
                 "Saved value {} mm",
                 draft.choice.expression.value()
@@ -694,38 +660,9 @@ pub(crate) mod tests {
         (root, path, source)
     }
 
-    fn begin_by(e: &mut Editor, path: &Path, source: &ExtrudeEditSource, button: &str) {
-        let ctx = egui::Context::default();
-        let layout = |e: &mut Editor, events| {
-            let mut o = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(988., 768.),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |ui| e.choices(ui, true, Some(path), Some(source)),
-            );
-            o.textures_delta.clear();
-            o
-        };
-        let out = layout(e, Vec::new());
-        let at = find(&out, button).unwrap_or_else(|| panic!("button {button}"));
-        layout(e, vec![egui::Event::PointerMoved(at)]);
-        for pressed in [true, false] {
-            layout(
-                e,
-                vec![egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Default::default(),
-                }],
-            );
-        }
-        assert!(e.active(), "the button opened the form");
+    fn begin_by(e: &mut Editor, path: &Path, source: &ExtrudeEditSource, id: ObjectId) {
+        let feature = crate::commands::press_edit(source, id, ferritecad_ui::ModelEdit::Fillet);
+        assert!(e.begin_radius(path, source, feature));
     }
 
     type Rows = Vec<Vec<rusqlite::types::Value>>;
@@ -914,7 +851,12 @@ pub(crate) mod tests {
         let (root, path, source) = rounded(2.375);
         let before = std::fs::read(&path).expect("source");
         let mut e = Editor::default();
-        begin_by(&mut e, &path, &source, "Edit Fillet radius");
+        begin_by(
+            &mut e,
+            &path,
+            &source,
+            session_apply::selected(&source, 0).feature,
+        );
         let ctx = egui::Context::default();
         for _ in 0..3 {
             frame(&ctx, &mut e, false);
@@ -1001,12 +943,7 @@ pub(crate) mod tests {
         let before = std::fs::read(&path).expect("source");
         let feature = session_apply::selected(&source, 0).feature;
         let mut e = Editor::default();
-        begin_by(
-            &mut e,
-            &path,
-            &source,
-            &format!("Edit Fillet radius Fillet – {feature}"),
-        );
+        begin_by(&mut e, &path, &source, feature);
         let ctx = egui::Context::default();
         for _ in 0..3 {
             frame(&ctx, &mut e, false);

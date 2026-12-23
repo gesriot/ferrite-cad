@@ -636,6 +636,7 @@ fn gate(name: &str) {
             ferritecad_document::EditChange::AddFeature { object, .. } => Some(*object),
             ferritecad_document::EditChange::AddParameter { .. }
             | ferritecad_document::EditChange::SetParameter { .. }
+            | ferritecad_document::EditChange::RenameObject { .. }
             | ferritecad_document::EditChange::RenameParameter { .. }
             | ferritecad_document::EditChange::RemoveObject { .. }
             | ferritecad_document::EditChange::SetSuppressed { .. }

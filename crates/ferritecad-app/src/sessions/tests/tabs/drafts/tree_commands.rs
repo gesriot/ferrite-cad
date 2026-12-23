@@ -593,15 +593,12 @@ fn native_tree_deletion_refusal_confirmation_and_single_undo_publish_atomically(
         };
         let document = Document::open_read_only(current.path()).expect("accepted");
         let closure = document.dependent_closure(used_sketch).expect("closure");
+        let labels = ferritecad_document::ObjectLabels::new(&document.objects().expect("objects"));
         let expected: Vec<_> = closure
             .iter()
             .map(|id| {
                 let row = document.object(*id).expect("object").expect("exists");
-                format!(
-                    "{} · {}",
-                    row.name.as_deref().unwrap_or("Unnamed"),
-                    row.payload.kind().expect("kind").label()
-                )
+                format!("{} · {}", labels.get(*id), row.payload.display_kind())
             })
             .collect();
         let context = egui::Context::default();

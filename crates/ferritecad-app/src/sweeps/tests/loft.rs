@@ -84,7 +84,7 @@ fn native_loft_tree_and_list_preserve_order_and_edit_only_changed_fields() -> Re
     new_loft(&pair, &ids[..2], false);
     let id = feature_id(&pair);
     solid(&mut w, pair, id, 6, 7000. / 3.)?;
-    enter(&mut w, id, ModelEdit::EditLoft);
+    w.open_from_tree(id, ModelEdit::EditLoft);
     untouched(&mut w, &mut ui);
     choose(&mut ui, &mut w, "Add section…", "Sketch 3");
     ui.press(&mut w, "Ruled", true);

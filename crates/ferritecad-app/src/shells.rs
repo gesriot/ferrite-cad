@@ -72,6 +72,7 @@ impl Settings {
 
 #[derive(Debug)]
 struct Form {
+    edit_name: Option<String>,
     new_feature: ObjectId,
     path: PathBuf,
     version: DocumentVersion,
@@ -277,6 +278,10 @@ impl Editor {
             }
         };
         self.form = Some(Form {
+            edit_name: match &target {
+                Target::Add(_) => None,
+                Target::Edit { object, .. } => Some(source.object_name(*object).to_owned()),
+            },
             new_feature: ObjectId::new(),
             path: path.into(),
             version: source.version,
@@ -333,6 +338,9 @@ impl Editor {
         };
         use crate::operation::{Action, Panel, message};
         let panel = Panel::fields(ui, title, running, |ui| {
+            if let Some(name) = &form.edit_name {
+                ui.label(name);
+            }
             let changed = egui::ScrollArea::vertical()
                 .id_salt(("faces", title))
                 .max_height(160.)

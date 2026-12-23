@@ -112,7 +112,7 @@ fn native_saved_angle_refusal_and_direction_edit_preserve_the_transaction() -> R
     let old = version(&w);
     let file = super::path(&w);
     let bytes = std::fs::read(&file)?;
-    enter(&mut w, id(7), ModelEdit::EditDraft);
+    w.open_from_tree(id(7), ModelEdit::EditDraft);
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.take_model_request().is_none());

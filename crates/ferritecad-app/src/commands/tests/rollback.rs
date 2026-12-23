@@ -166,13 +166,13 @@ fn press(window: &mut Window, object: ObjectId, command: Command, surface: u8) -
         output = frame(vec![]).0;
     }
     if surface == 1 {
-        let label = if row.1.is_some() {
-            "Ref: Chosen feature · Feature"
-        } else {
-            "Chosen feature · Feature"
-        };
+        let label = "Chosen feature · Feature";
         let at = super::widgets::rect(&output, label, false).center();
         frame(super::widgets::clicks(at, egui::PointerButton::Secondary));
+        output = frame(vec![]).0;
+    } else if surface == 0 {
+        let at = super::widgets::rect(&output, "Commands", false).center();
+        frame(super::widgets::clicks(at, egui::PointerButton::Primary));
         output = frame(vec![]).0;
     }
     let at = super::widgets::rect(&output, command.label(), surface == 1).center();

@@ -49,11 +49,7 @@ impl Form {
                     if ui.button("Remove feature").clicked() {
                         remove = Some(index);
                     }
-                    if let Some(row) = source.model_tree.rows.iter().find(|r| r.id.0 == id) {
-                        ui.label(format!("{} · {}", row.name, row.kind));
-                    } else {
-                        ui.label(id.to_string());
-                    }
+                    ui.label(source.object_name(id));
                 });
             }
             if let Some(index) = remove {
@@ -158,6 +154,9 @@ impl Editor {
     ) {
         let Some(form) = &mut self.form else { return };
         let panel = Panel::fields(ui, form.title(), running, |ui| {
+            if let Target::Edit { object, .. } = &form.target {
+                ui.label(source.object_name(*object));
+            }
             form.sources(ui, source, selected);
             ui.separator();
             if form.kind == Kind::Mirror {

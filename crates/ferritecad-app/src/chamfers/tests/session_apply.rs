@@ -314,78 +314,17 @@ fn distance_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
     let mut c = creates::Creates::default();
     tell(&mut c, &s);
     let ctx = egui::Context::default();
-    let choice_frame = |c: &mut creates::Creates,
-                        source: &ExtrudeEditSource,
-                        file: &Path,
-                        can_begin: bool,
-                        events| {
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(988., 768.),
-                )),
-                events,
-                ..Default::default()
-            },
-            |ui| {
-                crate::commands::bar::tests::add_entry(
-                    ui,
-                    &mut c.sketch,
-                    file,
-                    source,
-                    source.chamfer_bodies[0].body,
-                    can_begin,
-                );
-                c.sketch
-                    .chamfers
-                    .choices(ui, can_begin, Some(file), Some(source))
-            },
-        );
-        output.textures_delta.clear();
-        output
-    };
-    let press = |c: &mut creates::Creates,
-                 source: &ExtrudeEditSource,
-                 file: &Path,
-                 can_begin: bool,
-                 label: &str| {
-        let mut out = choice_frame(c, source, file, can_begin, Vec::new());
-        for _ in 0..3 {
-            out = choice_frame(c, source, file, can_begin, Vec::new());
-        }
-        let at = find(&out, label).unwrap_or_else(|| panic!("not painted: {label}"));
-        for pressed in [true, false] {
-            choice_frame(
-                c,
-                source,
-                file,
-                can_begin,
-                vec![
-                    egui::Event::PointerMoved(at),
-                    egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: Default::default(),
-                    },
-                ],
-            );
-        }
-    };
-    // §30K: Add Chamfer adds into the open document, so it opens while dirty when
-    // the session is idle (it was shut here before §30K).
     let (_plain_root, plain, plain_reading) = crate::fillets::tests::plate();
-    press(&mut c, &plain_reading, &plain, true, "Chamfer…");
+    assert!(
+        c.sketch
+            .chamfers
+            .begin(&plain, &plain_reading, plain_reading.chamfer_bodies[0].body)
+    );
     assert!(c.sketch.chamfers.adding(), "Add opens while dirty and idle");
     c.sketch.chamfers.dismiss();
-    press(
-        &mut c,
-        &reading,
-        &current,
-        false,
-        &format!("Edit Chamfer distance same – {}", chosen.feature),
-    );
+    let id =
+        crate::commands::press_edit(&reading, chosen.feature, ferritecad_ui::ModelEdit::Chamfer);
+    assert!(c.sketch.chamfers.begin_distance(&current, &reading, id));
     assert!(c.sketch.chamfers.editing_distance());
     assert!(ready(&c, &s), "the dirty form may Apply");
     tell(&mut c, &s);

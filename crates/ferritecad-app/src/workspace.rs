@@ -525,6 +525,9 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     {
         ui.label(&row.name);
         ui.label(&row.note);
+        if let Some(source) = scene.edit_source {
+            crate::cuts::edit_note(ui, source, key.0);
+        }
     }
     group(ui, "details", |ui| {
         // Every definition in the picture, whether or not any of it is on

@@ -8,7 +8,17 @@ use ferritecad_document::{
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::ObjectId;
-use request::{Draft, End, object_label};
+use request::{Draft, End};
+
+fn object_label(source: &Source, object: &ObjectRecord) -> String {
+    let kind = object.payload.display_kind();
+    let name = source.object_name(object.id);
+    if name == kind && object.name.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        kind.to_owned()
+    } else {
+        format!("{kind} '{name}'")
+    }
+}
 pub(crate) use request::{Kind, SavedNumber};
 use std::path::{Path, PathBuf};
 
@@ -20,7 +30,7 @@ pub(crate) fn available(source: &Source, object: &ObjectRecord) -> Result<(), St
     {
         Some((_, reason)) => Err(format!(
             "{} gives no profile: {reason}",
-            object_label(object)
+            object_label(source, object)
         )),
         None => Ok(()),
     }
@@ -44,7 +54,7 @@ pub(crate) fn edit_available(source: &Source, object: &ObjectRecord) -> Result<(
         .ok_or("The profile is no longer in the document.")?;
     Err(format!(
         "Repair {} with Edit sketch first: it has no accepted drawing.",
-        object_label(profile)
+        object_label(source, profile)
     ))
 }
 
@@ -115,8 +125,8 @@ impl Editor {
                     .find(|o| o.id == target.previous_feature)?;
                 Some(Body {
                     id: body.id,
-                    label: object_label(body),
-                    inserted_after: format!("Inserted after {}", object_label(shown)),
+                    label: object_label(source, body),
+                    inserted_after: format!("Inserted after {}", object_label(source, shown)),
                 })
             })
             .collect();
@@ -128,11 +138,7 @@ impl Editor {
             heading: if kind == Kind::Loft {
                 kind.label().into()
             } else {
-                format!(
-                    "{} {}",
-                    kind.label(),
-                    object.name.as_deref().unwrap_or("Unnamed")
-                )
+                format!("{} {}", kind.label(), source.object_name(object.id))
             },
             axes: if kind == Kind::Loft {
                 Vec::new()
@@ -174,20 +180,20 @@ impl Editor {
                 return false;
             };
             (
-                Some(format!("Profile: {}", object_label(profile))),
+                Some(format!("Profile: {}", object_label(source, profile))),
                 request::axes(presentation),
             )
         };
         let body = row
             .1
             .and_then(find)
-            .map(object_label)
+            .map(|o| object_label(source, o))
             .unwrap_or_else(|| "None".into());
         self.form = Some(Form {
             path: path.to_owned(),
             version: source.version,
             objects: Vec::new(),
-            heading: format!("Edit {}", object_label(object)),
+            heading: format!("Edit {}", object_label(source, object)),
             profiles: loft::choices(source, draft.kind),
             links: Some((profile, format!("Body: {body}"))),
             axes,

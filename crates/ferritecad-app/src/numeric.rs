@@ -19,14 +19,15 @@ pub(crate) fn can_apply(
     !creates.making_new() && crate::document_io_idle(loads, exports) && sessions.takes_form_apply()
 }
 
-/// Both Keep solids actions and their handler wait for any open editor to close.
+/// Keep solids and its handler wait for other editors to close.
 pub(crate) fn can_keep_solids(
     creates: &Creates,
     loads: &Loads,
     exports: &Exports,
     sessions: &sessions::Sessions,
 ) -> bool {
-    can_apply(creates, loads, exports, sessions) && !creates.sketch.active()
+    can_apply(creates, loads, exports, sessions)
+        && (!creates.sketch.active() || creates.sketch.keep_solids.editing())
 }
 
 /// Shared by the saved Cut form's Apply button and its request handler.

@@ -114,34 +114,15 @@ pub(crate) fn update(
 
 /// Freeze producer labels with the version the form edits.
 #[derive(Debug, Clone)]
-pub(crate) struct Labels(std::collections::BTreeMap<ferritecad_types::ObjectId, String>);
+pub(crate) struct Labels(ferritecad_document::ObjectLabels);
 
 impl Labels {
     pub(crate) fn new(source: &crate::sketch_facts::Source) -> Self {
-        Self(
-            source
-                .objects
-                .iter()
-                .map(|o| {
-                    (
-                        o.id,
-                        o.name.clone().unwrap_or_else(|| {
-                            o.payload
-                                .kind()
-                                .map_or("Unnamed", |kind| kind.label())
-                                .to_owned()
-                        }),
-                    )
-                })
-                .collect(),
-        )
+        Self(source.model_tree.labels.clone())
     }
     pub(crate) fn describe(&self, entry: &PickedEntity) -> String {
         let m = entry.reference.meaning;
-        let name = self
-            .0
-            .get(&m.producer)
-            .map_or("Unknown feature", String::as_str);
+        let name = self.0.get(m.producer);
         format!("{name} · {} {:.6}", m.kind.as_str(), m.digest.to_string())
     }
 }

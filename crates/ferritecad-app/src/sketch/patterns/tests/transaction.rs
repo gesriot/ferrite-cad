@@ -118,7 +118,7 @@ fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Resu
     w.tabs.model_navigation(w.sessions.tab()).selected = None;
     ui.press(&mut w, "Add selected feature", true);
     assert!(text(&ui.settle(&mut w)).contains(&"select a feature in Model first".into()));
-    ui.press(&mut w, "Ref: Unnamed · feature.extrude", false);
+    ui.press(&mut w, "Extrude", false);
     assert_eq!(
         w.tabs.model_navigation(w.sessions.tab()).selected,
         Some((id(3), Some(id(2)), None))
@@ -140,7 +140,7 @@ fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Resu
         features: vec![id(3), id(6)],
     };
     assert_eq!(draft(&w), ordered);
-    assert!(text(&ui.settle(&mut w)).contains(&"Unnamed · Cut".into()));
+    assert!(text(&ui.settle(&mut w)).contains(&"Cut".into()));
     ui.press(&mut w, "Whole body", true);
     add_source(&mut w, &mut ui, id(4));
     ui.press(&mut w, "Remove feature", false);

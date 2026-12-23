@@ -19,7 +19,7 @@ pub(super) fn choices(source: &Source, kind: Kind) -> Vec<Profile> {
         .filter(|o| matches!(o.payload, ObjectPayload::Sketch(_)))
         .map(|o| Profile {
             id: o.id,
-            label: source.sketch_label(o.id),
+            label: source.object_name(o.id).to_owned(),
             available: source.built_sketches.contains(&o.id) && super::available(source, o).is_ok(),
         })
         .collect()

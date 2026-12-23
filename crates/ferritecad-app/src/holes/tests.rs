@@ -193,7 +193,7 @@ fn native_saved_drill_keeps_bytes_and_ignores_hidden_inputs() -> Result<()> {
     let current = w.sessions.export_path().expect("session");
     let before = std::fs::read(&current)?;
     let v = version(&w);
-    enter(&mut w, id(7), ModelEdit::EditHole);
+    w.open_from_tree(id(7), ModelEdit::EditHole);
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.take_model_request().is_none());

@@ -111,6 +111,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         }),
         Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
+        Some(ObjectPayload::KeepSolids(_)) => out.push(ModelEdit::EditKeepSolids),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
@@ -194,6 +195,7 @@ fn open_editor(
             .sketch
             .sweeps
             .begin_edit(path, source, accepted, asked.row),
+        ModelEdit::EditKeepSolids => creates.sketch.keep_solids.begin(id),
         ModelEdit::EditHole => creates.sketch.holes.edit(path, source, asked.row),
         ModelEdit::Shell | ModelEdit::EditShell | ModelEdit::Draft | ModelEdit::EditDraft => {
             creates
@@ -215,6 +217,7 @@ fn open_editor(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Command {
     Edit(ModelEdit),
+    Rename,
     Delete,
     DeleteWithDependents,
     Suppress,
@@ -395,6 +398,7 @@ impl Command {
     fn label(self) -> &'static str {
         match self {
             Self::Edit(edit) => edit.label(),
+            Self::Rename => "Rename…",
             Self::Delete => "Delete",
             Self::DeleteWithDependents => "Delete with dependents…",
             Self::Suppress => "Suppress",
@@ -410,6 +414,16 @@ impl Command {
         ];
         match self {
             Self::Delete => &DELETE,
+            Self::Rename => {
+                const RENAME: egui::KeyboardShortcut =
+                    egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::F2);
+                &[RENAME]
+            }
+            Self::Edit(edit) if !matches!(edit, ModelEdit::Cut) => {
+                const EDIT: egui::KeyboardShortcut =
+                    egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter);
+                &[EDIT]
+            }
             Self::Edit(_)
             | Self::DeleteWithDependents
             | Self::Suppress
@@ -476,7 +490,7 @@ impl Command {
                     return Err("This editor is unavailable for the selected object.".into());
                 }
             }
-            Self::Delete | Self::DeleteWithDependents => {}
+            Self::Rename | Self::Delete | Self::DeleteWithDependents => {}
             Self::Suppress | Self::Unsuppress => {
                 if !object.payload.kind().is_some_and(|k| k.is_feature()) || key.1.is_none() {
                     return Err("Only a feature in a Body history can be suppressed.".into());
@@ -548,14 +562,20 @@ pub(crate) fn offers(
     actions(source, row)
         .into_iter()
         .filter(|edit| {
+            if *edit == ModelEdit::Parameters && matches!(idle, Ok(Access::Parameters { .. })) {
+                return false;
+            }
             matches!(
                 edit,
-                ModelEdit::EditExtrude
+                ModelEdit::Sketch
+                    | ModelEdit::Parameters
+                    | ModelEdit::EditExtrude
                     | ModelEdit::EditRevolve
                     | ModelEdit::EditLoft
                     | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
                     | ModelEdit::EditMirror
+                    | ModelEdit::EditKeepSolids
                     | ModelEdit::EditHole
                     | ModelEdit::EditShell
                     | ModelEdit::EditDraft
@@ -566,6 +586,7 @@ pub(crate) fn offers(
         })
         .map(Command::Edit)
         .chain([
+            Command::Rename,
             Command::Delete,
             Command::DeleteWithDependents,
             Command::Suppress,
@@ -592,6 +613,7 @@ pub(crate) struct Confirmation {
 impl Confirmation {
     fn read(action: Action, path: &std::path::Path, version: DocumentVersion) -> Result<Self> {
         let doc = Document::open_read_only(path)?;
+        let labels = ferritecad_document::ObjectLabels::new(&doc.objects()?);
         let objects = doc
             .dependent_closure(action.row.0)?
             .into_iter()
@@ -599,8 +621,8 @@ impl Confirmation {
                 let row = doc.object(id)?.expect("closure contains stored objects");
                 Ok((
                     id,
-                    row.name.unwrap_or_else(|| "Unnamed".into()),
-                    row.payload.kind().expect("stored kind").label().to_owned(),
+                    labels.get(id).to_owned(),
+                    row.payload.display_kind().to_owned(),
                 ))
             })
             .collect::<Result<_>>()?;
@@ -708,6 +730,14 @@ pub(crate) fn launch(
             creates,
             sessions.export_source().expect("checked document").path(),
         ))),
+        Command::Rename => {
+            let path = sessions.export_source().expect("checked document");
+            Ok(Launch::Opened(creates.sketch.begin_rename(
+                path.path(),
+                source,
+                asked.row.0,
+            )))
+        }
         Command::DeleteWithDependents => {
             let snapshot = sessions.export_source().expect("checked document");
             Confirmation::read(asked, snapshot.path(), source.version)
@@ -883,3 +913,6 @@ impl crate::App {
         self.input.request_redraw();
     }
 }
+
+#[cfg(test)]
+pub(crate) use tests::press_edit;

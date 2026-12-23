@@ -424,7 +424,7 @@ fn native_edit_switches_direction_and_opens_or_closes_in_one_transaction() {
         doc.write_changes(&initial).expect("store shell");
         doc.close().expect("close shell");
         let mut w = open(&f.path, Drawn::Native);
-        enter(&mut w, object, ModelEdit::EditShell);
+        w.open_from_tree(object, ModelEdit::EditShell);
         let mut ui = Ui::new(&mut w);
         let original = fs::read(path(&w)).expect("saved bytes");
         ui.press(&mut w, "Apply", true);

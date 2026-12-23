@@ -41,6 +41,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::RemoveConstraint { sketch, .. } => Some(*sketch),
             EditChange::AddParameter { .. }
             | EditChange::SetParameter { .. }
+            | EditChange::RenameObject { .. }
             | EditChange::RenameParameter { .. }
             | EditChange::RemoveObject { .. }
             | EditChange::SetSuppressed { .. }
@@ -192,6 +193,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             }
             EditChange::AddParameter { .. }
             | EditChange::SetParameter { .. }
+            | EditChange::RenameObject { .. }
             | EditChange::RenameParameter { .. }
             | EditChange::RemoveObject { .. }
             | EditChange::SetSuppressed { .. }
@@ -316,6 +318,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     } if *id == curve.id => Some(geometry),
                     EditChange::AddParameter { .. }
                     | EditChange::SetParameter { .. }
+                    | EditChange::RenameObject { .. }
                     | EditChange::RenameParameter { .. }
                     | EditChange::RemoveObject { .. }
                     | EditChange::SetSuppressed { .. }
@@ -408,6 +411,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     } if *curve == c.id => Some(geometry),
                     EditChange::AddParameter { .. }
                     | EditChange::SetParameter { .. }
+                    | EditChange::RenameObject { .. }
                     | EditChange::RenameParameter { .. }
                     | EditChange::RemoveObject { .. }
                     | EditChange::SetSuppressed { .. }

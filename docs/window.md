@@ -29,8 +29,7 @@ in the viewport. Each command uses the current result of that Body, including
 at a rollback position. A later tree click takes precedence over the picture
 pick. With several bodies, select the one to change. Hover over an available
 **Fillet…**, **Chamfer…** or **Cut…** button to see the target Body. The form
-shows the same name. Bodies with matching names show the last eight characters
-of their UUIDs. If those also match, the full UUIDs appear.
+shows the same name, including the number for Bodies with matching names.
 
 For a [variable fillet](fillets-and-chamfers.md#variable-radius), add one
 edge, check **Variable radius**, pick the start vertex and choose **Use
@@ -136,6 +135,16 @@ Independent objects are listed separately. If the history cannot be read, the
 window gives the reason instead of inferring an order. Selection and expansion
 follow object identities within their tab. They survive a rebuild when the
 object still exists. Selecting a tree row does not highlight its geometry in reverse.
+
+Double-click a sketch or operation to edit it, or select its row and press
+Enter. For a cut, Enter opens the extrusion settings. Use **Edit Cut…** in the
+row menu for a supported circular tool. Right-click a row or use **Commands**
+(Shift+F10) for all its commands. Press F2 for **Rename…**, then Enter to apply
+or Escape to cancel. Undo restores the old name.
+
+Rows with the same name carry numbers in document order. The same numbers
+appear in forms and rebuild messages. Open **Identifiers** under the selected
+row to copy its UUID.
 
 Hover and click use the same circular search in logical screen points. A
 visible corner closer than 7 points takes priority over an edge closer than

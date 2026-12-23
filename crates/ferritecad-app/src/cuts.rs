@@ -59,6 +59,7 @@ impl Subject {
 #[derive(Debug, Clone)]
 struct Draft {
     body_label: String,
+    edit_label: Option<String>,
     source: PathBuf,
     version: DocumentVersion,
     subject: Subject,
@@ -76,6 +77,17 @@ pub(crate) struct Editor {
     /// Whether the window's `can_add_cut` allows the Add form's own Add now.
     can_add: bool,
     outcome: crate::sessions::Outcome<String>,
+}
+
+pub(crate) fn edit_note(ui: &mut egui::Ui, source: &ExtrudeEditSource, id: ObjectId) {
+    if let Some(reason) = source
+        .cut_features
+        .iter()
+        .find(|cut| cut.feature == id)
+        .and_then(|cut| cut.refusal.as_deref())
+    {
+        ui.label(reason);
+    }
 }
 
 impl Editor {
@@ -207,54 +219,15 @@ impl Editor {
         self.draft = Some(Draft {
             source: path.to_path_buf(),
             version: source.version,
-            body_label: source.body_label(body),
+            body_label: source.object_name(body).to_owned(),
+            edit_label: match &subject {
+                Subject::Edit(choice) => Some(source.object_name(choice.feature).to_owned()),
+                Subject::Add { .. } => None,
+            },
             subject,
             typed,
         });
         true
-    }
-
-    /// Edit the fields of a saved feature.
-    pub(crate) fn choices(
-        &mut self,
-        ui: &mut egui::Ui,
-        can_begin: bool,
-        path: Option<&Path>,
-        source: Option<&ExtrudeEditSource>,
-    ) {
-        if self.active() {
-            return;
-        }
-        let (Some(path), Some(source)) = (path, source) else {
-            return;
-        };
-        egui::ScrollArea::vertical()
-            .id_salt("cut-choices")
-            .max_height(190.)
-            .show(ui, |ui| {
-                let rows = ferritecad_ui::ScrollRows::clipped(ui);
-                // And one per cut already in a history, with the reason on the features
-                // whose numbers this slice cannot change — which includes the
-                // extrusion that started the body, whose distance `edit with extrude_distance` owns.
-                for choice in &source.cut_features {
-                    let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-                    if rows.choice(
-                        ui,
-                        format!(
-                            "Edit cut {} – {}…",
-                            choice.name.as_deref().unwrap_or("Unnamed cut"),
-                            choice.feature
-                        ),
-                        can_begin || self.can_begin_edit,
-                        refusal.map(String::as_str),
-                    ) {
-                        self.begin_edit(path, source, choice.feature);
-                    }
-                    if let Some(reason) = &choice.refusal {
-                        rows.label(ui, reason);
-                    }
-                }
-            });
     }
 
     pub(crate) fn draw(
@@ -334,10 +307,16 @@ impl Editor {
                         );
                     }
                     Some(editing) => {
-                        ui.small(format!(
-                            "Editing cut {} · tool sketch {} · circle {}",
-                            editing.feature, editing.tool_sketch, editing.tool_curve
-                        ));
+                        ui.label(draft.edit_label.as_deref().expect("saved cut"));
+                        ui.collapsing("Identifiers", |ui| {
+                            for id in [
+                                editing.feature.to_string(),
+                                editing.tool_sketch.to_string(),
+                                editing.tool_curve.to_string(),
+                            ] {
+                                ui.monospace(id);
+                            }
+                        });
                         ui.small(format!(
                             "Saved: circle ({}, {}) r{} {} – {}",
                             editing.center_mm[0],

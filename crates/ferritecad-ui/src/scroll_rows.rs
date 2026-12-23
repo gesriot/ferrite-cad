@@ -81,28 +81,6 @@ impl ScrollRows {
             .size()
     }
 
-    /// Draw a choice at its original position, including its original hover explanation.
-    pub fn choice(&self, ui: &mut Ui, label: String, enabled: bool, refusal: Option<&str>) -> bool {
-        let available = (ui.available_width() - self.padding.x).max(0.0);
-        let size = self.text_button_size(ui, &label, None, available);
-        if !self.group_row(ui, size) {
-            return false;
-        }
-        let response = ui.add_enabled(enabled && refusal.is_none(), egui::Button::new(label));
-        let clicked = response.clicked();
-        if let Some(reason) = refusal {
-            response.on_hover_text(reason);
-        }
-        clicked
-    }
-
-    /// A refusal below a choice occupies a full text row even when the button is clipped.
-    pub fn label(&self, ui: &mut Ui, text: &str) {
-        if self.group_row(ui, Self::label_size(ui, text)) {
-            ui.label(text);
-        }
-    }
-
     /// Reserve a clipped widget in a group that shares its UI with the next section.
     /// Advancing over the same rectangle preserves its one auto ID and the exact trailing gap.
     pub fn group_row(&self, ui: &mut Ui, size: Vec2) -> bool {

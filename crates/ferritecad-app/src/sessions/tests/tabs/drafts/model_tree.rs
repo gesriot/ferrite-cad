@@ -332,6 +332,137 @@ fn click_widget(w: &mut Window, ctx: &egui::Context, at: egui::Pos2) -> Option<M
     )
     .1
 }
+fn key_event(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    }
+}
+
+impl Window {
+    pub(crate) fn open_from_tree(&mut self, id: ObjectId, edit: ModelEdit) {
+        let asked = double_click(self, id, edit);
+        assert!(open_action(self, asked));
+        assert!(self.creates.sketch.saved_object_open());
+    }
+}
+
+fn double_click(w: &mut Window, id: ObjectId, edit: ModelEdit) -> ModelAction {
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        widget_frame(w, &ctx, vec![]);
+    }
+    let out = widget_frame(w, &ctx, vec![]).0;
+    let row = source(w)
+        .model_tree
+        .rows
+        .iter()
+        .find(|r| r.id.0 == id)
+        .expect("row");
+    let label = if row.name == row.kind {
+        row.name.clone()
+    } else {
+        format!("{} · {}", row.name, row.kind)
+    };
+    let at = text_rect(&out, &label).center();
+    let expected = ModelAction {
+        row: row.id,
+        tab: w.sessions.tab().key(),
+        epoch: w.tabs.model_navigation(w.sessions.tab()).epoch,
+        edit: Command::Edit(edit),
+    };
+    assert_eq!(click_widget(w, &ctx, at), None);
+    assert_eq!(click_widget(w, &ctx, at), Some(expected));
+    let enter = widget_frame(w, &ctx, vec![key_event(egui::Key::Enter)]).1;
+    assert_eq!(enter, Some(expected));
+    expected
+}
+
+#[test]
+fn native_double_click_and_rename_address_the_second_matching_cut_and_undo_once() {
+    if !native() {
+        return;
+    }
+    let (_root, path, reading) = crate::cuts::tests::session_apply::fixture(3);
+    let feature = crate::cuts::tests::session_apply::selected(&reading, 1).feature;
+    let mut w = Window::new(Drawn::Native, None);
+    w.open(&path);
+    let old = source(&w).version;
+    let name = source(&w).object_name(feature).to_owned();
+    assert_eq!(name, "same #3");
+    let asked = double_click(&mut w, feature, ModelEdit::EditExtrude);
+    assert!(open_action(&mut w, asked));
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        widget_frame(&mut w, &ctx, vec![]);
+    }
+    text_rect(&widget_frame(&mut w, &ctx, vec![]).0, "Edit Cut 'same #3'");
+    w.creates.sketch.dismiss();
+    let rename = widget_frame(&mut w, &ctx, vec![key_event(egui::Key::F2)])
+        .1
+        .expect("rename");
+    assert_eq!(
+        rename,
+        ModelAction {
+            edit: Command::Rename,
+            ..asked
+        }
+    );
+    assert!(open_action(&mut w, rename));
+    for _ in 0..3 {
+        widget_frame(&mut w, &ctx, vec![]);
+    }
+    widget_frame(&mut w, &ctx, vec![egui::Event::Text("Drain".into())]);
+    assert_eq!(
+        widget_frame(&mut w, &ctx, vec![key_event(egui::Key::Enter)]).1,
+        None
+    );
+    let request = w
+        .creates
+        .sketch
+        .take_model_request()
+        .expect("form submission");
+    assert_eq!(request.expected, old);
+    assert!(matches!(&request.changes[..],
+        [ferritecad_document::EditChange::RenameObject{object,name}]
+        if *object==feature && name=="Drain"));
+    w.accept(request);
+    assert_eq!(source(&w).object_name(feature), "Drain");
+    w.step(true);
+    assert_eq!(source(&w).version, old);
+    assert_eq!(source(&w).object_name(feature), name);
+}
+
+#[test]
+fn double_click_opens_the_saved_solid_selection() {
+    let (_root, path, _) = crate::cuts::tests::session_apply::fixture(1);
+    let mut doc = ferritecad_document::Document::open(&path).expect("plate");
+    let object = ObjectId::new();
+    let body = ferritecad_fixtures::feature_changes::body(&doc).expect("body");
+    doc.write_changes(&[ferritecad_document::EditChange::AddFeature {
+        object,
+        body,
+        name: Some("Pieces".into()),
+        feature: ferritecad_document::FeatureAddition::KeepSolids {
+            selection: ferritecad_document::KeepSelection::All,
+        },
+    }])
+    .expect("keep all");
+    doc.close().expect("close");
+    let mut w = Window::new(Drawn::Mock, None);
+    open_facts(&mut w, &path);
+    w.open_from_tree(object, ModelEdit::EditKeepSolids);
+    let ctx = egui::Context::default();
+    widget_frame(&mut w, &ctx, vec![]);
+    let shown = widget_frame(&mut w, &ctx, vec![]).0;
+    text_rect(&shown, "Edit kept solids");
+    text_rect(&shown, "Keep selected piece");
+    text_rect(&shown, "All");
+}
+
 #[test]
 fn real_widgets_select_uuid_then_send_the_supported_action_and_bound_the_list() {
     let (_root, path, reading) = crate::cuts::tests::session_apply::fixture(16);
@@ -349,7 +480,9 @@ fn real_widgets_select_uuid_then_send_the_supported_action_and_bound_the_list() 
         .iter()
         .filter_map(|s| match &s.shape {
             egui::epaint::Shape::Text(t)
-                if t.galley.text() == "Ref: same · Cut" && s.clip_rect.contains(t.pos) =>
+                if t.galley.text().starts_with("same #")
+                    && t.galley.text().ends_with(" · Cut")
+                    && s.clip_rect.contains(t.pos) =>
             {
                 Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
             }
@@ -373,11 +506,15 @@ fn real_widgets_select_uuid_then_send_the_supported_action_and_bound_the_list() 
         early
     );
     out = widget_frame(&mut w, &ctx, vec![]).0;
+    click_widget(&mut w, &ctx, text_rect(&out, "Commands").center());
+    out = widget_frame(&mut w, &ctx, vec![]).0;
     let asked =
         click_widget(&mut w, &ctx, text_rect(&out, "Edit Cut…").center()).expect("explicit action");
     assert_eq!(asked.row.0, early);
     assert_eq!(asked.edit, Command::Edit(ModelEdit::Cut));
     assert!(open_action(&mut w, asked));
+    out = widget_frame(&mut w, &ctx, vec![]).0;
+    click_widget(&mut w, &ctx, text_rect(&out, "Commands").center());
     out = widget_frame(&mut w, &ctx, vec![]).0;
     assert!(
         click_widget(&mut w, &ctx, text_rect(&out, "Edit Cut…").center()).is_none(),
@@ -600,7 +737,7 @@ fn native_fillet_chamfer_revolve_and_sketch_open_their_distinct_existing_routes(
     ] {
         let mut w = Window::new(Drawn::Native, None);
         w.open(path);
-        let asked = choose(&mut w, id, edit);
+        let asked = double_click(&mut w, id, edit);
         assert!(
             actions(source(&w), asked.row).contains(&edit),
             "typed route {edit:?}"
@@ -767,7 +904,14 @@ fn history_uses_dependencies_exact_uuids_and_honest_shared_references() {
         "history must ignore SQL order and identical names"
     );
     assert_eq!(tree.rows.iter().filter(|r| r.kind == "Cut").count(), 16);
-    assert!(tree.rows.iter().all(|r| r.name == "same"));
+    for row in &tree.rows {
+        let rank = objects
+            .iter()
+            .position(|o| o.id == row.id.0)
+            .expect("object")
+            + 1;
+        assert_eq!(row.name, format!("same #{rank}"));
+    }
     // A second Body shares the same chain. Its occurrences are references,
     // while two different features also read exactly the same profile.
     let mut second = objects

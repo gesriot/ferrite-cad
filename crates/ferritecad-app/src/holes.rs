@@ -282,25 +282,17 @@ impl Editor {
         let Some(drawing) = source.objects.iter().find(|o| o.id == sketch) else {
             return false;
         };
-        let label = |id| {
-            source
-                .model_tree
-                .rows
-                .iter()
-                .find(|r| r.id.0 == id)
-                .map(|r| r.name.clone())
-                .unwrap_or_else(|| "Unnamed".into())
-        };
+        let label = |id| source.object_name(id).to_owned();
         let (name, bodies, body, profile) = if let Some((row, profile)) = edit {
             let bodies = row
                 .1
                 .into_iter()
-                .map(|id| (id, source.body_label(id)))
+                .map(|id| (id, source.object_name(id).to_owned()))
                 .collect();
             (label(row.0), bodies, row.1, profile)
         } else {
             let bodies: Vec<_> = targets(source)
-                .map(|id| (id, source.body_label(id)))
+                .map(|id| (id, source.object_name(id).to_owned()))
                 .collect();
             let body = (bodies.len() == 1).then(|| bodies[0].0);
             (

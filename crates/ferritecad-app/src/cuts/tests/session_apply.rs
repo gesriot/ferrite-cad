@@ -317,70 +317,8 @@ fn cut_apply_dirty_discovery_refusals_status_and_scene_dismissal() {
     let mut c = creates::Creates::default();
     tell(&mut c, &s);
     let ctx = egui::Context::default();
-    let label = format!(
-        "Edit cut {} – {}…",
-        reading
-            .cut_features
-            .iter()
-            .find(|f| f.feature == saved.feature)
-            .expect("choice")
-            .name
-            .as_deref()
-            .unwrap_or("Unnamed cut"),
-        saved.feature
-    );
-    let mut output = None;
-    for _ in 0..3 {
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1000., 900.),
-                )),
-                ..Default::default()
-            },
-            |ui| {
-                c.sketch
-                    .cuts
-                    .choices(ui, false, Some(&current), Some(&reading))
-            },
-        );
-        out.textures_delta.clear();
-        output = Some(out);
-    }
-    let out = output.expect("frame");
-    let at = out
-        .shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == label => {
-                Some(t.visual_bounding_rect().center())
-            }
-            _ => None,
-        })
-        .expect("dirty edit button");
-    for pressed in [true, false] {
-        let mut out = ctx.run_ui(
-            egui::RawInput {
-                events: vec![
-                    egui::Event::PointerMoved(at),
-                    egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: Default::default(),
-                    },
-                ],
-                ..Default::default()
-            },
-            |ui| {
-                c.sketch
-                    .cuts
-                    .choices(ui, false, Some(&current), Some(&reading))
-            },
-        );
-        out.textures_delta.clear();
-    }
+    let id = crate::commands::press_edit(&reading, saved.feature, ferritecad_ui::ModelEdit::Cut);
+    assert!(c.sketch.cuts.begin_edit(&current, &reading, id));
     assert!(
         c.sketch.cuts.editing_saved(),
         "dirty discovery must open Edit"

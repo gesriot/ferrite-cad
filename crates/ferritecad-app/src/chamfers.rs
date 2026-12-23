@@ -48,6 +48,7 @@ impl Draft {
 /// and is shown, never chosen: this form cannot retarget the Chamfer.
 #[derive(Debug, Clone)]
 struct DistanceDraft {
+    label: String,
     source: PathBuf,
     version: DocumentVersion,
     choice: ExpressionSlotValue,
@@ -167,6 +168,7 @@ impl Editor {
         };
         let typed = choice.expression.value().to_string();
         self.distance = Some(DistanceDraft {
+            label: source.object_name(feature).to_owned(),
             source: path.to_path_buf(),
             version: source.version,
             typed,
@@ -209,7 +211,7 @@ impl Editor {
         };
         self.draft = Some(Draft {
             new_feature: ObjectId::new(),
-            body_label: source.body_label(body),
+            body_label: source.object_name(body).to_owned(),
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
@@ -218,43 +220,6 @@ impl Editor {
             refusal: None,
         });
         true
-    }
-
-    /// Edit the fields of a saved feature.
-    pub(crate) fn choices(
-        &mut self,
-        ui: &mut egui::Ui,
-        can_begin: bool,
-        path: Option<&Path>,
-        source: Option<&ExtrudeEditSource>,
-    ) {
-        if self.active() {
-            return;
-        }
-        let (Some(path), Some(source)) = (path, source) else {
-            return;
-        };
-        let rows = ferritecad_ui::ScrollRows::clipped(ui);
-        for choice in source
-            .expression_slots
-            .iter()
-            .filter(|s| s.slot == ferritecad_document::ExpressionSlot::ChamferDistance)
-        {
-            let refusal = source.refusal.as_ref().or(choice.refusal.as_ref());
-            if rows.choice(
-                ui,
-                format!(
-                    "Edit Chamfer distance {} – {} (d{} mm)…",
-                    choice.name.as_deref().unwrap_or("Unnamed chamfer"),
-                    choice.object,
-                    choice.expression.value()
-                ),
-                can_begin || self.can_begin_distance,
-                refusal.map(String::as_str),
-            ) {
-                self.begin_distance(path, source, choice.object);
-            }
-        }
     }
 
     fn draw_distance(
@@ -267,6 +232,7 @@ impl Editor {
             return;
         };
         let panel = Panel::fields(ui, "Edit Chamfer distance", running, |ui| {
+            ui.label(&draft.label);
             ui.small(format!(
                 "Saved value {} mm",
                 draft.choice.expression.value()

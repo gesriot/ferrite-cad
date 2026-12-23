@@ -269,10 +269,11 @@ fn hover_and_form_name_the_selected_body_even_when_names_match() {
                 .expect("row")
                 .name = name.into();
         }
-        assert_ne!(both.body_label(bodies[0]), both.body_label(bodies[1]));
+        both.model_tree.labels = ferritecad_document::ObjectLabels::new(&both.objects);
+        assert_ne!(both.object_name(bodies[0]), both.object_name(bodies[1]));
         for (id, name) in bodies.into_iter().zip(names) {
             let expected = if names[0] == names[1] {
-                format!("Body {name} – {}", &id.to_string()[28..])
+                format!("Body {name} #{}", if id == bodies[0] { 1 } else { 2 })
             } else {
                 format!("Body {name}")
             };
@@ -303,7 +304,7 @@ fn hover_and_form_name_the_selected_body_even_when_names_match() {
 }
 
 #[test]
-fn equal_names_and_equal_uuid_suffixes_require_the_full_ids() {
+fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     let (_root, path, _) = fixture(0);
     let mut w = open(&path, Drawn::Mock);
     let source = w.scene.edit_source.as_mut().expect("first");
@@ -320,9 +321,9 @@ fn equal_names_and_equal_uuid_suffixes_require_the_full_ids() {
     let second = ObjectId::from_bytes(bytes).expect("different timestamp");
     other.id = second;
     source.objects.push(other);
-    for body in [id, second] {
-        assert_eq!(source.body_label(body), format!("Plate – {body}"));
-    }
+    source.model_tree.labels = ferritecad_document::ObjectLabels::new(&source.objects);
+    assert_eq!(source.object_name(id), "Plate #1");
+    assert_eq!(source.object_name(second), "Plate #2");
 }
 
 fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 15]) {

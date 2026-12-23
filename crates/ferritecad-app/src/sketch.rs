@@ -13,9 +13,11 @@ pub(crate) mod guide;
 pub(crate) mod ink;
 
 pub(crate) mod patterns;
+mod rename;
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
+    rename: Option<rename::Form>,
     pub(crate) preview: Preview,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
@@ -59,6 +61,7 @@ impl Editor {
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
             .or_else(|| self.patterns.take_request())
+            .or_else(|| self.rename.as_mut()?.pending.take())
     }
 
     pub(crate) fn only_editing_cut(&self) -> bool {
@@ -83,15 +86,7 @@ impl Editor {
         self.chamfers.editing_distance() && !self.cuts.active() && !self.fillets.active()
     }
     pub(crate) fn active(&self) -> bool {
-        self.cuts.active()
-            || self.fillets.active()
-            || self.chamfers.active()
-            || self.parameters.active()
-            || self.viewport.active()
-            || self.holes.active()
-            || self.sweeps.active()
-            || self.shells.active()
-            || self.patterns.active()
+        self.saved_object_open()
     }
     pub(crate) fn dismiss(&mut self) {
         // What the window said about the session is not the draft's: it is said
@@ -133,7 +128,9 @@ impl Editor {
     /// A form about a saved object of the open document is open: what a hidden
     /// tab keeps (§30P).
     pub(crate) fn saved_object_open(&self) -> bool {
-        self.cuts.active()
+        self.rename.is_some()
+            || self.keep_solids.editing()
+            || self.cuts.active()
             || self.fillets.active()
             || self.chamfers.active()
             || self.parameters.active()
@@ -151,22 +148,15 @@ impl Editor {
     pub(crate) fn draw_choices(
         &mut self,
         ui: &mut egui::Ui,
-        can_begin: bool,
+        can_edit: bool,
         path: Option<&Path>,
         source: Option<&ExtrudeEditSource>,
     ) {
-        if self.active() {
-            return;
+        if let Some(form) = &mut self.rename {
+            form.enabled = can_edit;
+        } else if !self.active() || self.keep_solids.editing() {
+            self.keep_solids.draw(ui, path, source);
         }
-        egui::ScrollArea::vertical()
-            .id_salt("saved-sketch-actions")
-            .max_height(180.)
-            .show(ui, |ui| {
-                self.cuts.choices(ui, can_begin, path, source);
-                self.fillets.choices(ui, can_begin, path, source);
-                self.keep_solids.draw(ui, path, source);
-                self.chamfers.choices(ui, can_begin, path, source);
-            });
     }
     pub(crate) fn operation_open(&self) -> bool {
         self.active() && !self.viewport.active() && !self.parameters.active()
@@ -184,6 +174,12 @@ impl Editor {
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
+        if let Some(form) = &mut self.rename {
+            if form.draw(ui, running, outcome) {
+                self.rename = None;
+            }
+            return;
+        }
         if self.shells.active() {
             self.shells.draw(ui, running, outcome, &mut self.preview);
             return;
