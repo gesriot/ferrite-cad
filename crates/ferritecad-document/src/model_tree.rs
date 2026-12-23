@@ -180,7 +180,12 @@ impl ModelTree {
                             (profile, Some(body.id), Some(feature.id)),
                             Some(occurrence),
                             2,
-                            "Profile reference; also listed in Objects",
+                            if matches!(&feature.payload,ObjectPayload::Sweep(s) if s.path==profile)
+                            {
+                                "Path reference, also listed in Objects"
+                            } else {
+                                "Profile reference; also listed in Objects"
+                            },
                         ));
                     }
                 }

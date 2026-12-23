@@ -181,8 +181,43 @@ impl SketchPlane {
     }
 }
 
+/// One interpolated edge with clamped end knots and simple interior knots.
+/// The Bernstein spans describe the same curve for planar intersection tests.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplineGeometry {
+    pub closed: bool,
+    pub poles: Vec<PlanarPoint>,
+    pub knots: Vec<f64>,
+    pub spans: Vec<[PlanarPoint; 4]>,
+}
+
+impl SplineGeometry {
+    fn validate(&self) -> Result<()> {
+        if self.spans.is_empty()
+            || self.knots.len() != self.spans.len() + 1
+            || self.poles.len() != self.knots.len() + 2
+            || self.knots.iter().any(|t| !t.is_finite())
+            || !self.knots.windows(2).all(|w| w[0] < w[1])
+            || self
+                .poles
+                .iter()
+                .chain(self.spans.iter().flatten())
+                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+            || self.spans[0][0] != self.poles[0]
+            || self.spans.last().map(|p| &p[3]) != self.poles.last()
+            || self.spans.windows(2).any(|w| w[0][3] != w[1][0])
+            || self.closed != (self.poles.first() == self.poles.last())
+        {
+            return Err(CadError::input(
+                "invalid cubic spline poles, spans or knots",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// The shape of one profile segment, in plane coordinates.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum SegmentGeometry {
     Line {
@@ -198,12 +233,16 @@ pub enum SegmentGeometry {
     },
     /// A whole circle.
     ///
-    /// Unlike the other two this curve closes on itself, so it has no
+    /// This curve closes on itself, so it has no
     /// endpoints and meets nothing at a corner. It is a loop on its own rather
     /// than a link in a chain, which is why [`ProfileLoop::closed_curve`]
     /// exists and why [`SegmentGeometry::start`] refuses it: a point picked
     /// off a circle to stand in for an endpoint would be a vertex nobody drew.
-    Circle { center: PlanarPoint, radius: f64 },
+    Circle {
+        center: PlanarPoint,
+        radius: f64,
+    },
+    Spline(Box<SplineGeometry>),
 }
 
 impl SegmentGeometry {
@@ -228,7 +267,7 @@ impl SegmentGeometry {
 
     /// Whether this curve closes on itself, and so is a whole loop.
     pub fn is_closed(&self) -> bool {
-        matches!(self, Self::Circle { .. })
+        matches!(self, Self::Circle { .. }) || matches!(self,Self::Spline(s) if s.closed)
     }
 
     pub fn arc(center: PlanarPoint, radius: f64, start_angle: f64, end_angle: f64) -> Result<Self> {
@@ -258,7 +297,12 @@ impl SegmentGeometry {
                 center.x + radius * start_angle.cos(),
                 center.y + radius * start_angle.sin(),
             ),
-            Self::Circle { .. } => Err(no_endpoints()),
+            Self::Spline(s) if !s.closed => s
+                .poles
+                .first()
+                .copied()
+                .ok_or_else(|| CadError::input("empty spline")),
+            Self::Spline(_) | Self::Circle { .. } => Err(no_endpoints()),
         }
     }
 
@@ -274,7 +318,12 @@ impl SegmentGeometry {
                 center.x + radius * end_angle.cos(),
                 center.y + radius * end_angle.sin(),
             ),
-            Self::Circle { .. } => Err(no_endpoints()),
+            Self::Spline(s) if !s.closed => s
+                .poles
+                .last()
+                .copied()
+                .ok_or_else(|| CadError::input("empty spline")),
+            Self::Spline(_) | Self::Circle { .. } => Err(no_endpoints()),
         }
     }
 
@@ -298,6 +347,18 @@ impl SegmentGeometry {
                 hasher.f64(*start_angle).expect(VALIDATED);
                 hasher.f64(*end_angle).expect(VALIDATED);
             }
+            Self::Spline(s) => {
+                hasher
+                    .field("cubic-spline")
+                    .u64(s.closed as u64)
+                    .u64(s.poles.len() as u64);
+                for point in &s.poles {
+                    point.feed(hasher);
+                }
+                for &t in &s.knots {
+                    hasher.f64(t).expect(VALIDATED);
+                }
+            }
             Self::Circle { center, radius } => {
                 hasher.field("circle");
                 center.feed(hasher);
@@ -318,7 +379,7 @@ fn no_endpoints() -> CadError {
 /// in the operation history. That is what lets the topology layer say "the face
 /// raised from this segment" without the kernel knowing what a topology
 /// reference is.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProfileSegment {
     pub label: StableEntityId,
     pub geometry: SegmentGeometry,
@@ -337,6 +398,14 @@ impl ProfileSegment {
 
     /// Reverse the derived walk without changing the identity of either stored end.
     pub fn reverse(&mut self) -> Result<()> {
+        if self.geometry.is_closed() {
+            return Err(no_endpoints());
+        }
+        self.reverse_path()
+    }
+
+    /// A periodic spline can be traversed backwards from the same seam.
+    pub fn reverse_path(&mut self) -> Result<()> {
         match &mut self.geometry {
             SegmentGeometry::Line { start, end } => std::mem::swap(start, end),
             SegmentGeometry::Arc {
@@ -346,7 +415,21 @@ impl ProfileSegment {
             } => {
                 std::mem::swap(start_angle, end_angle);
             }
-            SegmentGeometry::Circle { .. } => return Err(no_endpoints()),
+            SegmentGeometry::Spline(s) => {
+                s.poles.reverse();
+                s.spans.reverse();
+                for span in &mut s.spans {
+                    span.reverse();
+                }
+                // Reflection without subtracting nearly equal knot values.
+                s.knots.reverse();
+                for t in &mut s.knots {
+                    *t = -*t;
+                }
+            }
+            SegmentGeometry::Circle { .. } => {
+                return Err(no_endpoints());
+            }
         }
         self.reversed = !self.reversed;
         Ok(())
@@ -357,7 +440,7 @@ impl ProfileSegment {
         end ^ self.reversed
     }
 
-    fn feed(&self, hasher: &mut CanonicalHasher) {
+    pub(crate) fn feed(&self, hasher: &mut CanonicalHasher) {
         hasher.bytes(&self.label.to_bytes());
         self.geometry.feed(hasher);
         // Existing directed profiles retain their exact key bytes.
@@ -395,6 +478,9 @@ impl ProfileLoop {
     /// produce a loop with no corners and an unexplained gap, which is the one
     /// failure the chain constructor exists to prevent.
     pub fn closed_curve(segment: ProfileSegment) -> Result<Self> {
+        if let SegmentGeometry::Spline(s) = &segment.geometry {
+            s.validate()?;
+        }
         if !segment.geometry.is_closed() {
             return Err(CadError::input(format!(
                 "profile segment {} does not close on itself, so it is a link in a chain rather \
@@ -423,6 +509,9 @@ impl ProfileLoop {
 
         let mut seen = std::collections::BTreeSet::new();
         for segment in &segments {
+            if let SegmentGeometry::Spline(s) = &segment.geometry {
+                s.validate()?;
+            }
             // A closed curve has no endpoints to join to a neighbour, so it
             // cannot be one link of a chain. Refused here rather than left to
             // the join check below, which would report a missing endpoint as a
@@ -750,7 +839,7 @@ mod tests {
     #[test]
     fn a_label_reused_across_loops_is_refused() {
         let outer = square().expect("closes");
-        let shared = outer.segments()[0];
+        let shared = outer.segments()[0].clone();
         let a = PlanarPoint::new(2.0, 2.0).expect("finite");
         let b = PlanarPoint::new(4.0, 2.0).expect("finite");
         let hole = ProfileLoop::new(vec![

@@ -53,6 +53,19 @@ Curve geometry keeps its kind. `set_construction` switches the saved flag and
 take their final value. Setting a construction or suppression flag to the saved
 value adds no content change.
 
+For a `spline`, send `closed` and the ordered `points` in the geometry.
+Each point has an `id` and an `at` with lengths `x` and `y`. For example,
+one point may be written as
+
+```json
+{"id":"<point UUID>","at":{"x":{"value":2,"unit":"mm"},"y":{"value":4,"unit":"mm"}}}
+```
+
+To insert, move or remove points, send the complete new array with
+`set_curve_geometry`. Keep each surviving point's UUID. A closed curve
+needs three distinct points. Leave out the repeated first point. See
+[ADR 0037](decisions/0037-sketch-splines.md) for the exact interpolation.
+
 For example, put these four changes into an existing empty sketch. The stored
 directions and order need not follow the loop. Substitute five UUIDs.
 
@@ -153,6 +166,7 @@ or change of shape during the solve rejects the request as a whole.
 | Edit | Inputs and result |
 | --- | --- |
 | [Extrude or Revolve](extrude-and-revolve.md#cli-edits) | `add_body` takes `object`, `feature_object`, optional names and a NewBody feature. `add_feature` adds to the Body's shown result. `set_regions` selects outer boundaries. Operation, direction, axis and end/extent changes retain the feature UUID. |
+| [Sweep](sweep-path.md) | Move one `profile` along a `path`. Use `set_sweep_profile`, `set_sweep_path`, `set_reversed` and `set_operation`. |
 | [Helix](helix.md#edit-requests) | Sweep one `profile` about an `axis` with `pitch` and `turns`. Use `set_helix_axis`, `set_helix_handedness`, `set_reversed`, `set_operation` or `set_expression` on `helix_pitch` and `helix_turns`. |
 | [Loft](loft.md#edit-requests) | Pass `profiles` in section order, optional `ruled` and `operation` in `add_body` or `add_feature`. Use `set_loft_profiles`, `set_loft_ruled` and `set_operation` to edit the saved feature. |
 | [Edge operations](fillets-and-chamfers.md#name-the-edges) | Fillet and Chamfer take named edges. `set_edges` replaces the list. A reference contains producer, kind, digest, selection and an optional diagnostic ID; without it the CLI assigns one. |

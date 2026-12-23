@@ -4,6 +4,31 @@ use ferritecad_types::{CadError, CanonicalHasher, Result, normalize_f64};
 use crate::handle::{ShapeHandle, SubShapeHandle};
 use crate::profile::Profile;
 
+/// A section and an ordered, tangent path in another sketch.
+#[derive(Debug, Clone)]
+pub struct SweepPathRequest {
+    pub profile: Profile,
+    pub path_plane: crate::SketchPlane,
+    pub path: Vec<crate::ProfileSegment>,
+    /// Support plane IDs qualify the section and path roots.
+    pub planes: [ferritecad_types::ObjectId; 2],
+    pub closed: bool,
+    pub reversed: bool,
+}
+
+impl SweepPathRequest {
+    pub fn feed(&self, h: &mut CanonicalHasher) {
+        self.profile.feed(h);
+        self.path_plane.feed(h);
+        h.bool(self.closed)
+            .bool(self.reversed)
+            .u64(self.path.len() as u64);
+        for edge in &self.path {
+            edge.feed(h);
+        }
+    }
+}
+
 /// A constant-pitch sweep. The section starts in its sketch plane.
 #[derive(Debug, Clone)]
 pub struct HelixRequest {

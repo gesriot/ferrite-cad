@@ -175,9 +175,14 @@ impl ModelNaming {
 
     pub fn prepare(&mut self, objects: &BTreeMap<ObjectId, ObjectRecord>) -> Result<()> {
         for object in objects.values() {
+            let pair;
             let sections: &[ObjectId] = match &object.payload {
                 ObjectPayload::Extrude(e) => std::slice::from_ref(&e.profile),
                 ObjectPayload::Revolve(r) => std::slice::from_ref(&r.profile),
+                ObjectPayload::Sweep(s) => {
+                    pair = [s.profile, s.path];
+                    &pair
+                }
                 ObjectPayload::Helix(r) => std::slice::from_ref(&r.profile),
                 ObjectPayload::Loft(loft) => &loft.profiles,
                 _ => &[],
@@ -214,6 +219,7 @@ impl ModelNaming {
                     if !matches!(
                         curve.geometry,
                         ferritecad_document::SketchGeometry::Circle { .. }
+                            | ferritecad_document::SketchGeometry::Spline { closed: true, .. }
                     ) {
                         roots.insert(root(Some(false)));
                         roots.insert(root(Some(true)));
@@ -223,6 +229,9 @@ impl ModelNaming {
             match &object.payload {
                 ObjectPayload::Extrude(_) => {
                     self.sweeps.insert(object.id, NamingOperation::Extrude);
+                }
+                ObjectPayload::Sweep(_) => {
+                    self.sweeps.insert(object.id, NamingOperation::Sweep);
                 }
                 ObjectPayload::Helix(_) => {
                     self.sweeps.insert(object.id, NamingOperation::Helix);
@@ -241,7 +250,9 @@ impl ModelNaming {
                     boolean_operation(e.operation)?
                 }
                 ObjectPayload::Extrude(_) => NamingOperation::Extrude,
+                ObjectPayload::Sweep(h) if h.previous.is_some() => boolean_operation(h.operation)?,
                 ObjectPayload::Helix(h) if h.previous.is_some() => boolean_operation(h.operation)?,
+                ObjectPayload::Sweep(_) => NamingOperation::Sweep,
                 ObjectPayload::Helix(_) => NamingOperation::Helix,
                 ObjectPayload::Loft(l) if l.previous.is_some() => boolean_operation(l.operation)?,
                 ObjectPayload::Loft(_) => NamingOperation::Loft,
@@ -603,7 +614,12 @@ impl ModelNaming {
 
     fn cap_plane(&self, owner: ObjectId, end: bool) -> Option<ObjectId> {
         if let Some(planes) = self.loft_planes.get(&owner) {
-            return if end { planes.last() } else { planes.first() }.copied();
+            return if end && self.sweeps.get(&owner) != Some(&NamingOperation::Sweep) {
+                planes.last()
+            } else {
+                planes.first()
+            }
+            .copied();
         }
         self.planes.get(&owner).copied()
     }

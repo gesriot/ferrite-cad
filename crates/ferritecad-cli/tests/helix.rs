@@ -532,14 +532,14 @@ fn wrong_editor_target() -> Result<()> {
                 object,
                 operation: Cut,
             },
-            "operation belongs to an Extrude, Revolve, Loft or Helix",
+            "operation belongs to an Extrude, Revolve, Loft, Sweep or Helix",
         ),
         (
             EditChange::SetReversed {
                 object,
                 reversed: true,
             },
-            "reversed belongs to an Extrude or Helix",
+            "reversed belongs to an Extrude, Sweep or Helix",
         ),
         (
             EditChange::SetHelixAxis {
@@ -670,7 +670,7 @@ fn empty_drawing() -> Result<()> {
     empty.curves.clear();
     bad_sketch(
         empty,
-        "gives no profile: invalid input: the sketch has no main Line, Arc or Circle, \
+        "gives no profile: invalid input: the sketch has no main Line, Arc, Circle or Spline, \
          so it gives no profile",
     )
 }

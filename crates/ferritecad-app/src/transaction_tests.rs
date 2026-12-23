@@ -55,6 +55,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetLoftProfiles { .. }
             | EditChange::SetLoftRuled { .. }
             | EditChange::SetHelixHandedness { .. }
+            | EditChange::SetSweepProfile { .. }
+            | EditChange::SetSweepPath { .. }
             | EditChange::SetHelixAxis { .. }
             | EditChange::SetOperation { .. }
             | EditChange::SetReversed { .. }
@@ -207,6 +209,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetLoftProfiles { .. }
             | EditChange::SetLoftRuled { .. }
             | EditChange::SetHelixHandedness { .. }
+            | EditChange::SetSweepProfile { .. }
+            | EditChange::SetSweepPath { .. }
             | EditChange::SetHelixAxis { .. }
             | EditChange::SetOperation { .. }
             | EditChange::SetReversed { .. }
@@ -332,6 +336,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetLoftProfiles { .. }
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
+                    | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }
                     | EditChange::SetReversed { .. }
@@ -425,6 +431,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetLoftProfiles { .. }
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
+                    | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }
                     | EditChange::SetReversed { .. }

@@ -68,6 +68,7 @@ def main():
     csv.field_size_limit(4 * 1024 * 1024)
     root = Path(sys.argv[1])
     compare(root, "through-all", KEYS, NUMBERS)
+    compare(root, "sweep-path", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "shell", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "pattern", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "hole", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
@@ -76,12 +77,13 @@ def main():
     compare(root, "helix", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "variable-fillet", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "shell-offset", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "sketch-splines", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     # Only the solver build can rebuild sketches with dimensions on arcs.
     compare(root, "sketch-arcs", ("case",),
             ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"), modes=(1,))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
-          "and Shell, Pattern, Hole, Draft, Loft, Helix and variable fillet measurements and named topology agree across platforms and runtimes. "
-          "Constrained arcs agree across solver builds.")
+          "and Shell, Pattern, Hole, Draft, Loft, Helix, Sweep and variable fillet measurements and named topology agree across platforms and runtimes. "
+          "Sketch splines agree across runtimes and constrained arcs across solver builds.")
 
 
 if __name__ == "__main__":

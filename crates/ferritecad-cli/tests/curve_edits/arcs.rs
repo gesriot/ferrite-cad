@@ -262,6 +262,7 @@ fn slot_and_complementary_caps_keep_their_stored_ends_after_set_expression() -> 
             writeln!(table, "{row}")?;
         }
     }
+    writeln!(table, "{}", splines::tangent_row()?)?;
     writeln!(table, "{}", relations::slot_row()?)?;
     for row in trimming::round_end_rows()? {
         writeln!(table, "{row}")?;
@@ -547,3 +548,6 @@ mod point_line_distance;
 
 #[path = "offset.rs"]
 mod offset;
+
+#[path = "splines.rs"]
+mod splines;

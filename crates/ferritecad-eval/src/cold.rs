@@ -33,6 +33,7 @@ mod helix;
 mod hole;
 mod live;
 mod pattern;
+mod sweep_path;
 pub use live::LiveModel;
 use live::Source;
 
@@ -456,8 +457,13 @@ fn run<K: GeometryKernel + ?Sized>(
             state.statuses.insert(*id, RebuildStatus::Failed { error });
             continue;
         }
+        let pair;
         let sections = match &object.payload {
             ObjectPayload::Loft(l) => Some(("Loft", l.profiles.as_slice())),
+            ObjectPayload::Sweep(s) => {
+                pair = [s.profile, s.path];
+                Some(("Sweep", pair.as_slice()))
+            }
             ObjectPayload::Helix(h) => Some(("Helix", std::slice::from_ref(&h.profile))),
             _ => None,
         };
@@ -640,6 +646,7 @@ fn run<K: GeometryKernel + ?Sized>(
                 ObjectPayload::Extrude(_)
                 | ObjectPayload::Revolve(_)
                 | ObjectPayload::Loft(_)
+                | ObjectPayload::Sweep(_)
                 | ObjectPayload::Helix(_) => {
                     let previous = object.payload.previous_feature();
                     let target = previous
@@ -656,6 +663,15 @@ fn run<K: GeometryKernel + ?Sized>(
                     {
                         let request = loft_request(*id, loft, &objects, state, scoped.tolerance())?;
                         (SweepRequest::Loft(request), loft.operation, false)
+                    } else if let ObjectPayload::Sweep(s) = &object.payload {
+                        let request = sweep_path::request(
+                            s,
+                            &objects,
+                            state,
+                            scoped.tolerance(),
+                            document.meta().into(),
+                        )?;
+                        (SweepRequest::Path(request), s.operation, false)
                     } else if let ObjectPayload::Helix(h) = &object.payload {
                         let profile = section_profile("Helix", *id, h.profile, state)?;
                         let drawing = &state.presentations[&h.profile];
@@ -1480,7 +1496,12 @@ fn section_centre(profile: &ferritecad_kernel::Profile) -> Result<ferritecad_typ
     for segment in segments {
         let point = match segment.geometry {
             ferritecad_kernel::SegmentGeometry::Circle { center, .. } => center,
-            geometry => geometry.start()?,
+            ferritecad_kernel::SegmentGeometry::Spline(_) => {
+                return Err(CadError::unsupported(
+                    "Loft does not yet support spline sections",
+                ));
+            }
+            ref geometry => geometry.start()?,
         };
         let p = profile.plane().to_model(point)?;
         sum = [sum[0] + p.x, sum[1] + p.y, sum[2] + p.z];
@@ -1531,6 +1552,7 @@ enum SweepRequest {
     Extrude(ferritecad_kernel::ExtrudeRequest),
     Revolve(ferritecad_kernel::RevolveRequest),
     Loft(ferritecad_kernel::LoftRequest),
+    Path(ferritecad_kernel::SweepPathRequest),
     Helix(ferritecad_kernel::HelixRequest),
 }
 impl SweepRequest {
@@ -1558,6 +1580,14 @@ impl SweepRequest {
                 profile, reversed, ..
             } => through_all_profile_key(profile, *reversed),
             Self::Extrude(r) => extrude_archive_key(kernel, r, context),
+            Self::Path(request) => {
+                let mut h = ferritecad_types::CanonicalHasher::new("feature.sweep");
+                h.algorithm_version(1);
+                kernel.feed(&mut h);
+                context.tolerance().feed(&mut h);
+                request.feed(&mut h);
+                h.finish()
+            }
             Self::Helix(request) => {
                 let mut h = ferritecad_types::CanonicalHasher::new("feature.helix");
                 h.algorithm_version(1);
@@ -1623,6 +1653,7 @@ impl SweepRequest {
                 through_all_request(profile, reversed, bounds)?
             }
             Self::Extrude(r) => r,
+            Self::Path(r) => return kernel.sweep_path(&r, context),
             Self::Helix(r) => return kernel.helix(&r, context),
             Self::Loft(r) => return kernel.loft(&r, context),
             Self::Revolve(r) => return kernel.revolve(&r, context),

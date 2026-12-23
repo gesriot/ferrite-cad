@@ -105,6 +105,7 @@ error fields. `rebuild_error` is omitted when absent.
 | `patterns` | `feature_id`, nullable `name`, `previous_feature_id`, `source`, `transform` (including placement and saved expressions), `instances`. Linear spacing and circular span also have `display_value` and `display_unit`. See [patterns and mirrors](patterns.md). |
 | `holes` | `feature_id`, nullable `name`, `previous_feature_id`, `sketch`, main point count `points`, `reversed`, `diameter`, `extent` and `head`. Each dimension gives the source text in `expression`, base `value` in mm or radians, `display_value` and `display_unit`. See [holes](holes.md). |
 | `drafts` | `feature_id`, nullable `name`, `previous_feature_id`, neutral `plane`, `reversed`, `face_count`, `faces` (semantic references including diagnostic IDs), angle `expression` (source and value in radians), `display_value` and `display_unit`. See [Draft](draft.md). |
+| `sweeps` | `feature_id`, nullable `name` and `previous_feature_id`, sketch IDs `profile` and `path`, `reversed` and `operation`. See [Sweep](sweep-path.md). |
 | `helices` | `feature_id`, nullable `name` and `previous_feature_id`, sketch ID `profile`, `axis`, `pitch`, `turns`, `left_handed`, `reversed` and `operation`. Both quantities give `expression` (source and value), `display_value` and `display_unit`. Turns use an empty unit. See [Helix](helix.md). |
 | `lofts` | `feature_id`, nullable `name` and `previous_feature_id`, ordered sketch IDs `profiles`, Boolean `ruled` and `operation`. See [Loft](loft.md). |
 | `shells` | `feature_id`, nullable `name`, `previous_feature_id`, `direction` (`inward` or `outward`), `faces` (semantic references including their diagnostic IDs, empty for a closed cavity), saved thickness `expression`, `display_value` and `display_unit`. |
@@ -156,6 +157,11 @@ Every curve has `curve_id`, `construction` and tagged `geometry`:
 | `line` | `start_mm`, `end_mm` |
 | `circle` | `center_mm`, `radius_mm` |
 | `arc` | `center_mm`, `radius_mm`, `start_angle_deg`, `end_angle_deg` |
+| `spline` | `closed` and ordered `points`, each with `id` and `at_mm` |
+
+For any interpolation point of a spline, including either end, the
+selector's `at` is `{"spline_point":"<point UUID>"}`. Inserting a neighbour
+can change the displayed ordinal while the saved ID stays the same.
 
 Each constraint has `constraint_id` and a tagged `rule`. A point selector
 contains `curve_id` and `at`. A segment contains point selectors `from` and
@@ -172,7 +178,7 @@ contains `curve_id` and `at`. A segment contains point selectors `from` and
 | `radius` | `curve_id`, `radius` |
 | `equal_length`, `parallel`, `perpendicular`, `collinear` | Directed segments `a`, `b` |
 | `directed_angle` | Directed segments `a`, `b` and `angle` |
-| `tangent` | Curve IDs `curve_a`, `curve_b`, or point selectors `a`, `b` for a joint |
+| `tangent` | Curve IDs `curve_a`, `curve_b`, point selectors `a`, `b` for a joint, or `spline`, `neighbour` for a spline end |
 | `symmetric` | Point selectors `a`, `b` and segment `axis` |
 | `midpoint` | Point selector `point` and segment `segment` |
 

@@ -33,6 +33,12 @@ place a point. Other bodies and drawings remain visible while you edit.
 - **Center arc** takes the centre, the start, then the end direction. The start sets
   the radius. The shorter sweep follows the turn from the start to the last pick.
   A half turn goes counterclockwise. Swap the two rim picks to reverse a shorter arc.
+- **Spline** passes through the points you pick. Move the pointer to preview
+  the next span. With two or more points, press Enter or choose **End spline**
+  to leave the curve open. With at least three points, click the ring around
+  the first point or choose **Close spline** to make a smooth closed contour.
+  **Back**, Backspace or Undo removes the last pick. Escape cancels the stroke.
+  If the curve crosses itself, back up and choose a different point.
 - **Circle** takes a centre and a point on the rim. Escape cancels the pending circle.
   A zero radius adds nothing. For a ring, draw an outer and an inner circle. To keep them
   concentric when edited, select both centres and choose **Coincident**.
@@ -52,6 +58,28 @@ Escape cancels a pending rectangle or arc. With PlaneGCS, an arc endpoint snappe
 to an existing handle adds a Coincident joint. On a centre arc the end must land
 on the rim for this to happen. Without PlaneGCS these tools place the geometry
 without adding constraints or dimensions.
+
+## Edit a spline
+
+In **Select**, drag any marked point to reshape the curve. Click a point
+and choose **Insert after** to add a point halfway along the next span's
+parameter interval. The last point of an open spline offers **Insert before**.
+Drag the new point into place. To remove just one point, select it and choose
+**Delete point**. Remove its constraints first. To remove the whole spline,
+select the stroke between points and choose **Delete**.
+
+Each completed spline, drag, insertion or deletion takes one Undo step.
+Constraints follow their original points when you insert or remove neighbours.
+To make a smooth joint, select an end of an open spline and Shift-click
+the end of a line or arc. If they already meet, click the same spot twice,
+holding Shift for the second click. Choose **Tangent**. Drag the line
+or a spline point to reshape the curve. The joint stays smooth. You can
+constrain both ends independently. Delete the tangent rule to free an end.
+
+A spline point can lie on a line, circle or arc. The spline itself cannot be
+a Point on curve target or an axis. Trim, Extend and Offset
+are unavailable on splines. Use a closed spline for an extrusion or cut, or
+join an open spline to the rest of the profile.
 
 ## Trim and extend
 

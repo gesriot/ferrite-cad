@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 pub struct SketchLabels {
     units: SketchUnits,
     curves: BTreeMap<StableEntityId, String>,
+    spline_points: BTreeMap<SketchPointRef, usize>,
     constraints: BTreeMap<StableEntityId, String>,
 }
 
@@ -35,6 +36,15 @@ impl SketchLabels {
                 SketchGeometry::Point { .. } => "Point",
                 SketchGeometry::Line { .. } => "Line",
                 SketchGeometry::Circle { .. } => "Circle",
+                SketchGeometry::Spline { ref points, .. } => {
+                    for (index, p) in points.iter().enumerate() {
+                        names.spline_points.insert(
+                            SketchPointRef::new(curve.id, SketchPointSelector::SplinePoint(p.id)),
+                            index + 1,
+                        );
+                    }
+                    "Spline"
+                }
                 SketchGeometry::Arc { .. } => "Arc",
             };
             let index = counts.entry(kind).or_insert(0usize);
@@ -57,6 +67,12 @@ impl SketchLabels {
 
     pub fn point(&self, p: SketchPointRef) -> String {
         let name = self.curve(p.curve);
+        if matches!(p.at, SketchPointSelector::SplinePoint(_)) {
+            return self.spline_points.get(&p).map_or_else(
+                || format!("{name} missing point"),
+                |i| format!("{name} point {i}"),
+            );
+        }
         if p.at == SketchPointSelector::At {
             name.to_owned()
         } else {
@@ -158,7 +174,13 @@ impl SketchLabels {
                 self.curve(curve_a),
                 self.curve(curve_b)
             ),
-            Tangent(SketchTangency::Ends { a, b }) => {
+            Tangent(
+                SketchTangency::Ends { a, b }
+                | SketchTangency::SplineEnd {
+                    spline: a,
+                    neighbour: b,
+                },
+            ) => {
                 format!("Tangent joint: {} and {}", self.point(a), self.point(b))
             }
             Symmetric { a, b, axis } => format!(
