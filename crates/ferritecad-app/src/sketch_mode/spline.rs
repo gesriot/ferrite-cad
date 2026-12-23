@@ -156,26 +156,16 @@ impl Draft {
         Some((i, points.iter().position(|p| p.id == id)?, *reference))
     }
 
-    pub(super) fn spline_point_panel(&mut self, ui: &mut egui::Ui) {
-        let Some((i, j, reference)) = self.selected_spline_point() else {
-            return;
-        };
+    pub(super) fn spline_insert_label(&self) -> Option<&'static str> {
+        let (i, j, _) = self.selected_spline_point()?;
         let G::Spline { points, closed } = &self.state.curves[i].geometry else {
-            return;
+            return None;
         };
-        let label = if !closed && j + 1 == points.len() {
+        Some(if !closed && j + 1 == points.len() {
             "Insert before"
         } else {
             "Insert after"
-        };
-        ui.label(self.labels().point(reference));
-        if ui
-            .button(label)
-            .on_hover_text("Insert a point halfway through the span, then drag it into place.")
-            .clicked()
-        {
-            self.edit_spline_point(true);
-        }
+        })
     }
 
     pub(super) fn edit_spline_point(&mut self, insert: bool) {

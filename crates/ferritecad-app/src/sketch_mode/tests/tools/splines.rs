@@ -58,6 +58,10 @@ fn open_spline_enter_insert_delete_and_history_match_cli() {
     let root = tempfile::tempdir().expect("open");
     let (mut w, mut ui) = new_sketch(&root);
     w.creates.sketch.viewport.snapping.grid = crate::sketch::grid::Snap::One;
+    let out = ui.settle(&mut w);
+    let tool_y = |name| super::super::widgets::rect(&out, name, false).center().y;
+    assert!((tool_y("Spline") - tool_y("Rectangle")).abs() < 3.);
+    assert!((tool_y("3-point arc") - tool_y("Offset")).abs() < 3.);
     ui.press(&mut w, "Spline", false);
     for p in [
         point(-10., 0.),

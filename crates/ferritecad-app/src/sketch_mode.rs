@@ -387,12 +387,12 @@ impl Editor {
                     Tool::Circle,
                     Tool::Point,
                     Tool::Rectangle,
+                    Tool::Spline,
                     Tool::ThreePointArc,
                     Tool::CenterArc,
                     Tool::Trim,
                     Tool::Extend,
                     Tool::Offset,
-                    Tool::Spline,
                 ] {
                     if matches!(tool, Tool::Trim | Tool::Extend | Tool::Offset)
                         && draft.selected_spline()
@@ -422,9 +422,6 @@ impl Editor {
                         draft.pending = None;
                         draft.clear_message();
                     }
-                }
-                if draft.tool == Tool::Select {
-                    draft.spline_point_panel(ui);
                 }
             });
             ui.horizontal(|ui| {
@@ -473,30 +470,46 @@ impl Editor {
             });
             ui.horizontal_wrapped(|ui| {
                 // Keep Undo and Redo in place when a spline point is deselected.
-                let mut delete = egui::Button::new(if draft.selected_spline_point().is_some() {
-                    "Delete point"
-                } else {
-                    "Delete"
-                });
-                if draft.state.curves.iter().any(|c| {
+                let spline = draft.state.curves.iter().any(|c| {
                     matches!(
                         c.geometry,
                         ferritecad_document::SketchGeometry::Spline { .. }
                     )
-                }) {
-                    delete = delete.min_size(egui::vec2(82., 0.));
-                }
+                });
+                let button = |text, width| {
+                    let b = egui::Button::new(text);
+                    if spline {
+                        b.min_size(egui::vec2(width, 0.))
+                    } else {
+                        b
+                    }
+                };
+                let label = if draft.selected_spline_point().is_some() {
+                    "Delete point"
+                } else {
+                    "Delete"
+                };
                 if ui
-                    .add_enabled(!draft.state.selected.is_empty(), delete)
+                    .add_enabled(!draft.state.selected.is_empty(), button(label, 82.))
                     .clicked()
                 {
                     self.offset_tool.reset();
                     draft.delete();
                 }
-                if ui
+                if let Some(label) = draft.spline_insert_label() {
+                    if ui
+                        .add(button(label, 88.))
+                        .on_hover_text(
+                            "Insert a point halfway through the span, then drag it into place.",
+                        )
+                        .clicked()
+                    {
+                        draft.edit_spline_point(true);
+                    }
+                } else if ui
                     .add_enabled(
                         draft.state.selected.iter().any(|s| s.whole().is_some()),
-                        egui::Button::new("Construction"),
+                        button("Construction", 88.),
                     )
                     .clicked()
                 {
