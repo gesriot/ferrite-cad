@@ -175,7 +175,7 @@ nearby edge or face. Lost or ambiguous consumed names identify their consumers.
 Use `{"kind":"rename_object","object":"<UUID>","name":"Mounting plate"}` to
 give an object a nonblank, single-line name. The object keeps its UUID. For
 parameters this invokes `rename_parameter`, including its expression updates
-and name checks. Pass the stored name without any [display number](decisions/0037-object-names.md).
+and name checks. Pass the stored name without any [display number](decisions/0038-object-names.md).
 
 ## Removal and suppression
 
