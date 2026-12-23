@@ -5,6 +5,7 @@ mod cuts;
 mod geometry;
 mod offset;
 mod transfer;
+pub(crate) use offset::OffsetTargets;
 pub use offset::{OffsetChain, OffsetSide};
 
 use crate::{EditChange, Sketch, SketchGeometry as Geometry, SketchLabels, SketchUnits};
@@ -142,12 +143,19 @@ impl EditChange {
             curves,
             distance,
             side,
+            keep_distance,
             ..
         } = self
         {
             let chain = OffsetChain::selected(&drawing.curves, curves, eps)?;
             let start = edited.curves.len();
-            chain.append(&mut edited, *distance, *side)?;
+            chain.append(
+                &mut edited,
+                &before,
+                *distance,
+                *side,
+                keep_distance.as_deref(),
+            )?;
             written.extend(edited.curves[start..].iter().map(|c| c.id));
             drawing.curves.extend_from_slice(&edited.curves[start..]);
             Vec::new()

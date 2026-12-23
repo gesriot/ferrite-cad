@@ -103,6 +103,94 @@ fn a_saved_circle_resized_on_the_grid_matches_cli_and_cold_rebuild() {
 }
 
 #[test]
+fn a_linked_rim_moves_both_radii_and_keeps_the_dimension_editable() {
+    if !native() {
+        return;
+    }
+    use ferritecad_document::RadiusSide;
+    for (side, gap) in [(RadiusSide::Smaller, -2.), (RadiusSide::Larger, 2.)] {
+        let outer = circle();
+        let inner = curve(round(10. + gap));
+        let joint = Rule::Coincident {
+            a: SketchPointRef::new(outer.id, S::Center),
+            b: SketchPointRef::new(inner.id, S::Center),
+        };
+        let difference = Rule::RadiusDifference {
+            source: outer.id,
+            copy: inner.id,
+            side,
+            distance: Expression::constant(2.).expect("length"),
+        };
+        let (_f, mut w, mut ui) =
+            fixture(vec![outer, inner], vec![joint, difference], Drawn::Native);
+        w.creates.sketch.viewport.snapping.grid = Snap::One;
+        press(&mut w, point(-10., 0.));
+        movement(&mut w, point(-13., 0.));
+        release(&mut w);
+        let draft = d(&w);
+        assert_eq!(draft.state.constraints.len(), 2);
+        assert!(draft.message.is_empty(), "{}", draft.message);
+        let radii = |w: &Window| -> Vec<f64> {
+            d(w).state
+                .curves
+                .iter()
+                .map(|c| match c.geometry {
+                    SketchGeometry::Circle { radius, .. } => radius,
+                    _ => panic!("circle"),
+                })
+                .collect()
+        };
+        let moved = radii(&w);
+        assert!(
+            (moved[0] - 13.).abs() < 1e-7 && (moved[1] - 13. - gap).abs() < 1e-7,
+            "{moved:?}"
+        );
+        let id = draft.state.constraints[1].id;
+        super::super::constraint_widgets::click_label(&mut w, &mut ui, id);
+        ui.replace_dimension_text(&mut w, "3");
+        ui.press(&mut w, "Set", false);
+        let changed = radii(&w);
+        assert!(
+            (changed[1] - changed[0] - gap.signum() * 3.).abs() < 1e-7,
+            "{changed:?}"
+        );
+        ui.press(&mut w, "Undo", true);
+        assert_eq!(radii(&w), moved);
+        let request = finish(&mut w, &mut ui);
+        super::super::tools::parity(&mut w, request);
+    }
+}
+
+#[test]
+fn a_rejected_linked_rim_drag_shows_the_conflict_and_keeps_the_drawing() {
+    if !native() {
+        return;
+    }
+    let outer = circle();
+    let inner = curve(round(8.));
+    let difference = Rule::RadiusDifference {
+        source: outer.id,
+        copy: inner.id,
+        side: ferritecad_document::RadiusSide::Smaller,
+        distance: Expression::constant(2.).expect("length"),
+    };
+    let held = Rule::Radius {
+        curve: inner.id,
+        radius: Expression::constant(8.).expect("length"),
+    };
+    let (_f, mut w, _) = fixture(vec![outer, inner], vec![difference, held], Drawn::Native);
+    let before = d(&w).state.clone();
+    press(&mut w, point(-10., 0.));
+    movement(&mut w, point(-13., 0.));
+    frame(&mut w);
+    assert!(d(&w).rejected.is_some(), "{}", d(&w).message);
+    assert_eq!(d(&w).state.curves, before.curves);
+    assert_eq!(d(&w).state.constraints, before.constraints);
+    release(&mut w);
+    assert!(d(&w).undo.is_empty());
+}
+
+#[test]
 fn a_radius_added_to_the_draft_holds_the_rim_without_a_solve_or_history_step() {
     if !native() {
         return;

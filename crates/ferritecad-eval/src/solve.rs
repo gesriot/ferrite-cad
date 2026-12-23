@@ -663,6 +663,23 @@ impl Translation {
                     radius: radius.value(),
                 },
             },
+            SketchConstraintRule::RadiusDifference {
+                source,
+                copy,
+                side,
+                distance,
+            } => {
+                let circular = |id| {
+                    round(id).ok_or_else(|| {
+                        CadError::constraint("radius difference needs arcs or circles")
+                    })
+                };
+                solver::Constraint::RadiusDifference {
+                    a: circular(source)?,
+                    b: circular(copy)?,
+                    signed_distance: side.signed(distance.value()),
+                }
+            }
             SketchConstraintRule::PointLineDistance {
                 point: at,
                 line: target,
@@ -1192,6 +1209,7 @@ fn rule_name(rule: &SketchConstraintRule) -> &'static str {
     match rule {
         SketchConstraintRule::Coincident { .. } => "coincident",
         SketchConstraintRule::Fixed { .. } => "fixed",
+        SketchConstraintRule::RadiusDifference { .. } => "radius difference",
         SketchConstraintRule::PointLineDistance { .. } => "point-line distance",
         SketchConstraintRule::Distance { .. } => "distance",
         SketchConstraintRule::Horizontal { .. } => "horizontal",

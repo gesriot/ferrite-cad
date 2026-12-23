@@ -32,8 +32,8 @@ that is open: the *logical path* (where Save writes, and the name the window
 shows), the *saved checkpoint* (what is on disk as of the last Open or Save), the
 *accepted history* (the versions the user has accepted, with a current one), and
 its private working directory. The window holds at most one session and holds no
-second copy of any of those facts. `LiveScene` stays what it was — a picture
-derived from the current version — and `LiveScene.document` now names the current
+second copy of any of those facts. `LiveScene` stays what it was – a picture
+derived from the current version – and `LiveScene.document` now names the current
 version's private snapshot, not the user's file.
 
 **Private on-disk snapshots, not an in-memory database.** Every job we reuse
@@ -233,7 +233,7 @@ decision:
   guess.
 * **Recovery.** A claim is restored into a new **untitled** `DocumentSession`
   (`recover_in`): no logical path, no checkpoint, every UUID, SQL row and reference
-  as recorded, named `<name> (recovered)` — a name, never a path. Its first Save is the
+  as recorded, named `<name> (recovered)` – a name, never a path. Its first Save is the
   existing no-clobber Save As; the original file is never written by recovery. The
   picture is prepared and the session accepted through the same `Bind::Open` as Open;
   a dirty open document is guarded by Save/Discard/Cancel first. A refused claim, a
@@ -243,7 +243,7 @@ decision:
 * **End of life.** A published Save empties the record; Discard retires it when the
   replacement is accepted (Cancel, a failed Save or a failed replacement keeps it);
   Quit after the guard retires it. An exit nobody chose (the window could not draw)
-  keeps it. A crash before a retirement is processed leaves the older copy listed —
+  keeps it. A crash before a retirement is processed leaves the older copy listed –
   the safe direction.
 * **Limits.** One copy per record. At most 32 records in the folder: at the limit a new
   record is not created and the window says so; nothing recoverable is ever deleted to
@@ -262,7 +262,7 @@ only as long as the session's Undo history or as a separate file. The decision:
 
 * **Where.** In the `.fcad` itself: a new table `checkpoints`, SQL schema v4, added
   by an ordinary migration. One row is one checkpoint: a UUIDv7 (`CheckpointId`, the
-  identity — never the name), the name, the SQLite UTC time it was made, the image's
+  identity – never the name), the name, the SQLite UTC time it was made, the image's
   length, BLAKE3 and model version, and `image`: a complete FerriteCAD document file
   holding the model of that moment. Not the recovery folder (per-user, disposable)
   and not `.fcad-cache` (regenerable by definition): a closed document stays one
@@ -277,7 +277,7 @@ only as long as the session's Undo history or as a separate file. The decision:
   saves. A build that knows schema v3 refuses a v4 file as "written by a newer
   FerriteCAD" (the existing SQL policy; an old build cannot be changed). Because a
   migrated version has a different SQL schema, the session counts it as a change:
-  even a no-op Apply on a v3 file is dirty, which is the truth — Save would rewrite
+  even a no-op Apply on a v3 file is dirty, which is the truth – Save would rewrite
   the file in the new schema. `clear-cache` stops migrating the document it is
   given (it only needs its name), so no read-only command upgrades a file.
 * **What an image is.** The current accepted version copied by the SQLite online
@@ -395,15 +395,15 @@ Contract and checks: [../document-tabs.md](../document-tabs.md).
 to find each file again. The decision:
 
 * **What is kept.** The logical paths of the open tabs' *saved files*, in the row's
-  order, and which one was shown — nothing else: no model, Undo, checkpoint state, form,
+  order, and which one was shown – nothing else: no model, Undo, checkpoint state, form,
   camera or selection, and no copy of any document. What a later start reopens is each
   file as it is on disk then; unsaved accepted models after a crash remain §30M's. An
   Untitled tab has no path and is left out; a named tab answered Discard is listed, and
   its saved file is what reopens.
 * **When.** Only when the window's Quit pass really ends: `Tabs::quit_step` is `Exit`
   (every unsaved tab saved or answered Discard, no form shown, hidden or set aside for
-  New, no worker). `end_window_quit` asks that itself, so no other route — a Cancel, a
-  failed Save, a late continuation, an exit nobody decided — can publish. An empty end
+  New, no worker). `end_window_quit` asks that itself, so no other route – a Cancel, a
+  failed Save, a late continuation, an exit nobody decided – can publish. An empty end
   publishes an empty list, which clears the offer.
 * **Where and how.** One descriptor, `last-window`, in a per-user folder beside the
   recovery folder (`~/Library/Application Support/FerriteCAD/Tabs`,
@@ -418,7 +418,7 @@ to find each file again. The decision:
   ends the window anyway.
 * **Format.** Text, version 1: magic and version, platform, count (at most `MAX_TABS`),
   shown index or `none`, then one line per path holding its native units in lowercase
-  hexadecimal (Unix bytes, Windows UTF-16 units) — lossless for Unicode, spaces,
+  hexadecimal (Unix bytes, Windows UTF-16 units) – lossless for Unicode, spaces,
   newlines and names that are not UTF-8 or valid UTF-16. Size is bounded before reading;
   every deviation is refused (`unknown-version`, `damaged`, `too-large`, `foreign` for a
   link or a non-file, `io`) and the file is left as it is. Reading creates and writes
@@ -446,7 +446,7 @@ Contract and checks: [../restore-saved-tabs.md](https://github.com/gesriot/ferri
 **Proven before it was decided.** `RecoveryStore::list` and `claim` shared one
 `inspect`, which took the record's *exclusive* lease and verified the copy under it.
 While one process listed a record, a Recover, an `extract-recovery`, a Delete or another
-listing of it was refused as `active` — "a FerriteCAD window that is still running" —
+listing of it was refused as `active` – "a FerriteCAD window that is still running" –
 though the only other party was a reader. It reproduced deterministically on the base
 with a listing held inside its verification, in one process and across two, and with
 the real `ferritecad extract-recovery` (see the contract). PR #97 had fixed the same
@@ -462,7 +462,7 @@ shape for the cleanup sweep only.
   layout are §30M's.
 * **A claim or removal waits for readers, not for holders.** When its exclusive try is
   refused it asks for a shared lock: refused means an exclusive holder (`active`, said as
-  such — a window, a claim or a removal; the primitive cannot say which); granted means
+  such – a window, a claim or a removal; the primitive cannot say which); granted means
   only readers (let go at once), which end by themselves, so the caller polls for at most
   5 s and ends the wait the moment its `CancelToken` is cancelled (`busy`, `cancelled`).
   The wait is off the event loop: the Recover worker, the delete thread, the command

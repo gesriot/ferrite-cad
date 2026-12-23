@@ -33,7 +33,7 @@ pub fn stl_export_form(ui: &mut egui::Ui, form: Option<&mut StlExportForm>) -> S
     };
     let mut choice = StlChoice::Waiting;
     ui.group(|ui| {
-        ui.strong("Export STL — one native body");
+        ui.strong("Export STL – one native body");
         ui.label("Choose the body to export:");
         egui::ScrollArea::vertical()
             .id_salt("stl bodies")

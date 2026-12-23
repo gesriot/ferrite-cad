@@ -499,8 +499,8 @@ impl Sessions {
     pub(crate) fn title(&self) -> String {
         match (self.name(), self.dirty()) {
             (None, _) => PRODUCT_NAME.to_owned(),
-            (Some(name), false) => format!("{name} — {PRODUCT_NAME}"),
-            (Some(name), true) => format!("*{name} — {PRODUCT_NAME}"),
+            (Some(name), false) => format!("{name} – {PRODUCT_NAME}"),
+            (Some(name), true) => format!("*{name} – {PRODUCT_NAME}"),
         }
     }
 
@@ -1492,7 +1492,7 @@ pub(crate) mod tests {
         let f = fixture();
         let mut sessions = open(&f);
         assert!(!sessions.dirty() && !sessions.busy());
-        assert_eq!(sessions.title(), "plate.fcad — FerriteCAD");
+        assert_eq!(sessions.title(), "plate.fcad – FerriteCAD");
 
         let (generation, edited) = apply(&mut sessions, f.feature, 25.0);
         let Edited::Show(path) = edited else {
@@ -1509,7 +1509,7 @@ pub(crate) mod tests {
             "a version nobody has seen is not accepted"
         );
         assert!(!sessions.can_undo());
-        assert_eq!(sessions.title(), "plate.fcad — FerriteCAD");
+        assert_eq!(sessions.title(), "plate.fcad – FerriteCAD");
         assert_eq!(sessions.staged_path(generation), Some(path));
 
         // The picture is ready: bind (the window's show) makes it current...
@@ -1517,7 +1517,7 @@ pub(crate) mod tests {
             .bind(Bind::Staged)
             .expect("committed with the scene");
         assert!(sessions.dirty());
-        assert_eq!(sessions.title(), "*plate.fcad — FerriteCAD");
+        assert_eq!(sessions.title(), "*plate.fcad – FerriteCAD");
         // ...and finishing the scene closes the operation.
         assert!(sessions.finish_scene(generation, Ok(())));
         assert!(!sessions.busy() && sessions.can_undo() && !sessions.can_redo());
@@ -1791,7 +1791,7 @@ pub(crate) mod tests {
             }
         );
         assert!(!sessions.dirty());
-        assert_eq!(sessions.title(), "kept.fcad — FerriteCAD");
+        assert_eq!(sessions.title(), "kept.fcad – FerriteCAD");
         assert_eq!(height_of(&kept), 25.0);
         assert_eq!(sessions.logical_path(), Some(kept.as_path()));
     }
@@ -2664,7 +2664,7 @@ pub(crate) mod tests {
             .expect("name")
             .to_string_lossy()
             .into_owned();
-        assert_eq!(sessions.title(), format!("{name} — {PRODUCT_NAME}"));
+        assert_eq!(sessions.title(), format!("{name} – {PRODUCT_NAME}"));
 
         // The same change through the command line, which is what the window must
         // reach: the old `edit with extrude_distance`, unchanged.
@@ -2694,7 +2694,7 @@ pub(crate) mod tests {
         // Apply: accepted into the session, the file on disk untouched.
         apply_native(&mut sessions, feature, height);
         assert!(sessions.dirty());
-        assert_eq!(sessions.title(), format!("*{name} — {PRODUCT_NAME}"));
+        assert_eq!(sessions.title(), format!("*{name} – {PRODUCT_NAME}"));
         assert_eq!(
             std::fs::read(source).expect("source"),
             original,

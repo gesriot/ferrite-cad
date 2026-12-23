@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 #[derive(Debug)]
 pub(super) struct Tool {
     distance: String,
+    keep_distance: bool,
     pub selected: BTreeSet<StableEntityId>,
     chain: Option<OffsetChain>,
     preview: Option<(OffsetSide, Result<Vec<SketchGeometry>, String>)>,
@@ -19,10 +20,20 @@ impl Default for Tool {
         Self {
             selected: BTreeSet::new(),
             distance: "1".into(),
+            keep_distance: false,
             chain: None,
             preview: None,
         }
     }
+}
+
+fn next_parameter(draft: &Draft) -> String {
+    (1..)
+        .map(|i| format!("Offset{i}"))
+        .find(|name| {
+            !draft.parameter_names.contains(name) && !draft.state.offsets.contains_key(name)
+        })
+        .expect("available parameter name")
 }
 
 impl Tool {
@@ -51,9 +62,24 @@ impl Tool {
                 .changed()
             {
                 self.clear_preview();
-                draft.message.clear();
+                draft.clear_message();
             }
             ui.label("mm");
+        });
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut self.keep_distance, "Keep distance")
+                .changed()
+            {
+                draft.clear_message();
+            }
+            if self.keep_distance {
+                if self.chain.is_some() {
+                    ui.label(format!("Creates {}", next_parameter(draft)));
+                } else {
+                    ui.label("Edit in Parameters");
+                }
+            }
         });
         if self.chain.is_some() {
             ui.label("Pick a side. Esc clears the chain.");
@@ -84,7 +110,7 @@ impl Tool {
                 )
                 .map_err(|e| e.to_string())?;
                 self.selected = chain.curves().collect();
-                draft.message.clear();
+                draft.clear_message();
                 self.chain = Some(chain);
             }
             return Ok(());
@@ -101,14 +127,15 @@ impl Tool {
         // Moving on the same side needs neither a new intersection search
         // nor a solve. Changing the field or chain clears this cache.
         if self.preview.as_ref().is_none_or(|(old, _)| *old != side) {
-            draft.message.clear();
+            draft.clear_message();
             self.preview = Some((side, chain.preview(amount, side).map_err(|e| e.to_string())));
         }
         if let Some((_, Err(reason))) = &self.preview {
             return Err(reason.clone());
         }
         if click {
-            let change = chain.change(draft.sketch, amount, side);
+            let name = self.keep_distance.then(|| next_parameter(draft));
+            let change = chain.change(draft.sketch, amount, side, name);
             draft.apply_curve(change)?;
             self.reset();
         }

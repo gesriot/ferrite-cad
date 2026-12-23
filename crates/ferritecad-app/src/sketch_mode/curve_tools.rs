@@ -62,11 +62,22 @@ impl Draft {
             constraints: self.state.constraints.clone(),
         };
         let units = self.units;
+        // Prediction also serves Finish, whose errors are plain text.
+        // Keep the solver diagnosis for an interactive refusal.
+        let mut refusal = None;
         let seed = self.stored_drawing(&drawing, |s| {
             super::draft::solve_drawing(s, sketch, &self.name, units)
                 .map(|result| result.map(|(answer, _)| answer))
-                .map_err(|e| e.to_string())
-        })?;
+                .map_err(|error| {
+                    let message = error.to_string();
+                    refusal = Some(error);
+                    message
+                })
+        });
+        if let Some(error) = refusal {
+            self.refused(error);
+        }
+        let seed = seed?;
         // The last solve performed by edit_curve is the checked result. Keep
         // its drawing and report, and the stored seed separately for Finish.
         let mut last = None;
@@ -77,7 +88,10 @@ impl Draft {
                     .as_ref()
                     .map(|(solved, report)| (solved.clone(), report.degrees_of_freedom())))
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|error| {
+                self.refused(error);
+                self.message.clone()
+            })?;
         let (curves, solve) = match last {
             Some((shown, report)) => (shown.curves, Some(report)),
             None => (edited.curves.clone(), None),
@@ -86,9 +100,18 @@ impl Draft {
             curves,
             constraints: edited.constraints.clone(),
             report: solve,
+            offsets: self.state.offsets.clone(),
             cut: Some(Arc::new(edited)),
             ..Default::default()
         };
+        if let EditChange::OffsetCurves {
+            keep_distance: Some(name),
+            distance,
+            ..
+        } = edit
+        {
+            next.offsets.insert(name, (ObjectId::new(), distance));
+        }
         next.diameters.extend(
             self.state
                 .diameters

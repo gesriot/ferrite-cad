@@ -445,6 +445,23 @@ pub enum LineSide {
     Right,
 }
 
+/// Which radius is larger in a signed radius difference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RadiusSide {
+    Smaller,
+    Larger,
+}
+
+impl RadiusSide {
+    pub fn signed(self, distance: f64) -> f64 {
+        match self {
+            Self::Smaller => -distance,
+            Self::Larger => distance,
+        }
+    }
+}
+
 /// What one constraint says.
 ///
 /// The supported families in the document's own
@@ -466,6 +483,13 @@ pub enum SketchConstraintRule {
         point: SketchPointRef,
         line: StableEntityId,
         side: LineSide,
+        distance: Expression,
+    },
+    /// The second radius differs from the first by a positive length.
+    RadiusDifference {
+        source: StableEntityId,
+        copy: StableEntityId,
+        side: RadiusSide,
         distance: Expression,
     },
     /// Two points occupy the same place.
@@ -564,7 +588,9 @@ impl SketchConstraintRule {
     /// Each new family must declare its point references here.
     pub fn points(&self) -> Vec<SketchPointRef> {
         match *self {
-            Self::Radius { .. } | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
+            Self::RadiusDifference { .. }
+            | Self::Radius { .. }
+            | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
             Self::Tangent(SketchTangency::Ends { a, b }) => vec![a, b],
             Self::Symmetric { a, b, axis } => vec![a, b, axis.from, axis.to],
             Self::Midpoint { point, segment } => vec![point, segment.from, segment.to],
@@ -592,6 +618,8 @@ impl SketchConstraintRule {
     pub fn holds_radius_of(&self, circle: StableEntityId) -> bool {
         match *self {
             Self::Radius { curve, .. } => curve == circle,
+            // Neither radius is fixed by a difference alone.
+            Self::RadiusDifference { .. } => false,
             Self::PointOnCurve { .. }
             | Self::PointLineDistance { .. }
             | Self::Coincident { .. }
@@ -619,6 +647,7 @@ impl SketchConstraintRule {
     /// be read with a rule about which entries meant which.
     pub fn curves(&self) -> Vec<StableEntityId> {
         match *self {
+            Self::RadiusDifference { source, copy, .. } => vec![source, copy],
             Self::PointLineDistance { line, .. } => vec![line],
             Self::Radius { curve, .. } | Self::PointOnCurve { curve, .. } => vec![curve],
             Self::Tangent(SketchTangency::Curves { curve_a, curve_b }) => vec![curve_a, curve_b],
@@ -645,6 +674,9 @@ impl SketchConstraintRule {
             Self::Fixed { x, y, .. } => {
                 normalize_f64(x.value())?;
                 normalize_f64(y.value())?;
+            }
+            Self::RadiusDifference { distance, .. } => {
+                validate_positive(distance.value(), "radius difference")?;
             }
             Self::PointLineDistance { distance, .. } => {
                 if normalize_f64(distance.value())? <= 0. {
@@ -802,6 +834,18 @@ impl Sketch {
                 {
                     return Err(CadError::input(format!(
                         "{}. Select a line, circle or arc as the target",
+                        label()
+                    )));
+                }
+                if let SketchConstraintRule::RadiusDifference { source, copy, .. } = constraint.rule
+                    && (source == copy
+                        || !matches!(
+                            geometry,
+                            SketchGeometry::Circle { .. } | SketchGeometry::Arc { .. }
+                        ))
+                {
+                    return Err(CadError::input(format!(
+                        "{} needs two distinct arcs or circles",
                         label()
                     )));
                 }

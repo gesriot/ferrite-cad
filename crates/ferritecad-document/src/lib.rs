@@ -83,10 +83,10 @@ pub use graph::{Dependency, DependencyRole, evaluation_order};
 pub use model::{
     Body, Chamfer, DatumPlane, Draft, EndCondition, Expression, Extrude, Fillet, Helix,
     ImportedDefinitionRef, ImportedStep, ImporterIdentity, LineSide, Loft, ObjectKind,
-    ObjectPayload, Parameter, Point2, Revolve, RevolveAngle, RevolveAxis, RevolveExtent,
-    STEP_SOURCE_FORMAT, Shell, ShellDirection, Sketch, SketchConstraint, SketchConstraintRule,
-    SketchCurve, SketchGeometry, SketchPointRef, SketchPointSelector, SketchSegmentRef,
-    SketchTangency, SolidOperation, VariableFillet,
+    ObjectPayload, Parameter, Point2, RadiusSide, Revolve, RevolveAngle, RevolveAxis,
+    RevolveExtent, STEP_SOURCE_FORMAT, Shell, ShellDirection, Sketch, SketchConstraint,
+    SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef, SketchPointSelector,
+    SketchSegmentRef, SketchTangency, SolidOperation, VariableFillet,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
 pub use sketch_labels::SketchLabels;

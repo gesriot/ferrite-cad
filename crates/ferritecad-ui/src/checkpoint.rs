@@ -71,7 +71,7 @@ pub fn checkpoint_panel(
             for (index, row) in panel.rows.iter().enumerate() {
                 ui.horizontal_wrapped(|ui| {
                     let marker = if row.current { " · on screen" } else { "" };
-                    ui.label(format!("{} — {}{marker}", row.name, row.created));
+                    ui.label(format!("{} – {}{marker}", row.name, row.created));
                     if ui
                         .add_enabled(panel.act.is_ok(), egui::Button::new(RESTORE_CHECKPOINT))
                         .clicked()
@@ -199,7 +199,7 @@ mod tests {
             let all = texts(&output);
             assert!(
                 all.iter()
-                    .any(|t| t == "Before cut — 2026-10-08 07:13:00 UTC · on screen"),
+                    .any(|t| t == "Before cut – 2026-10-08 07:13:00 UTC · on screen"),
                 "{all:?}"
             );
             assert!(
