@@ -63,6 +63,39 @@ impl Feedback {
 }
 
 impl Sessions {
+    /// Borrow only the uploaded data. Queue discard on the same FIFO before
+    /// the next preview or Apply can acquire the evaluator.
+    pub(crate) fn input_scene(
+        &mut self,
+        expected: DocumentVersion,
+        change: EditChange,
+        cancel: CancelToken,
+        deliver: impl FnOnce(Address, Result<LoadedScene>) + Send + 'static,
+    ) -> Option<Address> {
+        let port = self.owner.as_ref()?.port.clone();
+        self.cancel_preview();
+        self.issued += 1;
+        let address = self.address(self.issued);
+        port.edit(
+            address,
+            self.session.as_mut()?.begin_step(),
+            expected,
+            vec![change],
+            cancel,
+            move |reply| {
+                deliver(
+                    address,
+                    reply.and_then(|mut step| {
+                        step.take_scene()
+                            .ok_or_else(|| CadError::input("No preceding model was built."))
+                    }),
+                );
+            },
+        );
+        port.discard(address);
+        Some(address)
+    }
+
     pub(crate) fn preview_feedback(&self) -> Feedback {
         let Some(trial) = &self.trial else {
             return Feedback::Idle;

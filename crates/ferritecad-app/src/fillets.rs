@@ -59,10 +59,11 @@ impl Draft {
     }
 }
 
-/// The saved edges remain fixed. Both radii and the starting endpoint
-/// are submitted together.
+/// The edge list, radii and starting endpoint are submitted together.
 #[derive(Debug)]
 struct RadiusDraft {
+    original: Vec<ferritecad_document::EntityReference>,
+    edges: Vec<PickedEdge>,
     picker: crate::edge_selection::Picker,
     label: String,
     source: PathBuf,
@@ -79,6 +80,20 @@ impl RadiusDraft {
     fn changes(&self) -> Result<Vec<EditChange>> {
         let mut changes = Vec::new();
         let object = self.choice.object;
+        if self.edges.is_empty() {
+            return Err(CadError::input("choose at least one edge"));
+        }
+        if !self
+            .original
+            .iter()
+            .map(|r| r.meaning)
+            .eq(self.edges.iter().map(|e| e.reference.meaning))
+        {
+            changes.push(EditChange::SetEdges {
+                object,
+                edges: self.edges.iter().map(|e| e.reference).collect(),
+            });
+        }
         if !number(&self.choice.expression).matches(&self.typed, |mm| mm) {
             let radius = self
                 .typed
@@ -140,10 +155,10 @@ impl Editor {
             d.picker.vertex = d.typed.variable.enabled;
             return Some(&mut d.picker);
         }
-        self.radius
-            .as_mut()
-            .filter(|d| d.variable.enabled)
-            .map(|d| &mut d.picker)
+        self.radius.as_mut().map(|d| {
+            d.picker.vertex = d.variable.enabled;
+            &mut d.picker
+        })
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -220,8 +235,18 @@ impl Editor {
             picker: crate::edge_selection::Picker::new(
                 source.version,
                 source.body_of(feature).unwrap_or(feature),
-                crate::edge_selection::Kind::Vertex,
-            ),
+                crate::edge_selection::Kind::Edge,
+            )
+            .editing(source, Some(feature)),
+            original: fillet.edges.clone(),
+            edges: fillet
+                .edges
+                .iter()
+                .map(|reference| PickedEdge {
+                    reference: *reference,
+                    description: String::new(),
+                })
+                .collect(),
             label: source.object_name(feature).to_owned(),
             variable: Variable::from_saved(fillet.variable.as_ref()),
             saved: fillet.variable.clone(),
@@ -296,6 +321,17 @@ impl Editor {
         draft.picker.begin_frame();
         let panel = Panel::fields(ui, "Edit Fillet radius", running, |ui| {
             ui.label(&draft.label);
+            draft.picker.status(ui);
+            if crate::edge_selection::draw(
+                ui,
+                crate::edge_selection::Kind::Edge,
+                &mut draft.edges,
+                &mut draft.picker,
+                &mut draft.refusal,
+                &draft.labels,
+            ) {
+                self.dismissed = true;
+            }
             ui.small(format!(
                 "Saved value {} mm",
                 draft.choice.expression.value()
@@ -329,10 +365,6 @@ impl Editor {
                 &mut draft.refusal,
             ) {
                 self.dismissed = true;
-            }
-
-            if draft.variable.enabled {
-                ui.small("To pick a hidden endpoint, roll back to the preceding feature first.");
             }
         });
         let valid = draft.changes();

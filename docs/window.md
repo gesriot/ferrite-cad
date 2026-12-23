@@ -78,6 +78,14 @@ a counter. Use Left and Right to browse the original geometry and Enter or
 Space to choose. For a list, choosing the same item again removes it. For a
 start vertex or pattern axis, choosing another item replaces the previous one.
 
+When editing Shell, Draft, Fillet or Pattern, wait for the body just before
+that operation. You can still edit the fields while it loads. Later features
+are hidden in the form. Clear **Preview** to see the input body, or leave it
+on to see the changed operation. Pick on the original edges, vertices and
+faces in either view. If the input cannot be built, use the list controls
+to remove references. **Apply** rebuilds the complete history. **Cancel**
+restores the previous view. Neither changes the rollback position.
+
 Only the original body supplies names. To see it without the preview, clear
 **Preview**. Apply a change first if you want to pick a newly created edge.
 

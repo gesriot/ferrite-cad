@@ -220,8 +220,10 @@ fn a_saved_pattern_takes_an_edge_of_its_body() -> Result<()> {
         }
         Err(e) => return Err(e),
     };
-    let scene =
+    let accepted =
         crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &current(&w));
+    let input = crate::feature_input::tests::ready(&mut renderer, &mut w, &accepted);
+    let scene = input.scene(&accepted);
     let picture = scene.prepared.snapshot();
     let edge = (0..picture.meshes()[0].edge_count().expect("edges"))
         .filter_map(|i| picture.edge_of(0, i))
@@ -230,7 +232,7 @@ fn a_saved_pattern_takes_an_edge_of_its_body() -> Result<()> {
     ui.press(&mut w, "Selected edge", true);
     crate::edge_selection::update(
         &mut w.creates.sketch,
-        &scene,
+        scene,
         &w.sessions,
         true,
         false,
@@ -242,7 +244,7 @@ fn a_saved_pattern_takes_an_edge_of_its_body() -> Result<()> {
         .sketch
         .picker()
         .expect("picker")
-        .click(&scene, shown, Marked::Edge(edge));
+        .click(scene, shown, Marked::Edge(edge));
     let after = text(&ui.settle(&mut w));
     let form = w.creates.sketch.patterns.form.as_ref().expect("draft");
     assert!(form.edge.is_some(), "{after:?}");

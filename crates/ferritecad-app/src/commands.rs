@@ -790,7 +790,8 @@ impl crate::App {
         };
         let can_pick = !self.sessions.busy() && !self.creates.running();
         let picker = self.creates.sketch.picker();
-        if live.preview.is_some() && (context || picker.is_none()) {
+        if (live.preview.is_some() || live.feature_input.active()) && (context || picker.is_none())
+        {
             return;
         }
         // Rounded rather than truncated, and refused outside the picture: a
@@ -812,6 +813,26 @@ impl crate::App {
                 return;
             }
         };
+        if live.feature_input.active() {
+            // Input identities must never become an accepted tree selection.
+            if can_pick && let Some(picker) = picker {
+                let scene = live.feature_input.scene(&live.scene);
+                let selection = crate::selection_at(
+                    hit,
+                    scene.prepared.snapshot(),
+                    &scene.faces,
+                    &scene.edges,
+                    &scene.vertices,
+                );
+                picker.click(
+                    scene,
+                    self.sessions.export_source().map(|s| s.version()),
+                    selection.marked(),
+                );
+                self.input.request_redraw();
+            }
+            return;
+        }
         let snapshot = live.scene.prepared.snapshot();
         live.scene.selection = crate::selection_at(
             hit,
