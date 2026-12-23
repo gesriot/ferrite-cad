@@ -76,6 +76,94 @@ pub(crate) fn add_draft_state(e: &crate::sketch::Editor) -> String {
 }
 
 #[test]
+fn enter_activates_the_focused_control_and_only_submits_from_text_or_no_focus() {
+    use egui::{Event, Key};
+    let (_root, path, reading) = plate();
+    let session = opened(&path);
+    for target in [
+        "Cancel",
+        "Remove edge",
+        "Preview",
+        "Toolbar",
+        "1.0625",
+        "unfocused",
+    ] {
+        let (mut editor, _) = typed_add(&path, &reading, &session, [-4.5, 15.5], "1.0625");
+        let ctx = egui::Context::default();
+        let mut toolbar = false;
+        let mut draw = |key: Option<Key>| {
+            let events = key
+                .into_iter()
+                .flat_map(|key| {
+                    [true, false].map(|pressed| Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                })
+                .collect();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(300., 768.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    toolbar |= ui.button("Toolbar").clicked();
+                    editor.chamfers.draw(ui, false, &mut editor.preview);
+                },
+            );
+            out.textures_delta.clear();
+            out
+        };
+        draw(None);
+        let out = draw(None);
+        if target == "unfocused" {
+            assert!(!ctx.egui_wants_keyboard_input());
+        } else {
+            let point = find(&out, target).expect("visible form control");
+            let focused = || {
+                ctx.memory(|m| m.focused())
+                    .and_then(|id| ctx.read_response(id))
+                    .is_some_and(|r| r.rect.contains(point))
+            };
+            for _ in 0..12 {
+                draw(Some(Key::Tab));
+                if focused() {
+                    break;
+                }
+            }
+            assert!(focused(), "Tab did not reach {target}");
+        }
+        draw(Some(Key::Enter));
+        let applied = editor.chamfers.take_add_request().is_some();
+        assert_eq!(
+            applied,
+            matches!(target, "1.0625" | "unfocused"),
+            "{target}"
+        );
+        assert_eq!(toolbar, target == "Toolbar");
+        assert_eq!(editor.chamfers.draft.is_none(), target == "Cancel");
+        if target != "Cancel" {
+            assert_eq!(
+                typed(&editor.chamfers).edges.is_empty(),
+                target == "Remove edge"
+            );
+            assert_eq!(
+                editor.take_preview(true).is_some(),
+                !matches!(target, "Preview" | "Remove edge"),
+                "{target}"
+            );
+        }
+    }
+}
+
+#[test]
 fn add_chamfer_reads_the_current_fields_on_clean_and_dirty_documents() {
     let (_root, path, reading) = plate();
     let mut s = opened(&path);

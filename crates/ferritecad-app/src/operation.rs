@@ -31,10 +31,12 @@ impl Panel {
         // Read the key before a single-line editor consumes Enter. A popup
         // owns its keys until the user has finished choosing a value.
         let shortcut = if !running && ui.is_enabled() && !egui::Popup::is_any_open(ui.ctx()) {
+            // Focused controls handle Enter themselves, including the toolbar.
+            let submit = !ui.ctx().egui_wants_keyboard_input() || ui.ctx().text_edit_focused();
             ui.input_mut(|i| {
                 if i.consume_key(Modifiers::NONE, Key::Escape) {
                     Action::Cancel
-                } else if i.consume_key(Modifiers::NONE, Key::Enter) {
+                } else if submit && i.consume_key(Modifiers::NONE, Key::Enter) {
                     Action::Apply
                 } else {
                     Action::None
