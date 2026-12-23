@@ -33,6 +33,8 @@
 //! Unknown types and corrupt payloads fail opening the document.
 
 mod cache;
+mod spline;
+pub use spline::CubicSpline;
 mod curve_edit;
 pub use curve_edit::{CurveEditItem, CurveEditReport, OffsetChain, OffsetSide};
 mod document;

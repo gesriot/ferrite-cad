@@ -1,0 +1,53 @@
+<!-- SPDX-License-Identifier: MIT -->
+# 37. Interpolate sketch points as one cubic spline
+
+**Status** proposed.
+
+## Identity
+
+Keep the ordered interpolation points and the closed flag on one sketch
+curve. Each point has a stable ID and a position in sketch coordinates.
+A rule names the curve and the point ID, including at either end. Inserting
+a neighbour or reversing the profile walk preserves those references.
+The curve ID names the swept side. Individual spans do not name faces.
+
+## Construction
+
+Solve the points as ordinary planar coordinates. Construct the spline
+from their solved positions. Use a parameter interval equal to the square
+root of each chord length. Reject coincident neighbours, including across
+the closing seam. An open spline needs at least two points. A closed
+two-point interpolant retraces its only chord and cannot bound a region.
+
+Use the unique piecewise cubic interpolant with continuous first and
+second derivatives. Write P for a point, h for an interval, D for its
+chord divided by h and M for the second derivative at a point. At each
+interior point solve
+
+```text
+h[i-1] M[i-1] + 2 (h[i-1] + h[i]) M[i] + h[i] M[i+1]
+    = 6 (D[i] - D[i-1])
+```
+
+Use zero endpoint M values for open curves. For closed curves wrap all
+indices, including the last interval back to the first point. Repeat that
+first point only in the derived representation. Use simple interior knots
+and clamp both ends with multiplicity four. Pass the degree, poles and
+knots to the kernel as one edge. The kernel never selects an interpolation
+method or parameter values.
+
+## Measurement
+
+An extrusion of a closed cubic can have one side and still give an
+inaccurate volume with fixed quadrature. For the points (0, 0), (6, -1),
+(10, 3), (8, 7), (4, 9), (0, 8) and (-3, 3) mm, integrating each cubic
+span independently gives 100.068464528168 mm². At 5 mm height, fixed
+quadrature gave 500.121234449374 mm³, a relative error of 0.000442.
+Gauss–Kronrod quadrature with span integration reduced the error below
+9 × 10⁻¹³. Use the same volume measurement after archive reload.
+
+## Consequences
+
+The stored points remain editable without a geometry kernel. Changes to
+solved positions enter the profile cache key. Knot values, poles and
+display samples are derived and never written to the sketch.
