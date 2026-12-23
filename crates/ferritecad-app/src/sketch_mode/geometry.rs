@@ -59,7 +59,7 @@ pub(super) fn projected_curve(
                 ferritecad_types::Tolerance::DEFAULT_LINEAR,
             )
             .map(|fit| {
-                fit.polyline(0.001)
+                fit.polyline()
                     .into_iter()
                     .filter_map(|p| screen(camera, plane, p))
                     .collect()

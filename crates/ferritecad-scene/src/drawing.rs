@@ -75,7 +75,7 @@ pub fn sketch_drawing(presentation: &SketchPresentation) -> Result<SketchDrawing
             SketchGeometry::Spline { .. } => {
                 let curve = curve.spline().expect("presented spline");
                 let stroke = curve
-                    .polyline(0.001)
+                    .polyline()
                     .into_iter()
                     .map(|p| world(&plane, p.x, p.y))
                     .collect::<Result<Vec<_>>>()?;

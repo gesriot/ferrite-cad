@@ -85,7 +85,18 @@ pub(crate) fn bisect([a, b, c, d]: [P; 4]) -> [[P; 4]; 2] {
 impl CubicSpline {
     /// Sample for drawing only. Every interpolation point is included
     /// exactly, including the repeated first point of a closed stroke.
-    pub fn polyline(&self, tolerance: f64) -> Vec<P> {
+    /// A small sketch fills the view like a large one, so the deviation
+    /// stays within 1/10000 of the extent as well as within a micrometre.
+    pub fn polyline(&self) -> Vec<P> {
+        let extent = |axis: fn(&P) -> f64| {
+            let (low, high) = self
+                .poles
+                .iter()
+                .map(axis)
+                .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+            high - low
+        };
+        let tolerance = (extent(|p| p.x).hypot(extent(|p| p.y)) * 1e-4).clamp(1e-9, 1e-3);
         fn draw([a, b, c, d]: [P; 4], tol: f64, depth: u8, out: &mut Vec<P>) {
             // Compare with the straight chord in the same cubic basis.
             // The convex hull of the differences bounds the deviation.
@@ -104,7 +115,7 @@ impl CubicSpline {
             out.push(first[0]);
         }
         for &span in &self.spans {
-            draw(span, tolerance.max(1e-9), 12, &mut out);
+            draw(span, tolerance, 12, &mut out);
         }
         out
     }
@@ -315,6 +326,26 @@ mod tests {
                 line(9.),
             ],
         }
+    }
+
+    #[test]
+    fn a_small_spline_is_drawn_as_smoothly_as_a_large_one() -> Result<()> {
+        for scale in [0.01, 0.1, 1., 100.] {
+            let points = [(0., 0.), (5., 3.), (10., 0.)].map(|(x, y)| P {
+                x: x * scale,
+                y: y * scale,
+            });
+            let stroke = CubicSpline::interpolate(&points, false, 1e-7)?.polyline();
+            let corner = stroke
+                .windows(3)
+                .map(|p| {
+                    let (a, b) = (add(p[1], -1., p[0]), add(p[2], -1., p[1]));
+                    (a.x * b.y - a.y * b.x).atan2(a.x * b.x + a.y * b.y).abs()
+                })
+                .fold(0., f64::max);
+            assert!(corner < 0.05, "{corner} rad between strokes at {scale}");
+        }
+        Ok(())
     }
 
     #[test]

@@ -16,7 +16,7 @@ fn point(at: Point2) -> SplinePoint {
 
 pub(super) fn stroke(positions: &[Point2], closed: bool) -> Vec<Point2> {
     CubicSpline::interpolate(positions, closed, Tolerance::DEFAULT_LINEAR)
-        .map(|s| s.polyline(0.001))
+        .map(|s| s.polyline())
         .unwrap_or_default()
 }
 
