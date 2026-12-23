@@ -65,6 +65,10 @@
 #include <ShapeUpgrade_ShapeDivideClosed.hxx>
 #include <ShapeUpgrade_ShapeDivideContinuity.hxx>
 #include <BRepBndLib.hxx>
+#include <BndLib_Add3dCurve.hxx>
+#include <BndLib_AddSurface.hxx>
+#include <BRepClass3d.hxx>
+#include <TopoDS_Solid.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <IFSelect_PrintCount.hxx>
@@ -106,6 +110,7 @@
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom2d_Line.hxx>
+#include <Geom2d_TrimmedCurve.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt2d.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
@@ -455,6 +460,78 @@ TopoDS_Shape smooth_patches(const TopoDS_Shape &shape) {
   divide.SetPCurveCriterion(GeomAbs_C3);
   divide.SetTolerance(1e-7);
   return split_for_measurement(divide, patches);
+}
+
+// Straight in one parameter direction.
+bool has_straight_generators(const BRepAdaptor_Surface &surface) {
+  switch (surface.GetType()) {
+  case GeomAbs_Plane:
+  case GeomAbs_Cylinder:
+  case GeomAbs_Cone:
+  case GeomAbs_SurfaceOfExtrusion:
+    return true;
+  case GeomAbs_BSplineSurface:
+    return (surface.UDegree() == 1 && surface.NbUPoles() == 2) ||
+           (surface.VDegree() == 1 && surface.NbVPoles() == 2);
+  default:
+    return false;
+  }
+}
+
+// Four sides along the parameter lines, including seams and poles.
+bool covers_parameter_rectangle(const TopoDS_Face &face) {
+  int sides = 0;
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next(), ++sides) {
+    double first, last;
+    auto curve = BRep_Tool::CurveOnSurface(TopoDS::Edge(it.Current()), face, first, last);
+    if (auto trim = Handle(Geom2d_TrimmedCurve)::DownCast(curve)) curve = trim->BasisCurve();
+    const auto line = Handle(Geom2d_Line)::DownCast(curve);
+    if (line.IsNull()) return false;
+    const auto &d = line->Direction();
+    if (std::min(std::abs(d.X()), std::abs(d.Y())) > Precision::Angular()) return false;
+  }
+  return sides == 4;
+}
+
+// A coordinate on a straight generator is linear, so these faces attain
+// their extrema on the boundary. The box of a sphere or torus over a
+// parameter rectangle has a closed form. AddOptimal on the whole face
+// folds the spline search margin into its coordinates. Remove that gap
+// while it still belongs to the local box. Other faces keep the search.
+Bnd_Box measurement_bounds(const TopoDS_Shape &body) {
+  Bnd_Box bounds;
+  for (TopExp_Explorer it(body, TopAbs_FACE); it.More(); it.Next()) {
+    const auto &face = TopoDS::Face(it.Current());
+    const BRepAdaptor_Surface surface(face);
+    const auto type = surface.GetType();
+    Bnd_Box local;
+    if (has_straight_generators(surface)) {
+      for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+        const auto &edge = TopoDS::Edge(edges.Current());
+        if (BRep_Tool::Degenerated(edge) || !BRep_Tool::IsGeometric(edge)) continue;
+        BndLib_Add3dCurve::AddOptimal(BRepAdaptor_Curve(edge), 0., local);
+      }
+    } else if ((type == GeomAbs_Sphere || type == GeomAbs_Torus) &&
+               covers_parameter_rectangle(face)) {
+      BndLib_AddSurface::AddOptimal(surface, 0., local);
+    } else {
+      // On another closed surface the seams alone miss extrema. Use the
+      // surface box unless a real trim cuts it.
+      TopExp_Explorer edges(face, TopAbs_EDGE);
+      for (; edges.More(); edges.Next()) {
+        const auto &edge = TopoDS::Edge(edges.Current());
+        if (!BRep_Tool::Degenerated(edge) && !BRepTools::IsReallyClosed(edge, face)) break;
+      }
+      if (!edges.More()) BndLib_AddSurface::AddOptimal(surface, 0., local);
+    }
+    if (local.IsVoid()) {
+      BRepBndLib::AddOptimal(face, bounds, false, false);
+    } else {
+      local.SetGap(0.);
+      bounds.Add(local);
+    }
+  }
+  return bounds;
 }
 
 double volume_integral(const TopoDS_Shape &shape) {
@@ -2486,6 +2563,106 @@ FcOcctStatus fc_occt_sub_shape_count(FcOcctSession *session, uint64_t shape,
     }
     *out_count = found->second.sub_shapes.size();
     return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
+                            int32_t kind, uint64_t index, FcOcctProperties *out,
+                            FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !out) {
+      write_error(out_error, "fc_occt_measure was given a null argument");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) {
+      write_error(out_error, "the measured shape was released or never existed");
+      return FC_OCCT_UNKNOWN_HANDLE;
+    }
+    *out = {};
+    const auto &record = found->second;
+    if (kind == FC_OCCT_MEASURE_BODY) {
+      const auto &body = record.shape;
+      const auto box = measurement_bounds(body);
+      if (box.IsVoid() || box.IsOpen()) {
+        write_error(out_error, "the body has no finite bounds");
+        return FC_OCCT_KERNEL;
+      }
+      double x, y, z, a, b, c;
+      box.Get(x, y, z, a, b, c);
+      out->dimensions[0] = a - x;
+      out->dimensions[1] = b - y;
+      out->dimensions[2] = c - z;
+      GProp_GProps material, area;
+      const auto patches = smooth_patches(body);
+      BRepGProp::VolumeProperties(patches, material);
+      BRepGProp::SurfaceProperties(patches, area);
+      out->volume = material.Mass();
+      out->area = area.Mass();
+      // A through hole shares the outer shell. Only separate inner shells
+      // bound sealed voids, and their orientation reverses the signed volume.
+      for (TopExp_Explorer it(body, TopAbs_SOLID); it.More(); it.Next()) {
+        ++out->solids;
+        const auto &solid = TopoDS::Solid(it.Current());
+        const auto outer = BRepClass3d::OuterShell(solid);
+        if (outer.IsNull()) {
+          write_error(out_error, "a solid has no outer shell");
+          return FC_OCCT_KERNEL;
+        }
+        for (TopExp_Explorer sh(solid, TopAbs_SHELL); sh.More(); sh.Next()) {
+          if (sh.Current().IsSame(outer)) continue;
+          ++out->cavities;
+          GProp_GProps enclosed;
+          BRepGProp::VolumeProperties(smooth_patches(sh.Current()), enclosed);
+          out->cavity_volume += std::abs(enclosed.Mass());
+        }
+      }
+      return FC_OCCT_OK;
+    }
+    if (index >= record.sub_shapes.size() || record.sub_shapes[index].IsNull()) {
+      write_error(out_error, "the measured entity is missing from this shape");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const auto &part = record.sub_shapes[index];
+    GProp_GProps props;
+    if (kind == FC_OCCT_MEASURE_EDGE && part.ShapeType() == TopAbs_EDGE) {
+      const auto &edge = TopoDS::Edge(part);
+      if (BRep_Tool::Degenerated(edge)) {
+        write_error(out_error, "this edge is degenerate and has no measurable curve");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      BRepGProp::LinearProperties(edge, props);
+      out->length = props.Mass();
+      const BRepAdaptor_Curve curve(edge);
+      if (curve.GetType() == GeomAbs_Circle) out->radius = curve.Circle().Radius();
+      return FC_OCCT_OK;
+    }
+    if (kind == FC_OCCT_MEASURE_FACE && part.ShapeType() == TopAbs_FACE) {
+      BRepGProp::SurfaceProperties(smooth_patches(part), props);
+      out->area = props.Mass();
+      const BRepAdaptor_Surface surface(TopoDS::Face(part));
+      const char *label = "other";
+      switch (surface.GetType()) {
+      case GeomAbs_Plane: label = "plane"; break;
+      case GeomAbs_Cylinder:
+        label = "cylinder";
+        out->radius = surface.Cylinder().Radius();
+        break;
+      case GeomAbs_Cone: label = "cone"; break;
+      case GeomAbs_Sphere: label = "sphere"; break;
+      case GeomAbs_Torus: label = "torus"; break;
+      case GeomAbs_BezierSurface: label = "Bezier"; break;
+      case GeomAbs_BSplineSurface: label = "B-spline"; break;
+      case GeomAbs_SurfaceOfRevolution: label = "surface of revolution"; break;
+      case GeomAbs_SurfaceOfExtrusion: label = "surface of extrusion"; break;
+      case GeomAbs_OffsetSurface: label = "offset surface"; break;
+      default: break;
+      }
+      std::copy_n(label, std::min(std::strlen(label), sizeof(out->surface) - 1), out->surface);
+      return FC_OCCT_OK;
+    }
+    write_error(out_error, "the measured entity has the wrong kind");
+    return FC_OCCT_INVALID_INPUT;
   });
 }
 

@@ -12,8 +12,18 @@ the [window and CLI contract](0021-window-and-cli-parity.md) and avoids a
 second implementation of a feature.
 
 Keep the accepted scene, history, save source and recovery record intact.
-Draw the candidate separately, mark the form and suspend viewport picking
-while it is shown. Turn off Preview to pick from the accepted model.
+Draw the candidate separately and mark the form. While a form takes geometry,
+keep the single pointer pass on the accepted scene, with the same projection
+and visibility as before preview. Keep other viewport commands suspended
+during preview. A new face on a candidate has no selectable identity.
+
+Index the target body's names for the form's document version. Reject a
+stale scene or an ambiguous name. Project the listed geometry from the
+accepted scene over the candidate so removed edges and faces remain targets.
+The pointer and keyboard use the same names. Consume each pick once before
+building the ordinary preview and Apply changes. Toggle list entries by
+meaning and replace single inputs such as the pattern axis.
+
 Keep only the last uploaded picture while a new valid request waits or
 runs. Label it **Calculating preview…** and discard the old evaluator
 candidate immediately. Invalid input, evaluation failure or upload failure

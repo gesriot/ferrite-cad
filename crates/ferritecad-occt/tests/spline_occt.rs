@@ -31,6 +31,16 @@ fn check(
         let (n, v) = k.shape_stats(body)?;
         assert_eq!(n, faces);
         assert!((v / volume - 1.).abs() < 1e-7, "{v} vs {volume}");
+        let Measurement::Body {
+            volume: measured, ..
+        } = k.measure(body, None)?
+        else {
+            unreachable!()
+        };
+        assert!(
+            (measured / volume - 1.).abs() <= 1e-7,
+            "{measured} vs {volume}"
+        );
         if body == shape {
             let (after, names) = k.encode_shape_with(shape, &side)?;
             assert_eq!(bytes, after);
@@ -240,6 +250,52 @@ fn closed_cubic_has_one_side_and_preserves_its_volume_through_a_cut() -> Result<
     assert!((cut.removed_volume / volume - 1.).abs() < 1e-7);
     for shape in [cut.shape, target, tool] {
         k.release(shape);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_sealed_cubic_cavity_measures_the_inner_shell() -> Result<()> {
+    use ferritecad_types::{Point3, Vec3};
+
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut kernel = OcctKernel::new()?;
+    let context = OperationContext::default();
+    let mut prism = |segment, z, height| -> Result<_> {
+        let plane = SketchPlane::new(Point3::new(0., 0., z)?, Vec3::X, Vec3::Z)?;
+        let profile = Profile::new(plane, ProfileLoop::closed_curve(segment)?, vec![])?;
+        let request = ExtrudeRequest::new(profile, ExtrudeExtent::blind(height)?, false);
+        Ok(kernel.extrude(&request, &context)?.shape)
+    };
+    let disk = ProfileSegment::new(
+        StableEntityId::new(),
+        SegmentGeometry::circle(PlanarPoint::ORIGIN, 20.)?,
+    );
+    let stock = prism(disk, -2., 9.)?;
+    let curve = irregular()?;
+    let expected = area(&curve) * 5.;
+    let tool = prism(curve, 0., 5.)?;
+    let request = BooleanRequest::new(BooleanKind::Cut, stock, tool)?;
+    let shape = kernel.boolean(&request, &context)?.shape;
+    let Measurement::Body {
+        cavities,
+        cavity_volume,
+        volume,
+        ..
+    } = kernel.measure(shape, None)?
+    else {
+        unreachable!()
+    };
+    assert_eq!(cavities, 1);
+    assert!(
+        (cavity_volume / expected - 1.).abs() <= 1e-7,
+        "{cavity_volume} vs {expected}"
+    );
+    assert!((volume / (3600. * PI - expected) - 1.).abs() <= 1e-7);
+    for solid in [shape, tool, stock] {
+        kernel.release(solid);
     }
     Ok(())
 }

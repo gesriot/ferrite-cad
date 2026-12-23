@@ -42,7 +42,7 @@ impl Feedback {
     pub(crate) fn draw(&self, ui: &mut egui::Ui, input: &Request) {
         match self {
             Self::Ready(old) if **old == *input => {
-                ui.label("Preview shown. Turn off Preview to pick geometry.");
+                ui.label("Preview shown.");
             }
             Self::Failed(old, reason) if **old == *input => reason.draw(ui, ""),
             // Nothing was started, for example because the form is out of date.

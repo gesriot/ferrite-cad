@@ -13,8 +13,8 @@ to copy the preceding result instead.
 
 For **Linear**, choose **X**, **Y** or **Z** and enter the spacing in mm.
 For **Circular**, choose an axis through a point in mm and enter the angle
-in degrees. To use an edge instead, choose **Selected edge**, pick the edge
-in the viewport and choose **Use selected edge**. Set **Count**, including
+in degrees. To use an edge instead, choose **Selected edge** and click the
+edge in the viewport. Set **Count**, including
 the original, and choose **Apply**. For a mirror, choose a datum plane
 from the list and select **Apply**. With Rollback set, the new feature
 follows the shown result.

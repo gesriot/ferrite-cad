@@ -10,6 +10,8 @@
 //! Nothing here writes. Not the document, not the cache sidecar — a diagnostic
 //! that changes what it is diagnosing is worse than none.
 
+mod measurements;
+
 use std::process::ExitCode;
 
 use ferritecad_document::{Document, ObjectPayload, ObjectRecord};
@@ -66,6 +68,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         objects.retain(|o| !consumed.contains(&o.id));
         Ok(serde_json::json!({
             "rebuild":built.report(),"feature_results":results,
+            "measurements":measurements::bodies(&document,&objects,&built,&mut kernel),
             "fillets":crate::json::fillet_rows(&document,&objects),
             "holes":crate::json::hole_rows(&document,&objects),
             "combines":crate::json::combine_rows(&objects),

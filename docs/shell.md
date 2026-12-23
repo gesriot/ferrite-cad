@@ -77,7 +77,7 @@ thickness, replace the openings or change direction, then rebuild.
 Select the Body and choose **Shell…**. Choose **Inward** to keep the
 outside dimensions or **Outward** to keep the inside dimensions. Leave the
 face list empty for a closed cavity. To make an opening, click a face in the
-viewport and choose **Add selected face**. Starting **Shell…** from a face
+viewport. Click again to remove it. Starting **Shell…** from a face
 already lists that face. Enter the wall thickness and choose **Apply**.
 
 Choose **Edit Shell…** on the feature to switch direction, change the wall

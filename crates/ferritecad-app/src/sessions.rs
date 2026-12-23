@@ -26,6 +26,7 @@
 //! the generation — so an answer meant for another tab, for a tab that was closed or
 //! for an older operation of this tab changes nothing and releases nothing.
 
+mod measurements;
 mod outcome;
 mod owner;
 pub(crate) use outcome::Outcome;
@@ -1345,7 +1346,7 @@ pub(crate) mod tests {
     use ferritecad_types::ObjectId;
     mod add_chamfer;
     mod add_cut;
-    mod add_fillet;
+    pub(crate) mod add_fillet;
     mod analytic;
     mod angle;
     mod chamfer;

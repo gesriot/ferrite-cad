@@ -57,7 +57,7 @@ end-condition references must resolve when their named entities survive.
    thickness in display units. Rebuild reports thickness and the counts of
    references and resolved faces. Print topology exposes the result names.
 6. In the window, **Shell…** on a Body row opens a draft with
-   **Add selected face**, **Remove face**, a thickness field and **Add shell**.
+   direct face picking, **Remove face**, a thickness field and **Apply**.
    The accepted viewport selection must have one usable meaning for the
    current version. Share the selection-list widget with the edge forms.
    **Edit Shell…** on a saved Shell, including a failed one, opens its face

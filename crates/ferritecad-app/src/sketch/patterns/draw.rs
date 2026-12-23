@@ -110,18 +110,15 @@ impl Form {
             ui.selectable_value(&mut self.direction, None, "Selected edge");
         });
         if self.direction.is_none() {
-            if ui
-                .add_enabled(
-                    self.selected.is_some(),
-                    egui::Button::new("Use selected edge"),
-                )
-                .clicked()
-            {
-                self.use_edge();
+            self.picker.begin_frame();
+            for choice in self.picker.input(ui, crate::edge_selection::Kind::Edge) {
+                match choice {
+                    Ok(edge) => self.use_edge(edge),
+                    Err(reason) => self.refusal = Some(reason),
+                }
             }
             if let Some(edge) = &self.edge {
-                ui.add(egui::Label::new(&edge.description).truncate())
-                    .on_hover_text(&edge.description);
+                self.picker.row(ui, edge, self.labels.describe(edge));
             }
         } else if self.kind == Kind::Circular {
             ui.label("Axis point (mm)");
