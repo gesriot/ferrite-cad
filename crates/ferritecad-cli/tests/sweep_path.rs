@@ -249,6 +249,14 @@ fn refuse_bad_paths_without_writing_an_output() -> Result<()> {
             chain(vec![line(10, [0., 2.], [0., 5.])]),
             "2 mm",
         ),
+        (
+            square(0.)?,
+            chain(vec![
+                arc(10, -10., 5., 10., 0., PI),
+                arc(11, -10., 5., 10., PI, 2. * PI),
+            ]),
+            "put a path joint",
+        ),
         (hole, quarter(10.), "inner contour"),
     ]
     .into_iter()

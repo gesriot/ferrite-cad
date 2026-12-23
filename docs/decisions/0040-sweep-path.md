@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 40. Sweep along a planar path
 
-**Status** proposed.
+**Status** accepted.
 
 ## Representation
 

@@ -250,8 +250,9 @@ fn order(
             )));
         }
         return Err(CadError::input(format!(
-            "{curve} is {} mm from the profile plane, put a path end on it",
-            closest.0
+            "{curve} is {} mm from the profile plane, put a path {} on it",
+            closest.0,
+            if closed { "joint" } else { "end" }
         )));
     }
     // The same local start after a rigid placement or a file reorder.
