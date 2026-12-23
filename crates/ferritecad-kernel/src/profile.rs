@@ -398,6 +398,14 @@ impl ProfileSegment {
 
     /// Reverse the derived walk without changing the identity of either stored end.
     pub fn reverse(&mut self) -> Result<()> {
+        if self.geometry.is_closed() {
+            return Err(no_endpoints());
+        }
+        self.reverse_path()
+    }
+
+    /// A periodic spline can be traversed backwards from the same seam.
+    pub fn reverse_path(&mut self) -> Result<()> {
         match &mut self.geometry {
             SegmentGeometry::Line { start, end } => std::mem::swap(start, end),
             SegmentGeometry::Arc {
@@ -407,7 +415,7 @@ impl ProfileSegment {
             } => {
                 std::mem::swap(start_angle, end_angle);
             }
-            SegmentGeometry::Spline(s) if !s.closed => {
+            SegmentGeometry::Spline(s) => {
                 s.poles.reverse();
                 s.spans.reverse();
                 for span in &mut s.spans {
@@ -419,7 +427,7 @@ impl ProfileSegment {
                     *t = -*t;
                 }
             }
-            SegmentGeometry::Spline(_) | SegmentGeometry::Circle { .. } => {
+            SegmentGeometry::Circle { .. } => {
                 return Err(no_endpoints());
             }
         }
@@ -432,7 +440,7 @@ impl ProfileSegment {
         end ^ self.reversed
     }
 
-    fn feed(&self, hasher: &mut CanonicalHasher) {
+    pub(crate) fn feed(&self, hasher: &mut CanonicalHasher) {
         hasher.bytes(&self.label.to_bytes());
         self.geometry.feed(hasher);
         // Existing directed profiles retain their exact key bytes.

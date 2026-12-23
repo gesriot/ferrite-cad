@@ -59,6 +59,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetSweepProfile { .. }
+                | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
@@ -136,6 +138,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetSweepProfile { .. }
+                | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
@@ -199,6 +203,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetSweepProfile { .. }
+                | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
@@ -262,6 +268,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetSweepProfile { .. }
+                | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }
@@ -314,6 +322,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetLoftProfiles { .. }
                 | EditChange::SetLoftRuled { .. }
                 | EditChange::SetHelixHandedness { .. }
+                | EditChange::SetSweepProfile { .. }
+                | EditChange::SetSweepPath { .. }
                 | EditChange::SetHelixAxis { .. }
                 | EditChange::SetOperation { .. }
                 | EditChange::SetReversed { .. }

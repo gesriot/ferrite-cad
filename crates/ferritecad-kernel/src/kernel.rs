@@ -293,6 +293,19 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Sweep a section along a planar path.
+    fn sweep_path(
+        &mut self,
+        request: &crate::SweepPathRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not build a Sweep",
+            self.identity().id()
+        )))
+    }
+
     /// Sweep a section around and along a directed axis.
     fn helix(
         &mut self,

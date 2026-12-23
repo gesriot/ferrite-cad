@@ -121,6 +121,12 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRegions { object, regions } => json!({
             "kind":"set_regions", "object":object, "regions":regions,
         }),
+        EditChange::SetSweepProfile { object, profile } => {
+            json!({"kind":"set_sweep_profile","object":object,"profile":profile})
+        }
+        EditChange::SetSweepPath { object, path } => {
+            json!({"kind":"set_sweep_path","object":object,"path":path})
+        }
         EditChange::SetHelixAxis { object, axis } => json!({
             "kind":"set_helix_axis","object":object,"axis":axis,
         }),
@@ -346,6 +352,14 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             "end_condition":end_json(end_condition),
             "reversed":reversed, "operation":operation,
         }),
+        F::Sweep {
+            profile,
+            path,
+            reversed,
+            operation,
+        } => {
+            json!({"kind":"sweep","profile":profile,"path":path,"reversed":reversed,"operation":operation})
+        }
         F::Helix {
             profile,
             axis,

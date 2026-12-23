@@ -10,8 +10,8 @@ keep their shape.
 
 Select a Body with a built solid and choose **Draft…** in the top row.
 You can also start from a named face in the viewport. That face is already
-in the list. For each additional wall, click it in the viewport and choose
-**Add selected face**. Use **Remove face** to correct the list.
+in the list. Click each additional wall in the viewport. Click again or use
+**Remove face** to remove a wall from the list.
 
 Choose the neutral plane from the saved datums, set the angle in degrees
 and check **Reversed** to pull against the normal. Choose **Apply**.

@@ -13,6 +13,7 @@
 #include "step_identity.hpp"
 #include "step_document.hpp"
 #include "next_boundary.hpp"
+#include "spline_mesh.hpp"
 
 #include <XSControl_WorkSession.hxx>
 
@@ -54,6 +55,7 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_BSplineSurface.hxx>
 #include <Geom_SurfaceOfRevolution.hxx>
 #include <Geom_SweptSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
@@ -295,7 +297,8 @@ void naming_operation(ShapeRecord &record, Builder &builder, uint64_t input,
 // or generate several sides. Preserve all reported witnesses for each root.
 template <typename Builder>
 void name_sections(ShapeRecord &record, Builder &builder,
-                   const std::vector<TopoDS_Edge> &edges, const FcOcctSegment *segments) {
+                   const std::vector<TopoDS_Edge> &edges, const FcOcctSegment *segments,
+                   bool caps = true) {
   naming_inventory(record);
   for (size_t i = 0; i < edges.size(); ++i) {
     const auto link = [&](const TopoDS_Shape &source, uint64_t kind) {
@@ -313,6 +316,7 @@ void name_sections(ShapeRecord &record, Builder &builder,
     link(TopExp::FirstVertex(edges[i], true), 4);
     link(TopExp::LastVertex(edges[i], true), 5);
   }
+  if (!caps) return;
   naming_link(record, 0, 0, 6, 2, builder.FirstShape());
   naming_link(record, 0, 1, 6, 2, builder.LastShape());
 }
@@ -370,14 +374,43 @@ bool has_free_shapes(const TopoDS_Shape &shape) {
   return false;
 }
 
+// The fixed binormal puts each path-wise row of control points in
+// a plane. Helical rows leave that plane. Keep the existing integration
+// for those surfaces, including after a boolean or an archive restore.
+static bool planar_row(const Geom_BSplineSurface &patch, bool along_v) {
+  const int n = along_v ? patch.NbVPoles() : patch.NbUPoles();
+  const auto pole = [&](int i) { return along_v ? patch.Pole(1, i) : patch.Pole(i, 1); };
+  const auto origin = pole(1);
+  gp_Vec base, normal;
+  for (int i = 2; i <= n; ++i) {
+    const gp_Vec offset(origin, pole(i));
+    if (offset.SquareMagnitude() > base.SquareMagnitude()) base = offset;
+  }
+  if (base.Magnitude() <= Precision::Confusion()) return true;
+  base.Normalize();
+  for (int i = 2; i <= n; ++i) {
+    const auto candidate = base.Crossed(gp_Vec(origin, pole(i)));
+    if (candidate.SquareMagnitude() > normal.SquareMagnitude()) normal = candidate;
+  }
+  if (normal.Magnitude() <= Precision::Confusion()) return true;
+  normal.Normalize();
+  for (int i = 2; i <= n; ++i)
+    if (std::abs(normal.Dot(gp_Vec(origin, pole(i)))) > Precision::Confusion()) return false;
+  return true;
+}
+
 // Intersecting a spline extrusion with oblique planes can replace both
 // end curves. Its side still carries the original cubic as a basis curve.
-bool has_cubic_sweep(const TopoDS_Shape &shape) {
+bool has_sweep_knots(const TopoDS_Shape &shape) {
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
     TopLoc_Location location;
     auto surface = BRep_Tool::Surface(TopoDS::Face(it.Current()), location);
     if (auto trim = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface))
       surface = trim->BasisSurface();
+    if (auto patch = Handle(Geom_BSplineSurface)::DownCast(surface)) {
+      if ((patch->NbUKnots() > 2 && planar_row(*patch, false)) ||
+          (patch->NbVKnots() > 2 && planar_row(*patch, true))) return true;
+    }
     const auto swept = Handle(Geom_SweptSurface)::DownCast(surface);
     if (swept.IsNull()) continue;
     auto curve = swept->BasisCurve();
@@ -468,7 +501,7 @@ Bnd_Box measurement_bounds(const TopoDS_Shape &body) {
 
 double volume_integral(const TopoDS_Shape &shape) {
   GProp_GProps properties;
-  BRepGProp::VolumeProperties(has_cubic_sweep(shape) ? smooth_patches(shape) : shape, properties);
+  BRepGProp::VolumeProperties(has_sweep_knots(shape) ? smooth_patches(shape) : shape, properties);
   return properties.Mass();
 }
 
@@ -1177,7 +1210,7 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     size_t segment_count, const size_t *loop_segment_counts, size_t loop_count,
     double base_offset, gp_Ax3 &frame, std::vector<TopoDS_Wire> &wires,
     std::vector<TopoDS_Edge> &edges, FcOcctCancelFn cancel, void *cancel_context,
-    FcOcctError *out_error) {
+    FcOcctError *out_error, bool open = false) {
   // The lengths must partition `segments` exactly, and that is settled
   // before a single segment is read through them. Accumulated against the
   // remaining room rather than summed and compared, so a length whose total
@@ -1242,7 +1275,7 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     closed_curve[l] =
         length == 1 && (segments[at].kind == FC_OCCT_SEGMENT_CIRCLE ||
                         segments[at].kind == FC_OCCT_CLOSED_SPLINE);
-    if (length < 2 && !closed_curve[l]) {
+    if (length < (open ? 1u : 2u) && !closed_curve[l]) {
       write_error(out_error, "loop " + std::to_string(l) +
                                  " needs at least two segments or one closed "
                                  "curve, got " +
@@ -1365,6 +1398,23 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
           BRepBuilderAPI_MakeVertex(to_model(x, y, base_offset)));
     }
 
+    if (open) {
+      const auto &last = segments[at + length - 1];
+      if (closed_curve[l]) return FC_OCCT_INVALID_INPUT;
+      double x = last.end_x, y = last.end_y;
+      if (last.kind == FC_OCCT_SEGMENT_ARC) {
+        x = last.center_x + last.radius * std::cos(last.end_angle);
+        y = last.center_y + last.radius * std::sin(last.end_angle);
+      } else if (last.kind == FC_OCCT_SEGMENT_SPLINE) {
+        const auto &run = runs.at(at + length - 1);
+        const auto &pole = segments[run.first + run.second - 1];
+        x = pole.start_x;
+        y = pole.start_y;
+      }
+      if (!std::isfinite(x) || !std::isfinite(y)) return FC_OCCT_INVALID_INPUT;
+      corners.push_back(BRepBuilderAPI_MakeVertex(to_model(x, y, base_offset)));
+    }
+
     BRepBuilderAPI_MakeWire wire;
     if (closed_curve[l] && segments[at].kind == FC_OCCT_CLOSED_SPLINE) {
       const auto curve = spline_curve(at);
@@ -1394,7 +1444,7 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     for (size_t i = 0; !closed_curve[l] && i < length; ++i) {
       const FcOcctSegment &segment = segments[at + i];
       const TopoDS_Vertex &from = corners[corner_base + i];
-      const TopoDS_Vertex &to = corners[corner_base + (i + 1) % length];
+      const TopoDS_Vertex &to = corners[corner_base + (open ? i + 1 : (i + 1) % length)];
 
       TopoDS_Edge edge;
       if (segment.kind == FC_OCCT_SEGMENT_LINE) {
@@ -1898,6 +1948,75 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
     return sweep_profile(session, plane, segments, segment_count, loops, loop_count,
         regions, region_count, 0., sign, nullptr, nullptr, 0., &it->second.shape, false,
         cancel, context, out_shape, error);
+  });
+}
+
+FcOcctStatus fc_occt_sweep_area(FcOcctSession *session, uint64_t shape,
+                                double *out_area, FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !out_area) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    const auto &solid = found->second.shape;
+    GProp_GProps area;
+    BRepGProp::SurfaceProperties(has_sweep_knots(solid) ? smooth_patches(solid) : solid, area);
+    *out_area = area.Mass();
+    return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *planes,
+    const FcOcctSegment *section, size_t section_count, const FcOcctSegment *path,
+    size_t path_count, const size_t *lengths, int32_t closed, FcOcctCancelFn cancel,
+    void *cancel_context, uint64_t *out_shape, FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !planes || !section || !path || !lengths || !out_shape ||
+        !lengths[0] || !lengths[1] || (closed != 0 && closed != 1))
+      return FC_OCCT_INVALID_INPUT;
+    std::vector<TopoDS_Edge> edges;
+    std::vector<TopoDS_Wire> wires;
+    gp_Ax3 frame;
+    auto status = profile_wires(planes, section, section_count, lengths, 1, 0,
+        frame, wires, edges, cancel, cancel_context, out_error);
+    if (status != FC_OCCT_OK) return status;
+    status = profile_wires(planes + 1, path, path_count, lengths + 1, 1, 0,
+        frame, wires, edges, cancel, cancel_context, out_error, !closed);
+    if (status != FC_OCCT_OK) return status;
+
+    TopoDS_Vertex first, last;
+    TopExp::Vertices(wires.back(), first, last);
+    BRepOffsetAPI_MakePipeShell pipe(wires.back());
+    pipe.SetIsBuildHistory(true);
+    pipe.SetMode(frame.Direction());
+    pipe.SetTolerance(1.e-9, 1.e-9, 1.e-9);
+    // The limit applies to one path curve. A long spline needs several
+    // segments for each of its spans. Every pole is a record in path_count.
+    pipe.SetMaxSegments(static_cast<Standard_Integer>(std::max<size_t>(256, 32 * path_count)));
+    pipe.SetMaxDegree(14);
+    pipe.Add(wires.front(), first, false, false);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    pipe.Build(indicator->Start());
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!pipe.IsDone() || pipe.ErrorOnSurface() > 1.e-7 || !pipe.MakeSolid()) {
+      write_error(out_error, "Sweep could not build a solid within 0.0000001 mm");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord record;
+    record.replace_shape(pipe.Shape());
+    if (checked_result(record, "Sweep", true, out_error) != FC_OCCT_OK)
+      return FC_OCCT_KERNEL;
+    // Each side belongs to both Generated lists. Keep the original wire
+    // identities and omit the duplicated section at a closed seam.
+    std::vector<FcOcctSegment> sources(section, section + lengths[0]);
+    sources.insert(sources.end(), path, path + lengths[1]);
+    prepare_result(record, {}, [&] {
+      name_sections(record, pipe, edges, sources.data(), !closed);
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const uint64_t id = session->next_shape++;
+    session->shapes.emplace(id, std::move(record));
+    *out_shape = id;
+    return FC_OCCT_OK;
   });
 }
 
@@ -3901,7 +4020,9 @@ FcOcctStatus fc_occt_tessellate(
     }
     // The default context reads CSF_MeshAlgo. An explicit Watson context
     // keeps the same triangulation regardless of the process environment.
-    mesher.Perform(new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson), indicator->Start());
+    Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
+    context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
+    mesher.Perform(context, indicator->Start());
 
     const Standard_Integer mesh_status = mesher.GetStatusFlags();
     if ((mesh_status & IMeshData_UserBreak) != 0 ||

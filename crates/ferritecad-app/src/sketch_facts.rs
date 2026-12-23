@@ -42,6 +42,15 @@ impl Source {
         self.model_tree.labels.get(id)
     }
 
+    /// The Body whose history holds this feature. The stored parent is only
+    /// a presentation hint, and a feature added by an edit has none.
+    pub(crate) fn body_of(&self, feature: ObjectId) -> Option<ObjectId> {
+        self.model_tree.rows.iter().find_map(|row| match row.id {
+            (id, body, None) if id == feature => body,
+            _ => None,
+        })
+    }
+
     pub(crate) fn sketch_start(&self, id: ObjectId) -> Option<SketchStart> {
         if self.refusal.is_some() {
             return None;

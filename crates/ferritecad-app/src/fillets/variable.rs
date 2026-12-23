@@ -62,35 +62,25 @@ impl Variable {
     pub fn draw(
         &mut self,
         ui: &mut egui::Ui,
-        selected: Option<&std::result::Result<PickedEntity, String>>,
+        picker: &mut crate::edge_selection::Picker,
         labels: &crate::edge_selection::Labels,
         saved: Option<&VariableFillet>,
         refusal: &mut Option<String>,
     ) -> bool {
         let mut changed = ui.checkbox(&mut self.enabled, "Variable radius").changed();
         if self.enabled {
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(selected.is_some(), egui::Button::new("Use selected vertex"))
-                    .clicked()
-                {
-                    match selected {
-                        Some(Ok(pick)) => {
-                            self.start = Some(pick.clone());
-                            changed = true;
-                        }
-                        Some(Err(reason)) => *refusal = Some(reason.clone()),
-                        None => {}
+            for choice in picker.input(ui, crate::edge_selection::Kind::Vertex) {
+                match choice {
+                    Ok(item) => {
+                        self.start = Some(item);
+                        changed = true;
                     }
+                    Err(reason) => *refusal = Some(reason),
                 }
-                if let Some(start) = &self.start {
-                    let label = format!("Start: {}", labels.describe(start));
-                    ui.add(egui::Label::new(&label).truncate())
-                        .on_hover_text(label);
-                } else {
-                    ui.small("Click the start vertex in the viewport.");
-                }
-            });
+            }
+            if let Some(start) = &self.start {
+                picker.row(ui, start, format!("Start: {}", labels.describe(start)));
+            }
             if let Some(formula) = saved
                 .map(|v| number(&v.end_radius_mm))
                 .as_ref()

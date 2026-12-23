@@ -11,10 +11,10 @@ use ferritecad_document::{
     ObjectPayload, ReferenceMeaning, ShellDirection,
 };
 use ferritecad_jobs::EditRequest;
-use ferritecad_scene::FaceNames;
 use ferritecad_types::{CadError, ObjectId, Result};
 use ferritecad_ui::ModelEdit;
-use ferritecad_viewport::{Marked, RenderSnapshot};
+#[cfg(test)]
+use ferritecad_viewport::Marked;
 use pull::Pull;
 use std::{
     collections::BTreeSet,
@@ -80,7 +80,7 @@ struct Form {
     faces: Vec<PickedEntity>,
     dimension: String,
     settings: Settings,
-    selected: Option<std::result::Result<PickedEntity, String>>,
+    picker: edge_selection::Picker,
     labels: edge_selection::Labels,
     dismissed: Option<String>,
     refusal: Option<String>,
@@ -277,6 +277,10 @@ impl Editor {
                 (target, faces, number, settings)
             }
         };
+        let body = match &target {
+            Target::Add(target) => target.body,
+            Target::Edit { .. } => source.body_of(id).unwrap_or(id),
+        };
         self.form = Some(Form {
             edit_name: match &target {
                 Target::Add(_) => None,
@@ -291,29 +295,14 @@ impl Editor {
             faces,
             dimension,
             settings,
-            selected: None,
+            picker: edge_selection::Picker::new(source.version, body, Kind::Face),
             refusal: None,
         });
         true
     }
 
-    pub(crate) fn update(
-        &mut self,
-        shown: Option<DocumentVersion>,
-        current: Option<DocumentVersion>,
-        marked: Marked,
-        names: &FaceNames,
-        picture: &RenderSnapshot,
-    ) {
-        let Some(form) = self.form.as_mut() else {
-            return;
-        };
-        form.selected = match marked {
-            Marked::Face(face) => {
-                Some(Kind::Face.pick(shown, current, Some(names.of(face, picture))))
-            }
-            _ => None,
-        };
+    pub(crate) fn picker(&mut self) -> Option<&mut edge_selection::Picker> {
+        self.form.as_mut().map(|f| &mut f.picker)
     }
 
     pub(crate) fn draw(
@@ -329,6 +318,7 @@ impl Editor {
         if form.dismissed.as_deref() != Some(outcome.text) {
             form.dismissed = None;
         }
+        form.picker.begin_frame();
         let adding = matches!(form.target, Target::Add(_));
         let (title, field, units) = match (form.settings.is_draft(), adding) {
             (false, true) => ("Shell", "Thickness", "mm"),
@@ -349,7 +339,7 @@ impl Editor {
                         ui,
                         Kind::Face,
                         &mut form.faces,
-                        form.selected.as_ref(),
+                        &mut form.picker,
                         &mut form.refusal,
                         &form.labels,
                     )

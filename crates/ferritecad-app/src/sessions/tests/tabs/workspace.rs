@@ -950,14 +950,7 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
         assert_eq!(w.distance_draft().expect("open").1, typed);
     }
     let ready = settle(&mut w, &ctx, SCREEN, 1., QUIET);
-    assert_eq!(
-        texts(
-            &ready.out,
-            "Preview shown. Turn off Preview to pick geometry."
-        )
-        .len(),
-        1
-    );
+    assert_eq!(texts(&ready.out, "Preview shown.").len(), 1);
     w.creates.sketch.sweeps.set_apply(true);
     let enter = egui::Event::Key {
         key: egui::Key::Enter,

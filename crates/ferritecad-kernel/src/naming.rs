@@ -123,6 +123,8 @@ pub enum NamingOperation {
     Loft,
     /// A constant-pitch sweep about a directed axis.
     Helix,
+    /// Transport along a planar path.
+    Sweep,
 }
 
 impl NamingOperation {
@@ -142,6 +144,7 @@ impl NamingOperation {
             Self::Draft => 11,
             Self::Loft => 12,
             Self::Helix => 13,
+            Self::Sweep => 14,
         }
     }
 
@@ -161,6 +164,7 @@ impl NamingOperation {
             Self::Hole,
             Self::Draft,
             Self::Loft,
+            Self::Sweep,
             Self::Helix,
         ]
         .into_iter()

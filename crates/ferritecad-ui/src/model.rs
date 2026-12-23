@@ -35,6 +35,8 @@ pub enum ModelEdit {
     Helix,
     /// Edit a saved Helix, including one that failed to build.
     EditHelix,
+    /// Show why the path sweep is read-only.
+    EditSweep,
     /// Create an extrusion from the accepted sketch profile.
     Extrude,
     /// Create a revolution from the accepted sketch profile.
@@ -78,6 +80,7 @@ impl ModelEdit {
             Self::Loft => "Loft…",
             Self::EditLoft => "Edit Loft…",
             Self::Helix => "Helix…",
+            Self::EditSweep => "Edit Sweep…",
             Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",
             Self::Revolve => "Revolve…",

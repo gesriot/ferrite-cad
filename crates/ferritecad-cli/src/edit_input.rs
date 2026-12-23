@@ -92,6 +92,16 @@ pub(super) enum Change {
         object: ObjectId,
         ruled: bool,
     },
+    /// Replace the Sweep profile sketch.
+    SetSweepProfile {
+        object: ObjectId,
+        profile: ObjectId,
+    },
+    /// Replace the Sweep path sketch.
+    SetSweepPath {
+        object: ObjectId,
+        path: ObjectId,
+    },
     SetHelixAxis {
         object: ObjectId,
         axis: ferritecad_document::RevolveAxis,
@@ -308,6 +318,10 @@ impl Change {
                 EditChange::SetLoftProfiles { object, profiles }
             }
             Self::SetLoftRuled { object, ruled } => EditChange::SetLoftRuled { object, ruled },
+            Self::SetSweepProfile { object, profile } => {
+                EditChange::SetSweepProfile { object, profile }
+            }
+            Self::SetSweepPath { object, path } => EditChange::SetSweepPath { object, path },
             Self::SetHelixAxis { object, axis } => EditChange::SetHelixAxis { object, axis },
             Self::SetHelixHandedness {
                 object,
@@ -902,6 +916,13 @@ pub(super) enum Feature {
         reversed: bool,
         operation: ferritecad_document::SolidOperation,
     },
+    Sweep {
+        profile: ObjectId,
+        path: ObjectId,
+        #[serde(default)]
+        reversed: bool,
+        operation: Option<SolidOperation>,
+    },
     Helix {
         profile: ObjectId,
         axis: ferritecad_document::RevolveAxis,
@@ -988,6 +1009,17 @@ impl Feature {
                 end_condition: end_condition.into_end()?,
                 reversed,
                 operation,
+            },
+            Self::Sweep {
+                profile,
+                path,
+                reversed,
+                operation,
+            } => F::Sweep {
+                profile,
+                path,
+                reversed,
+                operation: operation.unwrap_or(default_operation),
             },
             Self::Helix {
                 profile,

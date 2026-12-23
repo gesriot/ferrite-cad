@@ -33,7 +33,7 @@
    edge and `fillet_radius` and `fillet_end_radius` for expression edits.
    Inspect the reference and both expressions. Report both radii on rebuild.
 6. In the Body edge form and **Edit Fillet radius…**, offer **Variable
-   radius**, **Use selected vertex** and **End radius**. Preserve untouched
+   radius**, direct vertex picking and **End radius**. Preserve untouched
    text under [ADR 0020](0020-edit-saved-sweeps.md). Submit one transaction
    through the owner and display the library refusal verbatim inside
    “Could not apply the change: …”. Compare cold reopens with the CLI

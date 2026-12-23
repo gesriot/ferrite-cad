@@ -88,7 +88,7 @@ pub use model::{
     ObjectPayload, Parameter, Point2, RadiusSide, Revolve, RevolveAngle, RevolveAxis,
     RevolveExtent, STEP_SOURCE_FORMAT, Shell, ShellDirection, Sketch, SketchConstraint,
     SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef, SketchPointSelector,
-    SketchSegmentRef, SketchTangency, SolidOperation, SplinePoint, VariableFillet,
+    SketchSegmentRef, SketchTangency, SolidOperation, SplinePoint, Sweep, VariableFillet,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
 pub use sketch_labels::SketchLabels;

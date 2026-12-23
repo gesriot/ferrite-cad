@@ -239,7 +239,10 @@ impl Candidate {
             if edge.role == DependencyRole::Profile
                 && matches!(
                     self.objects[&edge.dependent].payload,
-                    ObjectPayload::Hole(_) | ObjectPayload::Loft(_) | ObjectPayload::Helix(_)
+                    ObjectPayload::Hole(_)
+                        | ObjectPayload::Loft(_)
+                        | ObjectPayload::Sweep(_)
+                        | ObjectPayload::Helix(_)
                 )
             {
                 let kind = self.objects[&edge.dependent]
@@ -385,6 +388,7 @@ impl Candidate {
                     ObjectPayload::Hole(_)
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)
+                        | ObjectPayload::Sweep(_)
                         | ObjectPayload::Helix(_)
                 ) {
                     CadError::Context {

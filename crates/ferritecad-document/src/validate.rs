@@ -456,6 +456,18 @@ fn check_semantic_references(
             edges,
             report,
         ),
+        ObjectPayload::Sweep(s) => {
+            check_sweep_predecessor(object, s.operation, s.previous, by_id, edges, report);
+            for id in [s.profile, s.path] {
+                require(
+                    id,
+                    DependencyRole::Profile,
+                    ObjectKind::Sketch,
+                    "sweep",
+                    report,
+                );
+            }
+        }
         ObjectPayload::Loft(loft) => {
             check_sweep_predecessor(object, loft.operation, loft.previous, by_id, edges, report);
             for id in &loft.profiles {
@@ -563,6 +575,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             ObjectPayload::Extrude(_)
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Loft(_)
+            | ObjectPayload::Sweep(_)
             | ObjectPayload::Helix(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
@@ -629,6 +642,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             ObjectPayload::Extrude(_)
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Loft(_)
+            | ObjectPayload::Sweep(_)
             | ObjectPayload::Helix(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
