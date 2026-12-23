@@ -70,11 +70,16 @@ fn profile(clamped: bool) -> Result<(Profile, Id, Vec<Span>)> {
 
 // Closest point on each cubic in power form. Project onto the chord
 // to start Newton iteration on (C(t) - p) dot C'(t) = 0.
-fn distance(x: f64, y: f64, spans: &[Span]) -> f64 {
+fn distance(x: f64, y: f64, spans: &[Span], along_y: bool) -> f64 {
     let mut best = f64::INFINITY;
     for &[a, b, c, d] in spans {
-        // The fixture is monotone in x.
-        if x < a.x - best || x > d.x + best {
+        // Use the monotone coordinate of this fixture.
+        let (s, low, high) = if along_y {
+            (y, a.y, d.y)
+        } else {
+            (x, a.x, d.x)
+        };
+        if s < low - best || s > high + best {
             continue;
         }
         let (u, v) = (d.x - a.x, d.y - a.y);
@@ -154,25 +159,9 @@ fn spline_walls_follow_the_requested_deflection() -> Result<()> {
                     &TessellationParams::new(linear, angle, false)?,
                     &ctx,
                 )?;
-                let r = mesh
-                    .faces
-                    .iter()
-                    .find(|r| r.face == side[0])
-                    .expect("spline wall");
-                let indices =
-                    &mesh.indices[r.first_index as usize..(r.first_index + r.index_count) as usize];
-                let mut worst = 0_f64;
-                for tri in indices.as_chunks::<3>().0 {
-                    let [a, b, c] = [0, 1, 2].map(|i| {
-                        [0, 1, 2].map(|j| f64::from(mesh.positions[3 * tri[i] as usize + j]))
-                    });
-                    for [u, v, w] in [[0.5, 0.5, 0.], [0., 0.5, 0.5], [0.5, 0., 0.5], [1. / 3.; 3]]
-                    {
-                        let [x, y, z] = [0, 1, 2].map(|j| u * a[j] + v * b[j] + w * c[j]);
-                        worst = worst.max(distance(if turn { x.hypot(z) } else { x }, y, &spans));
-                    }
-                }
-                let triangles = indices.len() / 3;
+                let (triangles, worst) = measure(&mesh, side[0], |x, y, z| {
+                    distance(if turn { x.hypot(z) } else { x }, y, &spans, false)
+                });
                 eprintln!(
                     "turn={turn} clamped={clamped} linear={linear} triangles={triangles} worst={worst:.9}"
                 );
@@ -189,6 +178,250 @@ fn spline_walls_follow_the_requested_deflection() -> Result<()> {
             assert_eq!(archive, kernel.encode_shape_with(shape, &side)?);
             kernel.release(shape);
         }
+    }
+    Ok(())
+}
+
+fn measure(
+    mesh: &Mesh,
+    face: SubShapeHandle,
+    error: impl Fn(f64, f64, f64) -> f64,
+) -> (usize, f64) {
+    let r = mesh
+        .faces
+        .iter()
+        .find(|r| r.face == face)
+        .expect("spline wall");
+    let indices = &mesh.indices[r.first_index as usize..(r.first_index + r.index_count) as usize];
+    let mut worst = 0_f64;
+    for tri in indices.as_chunks::<3>().0 {
+        let [a, b, c] = [0, 1, 2]
+            .map(|i| [0, 1, 2].map(|j| f64::from(mesh.positions[3 * tri[i] as usize + j])));
+        for [u, v, w] in [[0.5, 0.5, 0.], [0., 0.5, 0.5], [0.5, 0., 0.5], [1. / 3.; 3]] {
+            let [x, y, z] = [0, 1, 2].map(|j| u * a[j] + v * b[j] + w * c[j]);
+            worst = worst.max(error(x, y, z));
+        }
+    }
+    let triangles = indices.len() / 3;
+    (triangles, worst)
+}
+
+fn polygon(plane: SketchPlane, points: &[(f64, f64)]) -> Result<Profile> {
+    let mut lines = vec![];
+    for pair in points.windows(2) {
+        let [(x, y), (u, v)] = [pair[0], pair[1]];
+        lines.push(ProfileSegment::new(
+            Id::new(),
+            SegmentGeometry::line(PlanarPoint::new(x, y)?, PlanarPoint::new(u, v)?)?,
+        ));
+    }
+    Profile::new(plane, ProfileLoop::new(lines)?, vec![])
+}
+
+fn check_wall(
+    k: &mut OcctKernel,
+    shape: ShapeHandle,
+    faces: &[SubShapeHandle],
+    spans: &[Span],
+    label: &str,
+    baseline: &[usize],
+) -> Result<()> {
+    assert_eq!(faces.len(), baseline.len());
+    let archive = k.encode_shape_with(shape, faces)?;
+    let ctx = OperationContext::default();
+    for (linear, angle) in [(0.01, 0.5), (0.001, 0.05)] {
+        let mesh = k.tessellate(shape, &TessellationParams::new(linear, angle, false)?, &ctx)?;
+        for (i, &face) in faces.iter().enumerate() {
+            // The two vertical Sweep walls are the unit offsets of the spine.
+            // Its radius of curvature exceeds one throughout the test.
+            let offset = faces.len() == 2;
+            let (triangles, worst) = measure(&mesh, face, |x, y, _| {
+                (distance(x, y, spans, offset) - if offset { 1. } else { 0. }).abs()
+            });
+            eprintln!("{label} wall={i} linear={linear} triangles={triangles} worst={worst:.9}");
+            assert!(
+                worst <= 1.5 * linear,
+                "{label} deviation {worst} at {linear}"
+            );
+            if linear == 0.01 {
+                assert!(triangles <= 2 * baseline[i]);
+            }
+        }
+    }
+    assert_eq!(archive, k.encode_shape_with(shape, faces)?);
+    Ok(())
+}
+
+#[test]
+fn trimmed_cubic_walls() -> Result<()> {
+    use ferritecad_types::{Point3, Vec3};
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let ctx = OperationContext::default();
+    let plane = SketchPlane::new(Point3::new(0., 10., 0.)?, Vec3::X, Vec3::new(0., -1., 0.)?)?;
+    for hole in [true, false] {
+        let (stock, id, spans) = profile(false)?;
+        let tool = if hole {
+            Profile::new(
+                plane,
+                ProfileLoop::closed_curve(ProfileSegment::new(
+                    Id::new(),
+                    SegmentGeometry::circle(PlanarPoint::new(11., 2.5)?, 1.)?,
+                ))?,
+                vec![],
+            )?
+        } else {
+            // The cut leaves the top at z = 3 + x/10.
+            polygon(plane, &[(0., 3.), (20., 5.), (20., 8.), (0., 8.), (0., 3.)])?
+        };
+        let mut extrude = |p, d| -> Result<_> {
+            Ok(k.extrude(
+                &ExtrudeRequest::new(p, ExtrudeExtent::blind(d)?, false),
+                &ctx,
+            )?
+            .shape)
+        };
+        let stock = extrude(stock, 5.)?;
+        let tool = extrude(tool, 20.)?;
+        let sides = naming::generated(&mut k, stock, NamingInput::Curve(id), SubShapeKind::Face);
+        assert_eq!(sides.len(), 1);
+        let wall = sides[0];
+        let shape = k
+            .boolean(&BooleanRequest::new(BooleanKind::Cut, stock, tool)?, &ctx)?
+            .shape;
+        let walls = naming::outputs(
+            &k.naming_history(shape)?,
+            NamingInput::SubShape(wall),
+            NamingRelation::Modified,
+            SubShapeKind::Face,
+        );
+        check_wall(
+            &mut k,
+            shape,
+            &walls,
+            &spans,
+            if hole { "hole" } else { "slope" },
+            if hole { &[645] } else { &[434] },
+        )?;
+        for s in [shape, stock, tool] {
+            k.release(s);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn swept_offset_walls() -> Result<()> {
+    use ferritecad_types::{ObjectId, Point3, Vec3};
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    for long in [false, true] {
+        let points: Vec<_> = if long {
+            (0..10)
+                .map(f64::from)
+                .map(|i| (5. * (0.5 * i).sin(), 4. * i))
+                .collect()
+        } else {
+            vec![(0., 0.), (-1., 7.), (-5., 15.), (-6., 22.)]
+        };
+        let points: Vec<_> = points
+            .into_iter()
+            .map(|(x, y)| SplinePoint {
+                id: Id::new(),
+                at: Point2 { x, y },
+            })
+            .collect();
+        let first = points[0].id;
+        let curves = [
+            SketchCurve {
+                id: Id::new(),
+                construction: false,
+                geometry: SketchGeometry::Line {
+                    start: Point2 { x: 0., y: -10. },
+                    end: Point2 { x: 0., y: 0. },
+                },
+            },
+            SketchCurve {
+                id: Id::new(),
+                construction: false,
+                geometry: SketchGeometry::Spline {
+                    points,
+                    closed: false,
+                },
+            },
+        ];
+        let rules = [SketchConstraint {
+            id: Id::new(),
+            rule: SketchConstraintRule::Tangent(SketchTangency::SplineEnd {
+                spline: SketchPointRef::new(curves[1].id, At::SplinePoint(first)),
+                neighbour: SketchPointRef::new(curves[0].id, At::End),
+            }),
+        }];
+        let fit = curves[1].fit_spline(&curves, &rules, 1e-7)?;
+        let g = ferritecad_eval::fitted_spline_geometry(&fit, false)?;
+        let SegmentGeometry::Spline(s) = &g else {
+            unreachable!()
+        };
+        let spans = s.spans.clone();
+        let plane = SketchPlane::new(Point3::new(0., -10., 0.)?, Vec3::X, Vec3::new(0., -1., 0.)?)?;
+        let profile = polygon(
+            plane,
+            &[(-1., -1.5), (1., -1.5), (1., 1.5), (-1., 1.5), (-1., -1.5)],
+        )?;
+        let planes = [ObjectId::new(), ObjectId::new()];
+        let path = vec![
+            ProfileSegment::new(
+                curves[0].id,
+                SegmentGeometry::line(PlanarPoint::new(0., -10.)?, PlanarPoint::new(0., 0.)?)?,
+            ),
+            ProfileSegment::new(curves[1].id, g),
+        ];
+        let section = [1, 3].map(|i| profile.outer().segments()[i].label);
+        let shape = k
+            .sweep_path(
+                &SweepPathRequest {
+                    profile,
+                    path_plane: SketchPlane::world_xy(),
+                    path,
+                    planes,
+                    closed: false,
+                    reversed: false,
+                },
+                &OperationContext::default(),
+            )?
+            .shape;
+        let mut generated = |plane, curve| {
+            naming::generated(
+                &mut k,
+                shape,
+                NamingInput::Section {
+                    plane,
+                    curve,
+                    end: None,
+                },
+                SubShapeKind::Face,
+            )
+        };
+        let sides = generated(planes[1], curves[1].id);
+        let walls = section.map(|id| {
+            *generated(planes[0], id)
+                .iter()
+                .find(|f| sides.contains(f))
+                .expect("paired wall")
+        });
+        check_wall(
+            &mut k,
+            shape,
+            &walls,
+            &spans,
+            if long { "long" } else { "short" },
+            if long { &[92, 94] } else { &[52, 52] },
+        )?;
+        k.release(shape);
     }
     Ok(())
 }
