@@ -920,6 +920,50 @@ impl GeometryKernel for OcctKernel {
         assembled
     }
 
+    fn measure(
+        &mut self,
+        shape: ShapeHandle,
+        entity: Option<SubShapeHandle>,
+    ) -> Result<ferritecad_kernel::Measurement> {
+        use ferritecad_kernel::Measurement;
+        let raw = self.raw(shape)?;
+        if let Some(part) = entity {
+            if part.shape() != shape {
+                return Err(CadError::input(
+                    "the measured entity belongs to a different shape",
+                ));
+            }
+            if part.kind() == SubShapeKind::Vertex {
+                let p = self.vertex_point(part)?;
+                return Ok(Measurement::Vertex {
+                    point: [p.x, p.y, p.z],
+                });
+            }
+        }
+        let props = self.session.properties(raw, entity)?;
+        let radius = (props.radius > 0.).then_some(props.radius);
+        Ok(match entity {
+            None if props.solids == 0 => return Err(CadError::input("the body contains no solid")),
+            None => Measurement::Body {
+                dimensions: props.dimensions,
+                volume: props.volume,
+                area: props.area,
+                solids: props.solids,
+                cavities: props.cavities,
+                cavity_volume: props.cavity_volume,
+            },
+            Some(part) if part.kind() == SubShapeKind::Face => Measurement::Face {
+                surface: props.surface()?,
+                area: props.area,
+                radius,
+            },
+            Some(_) => Measurement::Edge {
+                length: props.length,
+                radius,
+            },
+        })
+    }
+
     fn vertex_point(&mut self, vertex: SubShapeHandle) -> Result<ferritecad_types::Point3> {
         if vertex.kind() != SubShapeKind::Vertex {
             return Err(CadError::input("a vertex point requires a vertex"));

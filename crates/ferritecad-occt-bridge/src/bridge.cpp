@@ -56,6 +56,8 @@
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepClass3d.hxx>
+#include <TopoDS_Solid.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <IFSelect_PrintCount.hxx>
@@ -2221,6 +2223,106 @@ FcOcctStatus fc_occt_sub_shape_count(FcOcctSession *session, uint64_t shape,
     }
     *out_count = found->second.sub_shapes.size();
     return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
+                            int32_t kind, uint64_t index, FcOcctProperties *out,
+                            FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !out) {
+      write_error(out_error, "fc_occt_measure was given a null argument");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) {
+      write_error(out_error, "the measured shape was released or never existed");
+      return FC_OCCT_UNKNOWN_HANDLE;
+    }
+    *out = {};
+    const auto &record = found->second;
+    if (kind == FC_OCCT_MEASURE_BODY) {
+      const auto &body = record.shape;
+      Bnd_Box box;
+      BRepBndLib::AddOptimal(body, box, false, false);
+      if (box.IsVoid() || box.IsOpen()) {
+        write_error(out_error, "the body has no finite bounds");
+        return FC_OCCT_KERNEL;
+      }
+      double x, y, z, a, b, c;
+      box.Get(x, y, z, a, b, c);
+      out->dimensions[0] = a - x;
+      out->dimensions[1] = b - y;
+      out->dimensions[2] = c - z;
+      GProp_GProps material, area;
+      BRepGProp::VolumeProperties(body, material);
+      BRepGProp::SurfaceProperties(body, area);
+      out->volume = material.Mass();
+      out->area = area.Mass();
+      // A through hole shares the outer shell. Only separate inner shells
+      // bound sealed voids, and their orientation reverses the signed volume.
+      for (TopExp_Explorer it(body, TopAbs_SOLID); it.More(); it.Next()) {
+        ++out->solids;
+        const auto &solid = TopoDS::Solid(it.Current());
+        const auto outer = BRepClass3d::OuterShell(solid);
+        if (outer.IsNull()) {
+          write_error(out_error, "a solid has no outer shell");
+          return FC_OCCT_KERNEL;
+        }
+        for (TopExp_Explorer sh(solid, TopAbs_SHELL); sh.More(); sh.Next()) {
+          if (sh.Current().IsSame(outer)) continue;
+          ++out->cavities;
+          GProp_GProps enclosed;
+          BRepGProp::VolumeProperties(sh.Current(), enclosed);
+          out->cavity_volume += std::abs(enclosed.Mass());
+        }
+      }
+      return FC_OCCT_OK;
+    }
+    if (index >= record.sub_shapes.size() || record.sub_shapes[index].IsNull()) {
+      write_error(out_error, "the measured entity is missing from this shape");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const auto &part = record.sub_shapes[index];
+    GProp_GProps props;
+    if (kind == FC_OCCT_MEASURE_EDGE && part.ShapeType() == TopAbs_EDGE) {
+      const auto &edge = TopoDS::Edge(part);
+      if (BRep_Tool::Degenerated(edge)) {
+        write_error(out_error, "this edge is degenerate and has no measurable curve");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      BRepGProp::LinearProperties(edge, props);
+      out->length = props.Mass();
+      const BRepAdaptor_Curve curve(edge);
+      if (curve.GetType() == GeomAbs_Circle) out->radius = curve.Circle().Radius();
+      return FC_OCCT_OK;
+    }
+    if (kind == FC_OCCT_MEASURE_FACE && part.ShapeType() == TopAbs_FACE) {
+      BRepGProp::SurfaceProperties(part, props);
+      out->area = props.Mass();
+      const BRepAdaptor_Surface surface(TopoDS::Face(part));
+      const char *label = "other";
+      switch (surface.GetType()) {
+      case GeomAbs_Plane: label = "plane"; break;
+      case GeomAbs_Cylinder:
+        label = "cylinder";
+        out->radius = surface.Cylinder().Radius();
+        break;
+      case GeomAbs_Cone: label = "cone"; break;
+      case GeomAbs_Sphere: label = "sphere"; break;
+      case GeomAbs_Torus: label = "torus"; break;
+      case GeomAbs_BezierSurface: label = "Bezier"; break;
+      case GeomAbs_BSplineSurface: label = "B-spline"; break;
+      case GeomAbs_SurfaceOfRevolution: label = "surface of revolution"; break;
+      case GeomAbs_SurfaceOfExtrusion: label = "surface of extrusion"; break;
+      case GeomAbs_OffsetSurface: label = "offset surface"; break;
+      default: break;
+      }
+      std::copy_n(label, std::min(std::strlen(label), sizeof(out->surface) - 1), out->surface);
+      return FC_OCCT_OK;
+    }
+    write_error(out_error, "the measured entity has the wrong kind");
+    return FC_OCCT_INVALID_INPUT;
   });
 }
 

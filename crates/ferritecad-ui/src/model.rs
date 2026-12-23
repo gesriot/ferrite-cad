@@ -16,6 +16,8 @@ pub type ModelKey = (ObjectId, Option<ObjectId>, Option<ObjectId>);
 pub struct ModelNavigation {
     /// A picture pick takes precedence over its producer highlight until a tree click.
     pub picture: bool,
+    /// Display lines for the current selection, filled by the document owner.
+    pub readout: Option<Arc<str>>,
     pub selected: Option<ModelKey>,
     pub collapsed: HashSet<ModelKey>,
     pub epoch: u64,
@@ -362,6 +364,10 @@ pub fn model_panel<C: Copy>(
                             }
                         }
                         if response.clicked() || response.secondary_clicked() {
+                            if navigation.picture || navigation.selected != Some(row.key) {
+                                navigation.readout = None;
+                                ui.ctx().request_repaint();
+                            }
                             navigation.selected = Some(row.key);
                             navigation.picture = false;
                         }

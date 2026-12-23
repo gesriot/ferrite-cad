@@ -465,13 +465,22 @@ FcOcctStatus fc_occt_cylinder_axis(FcOcctSession *session, uint64_t shape,
                                   double *out_direction,
                                   FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
-/*
- * Face count and volume of a shape.
- *
- * Present so a caller can check that a solid is the one it asked for while
- * tessellation is still unimplemented. Cheap, and the only assertion available
- * about real geometry in this slice.
- */
+/* Exact-geometry properties in millimetres and their powers. Use a body,
+ * face or edge target. A zero radius denotes a noncircular edge or a face
+ * other than a cylinder. Fields outside the requested kind are unused. */
+typedef struct {
+  double dimensions[3], volume, area, cavity_volume, length, radius;
+  uint64_t solids, cavities;
+  char surface[32];
+} FcOcctProperties;
+
+enum { FC_OCCT_MEASURE_BODY = 0, FC_OCCT_MEASURE_FACE = 1, FC_OCCT_MEASURE_EDGE = 2 };
+
+FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
+                            int32_t kind, uint64_t index, FcOcctProperties *out,
+                            FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
+/* Face count and volume of a shape. */
 FcOcctStatus fc_occt_shape_stats(FcOcctSession *session, uint64_t shape,
                                  uint64_t *out_face_count, double *out_volume,
                                  FcOcctError *out_error) FC_OCCT_NOEXCEPT;

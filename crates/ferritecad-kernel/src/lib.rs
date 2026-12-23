@@ -36,6 +36,8 @@ mod context;
 mod handle;
 mod identity;
 mod kernel;
+mod measurement;
+pub use measurement::Measurement;
 mod naming;
 mod profile;
 mod refusal;

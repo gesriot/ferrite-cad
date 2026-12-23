@@ -118,6 +118,24 @@ The `rebuild --cold --json` result contains `rebuild`, `feature_results`,
 as inspection. An incomplete rebuild exits 2 and carries the report in
 `error.rebuild`.
 
+### Measurements
+
+A successful cold rebuild also returns `result.measurements`. Its `length_unit` is the
+document display unit. Areas use its square and volumes use its cube. The
+`bodies` array follows document order. Each entry has a `body_id`, `properties` and
+an `entities` array for the displayed result. Each named entity carries its
+`feature_id`, `kind`, `digest` and `properties`.
+
+| Selection | Fields in `properties` |
+| --- | --- |
+| Body | `dimensions` in X, Y, Z order, material `volume`, total `area`, `solids`, `cavities`, combined `cavity_volume` |
+| Face | `surface`, `area` and `radius` (null unless cylindrical) |
+| Edge | `length` and `radius` (null unless circular) |
+| Vertex | `point` in X, Y, Z order |
+
+If a body is empty or an entity cannot be measured, its properties contain
+only `unavailable` with the reason. The window uses the same geometry and units.
+
 ### Sweeps and references
 
 An Extrude `end_condition` with `kind: "blind"` or `"symmetric"` has

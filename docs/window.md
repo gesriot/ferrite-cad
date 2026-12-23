@@ -146,6 +146,18 @@ Rows with the same name carry numbers in document order. The same numbers
 appear in forms and rebuild messages. Open **Identifiers** under the selected
 row to copy its UUID.
 
+Select a Body in Model or the definition list to see its X, Y and Z extents,
+material volume, total surface area and solid count in **Details**. Each inner
+shell bounds a closed cavity. Their count and combined volume exclude open
+pockets and through holes. Choose a face for its surface and area, an edge
+for its length or a vertex for its coordinates. Cylinders and circular edges
+also show a radius. Expand **Identifiers** to copy a name digest or UUID.
+
+The tab measures the selected geometry in document units and remembers the
+answer until the version changes. A selection without measurable geometry
+shows the reason. The [CLI report](cli-json-v1.md#measurements) gives the same
+properties for every Body and its named entities.
+
 Hover and click use the same circular search in logical screen points. A
 visible corner closer than 7 points takes priority over an edge closer than
 6 points, then the face and definition directly under the pointer. The nearest

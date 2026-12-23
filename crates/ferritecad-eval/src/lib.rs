@@ -37,7 +37,9 @@ mod regions;
 
 mod dirty;
 mod document_graph;
+mod measurement;
 mod plan;
+pub use measurement::{MeasureTarget, Measured};
 mod presentation;
 mod solve;
 

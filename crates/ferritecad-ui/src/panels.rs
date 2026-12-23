@@ -317,12 +317,7 @@ impl Selected<'_> {
         rows
     }
 
-    /// One line naming this definition, for a list of them.
-    ///
-    /// Name and portable identity together. Two definitions may be called the
-    /// same thing – a document may hold two bodies called `Plate`, and two
-    /// files may each describe a `Bracket` – so a line that gave only the name
-    /// would offer no way to tell which row is which.
+    /// Full portable identity for copying or comparing definitions with matching labels.
     pub fn summary(&self) -> String {
         match self {
             Self::Body { name, object } => match name {
@@ -370,6 +365,47 @@ impl Selected<'_> {
     }
 }
 
+// Name-only rows for the list. A STEP file may use the same name and basename
+// as another source. Keep both entries and disambiguate in catalogue order.
+fn definition_labels(definitions: &[Selected<'_>]) -> Vec<String> {
+    let mut labels = Vec::with_capacity(definitions.len());
+    let mut seen = std::collections::HashMap::<String, (usize, usize)>::new();
+    for definition in definitions {
+        let mut label = match definition {
+            Selected::Imported {
+                name,
+                source_file,
+                geometry_unavailable,
+                ..
+            } => {
+                let mut line = name.unwrap_or("Imported definition").to_owned();
+                if let Some(file) = source_file {
+                    line.push_str(" · ");
+                    line.push_str(file);
+                }
+                if geometry_unavailable.is_some() {
+                    line.push_str(" · geometry unavailable");
+                }
+                line
+            }
+            Selected::Body { name, .. }
+            | Selected::Face { name, .. }
+            | Selected::Edge { name, .. }
+            | Selected::Vertex { name, .. } => name.unwrap_or("Body").to_owned(),
+        };
+        let (first, count) = seen.entry(label.clone()).or_insert((labels.len(), 0));
+        *count += 1;
+        if *count == 2 {
+            labels[*first] = format!("{label} #1");
+        }
+        if *count > 1 {
+            label.push_str(&format!(" #{count}"));
+        }
+        labels.push(label);
+    }
+    labels
+}
+
 /// Every definition in the picture, and the one that is chosen.
 ///
 /// Read-only, like the inspector: pressing a row asks for a definition to be
@@ -402,18 +438,19 @@ pub fn definitions_panel(
                 |label| layout.button_size(ui, label).x + ui.spacing().item_spacing.x;
             let hide_width = control_width("Hide");
             let show_width = control_width("Show");
-            for (row, definition) in definitions.iter().enumerate() {
+            for (row, label) in definition_labels(definitions).into_iter().enumerate() {
                 // Every definition, whether or not it is being drawn: a list
                 // that dropped what was hidden would be a list with no way
                 // back to it, and the hidden ones are exactly what a person
                 // is looking for when they wonder where something went.
                 let offer = offers.get(row).copied().unwrap_or(RowVisibility::Neither);
                 let is_hidden = offer.is_hidden();
-                let summary = if is_hidden {
-                    format!("{} · hidden", definition.summary())
-                } else {
-                    definition.summary()
-                };
+                #[cfg(test)]
+                let original = label.clone();
+                let mut summary = label;
+                if is_hidden {
+                    summary.push_str(" · hidden");
+                }
                 let mut size = layout.button_size(ui, &summary);
                 size.x += match offer {
                     RowVisibility::Neither => 0.0,
@@ -448,7 +485,7 @@ pub fn definitions_panel(
                             ui,
                             size,
                             &response,
-                            definition.summary(),
+                            original,
                             chosen == Some(row),
                         );
                         response
@@ -543,15 +580,43 @@ pub fn selection_inspector(ui: &mut egui::Ui, selected: Option<Selected<'_>>) {
         return;
     };
 
-    egui::Grid::new("ferritecad selection")
-        .num_columns(2)
-        .show(ui, |ui| {
-            for (label, value) in selected.rows() {
-                ui.label(label);
-                ui.add(egui::Label::new(value).truncate());
-                ui.end_row();
+    let rows = selected.rows();
+    let private = |label: &str| {
+        matches!(
+            label,
+            "Object"
+                | "Source"
+                | "Definition"
+                | "Feature"
+                | "Entity"
+                | "Digest"
+                | "Derivation"
+                | "Finding entity"
+        )
+    };
+    for (label, value) in &rows {
+        if !private(label) {
+            ui.label(format!("{label}  {value}"));
+        }
+    }
+    ui.collapsing("Identifiers", |ui| {
+        if ui.small_button("Copy definition").clicked() {
+            ui.ctx().copy_text(selected.summary());
+        }
+        for (i, (label, value)) in rows.iter().enumerate() {
+            if private(label) {
+                ui.push_id(i, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(*label);
+                        if ui.small_button("Copy").clicked() {
+                            ui.ctx().copy_text(value.clone());
+                        }
+                    });
+                    ui.add(egui::Label::new(egui::RichText::new(value).monospace()).wrap());
+                });
             }
-        });
+        }
+    });
 }
 
 /// What one solve found out about one sketch, in words a window can print.
@@ -3061,14 +3126,13 @@ mod tests {
             egui::ScrollArea::vertical()
                 .max_height(140.0)
                 .show(ui, |ui| {
-                    for (row, definition) in definitions.iter().enumerate() {
+                    for (row, label) in definition_labels(definitions).into_iter().enumerate() {
                         let offer = offers.get(row).copied().unwrap_or(RowVisibility::Neither);
                         let is_hidden = offer.is_hidden();
-                        let summary = if is_hidden {
-                            format!("{} · hidden", definition.summary())
-                        } else {
-                            definition.summary()
-                        };
+                        let mut summary = label;
+                        if is_hidden {
+                            summary.push_str(" · hidden");
+                        }
                         // The same shape the panel lays out, so the places
                         // measured here are the places pressed there.
                         rects.push(
@@ -3174,6 +3238,11 @@ mod tests {
             },
         ];
 
+        let labels = definition_labels(&definitions);
+        assert_eq!(labels, ["Plate #1", "Plate #2"]);
+        let text = list_text(&context, &definitions, &[]);
+        assert!(labels.iter().all(|l| text.contains(l)));
+        assert!(!text.contains("018f2b7c"));
         let rows = rows_of(&context, &definitions);
         assert_eq!(rows.len(), 2, "two definitions were shown as one row");
         assert_ne!(
