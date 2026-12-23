@@ -81,6 +81,13 @@ fn check_joint(arc_first: bool) {
         curves.reverse();
     }
     let (_f, mut w, mut ui) = fixture(curves, rules, Drawn::Native);
+    // A plain snap to the arc is dragged by the spline point as well.
+    press(&mut w, point(5., 0.));
+    let moved = movement(&mut w, point(6., 1.));
+    release(&mut w);
+    near(at(&w, joints[1].0), moved);
+    near(at(&w, joints[1].1), moved);
+    ui.press(&mut w, "Undo", true);
     for (a, b) in joints {
         let pos = at(&w, a);
         click(&mut w, pos, false);

@@ -7,7 +7,7 @@ use super::{
 };
 use ferritecad_document::{
     Expression, Point2, Sketch, SketchConstraint, SketchConstraintRule as Rule, SketchGeometry,
-    SketchPointRef, SketchPointSelector, SketchTangency,
+    SketchPointRef, SketchPointSelector,
 };
 use ferritecad_eval::SketchDrag;
 use ferritecad_types::StableEntityId;
@@ -333,27 +333,25 @@ impl Editor {
                     shift,
                     &self.labels,
                 );
-                let joins_spline = |point| {
-                    draft.state.constraints.iter().any(|c| {
-                        matches!(c.rule, Rule::Tangent(SketchTangency::SplineEnd { neighbour, .. })
-                            if neighbour == point)
+                let on_arc = |point: SketchPointRef| {
+                    draft.state.curves.iter().any(|c| {
+                        c.id == point.curve && matches!(c.geometry, SketchGeometry::Arc { .. })
                     })
                 };
                 let (handle, anchor, carried) = match hit {
-                    // An arc alone has no free XY drag. At a tangent joint the
-                    // spline shares this handle, even if the arc was drawn first.
-                    Some(Selection::Point(p))
-                        if draft.state.curves.iter().any(|c| {
-                            c.id == p.curve && matches!(c.geometry, SketchGeometry::Arc { .. })
-                        }) && !joins_spline(p) =>
-                    {
-                        return false;
+                    Some(Selection::Point(point)) => {
+                        let carried = rules::coincident_with(&draft.state.constraints, point);
+                        // Arcs alone have no free XY drag. A line or spline
+                        // sharing the point has, even if an arc was drawn first.
+                        if carried.iter().all(|&p| on_arc(p)) {
+                            return false;
+                        }
+                        (
+                            Handle::Point(point),
+                            rules::position(&draft.state.curves, point).expect("selected handle"),
+                            carried,
+                        )
                     }
-                    Some(Selection::Point(point)) => (
-                        Handle::Point(point),
-                        rules::position(&draft.state.curves, point).expect("selected handle"),
-                        rules::coincident_with(&draft.state.constraints, point),
-                    ),
                     Some(Selection::Curve(id)) => {
                         let curve = draft
                             .state
