@@ -36,6 +36,23 @@ and clamp both ends with multiplicity four. Pass the degree, poles and
 knots to the kernel as one edge. The kernel never selects an interpolation
 method or parameter values.
 
+## Profiles and edits
+
+For intersections, subdivide the cubic Bernstein spans. A monotone
+projection certifies that a span cannot cross itself. Disjoint bounds
+separate two spans. Check adjacent spans as well, allowing only their
+shared joint, including the closing seam. Use ray parity on the same
+cubics for nested loops. The samples used to draw the curve play no
+part in either decision.
+
+Extrude, Cut and Revolve consume the same one-edge representation.
+Loft needs a section centre and Helix needs bounds relative to its
+axis. Both refuse spline profiles until those calculations support
+cubics. A spline cannot serve as an axis, a target for Point on curve,
+a tangency operand or an Offset chain member. Trim and Extend refuse a
+spline subject or a spline boundary that could change the affected
+interval. An unrelated spline does not disable either edit.
+
 ## Measurement
 
 An extrusion of a closed cubic can have one side and still give an

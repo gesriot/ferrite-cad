@@ -62,12 +62,20 @@ fn meet(a: Span, b: Span, allowed: &impl Fn(P) -> bool, depth: u8) -> bool {
     }
 }
 
+// A nonconstant monotone projection is injective on the entire span.
+fn direction(p: Span, axis: P) -> i8 {
+    let t = p.map(|v| dot(v, axis));
+    if t[0] < t[3] && t.is_sorted() {
+        1
+    } else if t[0] > t[3] && t.is_sorted_by(|a, b| a >= b) {
+        -1
+    } else {
+        0
+    }
+}
+
 fn folded(p: Span, depth: u8) -> bool {
-    // A nonconstant monotone projection is injective on the entire span.
-    if [X, Y].into_iter().any(|axis| {
-        let t = p.map(|v| dot(v, axis));
-        t[0] != t[3] && (t.is_sorted() || t.is_sorted_by(|a, b| a >= b))
-    }) {
+    if [X, Y].into_iter().any(|axis| direction(p, axis) != 0) {
         return false;
     }
     if depth == 0 || size(p) <= RESOLUTION {
@@ -78,16 +86,40 @@ fn folded(p: Span, depth: u8) -> bool {
 }
 
 pub(crate) fn self_intersects(s: &SplineGeometry) -> bool {
-    for (i, &a) in s.spans.iter().enumerate() {
-        if folded(a, 48) {
+    // Sweep the bounds so separated spans never enter subdivision.
+    let mut order = Vec::with_capacity(s.spans.len());
+    for (i, &span) in s.spans.iter().enumerate() {
+        if folded(span, 48) {
             return true;
         }
-        for (j, &b) in s.spans.iter().enumerate().skip(i + 1) {
-            let joint = |p| {
-                (i + 1 == j && close(p, b[0]))
-                    || (s.closed && i == 0 && j + 1 == s.spans.len() && close(p, a[0]))
+        let (lo, hi) = range(span, X);
+        order.push((lo, hi, i));
+    }
+    order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    for (index, &(_, right, first)) in order.iter().enumerate() {
+        for &(left, _, second) in &order[index + 1..] {
+            if left > right {
+                break;
+            }
+            let (i, j) = (first.min(second), first.max(second));
+            let (a, b) = (s.spans[i], s.spans[j]);
+            let joint = if i + 1 == j {
+                Some(b[0])
+            } else if s.closed && i == 0 && j + 1 == s.spans.len() {
+                Some(a[0])
+            } else {
+                None
             };
-            if meet(a, b, &joint, 96) {
+            // A common monotone projection proves that the two halves
+            // can only meet at their shared endpoint.
+            if joint.is_some()
+                && [X, Y]
+                    .into_iter()
+                    .any(|axis| direction(a, axis) * direction(b, axis) == 1)
+            {
+                continue;
+            }
+            if meet(a, b, &|p| joint.is_some_and(|q| close(p, q)), 96) {
                 return true;
             }
         }
