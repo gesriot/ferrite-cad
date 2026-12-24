@@ -87,8 +87,9 @@ The tree links tools to all consuming operations in the displayed
 histories. Edit Combine borrows the model at its predecessor for picking.
 Rolling back that target alone releases a tool only if no other active
 operation consumes it. The private evaluation also enables Keep tools
-on any remaining consumers of the inputs and hides those consumers
-where they would cover the inputs. Editing an earlier feature on a
+on any remaining consumers of the inputs. It hides every body built
+from them, following a target that is itself a tool, because the last
+one would cover the inputs. Editing an earlier feature on a
 consumed body uses the same rule. The preview shows the changed feature
 while picking still uses the original inputs. Apply always uses the
 accepted document and excludes the temporary changes.

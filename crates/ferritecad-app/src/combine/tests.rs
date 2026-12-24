@@ -316,6 +316,53 @@ fn nested_consumption_and_rollback_follow_the_shown_history() -> Result<()> {
 }
 
 #[test]
+fn editing_the_first_tool_of_a_chain_hides_every_body_built_from_it() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let Some(mut gpu) = renderer() else {
+        return Ok(());
+    };
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("chain.fcad");
+    parts(&path, &block(40, 10., 6., 10.)?)?;
+    let mut doc = Document::open(&path)?;
+    doc.write_changes(&[
+        combine(30, &[40], Add),
+        combine(20, &[30], Add),
+        combine(10, &[20], Add),
+    ])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let accepted = live_scene(&mut gpu, &path);
+    assert_eq!(visible(&accepted), [id(10)]);
+    enter(&mut w, id(33), ModelEdit::EditCombine);
+    let input = ready(&mut gpu, &mut w, &accepted);
+    assert_eq!(visible(input.scene(&accepted)), [id(30), id(40)]);
+    let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Cut", true);
+    let (address, step) = crate::sessions::preview::tests::receive(
+        &mut w.sessions,
+        ui.preview.take().expect("preview"),
+    );
+    w.sessions
+        .finish_preview(address, step, |loaded| {
+            let shown = input.preview_visibility(loaded);
+            let bodies: Vec<_> = loaded
+                .catalogue
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| shown.shows(*i, &loaded.snapshot))
+                .map(|(_, entry)| &entry.item)
+                .collect();
+            assert_eq!(bodies, [&ferritecad_scene::SceneItem::Body(id(30))]);
+            Ok(())
+        })
+        .expect("preview of the first joint");
+    Ok(())
+}
+
+#[test]
 fn edit_the_punch_depth_and_keep_the_fillet_on_the_joint_rim() -> Result<()> {
     use crate::combine_model::body;
     use ferritecad_document::{

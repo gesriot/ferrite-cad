@@ -20,17 +20,17 @@ punch updates every cut. Use the window or the [CLI](cli.md).
    punch and choose another. Choose **Apply** to commit the whole change.
    **Undo** reverses it in one step. **Cancel** leaves the document alone.
 
-A consumed body in Model lists the operations that use it. Select the body and follow a **Consumed by** link. Right-click
-the operation and choose **Edit Combine…**. The target belongs to this
-history. Pick the original tools in the view to remove them, or choose
+A consumed body in Model lists the operations that use it. Select the
+body and follow a **Consumed by** link. Right-click the operation and
+choose **Edit Combine…**. The target belongs to this history. Pick the original tools in the view to remove them, or choose
 other bodies to add. Changing the tool order leaves the result and its
 geometry names unchanged.
 
 Expand the tool's own history to edit its dimensions. For example, edit
 the punch extrusion to change the depth of the cut. When editing Shell,
 Draft, Fillet or Pattern on a consumed tool, pick on the tool before that
-feature. The window temporarily hides the consuming target. Apply rebuilds
-all dependent operations.
+feature. The window temporarily hides every body built from it. Apply
+rebuilds all dependent operations.
 
 ## Choose a target and tools
 

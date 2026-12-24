@@ -192,14 +192,13 @@ impl Input {
                 // The preview shows the edited body, with its own operation
                 // applied. Only its downstream users must release it here.
                 let mut preview: Vec<_> = target.limit().into_iter().collect();
-                let mut preview_hide = std::collections::BTreeSet::new();
-                for &(owner, object) in source.consumers.links(target.body) {
+                for &(_, object) in source.consumers.links(target.body) {
                     preview.push(EditChange::SetKeepTools {
                         object,
                         keep_tools: true,
                     });
-                    preview_hide.insert(owner);
                 }
+                let preview_hide = source.consumers.covering(&[target.body].into());
                 self.0 = Some(Job {
                     preview,
                     preview_hide,

@@ -60,6 +60,21 @@ impl Consumers {
         self.0.get(&tool).map_or(&[], Vec::as_slice)
     }
 
+    /// Every Body built from these inputs. A target can itself be a tool,
+    /// and the last one in such a chain still covers the first.
+    pub(crate) fn covering(&self, inputs: &BTreeSet<ObjectId>) -> BTreeSet<ObjectId> {
+        let mut found = BTreeSet::new();
+        let mut open: Vec<_> = inputs.iter().copied().collect();
+        while let Some(tool) = open.pop() {
+            for &(owner, _) in self.links(tool) {
+                if !inputs.contains(&owner) && found.insert(owner) {
+                    open.push(owner);
+                }
+            }
+        }
+        found
+    }
+
     pub(crate) fn expose(
         &self,
         body: ObjectId,
@@ -75,18 +90,11 @@ impl Consumers {
         {
             inputs.extend(&c.tools);
         }
-        let mut keep = BTreeSet::new();
-        let mut hide = BTreeSet::new();
-        for &input in &inputs {
-            for &(owner, id) in self.links(input) {
-                if id != feature {
-                    keep.insert(id);
-                    if !inputs.contains(&owner) {
-                        hide.insert(owner);
-                    }
-                }
-            }
-        }
+        let keep: BTreeSet<_> = inputs
+            .iter()
+            .flat_map(|&input| self.links(input))
+            .filter_map(|&(_, id)| (id != feature).then_some(id))
+            .collect();
         (
             keep.into_iter()
                 .map(|object| EditChange::SetKeepTools {
@@ -94,7 +102,7 @@ impl Consumers {
                     keep_tools: true,
                 })
                 .collect(),
-            hide,
+            self.covering(&inputs),
         )
     }
 }
