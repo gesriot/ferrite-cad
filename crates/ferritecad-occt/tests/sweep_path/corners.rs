@@ -199,6 +199,7 @@ fn straight_spline_bounds(k: &mut OcctKernel) -> Result<[f64; 2]> {
 }
 
 pub(super) fn append_measurements(k: &mut OcctKernel, table: &mut String) -> Result<()> {
+    interior_sections(k, table)?;
     let straight = straight_spline_bounds(k)?;
     for (name, spine, runs, closed) in routes() {
         for kind in ["square", "round", "spline", "angle"] {
@@ -365,6 +366,106 @@ fn a_tangent_joint_may_keep_the_rounding_of_the_sketch_solver() -> Result<()> {
             verify(&b, &mut k, PI * (20. + 10. * Q), 4)?;
         }
         b.release_all(&mut k);
+    }
+    Ok(())
+}
+
+// The drawing stays at the selected station. Compare the whole named
+// topology with construction at a joint, including both directions.
+fn interior_sections(k: &mut OcctKernel, table: &mut String) -> Result<()> {
+    let xz = Transform::from_rows([[1., 0., 0., 0.], [0., 0., -1., 0.], [0., 1., 0., 0.]])?;
+    let oval = chain(vec![
+        line(10, [0., 0.], [0., 30.]),
+        arc(11, -10., 30., 10., 0., PI),
+        line(12, [-20., 30.], [-20., 0.]),
+        arc(13, -10., 0., 10., PI, 2. * PI),
+    ]);
+    for (name, path, length, height, arc) in [
+        ("rectangle", frame(60., 40.), 200. - 16., 40., false),
+        ("rounded", rounded_frame(), 160. + 8. * PI - 8., 30., true),
+        ("oval", oval, 60. + 16. * PI, 30., true),
+    ] {
+        let mut stations = vec![
+            ("joint", 0., 0., 0.),
+            ("quarter", 0., height * 0.25, 0.),
+            ("middle", 0., height * 0.5, 0.),
+            ("near", 0., 1e-6, 0.),
+            ("below", 0., 0.99e-7, 0.),
+            ("at", 0., 1e-7, 0.),
+            ("above", 0., 1.01e-7, 0.),
+        ];
+        if arc {
+            let a = Q / 2.;
+            stations.push(("arc", 10. * (a.cos() - 1.), 30. + 10. * a.sin(), a));
+        }
+        let mut expected = None;
+        for (station, x, z, angle) in stations {
+            for reverse in [false, true] {
+                // At a corner only one direction is normal to the section.
+                if reverse && station == "joint" && name != "oval" {
+                    continue;
+                }
+                let tmp = tempfile::tempdir()?;
+                let mut doc = Document::create_with(
+                    tmp.path().join("rail.fcad"),
+                    ferritecad_types::Unit::Millimeter,
+                    ferritecad_types::Unit::Degree,
+                )?;
+                let mut spine = path.clone();
+                if station == "middle" && ferritecad_eval::solver_available() {
+                    // Leave a gap in storage. Only the solved drawing closes it.
+                    spine.curves[0] = line(10, [0.5, 0.], [0., height]);
+                    spine.constraints.push(SketchConstraint {
+                        id: curve(90),
+                        rule: SketchConstraintRule::Fixed {
+                            point: SketchPointRef::new(curve(10), SketchPointSelector::Start),
+                            x: Expression::constant(0.)?,
+                            y: Expression::constant(0.)?,
+                        },
+                    });
+                }
+                if reverse || station == "quarter" {
+                    spine.curves.reverse();
+                }
+                let placement = Transform::from_rotation(Vec3::Y, -angle)?
+                    .then(&Transform::from_translation(Vec3::new(x, 0., z)?)?)?;
+                doc.write_changes(&[
+                    EditChange::AddDatumPlane {
+                        object: id(11),
+                        name: None,
+                        plane: DatumPlane::Fixed { placement },
+                    },
+                    EditChange::AddDatumPlane {
+                        object: id(21),
+                        name: None,
+                        plane: DatumPlane::Fixed { placement: xz },
+                    },
+                    sketch(10, square(-2.)?),
+                    sketch(20, spine),
+                    sweep(SolidOperation::NewBody, reverse),
+                ])?;
+                let b = rebuild_cold(&doc, k, &OperationContext::default())?;
+                let case = format!("station-{name}-{station}-{reverse}");
+                assert!(b.all_built(), "{case}: {:?}", b.report());
+                verify(&b, k, 4. * length, 4 * path.curves.len())?;
+                let f = &b.topology().features[&id(7)];
+                assert_eq!(f.ambiguous().count(), 0, "{case}");
+                let topology = f
+                    .entities
+                    .values()
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>();
+                assert_eq!(
+                    &topology,
+                    expected.get_or_insert_with(|| topology.clone()),
+                    "{case}"
+                );
+                let area = total_area(k, b.shape(id(7)).expect("Sweep"))?;
+                assert!((area - 8. * length).abs() < 1e-7 * area);
+                append_row(table, &case, &b, k, area)?;
+                b.release_all(k);
+            }
+        }
     }
     Ok(())
 }

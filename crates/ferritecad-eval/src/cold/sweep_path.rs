@@ -7,6 +7,7 @@ use ferritecad_kernel::{
 };
 use ferritecad_types::{CadError, Result, Tolerance, Vec3};
 mod clearance;
+mod seam;
 
 pub(super) fn request(
     s: &Sweep,
@@ -72,13 +73,13 @@ pub(super) fn request(
         )));
     }
     let path_plane = drawing.plane();
-    let (path, closed) = order(edges, path_plane, profile, s.reversed, tol, &labels)?;
+    let (path, closed, profile) = order(edges, path_plane, profile, s.reversed, tol, &labels)?;
     let (start, t) = frame(&path[0].geometry, false);
     let normal = model_vector(path_plane, left(t))?;
-    let reach = extent(profile, path_plane.to_model(start)?, normal)?;
+    let reach = extent(&profile, path_plane.to_model(start)?, normal)?;
     let mitres = clearance::check(&path, closed, reach, tol, &labels)?;
     Ok(SweepPathRequest {
-        profile: profile.clone(),
+        profile,
         path_plane,
         path,
         planes: [section.plane, spine.plane],
@@ -158,13 +159,13 @@ fn frame(g: &G, end: bool) -> (P, P) {
 }
 
 fn order(
-    mut edges: Vec<Edge>,
+    edges: Vec<Edge>,
     plane: SketchPlane,
     profile: &Profile,
     reversed: bool,
     tol: Tolerance,
     labels: &SketchLabels,
-) -> Result<(Vec<Edge>, bool)> {
+) -> Result<(Vec<Edge>, bool, Profile)> {
     let section = profile.plane();
     let name = |e: &Edge| labels.curve(e.label);
     let mut ends = Vec::new();
@@ -242,20 +243,6 @@ fn order(
             ))
         }
     }
-    if candidates.is_empty() {
-        let curve = name(&edges[closest.1]);
-        if angle.is_finite() {
-            return Err(CadError::input(format!(
-                "{curve} misses perpendicular by {}°, make the profile normal to the path",
-                angle.to_degrees()
-            )));
-        }
-        return Err(CadError::input(format!(
-            "{curve} is {} mm from the profile plane, put a path {} on it",
-            closest.0,
-            if closed { "joint" } else { "end" }
-        )));
-    }
     // The same local start after a rigid placement or a file reorder.
     // At a closed seam prefer travel along the section normal.
     candidates.sort_by(|a, b| {
@@ -264,10 +251,44 @@ fn order(
             .then(a.2.y.total_cmp(&b.2.y))
             .then(b.3.cmp(&a.3))
     });
-    if closed {
-        let start = candidates[0].2;
+    if closed && let Some(&(_, _, start, _, _)) = candidates.first() {
         candidates.retain(|v| length(delta(v.2, start)) <= tol.linear());
         candidates.sort_by_key(|v| !v.3);
+    }
+    // Retain every previously successful start. Right at the linear
+    // tolerance a crossing can qualify as a joint on only one side.
+    // Try Reverse inside that same curve, never at a distant crossing.
+    if closed && candidates.len() <= usize::from(reversed) {
+        let range = candidates.first().map_or(0..edges.len(), |c| c.0..c.0 + 1);
+        if let Some((i, flip, placed)) =
+            seam::interior(&edges[range.clone()], plane, profile, reversed, tol)?
+        {
+            return Ok((
+                walk(edges, range.start + i, flip, tol, labels)?,
+                true,
+                placed,
+            ));
+        }
+    }
+    if candidates.is_empty() {
+        let curve = name(&edges[closest.1]);
+        if angle.is_finite() {
+            return Err(CadError::input(format!(
+                "{curve} misses perpendicular by {}°, make the profile normal to the path",
+                angle.to_degrees()
+            )));
+        }
+        if closed {
+            return Err(CadError::input(format!(
+                "The nearest joint on {curve} is {} mm from the profile plane, put a path joint \
+                 on it or cross it at 90° with a line or arc",
+                closest.0
+            )));
+        }
+        return Err(CadError::input(format!(
+            "{curve} is {} mm from the profile plane, put a path end on it",
+            closest.0
+        )));
     }
     if reversed && candidates.len() < 2 {
         if closed {
@@ -282,11 +303,25 @@ fn order(
             name(&edges[candidates[0].0])
         )));
     }
-    let (mut index, mut flip, _, _, _) = if reversed && !closed {
+    let (index, flip, _, _, _) = if reversed && !closed {
         candidates[candidates.len() - 1]
     } else {
         candidates[usize::from(reversed)]
     };
+    Ok((
+        walk(edges, index, flip, tol, labels)?,
+        closed,
+        profile.clone(),
+    ))
+}
+
+fn walk(
+    mut edges: Vec<Edge>,
+    mut index: usize,
+    mut flip: bool,
+    tol: Tolerance,
+    labels: &SketchLabels,
+) -> Result<Vec<Edge>> {
     let mut path = Vec::new();
     loop {
         let mut edge = edges.swap_remove(index);
@@ -307,13 +342,13 @@ fn order(
         let Some(next) = next else {
             return Err(CadError::input(format!(
                 "{} belongs to a separate path with {} unused curves, connect them",
-                name(&edges[0]),
+                labels.curve(edges[0].label),
                 edges.len()
             )));
         };
         (index, flip) = next;
     }
-    Ok((path, closed))
+    Ok(path)
 }
 
 // Project onto the signed left normal at the chosen start. Cubic extrema
