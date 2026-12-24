@@ -167,6 +167,30 @@ document Undo or change exports. An imported definition that cannot be meshed
 shows the stored finding and current reason in Details, with no geometry to hide
 or frame. An empty native Body is shown as empty.
 
+## Look inside a solid
+
+1. Choose **Section** beside **Iso**. The first cut crosses the middle of
+   the visible model, parallel to XY. Try **Iso (7)** to see the wall of
+   a closed Shell or the bottom of a blind hole.
+2. Choose **XY**, **XZ** or **YZ**, or use a datum from the document.
+   To use a face, click a planar face on the model and choose **Selected face**.
+   A datum or face starts at zero offset. If the face moves after an edit,
+   the section follows it. If its reference is lost, the last plane stays in
+   place with a warning. Choose another plane to replace it.
+3. Drag **Offset** or click the number, type a distance in the displayed
+   units and press Enter. **Flip** keeps the plane in place and exchanges
+   the visible and hidden sides. If the entire model vanishes or nothing
+   appears cut, choose **Centre**. If the cut faces away, orbit or flip.
+4. Click a solid patch of section colour to select its Body. A hole exposes
+   the faces behind it. For overlapping cuts, smaller bodies take priority.
+   Use **Off** or press **Section** again to return to the whole model.
+
+You can move the section while previewing an operation. Pick inputs on the
+visible part of the operation's input geometry. Sketches and the grid stay
+whole. Measurements, exports, previews and Apply use the complete solids.
+Each tab keeps its own view until you close it. Moving a section leaves the
+document and its undo history unchanged.
+
 ## Model tree
 
 Expand a Body to follow its construction order. The chain follows its tip and

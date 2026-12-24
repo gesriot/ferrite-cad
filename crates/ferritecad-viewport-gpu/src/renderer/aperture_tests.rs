@@ -49,6 +49,7 @@ fn sample_frame() -> Frame {
             .expect("places triangle");
     }
     let mut f = Frame {
+        sectioned: false,
         snapshot: Arc::new(builder.build()),
         width: 41,
         height: 41,

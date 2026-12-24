@@ -17,6 +17,8 @@
 //! calls which operation, and with what.
 
 mod input;
+mod section;
+pub use section::{SectionSource, SectionView};
 mod panels;
 
 pub use input::{Hover, PointerButton, ViewportEvent, ViewportInput};

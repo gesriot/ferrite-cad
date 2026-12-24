@@ -2059,3 +2059,43 @@ fn a_cancelled_switch_keeps_its_input_alive_until_its_worker_finishes() {
     w.tabs.stop_all();
     assert!(!private.exists(), "joined worker releases the final lease");
 }
+
+#[test]
+fn section_is_per_tab_and_disappears_on_close_without_a_file_or_history_change() {
+    let root = tempfile::tempdir().expect("user");
+    let a = root.path().join("a.fcad");
+    let b = root.path().join("b.fcad");
+    plate(&a, 10.);
+    plate(&b, 12.);
+    let bytes = std::fs::read(&a).expect("before");
+    let mut w = Window::new(Drawn::Mock, None);
+    w.open(&a);
+    let first = w.sessions.tab();
+    let state = ferritecad_ui::SectionView {
+        base: ferritecad_viewport::SectionPlane {
+            normal: [1., 0., 0.],
+            offset: 0.,
+        },
+        source: ferritecad_ui::SectionSource::YZ,
+        offset_mm: 7.,
+        flipped: true,
+        missing: false,
+    };
+    w.input.section = Some(state);
+    w.open(&b);
+    let second = w.sessions.tab();
+    assert!(w.input.section.is_none());
+    w.input.section = Some(ferritecad_ui::SectionView {
+        offset_mm: 11.,
+        ..state
+    });
+    w.switch(first);
+    assert_eq!(w.input.section, Some(state));
+    assert!(!w.sessions.dirty() && !w.sessions.can_undo());
+    w.switch(second);
+    assert_eq!(w.input.section.expect("second view").offset_mm, 11.);
+    w.close(first).expect("close clean tab");
+    w.open(&a);
+    assert!(w.input.section.is_none());
+    assert_eq!(std::fs::read(a).expect("reopen"), bytes);
+}
