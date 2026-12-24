@@ -260,13 +260,10 @@ fn native_saved_fillet_switches_ends_and_modes_like_cli() -> Result<()> {
         start,
         end,
     } = stock(&path, Unit::Millimeter, "B")?;
-    doc.write_changes(&[
-        add(edge, 1., None),
-        EditChange::SetRollback {
-            object: id(2),
-            feature: Some(id(3)),
-        },
-    ])?;
+    let Some(mut renderer) = crate::feature_input::tests::renderer() else {
+        return Ok(());
+    };
+    doc.write_changes(&[add(edge, 1., None)])?;
     doc.close()?;
     let mut w = open(&path, Drawn::Native);
     for (i, endpoint, radii) in [
@@ -279,7 +276,23 @@ fn native_saved_fillet_switches_ends_and_modes_like_cli() -> Result<()> {
             click(&ctx, &mut w.creates.sketch.fillets, "Variable radius");
         }
         if let Some(vertex) = endpoint {
-            choose(&mut w, &ctx, vertex)?;
+            let accepted = crate::sessions::tests::add_fillet::form_picking::live_scene(
+                &mut renderer,
+                &current(&w),
+            );
+            let input = crate::feature_input::tests::ready(&mut renderer, &mut w, &accepted);
+            let scene = input.scene(&accepted);
+            let picture = scene.prepared.snapshot();
+            let corner=(0..picture.vertex_count()).filter_map(|n|picture.vertex_of(0,n)).find(|&v|
+                matches!(scene.vertices.of(v,picture),[m] if m.digest==vertex.meaning.digest)
+            ).expect("original endpoint");
+            let v = version(&w);
+            w.creates.sketch.picker().expect("picker").click(
+                scene,
+                Some(v),
+                ferritecad_viewport::Marked::Vertex(corner),
+            );
+            frame(&ctx, &mut w.creates.sketch.fillets, false);
         }
         let editor = &mut w.creates.sketch.fillets;
         if i == 0 {

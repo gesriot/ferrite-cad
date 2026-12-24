@@ -272,6 +272,13 @@ impl Editor {
         self.pending.take()
     }
 
+    pub(crate) fn input_picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
+        self.form
+            .as_mut()
+            .filter(|f| f.kind != Kind::Mirror)
+            .map(|f| &mut f.picker)
+    }
+
     pub(crate) fn picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
         self.form
             .as_mut()
@@ -390,6 +397,7 @@ impl Editor {
             Target::Add(target) => target.body,
             Target::Edit { .. } => source.body_of(id).unwrap_or(id),
         };
+        let editing = matches!(target, Target::Edit { .. }).then_some(id);
         self.form = Some(Box::new(Form {
             new_feature: ObjectId::new(),
             path: path.into(),
@@ -405,7 +413,8 @@ impl Editor {
                 source.version,
                 body,
                 crate::edge_selection::Kind::Edge,
-            ),
+            )
+            .editing(source, editing),
             origin: [origin.x, origin.y, origin.z].map(|v| v.to_string()),
             reversed,
             count,

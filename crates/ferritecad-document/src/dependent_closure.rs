@@ -18,6 +18,7 @@ impl Document {
             match edge.role {
                 DependencyRole::Profile
                 | DependencyRole::Plane
+                | DependencyRole::ToolBody
                 | DependencyRole::Support
                 | DependencyRole::Parameter => {
                     users
@@ -93,6 +94,7 @@ impl Document {
                     users.entry(row.id).or_default().extend(chain);
                 }
                 ObjectPayload::Parameter(_)
+                | ObjectPayload::Combine(_)
                 | ObjectPayload::Hole(_)
                 | ObjectPayload::Sketch(_)
                 | ObjectPayload::DatumPlane(DatumPlane::Fixed { .. } | DatumPlane::Offset { .. })

@@ -103,6 +103,7 @@ pub(crate) struct View<'a> {
 /// What the person asked for in this frame, and where the picture is.
 #[derive(Debug)]
 pub(crate) struct Answers {
+    pub(crate) editing_input: bool,
     pub(crate) preview: Option<crate::sessions::preview::Request>,
     pub(crate) chosen: commands::Chosen,
     pub(crate) replace: ReplaceChoice,
@@ -118,6 +119,7 @@ impl Default for Answers {
             chosen: commands::Chosen::default(),
             replace: ReplaceChoice::default(),
             asked: NewChoice::default(),
+            editing_input: false,
             preview: None,
             pointed_row: None,
             // No viewport until something has been laid out.
@@ -376,7 +378,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         navigation,
         |row| {
             if !view.sections.creating {
-                view.sections.sketch.sweeps.add_section(row.0);
+                view.sections.sketch.sweeps.choose_sketch(row.0);
             }
         },
         |key| {
@@ -385,6 +387,10 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 .unwrap_or_default()
         },
     );
+    view.sections
+        .sketch
+        .sweeps
+        .hover_sketch(navigation.hovered.map(|row| row.0));
 }
 
 pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>> {
@@ -447,6 +453,10 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
         sections.sketch.draw(ui, running, outcome);
+        answers.editing_input = sections
+            .sketch
+            .input_picker()
+            .is_some_and(|picker| picker.target.is_some());
         answers.preview = sections
             .sketch
             .take_preview(!running && !sections.closing_form);

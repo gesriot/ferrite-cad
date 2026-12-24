@@ -6,7 +6,9 @@ mod path_model;
 
 use ferritecad_document::*;
 use ferritecad_eval::{RebuildResult, rebuild_cold};
-use ferritecad_kernel::{GeometryKernel, OperationContext, SubShapeKind as Kind};
+use ferritecad_kernel::{
+    GeometryKernel, Measurement, OperationContext, ShapeHandle, SubShapeKind as Kind,
+};
 use ferritecad_occt::OcctKernel;
 use ferritecad_types::{Result, Transform, Vec3};
 use path_model::*;
@@ -17,6 +19,13 @@ use std::{
 
 fn available() -> bool {
     ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")])
+}
+
+fn total_area(k: &mut OcctKernel, shape: ShapeHandle) -> Result<f64> {
+    let Measurement::Body { area, .. } = k.measure(shape, None)? else {
+        unreachable!()
+    };
+    Ok(area)
 }
 
 fn verify(b: &RebuildResult, k: &mut OcctKernel, volume: f64, faces: usize) -> Result<()> {
@@ -90,7 +99,7 @@ fn transport_without_twist() -> Result<()> {
         doc.write_changes(&[sweep(SolidOperation::NewBody, case == "reverse")])?;
         let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
         verify(&b, &mut k, 4. * distance, faces)?;
-        let area = k.sweep_area(b.shape(id(7)).expect("body"))?;
+        let area = total_area(&mut k, b.shape(id(7)).expect("body"))?;
         let expected = 8. * distance
             + if matches!(case, "ring" | "reverse") {
                 0.
@@ -194,7 +203,7 @@ fn clamped_spline_path() -> Result<()> {
         let mut k = OcctKernel::new()?;
         let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
         verify(&b, &mut k, 4. * distance, 10)?;
-        let area = k.sweep_area(b.shape(id(7)).expect("body"))?;
+        let area = total_area(&mut k, b.shape(id(7)).expect("body"))?;
         assert!((area - (8. * distance + 8.)).abs() < area * 1e-7);
         b.release_all(&mut k);
     }

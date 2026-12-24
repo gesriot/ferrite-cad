@@ -13,6 +13,14 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetCombineTools {
+        object: ObjectId,
+        tools: Vec<ObjectId>,
+    },
+    SetKeepTools {
+        object: ObjectId,
+        keep_tools: bool,
+    },
     SetKeepSelection {
         object: ObjectId,
         selection: Keep,
@@ -240,6 +248,12 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 impl Change {
     pub(super) fn into_edit(self) -> Result<EditChange> {
         Ok(match self {
+            Self::SetCombineTools { object, tools } => {
+                EditChange::SetCombineTools { object, tools }
+            }
+            Self::SetKeepTools { object, keep_tools } => {
+                EditChange::SetKeepTools { object, keep_tools }
+            }
             Self::SetKeepSelection { object, selection } => EditChange::SetKeepSelection {
                 object,
                 selection: selection.into_selection()?,
@@ -905,6 +919,12 @@ impl End {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Feature {
+    Combine {
+        tools: Vec<ObjectId>,
+        operation: SolidOperation,
+        #[serde(default)]
+        keep_tools: bool,
+    },
     KeepSolids {
         selection: Keep,
     },
@@ -994,6 +1014,15 @@ impl Feature {
     ) -> Result<ferritecad_document::FeatureAddition> {
         use ferritecad_document::FeatureAddition as F;
         Ok(match self {
+            Self::Combine {
+                tools,
+                operation,
+                keep_tools,
+            } => F::Combine {
+                tools,
+                operation,
+                keep_tools,
+            },
             Self::KeepSolids { selection } => F::KeepSolids {
                 selection: selection.into_selection()?,
             },

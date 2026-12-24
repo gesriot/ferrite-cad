@@ -25,7 +25,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
-#include <initializer_list>
+#include <optional>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -188,7 +188,7 @@ struct PlanarCurve {
 // Without a stored planar pcurve OCCT projects the edge at each query. Fillet
 // tangency makes many such queries on the same face-edge pairs.
 template <typename Name>
-void prepare_result(ShapeRecord &record, std::initializer_list<TopoDS_Shape> inputs, Name name) {
+void prepare_result(ShapeRecord &record, const std::vector<TopoDS_Shape> &inputs, Name name) {
   std::vector<PlanarCurve> missing;
   for (TopExp_Explorer f(record.shape, TopAbs_FACE); f.More(); f.Next()) {
     const auto face = TopoDS::Face(f.Current());
@@ -1987,20 +1987,6 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
   });
 }
 
-FcOcctStatus fc_occt_sweep_area(FcOcctSession *session, uint64_t shape,
-                                double *out_area, FcOcctError *out_error) noexcept {
-  return guarded(out_error, [&]() -> FcOcctStatus {
-    if (!session || !out_area) return FC_OCCT_INVALID_INPUT;
-    const auto found = session->shapes.find(shape);
-    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
-    const auto &solid = found->second.shape;
-    GProp_GProps area;
-    BRepGProp::SurfaceProperties(has_sweep_knots(solid) ? smooth_patches(solid) : solid, area);
-    *out_area = area.Mass();
-    return FC_OCCT_OK;
-  });
-}
-
 FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *planes,
     const FcOcctSegment *section, size_t section_count, const FcOcctSegment *path,
     size_t path_count, const size_t *lengths, int32_t closed, FcOcctCancelFn cancel,
@@ -2227,7 +2213,8 @@ FcOcctStatus fc_occt_pattern_axis(FcOcctSession *session, uint64_t shape, uint64
 }
 
 FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
-                         uint64_t target, uint64_t tool, const FcOcctPattern *pattern,
+                         uint64_t target, const uint64_t *tool_ids, size_t tool_count,
+                         int32_t simplify, const FcOcctPattern *pattern,
                          FcOcctCancelFn cancel, void *cancel_context,
                          uint64_t *out_shape, double *out_removed_volume,
                          FcOcctError *out_error) noexcept {
@@ -2243,6 +2230,11 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
       return FC_OCCT_INVALID_INPUT;
     }
     const std::string operation = kind == 0 ? "cut" : kind == 1 ? "fuse" : "common";
+    if (!tool_ids || tool_count == 0 || (pattern && tool_count != 1)) {
+      write_error(out_error, "invalid boolean tool list");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const uint64_t tool = tool_ids[0];
     if (target == tool && kind == 0) {
       write_error(out_error, "a cut needs two different shapes");
       return FC_OCCT_INVALID_INPUT;
@@ -2277,9 +2269,19 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
     arguments.Append(target_found->second.shape);
     TopTools_ListOfShape tools;
     std::vector<ShapeRecord> copies;
+    std::vector<TopoDS_Shape> inputs{target_found->second.shape};
     if (!pattern) {
-      tools.Append(tool_found->second.shape);
+      for (size_t i = 0; i < tool_count; ++i) {
+        const auto item = session->shapes.find(tool_ids[i]);
+        if (item == session->shapes.end()) {
+          write_error(out_error, "a boolean tool was released or never existed");
+          return FC_OCCT_UNKNOWN_HANDLE;
+        }
+        tools.Append(item->second.shape);
+        inputs.push_back(item->second.shape);
+      }
     } else {
+      inputs.push_back(tool_found->second.shape);
       if (pattern->count < 2 || pattern->count > (pattern->kind == 3 ? 1001u : 1000u) ||
           pattern->kind > 3 ||
           (pattern->kind == 3 && (!pattern->translations || !pattern->missing || kind != 0)) ||
@@ -2351,6 +2353,15 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
       return FC_OCCT_KERNEL;
     }
 
+    // Remove internal seams between coplanar Body faces before asking
+    // for history. SimplifyResult merges its changes into the same history.
+    // Merging an old seam of the target also changes the last digits of its
+    // integral, so measure what a cut left before that.
+    std::optional<double> left;
+    if (simplify) {
+      if (kind == 0) left = result_properties(algorithm.Shape(), false, true).volume;
+      algorithm.SimplifyResult();
+    }
     const TopoDS_Shape &produced = algorithm.Shape();
     // Validate the complete result before recording its provenance.
     const TopoDS_Shape &result_shape = produced;
@@ -2361,24 +2372,30 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
         kind == 0 ? "cut" : kind == 1 ? "add" : "intersect", true, out_error);
     if (status != FC_OCCT_OK)
       return pattern && status == FC_OCCT_UNSUPPORTED ? FC_OCCT_KERNEL : status;
-    const double removed = before - record.properties->volume;
+    const double removed = before - left.value_or(record.properties->volume);
     if (!std::isfinite(removed)) {
       write_error(out_error, "the " + operation + " produced a non-finite volume change");
       return FC_OCCT_KERNEL;
     }
-    if (!pattern && kind == 0 && removed <= 0.0) {
+    // Contact alone can split a face of the target. Its integral then
+    // differs in the last place without any material removed.
+    if (!pattern && kind == 0 && removed <= 1e-14 * before) {
       write_error(out_error,
                   "the tool removed no material, so this is not a cut");
       return FC_OCCT_UNSUPPORTED;
     }
 
     naming_inventory(target_found->second);
-    naming_inventory(tool_found->second);
+    for (size_t i = 0; i < tool_count; ++i)
+      naming_inventory(session->shapes.at(tool_ids[i]));
 
-    prepare_result(record, {target_found->second.shape, tool_found->second.shape}, [&] {
+    prepare_result(record, inputs, [&] {
       naming_inventory(record);
       naming_operation(record, algorithm, target, target_found->second);
-      if (!pattern) naming_operation(record, algorithm, tool, tool_found->second);
+      if (!pattern) {
+        for (size_t i = 0; i < tool_count; ++i)
+          naming_operation(record, algorithm, tool_ids[i], session->shapes.at(tool_ids[i]));
+      }
       for (size_t i = 0; i < copies.size(); ++i)
         naming_operation(record, algorithm, tool, copies[i], i + 1);
     });

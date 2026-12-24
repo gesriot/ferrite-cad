@@ -211,6 +211,7 @@ fn native_unbuilt_sketch_opens_diagnoses_and_repairs_the_stored_drawing() {
             ModelEdit::Extrude,
             ModelEdit::Revolve,
             ModelEdit::Loft,
+            ModelEdit::Sweep,
             ModelEdit::Helix
         ]
     );

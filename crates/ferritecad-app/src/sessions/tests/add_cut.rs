@@ -642,6 +642,8 @@ fn gate(name: &str) {
             | ferritecad_document::EditChange::SetSuppressed { .. }
             | ferritecad_document::EditChange::SetRollback { .. }
             | ferritecad_document::EditChange::SetExpressionText { .. }
+            | ferritecad_document::EditChange::SetCombineTools { .. }
+            | ferritecad_document::EditChange::SetKeepTools { .. }
             | ferritecad_document::EditChange::SetKeepSelection { .. }
             | ferritecad_document::EditChange::AddDatumPlane { .. }
             | ferritecad_document::EditChange::SetDatumFace { .. }

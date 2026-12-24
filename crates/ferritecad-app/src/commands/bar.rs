@@ -22,6 +22,7 @@ enum Tool {
     NewSketch,
     Sketch,
     Loft,
+    Sweep,
     Extrude,
     Revolve,
     Helix,
@@ -40,7 +41,7 @@ use Tool::*;
 
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch],
-    &[Extrude, Revolve, Loft, Helix],
+    &[Extrude, Revolve, Loft, Sweep, Helix],
     &[Hole, Fillet, Chamfer, Shell, Draft, Cut],
     &[Pattern, Mirror],
     &[Parameters],
@@ -53,6 +54,7 @@ impl Tool {
             Sketch => ModelEdit::Sketch.label(),
             Extrude => ModelEdit::Extrude.label(),
             Revolve => ModelEdit::Revolve.label(),
+            Sweep => ModelEdit::Sweep.label(),
             Loft => ModelEdit::Loft.label(),
             Helix => ModelEdit::Helix.label(),
             Hole => "Hole…",
@@ -198,7 +200,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Drawing(plane))
             }
             Parameters => Ok(Start::Table),
-            Sketch | Extrude | Revolve | Loft | Helix | Hole => {
+            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
                 if !accepted.matches_version(source.version) {
@@ -226,6 +228,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 crate::sweeps::available(source, object)?;
                 let kind = if tool == Loft {
                     crate::sweeps::Kind::Loft
+                } else if tool == Sweep {
+                    crate::sweeps::Kind::Sweep
                 } else if tool == Helix {
                     crate::sweeps::Kind::Helix
                 } else if tool == Extrude {

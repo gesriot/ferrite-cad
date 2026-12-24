@@ -86,7 +86,9 @@ pub(crate) fn update(
     add: [bool; 2],
 ) {
     editor.keep_solids.update(scene, sessions, keep_ready);
-    if let Some(picker) = editor.picker() {
+    if let Some(picker) = editor.picker()
+        && picker.blocked.is_none()
+    {
         picker.bind(scene, sessions.export_source().map(|s| s.version()));
     }
     editor.fillets.set_session(can_begin, apply[0]);
@@ -111,6 +113,13 @@ impl Labels {
 }
 
 impl crate::sketch::Editor {
+    pub(crate) fn input_picker(&mut self) -> Option<&mut Picker> {
+        self.fillets
+            .picker()
+            .or_else(|| self.shells.picker())
+            .or_else(|| self.patterns.input_picker())
+    }
+
     pub(crate) fn picker(&mut self) -> Option<&mut Picker> {
         self.fillets
             .picker()
@@ -126,6 +135,8 @@ type Choice = Result<PickedEntity, String>;
 /// only to the accepted snapshot and never follows the preview picture.
 #[derive(Debug, Clone)]
 pub(crate) struct Picker {
+    pub(crate) target: Option<crate::feature_input::Target>,
+    pub(crate) blocked: Option<String>,
     version: DocumentVersion,
     body: ObjectId,
     primary: Kind,
@@ -149,6 +160,8 @@ impl Picker {
             version,
             body,
             primary,
+            target: None,
+            blocked: None,
             vertex: false,
             picture: None,
             outlines: Default::default(),
@@ -160,6 +173,33 @@ impl Picker {
             hot: None,
             marks: Vec::new(),
             stale: false,
+        }
+    }
+
+    pub(crate) fn editing(
+        mut self,
+        source: &crate::sketch_facts::Source,
+        feature: Option<ObjectId>,
+    ) -> Self {
+        self.target = feature.map(|id| crate::feature_input::Target::new(source, self.body, id));
+        self
+    }
+
+    pub(crate) fn block(&mut self, reason: String) {
+        self.blocked = Some(reason);
+        self.names.clear();
+        self.choices.iter_mut().for_each(Vec::clear);
+        self.outlines.clear();
+        self.pending.clear();
+        self.picture = None;
+    }
+
+    pub(crate) fn status(&self, ui: &mut egui::Ui) {
+        if let Some(target) = self.target {
+            ui.small(target.hint());
+        }
+        if let Some(text) = &self.blocked {
+            ui.label(text);
         }
     }
 
@@ -246,6 +286,9 @@ impl Picker {
     ) {
         let snapshot = scene.prepared.snapshot();
         let shown = scene.edit_source.as_ref().map(|s| s.version);
+        if self.blocked.is_some() {
+            return;
+        }
         let mut kind = self.primary;
         let choice = (|| {
             if shown != current
@@ -292,6 +335,9 @@ impl Picker {
 
     /// Tab focuses this hint. Browse the accepted names with the arrows.
     pub(crate) fn input(&mut self, ui: &mut egui::Ui, kind: Kind) -> Vec<Choice> {
+        if self.blocked.is_some() {
+            return Vec::new();
+        }
         use egui::{Key, Modifiers};
         let label = match kind {
             Kind::Edge => "Click an edge in the viewport",

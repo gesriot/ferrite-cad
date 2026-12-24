@@ -82,10 +82,9 @@ already lists that face. Enter the wall thickness and choose **Apply**.
 
 Choose **Edit Shell…** on the feature to switch direction, change the wall
 thickness or edit the openings. **Remove face** on the last opening closes
-the cavity. If the original face is hidden inside an outward wall, choose
-**Roll back to here** on the preceding feature before editing the Shell.
-Choose **Apply** to make all changes together and **Roll to end** to see
-the final result.
+the cavity. Click inside an opening to remove it from the list. The full
+original face remains a target, even when Preview shows only its rim.
+Choose **Apply** to see the complete result.
 
 ## Executable recipe
 

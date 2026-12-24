@@ -90,5 +90,11 @@ includes one section curve and one path curve. Both cap roots use the
 section plane and their respective travel end. A closed seam has neither
 cap root. Keep section indices private to construction.
 
-Use [Sweep](../sweep-path.md) in the CLI. Show the Body and operation
-in the window with a disabled edit command explaining where to edit.
+## Window route
+
+Create and edit [Sweep](../sweep-path.md) through the same changes as
+the CLI. Choose distinct section and path sketches by ID. Use the solved
+strokes of the accepted version for projection and picking, including
+while a preview covers them. Keep the saved pair and direction as the
+baseline for minimal edits. Submit preview and Apply through the ordinary
+tab transaction. A refused path remains editable.

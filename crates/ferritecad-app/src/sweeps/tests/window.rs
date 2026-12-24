@@ -13,6 +13,8 @@ use ferritecad_ui::ModelEdit;
 
 #[path = "creation.rs"]
 pub(crate) mod creation;
+#[path = "sweep.rs"]
+mod sweep;
 
 fn native() -> bool {
     ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")])
@@ -351,6 +353,7 @@ fn open_polyline_keeps_sweep_commands_disabled_with_the_accepted_complete_reason
             ModelEdit::Extrude,
             ModelEdit::Revolve,
             ModelEdit::Loft,
+            ModelEdit::Sweep,
             ModelEdit::Helix,
         ]
     );
@@ -358,6 +361,7 @@ fn open_polyline_keeps_sweep_commands_disabled_with_the_accepted_complete_reason
         (ModelEdit::Extrude, Kind::Extrude),
         (ModelEdit::Revolve, Kind::Revolve),
         (ModelEdit::Loft, Kind::Loft),
+        (ModelEdit::Sweep, Kind::Sweep),
         (ModelEdit::Helix, Kind::Helix),
     ] {
         assert_eq!(
@@ -855,6 +859,7 @@ fn native_failed_sketch_offers_drawing_repair_but_no_sweep_commands() {
                     | ModelEdit::Extrude
                     | ModelEdit::Revolve
                     | ModelEdit::Loft
+                    | ModelEdit::Sweep
                     | ModelEdit::Helix
             ))
             .collect::<Vec<_>>(),

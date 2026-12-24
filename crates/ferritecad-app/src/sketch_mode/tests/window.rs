@@ -711,6 +711,7 @@ fn saved_polygon_circle_and_annulus_offer_no_retired_editors_in_tree_menu_or_wor
                 ModelEdit::Extrude,
                 ModelEdit::Revolve,
                 ModelEdit::Loft,
+                ModelEdit::Sweep,
                 ModelEdit::Helix,
             ]
         );

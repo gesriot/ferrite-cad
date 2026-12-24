@@ -166,6 +166,7 @@ or change of shape during the solve rejects the request as a whole.
 | Edit | Inputs and result |
 | --- | --- |
 | [Extrude or Revolve](extrude-and-revolve.md#cli-edits) | `add_body` takes `object`, `feature_object`, optional names and a NewBody feature. `add_feature` adds to the Body's shown result. `set_regions` selects outer boundaries. Operation, direction, axis and end/extent changes retain the feature UUID. |
+| [Combine](combine-bodies.md) | Append a Boolean with Body IDs in `tools`. Use `set_combine_tools`, `set_operation` and `set_keep_tools` on its feature ID. |
 | [Sweep](sweep-path.md) | Move one `profile` along a `path`. Use `set_sweep_profile`, `set_sweep_path`, `set_reversed` and `set_operation`. |
 | [Helix](helix.md#edit-requests) | Sweep one `profile` about an `axis` with `pitch` and `turns`. Use `set_helix_axis`, `set_helix_handedness`, `set_reversed`, `set_operation` or `set_expression` on `helix_pitch` and `helix_turns`. |
 | [Loft](loft.md#edit-requests) | Pass `profiles` in section order, optional `ruled` and `operation` in `add_body` or `add_feature`. Use `set_loft_profiles`, `set_loft_ruled` and `set_operation` to edit the saved feature. |

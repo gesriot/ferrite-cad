@@ -231,3 +231,48 @@ fn preview_draft_cancel() -> ferritecad_types::Result<()> {
     crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     Ok(())
 }
+
+#[test]
+fn saved_draft_picks_walls_before_the_taper() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let Some(mut renderer) = crate::feature_input::tests::renderer() else {
+        return Ok(());
+    };
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("walls.fcad");
+    let Blank { mut doc, walls, .. } = stock(&path, Unit::Millimeter, false)?;
+    doc.write_changes(&[draft(vec![walls[0]], id(1), false, five())])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    w.open_from_tree(id(7), ModelEdit::EditDraft);
+    let accepted =
+        crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &path);
+    let input = crate::feature_input::tests::ready(&mut renderer, &mut w, &accepted);
+    let scene = input.scene(&accepted);
+    let picture = scene.prepared.snapshot();
+    let v = version(&w);
+    let mut ui = Ui::new(&mut w);
+    ui.settle(&mut w);
+    for wall in &walls[..2] {
+        let face = (0..picture.face_count())
+            .filter_map(|i| picture.face_of(0, i))
+            .find(|&id| matches!(scene.faces.of(id,picture),[m] if m.digest==wall.meaning.digest))
+            .expect("wall");
+        w.creates.sketch.picker().expect("picker").click(
+            scene,
+            Some(v),
+            ferritecad_viewport::Marked::Face(face),
+        );
+    }
+    ui.settle(&mut w);
+    let req = request(&mut w, &mut ui, "Apply");
+    let [EditChange::SetFaces { faces, .. }] = &req.changes[..] else {
+        panic!("only walls")
+    };
+    assert_eq!(faces.len(), 1);
+    assert_eq!(faces[0].meaning, walls[1].meaning);
+    assert!(apply(&mut w, req));
+    Ok(())
+}

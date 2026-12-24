@@ -133,6 +133,7 @@ pub struct Inspection {
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
+    combines: Vec<serde_json::Value>,
     sweeps: Vec<serde_json::Value>,
     helices: Vec<serde_json::Value>,
     /// Point counts and common hole dimensions.
@@ -648,6 +649,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
             }))
         })
         .collect();
+    let consumed = ferritecad_document::consumed_bodies(&source.objects);
     let result = Inspection {
         parameters,
         rebuild,
@@ -778,6 +780,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         bodies: source
             .objects
             .iter()
+            .filter(|o| !consumed.contains(&o.id))
             .filter(|o| matches!(o.payload, ferritecad_document::ObjectPayload::Body(_)))
             .map(|o| Body {
                 body_id: o.id,
@@ -799,6 +802,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         fillets: fillet_rows(&document, &source.objects),
         chamfers,
         drafts: draft_rows(&document, &source.objects),
+        combines: combine_rows(&source.objects),
         sweeps: sweep_rows(&source.objects),
         helices: helix_rows(&document, &source.objects),
         lofts: loft_rows(&source.objects),
@@ -895,6 +899,27 @@ fn emit_outcome<T: Serialize>(
         return ExitCode::from(EXIT_REPORT_DELIVERY);
     }
     exit
+}
+
+pub(super) fn combine_rows(
+    objects: &[ferritecad_document::ObjectRecord],
+) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|o| {
+            let ferritecad_document::ObjectPayload::Combine(c) = &o.payload else {
+                return None;
+            };
+            Some(serde_json::json!({
+                "feature_id": o.id,
+                "name": o.name,
+                "previous_feature_id": c.previous,
+                "tools": c.tools,
+                "operation": c.operation,
+                "keep_tools": c.keep_tools
+            }))
+        })
+        .collect()
 }
 
 pub(super) fn sweep_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {

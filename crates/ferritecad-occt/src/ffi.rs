@@ -424,12 +424,6 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
-    fn fc_occt_sweep_area(
-        session: *mut RawSession,
-        shape: u64,
-        out_area: *mut f64,
-        out_error: *mut RawError,
-    ) -> i32;
     fn fc_occt_sweep_path(
         session: *mut RawSession,
         planes: *const Plane,
@@ -506,7 +500,9 @@ unsafe extern "C" {
         session: *mut RawSession,
         kind: i32,
         target: u64,
-        tool: u64,
+        tools: *const u64,
+        tool_count: usize,
+        simplify: i32,
         pattern: *const RawPattern,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
@@ -1293,15 +1289,6 @@ impl Session {
         Ok(shape)
     }
 
-    pub(crate) fn sweep_area(&mut self, shape: u64) -> Result<f64> {
-        let mut area = 0.;
-        let mut error = RawError::empty();
-        // SAFETY: both outputs are live through the call.
-        let status = unsafe { fc_occt_sweep_area(self.raw, shape, &mut area, &mut error) };
-        interpret(status, &error, "measuring Sweep area")?;
-        Ok(area)
-    }
-
     pub(crate) fn sweep_path(
         &mut self,
         planes: &[Plane; 2],
@@ -1485,7 +1472,14 @@ impl Session {
         layout: Option<ferritecad_kernel::PatternLayout>,
         cancel: &CancelToken,
     ) -> Result<(u64, f64)> {
-        self.combine(kind, target, tool, layout.map(RawPattern::from), cancel)
+        self.combine(
+            kind,
+            target,
+            &[tool],
+            false,
+            layout.map(RawPattern::from),
+            cancel,
+        )
     }
 
     pub(crate) fn cut_holes(
@@ -1520,7 +1514,8 @@ impl Session {
         let result = self.combine(
             ferritecad_kernel::BooleanKind::Cut,
             target,
-            tool,
+            &[tool],
+            false,
             Some(layout),
             cancel,
         );
@@ -1533,11 +1528,21 @@ impl Session {
         result
     }
 
+    pub(crate) fn combine_bodies(
+        &mut self,
+        kind: ferritecad_kernel::BooleanKind,
+        target: u64,
+        tools: &[u64],
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        self.combine(kind, target, tools, true, None, cancel)
+    }
     fn combine(
         &mut self,
         kind: ferritecad_kernel::BooleanKind,
         target: u64,
-        tool: u64,
+        tools: &[u64],
+        simplify: bool,
         pattern: Option<RawPattern>,
         cancel: &CancelToken,
     ) -> Result<(u64, f64)> {
@@ -1557,7 +1562,9 @@ impl Session {
                     ferritecad_kernel::BooleanKind::Common => 2,
                 },
                 target,
-                tool,
+                tools.as_ptr(),
+                tools.len(),
+                i32::from(simplify),
                 pattern
                     .as_ref()
                     .map_or(std::ptr::null(), std::ptr::from_ref),

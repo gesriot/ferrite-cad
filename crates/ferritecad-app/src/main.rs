@@ -38,6 +38,7 @@ mod commands;
 mod edge_selection;
 mod exports;
 mod feature_facts;
+mod feature_input;
 mod fillets;
 mod holes;
 mod interface_frame;
@@ -259,6 +260,10 @@ enum AppEvent {
         /// The session the reading was made from, when it was an Open: the model
         /// shown and the model Save writes are one reading of the file.
         session: Option<Box<sessions::OpenTab>>,
+    },
+    InputReady {
+        address: sessions::Address,
+        result: Box<Result<LoadedScene>>,
     },
     Previewed {
         address: sessions::Address,
@@ -1816,6 +1821,7 @@ struct Live {
     renderer: Renderer,
     surface: WindowSurface,
     scene: LiveScene<PreparedSnapshot>,
+    feature_input: feature_input::Input,
     preview: Option<PreparedSnapshot>,
     egui: egui::Context,
     egui_state: egui_winit::State,
@@ -2695,6 +2701,13 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
+            AppEvent::InputReady { address, result } => {
+                if let Some(live) = self.live.as_mut() {
+                    live.feature_input
+                        .finish(address, *result, &mut live.renderer, &live.scene);
+                    self.request_frame_now(event_loop);
+                }
+            }
             AppEvent::Previewed { address, result } => {
                 if let Some(live) = self.live.as_mut() {
                     if let Some(picture) =
@@ -3099,6 +3112,23 @@ impl ApplicationHandler<AppEvent> for App {
                 {
                     self.sessions.release_stale_draft();
                 }
+                let proxy = self.proxy.clone();
+                live.feature_input.sync(
+                    &mut self.creates.sketch,
+                    &mut self.sessions,
+                    &live.scene,
+                    move |address, result| {
+                        let _ = proxy.send_event(AppEvent::InputReady {
+                            address,
+                            result: Box::new(result),
+                        });
+                    },
+                );
+                self.creates.sketch.preview.limit = self
+                    .creates
+                    .sketch
+                    .input_picker()
+                    .and_then(|p| p.target?.limit());
                 let leave = tab_availability(
                     &self.creates,
                     &self.loads,
@@ -3252,7 +3282,7 @@ impl ApplicationHandler<AppEvent> for App {
                 self.creates.sketch.cuts.set_add(cut_add);
                 edge_selection::update(
                     &mut self.creates.sketch,
-                    &live.scene,
+                    live.feature_input.scene(&live.scene),
                     &self.sessions,
                     session_idle,
                     keep_ready,
@@ -5119,10 +5149,16 @@ impl App {
         };
         let result = if let Some(trial) = &live.preview {
             self.input.frame_extent(trial.snapshot().bounds())
+        } else if live.scene.prepared.snapshot().bounds().is_none()
+            && self.creates.sketch.sweeps.choosing_path()
+        {
+            self.input
+                .frame_extent(self.creates.sketch.sweeps.sketch_bounds())
         } else {
+            let model = live.feature_input.scene(&live.scene);
             frame_scene(
-                &live.scene.visibility,
-                live.scene.prepared.snapshot(),
+                &model.visibility,
+                model.prepared.snapshot(),
                 &mut self.input,
             )
         };
@@ -5150,6 +5186,9 @@ impl App {
             return;
         };
 
+        if self.creates.sketch.sweeps.choosing_path() {
+            return;
+        }
         if live.preview.is_some() && self.creates.sketch.picker().is_none() {
             return;
         }
@@ -5185,11 +5224,8 @@ impl App {
         let Some(answer) = answer else {
             return;
         };
-        if hover(
-            &mut live.scene.hovered,
-            live.scene.prepared.snapshot(),
-            answer,
-        ) {
+        let model = live.feature_input.hover_scene(&mut live.scene);
+        if hover(&mut model.hovered, model.prepared.snapshot(), answer) {
             self.input.request_redraw();
         }
     }
@@ -5202,10 +5238,11 @@ impl App {
         ) else {
             return Ok(Hit::NOTHING);
         };
+        let model = live.feature_input.scene(&live.scene);
         live.renderer.pointer_hit(
-            live.scene.pictures(live.preview.as_ref()).pick,
+            model.pictures(live.preview.as_ref()).pick,
             camera,
-            &live.scene.visibility,
+            &model.visibility,
             x,
             y,
             live.egui.pixels_per_point(),
@@ -5385,6 +5422,7 @@ impl App {
         Ok(Live {
             normal_bounds,
             bounds_changed: false,
+            feature_input: Default::default(),
             preview: None,
             window,
             renderer,
@@ -5438,6 +5476,7 @@ impl Live {
             egui_state,
             egui_renderer,
             viewport_ready,
+            feature_input,
             preview,
             ..
         } = self;
@@ -5453,6 +5492,7 @@ impl Live {
             scene.hovered = Hovered::Nothing;
         }
 
+        let sweep_path = sections.sketch.sweeps.choosing_path();
         let picking = sections.sketch.picker().is_some();
         let snapshot = scene.prepared.snapshot();
         interface_frame::prepare(scene, snapshot, |panel_scene| {
@@ -5466,6 +5506,7 @@ impl Live {
             // Laid out first, because what the panels leave is where the model
             // goes. Only the arithmetic happens here: the interface is painted
             // after the model, below.
+            let model = feature_input.scene(scene);
             let raw_input = egui_state.take_egui_input(window);
             let (mut output, answers, placement) = interface_frame::layout(
                 egui,
@@ -5479,8 +5520,8 @@ impl Live {
                     size: surface_size,
                     input,
                     ready: viewport_ready,
-                    visibility: &scene.visibility,
-                    snapshot,
+                    visibility: &model.visibility,
+                    snapshot: model.prepared.snapshot(),
                 },
             );
             // The one rectangle of the window the model is drawn into and pointed
@@ -5493,18 +5534,22 @@ impl Live {
             // Layout may have changed or closed the form in this very frame.
             // Never replace any accepted selection, edit source or pick table.
             feedback.retain_picture(preview, answers.preview.as_ref());
-            let pictures = scene.pictures(preview.as_ref());
+            if !answers.editing_input {
+                feature_input.clear();
+            }
+            let model = feature_input.scene(scene);
+            let pictures = model.pictures(preview.as_ref());
             let mut camera = *input.camera();
             if preview.is_some()
                 && let Some(bounds) = pictures.display.snapshot().bounds()
             {
-                if pictures.pick.snapshot().bounds().is_none() {
+                if !sweep_path && pictures.pick.snapshot().bounds().is_none() {
                     camera.frame(bounds)?;
                 } else {
                     camera = camera.with_depth_for(bounds);
                 }
             }
-            let overlay = picking || preview.is_some();
+            let overlay = picking || preview.is_some() || feature_input.active();
             let all_visible = Visibility::default();
             let frame = frame.draw_scene(
                 pictures.display,
@@ -5522,7 +5567,7 @@ impl Live {
                 if preview.is_some() {
                     &all_visible
                 } else {
-                    &scene.visibility
+                    &model.visibility
                 },
                 region,
             )?;
@@ -18563,3 +18608,7 @@ mod test_names;
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/curve_edits.rs"]
 mod curve_fixtures;
+
+#[cfg(test)]
+#[path = "../../ferritecad-fixtures/tests/support/path_model.rs"]
+mod path_model;

@@ -216,6 +216,7 @@ impl Editor {
 /// Only the active tab's form submits a preview.
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
+    pub(crate) limit: Option<ferritecad_document::EditChange>,
     off: bool,
     initial_status: Option<String>,
     pub(crate) feedback: crate::sessions::preview::Feedback,
@@ -258,7 +259,7 @@ impl Preview {
         {
             let input = crate::sessions::preview::Request {
                 expected,
-                changes: changes.clone(),
+                changes: changes.iter().chain(self.limit.iter()).cloned().collect(),
             };
             self.feedback.draw(ui, &input);
             self.input = Some(input);
