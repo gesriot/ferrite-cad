@@ -230,6 +230,7 @@ fn rounded_boss(doc: &mut Document) -> Result<()> {
         ((0., 8.), (0., 3.)),
     ] {
         curves.push(SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Line {
@@ -241,6 +242,7 @@ fn rounded_boss(doc: &mut Document) -> Result<()> {
     curves.insert(
         2,
         SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Arc {

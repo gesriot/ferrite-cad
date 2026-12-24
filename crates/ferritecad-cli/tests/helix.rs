@@ -214,6 +214,7 @@ fn history(case: &str, steps: Vec<(EditChange, f64)>) -> Result<()> {
 fn with_axis() -> Result<Sketch> {
     let mut s = section("one")?;
     s.curves.push(SketchCurve {
+        projection: None,
         id: curve(10),
         construction: true,
         geometry: SketchGeometry::Line {

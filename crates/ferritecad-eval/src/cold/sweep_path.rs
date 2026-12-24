@@ -58,6 +58,7 @@ pub(super) fn request(
                 )));
             }
             g => crate::convert::segment_geometry(&ferritecad_document::SketchCurve {
+                projection: None,
                 id: c.id(),
                 construction: false,
                 geometry: g.clone(),

@@ -206,6 +206,7 @@ fn refuse_bad_paths_without_writing_an_output() -> Result<()> {
     let a = line(10, [0., 0.], [0., 20.]);
     let mut hole = square(0.)?;
     hole.curves.push(SketchCurve {
+        projection: None,
         id: curve(98),
         construction: false,
         geometry: SketchGeometry::Circle {

@@ -166,6 +166,10 @@ description is independent of whether the solid can rebuild.
 
 ### Sketch geometry and constraints
 
+Linked curves include `projection` with `result` and `entity`. The geometry
+in inspect is the last saved drawing. Rebuild resolves the link again.
+See [projected edges](projected-edges.md).
+
 Each inspected curve and constraint includes a derived `label` for display. Its UUID remains the stable reference.
 
 Every curve has `curve_id`, `construction` and tagged `geometry`:

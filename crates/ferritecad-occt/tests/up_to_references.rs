@@ -164,6 +164,7 @@ fn rectangle(plane: ObjectId, points: [[f64; 2]; 4]) -> Sketch {
         constraints: vec![],
         curves: (0..4)
             .map(|i| SketchCurve {
+                projection: None,
                 id: ferritecad_types::StableEntityId::new(),
                 construction: false,
                 geometry: SketchGeometry::Line {

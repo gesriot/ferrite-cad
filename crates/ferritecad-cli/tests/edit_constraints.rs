@@ -405,6 +405,7 @@ fn inspect_labels_follow_document_units_without_changing_ids() -> ferritecad_typ
             &ObjectPayload::Sketch(Sketch {
                 plane,
                 curves: vec![SketchCurve {
+                    projection: None,
                     id,
                     construction: false,
                     geometry: SketchGeometry::Line {

@@ -55,6 +55,7 @@ pub fn generate(root: &Path, smoke: bool) -> Result<Vec<Case>> {
         if let EditChange::AddSketch { sketch, .. } = &mut tool.changes[0] {
             for (x, radius) in [(15., 5.), (15., 2.), (40., 4.)] {
                 sketch.curves.push(SketchCurve {
+                    projection: None,
                     id: ferritecad_types::StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Circle {

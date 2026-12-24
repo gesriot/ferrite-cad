@@ -17,6 +17,7 @@ fn fixture() -> (tempfile::TempDir, Document, ObjectId) {
         .iter()
         .enumerate()
         .map(|(i, p)| SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Line {

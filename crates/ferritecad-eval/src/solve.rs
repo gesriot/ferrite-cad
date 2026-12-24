@@ -116,6 +116,15 @@ impl SketchDrag {
         point: SketchPointRef,
         units: SketchUnits,
     ) -> Result<Self> {
+        if sketch
+            .curves
+            .iter()
+            .any(|c| c.id == point.curve && c.projection.is_some())
+        {
+            return Err(CadError::input(
+                "This projection follows the model. Detach it before dragging.",
+            ));
+        }
         let translation = Translation::read_at(&sketch, Tolerance::default(), units)?;
         let solver_point = translation.point_of.get(&point).copied().ok_or_else(|| {
             CadError::constraint(format!(
@@ -486,6 +495,7 @@ struct Translation {
     /// Only this direction is kept. The forward one is the act of allocating,
     /// which happens once, in order, in [`Translation::read`]; storing it as
     /// well would be a second copy of the same fact for nothing to read.
+    pins: BTreeSet<solver::ConstraintId>,
     constraint_ref: BTreeMap<solver::ConstraintId, StableEntityId>,
 }
 
@@ -611,6 +621,7 @@ impl Translation {
             circle_of,
             arc_of,
             tolerance,
+            pins: BTreeSet::new(),
             constraint_ref: BTreeMap::new(),
         };
 
@@ -621,7 +632,34 @@ impl Translation {
             translation.stated.add_constraint(id, stated);
         }
 
+        // These equations live only for this solve. Keep their tags separate
+        // so reports name only actual rules in the document.
+        for curve in sketch.curves.iter().filter(|c| c.projection.is_some()) {
+            for selector in stored_points(&curve.geometry) {
+                let at = stored_coordinate(&curve.geometry, selector)
+                    .ok_or_else(|| CadError::constraint("The projected point is unavailable"))?;
+                let point = translation.point_of[&SketchPointRef::new(curve.id, selector)];
+                translation.pin(solver::Constraint::Fixed {
+                    point,
+                    x: at.x,
+                    y: at.y,
+                });
+            }
+            if let SketchGeometry::Circle { radius, .. } = curve.geometry {
+                translation.pin(solver::Constraint::Radius {
+                    circle: translation.circle_of[&curve.id],
+                    radius,
+                });
+            }
+        }
+
         Ok(translation)
+    }
+
+    fn pin(&mut self, rule: solver::Constraint) {
+        let id = solver::ConstraintId((self.constraint_ref.len() + self.pins.len()) as u64);
+        self.pins.insert(id);
+        self.stated.add_constraint(id, rule);
     }
 
     fn stated(&self) -> &solver::Sketch {
@@ -932,6 +970,10 @@ impl Translation {
     fn apply(&self, sketch: &Sketch, solution: &solver::Solution) -> Result<Sketch> {
         let mut solved = sketch.clone();
         for curve in &mut solved.curves {
+            // Preserve exact model coordinates, including the arc parameterisation.
+            if curve.projection.is_some() {
+                continue;
+            }
             if let SketchGeometry::Arc {
                 start_angle,
                 end_angle,
@@ -1021,6 +1063,9 @@ impl Translation {
     ) -> Result<Vec<StableEntityId>> {
         let mut named = BTreeSet::new();
         for id in blamed {
+            if self.pins.contains(id) {
+                continue;
+            }
             let Some(&constraint) = self.constraint_ref.get(id) else {
                 // Said without the number. It is the one this module minted a
                 // moment ago, and a message carrying it would invite a reader
@@ -1133,6 +1178,7 @@ impl Translation {
             // `read`. Said in words rather than by falling back to the
             // solver's number, which would publish exactly what this module
             // exists to keep to itself.
+            None if self.pins.contains(&constraint) => "the projected geometry".to_string(),
             None => "a constraint this sketch does not hold".to_string(),
         }
     }
@@ -1258,6 +1304,7 @@ mod tests {
 
     fn line(id: StableEntityId, start: (f64, f64), end: (f64, f64)) -> SketchCurve {
         SketchCurve {
+            projection: None,
             id,
             construction: false,
             geometry: SketchGeometry::Line {
@@ -1269,6 +1316,7 @@ mod tests {
 
     fn point(id: StableEntityId, at: (f64, f64)) -> SketchCurve {
         SketchCurve {
+            projection: None,
             id,
             construction: false,
             geometry: SketchGeometry::Point {
@@ -1336,6 +1384,7 @@ mod tests {
                 _ => {}
             }
             let spline = SketchCurve {
+                projection: None,
                 id,
                 construction: false,
                 geometry: SketchGeometry::Spline {
@@ -1486,6 +1535,7 @@ mod tests {
     fn tangency_refusals_name_the_circular_operand_without_solver_ids() {
         let [a, b, c] = std::array::from_fn(|_| StableEntityId::new());
         let circle = |id, x| SketchCurve {
+            projection: None,
             id,
             construction: true,
             geometry: SketchGeometry::Circle {
@@ -1494,6 +1544,7 @@ mod tests {
             },
         };
         let arc = SketchCurve {
+            projection: None,
             id: c,
             construction: true,
             geometry: SketchGeometry::Arc {
@@ -1660,6 +1711,7 @@ mod tests {
         let circle = StableEntityId::new();
         let sketch = sketch(
             vec![SketchCurve {
+                projection: None,
                 id: circle,
                 construction: false,
                 geometry: SketchGeometry::Circle {
@@ -2256,6 +2308,7 @@ mod tests {
         let circle = StableEntityId::new();
         let sketch = sketch(
             vec![SketchCurve {
+                projection: None,
                 id: circle,
                 construction: false,
                 geometry: SketchGeometry::Circle {

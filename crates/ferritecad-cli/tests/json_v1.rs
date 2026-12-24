@@ -489,6 +489,7 @@ fn mixed_catalog(path: &Path, rows: CatalogRows) {
                     let mut sketch = tool_source.clone();
                     sketch.constraints.clear();
                     sketch.curves = vec![SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Circle {

@@ -296,6 +296,18 @@ pub enum EditChange {
         slot: ExpressionSlot,
         expression: Expression,
     },
+    /// Rebind an existing projection without replacing its curve ID or rules.
+    ReplaceProjection {
+        sketch: ObjectId,
+        curve: StableEntityId,
+        source: crate::Projection,
+        geometry: crate::SketchGeometry,
+    },
+    /// Keep the last available coordinates as ordinary sketch geometry.
+    DetachProjection {
+        sketch: ObjectId,
+        curve: StableEntityId,
+    },
     /// Append a caller-identified curve to the drawing.
     AddCurve {
         /// Sketch receiving the curve.
@@ -632,6 +644,8 @@ impl EditChange {
             | Self::SetShellDirection { .. }
             | Self::SetFaces { .. }
             | Self::SetEndCondition { .. }
+            | Self::ReplaceProjection { .. }
+            | Self::DetachProjection { .. }
             | Self::AddCurve { .. }
             | Self::TrimCurve { .. }
             | Self::ExtendCurve { .. }
@@ -694,6 +708,8 @@ impl EditChange {
             | Self::AddSketch { object, .. }
             | Self::AddFeature { object, .. } => *object,
             Self::AddCurve { sketch, .. }
+            | Self::ReplaceProjection { sketch, .. }
+            | Self::DetachProjection { sketch, .. }
             | Self::TrimCurve { sketch, .. }
             | Self::ExtendCurve { sketch, .. }
             | Self::OffsetCurves { sketch, .. }
@@ -990,6 +1006,8 @@ impl EditChange {
             | Self::AddFeature { .. }
             | Self::SetEndCondition { .. }
             | Self::SetExpression { .. }
+            | Self::ReplaceProjection { .. }
+            | Self::DetachProjection { .. }
             | Self::AddCurve { .. }
             | Self::TrimCurve { .. }
             | Self::ExtendCurve { .. }
@@ -1007,6 +1025,25 @@ impl EditChange {
             )));
         };
         match self {
+            Self::ReplaceProjection { curve, .. } | Self::DetachProjection { curve, .. } => {
+                let saved = sketch
+                    .curves
+                    .iter_mut()
+                    .find(|c| c.id == *curve)
+                    .ok_or_else(|| CadError::input("The sketch has no such projection"))?;
+                if saved.projection.is_none() {
+                    return Err(CadError::input("Select a projected curve"));
+                }
+                if let Self::ReplaceProjection {
+                    source, geometry, ..
+                } = self
+                {
+                    saved.projection = Some(Box::new(*source));
+                    saved.geometry.clone_from(geometry);
+                } else {
+                    saved.projection = None;
+                }
+            }
             Self::AddCurve { curve, .. } => {
                 if sketch.curves.iter().any(|saved| saved.id == curve.id) {
                     return Err(CadError::input(format!(
@@ -1053,6 +1090,11 @@ impl EditChange {
                     .iter_mut()
                     .find(|c| c.id == *curve)
                     .ok_or_else(|| CadError::input(format!("sketch has no curve {curve}")))?;
+                if saved.projection.is_some() {
+                    return Err(CadError::input(
+                        "Detach the projection before changing its geometry",
+                    ));
+                }
                 if std::mem::discriminant(&saved.geometry) != std::mem::discriminant(geometry) {
                     return Err(CadError::input(format!(
                         "curve {curve} must keep its geometry kind"
@@ -1464,6 +1506,8 @@ impl Document {
                         *sketch = edited;
                     }
                     EditChange::AddCurve { .. }
+                    | EditChange::ReplaceProjection { .. }
+                    | EditChange::DetachProjection { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. } => {
                         let object = candidate.edit(id)?;

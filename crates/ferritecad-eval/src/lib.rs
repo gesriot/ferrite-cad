@@ -33,6 +33,7 @@ mod cache;
 mod cold;
 mod convert;
 mod datum;
+mod projection;
 mod regions;
 
 mod dirty;

@@ -4,7 +4,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use ferritecad_document::{Access, Document, DocumentVersion};
+use ferritecad_document::{
+    Access, Document, DocumentVersion, EditChange, ObjectPayload, ObjectRecord,
+};
 use ferritecad_eval::rebuild_cold;
 use ferritecad_kernel::{GeometryKernel, OperationContext, ProgressSink};
 use ferritecad_types::{CadError, ObjectId, Result};
@@ -120,17 +122,47 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
     context.check_cancelled()?;
 
     let mut document = Document::open(temporary.path())?;
+    let mut previous = Vec::new();
     let computed;
     let facts = match run.baseline {
         Some(facts) => facts,
         None => {
-            computed = checked_rebuild(&document, kernel, &phase(context, 0.1, 0.4), None)?.0;
+            let (facts, baseline) =
+                checked_rebuild(&document, kernel, &phase(context, 0.1, 0.4), None)?;
+            previous = baseline.snapshots;
+            computed = facts;
             &computed
         }
     };
     let baseline_unbuilt = &facts.unbuilt;
     context.progress().report(0.4);
     context.check_cancelled()?;
+    // A detach or local curve operation must see the same coordinates as
+    // the drawing, even when a lower-level writer left a stale snapshot.
+    if changes.iter().any(|c| {
+        matches!(
+            c,
+            EditChange::DetachProjection { .. }
+                | EditChange::TrimCurve { .. }
+                | EditChange::ExtendCurve { .. }
+                | EditChange::OffsetCurves { .. }
+        )
+    }) {
+        if run.baseline.is_some()
+            && has_support(&document)?
+            && document
+                .objects()?
+                .iter()
+                .any(|o| matches!(&o.payload,ObjectPayload::Sketch(s) if s.has_projections()))
+        {
+            previous = checked_rebuild(&document, kernel, context, None)?
+                .1
+                .snapshots;
+        }
+        if !previous.is_empty() {
+            document.write_changes(&previous)?;
+        }
+    }
     let units = ferritecad_document::SketchUnits::from(document.meta());
     let curve_edits =
         document.write_changes_with_solver(changes, context.tolerance(), |id, sketch| {
@@ -143,8 +175,18 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
     let evaluating = phase(context, 0.4, 0.9);
     let mut checked = if let Some(evaluate) = run.evaluate.as_deref_mut() {
         let scene = evaluate(&document, kernel, &evaluating)?;
+        let snapshots = scene
+            .edit_source
+            .as_ref()
+            .map(|source| {
+                snapshots(&source.objects, |id| {
+                    scene.sketch_presentations.iter().find(|p| p.sketch() == id)
+                })
+            })
+            .unwrap_or_default();
         Checked {
             rebuild: scene.rebuild.clone(),
+            snapshots,
             version: Some(DocumentVersion {
                 document_id: document.meta().document_id,
                 content: document.content_version()?,
@@ -154,6 +196,23 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
     } else {
         checked_rebuild(&document, kernel, &evaluating, Some(baseline_unbuilt))?.1
     };
+    if !checked.snapshots.is_empty() {
+        document.write_changes(&checked.snapshots)?;
+        let version = DocumentVersion {
+            document_id: document.meta().document_id,
+            content: document.content_version()?,
+        };
+        checked.version = Some(version);
+        if let Some(scene) = &mut checked.scene {
+            if let Some(source) = &mut scene.edit_source {
+                source.objects = document.objects()?;
+                source.version = version;
+            }
+            if let Some(facts) = &mut scene.rebuild_facts {
+                facts.model = document.model_without_checkpoints()?;
+            }
+        }
+    }
     run.scene = checked.scene.take();
     let completed = complete(checked, curve_edits)?;
     document.close()?;
@@ -194,9 +253,48 @@ fn require_version(document: &Document, expected: DocumentVersion) -> Result<()>
 /// What the rebuild of a written copy found, for its completion.
 #[derive(Debug, Default)]
 struct Checked {
+    snapshots: Vec<EditChange>,
     version: Option<DocumentVersion>,
     scene: Option<ferritecad_scene::LoadedScene>,
     rebuild: ferritecad_eval::RebuildReport,
+}
+
+fn has_support(document: &Document) -> Result<bool> {
+    Ok(document
+        .dependencies()?
+        .iter()
+        .any(|d| d.role == ferritecad_document::DependencyRole::Support))
+}
+
+// Save a recovery copy only for a successful projection. Missing geometry
+// leaves the last known coordinates intact for an explicit detach.
+fn snapshots<'a>(
+    objects: &[ObjectRecord],
+    presentation: impl Fn(ObjectId) -> Option<&'a ferritecad_eval::SketchPresentation>,
+) -> Vec<EditChange> {
+    let mut updates = Vec::new();
+    for row in objects {
+        let ObjectPayload::Sketch(s) = &row.payload else {
+            continue;
+        };
+        let Some(shown) = presentation(row.id) else {
+            continue;
+        };
+        for (curve, actual) in s.curves.iter().zip(shown.curves()) {
+            if let Some(source) = curve.projection.as_deref()
+                && actual.geometry() != &curve.geometry
+            {
+                debug_assert_eq!(curve.id, actual.id());
+                updates.push(EditChange::ReplaceProjection {
+                    sketch: row.id,
+                    curve: curve.id,
+                    source: *source,
+                    geometry: actual.geometry().clone(),
+                });
+            }
+        }
+    }
+    updates
 }
 
 fn checked_rebuild<K: GeometryKernel + ?Sized>(
@@ -221,6 +319,11 @@ fn checked_rebuild<K: GeometryKernel + ?Sized>(
                 unbuilt: unbuilt.clone(),
             },
             Checked {
+                snapshots: if has_support(document)? {
+                    snapshots(&document.objects()?, |id| built.sketch_presentation(id))
+                } else {
+                    vec![]
+                },
                 version: Some(DocumentVersion {
                     document_id: document.meta().document_id,
                     content: document.content_version()?,

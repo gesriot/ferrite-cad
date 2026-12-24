@@ -23,6 +23,7 @@ pub fn square(x: f64) -> Result<Sketch> {
 }
 pub fn line(i: usize, a: [f64; 2], b: [f64; 2]) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: curve(i),
         construction: false,
         geometry: SketchGeometry::Line {
@@ -33,6 +34,7 @@ pub fn line(i: usize, a: [f64; 2], b: [f64; 2]) -> SketchCurve {
 }
 pub fn arc(i: usize, x: f64, y: f64, r: f64, start: f64, end: f64) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: curve(i),
         construction: false,
         geometry: SketchGeometry::Arc {

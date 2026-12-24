@@ -46,6 +46,10 @@ the summary and returns them in [JSON errors](cli-json-v1.md#errors).
 
 ## Drawing curves
 
+Use [projected edges](projected-edges.md) for `add_projection`,
+`replace_projection` and `detach_projection`. Use `remove_curve` to
+delete a projection.
+
 `add_sketch` takes a plane, curve list and constraint list. `add_curve` appends
 one curve in the same representation. `set_curve_geometry` changes coordinates.
 Curve geometry keeps its kind. `set_construction` switches the saved flag and

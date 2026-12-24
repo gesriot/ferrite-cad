@@ -1159,6 +1159,7 @@ fn write_annular_fixture(path: &Path) {
                 plane,
                 curves: vec![
                     SketchCurve {
+                        projection: None,
                         id: curve,
                         construction: false,
                         geometry: SketchGeometry::Circle {
@@ -1167,6 +1168,7 @@ fn write_annular_fixture(path: &Path) {
                         },
                     },
                     SketchCurve {
+                        projection: None,
                         id: inner,
                         construction: false,
                         geometry: SketchGeometry::Circle {

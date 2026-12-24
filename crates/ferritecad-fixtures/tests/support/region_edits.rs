@@ -27,6 +27,7 @@ pub fn fixture(document: &Document, revolve: bool) -> Regions {
     let dependent = ObjectId::new();
     let tool = ObjectId::new();
     let curve = |id, x, radius| SketchCurve {
+        projection: None,
         id,
         construction: false,
         geometry: SketchGeometry::Circle {

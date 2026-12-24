@@ -86,6 +86,11 @@ using geometry or cache entries. A Revolve driven by an expression stores a `by_
 extent with its `angle` expression, including when its value makes exactly one full turn.
 See [Expressions and parameters](expressions.md).
 
+A [projected curve](projected-edges.md) stores its ID, construction flag,
+a `projection` with a result ID and entity reference, and `last_geometry`
+for explicit recovery. Ordinary curves retain the original `geometry` field.
+See [ADR 0043](decisions/0043-projected-edges.md).
+
 Sketch curve coordinates, circle and arc radii and arc angles remain `f64`.
 These values seed the solver. An Arc runs from `start_angle` to `end_angle`
 in the direction given by the sign of their difference. Constraints can name

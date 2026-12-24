@@ -34,6 +34,7 @@ struct Plate {
 
 fn line(id: StableEntityId, start: (f64, f64), end: (f64, f64)) -> Result<SketchCurve> {
     Ok(SketchCurve {
+        projection: None,
         id,
         construction: false,
         geometry: SketchGeometry::Line {
@@ -509,6 +510,7 @@ fn a_sketch_with_a_circle_is_unsupported_rather_than_approximated() {
                 &ObjectPayload::Sketch(Sketch {
                     plane,
                     curves: vec![SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Circle {

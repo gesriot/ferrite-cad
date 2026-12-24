@@ -71,6 +71,7 @@ fn no_step(_: &mut MockKernel, _: &[u8]) -> Result<Import> {
 
 fn line(id: StableEntityId, start: (f64, f64), end: (f64, f64)) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id,
         construction: false,
         geometry: SketchGeometry::Line {
@@ -82,6 +83,7 @@ fn line(id: StableEntityId, start: (f64, f64), end: (f64, f64)) -> SketchCurve {
 
 fn guide(geometry: SketchGeometry) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: true,
         geometry,

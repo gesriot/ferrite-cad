@@ -15,6 +15,7 @@ pub fn prepared(feature: ObjectId, profile: &Profile, revolve: bool) -> Result<M
         .segments()
         .map(|s| {
             Ok(SketchCurve {
+                projection: None,
                 id: s.label,
                 construction: false,
                 geometry: match s.geometry {

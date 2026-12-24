@@ -47,6 +47,7 @@ fn populate(document: &mut Document, height: f64, order: &[usize]) -> Result<Pla
         let start = corners[*index];
         let end = corners[(index + 1) % corners.len()];
         curves.push(SketchCurve {
+            projection: None,
             id: segments[*index],
             construction: false,
             geometry: SketchGeometry::Line {
@@ -344,6 +345,7 @@ fn a_reference_to_a_deleted_segment_is_lost_rather_than_retargeted() {
     for (index, start) in corners.iter().enumerate() {
         let end = corners[(index + 1) % corners.len()];
         curves.push(SketchCurve {
+            projection: None,
             id: kept[index],
             construction: false,
             geometry: SketchGeometry::Line {

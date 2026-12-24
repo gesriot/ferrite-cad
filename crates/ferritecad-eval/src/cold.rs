@@ -210,6 +210,18 @@ impl RebuildResult {
         self.planes.get(&object).copied()
     }
 
+    /// Evaluate a newly requested plane against this history, before its
+    /// first sketch has a stored drawing.
+    pub fn evaluate_plane(
+        &self,
+        object: ObjectId,
+        plane: &ferritecad_document::DatumPlane,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        context: &OperationContext,
+    ) -> Result<SketchPlane> {
+        crate::datum::evaluate(object, plane, &self.planes, &self.topology, kernel, context)
+    }
+
     /// The profile a sketch converted to.
     pub fn profile(&self, object: ObjectId) -> Option<&Profile> {
         self.profiles.get(&object)
@@ -371,6 +383,10 @@ fn run<K: GeometryKernel + ?Sized>(
     let plan = graph.plan_full()?;
 
     let records = document.objects()?;
+    let projection_labels = records
+        .iter()
+        .any(|o| matches!(&o.payload, ObjectPayload::Sketch(s) if s.has_projections()))
+        .then(|| ferritecad_document::ObjectLabels::new(&records));
     state.consumed = ferritecad_document::consumed_bodies(&records);
     let objects: BTreeMap<ObjectId, ObjectRecord> = records
         .into_iter()
@@ -617,6 +633,22 @@ fn run<K: GeometryKernel + ?Sized>(
                             sketch.plane
                         ))
                     })?;
+                    let projected;
+                    let sketch = if let Some(labels) = &projection_labels
+                        && sketch.has_projections()
+                    {
+                        projected = state.projected_drawing(
+                            kernel,
+                            *id,
+                            plane,
+                            sketch,
+                            labels,
+                            scoped.tolerance(),
+                        )?;
+                        &projected
+                    } else {
+                        sketch
+                    };
                     // One solve supplies the drawing and the strict profile reading.
                     // A missing profile belongs to its consumer, not to the drawing.
                     let evaluated = profile_at(

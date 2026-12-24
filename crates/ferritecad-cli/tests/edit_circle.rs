@@ -151,6 +151,7 @@ fn write_circle_document(path: &Path, center: [f64; 2], radius: f64, height: f64
             &ObjectPayload::Sketch(Sketch {
                 plane,
                 curves: vec![SketchCurve {
+                    projection: None,
                     id: curve,
                     construction: false,
                     geometry: SketchGeometry::Circle {

@@ -87,6 +87,7 @@ impl Draft {
         let mut next = self.state.clone();
         for (id, geometry) in ids.into_iter().zip(sides(first, opposite)) {
             next.curves.push(SketchCurve {
+                projection: None,
                 id,
                 geometry,
                 construction: self.construction,
@@ -176,6 +177,7 @@ impl Draft {
             }
         }
         next.curves.push(SketchCurve {
+            projection: None,
             id,
             geometry,
             construction: self.construction,

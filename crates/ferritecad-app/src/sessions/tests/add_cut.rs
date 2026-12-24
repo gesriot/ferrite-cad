@@ -673,6 +673,8 @@ fn gate(name: &str) {
             | ferritecad_document::EditChange::SetFaces { .. }
             | ferritecad_document::EditChange::SetEndCondition { .. }
             | ferritecad_document::EditChange::SetExpression { .. }
+            | ferritecad_document::EditChange::ReplaceProjection { .. }
+            | ferritecad_document::EditChange::DetachProjection { .. }
             | ferritecad_document::EditChange::AddCurve { .. }
             | ferritecad_document::EditChange::TrimCurve { .. }
             | ferritecad_document::EditChange::ExtendCurve { .. }

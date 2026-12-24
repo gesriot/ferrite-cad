@@ -495,6 +495,7 @@ fn populate_profile(
     let mut curves = Vec::with_capacity(corners.len());
     for (index, start) in corners.iter().enumerate() {
         curves.push(SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Line {
@@ -588,6 +589,7 @@ fn populate_revolve(
         .iter()
         .enumerate()
         .map(|(index, start)| SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Line {
@@ -680,6 +682,7 @@ fn populate_circle(
     let extrude = ObjectId::new();
     let body = ObjectId::new();
     let curve = SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Circle {
@@ -786,6 +789,7 @@ fn populate_annulus(
     let extrude = ObjectId::new();
     let body = ObjectId::new();
     let circle = |radius| SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Circle {

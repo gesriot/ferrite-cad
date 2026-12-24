@@ -306,6 +306,7 @@ fn write_revolve_document(path: &Path, points: &[[f64; 2]]) -> (ObjectId, Vec<St
         let curves = (0..n)
             .map(|i| {
                 Ok(SketchCurve {
+                    projection: None,
                     id: labels[i],
                     construction: false,
                     geometry: SketchGeometry::Line {

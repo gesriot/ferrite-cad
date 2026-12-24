@@ -29,6 +29,7 @@ fn workspace() -> (TempDir, std::path::PathBuf) {
 
 fn line(start: (f64, f64), end: (f64, f64)) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Line {
@@ -40,6 +41,7 @@ fn line(start: (f64, f64), end: (f64, f64)) -> SketchCurve {
 
 fn point(at: (f64, f64)) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Point {
@@ -50,6 +52,7 @@ fn point(at: (f64, f64)) -> SketchCurve {
 
 fn circle(center: (f64, f64), radius: f64) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Circle {
@@ -61,6 +64,7 @@ fn circle(center: (f64, f64), radius: f64) -> SketchCurve {
 
 fn arc(center: (f64, f64), radius: f64) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Arc {
@@ -663,6 +667,7 @@ fn a_point_family_naming_one_point_twice_is_stored_for_the_solver_to_judge() {
 /// One circle, with a radius and a pinned centre, as §25N stores it.
 fn circle_corpus() -> (SketchCurve, Vec<SketchConstraint>) {
     let circle = SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Circle {

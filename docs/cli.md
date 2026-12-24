@@ -74,6 +74,9 @@ the profile in [sketch mode](sketch-mode.md) and use the
 
 ## Edit
 
+[Project a plate edge into a sketch](projected-edges.md) with `edit`
+and inspect its reference with `inspect --json`.
+
 `ferritecad edit SOURCE --expect-version HASH --request REQUEST -o COPY [--json]`
 
 Read a source document and a JSON request file (up to 1 MiB). Use the full

@@ -31,6 +31,7 @@ fn rectangles(count: usize) -> Sketch {
             let id = sides[side];
             let next = (side + 1) % 4;
             s.curves.push(SketchCurve {
+                projection: None,
                 id,
                 construction: false,
                 geometry: SketchGeometry::Line {

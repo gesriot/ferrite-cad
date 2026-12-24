@@ -1023,6 +1023,29 @@ impl GeometryKernel for OcctKernel {
         })
     }
 
+    fn analytic_edge(&mut self, edge: SubShapeHandle) -> Result<ferritecad_kernel::AnalyticEdge> {
+        if edge.kind() != SubShapeKind::Edge {
+            return Err(CadError::input("select an edge to project"));
+        }
+        let raw = self.raw(edge.shape())?;
+        let (ends, [x, y, z, i, j, k, radius, sweep]) =
+            self.session.analytic_edge(raw, edge.index())?;
+        let circle = if radius == 0. {
+            None
+        } else {
+            Some(ferritecad_kernel::CircularSpan {
+                center: ferritecad_types::Point3::new(x, y, z)?,
+                normal: ferritecad_types::Vec3::new(i, j, k)?,
+                radius,
+                sweep,
+            })
+        };
+        Ok(ferritecad_kernel::AnalyticEdge {
+            ends: ends.map(|v| SubShapeHandle::new(edge.shape(), SubShapeKind::Vertex, v)),
+            circle,
+        })
+    }
+
     fn vertex_point(&mut self, vertex: SubShapeHandle) -> Result<ferritecad_types::Point3> {
         if vertex.kind() != SubShapeKind::Vertex {
             return Err(CadError::input("a vertex point requires a vertex"));

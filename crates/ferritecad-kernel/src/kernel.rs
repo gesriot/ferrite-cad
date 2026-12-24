@@ -159,6 +159,13 @@ pub trait GeometryKernel {
         ))
     }
 
+    /// Analytic edge geometry and the vertices at increasing curve parameters.
+    fn analytic_edge(&mut self, _edge: SubShapeHandle) -> Result<crate::AnalyticEdge> {
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not read analytic edges",
+        ))
+    }
+
     /// Returns the model-space point of the exact named vertex.
     fn vertex_point(&mut self, vertex: SubShapeHandle) -> Result<ferritecad_types::Point3> {
         let _ = vertex;
