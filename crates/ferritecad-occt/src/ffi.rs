@@ -421,6 +421,7 @@ unsafe extern "C" {
         path_count: usize,
         section_lengths: *const usize,
         closed: i32,
+        mitres: *const f64,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_shape: *mut u64,
@@ -1212,11 +1213,21 @@ impl Session {
         wires: [&[Segment]; 2],
         lengths: [usize; 2],
         closed: bool,
+        mitres: &[[f64; 2]],
         cancel: &CancelToken,
     ) -> Result<u64> {
         let mut shape = 0;
         let mut error = RawError::empty();
-        // SAFETY: one length per plane, arrays and token live for the call.
+        let cuts = if mitres.is_empty() {
+            std::ptr::null()
+        } else {
+            if mitres.len() != lengths[1] {
+                return Err(CadError::input("Sweep needs two cuts per path edge"));
+            }
+            mitres.as_flattened().as_ptr()
+        };
+        // SAFETY: one length per plane and either no cuts or one pair per
+        // path edge. The arrays and token live for the call.
         let status = unsafe {
             fc_occt_sweep_path(
                 self.raw,
@@ -1227,6 +1238,7 @@ impl Session {
                 wires[1].len(),
                 lengths.as_ptr(),
                 i32::from(closed),
+                cuts,
                 Some(cancel_trampoline),
                 cancel as *const CancelToken as *mut c_void,
                 &mut shape,

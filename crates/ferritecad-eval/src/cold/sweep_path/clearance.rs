@@ -186,13 +186,63 @@ fn touches(a: Side, b: Side, eps: f64, depth: u8) -> bool {
         .any(|h| touches(h, other, eps, depth + 1))
 }
 
+fn dimension(value: f64) -> String {
+    let fixed = format!("{value:.7}");
+    fixed.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+// For a left turn through theta, the offset n meets the bisector
+// n tan(theta/2) before the joint. A negative cut extends the side.
+// Store both ends of each straight run, including the closed seam.
+fn mitres(
+    path: &[Edge],
+    closed: bool,
+    angular: f64,
+    labels: &SketchLabels,
+) -> Result<Vec<[f64; 2]>> {
+    let mut cuts = Vec::new();
+    for i in 1..path.len() + usize::from(closed) {
+        let j = i % path.len();
+        let (a, b) = (&path[i - 1], &path[j]);
+        let u = super::frame(&a.geometry, true).1;
+        let v = super::frame(&b.geometry, false).1;
+        let turn = dot(left(u), v).atan2(dot(u, v));
+        if turn.abs() <= angular {
+            continue;
+        }
+        let names = || (labels.curve(a.label), labels.curve(b.label));
+        if !turn.is_finite() || std::f64::consts::PI - turn.abs() <= angular {
+            let (a, b) = names();
+            return Err(CadError::input(format!(
+                "{a} and {b} turn back through 180°, change the path direction"
+            )));
+        }
+        if !matches!((&a.geometry, &b.geometry), (G::Line { .. }, G::Line { .. })) {
+            let (a, b) = names();
+            return Err(CadError::input(format!(
+                "{a} and {b} meet at a {}° turn, insert a short tangent line or round the joint",
+                dimension(turn.abs().to_degrees())
+            )));
+        }
+        if cuts.is_empty() {
+            cuts.resize(path.len(), [0.; 2]);
+        }
+        let tangent = (turn * 0.5).tan();
+        cuts[i - 1][1] = tangent;
+        cuts[j][0] = tangent;
+    }
+    Ok(cuts)
+}
+
 pub(super) fn check(
     path: &[Edge],
     closed: bool,
     reach: [f64; 2],
-    eps: f64,
+    tol: ferritecad_types::Tolerance,
     labels: &SketchLabels,
-) -> Result<()> {
+) -> Result<Vec<[f64; 2]>> {
+    let eps = tol.linear();
+    let cuts = mitres(path, closed, tol.angular(), labels)?;
     let mut boundary = Vec::new();
     for (edge, e) in path.iter().enumerate() {
         let mut parts = Vec::new();
@@ -208,7 +258,23 @@ pub(super) fn check(
             })
         };
         match &e.geometry {
-            G::Line { start, end } => add(Piece::Line(*start, *end))?,
+            G::Line { start, end } => {
+                if let Some([a, b]) = cuts.get(edge) {
+                    // Minimise the remaining length over the entire section.
+                    // Opposite turns can cancel at the same offset.
+                    let need = ((a + b) * reach[0]).max((a + b) * reach[1]);
+                    let have = length(delta(*end, *start));
+                    if have <= need + eps {
+                        return Err(CadError::input(format!(
+                            "{} is {} mm long, its corners need more than {} mm",
+                            labels.curve(e.label),
+                            dimension(have),
+                            dimension(need)
+                        )));
+                    }
+                }
+                add(Piece::Line(*start, *end))?;
+            }
             G::Arc {
                 center,
                 radius,
@@ -246,10 +312,27 @@ pub(super) fn check(
             });
         }
     }
+    // Caps already have their final positions. Trim or extend each line
+    // on the two offsets separately before comparing distant pieces.
+    if !cuts.is_empty() {
+        for side in &mut boundary[..2 * count] {
+            if let Piece::Line(a, b) = side.curve {
+                let direction = unit(delta(b, a));
+                let [p, q] = side.curve.ends(side.n);
+                let [start, end] = cuts[side.edge];
+                side.curve = Piece::Line(
+                    shift(p, direction, side.n * start),
+                    shift(q, direction, -side.n * end),
+                );
+                side.n = 0.;
+            }
+        }
+    }
     for (i, &a) in boundary.iter().enumerate() {
         for (j, &b) in boundary.iter().enumerate().skip(i + 1) {
-            // Adjacent pieces are strictly monotone in a common direction,
-            // and each cap is perpendicular to its adjacent tangents.
+            // Smooth neighbours have a common monotone projection.
+            // Mitred lines meet only at their joint. Caps are normal
+            // to the adjacent tangents.
             let adjacent = if j < 2 * count {
                 i / count == j / count && (j == i + 1 || closed && j - i == count - 1)
             } else if j == 2 * count {
@@ -259,12 +342,13 @@ pub(super) fn check(
             };
             if !adjacent && touches(a, b, eps, 0) {
                 return Err(CadError::input(format!(
-                    "{} and {} overlap within {eps} mm along the swept profile, separate the path sections",
+                    "{} and {} overlap within {eps} mm along the swept profile, \
+                     separate the path sections",
                     labels.curve(path[a.edge].label),
                     labels.curve(path[b.edge].label)
                 )));
             }
         }
     }
-    Ok(())
+    Ok(cuts)
 }
