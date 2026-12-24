@@ -109,5 +109,7 @@ pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels};
 #[cfg(test)]
 mod test_changes;
 
+mod combine;
+pub use combine::{Combine, consumed_bodies};
 mod keep_solids;
 pub use keep_solids::{KeepSelection, KeepSolids};

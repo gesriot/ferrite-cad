@@ -16,6 +16,8 @@ pub type ModelKey = (ObjectId, Option<ObjectId>, Option<ObjectId>);
 pub struct ModelNavigation {
     /// A picture pick takes precedence over its producer highlight until a tree click.
     pub picture: bool,
+    /// Display lines for the current selection, filled by the document owner.
+    pub readout: Option<Arc<str>>,
     pub selected: Option<ModelKey>,
     pub hovered: Option<ModelKey>,
     pub collapsed: HashSet<ModelKey>,
@@ -36,7 +38,9 @@ pub enum ModelEdit {
     Helix,
     /// Edit a saved Helix, including one that failed to build.
     EditHelix,
-    /// Show why the path sweep is read-only.
+    /// Show why a saved Combine is read-only.
+    EditCombine,
+    /// Edit a saved Sweep, including one that failed to build.
     EditSweep,
     /// Create an extrusion from the accepted sketch profile.
     Extrude,
@@ -82,6 +86,7 @@ impl ModelEdit {
             Self::Loft => "Loft…",
             Self::EditLoft => "Edit Loft…",
             Self::Helix => "Helix…",
+            Self::EditCombine => "Edit Combine…",
             Self::EditSweep => "Edit Sweep…",
             Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",
@@ -373,6 +378,10 @@ pub fn model_panel<C: Copy>(
                             }
                         }
                         if response.clicked() || response.secondary_clicked() {
+                            if navigation.picture || navigation.selected != Some(row.key) {
+                                navigation.readout = None;
+                                ui.ctx().request_repaint();
+                            }
                             navigation.selected = Some(row.key);
                             navigation.picture = false;
                         }

@@ -12,6 +12,8 @@ import tempfile
 RECIPES = [
  ('docs/holes.md', 'HOLE_RECIPE',
   {'no-solver': 'HOLE_OK ', 'solver': 'HOLE_OK ', 'stub': 'HOLE_NO_KERNEL '}),
+ ('docs/combine-bodies.md', 'COMBINE_RECIPE',
+  {'no-solver': 'COMBINE_OK ', 'solver': 'COMBINE_OK ', 'stub': 'COMBINE_NO_KERNEL '}),
  ('docs/sweep-path.md', 'PATH_RECIPE',
   {'no-solver': 'PATH_OK ', 'solver': 'PATH_OK ', 'stub': 'PATH_NO_KERNEL '}),
  ('docs/helix.md', 'HELIX_RECIPE',

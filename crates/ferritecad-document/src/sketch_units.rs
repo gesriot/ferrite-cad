@@ -28,6 +28,11 @@ impl From<&DocumentMeta> for SketchUnits {
 }
 
 impl SketchUnits {
+    /// Display length unit shared by the drawing and geometric measurements.
+    pub fn length_unit(self) -> Unit {
+        self.length
+    }
+
     pub fn length(self, mm: f64) -> String {
         format!(
             "{} {}",

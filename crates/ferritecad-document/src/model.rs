@@ -51,6 +51,7 @@ pub enum ObjectKind {
     Hole,
     /// Repetition of earlier tools or of the complete predecessor.
     Pattern,
+    Combine,
     KeepSolids,
 }
 
@@ -74,6 +75,7 @@ impl ObjectKind {
             Self::Draft => "feature.draft",
             Self::Pattern => "feature.pattern",
             Self::Shell => "feature.shell",
+            Self::Combine => "feature.combine",
             Self::KeepSolids => "feature.keep_solids",
         }
     }
@@ -98,6 +100,7 @@ impl ObjectKind {
             "feature.draft" => Some(Self::Draft),
             "feature.pattern" => Some(Self::Pattern),
             "feature.shell" => Some(Self::Shell),
+            "feature.combine" => Some(Self::Combine),
             "feature.keep_solids" => Some(Self::KeepSolids),
             _ => None,
         }
@@ -118,6 +121,7 @@ impl ObjectKind {
                 | Self::Draft
                 | Self::Pattern
                 | Self::Shell
+                | Self::Combine
                 | Self::KeepSolids
         )
     }
@@ -141,6 +145,7 @@ impl ObjectKind {
             Self::Draft => "Draft",
             Self::Pattern => "Pattern",
             Self::Shell => "Shell",
+            Self::Combine => "Combine",
             Self::KeepSolids => "KeepSolids",
         }
     }
@@ -1884,6 +1889,7 @@ pub enum ObjectPayload {
     Hole(crate::Hole),
     /// Repeated tools or a whole Body.
     Pattern(crate::Pattern),
+    Combine(crate::Combine),
     KeepSolids(crate::KeepSolids),
     /// A STEP file and the scene one reading of it produced.
     ImportedStep(ImportedStep),
@@ -1929,6 +1935,7 @@ impl ObjectPayload {
             | Self::Shell(_)
             | Self::KeepSolids(_)
             | Self::ImportedStep(_) => {}
+            Self::Combine(c) => references.extend(c.tools.iter().map(|id| (*id, R::ToolBody))),
         }
         references.extend(
             self.previous_feature()
@@ -1962,6 +1969,7 @@ impl ObjectPayload {
             Self::Draft(_) => ObjectKind::Draft.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
             Self::Shell(_) => ObjectKind::Shell.as_str(),
+            Self::Combine(_) => ObjectKind::Combine.as_str(),
             Self::KeepSolids(_) => ObjectKind::KeepSolids.as_str(),
             Self::ImportedStep(_) => ObjectKind::ImportedStep.as_str(),
         }
@@ -2008,6 +2016,7 @@ impl ObjectPayload {
             Self::Draft(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
             Self::Shell(v) => Envelope::encode(name, v)?,
+            Self::Combine(v) => Envelope::encode(name, v)?,
             Self::KeepSolids(v) => Envelope::encode(name, v)?,
             Self::ImportedStep(v) => Envelope::encode(name, v)?,
         };
@@ -2053,6 +2062,7 @@ impl ObjectPayload {
             ObjectKind::Draft => Self::Draft(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
             ObjectKind::Shell => Self::Shell(envelope.decode()?),
+            ObjectKind::Combine => Self::Combine(envelope.decode()?),
             ObjectKind::KeepSolids => Self::KeepSolids(envelope.decode()?),
             ObjectKind::ImportedStep => Self::ImportedStep(envelope.decode()?),
         };
@@ -2132,6 +2142,7 @@ impl ObjectPayload {
             }
             Self::DatumPlane(DatumPlane::Fixed { .. })
             | Self::Body(_)
+            | Self::Combine(_)
             | Self::KeepSolids(_)
             | Self::ImportedStep(_) => Ok(()),
         }
@@ -2245,6 +2256,7 @@ impl ObjectPayload {
             Self::Pattern(p) => p.structure(),
             Self::Shell(shell) => crate::entity_reference::validate_faces(&shell.faces),
             Self::ImportedStep(imported) => imported.validate(),
+            Self::Combine(c) => c.validate(),
             Self::KeepSolids(keep) => keep.selection.validate(),
         }
     }
@@ -2267,6 +2279,7 @@ impl ObjectPayload {
             Self::Hole(hole) => Some(hole.previous),
             Self::Pattern(p) => Some(p.previous),
             Self::Shell(shell) => Some(shell.previous),
+            Self::Combine(c) => Some(c.previous),
             Self::KeepSolids(keep) => Some(keep.previous),
             Self::Parameter(_)
             | Self::DatumPlane(_)

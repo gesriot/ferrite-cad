@@ -177,10 +177,13 @@ fn write_and_publish(
 /// without a tip or name. Presence promises neither geometry nor kernel support.
 /// Reads the caller's pinned document; never opens a path or builds geometry.
 pub fn stl_bodies(document: &Document) -> Result<Vec<StlBody>> {
-    Ok(document
-        .objects()?
+    let objects = document.objects()?;
+    let consumed = ferritecad_document::consumed_bodies(&objects);
+    Ok(objects
         .into_iter()
-        .filter(|object| matches!(object.payload, ObjectPayload::Body(_)))
+        .filter(|object| {
+            !consumed.contains(&object.id) && matches!(object.payload, ObjectPayload::Body(_))
+        })
         .map(|object| StlBody {
             id: object.id,
             name: object.name,

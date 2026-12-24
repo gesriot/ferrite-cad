@@ -47,6 +47,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetSuppressed { .. }
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
+            | EditChange::SetCombineTools { .. }
+            | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
             | EditChange::AddDatumPlane { .. }
             | EditChange::SetDatumFace { .. }
@@ -201,6 +203,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetSuppressed { .. }
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
+            | EditChange::SetCombineTools { .. }
+            | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
             | EditChange::AddDatumPlane { .. }
             | EditChange::SetDatumFace { .. }
@@ -328,6 +332,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetSuppressed { .. }
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
+                    | EditChange::SetCombineTools { .. }
+                    | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
                     | EditChange::AddDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
@@ -423,6 +429,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetSuppressed { .. }
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
+                    | EditChange::SetCombineTools { .. }
+                    | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
                     | EditChange::AddDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }

@@ -554,8 +554,13 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         answers.chosen.row_visibility = rows.visibility;
         answers.pointed_row = rows.hovered;
         ui.separator();
-        // Read-only, and the only place the choice is described.
-        ferritecad_ui::selection_inspector(ui, scene.described);
+        let nav = sections.model.as_ref().map(|(_, n)| &**n);
+        if let Some(readout) = nav.and_then(|n| n.readout.as_deref()) {
+            ui.label(readout);
+        }
+        if nav.is_none_or(|nav| nav.picture || nav.selected.is_none()) {
+            ferritecad_ui::selection_inspector(ui, scene.described);
+        }
         ui.separator();
         // What the rebuild behind this picture found out about the drawings it
         // was built from. Not an inspector and not part of the choice.

@@ -147,6 +147,14 @@ pub enum EditChange {
         slot: ExpressionSlot,
         source: String,
     },
+    SetCombineTools {
+        object: ObjectId,
+        tools: Vec<ObjectId>,
+    },
+    SetKeepTools {
+        object: ObjectId,
+        keep_tools: bool,
+    },
     SetKeepSelection {
         object: ObjectId,
         selection: crate::KeepSelection,
@@ -350,6 +358,11 @@ pub enum EditChange {
 /// A feature's stated inputs; the candidate Body supplies its predecessor.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FeatureAddition {
+    Combine {
+        tools: Vec<ObjectId>,
+        operation: crate::SolidOperation,
+        keep_tools: bool,
+    },
     KeepSolids {
         selection: crate::KeepSelection,
     },
@@ -429,6 +442,18 @@ pub enum FeatureAddition {
 impl FeatureAddition {
     pub fn payload(&self, previous: Option<ObjectId>) -> Result<ObjectPayload> {
         Ok(match self {
+            Self::Combine {
+                tools,
+                operation,
+                keep_tools,
+            } => ObjectPayload::Combine(crate::Combine {
+                previous: previous.ok_or_else(|| {
+                    CadError::input("Combine needs a target Body with a previous feature")
+                })?,
+                tools: tools.clone(),
+                operation: *operation,
+                keep_tools: *keep_tools,
+            }),
             Self::KeepSolids { selection } => ObjectPayload::KeepSolids(crate::KeepSolids {
                 previous: previous
                     .ok_or_else(|| CadError::input("KeepSolids needs a predecessor"))?,
@@ -576,6 +601,8 @@ impl EditChange {
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
+            | Self::SetCombineTools { .. }
+            | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
             | Self::AddDatumPlane { .. }
             | Self::SetDatumFace { .. }
@@ -634,6 +661,8 @@ impl EditChange {
             | Self::SetSuppressed { object, .. }
             | Self::SetRollback { object, .. }
             | Self::SetExpressionText { object, .. }
+            | Self::SetCombineTools { object, .. }
+            | Self::SetKeepTools { object, .. }
             | Self::SetKeepSelection { object, .. }
             | Self::AddDatumPlane { object, .. }
             | Self::SetDatumFace { object, .. }
@@ -712,6 +741,20 @@ impl EditChange {
                 };
                 crate::entity_reference::validate_kind(face, crate::EntityKind::Face)?;
                 *saved = *face;
+                return Ok(());
+            }
+            Self::SetCombineTools { tools, .. } => {
+                let ObjectPayload::Combine(c) = payload else {
+                    return Err(CadError::input("Tool list requires Combine"));
+                };
+                c.tools.clone_from(tools);
+                return Ok(());
+            }
+            Self::SetKeepTools { keep_tools, .. } => {
+                let ObjectPayload::Combine(c) = payload else {
+                    return Err(CadError::input("Keep tools requires Combine"));
+                };
+                c.keep_tools = *keep_tools;
                 return Ok(());
             }
             Self::SetKeepSelection { selection, .. } => {
@@ -895,11 +938,12 @@ impl EditChange {
                     ObjectPayload::Extrude(e) => e.operation = *operation,
                     ObjectPayload::Revolve(r) => r.operation = *operation,
                     ObjectPayload::Loft(loft) => loft.operation = *operation,
+                    ObjectPayload::Combine(c) => c.operation = *operation,
                     ObjectPayload::Sweep(h) => h.operation = *operation,
                     ObjectPayload::Helix(h) => h.operation = *operation,
                     _ => {
                         return Err(CadError::input(
-                            "operation belongs to an Extrude, Revolve, Loft, Sweep or Helix",
+                            "operation belongs to an Extrude, Revolve, Loft, Sweep, Helix or Combine",
                         ));
                     }
                 }
@@ -1050,7 +1094,9 @@ impl EditChange {
                     "an object addition must be applied to the document",
                 ));
             }
-            Self::SetKeepSelection { .. }
+            Self::SetCombineTools { .. }
+            | Self::SetKeepTools { .. }
+            | Self::SetKeepSelection { .. }
             | Self::SetDatumFace { .. }
             | Self::SetEdges { .. }
             | Self::SetFilletVariable { .. }
@@ -1215,7 +1261,8 @@ macro_rules! visit_slots {
                     }
                 }
             }
-            ObjectPayload::KeepSolids(_)
+            ObjectPayload::Combine(_)
+            | ObjectPayload::KeepSolids(_)
             | ObjectPayload::Loft(_)
             | ObjectPayload::Sweep(_)
             | ObjectPayload::DatumPlane(crate::DatumPlane::Fixed { .. })
@@ -1429,6 +1476,8 @@ impl Document {
                         change.apply(&mut object.payload).map_err(cannot_edit)?;
                     }
                     EditChange::SetExpressionText { .. }
+                    | EditChange::SetCombineTools { .. }
+                    | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::SetRegions { .. }

@@ -36,6 +36,11 @@ enum Command {
     ),
     Draw(Address, Target, CancelToken, Reply<LoadedScene>),
     Finish(Address, bool, Sender<()>),
+    Measure(
+        DocumentVersion,
+        ferritecad_eval::MeasureTarget,
+        Reply<ferritecad_eval::Measured>,
+    ),
     Stop,
 }
 
@@ -90,6 +95,7 @@ pub(crate) struct Port(Sender<Command>);
 #[derive(Debug)]
 pub(super) struct Owner {
     pub(super) port: Port,
+    pub(super) measurements: super::measurements::Cache,
     thread: Option<JoinHandle<()>>,
     #[cfg(test)]
     pub(crate) probe: Option<super::test_open::counting::SharedProbe>,
@@ -105,6 +111,18 @@ impl Drop for Owner {
 }
 
 impl Port {
+    pub(super) fn measure(
+        &self,
+        version: DocumentVersion,
+        target: ferritecad_eval::MeasureTarget,
+        reply: impl FnOnce(Result<ferritecad_eval::Measured>) + Send + 'static,
+    ) {
+        // Dropping an undeliverable Reply completes it with the same stopped error as an edit.
+        let _ = self
+            .0
+            .send(Command::Measure(version, target, Reply::new(reply)));
+    }
+
     pub(super) fn edit(
         &self,
         address: Address,
@@ -290,6 +308,15 @@ where
                         }
                         let _ = acknowledge.send(());
                     }
+                    Command::Measure(version, target, reply) => {
+                        let result = match &accepted_scene.edit_source {
+                            Some(source) if source.version == version => {
+                                evaluator.measure(target, source.sketch_units.length_unit())
+                            }
+                            _ => Err(CadError::input("the selection belongs to an older version")),
+                        };
+                        reply.send(result);
+                    }
                     Command::Stop => break,
                 }
             }
@@ -297,6 +324,7 @@ where
         .map_err(|error| CadError::io("starting document evaluation", error))?;
     let owner = Owner {
         port: Port(commands),
+        measurements: Default::default(),
         thread: Some(thread),
         #[cfg(test)]
         probe: None,
@@ -309,4 +337,69 @@ where
             owner: Some(owner),
         },
     ))
+}
+
+#[cfg(test)]
+mod measurement_tests {
+    use super::*;
+    use ferritecad_eval::MeasureTarget;
+    use ferritecad_types::{ContentHash, DocumentId, ObjectId};
+
+    #[test]
+    fn measurement_picks_coalesce_and_late_replies_do_not_cross_revisions() {
+        let ctx = egui::Context::default();
+        let (tx, rx) = mpsc::channel();
+        let port = Port(tx);
+        let mut cache = super::super::measurements::Cache::default();
+        let first = DocumentVersion {
+            document_id: DocumentId::new(),
+            content: ContentHash::of_bytes(b"plate"),
+        };
+        let second = DocumentVersion {
+            content: ContentHash::of_bytes(b"cut"),
+            ..first
+        };
+        let a = MeasureTarget {
+            body: ObjectId::new(),
+            entity: None,
+        };
+        let b = MeasureTarget {
+            body: ObjectId::new(),
+            entity: None,
+        };
+        let sent = |v, t| {
+            let Command::Measure(version, target, reply) = rx.try_recv().expect("one request")
+            else {
+                unreachable!()
+            };
+            assert_eq!((version, target), (v, t));
+            assert!(rx.try_recv().is_err());
+            reply
+        };
+        let waiting = "Measuring…";
+        for pick in [a, a, b, a, b] {
+            assert_eq!(&*cache.read(&port, first, pick, &ctx), waiting);
+        }
+        sent(first, a).send(Err(CadError::input("empty body")));
+        assert_eq!(&*cache.read(&port, first, b, &ctx), waiting);
+        let stale = sent(first, b);
+        for _ in 0..10 {
+            assert_eq!(
+                &*cache.read(&port, first, a, &ctx),
+                "Cannot measure: empty body"
+            );
+            assert!(rx.try_recv().is_err());
+        }
+        assert_eq!(&*cache.read(&port, second, b, &ctx), waiting);
+        let fresh = sent(second, b);
+        stale.send(Err(CadError::input("superseded")));
+        assert_eq!(&*cache.read(&port, second, b, &ctx), waiting);
+        fresh.send(Err(CadError::input("missing solid")));
+        assert_eq!(
+            &*cache.read(&port, second, b, &ctx),
+            "Cannot measure: missing solid"
+        );
+        assert_eq!(&*cache.read(&port, second, a, &ctx), waiting);
+        drop(sent(second, a));
+    }
 }

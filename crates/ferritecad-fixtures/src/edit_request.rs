@@ -154,6 +154,12 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRevolveExtent { object, extent } => json!({
             "kind":"set_revolve_extent", "object":object, "extent":turn_json(extent),
         }),
+        EditChange::SetCombineTools { object, tools } => {
+            json!({"kind":"set_combine_tools","object":object,"tools":tools})
+        }
+        EditChange::SetKeepTools { object, keep_tools } => {
+            json!({"kind":"set_keep_tools","object":object,"keep_tools":keep_tools})
+        }
         EditChange::SetKeepSelection { object, selection } => json!({
             "kind":"set_keep_selection", "object":object, "selection":keep_json(selection),
         }),
@@ -339,6 +345,11 @@ fn end_json(end: &ferritecad_document::EndCondition) -> Value {
 fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
     use ferritecad_document::FeatureAddition as F;
     match feature {
+        F::Combine {
+            tools,
+            operation,
+            keep_tools,
+        } => json!({"kind":"combine","tools":tools,"operation":operation,"keep_tools":keep_tools}),
         F::KeepSolids { selection } => json!({"kind":"keep_solids",
             "selection":keep_json(selection)}),
         F::Extrude {

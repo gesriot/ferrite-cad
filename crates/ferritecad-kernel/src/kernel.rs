@@ -146,6 +146,19 @@ pub trait GeometryKernel {
         context: &OperationContext,
     ) -> Result<OperationResult>;
 
+    /// Read properties from the shape geometry, in millimetres and their powers.
+    /// With no entity the target is the whole solid or compound.
+    fn measure(
+        &mut self,
+        shape: ShapeHandle,
+        entity: Option<SubShapeHandle>,
+    ) -> Result<crate::Measurement> {
+        let _ = (shape, entity);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not report geometric measurements",
+        ))
+    }
+
     /// Returns the model-space point of the exact named vertex.
     fn vertex_point(&mut self, vertex: SubShapeHandle) -> Result<ferritecad_types::Point3> {
         let _ = vertex;
@@ -249,6 +262,23 @@ pub trait GeometryKernel {
         request: &BooleanRequest,
         context: &OperationContext,
     ) -> Result<OperationResult>;
+
+    /// Combine the complete target with the union of the tool sets.
+    /// Preserve input provenance for every member in one history.
+    fn combine_bodies(
+        &mut self,
+        kind: crate::BooleanKind,
+        target: ShapeHandle,
+        tools: &[ShapeHandle],
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        if let [tool] = tools {
+            return self.boolean(&BooleanRequest::new(kind, target, *tool)?, context);
+        }
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not combine multiple tools",
+        ))
+    }
 
     /// Rounds the requested edges, retaining the complete valid result set.
     /// Full edge, vertex and neighbouring-face provenance is in `naming_history`.

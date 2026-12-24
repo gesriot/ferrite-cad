@@ -29,6 +29,7 @@
 
 use std::collections::BTreeMap;
 
+mod combine;
 mod helix;
 mod hole;
 mod live;
@@ -102,6 +103,7 @@ use crate::solve::SketchSolveReport;
 pub struct RebuildResult {
     statuses: BTreeMap<ObjectId, RebuildStatus>,
     degraded_bodies: Vec<DegradedBody>,
+    consumed: std::collections::BTreeSet<ObjectId>,
     shapes: BTreeMap<ObjectId, ShapeHandle>,
     profiles: BTreeMap<ObjectId, Profile>,
     profile_failures: BTreeMap<ObjectId, std::sync::Arc<CadError>>,
@@ -197,6 +199,9 @@ impl RebuildResult {
 
     /// The shape a feature or body resolved to.
     pub fn shape(&self, object: ObjectId) -> Option<ShapeHandle> {
+        if self.consumed.contains(&object) {
+            return None;
+        }
         self.shapes.get(&object).copied()
     }
 
@@ -365,8 +370,9 @@ fn run<K: GeometryKernel + ?Sized>(
     let graph = DocumentGraph::read(document)?;
     let plan = graph.plan_full()?;
 
-    let objects: BTreeMap<ObjectId, ObjectRecord> = document
-        .objects()?
+    let records = document.objects()?;
+    state.consumed = ferritecad_document::consumed_bodies(&records);
+    let objects: BTreeMap<ObjectId, ObjectRecord> = records
         .into_iter()
         .map(|object| (object.id, object))
         .collect();
@@ -560,6 +566,12 @@ fn run<K: GeometryKernel + ?Sized>(
             if let Some(previous) = object.payload.previous_feature()
                 && state.shape(previous).is_none()
             {
+                if let ObjectPayload::Combine(c) = &object.payload {
+                    return Err(CadError::input(format!(
+                        "{} has an empty target Body",
+                        combine::label(*id, c, &objects)
+                    )));
+                }
                 return Err(CadError::input(format!(
                     "feature {id} consumes {previous}, which has no solid result"
                 )));
@@ -848,6 +860,24 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.keys.insert(*id, key);
                 }
 
+                ObjectPayload::Combine(c) => {
+                    let inputs = combine::Inputs::resolve(
+                        *id,
+                        c,
+                        &objects,
+                        state,
+                        source.identity(kernel),
+                        &scoped,
+                    )?;
+                    let key = inputs.key;
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        inputs.apply(*id, c, &objects, state, kernel, &scoped)?;
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::KeepSolids(keep) => {
                     let witnesses = match &keep.selection {
                         ferritecad_document::KeepSelection::All => Vec::new(),

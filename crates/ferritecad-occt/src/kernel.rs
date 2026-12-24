@@ -68,6 +68,7 @@ impl OcctKernel {
         &mut self,
         request: &BooleanRequest,
         layout: Option<ferritecad_kernel::PatternLayout>,
+        body_tools: Option<&[ShapeHandle]>,
         context: &OperationContext,
     ) -> Result<OperationResult> {
         context.check_cancelled()?;
@@ -75,9 +76,17 @@ impl OcctKernel {
         let tool = self.raw(request.tool())?;
 
         context.progress().report(0.0);
-        let (raw, removed_volume) =
+        let (raw, removed_volume) = if let Some(handles) = body_tools {
+            let tools = handles
+                .iter()
+                .map(|&s| self.raw(s))
+                .collect::<Result<Vec<_>>>()?;
             self.session
-                .boolean(request.kind(), target, tool, layout, context.cancel())?;
+                .combine_bodies(request.kind(), target, &tools, context.cancel())?
+        } else {
+            self.session
+                .boolean(request.kind(), target, tool, layout, context.cancel())?
+        };
         context.progress().report(1.0);
 
         let shape = ShapeHandle::new(self.session_id, raw);
@@ -214,11 +223,6 @@ impl OcctKernel {
     /// or restored solid is the one that was requested.
     pub fn shape_stats(&mut self, shape: ShapeHandle) -> Result<(u64, f64)> {
         self.session.shape_stats(self.raw(shape)?)
-    }
-
-    /// Total area of a swept solid in square millimetres.
-    pub fn sweep_area(&mut self, shape: ShapeHandle) -> Result<f64> {
-        self.session.sweep_area(self.raw(shape)?)
     }
 
     /// The analytic surface one named face lies on.
@@ -975,6 +979,50 @@ impl GeometryKernel for OcctKernel {
         assembled
     }
 
+    fn measure(
+        &mut self,
+        shape: ShapeHandle,
+        entity: Option<SubShapeHandle>,
+    ) -> Result<ferritecad_kernel::Measurement> {
+        use ferritecad_kernel::Measurement;
+        let raw = self.raw(shape)?;
+        if let Some(part) = entity {
+            if part.shape() != shape {
+                return Err(CadError::input(
+                    "the measured entity belongs to a different shape",
+                ));
+            }
+            if part.kind() == SubShapeKind::Vertex {
+                let p = self.vertex_point(part)?;
+                return Ok(Measurement::Vertex {
+                    point: [p.x, p.y, p.z],
+                });
+            }
+        }
+        let props = self.session.properties(raw, entity)?;
+        let radius = (props.radius > 0.).then_some(props.radius);
+        Ok(match entity {
+            None if props.solids == 0 => return Err(CadError::input("the body contains no solid")),
+            None => Measurement::Body {
+                dimensions: props.dimensions,
+                volume: props.volume,
+                area: props.area,
+                solids: props.solids,
+                cavities: props.cavities,
+                cavity_volume: props.cavity_volume,
+            },
+            Some(part) if part.kind() == SubShapeKind::Face => Measurement::Face {
+                surface: props.surface()?,
+                area: props.area,
+                radius,
+            },
+            Some(_) => Measurement::Edge {
+                length: props.length,
+                radius,
+            },
+        })
+    }
+
     fn vertex_point(&mut self, vertex: SubShapeHandle) -> Result<ferritecad_types::Point3> {
         if vertex.kind() != SubShapeKind::Vertex {
             return Err(CadError::input("a vertex point requires a vertex"));
@@ -1137,7 +1185,24 @@ impl GeometryKernel for OcctKernel {
         request: &BooleanRequest,
         context: &OperationContext,
     ) -> Result<OperationResult> {
-        self.combine(request, None, context)
+        self.combine(request, None, None, context)
+    }
+    fn combine_bodies(
+        &mut self,
+        kind: ferritecad_kernel::BooleanKind,
+        target: ShapeHandle,
+        tools: &[ShapeHandle],
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let first = *tools
+            .first()
+            .ok_or_else(|| CadError::input("Combine requires a tool"))?;
+        self.combine(
+            &BooleanRequest::new(kind, target, first)?,
+            None,
+            Some(tools),
+            context,
+        )
     }
     fn pattern(
         &mut self,
@@ -1145,7 +1210,7 @@ impl GeometryKernel for OcctKernel {
         layout: ferritecad_kernel::PatternLayout,
         context: &OperationContext,
     ) -> Result<OperationResult> {
-        self.combine(request, Some(layout), context)
+        self.combine(request, Some(layout), None, context)
     }
 
     fn draft_faces(

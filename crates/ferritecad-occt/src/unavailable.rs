@@ -39,10 +39,6 @@ impl OcctKernel {
         match self.0 {}
     }
 
-    pub fn sweep_area(&mut self, _shape: ShapeHandle) -> Result<f64> {
-        match self.0 {}
-    }
-
     pub fn face_surface(&mut self, _face: SubShapeHandle) -> Result<FaceSurface> {
         match self.0 {}
     }

@@ -22,7 +22,14 @@ pub(super) fn prepare<P, R>(
         words.vertices.iter().map(topology_name).collect();
     // One answer for both sides of the choice: the row a list marks and
     // the facts an inspector shows come from the same resolution.
-    let (definitions, chosen_row) = scene.view(&words.identities, snapshot);
+    let (mut definitions, chosen_row) = scene.view(&words.identities, snapshot);
+    if let Some(source) = &scene.edit_source {
+        for (row, entry) in definitions.iter_mut().zip(&scene.catalogue) {
+            if let (Selected::Body { name, .. }, SceneItem::Body(id)) = (row, &entry.item) {
+                *name = Some(source.object_name(*id));
+            }
+        }
+    }
     // What each row can offer about whether it is drawn, and which rows
     // are not being drawn: one answer, read from the same visibility the
     // renderer reads, so a row marked hidden and a definition missing from
@@ -34,14 +41,12 @@ pub(super) fn prepare<P, R>(
     // opened again.
     let solve_words = solve_words_of(&scene.sketch_solves);
     let solves = solved_sketches(&solve_words);
-    let described = inspected(
+    let described = inspect(
         &scene.selection,
-        &scene.catalogue,
-        &words.identities,
+        chosen_row.and_then(|i| definitions.get(i).copied()),
         &face_names,
         &edge_names,
         &vertex_names,
-        snapshot,
     );
 
     frame(workspace::Scene {
@@ -156,6 +161,48 @@ pub(super) fn paint(
     queue.submit(Some(encoder.finish()));
 
     free_textures(textures, |id| egui_renderer.free_texture(id));
+}
+
+/// What the read-only inspector shows about what is chosen.
+///
+/// One resolution for both halves of the interface: the row a list marks and
+/// the facts shown beside it come from the same selection, so they cannot
+/// describe different things. A chosen face, edge or vertex is described as
+/// that exact kind; a definition is described as the definition it is.
+pub(super) fn inspect<'a>(
+    selection: &Selection,
+    row: Option<Selected<'a>>,
+    faces: &'a [ferritecad_ui::TopologyName<'a>],
+    edges: &'a [ferritecad_ui::TopologyName<'a>],
+    vertices: &'a [ferritecad_ui::TopologyName<'a>],
+) -> Option<Selected<'a>> {
+    let described = row?;
+    match (selection, described) {
+        (Selection::Face(_), Selected::Body { name, object }) => Some(Selected::Face {
+            name,
+            object,
+            names: faces,
+        }),
+        // An edge, on the same terms and for the same reason: only a native
+        // body has durable edge names, so an edge of an imported definition is
+        // never chosen as an edge and never reaches here.
+        (Selection::Edge(_), Selected::Body { name, object }) => Some(Selected::Edge {
+            name,
+            object,
+            names: edges,
+        }),
+        // A corner, on the same terms and for the same reason: only a native
+        // body has durable corner names, so a corner of an imported definition
+        // is never chosen as a corner and never reaches here.
+        (Selection::Vertex(_), Selected::Body { name, object }) => Some(Selected::Vertex {
+            name,
+            object,
+            names: vertices,
+        }),
+        // An imported definition has no durable face names, so a face of one
+        // is never chosen as a face and never reaches here.
+        (_, described) => Some(described),
+    }
 }
 
 #[cfg(test)]

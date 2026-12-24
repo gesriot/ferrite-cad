@@ -110,6 +110,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
             }
         }),
         Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
+        Some(ObjectPayload::Combine(_)) => out.push(ModelEdit::EditCombine),
         Some(ObjectPayload::Sweep(_)) => out.push(ModelEdit::EditSweep),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::KeepSolids(_)) => out.push(ModelEdit::EditKeepSolids),
@@ -160,6 +161,7 @@ fn open_editor(
 ) -> bool {
     let id = asked.row.0;
     match asked.edit {
+        ModelEdit::EditCombine => false,
         ModelEdit::Sketch => creates
             .sketch
             .viewport
@@ -482,6 +484,9 @@ impl Command {
             .find(|o| o.id == row.id.0)
             .ok_or("This object is no longer in the document.")?;
         match self {
+            Self::Edit(ModelEdit::EditCombine) => {
+                return Err("Use the command line to edit Combine.".into());
+            }
             Self::Edit(edit) => {
                 if matches!(
                     edit,
@@ -585,6 +590,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditExtrude
                     | ModelEdit::EditRevolve
                     | ModelEdit::EditLoft
+                    | ModelEdit::EditCombine
                     | ModelEdit::EditSweep
                     | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
