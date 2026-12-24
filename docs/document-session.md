@@ -62,9 +62,11 @@ For what closing a dirty document asks, see [close a tab](unfinished-work.md#clo
 
 ## Export or edit a copy
 
-STL and FBX use the accepted working snapshot, including unsaved edits. Camera position,
-visibility and unfinished form fields do not change the output. FBX includes definitions
-and placements; STL takes one native Body, identified by UUID when several are available.
+STEP, STL and FBX use the accepted working snapshot, including unsaved edits.
+Camera position, visibility and unfinished form fields do not change the output.
+[STEP](import-export.md#export-step) writes shown Bodies and imported assemblies as
+exact geometry. FBX includes definitions and placements. STL takes one native Body,
+identified by UUID when several are available.
 STL reports the Body, triangle count and byte size. Its default deflections are
 0.01 mm and 0.5 radians. FBX reports nodes, geometries, materials and bytes. If
 a definition has no exportable geometry, the FBX report identifies the omitted

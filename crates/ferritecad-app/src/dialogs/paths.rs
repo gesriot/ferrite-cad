@@ -11,7 +11,7 @@ const OFFER: &str = "No file chosen. If no file chooser appeared, type a path in
 pub(crate) enum Task {
     Open,
     SaveAs(Option<sessions::Continuation>),
-    Fbx,
+    Model(exports::ModelFormat),
     Stl(exports::StlIntent),
 }
 
@@ -20,7 +20,8 @@ impl Task {
         match self {
             Self::Open => Action::Open,
             Self::SaveAs(_) => Action::SaveAs,
-            Self::Fbx => Action::ExportFbx,
+            Self::Model(exports::ModelFormat::Fbx) => Action::ExportFbx,
+            Self::Model(exports::ModelFormat::Step) => Action::ExportStep,
             Self::Stl(_) => Action::ExportStl,
         }
     }
@@ -173,7 +174,8 @@ impl App {
         let Some(live) = &self.live else { return false };
         let action = task.action();
         let (kind, extension) = match action {
-            Action::ExportFbx => ("FBX", crate::FBX_EXTENSION),
+            Action::ExportFbx => ("FBX", exports::ModelFormat::Fbx.extension()),
+            Action::ExportStep => ("STEP", exports::ModelFormat::Step.extension()),
             Action::ExportStl => ("Binary STL", "stl"),
             _ => (
                 "FerriteCAD document",
@@ -214,7 +216,7 @@ impl App {
             Task::SaveAs(after) => {
                 return self.start_save(ferritecad_jobs::SaveTarget::As(path), after);
             }
-            Task::Fbx => self.export_to(Some(path)),
+            Task::Model(format) => self.export_to(format, Some(path)),
             Task::Stl(intent) => {
                 exports::begin_stl_export(
                     &mut self.exports,
@@ -275,7 +277,16 @@ mod tests {
         for (task, path, label) in [
             (Task::Open, "/tmp/", "Open"),
             (Task::SaveAs(None), "/tmp/Untitled.fcad", "Save As"),
-            (Task::Fbx, "/tmp/Plate.fbx", "Export FBX"),
+            (
+                Task::Model(exports::ModelFormat::Fbx),
+                "/tmp/Plate.fbx",
+                "Export FBX",
+            ),
+            (
+                Task::Model(exports::ModelFormat::Step),
+                "/tmp/Plate.step",
+                "Export STEP",
+            ),
         ] {
             let mut dialogs = Dialogs::default();
             let mut input = ViewportInput::new();

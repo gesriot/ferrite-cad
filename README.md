@@ -2,8 +2,8 @@
 
 FerriteCAD is a local parametric mechanical CAD application, with no cloud or
 account. This early application provides sketch and solid modelling, a command
-line with STEP import, and STL/FBX export. The `.fcad` format is not stable; a
-document from another build may not open.
+line with STEP import and export, and STL and FBX export. The `.fcad` format
+is not stable. A document from another build may not open.
 
 [Documentation site](https://gesriot.github.io/ferrite-cad/)
 

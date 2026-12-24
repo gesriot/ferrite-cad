@@ -20,6 +20,61 @@ use std::path::{Path, PathBuf};
 
 use ferritecad_types::{CadError, ObjectId, Result};
 
+pub(crate) fn check_export_paths(
+    source: &Path,
+    destination: &Path,
+    existing: Existing<'_>,
+    same: &str,
+) -> Result<()> {
+    refuse_source_as_destination(source, destination, same)?;
+    if let Existing::Keep { advice } = existing
+        && path_entry_exists(destination)?
+    {
+        return Err(CadError::input(format!(
+            "{} already exists; {advice}",
+            destination.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Publish a complete in-memory export only after checking cancellation
+/// and source aliases again at the final boundary.
+pub(crate) fn publish_bytes(
+    source: &Path,
+    destination: &Path,
+    existing: Existing<'_>,
+    same: &str,
+    bytes: &[u8],
+    context: &ferritecad_kernel::OperationContext,
+) -> Result<()> {
+    use std::io::Write;
+    context.check_cancelled()?;
+    let temporary = Temporary::beside(destination)?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(temporary.path())
+        .map_err(|e| CadError::io(format!("creating {}", temporary.path().display()), e))?;
+    for chunk in bytes.chunks(1 << 20) {
+        context.check_cancelled()?;
+        file.write_all(chunk)
+            .map_err(|e| CadError::io(format!("writing {}", temporary.path().display()), e))?;
+    }
+    file.sync_all()
+        .map_err(|e| CadError::io(format!("syncing {}", temporary.path().display()), e))?;
+    drop(file);
+    context.progress().report(0.95);
+    // A destination may have become an alias since the initial request, even
+    // if replacement was confirmed. Cancellation is checked at the last seam.
+    refuse_source_as_destination(source, destination, same)?;
+    context.check_cancelled()?;
+    temporary.publish(destination, existing)?;
+    context.progress().report(1.0);
+    // Publication completed: a late cancellation cannot retract that fact.
+    Ok(())
+}
+
 /// What to do about anything already at a destination.
 ///
 /// Not a `bool`. The two interfaces that publish files offer replacement in

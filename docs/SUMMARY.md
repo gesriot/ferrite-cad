@@ -77,6 +77,7 @@
   - [39. Join an open spline to a line or arc](decisions/0039-spline-tangent.md)
   - [40. Sweep along a planar path](decisions/0040-sweep-path.md)
   - [41. Combine bodies](decisions/0041-combine-bodies.md)
+  - [42. Export exact geometry to STEP](decisions/0042-step-export.md)
   - [43. Projected edges](decisions/0043-projected-edges.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)

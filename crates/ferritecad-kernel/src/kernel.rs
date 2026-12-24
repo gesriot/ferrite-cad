@@ -31,6 +31,20 @@ pub fn archive_error_fraction(fresh: f64, restored: f64, scale: f64) -> f64 {
     (restored - fresh).abs() / scale / ARCHIVE_RELATIVE_TOLERANCE
 }
 
+/// A cold rebuild's visible native products and verified STEP sources.
+/// Handles live until the writer returns. Coordinates in the session are mm.
+#[derive(Debug)]
+pub struct StepModel<'a> {
+    /// One display name and one shape per product, including compound shapes.
+    pub bodies: Vec<(ShapeHandle, String)>,
+    /// Each import keeps its own definitions, occurrences and colours.
+    pub sources: Vec<Vec<u8>>,
+    /// The length unit to declare in the file.
+    pub unit: ferritecad_types::Unit,
+    /// Saved UTC modification time of the exported version.
+    pub modified_at: &'a str,
+}
+
 /// The operations FerriteCAD needs from a geometry kernel.
 ///
 /// A trait rather than a concrete type for one reason: the OCCT adapter cannot
@@ -145,6 +159,14 @@ pub trait GeometryKernel {
         request: &ExtrudeRequest,
         context: &OperationContext,
     ) -> Result<OperationResult>;
+
+    /// Encode a complete STEP exchange file without touching the filesystem.
+    fn write_step(&mut self, model: &StepModel<'_>) -> Result<Vec<u8>> {
+        let _ = model;
+        Err(ferritecad_types::CadError::unsupported(
+            "STEP writing is unavailable",
+        ))
+    }
 
     /// Read properties from the shape geometry, in millimetres and their powers.
     /// With no entity the target is the whole solid or compound.
