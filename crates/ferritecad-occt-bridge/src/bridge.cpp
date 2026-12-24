@@ -56,6 +56,7 @@
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <GeomConvert_CurveToAnaCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_SurfaceOfRevolution.hxx>
@@ -1900,6 +1901,15 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
                        cancel, cancel_context, out_shape, out_error);
 }
 
+// A loft keeps its straight sides as splines. The curve stays inside the
+// hull of its poles, so poles on one line leave no other shape.
+static bool straight(const BRepAdaptor_Curve &curve) {
+  if (curve.GetType() == GeomAbs_Line) return true;
+  if (curve.GetType() != GeomAbs_BSplineCurve) return false;
+  double deviation;
+  return GeomConvert_CurveToAnaCurve::IsLinear(curve.BSpline()->Poles(), 1.e-9, deviation);
+}
+
 FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
     uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
@@ -1918,7 +1928,7 @@ FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
       circle.Axis().Direction().Coord(data[3], data[4], data[5]);
       data[6] = circle.Radius();
       data[7] = curve.LastParameter() - curve.FirstParameter();
-    } else if (curve.GetType() == GeomAbs_Line) {
+    } else if (straight(curve)) {
       std::fill_n(data, 8, 0.);
     } else {
       write_error(error, "only straight and circular edges can be projected");

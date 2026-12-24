@@ -331,7 +331,12 @@ impl Curve {
             curve_id: c.id,
             label: label.to_owned(),
             construction: c.construction,
-            projection:c.projection.as_ref().map(|p|serde_json::json!({"result":p.result,"entity":super::reference_json(&p.entity)})),
+            projection: c.projection.as_ref().map(|p| {
+                serde_json::json!({
+                    "result": p.result,
+                    "entity": super::reference_json(&p.entity),
+                })
+            }),
             geometry: match c.geometry {
                 SketchGeometry::Spline {
                     ref points, closed, ..

@@ -153,7 +153,7 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
             && document
                 .objects()?
                 .iter()
-                .any(|o| matches!(&o.payload,ObjectPayload::Sketch(s) if s.has_projections()))
+                .any(|o| matches!(&o.payload, ObjectPayload::Sketch(s) if s.has_projections()))
         {
             previous = checked_rebuild(&document, kernel, context, None)?
                 .1

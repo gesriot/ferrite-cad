@@ -10,6 +10,7 @@ use ferritecad_kernel::{OperationContext, SubShapeKind as Kind};
 use ferritecad_occt::OcctKernel;
 use ferritecad_types::{Result, StableEntityId as Id};
 use projection_model::*;
+use std::f64::consts::PI;
 
 fn ready(solver: bool) -> bool {
     ferritecad_fixtures::native_dependencies(&[
@@ -211,6 +212,70 @@ fn projections_are_rigid_in_the_solver() -> Result<()> {
         assert_eq!(report.degrees_of_freedom(), dof);
         assert_eq!(solved.curves[0], s.curves[0]);
         assert_ne!(solved.curves[1], s.curves[1]);
+    }
+
+    // Real coordinates carry rounding. The pins of an arc must not state
+    // its radius twice, or a line tangent at its end contradicts them.
+    for (n, turn) in [1.8, -4.6, PI, -PI]
+        .into_iter()
+        .cycle()
+        .take(40)
+        .enumerate()
+    {
+        let k = n as f64;
+        let center = point(383.7217111 + 17.31 * k, -90.4371 - 7.77 * k);
+        let radius = 3.217 + 1.13 * k;
+        let from = 0.37 + 0.61 * k;
+        let arc = G::Arc {
+            center,
+            radius,
+            start_angle: from,
+            end_angle: from + turn,
+        };
+        let end = point(
+            center.x + radius * (from + turn).cos(),
+            center.y + radius * (from + turn).sin(),
+        );
+        let s = Sketch {
+            plane: id(1),
+            curves: vec![
+                SketchCurve {
+                    id: fixed,
+                    construction: true,
+                    projection: Some(Box::new(Projection {
+                        result: id(13),
+                        entity: entity(Kind::Edge),
+                    })),
+                    geometry: arc,
+                },
+                SketchCurve {
+                    id: mobile,
+                    construction: true,
+                    projection: None,
+                    geometry: G::Line {
+                        start: point(end.x + 0.1, end.y - 0.2),
+                        end: point(
+                            2. * end.x - center.x + end.y - center.y,
+                            2. * end.y - center.y - end.x + center.x,
+                        ),
+                    },
+                },
+            ],
+            constraints: vec![rule(Rule::Tangent(SketchTangency::Ends {
+                a: SketchPointRef::new(fixed, At::End),
+                b: SketchPointRef::new(mobile, At::Start),
+            }))],
+        };
+        let (solved, report) = solve_sketch(&s, id(30))?.expect("solved drawing");
+        assert_eq!(report.degrees_of_freedom(), 1, "{n}");
+        assert!(report.redundant().is_empty(), "{n}");
+        assert_eq!(solved.curves[0], s.curves[0]);
+        let G::Line { start, end: tip } = solved.curves[1].geometry else {
+            unreachable!()
+        };
+        assert!((start.x - end.x).hypot(start.y - end.y) < 1e-7, "{n}");
+        let along = (tip.x - start.x) * (end.x - center.x) + (tip.y - start.y) * (end.y - center.y);
+        assert!(along.abs() < 1e-6 * radius, "{n}: {along}");
     }
     b.release_all(&mut k);
     Ok(())
@@ -817,6 +882,89 @@ fn a_spline_edge_is_never_substituted_with_its_chord() -> Result<()> {
         .to_string();
     for word in ["Guide 31", "Extrude", "spline"] {
         assert!(err.contains(word), "{err}");
+    }
+    b.release_all(&mut k);
+    Ok(())
+}
+
+#[test]
+fn straight_sides_of_a_loft_project_as_lines() -> Result<()> {
+    if !ready(false) {
+        return Ok(());
+    }
+    let tmp = tempfile::tempdir()?;
+    let ctx = OperationContext::default();
+    let mut k = OcctKernel::new()?;
+    let mut d = base(&tmp.path().join("loft.fcad"))?;
+    let section = |n: usize, plane, min, max| -> Result<EditChange> {
+        let mut sketch = rectangle(id(plane), min, max)?;
+        for (i, c) in sketch.curves.iter_mut().enumerate() {
+            c.id = cid(100 * n + i);
+        }
+        Ok(EditChange::AddSketch {
+            object: id(n),
+            name: None,
+            sketch,
+        })
+    };
+    d.write_changes(&[
+        fixed(2, Transform::from_translation(Vec3::new(0., 0., 20.25)?)?),
+        section(11, 1, [0., 0.], [20.5, 10.])?,
+        section(12, 2, [3.125, 2.], [15., 9.])?,
+        EditChange::AddBody {
+            object: id(10),
+            name: None,
+            feature_object: id(13),
+            feature_name: None,
+            feature: FeatureAddition::Loft {
+                profiles: vec![id(11), id(12)],
+                ruled: false,
+                operation: NewBody,
+            },
+        },
+        sketch(31, 1),
+    ])?;
+    let b = rebuild_cold(&d, &mut k, &ctx)?;
+    assert!(b.all_built(), "{:?}", b.report());
+    let labels = ObjectLabels::new(&d.objects()?);
+    let edges = b.topology().features[&id(13)]
+        .topology
+        .entities(Kind::Edge)
+        .collect::<Vec<_>>();
+    let mut lengths = Vec::new();
+    for edge in edges {
+        let G::Line { start, end } = b.project_curve(
+            &mut k,
+            id(31),
+            b.plane(id(1)).expect("XY"),
+            link(&b, 13, edge),
+            &labels,
+            ctx.tolerance(),
+        )?
+        else {
+            unreachable!()
+        };
+        lengths.push((end.x - start.x).hypot(end.y - start.y));
+    }
+    let mut expected = vec![
+        20.5,
+        20.5,
+        10.,
+        10.,
+        11.875,
+        11.875,
+        7.,
+        7.,
+        3.125_f64.hypot(2.),
+        5.5_f64.hypot(2.),
+        3.125_f64.hypot(1.),
+        5.5_f64.hypot(1.),
+    ];
+    lengths.sort_by(f64::total_cmp);
+    expected.sort_by(f64::total_cmp);
+    assert_eq!(lengths.len(), expected.len());
+    for (actual, expected) in lengths.into_iter().zip(expected) {
+        close(actual, expected);
     }
     b.release_all(&mut k);
     Ok(())

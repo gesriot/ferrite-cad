@@ -636,6 +636,34 @@ impl Translation {
         // so reports name only actual rules in the document.
         for curve in sketch.curves.iter().filter(|c| c.projection.is_some()) {
             for selector in stored_points(&curve.geometry) {
+                // The centre and start already give an arc its radius. A third
+                // fixed point states that radius again, and with the rounding
+                // of real coordinates the two can disagree.
+                if let SketchGeometry::Arc {
+                    start_angle,
+                    end_angle,
+                    ..
+                } = curve.geometry
+                    && selector == SketchPointSelector::End
+                {
+                    let ray = |to| {
+                        let at = |s| translation.point_of[&SketchPointRef::new(curve.id, s)];
+                        (at(SketchPointSelector::Center), at(to))
+                    };
+                    let (sin, cos) = (end_angle - start_angle).sin_cos();
+                    let angle = sin.atan2(cos);
+                    translation.pin(solver::Constraint::DirectedAngle {
+                        a: ray(SketchPointSelector::Start),
+                        b: ray(SketchPointSelector::End),
+                        // Half a turn has one canonical sign.
+                        angle: if angle <= -std::f64::consts::PI {
+                            std::f64::consts::PI
+                        } else {
+                            angle
+                        },
+                    });
+                    continue;
+                }
                 let at = stored_coordinate(&curve.geometry, selector)
                     .ok_or_else(|| CadError::constraint("The projected point is unavailable"))?;
                 let point = translation.point_of[&SketchPointRef::new(curve.id, selector)];

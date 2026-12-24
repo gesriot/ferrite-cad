@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 43. Projected edges and vertices
 
-**Status** proposed.
+**Status** accepted.
 
 ## Decision
 
@@ -38,15 +38,20 @@ Use the native centre, radius, normal and parameter span of a circular
 edge. Require parallel planes within angular tolerance. A shared seam
 vertex gives a full circle. For an arc, reverse the sign of the span for
 opposite normals and again for exchanged ends. Retain the full span to
-distinguish major and minor arcs. Reject other curves.
+distinguish major and minor arcs. OCCT stores the straight sides of a
+loft as splines. Read one as a segment if all its poles lie within
+1e-9 mm of one line. Reject other curves.
 
 Resolve links before solving. The same drawing feeds presentation,
 profile conversion, downstream names and geometry. For a constrained
 drawing the translation to solver terms fixes each projected point,
-both endpoints of a line, the centre of a circle, and the centre and
-ends of an arc. A circle also needs a radius equation. The arc's points
-already determine its radius. These temporary equations carry private
-tags and never enter stored constraints or diagnostics as user rules.
+both endpoints of a line and the centre of a circle, which also needs a
+radius equation. For an arc fix the centre and the start, then the
+directed angle between its two radii. Fixing the end as well would state
+the radius twice, and the rounding of real coordinates turns that into a
+contradiction as soon as a rule uses that end. These temporary equations
+carry private tags and never enter stored constraints or diagnostics as
+user rules.
 Keep the exact projection when applying the solution. Unconstrained
 sketches still work without a solver.
 
