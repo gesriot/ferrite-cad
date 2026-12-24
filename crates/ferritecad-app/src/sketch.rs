@@ -21,6 +21,7 @@ pub(crate) struct Editor {
     pub(crate) preview: Preview,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
+    pub(crate) combine: crate::combine::Editor,
     pub(crate) holes: crate::holes::Editor,
     /// Sweep drafts share saved-object ownership, tab parking and publication.
     pub(crate) sweeps: crate::sweeps::Editor,
@@ -50,6 +51,7 @@ impl Editor {
         self.holes.set_apply(available);
         self.sweeps.set_apply(available);
         self.shells.set_apply(available);
+        self.combine.can_apply = available;
         self.patterns.set_apply(available);
     }
 
@@ -60,6 +62,7 @@ impl Editor {
             .or_else(|| self.holes.take_request())
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
+            .or_else(|| self.combine.pending.take())
             .or_else(|| self.patterns.take_request())
             .or_else(|| self.rename.as_mut()?.pending.take())
     }
@@ -138,6 +141,7 @@ impl Editor {
             || self.holes.active()
             || self.sweeps.active()
             || self.shells.active()
+            || self.combine.active()
             || self.patterns.active()
     }
     /// A captured sketch-mode handle holds window transitions
@@ -180,6 +184,10 @@ impl Editor {
             }
             return;
         }
+        if self.combine.active() {
+            self.combine.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
         if self.shells.active() {
             self.shells.draw(ui, running, outcome, &mut self.preview);
             return;
@@ -216,7 +224,7 @@ impl Editor {
 /// Only the active tab's form submits a preview.
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
-    pub(crate) limit: Option<ferritecad_document::EditChange>,
+    pub(crate) limit: Vec<ferritecad_document::EditChange>,
     off: bool,
     initial_status: Option<String>,
     pub(crate) feedback: crate::sessions::preview::Feedback,

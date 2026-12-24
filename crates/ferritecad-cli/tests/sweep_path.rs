@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#[path = "sweep_path/corners.rs"]
+mod corners;
 #[path = "support/document_edit.rs"]
 mod document_edit;
 #[path = "../../ferritecad-fixtures/tests/support/path_model.rs"]
@@ -157,42 +159,41 @@ fn slot_and_boss_on_a_plate() -> Result<()> {
     if !available() {
         return Ok(());
     }
-    let tmp = tempfile::tempdir()?;
-    let path = |x: &str| tmp.path().join(format!("{x}.fcad"));
-    let mut doc = base(
-        &path("base"),
-        square(0.)?,
-        quarter(10.),
-        Transform::IDENTITY,
-    )?;
-    let plate = rectangle(id(21), [-20., -5.], [5., 20.])?;
-    doc.write_changes(&[
-        sketch(50, plate),
-        EditChange::AddBody {
-            object: id(2),
-            name: None,
-            feature_object: id(3),
-            feature_name: None,
-            feature: extrusion(id(50), NewBody, 5.)?,
-        },
-    ])?;
-    doc.close()?;
-    // XZ plate occupies -5 <= y <= 0. Exactly half the section is inside.
-    let half = 2. * 10. * Q;
-    let block = 25. * 25. * 5.;
-    edit(&path("base"), &path("cut"), &[sweep(Cut, false)], 0);
-    check(&path("cut"), block - half)?;
-    for (op, file, v) in [(Add, "add", block + half), (Intersect, "common", half)] {
-        edit(
-            &path("cut"),
-            &path(file),
-            &[EditChange::SetOperation {
-                object: id(7),
-                operation: op,
-            }],
-            0,
-        );
-        check(&path(file), v)?;
+    for (spine, half) in [
+        (quarter(10.), 2. * 10. * Q),
+        (polyline(&[[0., 0.], [0., 10.], [-10., 10.]]), 40.),
+    ] {
+        let tmp = tempfile::tempdir()?;
+        let path = |x: &str| tmp.path().join(format!("{x}.fcad"));
+        let mut doc = base(&path("base"), square(0.)?, spine, Transform::IDENTITY)?;
+        let plate = rectangle(id(21), [-20., -5.], [5., 20.])?;
+        doc.write_changes(&[
+            sketch(50, plate),
+            EditChange::AddBody {
+                object: id(2),
+                name: None,
+                feature_object: id(3),
+                feature_name: None,
+                feature: extrusion(id(50), NewBody, 5.)?,
+            },
+        ])?;
+        doc.close()?;
+        // XZ plate occupies -5 <= y <= 0. Exactly half the section is inside.
+        let block = 25. * 25. * 5.;
+        edit(&path("base"), &path("cut"), &[sweep(Cut, false)], 0);
+        check(&path("cut"), block - half)?;
+        for (op, file, v) in [(Add, "add", block + half), (Intersect, "common", half)] {
+            edit(
+                &path("cut"),
+                &path(file),
+                &[EditChange::SetOperation {
+                    object: id(7),
+                    operation: op,
+                }],
+                0,
+            );
+            check(&path(file), v)?;
+        }
     }
     Ok(())
 }
@@ -225,8 +226,8 @@ fn refuse_bad_paths_without_writing_an_output() -> Result<()> {
         (square(0.)?, chain(vec![]), "0 path curves"),
         (
             square(0.)?,
-            chain(vec![a.clone(), line(11, [0., 20.], [10., 20.])]),
-            "Tangent",
+            chain(vec![a.clone(), line(11, [0., 20.], [0., 10.])]),
+            "180°",
         ),
         (
             square(0.)?,

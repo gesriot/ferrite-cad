@@ -81,7 +81,17 @@ pub fn sketch(n: usize, s: Sketch) -> EditChange {
     }
 }
 pub fn base(path: &Path, section: Sketch, spine: Sketch, placement: Transform) -> Result<Document> {
-    let mut doc = Document::create_with(path, Unit::Millimeter, Unit::Degree)?;
+    base_with_unit(path, section, spine, placement, Unit::Millimeter)
+}
+
+pub fn base_with_unit(
+    path: &Path,
+    section: Sketch,
+    spine: Sketch,
+    placement: Transform,
+    unit: Unit,
+) -> Result<Document> {
+    let mut doc = Document::create_with(path, unit, Unit::Degree)?;
     let xz = Transform::from_rows([[1., 0., 0., 0.], [0., 0., -1., 0.], [0., 1., 0., 0.]])?;
     doc.write_changes(&[
         EditChange::AddDatumPlane {
@@ -125,4 +135,24 @@ pub fn sweep(operation: SolidOperation, reversed: bool) -> EditChange {
             feature,
         }
     }
+}
+
+pub fn polyline(points: &[[f64; 2]]) -> Sketch {
+    chain(
+        points
+            .windows(2)
+            .enumerate()
+            .map(|(i, p)| line(10 + i, p[0], p[1]))
+            .collect(),
+    )
+}
+
+pub fn frame(width: f64, height: f64) -> Sketch {
+    polyline(&[
+        [0., 0.],
+        [0., height],
+        [-width, height],
+        [-width, 0.],
+        [0., 0.],
+    ])
 }

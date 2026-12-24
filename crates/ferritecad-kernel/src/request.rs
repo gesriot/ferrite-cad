@@ -4,7 +4,7 @@ use ferritecad_types::{CadError, CanonicalHasher, Result, normalize_f64};
 use crate::handle::{ShapeHandle, SubShapeHandle};
 use crate::profile::Profile;
 
-/// A section and an ordered, tangent path in another sketch.
+/// A section and an ordered path in another sketch.
 #[derive(Debug, Clone)]
 pub struct SweepPathRequest {
     pub profile: Profile,
@@ -13,6 +13,10 @@ pub struct SweepPathRequest {
     /// Support plane IDs qualify the section and path roots.
     pub planes: [ferritecad_types::ObjectId; 2],
     pub closed: bool,
+    /// Signed half-angle tangents at the start and end of each run,
+    /// empty for a smooth path. Derived from the geometry and tolerance
+    /// already in the key.
+    pub mitres: Vec<[f64; 2]>,
     pub reversed: bool,
 }
 

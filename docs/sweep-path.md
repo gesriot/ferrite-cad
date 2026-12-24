@@ -11,7 +11,8 @@ about the path.
    matters. A section offset toward a bend travels a shorter distance.
 2. In another sketch draw a continuous path of lines, arcs and splines.
    Make guides construction geometry. Use two tangent arcs for a full
-   circle. Apply **Tangent** at a joint to keep it smooth during edits.
+   circle. Two lines can meet at a sharp corner. Where either
+   curve is an arc or a spline, use **Tangent** to make the joint smooth.
 3. Put a path end on the profile plane. The path must leave the plane at
    right angles. For a closed path, put a joint there, or the first
    point of a closed spline.
@@ -22,7 +23,7 @@ about the path.
 
 ## In the window
 
-1. Select the closed section sketch in the tree and choose **Sweep…**.
+1. Select the closed section sketch in the tree and choose **Profiles** → **Sweep…**.
    **Path** is active first. Click the path in the tree or on a line in
    the view, or choose its name from the list.
 2. **Section** is blue and **Path** is orange. Point to a row to see its
@@ -32,11 +33,27 @@ about the path.
    check the target body. Choose **Reverse** to use the other direction
    on a closed path or the other eligible end of an open path.
 4. Check **Preview**. If a bend is too tight, try a smaller section or
-   choose a wider bend. If the path has a corner, use a smooth path.
+   choose a wider bend. If the inside of a corner runs out of room,
+   lengthen the straight run or move the section outward.
    Choose **Apply** to commit one step, or **Cancel** to discard it.
 5. To change a saved feature, including one that failed to build, choose
    **Edit Sweep…** on the operation. The body stays fixed. **Undo**
    restores the previous choices.
+
+### Make a rectangular frame
+
+1. On XY draw a 2 × 2 mm square centred at the origin. Finish the sketch.
+2. On XZ draw a rectangle from (0, 0) to (−60, 40) mm. Its first
+   upright leaves the section at right angles. Finish the sketch.
+3. Select the square, choose **Sweep…**, pick the rectangle as **Path**
+   and keep **New body**. In **Preview** check the four mitred corners
+   and the open centre. Choose **Apply**. The frame has 16 faces and a
+   volume of 800 mm³.
+
+A mitre divides the turn equally between the two sides. At a 90° turn
+each side loses the distance from the path to the inside edge. A run
+between two such turns needs room for both cuts. Move the square 2 mm
+toward negative X to make a smaller frame on the same path (736 mm³).
 
 ## Edit requests
 
@@ -67,7 +84,9 @@ of the section projected into the path plane. Local X then Y break a
 tie. Reverse starts at the other end. With just one eligible end, a
 request to reverse is refused. On a closed chain the nearest eligible
 joint is the seam. Travel starts along the profile normal. Reverse
-changes direction at the same seam.
+changes direction at the same seam only if the other side also
+leaves at right angles. At the corner of the frame above, only the
+upright qualifies.
 
 Use `inspect --json` or `rebuild --cold --json` to read `sweeps`.
 Each side is named by its section curve and path curve. Changing
@@ -77,6 +96,7 @@ dimensions or reordering the curves keeps those names.
 
 Set `FERRITECAD` to the CLI executable. This example starts in XY,
 travels 10 mm along Z and bends through a quarter turn of radius 10 mm.
+The second edit builds the rectangular frame from the same empty file.
 
 ```python
 # PATH_RECIPE
@@ -140,5 +160,21 @@ with tempfile.TemporaryDirectory() as work:
     cold = run("rebuild", result, "--cold")["result"]
     assert cold["sweeps"] == [row] and not cold["rebuild"]["failed"]
     assert cold["feature_results"] == [{"feature_id": uid(6), "solid_count": 1}]
+    def rectangle(x, y, u, v):
+        corners = [point(x,y), point(x,v), point(u,v), point(u,y), point(x,y)]
+        return [{"kind": "line", "start": a, "end": b}
+                for a, b in zip(corners, corners[1:])]
+
+    changes[2] = sketch(3, 1, rectangle(-1,-1,1,1))
+    changes[3] = sketch(4, 2, rectangle(0,0,-60,40))
+    request.write_text(json.dumps({"request_version": 1, "changes": changes}))
+    frame = root / "frame.fcad"
+    reply = run("edit", start, "--expect-version", version, "--request",
+                request, "--output", frame)
+    assert "error" not in reply, reply
+    rebuilt = run("rebuild", frame, "--cold")["result"]
+    assert rebuilt["feature_results"] == [{"feature_id": uid(6), "solid_count": 1}]
+    body, = rebuilt["measurements"]["bodies"]
+    assert abs(body["properties"]["volume"] - 800) < 1e-7
     print("PATH_OK quarter bend, one solid")
 ```

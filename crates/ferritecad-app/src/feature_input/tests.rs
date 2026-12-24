@@ -29,16 +29,17 @@ pub(crate) fn start(
             tx.send((id, reply)).expect("receiver");
         },
     );
-    assert!(
-        w.creates
-            .sketch
-            .input_picker()
-            .expect("form")
-            .blocked
-            .as_ref()
-            .is_some_and(|s| s.contains("Preparing"))
-    );
+    assert!(blocked(w).is_some_and(|s| s.contains("Preparing")));
     rx
+}
+
+fn blocked(w: &mut Window) -> Option<&str> {
+    let editor = &mut w.creates.sketch;
+    if editor.combine.active() {
+        editor.combine.blocked.as_deref()
+    } else {
+        editor.input_picker().expect("form").blocked.as_deref()
+    }
 }
 
 pub(crate) fn ready(renderer: &mut Renderer, w: &mut Window, scene: &Scene) -> Input {
@@ -51,8 +52,7 @@ pub(crate) fn ready(renderer: &mut Renderer, w: &mut Window, scene: &Scene) -> I
     input.sync(&mut w.creates.sketch, &mut w.sessions, scene, |_, _| {
         panic!("second job")
     });
-    let picker = w.creates.sketch.input_picker().expect("draft");
-    assert_eq!(picker.blocked, None);
+    assert_eq!(blocked(w), None);
     let model = input.scene(scene);
     assert_eq!(
         w.sessions

@@ -7,7 +7,7 @@ transition from a square opening to a round one.
 
 ## In the window
 
-Select the first sketch in **Model** and press **Loft…**. Click another
+Select the first sketch in **Model** and press **Profiles** → **Loft…**. Click another
 sketch in the tree or use **Add section…**. With only one sketch in
 the document you can start without selecting it. To draw sections on
 parallel planes, set **Offset (mm)** when starting each new sketch.

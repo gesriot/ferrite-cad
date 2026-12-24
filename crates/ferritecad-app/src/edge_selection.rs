@@ -86,6 +86,10 @@ pub(crate) fn update(
     add: [bool; 2],
 ) {
     editor.keep_solids.update(scene, sessions, keep_ready);
+    editor.combine.bind(
+        &scene.catalogue,
+        scene.hovered.definition(scene.prepared.snapshot()),
+    );
     if let Some(picker) = editor.picker()
         && picker.blocked.is_none()
     {

@@ -161,7 +161,7 @@ fn open_editor(
 ) -> bool {
     let id = asked.row.0;
     match asked.edit {
-        ModelEdit::EditCombine => false,
+        ModelEdit::EditCombine => creates.sketch.combine.edit(path, source, id),
         ModelEdit::Sketch => creates
             .sketch
             .viewport
@@ -484,9 +484,6 @@ impl Command {
             .find(|o| o.id == row.id.0)
             .ok_or("This object is no longer in the document.")?;
         match self {
-            Self::Edit(ModelEdit::EditCombine) => {
-                return Err("Use the command line to edit Combine.".into());
-            }
             Self::Edit(edit) => {
                 if matches!(
                     edit,
@@ -814,8 +811,13 @@ impl crate::App {
             }
             return;
         }
+        let combining = self.creates.sketch.combine.active();
+        if combining && (context || !can_pick) {
+            return;
+        }
         let picker = self.creates.sketch.picker();
-        if (live.preview.is_some() || live.feature_input.active()) && (context || picker.is_none())
+        if (live.preview.is_some() || live.feature_input.active())
+            && (context || (!combining && picker.is_none()))
         {
             return;
         }
@@ -838,6 +840,17 @@ impl crate::App {
                 return;
             }
         };
+        if combining {
+            let scene = live.feature_input.scene(&live.scene);
+            let snapshot = scene.prepared.snapshot();
+            let selection =
+                crate::selection_at(hit, snapshot, &scene.faces, &scene.edges, &scene.vertices);
+            if let Some(i) = selection.owning_definition(snapshot) {
+                self.creates.sketch.combine.click(i);
+                self.input.request_redraw();
+            }
+            return;
+        }
         if live.feature_input.active() {
             // Input identities must never become an accepted tree selection.
             if can_pick && let Some(picker) = picker {

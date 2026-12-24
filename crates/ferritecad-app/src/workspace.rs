@@ -370,6 +370,20 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         return;
     };
     let source = view.scene.edit_source;
+    if !view.sections.sketch.combine.active()
+        && let (Some(source), Some((id, None, None))) = (source, navigation.selected)
+    {
+        for &(owner, feature) in source.consumers.links(id) {
+            if ui
+                .link(format!("Consumed by {}", source.object_name(feature)))
+                .clicked()
+            {
+                commands::select_row(source, navigation, (feature, Some(owner), None));
+                navigation.picture = false;
+                navigation.readout = None;
+            }
+        }
+    }
     let rows = model_rows(source);
     answers.chosen.model = ferritecad_ui::model_panel(
         ui,
@@ -379,6 +393,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         |row| {
             if !view.sections.creating {
                 view.sections.sketch.sweeps.choose_sketch(row.0);
+                view.sections.sketch.combine.choose(row.0);
             }
         },
         |key| {
@@ -387,6 +402,10 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 .unwrap_or_default()
         },
     );
+    view.sections
+        .sketch
+        .combine
+        .hover(navigation.hovered.map(|r| r.0));
     view.sections
         .sketch
         .sweeps
@@ -453,10 +472,7 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
         sections.sketch.draw(ui, running, outcome);
-        answers.editing_input = sections
-            .sketch
-            .input_picker()
-            .is_some_and(|picker| picker.target.is_some());
+        answers.editing_input = sections.sketch.input_target().is_some();
         answers.preview = sections
             .sketch
             .take_preview(!running && !sections.closing_form);

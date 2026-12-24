@@ -249,6 +249,15 @@ fn native_add_variable_fillet_and_refuse_two_edges_like_cli() -> Result<()> {
 
 #[test]
 fn native_saved_fillet_switches_ends_and_modes_like_cli() -> Result<()> {
+    check_saved(false)
+}
+
+#[test]
+fn consumed_fillet_picks_original_vertices_and_matches_cli() -> Result<()> {
+    check_saved(true)
+}
+
+fn check_saved(consumed: bool) -> Result<()> {
     if !native() {
         return Ok(());
     }
@@ -264,6 +273,9 @@ fn native_saved_fillet_switches_ends_and_modes_like_cli() -> Result<()> {
         return Ok(());
     };
     doc.write_changes(&[add(edge, 1., None)])?;
+    if consumed {
+        crate::combine::tests::consume(&mut doc, id(1), id(2))?;
+    }
     doc.close()?;
     let mut w = open(&path, Drawn::Native);
     for (i, endpoint, radii) in [
@@ -282,6 +294,9 @@ fn native_saved_fillet_switches_ends_and_modes_like_cli() -> Result<()> {
             );
             let input = crate::feature_input::tests::ready(&mut renderer, &mut w, &accepted);
             let scene = input.scene(&accepted);
+            if consumed {
+                assert_eq!(crate::combine::tests::visible(scene), [id(2)]);
+            }
             let picture = scene.prepared.snapshot();
             let corner=(0..picture.vertex_count()).filter_map(|n|picture.vertex_of(0,n)).find(|&v|
                 matches!(scene.vertices.of(v,picture),[m] if m.digest==vertex.meaning.digest)

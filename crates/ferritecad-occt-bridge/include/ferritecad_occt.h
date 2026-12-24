@@ -319,11 +319,13 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
     FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /* Two planes and two edge counts in section, path order. Each segment
- * array includes its own trailing spline pole records in the total count. */
+ * array includes its own trailing spline pole records in the total count.
+ * mitres is null for a smooth path, otherwise two signed half-angle
+ * tangents per path edge, in start and end order. */
 FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *planes,
     const FcOcctSegment *section, size_t section_count, const FcOcctSegment *path,
-    size_t path_count, const size_t *lengths, int32_t closed, FcOcctCancelFn cancel,
-    void *cancel_context, uint64_t *out_shape, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+    size_t path_count, const size_t *lengths, int32_t closed, const double *mitres,
+    FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /* Sweep one closed wire. The axis and initial spine point are in model space.
  * Reverse negates both the angular and axial displacement. */
