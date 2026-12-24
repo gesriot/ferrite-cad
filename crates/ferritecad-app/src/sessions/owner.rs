@@ -25,6 +25,10 @@ impl<T> Drop for Reply<T> {
     }
 }
 
+type Inspection = Box<
+    dyn FnOnce(&ferritecad_eval::RebuildResult, &mut dyn ferritecad_kernel::GeometryKernel) + Send,
+>;
+
 enum Command {
     Edit(
         Address,
@@ -41,6 +45,7 @@ enum Command {
         ferritecad_eval::MeasureTarget,
         Reply<ferritecad_eval::Measured>,
     ),
+    Inspect(DocumentVersion, Inspection),
     Stop,
 }
 
@@ -111,6 +116,27 @@ impl Drop for Owner {
 }
 
 impl Port {
+    /// Dropping a queued read (including a stale version) completes its reply.
+    pub(crate) fn inspect<T: 'static>(
+        &self,
+        version: DocumentVersion,
+        read: impl FnOnce(
+            &ferritecad_eval::RebuildResult,
+            &mut dyn ferritecad_kernel::GeometryKernel,
+        ) -> Result<T>
+        + Send
+        + 'static,
+        reply: impl FnOnce(Result<T>) + Send + 'static,
+    ) {
+        let reply = Reply::new(reply);
+        let _ = self.0.send(Command::Inspect(
+            version,
+            Box::new(move |model, kernel| {
+                reply.send(read(model, kernel));
+            }),
+        ));
+    }
+
     pub(super) fn measure(
         &self,
         version: DocumentVersion,
@@ -307,6 +333,16 @@ where
                             }
                         }
                         let _ = acknowledge.send(());
+                    }
+                    Command::Inspect(version, read) => {
+                        if let Some(source) = &accepted_scene.edit_source
+                            && source.version == version
+                        {
+                            let _ = evaluator.inspect(|model, kernel| {
+                                read(model, kernel);
+                                Ok(())
+                            });
+                        }
                     }
                     Command::Measure(version, target, reply) => {
                         let result = match &accepted_scene.edit_source {

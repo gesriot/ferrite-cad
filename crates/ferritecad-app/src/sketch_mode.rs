@@ -11,6 +11,7 @@ mod offset;
 mod paint;
 mod point_line;
 mod prediction;
+mod projections;
 mod rules;
 mod shapes;
 mod snapping;
@@ -35,6 +36,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
+    links: projections::Links,
     draft: Option<Draft>,
     source: PathBuf,
     version: Option<DocumentVersion>,
@@ -56,6 +58,12 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn projection_panel(&self) -> bool {
+        self.draft.as_ref().is_some_and(|draft| {
+            draft.tool == Tool::Project || draft.state.curves.iter().any(|c| c.projection.is_some())
+        })
+    }
+
     pub(crate) fn draw_details(&self, ui: &mut egui::Ui) {
         let Some(draft) = &self.draft else { return };
         let state = &draft.state;
@@ -208,6 +216,7 @@ impl Editor {
         draft.units = source.sketch_units;
         let version = source.version;
         *self = Self {
+            links: projections::Links::new(source, &draft),
             draft: Some(draft),
             source: path.to_path_buf(),
             version: Some(version),
@@ -217,6 +226,7 @@ impl Editor {
     }
 
     pub(crate) fn history(&mut self, undo: bool) {
+        self.links.interrupt();
         self.offset_tool.reset();
         self.status.clear();
         self.highlight = None;
@@ -361,6 +371,7 @@ impl Editor {
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
+        let linked = self.projection_panel();
         let Some(draft) = &mut self.draft else {
             return;
         };
@@ -375,7 +386,9 @@ impl Editor {
             drag::cancel(&mut self.gesture, draft);
             self.snapping.held = None;
         }
-        let panel_enabled = !running && self.gesture.is_none();
+        let waiting = self.links.busy();
+        let panel_enabled = !running && self.gesture.is_none() && !waiting;
+        let mut ready = false;
         ui.add_enabled_ui(panel_enabled, |ui| {
             if draft.original.is_none() {
                 ui.add_enabled_ui(
@@ -401,6 +414,7 @@ impl Editor {
                     Tool::Trim,
                     Tool::Extend,
                     Tool::Offset,
+                    Tool::Project,
                 ] {
                     if matches!(tool, Tool::Trim | Tool::Extend | Tool::Offset)
                         && draft.selected_spline()
@@ -421,6 +435,10 @@ impl Editor {
                         .selectable_value(&mut draft.tool, tool, tool.label())
                         .changed()
                     {
+                        self.links.interrupt();
+                        self.hovered = None;
+                        self.snapped = None;
+                        self.cursor = None;
                         self.highlight = None;
                         self.offset_tool.reset();
                         self.status.clear();
@@ -450,7 +468,12 @@ impl Editor {
                         }
                     });
             });
-            let placing = if draft.tool == Tool::Spline {
+            let lost = self.links.panel(ui, draft);
+            let placing = if draft.tool == Tool::Project {
+                self.value_field = None;
+                self.rectangle_fields = None;
+                false
+            } else if draft.tool == Tool::Spline {
                 self.rectangle_fields = None;
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);
@@ -471,7 +494,32 @@ impl Editor {
                 false
             };
             ui.horizontal(|ui| {
-                ui.checkbox(&mut draft.construction, "Construction");
+                if draft.tool == Tool::Project {
+                    let picked = draft
+                        .state
+                        .selected
+                        .last()
+                        .and_then(|s| s.whole())
+                        .and_then(|id| {
+                            draft
+                                .state
+                                .curves
+                                .iter()
+                                .find(|c| c.id == id && c.projection.is_some())
+                        });
+                    let mut construction = picked.is_none_or(|c| c.construction);
+                    if ui
+                        .add_enabled(
+                            picked.is_some(),
+                            egui::Checkbox::new(&mut construction, "Construction"),
+                        )
+                        .changed()
+                    {
+                        draft.toggle();
+                    }
+                } else {
+                    ui.checkbox(&mut draft.construction, "Construction");
+                }
                 if ui.button("Look at sketch").clicked() {
                     self.look = true;
                 }
@@ -502,6 +550,7 @@ impl Editor {
                     .clicked()
                 {
                     self.offset_tool.reset();
+                    self.links.interrupt();
                     draft.delete();
                 }
                 if let Some(label) = draft.spline_insert_label() {
@@ -514,12 +563,13 @@ impl Editor {
                     {
                         draft.edit_spline_point(true);
                     }
-                } else if ui
-                    .add_enabled(
-                        draft.state.selected.iter().any(|s| s.whole().is_some()),
-                        button("Construction", 88.),
-                    )
-                    .clicked()
+                } else if draft.tool != Tool::Project
+                    && ui
+                        .add_enabled(
+                            draft.state.selected.iter().any(|s| s.whole().is_some()),
+                            button("Construction", 88.),
+                        )
+                        .clicked()
                 {
                     self.offset_tool.reset();
                     draft.toggle();
@@ -533,6 +583,7 @@ impl Editor {
                 {
                     self.offset_tool.reset();
                     self.status.clear();
+                    self.links.interrupt();
                     draft.history(true);
                 }
                 if ui
@@ -545,6 +596,7 @@ impl Editor {
                 {
                     self.offset_tool.reset();
                     self.status.clear();
+                    self.links.interrupt();
                     draft.history(false);
                 }
             });
@@ -557,6 +609,7 @@ impl Editor {
                         self.status.clear();
                         draft.message.clear();
                     } else {
+                        self.links.interrupt();
                         draft.escape();
                     }
                 }
@@ -567,6 +620,7 @@ impl Editor {
                 {
                     self.highlight = None;
                     self.offset_tool.reset();
+                    self.links.interrupt();
                     draft.delete();
                 }
             }
@@ -604,12 +658,16 @@ impl Editor {
                     ui.label(format!("Removes {constraints} {noun} of deleted curves."));
                 }
             }
+            ready = !lost && !placing && !self.links.replacing();
+        });
+        ui.add_enabled_ui(!running && self.gesture.is_none(), |ui| {
             ui.horizontal(|ui| {
                 finish = ui
                     .add_enabled(
                         self.can_apply
+                            && !waiting
+                            && ready
                             && (draft.original.is_some() || draft.distance().is_ok())
-                            && !placing
                             && !matches!(draft.pending, Some(Pending::Arc { .. })),
                         egui::Button::new("Finish"),
                     )
@@ -617,16 +675,31 @@ impl Editor {
                 cancel = ui.button("Cancel").clicked();
             });
         });
+        if waiting {
+            ui.label("Reading model geometry…");
+            if !self.links.recovering
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                self.links.interrupt();
+                draft.escape();
+            }
+        }
         if let Some(p) = self.cursor {
             ui.label(format!("{:.6}, {:.6} mm", p.x, p.y));
         }
         if !matches!(draft.tool, Tool::Trim | Tool::Extend | Tool::Offset) {
-            if let Some(message) = draft.other_message() {
+            if let Some(message) = draft.other_message()
+                && (!linked || !message.is_empty())
+            {
                 ui.label(message);
             }
-            ui.label(&self.status);
+            if !linked || !self.status.is_empty() {
+                ui.label(&self.status);
+            }
         }
-        outcome.draw(ui, "");
+        if !linked || !outcome.text.is_empty() || outcome.details.is_some() {
+            outcome.draw(ui, "");
+        }
         if finish {
             let changes = match draft.changes() {
                 Ok(changes) => changes,
