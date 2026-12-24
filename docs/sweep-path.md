@@ -23,7 +23,7 @@ about the path.
 
 ## In the window
 
-1. Select the closed section sketch in the tree and choose **Sweep…**.
+1. Select the closed section sketch in the tree and choose **Profiles** → **Sweep…**.
    **Path** is active first. Click the path in the tree or on a line in
    the view, or choose its name from the list.
 2. **Section** is blue and **Path** is orange. Point to a row to see its

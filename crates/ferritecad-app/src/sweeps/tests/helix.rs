@@ -12,6 +12,7 @@ fn new_helix(path: &Path, case: &str) -> Result<(Window, Ui)> {
     let mut w = open(path, Drawn::Native);
     let mut ui = Ui::new(&mut w);
     w.tabs.model_navigation(w.sessions.tab()).selected = Some((id(10), None, None));
+    ui.press(&mut w, "Profiles", false);
     assert_eq!(ui.press(&mut w, "Helix…", false).tool_refusal, None);
     Ok((w, ui))
 }

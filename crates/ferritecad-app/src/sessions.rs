@@ -2707,6 +2707,28 @@ pub(crate) mod tests {
         let alias = sessions.logical_path().expect("logical").to_path_buf();
         let working = sessions.export_path().expect("an open document exports");
         assert_ne!(Some(working.as_path()), sessions.logical_path());
+        // The STEP header includes the modification time. Compare the exact
+        // accepted snapshot, not a separate edit with a different timestamp.
+        let version = sessions.export_source().expect("private snapshot");
+        assert_eq!(working, version.path());
+        let step = root.join("unsaved.step");
+        let peer_step = root.join("snapshot.step");
+        crate::exports::run_step_export(version.path(), &step, false, &OperationContext::default())
+            .expect("STEP from the active tab");
+        cli(&[
+            "export-step".as_ref(),
+            version.path().as_os_str(),
+            "-o".as_ref(),
+            peer_step.as_os_str(),
+        ]);
+        let written = std::fs::read(&step).expect("published STEP");
+        assert!(written == std::fs::read(&peer_step).expect("CLI STEP"));
+        crate::exports::run_step_export(source, &step, true, &OperationContext::default())
+            .expect("saved STEP");
+        assert!(written != std::fs::read(&step).expect("old model"));
+        assert_eq!(std::fs::read(source).expect("source"), original);
+        assert!(sessions.dirty());
+        drop(version);
         let (stl, fbx) = export_bytes(&working, &alias, root, "unsaved");
         assert_eq!(stl, peer_stl, "the unsaved STL is not the edited model");
         assert_eq!(fbx, peer_fbx, "the unsaved FBX is not the edited model");

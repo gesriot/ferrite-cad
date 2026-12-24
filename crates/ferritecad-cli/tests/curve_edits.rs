@@ -301,3 +301,6 @@ fn set_construction_rejects_unknown_fields() {
         "construction":true
     }));
 }
+
+#[path = "support/step_roundtrip.rs"]
+mod step_roundtrip;

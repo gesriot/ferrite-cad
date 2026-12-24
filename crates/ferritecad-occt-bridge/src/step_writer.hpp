@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "shape_session.hpp"
+#include <APIHeaderSection_MakeHeader.hxx>
+#include <Message.hxx>
+#include <STEPCAFControl_Reader.hxx>
+#include <STEPCAFControl_Writer.hxx>
+#include <StepData_StepModel.hxx>
+#include <StepRepr_NextAssemblyUsageOccurrence.hxx>
+#include <StepRepr_RepresentationContext.hxx>
+#include <StepVisual_MechanicalDesignGeometricPresentationRepresentation.hxx>
+#include <TDataStd_Name.hxx>
+#include <TDocStd_Document.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
+#include <algorithm>
+#include <mutex>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
+namespace ferritecad {
+// Readers and writers share XDE and the default messenger. Keep transfer
+// and document teardown under one lock. Progress output would corrupt JSON.
+static std::mutex &step_mutex() {
+  static std::mutex lock;
+  static std::once_flag quiet;
+  std::call_once(quiet, [] { Message::DefaultMessenger()->ChangePrinters().Clear(); });
+  return lock;
+}
+
+static UnitsMethods_LengthUnit step_unit(const std::string &unit) {
+  if (unit == "mm") return UnitsMethods_LengthUnit_Millimeter;
+  if (unit == "cm") return UnitsMethods_LengthUnit_Centimeter;
+  if (unit == "m") return UnitsMethods_LengthUnit_Meter;
+  if (unit == "in") return UnitsMethods_LengthUnit_Inch;
+  if (unit == "ft") return UnitsMethods_LengthUnit_Foot;
+  throw std::runtime_error("unknown STEP length unit");
+}
+
+// STEPCAF registers presentation roots by iterating a shape hash map.
+// Revisit them in geometry order, following references so a shared style
+// is numbered once, under the first product that uses it.
+static void stabilise_entities(const Handle(StepData_StepModel) &model) {
+  using Presentation = StepVisual_MechanicalDesignGeometricPresentationRepresentation;
+  std::vector<std::pair<int, Handle(Presentation)>> roots;
+  int first = 0;
+  int ordinal = 0;
+  for (int i = 1; i <= model->NbEntities(); ++i) {
+    // The default occurrence ID counts uses across the entire process.
+    // Give each file its own sequence, without changing occurrence names.
+    const auto usage = Handle(StepRepr_NextAssemblyUsageOccurrence)::DownCast(model->Value(i));
+    if (!usage.IsNull()) {
+      usage->SetId(new TCollection_HAsciiString(std::to_string(++ordinal).c_str()));
+    }
+    const auto root = Handle(Presentation)::DownCast(model->Value(i));
+    if (root.IsNull()) continue;
+    if (!first) first = i;
+    roots.emplace_back(model->Number(root->ContextOfItems()), root);
+  }
+  if (roots.size() < 2) return;
+  std::sort(roots.begin(), roots.end(),
+            [](const auto &a, const auto &b) { return a.first < b.first; });
+
+  std::vector<Handle(Standard_Transient)> entities;
+  for (int i = 1; i <= model->NbEntities(); ++i) entities.push_back(model->Value(i));
+  model->ClearEntities();
+  for (int i = 1; i < first; ++i) model->AddEntity(entities[i - 1]);
+  for (const auto &root : roots) model->AddWithRefs(root.second);
+  for (const auto &entity : entities)
+    if (!model->Number(entity)) model->AddEntity(entity);
+}
+
+static std::vector<uint8_t> write_step(const FcOcctSession &session,
+                                       const FcOcctStepProduct *products, size_t count,
+                                       const FcOcctStepSource *sources, size_t imports,
+                                       const char *unit, const char *timestamp, const char *system) {
+  // The document is private to this transfer. Registering it with the
+  // application would keep a reference beyond this call.
+  Handle(TDocStd_Document) doc = new TDocStd_Document("BinXCAF");
+  for (size_t i = 0; i < imports; ++i) {
+    const auto &source = sources[i];
+    if (!source.bytes || !source.length) throw std::runtime_error("empty STEP input");
+    std::istringstream input(
+        std::string(reinterpret_cast<const char *>(source.bytes), source.length));
+    STEPCAFControl_Reader reader;
+    if (reader.ReadStream("memory", input) != IFSelect_RetDone || !reader.Transfer(doc))
+      throw std::runtime_error("could not transfer the stored STEP assembly");
+  }
+  const auto shapes = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+  for (size_t i = 0; i < count; ++i) {
+    const auto &part = products[i];
+    const auto found = session.shapes.find(part.shape);
+    if (found == session.shapes.end() || !part.name)
+      throw std::runtime_error("the STEP product has no live shape or name");
+    // Never let XDE split a compound into an assembly of anonymous solids.
+    const auto label = shapes->AddShape(found->second.shape, false);
+    if (label.IsNull()) throw std::runtime_error("could not create a STEP product");
+    TDataStd_Name::Set(label, TCollection_ExtendedString(part.name, true));
+  }
+
+  DESTEP_Parameters parameters;
+  parameters.WriteSchema = DESTEP_Parameters::WriteMode_StepSchema_AP214IS;
+  parameters.WriteUnit = step_unit(unit);
+  parameters.WriteTessellated = DESTEP_Parameters::RWMode_Tessellated_Off;
+  STEPCAFControl_Writer writer;
+  if ((count || imports) && !writer.Transfer(doc, parameters))
+    throw std::runtime_error("could not transfer the model to STEP");
+  const auto model = writer.ChangeWriter().Model();
+  stabilise_entities(model);
+  // With every Body omitted there is no transfer to initialise the header.
+  // Keep a valid exchange structure with no invented product.
+  if (!model->NbEntities()) APIHeaderSection_MakeHeader().Apply(model);
+  APIHeaderSection_MakeHeader header(model);
+  Handle(TCollection_HAsciiString) empty = new TCollection_HAsciiString("");
+  header.SetName(empty);
+  header.SetTimeStamp(new TCollection_HAsciiString(timestamp));
+  header.SetAuthorValue(1, empty);
+  header.SetOrganizationValue(1, empty);
+  header.SetPreprocessorVersion(empty);
+  header.SetOriginatingSystem(new TCollection_HAsciiString(system));
+  header.SetAuthorisation(empty);
+  std::ostringstream output;
+  if (writer.WriteStream(output) != IFSelect_RetDone || !output)
+    throw std::runtime_error("could not write STEP data");
+  const auto text = output.str();
+  return {text.begin(), text.end()};
+}
+} // namespace ferritecad

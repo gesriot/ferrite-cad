@@ -50,7 +50,7 @@ namespace ferritecad {
 
 /// The entities Open CASCADE says produced a shape.
 ///
-/// Four modes and two locations are tried because the shape XDE stores is not
+/// Try both locations because the shape XDE stores is not
 /// obliged to be the shape the transfer recorded — it may be the same geometry
 /// under a different location. Each attempt is cheap, and a definition with no
 /// entity at all is an answer worth having, but only after asking properly.
@@ -60,9 +60,22 @@ inline std::vector<Handle(Standard_Transient)> entities_from(
   if (reader.IsNull() || shape.IsNull()) {
     return found;
   }
+  // In OCCT 8.0.2 mode 0 uses a STEP model number as an index into
+  // the transfer map. A second root can lie beyond that map. In that
+  // case start with mode 1, which searches all mapped results safely.
+  const auto &process = reader->TransientProcess();
+  int firstMode = 0;
+  if (!process.IsNull()) {
+    for (int i = 1; i <= process->NbRoots(); ++i) {
+      if (reader->Model()->Number(process->Root(i)) > process->NbMapped()) {
+        firstMode = 1;
+        break;
+      }
+    }
+  }
   const TopoDS_Shape unplaced = shape.Located(TopLoc_Location());
   for (const TopoDS_Shape &candidate : {shape, unplaced}) {
-    for (int mode = 0; mode <= 3; ++mode) {
+    for (int mode = firstMode; mode <= 3; ++mode) {
       Handle(Standard_Transient) entity =
           reader->EntityFromShapeResult(candidate, mode);
       if (!entity.IsNull() &&

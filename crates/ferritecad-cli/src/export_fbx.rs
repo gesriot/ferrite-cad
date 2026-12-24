@@ -40,9 +40,9 @@ use ferritecad_kernel::{OperationContext, TessellationParams};
 use ferritecad_occt::OcctKernel;
 use ferritecad_types::{CadError, Result};
 
-use crate::{EXIT_PARTIAL, ExportFbxArgs, REPLACE_ADVICE, replacing};
+use crate::{EXIT_PARTIAL, ModelExportArgs, REPLACE_ADVICE, replacing};
 
-pub fn export_fbx(args: ExportFbxArgs) -> Result<ExitCode> {
+pub fn export_fbx(args: ModelExportArgs) -> Result<ExitCode> {
     let exported = export_fbx_result(&args)?;
     print!("{}", summary(&args, &exported));
     let report = exported.report();
@@ -53,7 +53,7 @@ pub fn export_fbx(args: ExportFbxArgs) -> Result<ExitCode> {
 }
 
 /// The single preparation and publication route for both CLI presentations.
-pub fn export_fbx_result(args: &ExportFbxArgs) -> Result<FbxExport> {
+pub fn export_fbx_result(args: &ModelExportArgs) -> Result<FbxExport> {
     if args.json {
         crate::json::require_utf8_path(&args.path)?;
         crate::json::require_utf8_path(&args.output)?;
@@ -103,7 +103,7 @@ pub(crate) fn exit_code(report: &FbxWriteReport) -> u8 {
 }
 
 /// What was written, in terms that do not depend on how long it took.
-fn summary(args: &ExportFbxArgs, exported: &FbxExport) -> String {
+fn summary(args: &ModelExportArgs, exported: &FbxExport) -> String {
     use std::fmt::Write as _;
 
     let report = exported.report();

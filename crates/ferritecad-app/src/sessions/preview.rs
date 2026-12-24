@@ -68,7 +68,7 @@ impl Sessions {
     pub(crate) fn input_scene(
         &mut self,
         expected: DocumentVersion,
-        change: EditChange,
+        changes: Vec<EditChange>,
         cancel: CancelToken,
         deliver: impl FnOnce(Address, Result<LoadedScene>) + Send + 'static,
     ) -> Option<Address> {
@@ -80,7 +80,7 @@ impl Sessions {
             address,
             self.session.as_mut()?.begin_step(),
             expected,
-            vec![change],
+            changes,
             cancel,
             move |reply| {
                 deliver(

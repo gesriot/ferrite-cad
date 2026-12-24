@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! One native Body, one cold read, one binary STL and one atomic publication.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use ferritecad_document::{Document, ObjectPayload};
@@ -10,7 +9,7 @@ use ferritecad_export::binary_stl;
 use ferritecad_kernel::{GeometryKernel, OperationContext, ProgressSink, TessellationParams};
 use ferritecad_types::{CadError, ObjectId, Result};
 
-use crate::{Existing, Temporary, path_entry_exists, refuse_source_as_destination};
+use crate::Existing;
 
 pub const STL_SOURCE_IS_DESTINATION: &str = "the native document cannot also be the STL output";
 
@@ -71,19 +70,12 @@ pub fn export_document_as_stl<K: GeometryKernel>(
     context: &OperationContext,
 ) -> Result<StlExport> {
     context.check_cancelled()?;
-    refuse_source_as_destination(
+    crate::publish::check_export_paths(
         request.document,
         request.destination,
+        request.existing,
         STL_SOURCE_IS_DESTINATION,
     )?;
-    if let Existing::Keep { advice } = request.existing
-        && path_entry_exists(request.destination)?
-    {
-        return Err(CadError::input(format!(
-            "{} already exists; {advice}",
-            request.destination.display()
-        )));
-    }
     let document = Document::open_read_only(request.document)?;
     let body = choose(&document, request.body)?;
     context.check_cancelled()?;
@@ -143,34 +135,14 @@ fn write_and_publish(
     bytes: &[u8],
     context: &OperationContext,
 ) -> Result<()> {
-    context.check_cancelled()?;
-    let temporary = Temporary::beside(request.destination)?;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(temporary.path())
-        .map_err(|e| CadError::io(format!("creating {}", temporary.path().display()), e))?;
-    for chunk in bytes.chunks(1 << 20) {
-        context.check_cancelled()?;
-        file.write_all(chunk)
-            .map_err(|e| CadError::io(format!("writing {}", temporary.path().display()), e))?;
-    }
-    file.sync_all()
-        .map_err(|e| CadError::io(format!("syncing {}", temporary.path().display()), e))?;
-    drop(file);
-    context.progress().report(0.95);
-    // A destination may have become an alias since the initial request, even
-    // if replacement was confirmed. Cancellation is checked at the last seam.
-    refuse_source_as_destination(
+    crate::publish::publish_bytes(
         request.document,
         request.destination,
+        request.existing,
         STL_SOURCE_IS_DESTINATION,
-    )?;
-    context.check_cancelled()?;
-    temporary.publish(request.destination, request.existing)?;
-    context.progress().report(1.0);
-    // Publication completed: a late cancellation cannot retract that fact.
-    Ok(())
+        bytes,
+        context,
+    )
 }
 
 /// Saved native Body facts in `Document::objects()` order, including bodies

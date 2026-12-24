@@ -980,6 +980,15 @@ impl GeometryKernel for OcctKernel {
         assembled
     }
 
+    fn write_step(&mut self, model: &ferritecad_kernel::StepModel<'_>) -> Result<Vec<u8>> {
+        let products = model
+            .bodies
+            .iter()
+            .map(|(shape, name)| Ok((self.raw(*shape)?, name.as_str())))
+            .collect::<Result<Vec<_>>>()?;
+        self.session.write_step(&products, model)
+    }
+
     fn measure(
         &mut self,
         shape: ShapeHandle,

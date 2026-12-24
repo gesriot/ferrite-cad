@@ -100,6 +100,13 @@ pub(super) fn layout(
             placement = view.sections.sketch.sweeps.fit_inputs(input);
         }
         if placement.is_ok() {
+            view.sections.sketch.combine.paint(
+                ui.ctx(),
+                input.camera(),
+                region,
+                snapshot,
+                visibility,
+            );
             if let Some(picker) = view.sections.sketch.picker() {
                 picker.paint(ui.ctx(), input.camera(), region, snapshot, visibility);
             }

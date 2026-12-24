@@ -34,6 +34,7 @@ mod cuts;
 mod dialogs;
 mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
+mod combine;
 mod commands;
 mod edge_selection;
 mod exports;
@@ -293,6 +294,10 @@ enum AppEvent {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::FbxExport>>,
     },
+    StepExported {
+        generation: exports::ExportGeneration,
+        result: Box<Result<ferritecad_jobs::StepExport>>,
+    },
     StlExported {
         generation: exports::ExportGeneration,
         result: Result<ferritecad_jobs::StlExport>,
@@ -476,17 +481,14 @@ impl Status {
     }
 }
 
-/// The extension the export dialog filters on and suggests.
-const FBX_EXTENSION: &str = "fbx";
-
 /// What the export dialog offers as a name for the file.
 ///
 /// The document's own name with the format's extension, because that is the
 /// name a person would type: the two files are the same model, and a viewer
 /// that suggested anything else would be inventing a name for it.
-fn suggested_export_name(document: &Path) -> String {
+fn suggested_export_name(document: &Path, format: exports::ModelFormat) -> String {
     let stem = document.file_stem().unwrap_or(document.as_os_str());
-    format!("{}.{FBX_EXTENSION}", stem.to_string_lossy())
+    format!("{}.{}", stem.to_string_lossy(), format.extension())
 }
 
 /// What a started export runs, and where its answer goes.
@@ -495,6 +497,7 @@ fn suggested_export_name(document: &Path) -> String {
 /// decision to start is made; an export that starts is one that has a document
 /// on screen, which is what the invariant below says.
 fn spawner(
+    format: exports::ModelFormat,
     document: Option<PathBuf>,
     lease: Option<Arc<ferritecad_jobs::Snapshot>>,
     proxy: EventLoopProxy<AppEvent>,
@@ -510,15 +513,31 @@ fn spawner(
                 // The working copy is held until the export is over, whatever the
                 // window has done to the document in the meantime.
                 let _lease = lease;
-                exports::run_export(&document, &destination, replace, &context)
+                match format {
+                    exports::ModelFormat::Fbx => AppEvent::Exported {
+                        generation,
+                        result: Box::new(exports::run_export(
+                            &document,
+                            &destination,
+                            replace,
+                            &context,
+                        )),
+                    },
+                    exports::ModelFormat::Step => AppEvent::StepExported {
+                        generation,
+                        result: Box::new(exports::run_step_export(
+                            &document,
+                            &destination,
+                            replace,
+                            &context,
+                        )),
+                    },
+                }
             },
-            move |result| {
+            move |event| {
                 // A closed event loop is an ordinary end state, and there is
                 // nowhere useful to report a failed wake-up after it.
-                let _ = proxy.send_event(AppEvent::Exported {
-                    generation,
-                    result: Box::new(result),
-                });
+                let _ = proxy.send_event(event);
             },
         )
     }
@@ -1803,7 +1822,7 @@ struct Live {
     surface: WindowSurface,
     scene: LiveScene<PreparedSnapshot>,
     feature_input: feature_input::Input,
-    preview: Option<PreparedSnapshot>,
+    preview: Option<(PreparedSnapshot, Visibility)>,
     egui: egui::Context,
     egui_state: egui_winit::State,
     egui_renderer: egui_wgpu::Renderer,
@@ -2693,10 +2712,11 @@ impl ApplicationHandler<AppEvent> for App {
                 if let Some(live) = self.live.as_mut() {
                     if let Some(picture) =
                         self.sessions.finish_preview(address, *result, |candidate| {
-                            live.renderer.prepare_keyed(
+                            let picture = live.renderer.prepare_keyed(
                                 Arc::new(candidate.snapshot.clone()),
                                 &candidate.mesh_keys,
-                            )
+                            )?;
+                            Ok((picture, live.feature_input.preview_visibility(candidate)))
                         })
                     {
                         live.preview = Some(picture);
@@ -2889,6 +2909,17 @@ impl ApplicationHandler<AppEvent> for App {
                 // an Open left behind, changes nothing at all: not the line,
                 // not the file rows, not the list of what is missing.
                 exports::finish_export(&mut self.exports, &mut self.input, generation, *result);
+                if self.input.take_redraw() {
+                    self.request_frame_now(event_loop);
+                }
+            }
+            AppEvent::StepExported { generation, result } => {
+                exports::finish_step_export(
+                    &mut self.exports,
+                    &mut self.input,
+                    generation,
+                    *result,
+                );
                 if self.input.take_redraw() {
                     self.request_frame_now(event_loop);
                 }
@@ -3094,11 +3125,6 @@ impl ApplicationHandler<AppEvent> for App {
                         });
                     },
                 );
-                self.creates.sketch.preview.limit = self
-                    .creates
-                    .sketch
-                    .input_picker()
-                    .and_then(|p| p.target?.limit());
                 let leave = tab_availability(
                     &self.creates,
                     &self.loads,
@@ -3611,7 +3637,9 @@ impl ApplicationHandler<AppEvent> for App {
                         // question that is on screen with one about the file
                         // they have just chosen.
                         if chosen.export {
-                            self.ask_where_to_export();
+                            self.ask_where_to_export(exports::ModelFormat::Fbx);
+                        } else if chosen.export_step {
+                            self.ask_where_to_export(exports::ModelFormat::Step);
                         }
                         match chosen.stl {
                             ferritecad_ui::StlChoice::Begin => self.begin_stl(),
@@ -3878,7 +3906,7 @@ impl App {
     /// Nothing is read, no kernel is opened and no file is touched until a
     /// path comes back. A cancelled dialog is an answer and does nothing at
     /// all.
-    fn ask_where_to_export(&mut self) {
+    fn ask_where_to_export(&mut self, format: exports::ModelFormat) {
         if self.creates.busy() {
             return;
         }
@@ -3900,9 +3928,9 @@ impl App {
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         self.ask_file(
-            dialogs::Task::Fbx,
+            dialogs::Task::Model(format),
             dir,
-            Some(suggested_export_name(&document)),
+            Some(suggested_export_name(&document, format)),
         );
     }
 
@@ -4809,7 +4837,7 @@ impl App {
     ///
     /// Split from the dialog so that everything this decides can be exercised
     /// with an injected `Option<PathBuf>`, exactly as opening a document is.
-    fn export_to(&mut self, chosen: Option<PathBuf>) {
+    fn export_to(&mut self, format: exports::ModelFormat, chosen: Option<PathBuf>) {
         if self.creates.busy() {
             return;
         }
@@ -4840,13 +4868,14 @@ impl App {
         let proxy = self.proxy.clone();
         // A question about replacing a file is answered later, about this very
         // working copy.
+        self.exports.format = format;
         self.exports.hold(lease.clone());
         exports::begin_export(
             &mut self.exports,
             &mut self.input,
             alias.as_deref(),
             chosen,
-            spawner(document.clone(), lease, proxy),
+            spawner(format, document, lease, proxy),
         );
         if self.exports.pending().is_none() {
             self.exports.hold(None);
@@ -4869,6 +4898,7 @@ impl App {
         }
         // The working copy the question was asked about, not whatever is current by
         // the time it is answered.
+        let format = self.exports.format;
         let lease = self.exports.held();
         let document = lease
             .as_ref()
@@ -4889,7 +4919,7 @@ impl App {
             &mut self.input,
             alias.as_deref(),
             choice,
-            spawner(document.clone(), lease, proxy),
+            spawner(format, document, lease, proxy),
         );
     }
 
@@ -5113,8 +5143,8 @@ impl App {
         let Some(live) = self.live.as_ref() else {
             return;
         };
-        let result = if let Some(trial) = &live.preview {
-            self.input.frame_extent(trial.snapshot().bounds())
+        let result = if let Some((trial, visible)) = &live.preview {
+            self.input.frame_extent(visible.bounds(trial.snapshot()))
         } else if live.scene.prepared.snapshot().bounds().is_none()
             && self.creates.sketch.sweeps.choosing_path()
         {
@@ -5155,7 +5185,10 @@ impl App {
         if self.creates.sketch.sweeps.choosing_path() {
             return;
         }
-        if live.preview.is_some() && self.creates.sketch.picker().is_none() {
+        if live.preview.is_some()
+            && !self.creates.sketch.combine.active()
+            && self.creates.sketch.picker().is_none()
+        {
             return;
         }
         let answer = match hover_request(row, interface_has_pointer, question) {
@@ -5206,7 +5239,7 @@ impl App {
         };
         let model = live.feature_input.scene(&live.scene);
         live.renderer.pointer_hit(
-            model.pictures(live.preview.as_ref()).pick,
+            model.pictures(live.preview.as_ref().map(|(p, _)| p)).pick,
             camera,
             &model.visibility,
             x,
@@ -5459,7 +5492,7 @@ impl Live {
         }
 
         let sweep_path = sections.sketch.sweeps.choosing_path();
-        let picking = sections.sketch.picker().is_some();
+        let picking = sections.sketch.combine.active() || sections.sketch.picker().is_some();
         let snapshot = scene.prepared.snapshot();
         interface_frame::prepare(scene, snapshot, |panel_scene| {
             let Some(frame) = surface.begin(renderer)? else {
@@ -5504,7 +5537,7 @@ impl Live {
                 feature_input.clear();
             }
             let model = feature_input.scene(scene);
-            let pictures = model.pictures(preview.as_ref());
+            let pictures = model.pictures(preview.as_ref().map(|(p, _)| p));
             let mut camera = *input.camera();
             if preview.is_some()
                 && let Some(bounds) = pictures.display.snapshot().bounds()
@@ -5516,7 +5549,6 @@ impl Live {
                 }
             }
             let overlay = picking || preview.is_some() || feature_input.active();
-            let all_visible = Visibility::default();
             let frame = frame.draw_scene(
                 pictures.display,
                 &camera,
@@ -5530,11 +5562,7 @@ impl Live {
                 } else {
                     scene.hovered
                 },
-                if preview.is_some() {
-                    &all_visible
-                } else {
-                    &model.visibility
-                },
+                preview.as_ref().map_or(&model.visibility, |(_, v)| v),
                 region,
             )?;
             // Asked after the pass, when egui knows the areas it just laid out.
@@ -18575,6 +18603,9 @@ mod test_names;
 #[path = "../../ferritecad-fixtures/tests/support/curve_edits.rs"]
 mod curve_fixtures;
 
+#[cfg(test)]
+#[path = "../../ferritecad-fixtures/tests/support/combine_model.rs"]
+mod combine_model;
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/path_model.rs"]
 mod path_model;
