@@ -331,6 +331,7 @@ fn a_new_construction_circle_keeps_its_role_and_uses_the_unsnapped_pointer() {
         [EditChange::AddCurve {
             sketch: f.sketch,
             curve: SketchCurve {
+                projection: None,
                 id,
                 geometry,
                 construction: true

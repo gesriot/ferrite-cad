@@ -249,6 +249,7 @@ impl Draft {
     pub(super) fn add(&mut self, geometry: SketchGeometry) {
         self.begin_step();
         self.state.curves.push(SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: self.construction,
             geometry,
@@ -270,6 +271,7 @@ impl Draft {
                     let closing = point == first;
                     let mut next = self.state.clone();
                     next.curves.push(SketchCurve {
+                        projection: None,
                         id,
                         construction: self.construction,
                         geometry: SketchGeometry::Line {

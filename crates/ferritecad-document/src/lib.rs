@@ -85,7 +85,7 @@ pub use graph::{Dependency, DependencyRole, evaluation_order};
 pub use model::{
     Body, Chamfer, DatumPlane, Draft, EndCondition, Expression, Extrude, Fillet, Helix,
     ImportedDefinitionRef, ImportedStep, ImporterIdentity, LineSide, Loft, ObjectKind,
-    ObjectPayload, Parameter, Point2, RadiusSide, Revolve, RevolveAngle, RevolveAxis,
+    ObjectPayload, Parameter, Point2, Projection, RadiusSide, Revolve, RevolveAngle, RevolveAxis,
     RevolveExtent, STEP_SOURCE_FORMAT, Shell, ShellDirection, Sketch, SketchConstraint,
     SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef, SketchPointSelector,
     SketchSegmentRef, SketchTangency, SolidOperation, SplinePoint, Sweep, VariableFillet,

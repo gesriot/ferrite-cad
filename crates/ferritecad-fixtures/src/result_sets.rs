@@ -19,6 +19,7 @@ pub fn rectangle(plane: ObjectId, min: [f64; 2], max: [f64; 2]) -> Result<Sketch
         curves: (0..4)
             .map(|i| {
                 Ok(SketchCurve {
+                    projection: None,
                     id: StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Line {

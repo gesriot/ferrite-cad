@@ -56,6 +56,7 @@
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <GeomConvert_CurveToAnaCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_SurfaceOfRevolution.hxx>
@@ -1898,6 +1899,54 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
                        loop_count, region_loop_counts, region_count, base_offset,
                        top_offset, nullptr, nullptr, 0, nullptr, boolean_tool != 0,
                        cancel, cancel_context, out_shape, out_error);
+}
+
+// A loft keeps its straight sides as splines. The curve stays inside the
+// hull of its poles, so poles on one line leave no other shape.
+static bool straight(const BRepAdaptor_Curve &curve) {
+  if (curve.GetType() == GeomAbs_Line) return true;
+  if (curve.GetType() != GeomAbs_BSplineCurve) return false;
+  double deviation;
+  return GeomConvert_CurveToAnaCurve::IsLinear(curve.BSpline()->Poles(), 1.e-9, deviation);
+}
+
+FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
+    uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !vertices || !data) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    naming_inventory(found->second);
+    const auto &subs = found->second.sub_shapes;
+    if (edge >= subs.size() || subs[edge].ShapeType() != TopAbs_EDGE)
+      return FC_OCCT_INVALID_INPUT;
+    const auto &e = TopoDS::Edge(subs[edge]);
+    const BRepAdaptor_Curve curve(e);
+    if (curve.GetType() == GeomAbs_Circle) {
+      const auto circle = curve.Circle();
+      circle.Location().Coord(data[0], data[1], data[2]);
+      circle.Axis().Direction().Coord(data[3], data[4], data[5]);
+      data[6] = circle.Radius();
+      data[7] = curve.LastParameter() - curve.FirstParameter();
+    } else if (straight(curve)) {
+      std::fill_n(data, 8, 0.);
+    } else {
+      write_error(error, "only straight and circular edges can be projected");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    TopoDS_Vertex ends[2];
+    TopExp::Vertices(e, ends[0], ends[1], false);
+    for (int i = 0; i < 2; ++i) {
+      const auto it = std::find_if(subs.begin(), subs.end(),
+          [&](const TopoDS_Shape &s) { return s.IsSame(ends[i]); });
+      if (it == subs.end()) {
+        write_error(error, "the edge has no named endpoint");
+        return FC_OCCT_KERNEL;
+      }
+      vertices[i] = static_cast<uint64_t>(it - subs.begin());
+    }
+    return FC_OCCT_OK;
+  });
 }
 
 FcOcctStatus fc_occt_vertex_point(FcOcctSession *session, uint64_t shape,

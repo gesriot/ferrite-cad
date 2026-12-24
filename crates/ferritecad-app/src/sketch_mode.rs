@@ -107,7 +107,9 @@ impl Editor {
                 let curves = drawing
                     .curves()
                     .iter()
-                    .map(|c| SketchCurve {
+                    .zip(&stored.curves)
+                    .map(|(c, original)| SketchCurve {
+                        projection: original.projection.clone(),
                         id: c.id(),
                         construction: c.is_construction(),
                         geometry: c.geometry().clone(),
@@ -121,16 +123,23 @@ impl Editor {
                 (drawing.plane(), curves, report, None)
             }
             SketchStart::Stored(frame) => {
-                let (report, error) = match draft::solve_drawing(
-                    stored,
-                    id,
-                    object.name.as_deref().unwrap_or("Sketch"),
-                    source.sketch_units,
-                ) {
-                    Ok(answer) => (answer.map(|(_, report)| report), None),
-                    Err(reason) => (None, Some(reason)),
-                };
-                (frame, stored.curves.clone(), report, error)
+                if stored.has_projections() {
+                    let error = ferritecad_types::CadError::input(
+                        "This sketch did not rebuild. Showing the last saved projection positions for recovery only.",
+                    );
+                    (frame, stored.curves.clone(), None, Some(error))
+                } else {
+                    let (report, error) = match draft::solve_drawing(
+                        stored,
+                        id,
+                        object.name.as_deref().unwrap_or("Sketch"),
+                        source.sketch_units,
+                    ) {
+                        Ok(answer) => (answer.map(|(_, report)| report), None),
+                        Err(reason) => (None, Some(reason)),
+                    };
+                    (frame, stored.curves.clone(), report, error)
+                }
             }
         };
         let mut draft = Draft::new(

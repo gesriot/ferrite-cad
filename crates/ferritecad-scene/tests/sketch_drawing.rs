@@ -55,6 +55,7 @@ fn point2(x: f64, y: f64) -> Point2 {
 
 fn line(start: (f64, f64), end: (f64, f64)) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Line {
@@ -66,6 +67,7 @@ fn line(start: (f64, f64), end: (f64, f64)) -> SketchCurve {
 
 fn guide(geometry: SketchGeometry) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: true,
         geometry,
@@ -82,6 +84,7 @@ fn three_lines_and_an_arc(sweep: f64) -> Vec<SketchCurve> {
         line((0.0, 0.0), (50.0, 0.0)),
         line((50.0, 0.0), (50.0, 30.0)),
         SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Arc {

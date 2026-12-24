@@ -211,6 +211,16 @@ impl Candidate {
             }
         }
         for row in self.objects.values() {
+            if let ObjectPayload::Sketch(s) = &row.payload
+                && !self.removed.contains(&row.id)
+            {
+                for source in s.curves.iter().filter_map(|c| c.projection.as_deref()) {
+                    let producer = source.entity.meaning.producer;
+                    if self.removed.contains(&producer) {
+                        users.entry(producer).or_default().insert(row.id);
+                    }
+                }
+            }
             if let Some(parent) = row.parent
                 && self.removed.contains(&parent)
                 && !self.removed.contains(&row.id)

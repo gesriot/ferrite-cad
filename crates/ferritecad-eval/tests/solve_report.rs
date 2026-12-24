@@ -197,6 +197,7 @@ impl GeometryKernel for RecordingKernel {
 
 fn line(id: StableEntityId, start: (f64, f64), end: (f64, f64)) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id,
         construction: false,
         geometry: SketchGeometry::Line {

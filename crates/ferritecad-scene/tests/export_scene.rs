@@ -331,6 +331,7 @@ fn several_bodies(path: &Path, count: usize) -> Vec<ObjectId> {
                     let (sx, sy) = corners[corner];
                     let (ex, ey) = corners[(corner + 1) % corners.len()];
                     curves.push(SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Line {
@@ -1715,6 +1716,7 @@ fn one_export_solves_once_reads_each_source_once_and_meshes_each_definition_once
                     let (sx, sy) = corners[corner];
                     let (ex, ey) = corners[(corner + 1) % corners.len()];
                     curves.push(SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Line {

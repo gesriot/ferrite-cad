@@ -94,6 +94,7 @@ pub(super) fn trim(
         let geometry = path.piece(a, b);
         result.push(Piece {
             curve: SketchCurve {
+                projection: None,
                 id,
                 geometry,
                 construction: curve.construction,
@@ -186,6 +187,7 @@ pub(super) fn extend(
         highlight,
         pieces: vec![Piece {
             curve: SketchCurve {
+                projection: None,
                 geometry,
                 ..curve.clone()
             },

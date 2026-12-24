@@ -47,6 +47,7 @@ fn blank(path: &Path, k: &mut OcctKernel, stock: Stock) -> Result<Model> {
             let mut curves = Vec::new();
             for pair in points.windows(2) {
                 curves.push(SketchCurve {
+                    projection: None,
                     id: StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Line {
@@ -57,6 +58,7 @@ fn blank(path: &Path, k: &mut OcctKernel, stock: Stock) -> Result<Model> {
             }
             if matches!(stock, Round) {
                 curves.push(SketchCurve {
+                    projection: None,
                     id: StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Arc {

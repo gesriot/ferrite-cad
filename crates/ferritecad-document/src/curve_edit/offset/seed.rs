@@ -109,7 +109,7 @@ impl OffsetTargets {
         let copies: Vec<_> = sketch
             .curves
             .iter()
-            .filter(|c| shifts.contains_key(&c.id))
+            .filter(|c| c.projection.is_none() && shifts.contains_key(&c.id))
             .cloned()
             .collect();
         while let Some((id, shift)) = shifts.pop_first() {

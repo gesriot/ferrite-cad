@@ -69,6 +69,20 @@ impl Gesture {
     }
 
     fn start(&mut self, draft: &mut Draft) {
+        let id = match self.handle {
+            Handle::Point(p) => p.curve,
+            Handle::Rim(id) => id,
+        };
+        if draft
+            .state
+            .curves
+            .iter()
+            .any(|c| c.id == id && c.projection.is_some())
+        {
+            draft.message = "This projection follows the model. Detach it before dragging.".into();
+            self.motion = Motion::Stationary;
+            return;
+        }
         let point = match self.handle {
             Handle::Point(point) => point,
             Handle::Rim(circle) => {

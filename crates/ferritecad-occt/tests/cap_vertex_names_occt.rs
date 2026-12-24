@@ -140,6 +140,7 @@ fn store_plate(
     for (index, start) in corners.iter().enumerate() {
         let end = corners[(index + 1) % corners.len()];
         curves.push(SketchCurve {
+            projection: None,
             id: plate.segments[index],
             construction: false,
             geometry: SketchGeometry::Line {

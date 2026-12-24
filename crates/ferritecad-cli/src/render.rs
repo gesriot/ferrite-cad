@@ -45,6 +45,21 @@ pub fn inspect(document: &Document) -> Result<()> {
             object.payload.type_name(),
             object.name.as_deref().unwrap_or("-")
         );
+        if let ObjectPayload::Sketch(s) = &object.payload {
+            for curve in &s.curves {
+                if let Some(p) = &curve.projection {
+                    let m = p.entity.meaning;
+                    println!(
+                        "      curve {} projects {} {} from result {} (producer {})",
+                        curve.id,
+                        m.kind.as_str(),
+                        m.digest,
+                        p.result,
+                        m.producer
+                    );
+                }
+            }
+        }
         if consumed.contains(&object.id) {
             println!("      consumed by Combine");
         }

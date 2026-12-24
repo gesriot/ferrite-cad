@@ -326,6 +326,7 @@ fn drill(x: f64, diameter: f64) -> Result<[EditChange; 2]> {
             sketch: Sketch {
                 plane: id(1),
                 curves: vec![SketchCurve {
+                    projection: None,
                     id: ferritecad_types::StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Point {
@@ -502,6 +503,7 @@ fn deleted_start_fails_the_edit_and_reopens_for_repair() -> Result<()> {
         EditChange::AddCurve {
             sketch: id(4),
             curve: SketchCurve {
+                projection: None,
                 id: StableEntityId::new(),
                 construction: false,
                 geometry: SketchGeometry::Line {

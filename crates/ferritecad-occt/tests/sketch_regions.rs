@@ -22,6 +22,7 @@ fn put(d: &mut Document, payload: ObjectPayload) -> ObjectId {
 fn lines(points: [[f64; 2]; 4]) -> Vec<SketchCurve> {
     (0..4)
         .map(|i| SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Line {
@@ -133,6 +134,7 @@ fn native() -> bool {
 }
 fn circle(x: f64, y: f64, radius: f64) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Circle {
@@ -183,6 +185,7 @@ fn holes_islands_and_multiregion_tools_have_complete_names_and_cache() {
                 curves.push(circle(8., 8., 3.));
                 // A semicircle closed by its diameter is a mixed Line/Arc hole.
                 curves.push(SketchCurve {
+                    projection: None,
                     id: StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Arc {
@@ -193,6 +196,7 @@ fn holes_islands_and_multiregion_tools_have_complete_names_and_cache() {
                     },
                 });
                 curves.push(SketchCurve {
+                    projection: None,
                     id: StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Line {

@@ -324,6 +324,36 @@ fn check_semantic_references(
                 "sketch",
                 report,
             );
+            let sources = sketch
+                .curves
+                .iter()
+                .filter_map(|c| c.projection.as_ref().map(|p| p.result))
+                .collect::<BTreeSet<_>>();
+            for &id in &sources {
+                if !by_id
+                    .get(&id)
+                    .is_some_and(|o| o.payload.kind().is_some_and(ObjectKind::is_feature))
+                    || !edges.contains(&(object.id, id, DependencyRole::Support))
+                {
+                    report.error(
+                        "projection.missing-result",
+                        Some(object.id),
+                        format!("Sketch needs a projection support on feature {id}"),
+                    );
+                }
+            }
+            for &(dependent, dependency, role) in edges {
+                if dependent == object.id
+                    && role == DependencyRole::Support
+                    && !sources.contains(&dependency)
+                {
+                    report.error(
+                        "projection.extra-support",
+                        Some(object.id),
+                        format!("Unexpected sketch support on {dependency}"),
+                    );
+                }
+            }
         }
         ObjectPayload::Extrude(extrude) => {
             let support = extrude.end_condition.support();

@@ -321,6 +321,7 @@ fn polygon(path: &Path, constraints: bool, revolve: bool) {
                 plane,
                 curves: (0..4)
                     .map(|i| SketchCurve {
+                        projection: None,
                         id: edges[i],
                         construction: false,
                         geometry: SketchGeometry::Line {
@@ -442,6 +443,7 @@ fn native_constraint_slots_use_the_solver_and_internal_units() {
     };
     let circle = StableEntityId::new();
     sketch.curves = vec![SketchCurve {
+        projection: None,
         id: circle,
         construction: false,
         geometry: SketchGeometry::Circle {

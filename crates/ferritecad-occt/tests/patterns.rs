@@ -229,6 +229,7 @@ fn mirror(path: &Path, whole: bool) -> Result<Document> {
         for (i, (x, y)) in vertices.iter().copied().enumerate() {
             let (u, v) = vertices[(i + 1) % vertices.len()];
             l.curves.push(SketchCurve {
+                projection: None,
                 id: StableEntityId::new(),
                 construction: false,
                 geometry: SketchGeometry::Line {

@@ -576,6 +576,7 @@ fn drill(x: f64, diameter: f64) -> Result<[EditChange; 2]> {
             sketch: Sketch {
                 plane: id(1),
                 curves: vec![SketchCurve {
+                    projection: None,
                     id: ferritecad_types::StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Point {

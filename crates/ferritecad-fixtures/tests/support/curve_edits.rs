@@ -10,6 +10,7 @@ pub fn point(x: f64, y: f64) -> Point2 {
 }
 pub fn curve(geometry: SketchGeometry) -> SketchCurve {
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: false,
         geometry,

@@ -19,6 +19,7 @@ fn profile(clamped: bool) -> Result<(Profile, Id, Vec<Span>)> {
     });
     let id = Id::new();
     let line = |x, y, z| SketchCurve {
+        projection: None,
         id: Id::new(),
         construction: false,
         geometry: SketchGeometry::Line {
@@ -28,6 +29,7 @@ fn profile(clamped: bool) -> Result<(Profile, Id, Vec<Span>)> {
     };
     let curves = [
         SketchCurve {
+            projection: None,
             id,
             construction: false,
             geometry: SketchGeometry::Spline {
@@ -345,6 +347,7 @@ fn swept_offset_walls() -> Result<()> {
         let first = points[0].id;
         let curves = [
             SketchCurve {
+                projection: None,
                 id: Id::new(),
                 construction: false,
                 geometry: SketchGeometry::Line {
@@ -353,6 +356,7 @@ fn swept_offset_walls() -> Result<()> {
                 },
             },
             SketchCurve {
+                projection: None,
                 id: Id::new(),
                 construction: false,
                 geometry: SketchGeometry::Spline {

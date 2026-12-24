@@ -168,6 +168,7 @@ fn clamped_spline_path() -> Result<()> {
             })
             .collect();
         rail.curves.push(SketchCurve {
+            projection: None,
             id: curve(11),
             construction: false,
             geometry: SketchGeometry::Spline {
@@ -426,6 +427,7 @@ fn periodic() -> SketchCurve {
         })
         .collect();
     SketchCurve {
+        projection: None,
         id: curve(20),
         construction: false,
         geometry: SketchGeometry::Spline {
