@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <BRepMesh_DataStructureOfDelaun.hxx>
 #include <BRepMesh_DelaunayBaseMeshAlgo.hxx>
 #include <BRepMesh_FaceDiscret.hxx>
 #include <BRepMesh_MeshAlgoFactory.hxx>
@@ -8,6 +9,7 @@
 #include <Geom_BSplineSurface.hxx>
 #include <Bnd_Box2d.hxx>
 #include <algorithm>
+#include <vector>
 #include <IMeshData_Edge.hxx>
 #include <IMeshData_Face.hxx>
 #include <IMeshData_PCurve.hxx>
@@ -22,6 +24,7 @@ namespace ferritecad {
 // Change only the Delaunay metric. Keep shared boundary samples and
 // return the original surface coordinates to the triangulation.
 class WallStrips final : public BRepMesh_DelaunayBaseMeshAlgo {
+  const int across;
   double u_scale = 1., v_scale = 1.;
 
   int addNodeToStructure(const gp_Pnt2d &p, int location, BRepMesh_DegreeOfFreedom freedom,
@@ -34,8 +37,66 @@ class WallStrips final : public BRepMesh_DelaunayBaseMeshAlgo {
     return gp_Pnt2d(node.Coord().X() / u_scale, node.Coord().Y() / v_scale);
   }
 
+  // Delaunay skips a boundary edge with a vertex in every empty circle.
+  // OCCT then cuts out the polygon around that edge and refills it by
+  // distance, which left triangles across many rim intervals beside a
+  // slot. A chord from a to b misses the wall at x by about (x-a)(b-x).
+  // Keep the diagonal with the smaller miss where the two cross. Every
+  // swap brings the mesh closer to the wall, so the loop ends.
+  void postProcessMesh(BRepMesh_Delaun &, const Message_ProgressRange &) override {
+    const auto &mesh = getStructure();
+    std::vector<int> links;
+    for (IMeshData::IteratorOfMapOfInteger it(mesh->LinksOfDomain()); it.More(); it.Next())
+      links.push_back(it.Key());
+    while (!links.empty()) {
+      const int link = links.back();
+      links.pop_back();
+      const BRepMesh_Edge shared = mesh->GetLink(link);
+      const auto &pair = mesh->ElementsConnectedTo(link);
+      if (shared.Movability() != BRepMesh_Free || pair.Extent() != 2) continue;
+      const int sides[2] = {pair.FirstIndex(), pair.LastIndex()};
+      // Read each triangle counterclockwise from its shared edge.
+      int edges[2][3], apex[2];
+      bool forward[2][3];
+      gp_XY start[2], tip[2];
+      for (int s = 0; s < 2; ++s) {
+        const BRepMesh_Triangle &t = mesh->GetElement(sides[s]);
+        int first = 0;
+        while (t.myEdges[first] != link) ++first;
+        for (int i = 0; i < 3; ++i) {
+          edges[s][i] = t.myEdges[(first + i) % 3];
+          forward[s][i] = t.myOrientations[(first + i) % 3];
+        }
+        const BRepMesh_Edge &last = mesh->GetLink(edges[s][2]);
+        apex[s] = forward[s][2] ? last.FirstNode() : last.LastNode();
+        tip[s] = mesh->GetNode(apex[s]).Coord();
+        start[s] = mesh->GetNode(forward[s][0] ? shared.FirstNode() : shared.LastNode()).Coord();
+      }
+      // Swap only in a strictly convex quadrilateral.
+      const gp_XY diagonal = start[1] - start[0], other = tip[1] - tip[0];
+      const double left = diagonal ^ (tip[0] - start[0]), right = (tip[1] - start[0]) ^ diagonal;
+      const double least = 1e-9 * (left + right);
+      if (std::min({left, right, other ^ (start[1] - tip[0]), (start[0] - tip[0]) ^ other}) <= least)
+        continue;
+      const double x = (tip[0] + other * (left / (left + right))).Coord(across);
+      const double miss = (x - start[0].Coord(across)) * (start[1].Coord(across) - x);
+      if ((x - tip[0].Coord(across)) * (tip[1].Coord(across) - x) >= miss * (1. - 1e-9)) continue;
+      for (const int side : sides) mesh->RemoveElement(side);
+      if (!mesh->SubstituteLink(link, BRepMesh_Edge(apex[1], apex[0], BRepMesh_Free)))
+        throw Standard_Failure("the other diagonal of a wall strip already exists");
+      for (int s = 0; s < 2; ++s) {
+        const int next = edges[1 - s][1], last = edges[s][2];
+        const int triangle[3] = {next, link, last};
+        const bool turned[3] = {forward[1 - s][1], s == 0, forward[s][2]};
+        mesh->AddElement(BRepMesh_Triangle(triangle, turned, BRepMesh_Free));
+        links.push_back(next);
+        links.push_back(last);
+      }
+    }
+  }
+
 public:
-  WallStrips(const IMeshData::IFaceHandle &face, bool along_v) {
+  WallStrips(const IMeshData::IFaceHandle &face, bool along_v) : across(along_v ? 2 : 1) {
     Bnd_Box2d bounds;
     double samples = 0.;
     for (int w = 0; w < face->WiresNb(); ++w) {

@@ -261,21 +261,29 @@ fn trimmed_cubic_walls() -> Result<()> {
     let mut k = OcctKernel::new()?;
     let ctx = OperationContext::default();
     let plane = SketchPlane::new(Point3::new(0., 10., 0.)?, Vec3::X, Vec3::new(0., -1., 0.)?)?;
-    for hole in [true, false] {
+    let hole = Profile::new(
+        plane,
+        ProfileLoop::closed_curve(ProfileSegment::new(
+            Id::new(),
+            SegmentGeometry::circle(PlanarPoint::new(11., 2.5)?, 1.)?,
+        ))?,
+        vec![],
+    )?;
+    // The cut leaves the top at z = 3 + x/10.
+    let slope = polygon(plane, &[(0., 3.), (20., 5.), (20., 8.), (0., 8.), (0., 3.)])?;
+    // The polygons OCCT refills around the edges of two slots held chords
+    // 3.5 times the requested deflection.
+    let slot = |x: f64, z: f64, w: f64, h: f64| {
+        let (l, r, b, t) = (x - w, x + w, z - h, z + h);
+        polygon(plane, &[(l, b), (r, b), (r, t), (l, t), (l, b)])
+    };
+    let slots = vec![slot(11.7, 12.8, 1.5, 1.1)?, slot(10.9, 4.1, 0.6, 3.)?];
+    for (label, height, cuts, baseline) in [
+        ("hole", 5., vec![hole], 645),
+        ("slope", 5., vec![slope], 434),
+        ("slots", 20., slots, 3885),
+    ] {
         let (stock, id, spans) = profile(false)?;
-        let tool = if hole {
-            Profile::new(
-                plane,
-                ProfileLoop::closed_curve(ProfileSegment::new(
-                    Id::new(),
-                    SegmentGeometry::circle(PlanarPoint::new(11., 2.5)?, 1.)?,
-                ))?,
-                vec![],
-            )?
-        } else {
-            // The cut leaves the top at z = 3 + x/10.
-            polygon(plane, &[(0., 3.), (20., 5.), (20., 8.), (0., 8.), (0., 3.)])?
-        };
         let mut extrude = |p, d| -> Result<_> {
             Ok(k.extrude(
                 &ExtrudeRequest::new(p, ExtrudeExtent::blind(d)?, false),
@@ -283,31 +291,30 @@ fn trimmed_cubic_walls() -> Result<()> {
             )?
             .shape)
         };
-        let stock = extrude(stock, 5.)?;
-        let tool = extrude(tool, 20.)?;
-        let sides = naming::generated(&mut k, stock, NamingInput::Curve(id), SubShapeKind::Face);
-        assert_eq!(sides.len(), 1);
-        let wall = sides[0];
-        let shape = k
-            .boolean(&BooleanRequest::new(BooleanKind::Cut, stock, tool)?, &ctx)?
-            .shape;
-        let walls = naming::outputs(
-            &k.naming_history(shape)?,
-            NamingInput::SubShape(wall),
-            NamingRelation::Modified,
-            SubShapeKind::Face,
-        );
-        check_wall(
-            &mut k,
-            shape,
-            &walls,
-            &spans,
-            if hole { "hole" } else { "slope" },
-            if hole { &[645] } else { &[434] },
-        )?;
-        for s in [shape, stock, tool] {
-            k.release(s);
+        let mut shape = extrude(stock, height)?;
+        let tools = cuts
+            .into_iter()
+            .map(|cut| extrude(cut, 20.))
+            .collect::<Result<Vec<_>>>()?;
+        let mut walls =
+            naming::generated(&mut k, shape, NamingInput::Curve(id), SubShapeKind::Face);
+        for tool in tools {
+            assert_eq!(walls.len(), 1);
+            let cut = k
+                .boolean(&BooleanRequest::new(BooleanKind::Cut, shape, tool)?, &ctx)?
+                .shape;
+            walls = naming::outputs(
+                &k.naming_history(cut)?,
+                NamingInput::SubShape(walls[0]),
+                NamingRelation::Modified,
+                SubShapeKind::Face,
+            );
+            k.release(shape);
+            k.release(tool);
+            shape = cut;
         }
+        check_wall(&mut k, shape, &walls, &spans, label, &[baseline])?;
+        k.release(shape);
     }
     Ok(())
 }
