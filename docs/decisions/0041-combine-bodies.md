@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 41. Combine bodies
 
-**Status** proposed.
+**Status** accepted.
 
 ## Decision
 
