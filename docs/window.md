@@ -47,6 +47,9 @@ pitch, turns and direction in the form.
 For [**Loft…**](loft.md), select the first sketch. Add the other sections
 in the tree or the form, then check their order before applying.
 
+For [**Sweep…**](sweep-path.md), select the section sketch, then pick a
+different sketch for the path in the tree, the list or the view.
+
 For [**Hole…**](holes.md), select a sketch with one or more main points.
 Check the count and choose the target in the form if several bodies qualify.
 
@@ -77,6 +80,14 @@ To choose with the keyboard, press Tab until the picking instruction shows
 a counter. Use Left and Right to browse the original geometry and Enter or
 Space to choose. For a list, choosing the same item again removes it. For a
 start vertex or pattern axis, choosing another item replaces the previous one.
+
+When editing Shell, Draft, Fillet or Pattern, wait for the body just before
+that operation. You can still edit the fields while it loads. Later features
+are hidden in the form. Clear **Preview** to see the input body, or leave it
+on to see the changed operation. Pick on the original edges, vertices and
+faces in either view. If the input cannot be built, use the list controls
+to remove references. **Apply** rebuilds the complete history. **Cancel**
+restores the previous view. Neither changes the rollback position.
 
 Only the original body supplies names. To see it without the preview, clear
 **Preview**. Apply a change first if you want to pick a newly created edge.

@@ -110,6 +110,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
             }
         }),
         Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
+        Some(ObjectPayload::Combine(_)) => out.push(ModelEdit::EditCombine),
         Some(ObjectPayload::Sweep(_)) => out.push(ModelEdit::EditSweep),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::KeepSolids(_)) => out.push(ModelEdit::EditKeepSolids),
@@ -128,6 +129,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
                 ModelEdit::Extrude,
                 ModelEdit::Revolve,
                 ModelEdit::Loft,
+                ModelEdit::Sweep,
                 ModelEdit::Helix,
             ]);
         }
@@ -159,7 +161,7 @@ fn open_editor(
 ) -> bool {
     let id = asked.row.0;
     match asked.edit {
-        ModelEdit::EditSweep => false,
+        ModelEdit::EditCombine => false,
         ModelEdit::Sketch => creates
             .sketch
             .viewport
@@ -178,6 +180,12 @@ fn open_editor(
             id,
             crate::sweeps::Kind::Revolve,
         ),
+        ModelEdit::Sweep => {
+            creates
+                .sketch
+                .sweeps
+                .begin_with(path, source, accepted, id, crate::sweeps::Kind::Sweep)
+        }
         ModelEdit::Loft => {
             creates
                 .sketch
@@ -193,6 +201,7 @@ fn open_editor(
         ModelEdit::EditExtrude
         | ModelEdit::EditRevolve
         | ModelEdit::EditLoft
+        | ModelEdit::EditSweep
         | ModelEdit::EditHelix => creates
             .sketch
             .sweeps
@@ -475,13 +484,17 @@ impl Command {
             .find(|o| o.id == row.id.0)
             .ok_or("This object is no longer in the document.")?;
         match self {
-            Self::Edit(ModelEdit::EditSweep) => {
-                return Err("Use the command line to edit a Sweep.".into());
+            Self::Edit(ModelEdit::EditCombine) => {
+                return Err("Use the command line to edit Combine.".into());
             }
             Self::Edit(edit) => {
                 if matches!(
                     edit,
-                    ModelEdit::Extrude | ModelEdit::Revolve | ModelEdit::Loft | ModelEdit::Helix
+                    ModelEdit::Extrude
+                        | ModelEdit::Revolve
+                        | ModelEdit::Loft
+                        | ModelEdit::Sweep
+                        | ModelEdit::Helix
                 ) {
                     crate::sweeps::available(source, object)?;
                 }
@@ -577,6 +590,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditExtrude
                     | ModelEdit::EditRevolve
                     | ModelEdit::EditLoft
+                    | ModelEdit::EditCombine
                     | ModelEdit::EditSweep
                     | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
@@ -789,8 +803,20 @@ impl crate::App {
             return;
         };
         let can_pick = !self.sessions.busy() && !self.creates.running();
+        if self.creates.sketch.sweeps.choosing_path() {
+            if !context && can_pick {
+                self.creates.sketch.sweeps.pick(
+                    self.input.camera(),
+                    egui::pos2(x, y),
+                    live.egui.pixels_per_point(),
+                );
+                self.input.request_redraw();
+            }
+            return;
+        }
         let picker = self.creates.sketch.picker();
-        if live.preview.is_some() && (context || picker.is_none()) {
+        if (live.preview.is_some() || live.feature_input.active()) && (context || picker.is_none())
+        {
             return;
         }
         // Rounded rather than truncated, and refused outside the picture: a
@@ -812,6 +838,26 @@ impl crate::App {
                 return;
             }
         };
+        if live.feature_input.active() {
+            // Input identities must never become an accepted tree selection.
+            if can_pick && let Some(picker) = picker {
+                let scene = live.feature_input.scene(&live.scene);
+                let selection = crate::selection_at(
+                    hit,
+                    scene.prepared.snapshot(),
+                    &scene.faces,
+                    &scene.edges,
+                    &scene.vertices,
+                );
+                picker.click(
+                    scene,
+                    self.sessions.export_source().map(|s| s.version()),
+                    selection.marked(),
+                );
+                self.input.request_redraw();
+            }
+            return;
+        }
         let snapshot = live.scene.prepared.snapshot();
         live.scene.selection = crate::selection_at(
             hit,

@@ -19,6 +19,7 @@ pub struct ModelNavigation {
     /// Display lines for the current selection, filled by the document owner.
     pub readout: Option<Arc<str>>,
     pub selected: Option<ModelKey>,
+    pub hovered: Option<ModelKey>,
     pub collapsed: HashSet<ModelKey>,
     pub epoch: u64,
 }
@@ -29,13 +30,17 @@ pub enum ModelEdit {
     Sketch,
     /// Build a solid through ordered sketches.
     Loft,
+    /// Carry a section along a sketch path.
+    Sweep,
     /// Edit a saved Loft, including one that failed to build.
     EditLoft,
     /// Sweep a profile along a helix.
     Helix,
     /// Edit a saved Helix, including one that failed to build.
     EditHelix,
-    /// Show why the path sweep is read-only.
+    /// Show why a saved Combine is read-only.
+    EditCombine,
+    /// Edit a saved Sweep, including one that failed to build.
     EditSweep,
     /// Create an extrusion from the accepted sketch profile.
     Extrude,
@@ -77,9 +82,11 @@ impl ModelEdit {
     pub fn label(self) -> &'static str {
         match self {
             Self::Sketch => "Edit sketch…",
+            Self::Sweep => "Sweep…",
             Self::Loft => "Loft…",
             Self::EditLoft => "Edit Loft…",
             Self::Helix => "Helix…",
+            Self::EditCombine => "Edit Combine…",
             Self::EditSweep => "Edit Sweep…",
             Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",
@@ -263,6 +270,7 @@ pub fn model_panel<C: Copy>(
 ) -> Option<ModelAction<C>> {
     const OPEN: egui::KeyboardShortcut =
         egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter);
+    navigation.hovered = None;
     ui.heading("Model");
     if rows.is_empty() {
         ui.label("No stored model objects");
@@ -352,6 +360,9 @@ pub fn model_panel<C: Copy>(
                         let response = ui
                             .selectable_label(navigation.selected == Some(row.key), row.label())
                             .on_hover_text(row.note);
+                        if response.hovered() {
+                            navigation.hovered = Some(row.key);
+                        }
                         if response.double_clicked() && navigation.selected == Some(row.key) {
                             let commands = commands_for(row.key);
                             if let Some(edit) = commands
@@ -499,8 +510,8 @@ pub fn modelling_bar(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         ui.spacing_mut().scroll = style;
         // All commands fit a 988-point window. A scroll bar would take height from the panels.
-        ui.spacing_mut().item_spacing.x = 3.;
-        ui.spacing_mut().button_padding.x = 2.;
+        ui.spacing_mut().item_spacing.x = 2.;
+        ui.spacing_mut().button_padding.x = 1.;
         egui::ScrollArea::horizontal()
             .id_salt("modelling commands")
             .auto_shrink([false, true])

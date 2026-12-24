@@ -68,6 +68,7 @@ def main():
     csv.field_size_limit(4 * 1024 * 1024)
     root = Path(sys.argv[1])
     compare(root, "through-all", KEYS, NUMBERS)
+    compare(root, "combine", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "sweep-path", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "shell", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "pattern", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
@@ -82,7 +83,7 @@ def main():
     compare(root, "sketch-arcs", ("case",),
             ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"), modes=(1,))
     print("ThroughAll bounds, tool lengths, volume, topology and set names "
-          "and Shell, Pattern, Hole, Draft, Loft, Helix, Sweep and variable fillet measurements and named topology agree across platforms and runtimes. "
+          "and Shell, Pattern, Hole, Draft, Loft, Helix, Sweep, Combine and variable fillet measurements and named topology agree across platforms and runtimes. "
           "Sketch splines agree across runtimes and constrained arcs across solver builds.")
 
 

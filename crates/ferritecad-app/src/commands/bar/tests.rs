@@ -70,6 +70,7 @@ pub(crate) fn sweep(
         ModelEdit::Extrude => Extrude,
         ModelEdit::Revolve => Revolve,
         ModelEdit::Loft => Loft,
+        ModelEdit::Sweep => Sweep,
         ModelEdit::Helix => Helix,
         _ => unreachable!("sweep"),
     };
@@ -83,7 +84,8 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 15] = [
+const NOTHING: [&str; 16] = [
+    "",
     "",
     "",
     "",
@@ -100,19 +102,21 @@ const NOTHING: [&str; 15] = [
     SOLID,
     "",
 ];
-const BODY: [&str; 15] = [
-    "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "", "",
+const BODY: [&str; 16] = [
+    "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "",
+    "",
 ];
-const EMPTY: [&str; 15] = [
-    "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID, SOLID,
-    SOLID, SOLID, "",
+const EMPTY: [&str; 16] = [
+    "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID,
+    SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 15] = [
+const LABELS: [&str; 16] = [
     "New sketch…",
     "Edit sketch…",
     "Extrude…",
     "Revolve…",
     "Loft…",
+    "Sweep…",
     "Helix…",
     "Hole…",
     "Fillet…",
@@ -180,10 +184,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 15],
+            [EDITING; 16],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 15]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 15]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 16]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 16]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -326,7 +330,7 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 15]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 16]) {
     let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
@@ -345,7 +349,7 @@ fn tool(wanted: Tool) -> usize {
     tools.position(|t| *t == wanted).expect("a bar tool")
 }
 
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 15] {
+fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 16] {
     let labels = text(&ui.settle(w));
     for name in LABELS {
         assert_eq!(
@@ -389,7 +393,10 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
                 .all(|p| p[0].top() == p[1].top() && p[0].right() < p[1].left())
         );
         // The panel keeps 8 points on the right. Past them a scroll bar appears.
-        assert!(buttons.last().expect("parameters").right() <= 980.);
+        assert!(
+            buttons.last().expect("parameters").right() <= 980.,
+            "{buttons:?}"
+        );
         let at = buttons[tool(Helix)].center();
         ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
         assert_eq!(rectangles(&mut w, &mut ui), buttons);

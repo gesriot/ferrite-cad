@@ -154,6 +154,9 @@ impl Editor {
             if let Target::Edit { object, .. } = &form.target {
                 ui.label(source.object_name(*object));
             }
+            if form.kind != Kind::Mirror {
+                form.picker.status(ui);
+            }
             form.sources(ui, source, selected);
             ui.separator();
             if form.kind == Kind::Mirror {

@@ -304,6 +304,61 @@ fn a_tool_that_misses_a_foreign_handle_and_a_cancelled_run_are_all_refused() {
     let _ = (Point3::ORIGIN, Vec3::Z);
 }
 
+/// Contact splits a face of the target, and merging an old seam rebuilds one.
+/// Either can move the last digit of the volume, which is not a cut.
+#[test]
+fn contact_and_a_miss_beside_an_old_seam_remove_nothing() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    use ferritecad_kernel::BooleanKind::{Cut, Fuse};
+    let mut k = OcctKernel::new()?;
+    let context = OperationContext::default();
+    let block = |k: &mut OcctKernel, x: f64, y: f64, w: f64, d: f64, h: f64| -> Result<_> {
+        let corners = [(x, y), (x + w, y), (x + w, y + d), (x, y + d)];
+        let mut lines = vec![];
+        for (i, a) in corners.iter().enumerate() {
+            let b = corners[(i + 1) % 4];
+            lines.push(ProfileSegment::new(
+                StableEntityId::new(),
+                SegmentGeometry::line(PlanarPoint::new(a.0, a.1)?, PlanarPoint::new(b.0, b.1)?)?,
+            ));
+        }
+        let profile = Profile::new(SketchPlane::world_xy(), ProfileLoop::new(lines)?, vec![])?;
+        let request = ExtrudeRequest::new(profile, ExtrudeExtent::blind(h)?, false);
+        Ok(k.extrude(&request, &context)?.shape)
+    };
+    for i in 1..=16 {
+        let t = f64::from(i);
+        let (w, d, h) = (3. + t / 7., 5. + t / 11., 4. + t / 13.);
+        let stock = block(&mut k, 0., 0., w, d, h)?;
+        let beside = block(&mut k, w, t / 17., t / 3., d, 0.7 * h)?;
+        let next = block(&mut k, w, 0., t / 9., d, h)?;
+        let away = block(&mut k, 60., 0., w, d, h)?;
+        let seamed = k
+            .boolean(&BooleanRequest::new(Fuse, stock, next)?, &context)?
+            .shape;
+        for (case, target, tool) in [
+            ("contact", stock, beside),
+            ("miss", stock, away),
+            ("seam", seamed, away),
+        ] {
+            for error in [
+                k.boolean(&BooleanRequest::new(Cut, target, tool)?, &context)
+                    .expect_err(case),
+                k.combine_bodies(Cut, target, &[tool], &context)
+                    .expect_err(case),
+            ] {
+                assert_eq!(error.kind(), ErrorKind::Unsupported, "{case} {i}: {error}");
+            }
+        }
+        // A 0.01 mm groove in the same stock is a cut.
+        let groove = block(&mut k, w - 0.01, 0., 1., 0.01, 0.01)?;
+        k.boolean(&BooleanRequest::new(Cut, stock, groove)?, &context)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn a_cut_of_a_shape_with_itself_is_refused_before_any_kernel_is_asked() {
     let session = ferritecad_kernel::SessionId::new();

@@ -43,6 +43,12 @@ impl Candidate {
             return Err(CadError::input(format!("object {body} is not a Body")));
         };
         let previous = part.shown_feature();
+        if previous.is_none() && matches!(feature, crate::FeatureAddition::Combine { .. }) {
+            return Err(CadError::input(format!(
+                "Combine needs a solid result in the empty target Body ‘{}’",
+                saved.label()
+            )));
+        }
         let marker = part.rollback;
         let mut next = part.tip_feature;
         let mut successor = None;
@@ -248,6 +254,7 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::Pattern(p) => p.previous = previous.expect("predecessor"),
         ObjectPayload::Draft(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Shell(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::Combine(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::KeepSolids(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Body(_)
         | ObjectPayload::Sketch(_)

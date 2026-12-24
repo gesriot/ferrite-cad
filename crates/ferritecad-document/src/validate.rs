@@ -91,6 +91,20 @@ pub(crate) fn validate(document: &Document) -> Result<ValidationReport> {
         edges.insert((dep.dependent, dep.dependency, dep.role));
     }
 
+    for &(id, tool, role) in &edges {
+        if role == DependencyRole::ToolBody
+            && !matches!(
+                by_id.get(&id).map(|o| &o.payload),
+                Some(ObjectPayload::Combine(c)) if c.tools.contains(&tool)
+            )
+        {
+            report.error(
+                "combine.extra-tool",
+                Some(id),
+                format!("Unexpected tool dependency on {tool}"),
+            );
+        }
+    }
     for object in &objects {
         check_payload_integrity(object, &mut report);
         check_parent(object, &by_id, &mut report);
@@ -107,6 +121,13 @@ pub(crate) fn validate(document: &Document) -> Result<ValidationReport> {
     }
     if let Err(error) = document.require_imported_source_reachability() {
         report.error("imported-source.unreachable", None, error.to_string());
+    }
+    if let Err(error) = crate::combine::check(
+        objects
+            .iter()
+            .map(|o| (o.id, o.name.as_deref(), &o.payload)),
+    ) {
+        report.error("combine.inputs", None, error.to_string());
     }
     check_parent_cycles(&objects, &mut report);
     check_feature_history(&objects, &mut report);
@@ -409,6 +430,18 @@ fn check_semantic_references(
                 report,
             );
         }
+        ObjectPayload::Combine(c) => {
+            check_sweep_predecessor(object, c.operation, Some(c.previous), by_id, edges, report);
+            for &tool in &c.tools {
+                require(
+                    tool,
+                    DependencyRole::ToolBody,
+                    ObjectKind::Body,
+                    "Combine",
+                    report,
+                );
+            }
+        }
         ObjectPayload::Pattern(p) => {
             check_sweep_predecessor(
                 object,
@@ -580,6 +613,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
+            | ObjectPayload::Combine(_)
             | ObjectPayload::Pattern(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
@@ -647,6 +681,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
+            | ObjectPayload::Combine(_)
             | ObjectPayload::Pattern(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)

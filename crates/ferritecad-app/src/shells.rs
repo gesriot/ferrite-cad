@@ -282,6 +282,8 @@ impl Editor {
             Target::Edit { .. } => source.body_of(id).unwrap_or(id),
         };
         self.form = Some(Form {
+            picker: edge_selection::Picker::new(source.version, body, Kind::Face)
+                .editing(source, matches!(target, Target::Edit { .. }).then_some(id)),
             edit_name: match &target {
                 Target::Add(_) => None,
                 Target::Edit { object, .. } => Some(source.object_name(*object).to_owned()),
@@ -295,7 +297,7 @@ impl Editor {
             faces,
             dimension,
             settings,
-            picker: edge_selection::Picker::new(source.version, body, Kind::Face),
+
             refusal: None,
         });
         true
@@ -331,6 +333,7 @@ impl Editor {
             if let Some(name) = &form.edit_name {
                 ui.label(name);
             }
+            form.picker.status(ui);
             let changed = egui::ScrollArea::vertical()
                 .id_salt(("faces", title))
                 .max_height(160.)

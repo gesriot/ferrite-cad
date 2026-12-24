@@ -263,6 +263,23 @@ pub trait GeometryKernel {
         context: &OperationContext,
     ) -> Result<OperationResult>;
 
+    /// Combine the complete target with the union of the tool sets.
+    /// Preserve input provenance for every member in one history.
+    fn combine_bodies(
+        &mut self,
+        kind: crate::BooleanKind,
+        target: ShapeHandle,
+        tools: &[ShapeHandle],
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        if let [tool] = tools {
+            return self.boolean(&BooleanRequest::new(kind, target, *tool)?, context);
+        }
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not combine multiple tools",
+        ))
+    }
+
     /// Rounds the requested edges, retaining the complete valid result set.
     /// Full edge, vertex and neighbouring-face provenance is in `naming_history`.
     /// Kernels without this operation return `Unsupported`.

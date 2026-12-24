@@ -162,8 +162,10 @@ fn a_saved_shell_takes_another_face_of_its_body() {
         }
         Err(e) => panic!("{e}"),
     };
-    let scene =
+    let accepted =
         crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &path(&w));
+    let input = crate::feature_input::tests::ready(&mut renderer, &mut w, &accepted);
+    let scene = input.scene(&accepted);
     let picture = scene.prepared.snapshot();
     let side = (0..picture.meshes()[0].face_count())
         .filter_map(|i| picture.face_of(0, i))
@@ -176,7 +178,7 @@ fn a_saved_shell_takes_another_face_of_its_body() {
     let current = Some(version(&w));
     crate::edge_selection::update(
         &mut w.creates.sketch,
-        &scene,
+        scene,
         &w.sessions,
         true,
         false,
@@ -187,8 +189,137 @@ fn a_saved_shell_takes_another_face_of_its_body() {
         .sketch
         .picker()
         .expect("picker")
-        .click(&scene, current, Marked::Face(side));
+        .click(scene, current, Marked::Face(side));
     let after = text(&ui.settle(&mut w));
     let label = format!("Extrude · face {:.6}", f.side.meaning.digest.to_string());
     assert!(after.contains(&label), "{after:?}");
+}
+
+#[test]
+fn two_openings_click_through_the_rim_and_compare_apply_with_cli() {
+    if !native() {
+        return;
+    }
+    let Some(mut renderer) = crate::feature_input::tests::renderer() else {
+        return;
+    };
+    let f = Fixture::new(Blank::Box);
+    let mut doc = Document::open(&f.path).expect("blank");
+    doc.write_changes(&[f.addition(
+        id(20),
+        vec![f.top, f.bottom],
+        constant(1.),
+        ShellDirection::Inward,
+    )])
+    .expect("open both caps");
+    doc.close().expect("close");
+    let mut w = open(&f.path, Drawn::Native);
+    enter(&mut w, id(20), ModelEdit::EditShell);
+    let original = version(&w);
+    let accepted =
+        crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &path(&w));
+    let input = crate::feature_input::tests::ready(&mut renderer, &mut w, &accepted);
+    let scene = input.scene(&accepted);
+    let picture = scene.prepared.snapshot();
+    let mut camera = ferritecad_viewport::Camera::new();
+    camera.resize(400, 400);
+    camera.look_from(ferritecad_viewport::StandardView::Top);
+    camera.frame(picture.bounds().expect("box")).expect("frame");
+    let hit = renderer
+        .pointer_hit(&scene.prepared, &camera, &scene.visibility, 200, 200, 1.)
+        .expect("centre");
+    let cap =
+        crate::selection_at(hit, picture, &scene.faces, &scene.edges, &scene.vertices).marked();
+    let Marked::Face(top) = cap else {
+        panic!("opening")
+    };
+    assert_eq!(scene.faces.of(top, picture)[0].digest, f.top.meaning.digest);
+    let side = (0..picture.face_count())
+        .filter_map(|i| picture.face_of(0, i))
+        .find(|id| matches!(scene.faces.of(*id,picture),[m] if m.digest==f.side.meaning.digest))
+        .expect("side");
+    let mut ui = Ui::new(&mut w);
+    ui.settle(&mut w);
+    let picker = w.creates.sketch.picker().expect("picker");
+    for mark in [cap, Marked::Face(side)] {
+        picker.click(scene, Some(original), mark);
+    }
+    ui.settle(&mut w);
+    let req = request(&mut w, &mut ui, "Apply");
+    let [EditChange::SetFaces { faces, .. }] = &req.changes[..] else {
+        panic!("only faces")
+    };
+    assert_eq!(
+        faces.iter().map(|r| r.meaning).collect::<Vec<_>>(),
+        [f.bottom.meaning, f.side.meaning]
+    );
+    f.peer(&req.changes, 0);
+    assert!(apply(&mut w, req));
+    assert_eq!(
+        measure(&path(&w), id(20)),
+        measure(&f.dir.path().join("peer.fcad"), id(20))
+    );
+    w.step(true);
+    assert_eq!(version(&w), original);
+}
+
+#[test]
+fn unavailable_input_keeps_the_opening_list_editable() {
+    if !native() {
+        return;
+    }
+    let Some(mut renderer) = crate::feature_input::tests::renderer() else {
+        return;
+    };
+    let f = Fixture::new(Blank::Box);
+    let mut d = Document::open(&f.path).expect("blank");
+    d.write_changes(&[
+        f.addition(id(20), vec![f.top], constant(100.), ShellDirection::Inward),
+        f.addition(id(21), vec![f.side], constant(1.), ShellDirection::Inward),
+    ])
+    .expect("failed predecessor");
+    d.close().expect("close");
+    let mut w = open(&f.path, Drawn::Native);
+    enter(&mut w, id(21), ModelEdit::EditShell);
+    let accepted =
+        crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &f.path);
+    let mut input = crate::feature_input::Input::default();
+    let (address, reply) = crate::feature_input::tests::start(&mut input, &mut w, &accepted)
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("answer");
+    input.finish(address, reply, &mut renderer, &accepted);
+    input.sync(&mut w.creates.sketch, &mut w.sessions, &accepted, |_, _| {
+        panic!("retried")
+    });
+    let mut ui = Ui::new(&mut w);
+    let labels = text(&ui.settle(&mut w));
+    assert!(
+        labels.iter().any(|s| s.contains("Cannot prepare")),
+        "{labels:?}"
+    );
+    ui.press(&mut w, "Remove face", false);
+    assert!(!text(&ui.settle(&mut w)).contains(&"Remove face".into()));
+    assert!(!w.sessions.dirty());
+}
+
+#[test]
+fn failed_shell_can_still_pick_on_the_last_successful_solid() {
+    if !native() {
+        return;
+    }
+    let Some(mut renderer) = crate::feature_input::tests::renderer() else {
+        return;
+    };
+    let f = Fixture::new(Blank::Box);
+    let mut w = f.saved(f.top, constant(100.));
+    let scene =
+        crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &f.path);
+    let input = crate::feature_input::tests::ready(&mut renderer, &mut w, &scene);
+    let solid = input.scene(&scene).prepared.snapshot();
+    assert_eq!(solid.face_count(), 6);
+    let mut ui = Ui::new(&mut w);
+    ui.settle(&mut w);
+    ui.type_value(&mut w, "100", "1");
+    let req = request(&mut w, &mut ui, "Apply");
+    assert!(apply(&mut w, req));
 }

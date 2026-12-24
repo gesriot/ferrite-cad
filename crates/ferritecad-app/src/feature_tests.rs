@@ -51,6 +51,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetCombineTools { .. }
+                | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
@@ -130,6 +132,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetCombineTools { .. }
+                | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
@@ -195,6 +199,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetCombineTools { .. }
+                | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
@@ -260,6 +266,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetCombineTools { .. }
+                | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
@@ -314,6 +322,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetCombineTools { .. }
+                | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }

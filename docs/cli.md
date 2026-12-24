@@ -91,6 +91,7 @@ See [patterns and mirrors](patterns.md) for repeating a tool or a whole Body.
 Use [Shell](shell.md#edit-requests) to grow a wall inward or outward and choose openings.
 Use [Draft](draft.md#edit-requests) to taper faces about a neutral plane.
 Use [Loft](loft.md#edit-requests) to join a series of closed sections.
+Use [Combine](combine-bodies.md) to add, cut or intersect existing Bodies.
 Use [Sweep](sweep-path.md) to move a section along a planar chain.
 Use [Helix](helix.md#edit-requests) to turn a section while advancing along an axis.
 
