@@ -60,9 +60,31 @@ impl Target {
     }
 }
 
+fn visible_inputs(
+    loaded: &LoadedScene,
+    hidden: &std::collections::BTreeSet<ObjectId>,
+) -> Visibility {
+    let mut visibility = Visibility::new(&loaded.snapshot);
+    for (i, entry) in loaded.catalogue.iter().enumerate() {
+        if let ferritecad_scene::SceneItem::Body(id) = &entry.item
+            && hidden.contains(id)
+            && let Some(mark) = loaded.snapshot.pick_of(i)
+        {
+            visibility.hide(
+                ferritecad_viewport::Marked::Definition(mark),
+                &loaded.snapshot,
+            );
+        }
+    }
+    visibility
+}
+
 struct Job {
+    preview: Vec<EditChange>,
+    preview_hide: std::collections::BTreeSet<ObjectId>,
     target: Target,
     address: Address,
+    hide: std::collections::BTreeSet<ObjectId>,
     cancel: CancelToken,
     result: Option<std::result::Result<Box<Scene>, String>>,
 }
@@ -76,7 +98,33 @@ impl Drop for Job {
 #[derive(Default)]
 pub(crate) struct Input(Option<Job>);
 
+impl crate::sketch::Editor {
+    pub(crate) fn input_target(&mut self) -> Option<Target> {
+        self.combine
+            .target()
+            .or_else(|| self.input_picker()?.target)
+    }
+
+    fn input_status(&mut self, reason: Option<String>) {
+        if self.combine.active() {
+            self.combine.blocked = reason;
+        } else if let Some(picker) = self.input_picker() {
+            if let Some(reason) = reason {
+                picker.block(reason);
+            } else {
+                picker.blocked = None;
+            }
+        }
+    }
+}
+
 impl Input {
+    pub(crate) fn preview_visibility(&self, loaded: &LoadedScene) -> Visibility {
+        self.0.as_ref().map_or_else(Visibility::default, |job| {
+            visible_inputs(loaded, &job.preview_hide)
+        })
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.0.is_some()
     }
@@ -106,11 +154,8 @@ impl Input {
         accepted: &Scene,
         send: impl FnOnce(Address, Result<LoadedScene>) + Send + 'static,
     ) {
-        let Some(picker) = editor.input_picker() else {
-            self.clear();
-            return;
-        };
-        let Some(target) = picker.target else {
+        editor.preview.limit.clear();
+        let Some(target) = editor.input_target() else {
             self.clear();
             return;
         };
@@ -119,7 +164,7 @@ impl Input {
             || accepted.edit_source.as_ref().map(|s| s.version) != current
         {
             self.clear();
-            picker.block("The document changed. Reopen this form.".into());
+            editor.input_status(Some("The document changed. Reopen this form.".into()));
             return;
         }
         if self
@@ -130,31 +175,49 @@ impl Input {
             self.clear();
         }
         let Some(previous) = target.previous else {
-            picker.block("No preceding feature is available.".into());
+            editor.input_status(Some("No preceding feature is available.".into()));
             return;
         };
         if self.0.is_none() && !sessions.busy() {
             let cancel = CancelToken::new();
-            let change = EditChange::SetRollback {
+            let source = accepted.edit_source.as_ref().expect("checked version");
+            let (mut changes, hide) = source.consumers.expose(target.body, target.feature, source);
+            changes.push(EditChange::SetRollback {
                 object: target.body,
                 feature: Some(previous),
-            };
+            });
             if let Some(address) =
-                sessions.input_scene(target.version, change, cancel.clone(), send)
+                sessions.input_scene(target.version, changes, cancel.clone(), send)
             {
+                // The preview shows the edited body, with its own operation
+                // applied. Only its downstream users must release it here.
+                let mut preview: Vec<_> = target.limit().into_iter().collect();
+                for &(_, object) in source.consumers.links(target.body) {
+                    preview.push(EditChange::SetKeepTools {
+                        object,
+                        keep_tools: true,
+                    });
+                }
+                let preview_hide = source.consumers.covering(&[target.body].into());
                 self.0 = Some(Job {
+                    preview,
+                    preview_hide,
                     target,
                     address,
+                    hide,
                     cancel,
                     result: None,
                 });
             }
         }
-        match self.0.as_ref().and_then(|job| job.result.as_ref()) {
-            Some(Ok(_)) => picker.blocked = None,
-            Some(Err(reason)) => picker.block(reason.clone()),
-            None => picker.block("Preparing the model before this feature…".into()),
+        if let Some(job) = &self.0 {
+            editor.preview.limit.clone_from(&job.preview);
         }
+        editor.input_status(match self.0.as_ref().and_then(|job| job.result.as_ref()) {
+            Some(Ok(_)) => None,
+            Some(Err(reason)) => Some(reason.clone()),
+            None => Some("Preparing the model before this feature…".into()),
+        });
     }
 
     pub(crate) fn finish(
@@ -195,7 +258,7 @@ impl Input {
                             return Err(CadError::input(failure.message.clone()));
                         }
                     }
-                    let visibility = Visibility::new(&loaded.snapshot);
+                    let visibility = visible_inputs(&loaded, &job.hide);
                     let prepared =
                         renderer.prepare_keyed(loaded.snapshot.into(), &loaded.mesh_keys)?;
                     let mut scene = LiveScene::new(

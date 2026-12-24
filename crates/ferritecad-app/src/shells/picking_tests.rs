@@ -197,6 +197,15 @@ fn a_saved_shell_takes_another_face_of_its_body() {
 
 #[test]
 fn two_openings_click_through_the_rim_and_compare_apply_with_cli() {
+    check_openings(false);
+}
+
+#[test]
+fn consumed_shell_picks_a_cap_and_matches_cli() {
+    check_openings(true);
+}
+
+fn check_openings(consumed: bool) {
     if !native() {
         return;
     }
@@ -212,6 +221,9 @@ fn two_openings_click_through_the_rim_and_compare_apply_with_cli() {
         ShellDirection::Inward,
     )])
     .expect("open both caps");
+    if consumed {
+        crate::combine::tests::consume(&mut doc, id(1), f.body).expect("consume shell");
+    }
     doc.close().expect("close");
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, id(20), ModelEdit::EditShell);
@@ -220,11 +232,16 @@ fn two_openings_click_through_the_rim_and_compare_apply_with_cli() {
         crate::sessions::tests::add_fillet::form_picking::live_scene(&mut renderer, &path(&w));
     let input = crate::feature_input::tests::ready(&mut renderer, &mut w, &accepted);
     let scene = input.scene(&accepted);
+    if consumed {
+        assert_eq!(crate::combine::tests::visible(scene), [f.body]);
+    }
     let picture = scene.prepared.snapshot();
     let mut camera = ferritecad_viewport::Camera::new();
     camera.resize(400, 400);
     camera.look_from(ferritecad_viewport::StandardView::Top);
-    camera.frame(picture.bounds().expect("box")).expect("frame");
+    camera
+        .frame(scene.visibility.bounds(picture).expect("box"))
+        .expect("frame");
     let hit = renderer
         .pointer_hit(&scene.prepared, &camera, &scene.visibility, 200, 200, 1.)
         .expect("centre");
@@ -245,6 +262,27 @@ fn two_openings_click_through_the_rim_and_compare_apply_with_cli() {
         picker.click(scene, Some(original), mark);
     }
     ui.settle(&mut w);
+    if consumed {
+        let (address, step) = crate::sessions::preview::tests::receive(
+            &mut w.sessions,
+            ui.preview.take().expect("preview"),
+        );
+        w.sessions
+            .finish_preview(address, step, |loaded| {
+                let shown = input.preview_visibility(loaded);
+                let visible: Vec<_> = loaded
+                    .catalogue
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| shown.shows(*i, &loaded.snapshot))
+                    .map(|(_, entry)| &entry.item)
+                    .collect();
+                assert_eq!(visible, [&ferritecad_scene::SceneItem::Body(f.body)]);
+                Ok(())
+            })
+            .expect("preview of the edited shell");
+        assert_eq!(version(&w), original);
+    }
     let req = request(&mut w, &mut ui, "Apply");
     let [EditChange::SetFaces { faces, .. }] = &req.changes[..] else {
         panic!("only faces")

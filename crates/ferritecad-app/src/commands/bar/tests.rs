@@ -84,7 +84,7 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 16] = [
+const NOTHING: [&str; 17] = [
     "",
     "",
     "",
@@ -98,19 +98,20 @@ const NOTHING: [&str; 16] = [
     SOLID,
     SOLID,
     SOLID,
+    "",
     SOLID,
     SOLID,
     "",
 ];
-const BODY: [&str; 16] = [
+const BODY: [&str; 17] = [
     "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "", "",
-    "",
+    "", "",
 ];
-const EMPTY: [&str; 16] = [
+const EMPTY: [&str; 17] = [
     "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID, SOLID,
-    SOLID, SOLID, SOLID, "",
+    SOLID, "", SOLID, SOLID, "",
 ];
-const LABELS: [&str; 16] = [
+const LABELS: [&str; 17] = [
     "New sketch…",
     "Edit sketch…",
     "Extrude…",
@@ -124,6 +125,7 @@ const LABELS: [&str; 16] = [
     "Shell…",
     "Draft…",
     "Cut…",
+    "Combine…",
     "Pattern…",
     "Mirror…",
     "Parameters…",
@@ -184,10 +186,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 16],
+            [EDITING; 17],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 16]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 16]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 17]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 17]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -330,7 +332,7 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 16]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 17]) {
     let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
@@ -344,14 +346,27 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 16]) {
     }
 }
 
-fn tool(wanted: Tool) -> usize {
-    let mut tools = GROUPS.iter().flat_map(|g| g.iter());
-    tools.position(|t| *t == wanted).expect("a bar tool")
-}
+const VISIBLE: [&str; 15] = [
+    "New sketch…",
+    "Edit sketch…",
+    "Extrude…",
+    "Revolve…",
+    "Profiles",
+    "Hole…",
+    "Fillet…",
+    "Chamfer…",
+    "Shell…",
+    "Draft…",
+    "Cut…",
+    "Combine…",
+    "Pattern…",
+    "Mirror…",
+    "Parameters…",
+];
 
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 16] {
+fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 15] {
     let labels = text(&ui.settle(w));
-    for name in LABELS {
+    for name in VISIBLE {
         assert_eq!(
             labels.iter().filter(|s| s.as_str() == name).count(),
             1,
@@ -361,7 +376,7 @@ fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 16] {
     for old in ["Fillet edge of ", "Chamfer edge of ", "Cut circle into "] {
         assert!(!labels.iter().any(|l| l.starts_with(old)));
     }
-    LABELS.map(|label| {
+    VISIBLE.map(|label| {
         ui.ctx
             .data(|d| d.get_temp(egui::Id::new(("top button", label))))
             .expect("rect")
@@ -397,7 +412,13 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
             buttons.last().expect("parameters").right() <= 980.,
             "{buttons:?}"
         );
-        let at = buttons[tool(Helix)].center();
+        ui.press(&mut w, "Profiles", false);
+        let menu = text(&ui.settle(&mut w));
+        for name in ["Loft…", "Sweep…", "Helix…"] {
+            assert_eq!(menu.iter().filter(|s| s.as_str() == name).count(), 1);
+        }
+        ui.key(&mut w, egui::Key::Escape);
+        let at = buttons[4].center();
         ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
         assert_eq!(rectangles(&mut w, &mut ui), buttons);
         w.tabs.model_navigation(w.sessions.tab()).selected = None;
@@ -418,7 +439,7 @@ fn unavailable_shell_explains_itself_on_hover_and_on_press() {
         s.interaction.tooltip_delay = 0.;
         s.interaction.tooltip_grace_time = 0.;
     });
-    let at = rectangles(&mut w, &mut ui)[tool(Shell)].center();
+    let at = rectangles(&mut w, &mut ui)[8].center();
     ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
     assert!(text(&ui.settle(&mut w)).iter().any(|s| s == SOLID));
     assert_eq!(

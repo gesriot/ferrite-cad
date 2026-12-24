@@ -6,7 +6,7 @@ thread or cut a groove with a rectangle. The pitch stays constant.
 
 ## In the window
 
-Select the section sketch in **Model** and press **Helix…**. With a
+Select the section sketch in **Model** and press **Profiles** → **Helix…**. With a
 single sketch and no selection, the command uses that sketch. Choose
 **Sketch X**, **Sketch Y** or a line in the sketch. Enter **Pitch (mm)**
 and **Turns**. Use **Left-handed** and **Reverse** to set the directions

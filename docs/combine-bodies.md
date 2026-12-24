@@ -2,8 +2,35 @@
 
 Use **Combine** when a part already exists as a separate Body. For
 example, model a punch once, then cut several plates with it. Editing the
-punch updates every cut. You can inspect the result in the window and
-edit the operation with the [CLI](cli.md).
+punch updates every cut. Use the window or the [CLI](cli.md).
+
+## Combine in the window
+
+1. Choose **Combine…**. Click the target in the view, the Model tree or
+   the form list. A selected body starts as the target. Click **Target**
+   to choose another one. The blue outline marks the target.
+2. Under **Tools**, click one or more bodies the same way. The numbered
+   list follows your clicks. Point to a row to highlight the body in
+   white. Click a tool again to remove it. The orange outlines show the
+   remaining tools, even when Preview has removed their material.
+3. Choose **Add**, **Cut** or **Intersect**. For example, use **Cut** with
+   the plate as target and the punch as tool. Check **Keep tools** if
+   you also want the punch as a separate solid.
+4. Check **Preview**. If a cut misses the plate, remove the misplaced
+   punch and choose another. Choose **Apply** to commit the whole change.
+   **Undo** reverses it in one step. **Cancel** leaves the document alone.
+
+A consumed body in Model lists the operations that use it. Select the
+body and follow a **Consumed by** link. Right-click the operation and
+choose **Edit Combine…**. The target belongs to this history. Pick the original tools in the view to remove them, or choose
+other bodies to add. Changing the tool order leaves the result and its
+geometry names unchanged.
+
+Expand the tool's own history to edit its dimensions. For example, edit
+the punch extrusion to change the depth of the cut. When editing Shell,
+Draft, Fillet or Pattern on a consumed tool, pick on the tool before that
+feature. The window temporarily hides every body built from it. Apply
+rebuilds all dependent operations.
 
 ## Choose a target and tools
 

@@ -10,7 +10,7 @@ use ferritecad_jobs::EditRequest;
 use ferritecad_viewport::RenderSnapshot;
 use std::sync::mpsc;
 
-fn receive(s: &mut Sessions, input: Request) -> (Address, Result<ProducedStep>) {
+pub(crate) fn receive(s: &mut Sessions, input: Request) -> (Address, Result<ProducedStep>) {
     let now = Instant::now();
     let deadline = s
         .preview(Some(input), now, |_, _| panic!("debounce"))
