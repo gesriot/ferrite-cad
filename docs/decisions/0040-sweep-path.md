@@ -57,14 +57,17 @@ place of area and area centroid. For a 60 by 40 mm frame a centred
 2 mm square gives 800 mm³. Moving it 2 mm inward gives 736 mm³.
 
 Leave the pipe transition untouched for smooth paths so their
-archives stay identical. For mitres use RightCorner. If the resulting
-solid fails validation, retry with pipe tolerances of 1e-10 mm and
-radians instead of 1e-9 and require the same checks. This avoids a
-self-intersecting trim wire seen on a spline wall beside a rounded
-corner. OCCT 8.0.2 can smooth turns below 0.01 radian even in this
-mode and refuses turns within 0.025 radian of a reversal. In those
-ranges extend straight runs, clip them with the bisector planes and
-sew the walls with just the two external caps for an open path.
+archives stay identical. Use RightCorner for ordinary mitres. OCCT
+8.0.2 can smooth turns below 0.01 radian or refuse turns within 0.025
+radian of a reversal. On spline sections its wall intersections also
+split a single rim into ambiguous edges with tolerances of 5e-6 mm.
+On a stepped path the upper bound along the binormal varied by
+5.64e-7 mm between platforms, although every turn preserves height.
+
+For those angles and for sections containing a spline, extend straight
+runs and cut them against the bisector planes. Sew the walls with just
+the two external caps for an open path. This kept the spline rim
+tolerance at 1e-7 mm and removed the extra splits in the frame.
 Follow generated faces and edges through clipping and sewing.
 The cut factors derive from the directed segments and tolerance
 already in the key. There is no new field in the file or cache key.

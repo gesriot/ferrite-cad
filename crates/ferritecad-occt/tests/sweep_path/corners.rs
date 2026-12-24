@@ -181,7 +181,25 @@ fn routes() -> Vec<Route> {
     routes
 }
 
+// Transport rotates about Y. A mitre cannot change the projection
+// along this axis, including when its maximum lies inside a spline.
+fn straight_spline_bounds(k: &mut OcctKernel) -> Result<[f64; 2]> {
+    let tmp = tempfile::tempdir()?;
+    let mut doc = base(
+        &tmp.path().join("straight.fcad"),
+        section("spline", 0.)?.sketch,
+        chain(vec![line(10, [0., 0.], [0., 30.])]),
+        Transform::IDENTITY,
+    )?;
+    doc.write_changes(&[sweep(SolidOperation::NewBody, false)])?;
+    let b = rebuild_cold(&doc, k, &OperationContext::default())?;
+    let bounds = k.projected_bounds(b.shape(id(7)).expect("straight sweep"), Vec3::Y)?;
+    b.release_all(k);
+    Ok(bounds)
+}
+
 pub(super) fn append_measurements(k: &mut OcctKernel, table: &mut String) -> Result<()> {
+    let straight = straight_spline_bounds(k)?;
     for (name, spine, runs, closed) in routes() {
         for kind in ["square", "round", "spline", "angle"] {
             for n in [0., 2., -2.] {
@@ -210,6 +228,21 @@ pub(super) fn append_measurements(k: &mut OcctKernel, table: &mut String) -> Res
                     walls.len() * runs.len() + if closed { 0 } else { 2 },
                 )?;
                 let h = b.shape(id(7)).expect("sweep");
+                if kind == "spline" {
+                    for (actual, expected) in
+                        k.projected_bounds(h, Vec3::Y)?.into_iter().zip(straight)
+                    {
+                        assert!(
+                            (actual - expected).abs() <= 1e-7,
+                            "{case}: {actual} vs {expected}"
+                        );
+                    }
+                    assert_eq!(
+                        b.topology().features[&id(7)].ambiguous().count(),
+                        0,
+                        "{case}"
+                    );
+                }
                 let history = k.naming_history(h)?;
                 let mut pairs = std::collections::BTreeSet::new();
                 for face in b.topology().features[&id(7)].topology.entities(Kind::Face) {

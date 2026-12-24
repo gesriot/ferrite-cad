@@ -2002,83 +2002,83 @@ FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *plane
       *out_shape = id;
       return FC_OCCT_OK;
     };
-    for (double tolerance : {1.e-9, 1.e-10}) {
-      std::vector<TopoDS_Edge> edges;
-      std::vector<TopoDS_Wire> wires;
-      gp_Ax3 frame;
-      auto status = profile_wires(planes, section, section_count, lengths, 1, 0,
-          frame, wires, edges, cancel, cancel_context, out_error);
-      if (status != FC_OCCT_OK) return status;
-      status = profile_wires(planes + 1, path, path_count, lengths + 1, 1, 0,
-          frame, wires, edges, cancel, cancel_context, out_error, !closed);
-      if (status != FC_OCCT_OK) return status;
+    std::vector<TopoDS_Edge> edges;
+    std::vector<TopoDS_Wire> wires;
+    gp_Ax3 frame;
+    auto status = profile_wires(planes, section, section_count, lengths, 1, 0,
+        frame, wires, edges, cancel, cancel_context, out_error);
+    if (status != FC_OCCT_OK) return status;
+    status = profile_wires(planes + 1, path, path_count, lengths + 1, 1, 0,
+        frame, wires, edges, cancel, cancel_context, out_error, !closed);
+    if (status != FC_OCCT_OK) return status;
 
-      if (mitres && mitre::needs_planes(mitres, lengths[1])) {
-        ShapeRecord record;
-        mitre::Assembly walls;
-        Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
-        if (!walls.build(edges, wires.front(), frame.Direction(), lengths[0], mitres,
-                         closed, path_count, indicator->Start())) {
-          if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
-          write_error(out_error, "Sweep could not trim the walls at the bisector");
-          return FC_OCCT_KERNEL;
-        }
-        record.replace_shape(walls.solid);
-        if (checked_result(record, "Sweep", true, out_error) != FC_OCCT_OK)
-          return FC_OCCT_KERNEL;
-        prepare_result(record, {}, [&] {
-          naming_inventory(record);
-          for (const auto &w : walls.witnesses)
-            naming_link(record, 0, w.input, w.end ? 5 : 4, 2, w.edge);
-          for (const auto &wall : walls.faces) {
-            if (wall.cap) {
-              naming_link(record, 0, wall.run, 6, 2, wall.face);
-            } else {
-              naming_link(record, 0, wall.section, 3, 2, wall.face);
-              naming_link(record, 0, lengths[0] + wall.run, 3, 2, wall.face);
-            }
-          }
-        });
-        return publish(std::move(record));
-      }
-      TopoDS_Vertex first, last;
-      TopExp::Vertices(wires.back(), first, last);
-      BRepOffsetAPI_MakePipeShell pipe(wires.back());
-      pipe.SetIsBuildHistory(true);
-      pipe.SetMode(frame.Direction());
-      if (mitres) pipe.SetTransitionMode(BRepBuilderAPI_RightCorner);
-      pipe.SetTolerance(tolerance, tolerance, tolerance);
-      // The limit applies to one path curve. A long spline needs several
-      // segments for each of its spans. Every pole is a record in path_count.
-      pipe.SetMaxSegments(static_cast<Standard_Integer>(std::max<size_t>(256, 32 * path_count)));
-      pipe.SetMaxDegree(14);
-      pipe.Add(wires.front(), first, false, false);
-      Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
-      pipe.Build(indicator->Start());
-      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
-      if (!pipe.IsDone() || pipe.ErrorOnSurface() > 1.e-7 || !pipe.MakeSolid()) {
-        write_error(out_error, "Sweep could not build a solid within 0.0000001 mm");
-        return FC_OCCT_KERNEL;
-      }
+    // RightCorner fits the intersection of two spline walls with a
+    // tolerance of up to 5e-6 mm, sometimes splitting one rim into
+    // several indistinguishable edges. Cut each wall against the plane
+    // instead. The spline pole records follow the section edges.
+    const auto spline = [](const FcOcctSegment &edge) {
+      return edge.kind == FC_OCCT_SEGMENT_SPLINE || edge.kind == FC_OCCT_CLOSED_SPLINE;
+    };
+    if (mitres && (mitre::needs_planes(mitres, lengths[1]) ||
+                   std::any_of(section, section + lengths[0], spline))) {
       ShapeRecord record;
-      record.replace_shape(pipe.Shape());
-      record.properties = result_properties(record.shape, true, true);
-      // OCCT can cross the seam of a closed spline while trimming a
-      // mitre. Rebuild from fresh wires once at tighter precision.
-      // Both attempts must pass the same solid and surface checks.
-      if (mitres && !record.properties->valid && tolerance == 1.e-9) continue;
-      if (check_result(*record.properties, "Sweep", out_error) != FC_OCCT_OK)
+      mitre::Assembly walls;
+      Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+      if (!walls.build(edges, wires.front(), frame.Direction(), lengths[0], mitres,
+                       closed, path_count, indicator->Start())) {
+        if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+        write_error(out_error, "Sweep could not trim the walls at the bisector");
         return FC_OCCT_KERNEL;
-      // Each side belongs to both Generated lists. Keep the original wire
-      // identities and omit the duplicated section at a closed seam.
-      std::vector<FcOcctSegment> sources(section, section + lengths[0]);
-      sources.insert(sources.end(), path, path + lengths[1]);
+      }
+      record.replace_shape(walls.solid);
+      if (checked_result(record, "Sweep", true, out_error) != FC_OCCT_OK)
+        return FC_OCCT_KERNEL;
       prepare_result(record, {}, [&] {
-        name_sections(record, pipe, edges, sources.data(), !closed);
+        naming_inventory(record);
+        for (const auto &w : walls.witnesses)
+          naming_link(record, 0, w.input, w.end ? 5 : 4, 2, w.edge);
+        for (const auto &wall : walls.faces) {
+          if (wall.cap) {
+            naming_link(record, 0, wall.run, 6, 2, wall.face);
+          } else {
+            naming_link(record, 0, wall.section, 3, 2, wall.face);
+            naming_link(record, 0, lengths[0] + wall.run, 3, 2, wall.face);
+          }
+        }
       });
       return publish(std::move(record));
     }
-    return FC_OCCT_KERNEL;
+    TopoDS_Vertex first, last;
+    TopExp::Vertices(wires.back(), first, last);
+    BRepOffsetAPI_MakePipeShell pipe(wires.back());
+    pipe.SetIsBuildHistory(true);
+    pipe.SetMode(frame.Direction());
+    if (mitres) pipe.SetTransitionMode(BRepBuilderAPI_RightCorner);
+    pipe.SetTolerance(1.e-9, 1.e-9, 1.e-9);
+    // The limit applies to one path curve. A long spline needs several
+    // segments for each of its spans. Every pole is a record in path_count.
+    pipe.SetMaxSegments(static_cast<Standard_Integer>(std::max<size_t>(256, 32 * path_count)));
+    pipe.SetMaxDegree(14);
+    pipe.Add(wires.front(), first, false, false);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    pipe.Build(indicator->Start());
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!pipe.IsDone() || pipe.ErrorOnSurface() > 1.e-7 || !pipe.MakeSolid()) {
+      write_error(out_error, "Sweep could not build a solid within 0.0000001 mm");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord record;
+    record.replace_shape(pipe.Shape());
+    if (checked_result(record, "Sweep", true, out_error) != FC_OCCT_OK)
+      return FC_OCCT_KERNEL;
+    // Each side belongs to both Generated lists. Keep the original wire
+    // identities and omit the duplicated section at a closed seam.
+    std::vector<FcOcctSegment> sources(section, section + lengths[0]);
+    sources.insert(sources.end(), path, path + lengths[1]);
+    prepare_result(record, {}, [&] {
+      name_sections(record, pipe, edges, sources.data(), !closed);
+    });
+    return publish(std::move(record));
   });
 }
 
