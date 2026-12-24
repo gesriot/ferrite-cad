@@ -491,6 +491,7 @@ where
     // back in one place whatever the outcome.
     let output = (|| -> Result<S::Output> {
         let objects = document.objects()?;
+        let consumed = ferritecad_document::consumed_bodies(&objects);
         sink.opened(document, &objects, built)?;
         sink.bind_supports(kernel, context)?;
 
@@ -518,7 +519,9 @@ where
                 ObjectPayload::Body(body) => {
                     // A body with no tip feature is empty by definition rather
                     // than broken: nothing has been built into it yet.
+                    // One used by a Combine has no result of its own to miss.
                     if body.shown_feature().is_none()
+                        || consumed.contains(&object.id)
                         || (matches!(
                             built.status(object.id),
                             Some(ferritecad_eval::RebuildStatus::Built)

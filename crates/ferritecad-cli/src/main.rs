@@ -15,6 +15,7 @@ mod edit;
 mod edit_input;
 mod export;
 mod export_fbx;
+mod export_step;
 mod import;
 mod json;
 mod rebuild;
@@ -134,7 +135,10 @@ enum Command {
     /// the hierarchy, says so in the file, and is reported on standard error.
     /// Such an export is published and exits 6 rather than 0: the file is real,
     /// and it is not the whole model.
-    ExportFbx(ExportFbxArgs),
+    ExportFbx(ModelExportArgs),
+    /// Write shown bodies and imported assemblies as exact STEP geometry.
+    /// If any bodies are omitted, list them and exit 6 after publishing the file.
+    ExportStep(ModelExportArgs),
     /// Rebuild a document from scratch and report what it produced.
     Rebuild(RebuildArgs),
     /// Rebuild a document and report each feature's derived names and their cardinalities.
@@ -256,7 +260,7 @@ struct ExportStlArgs {
 }
 
 #[derive(Debug, Args)]
-struct ExportFbxArgs {
+struct ModelExportArgs {
     /// Emit the versioned JSON publication report (partial publication exits 6).
     #[arg(long)]
     json: bool,
@@ -264,7 +268,7 @@ struct ExportFbxArgs {
     /// Path to the document. Opened read-only and never written to.
     path: PathBuf,
 
-    /// Path to write the FBX to.
+    /// Destination file.
     #[arg(long, short)]
     output: PathBuf,
 
@@ -395,6 +399,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }),
         )),
         Command::ExportFbx(args) => export_fbx::export_fbx(args),
+        Command::ExportStep(args) => export_step::run(args),
         Command::Rebuild(args) if args.json => {
             Ok(json::emit(json::Operation::Rebuild, rebuild::json(args)))
         }

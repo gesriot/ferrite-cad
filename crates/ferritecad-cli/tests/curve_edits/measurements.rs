@@ -99,3 +99,25 @@ fn spline_prism_measures_every_span_and_its_interior_extrema() -> TestResult {
     assert_eq!((caps, sides), (2, 1));
     Ok(())
 }
+
+#[test]
+fn step_transverse_bore_and_periodic_spline() -> TestResult {
+    if !crate::native() {
+        return Ok(());
+    }
+    let mut cylinder = prism(
+        curve(SketchGeometry::Circle {
+            center: point(0., 0.),
+            radius: 10.,
+        }),
+        20.,
+    )?;
+    drill(&mut cylinder, point(0., 10.), 3.)?;
+    cylinder.doc.close()?;
+    // Same independent cross-section integral and Green's theorem area as above.
+    crate::step_roundtrip::check(&cylinder.path, 5724.134020167388)?;
+    let spline = prism(periodic(), 12.)?;
+    spline.doc.close()?;
+    crate::step_roundtrip::check(&spline.path, 100.068464528168 * 12.)?;
+    Ok(())
+}
