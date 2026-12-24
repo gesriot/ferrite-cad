@@ -58,21 +58,11 @@ fn change_json(change: &EditChange) -> Value {
             name,
             plane,
         } => {
-            use ferritecad_document::DatumPlane as D;
-            let plane = match plane {
-                D::Fixed { placement } => json!({"kind":"fixed", "placement":placement}),
-                D::Offset { from, distance_mm } => json!({"kind":"offset", "from":from,
-                    "distance":{"value":distance_mm.value(),"unit":"mm"}}),
-                D::Face {
-                    result,
-                    face,
-                    offset_mm,
-                } => json!({"kind":"face", "result":result,
-                    "face":references_json(&[*face])[0],
-                    "offset":{"value":offset_mm.value(),"unit":"mm"}}),
-            };
+            let plane = datum_plane(plane);
             json!({"kind":"add_datum_plane", "object":object, "name":name, "plane":plane})
         }
+        EditChange::SetDatumPlane { object, plane } => json!({"kind":"set_datum_plane",
+            "object":object,"plane":datum_plane(plane)}),
         EditChange::SetDatumFace { object, face } => json!({"kind":"set_datum_face",
             "object":object, "face":references_json(&[*face])[0]}),
         EditChange::AddSketch {
@@ -576,4 +566,35 @@ fn placement(g: ferritecad_document::PatternGeometry) -> Value {
         data[key]["reference"] = references_json(&[edge]).remove(0);
     }
     data
+}
+
+fn datum_input(input: ferritecad_document::DatumReference) -> serde_json::Value {
+    if let ferritecad_document::DatumReference::Model { result, entity } = input {
+        serde_json::json!({"kind":"model","result":result,"entity":references_json(&[entity])[0]})
+    } else {
+        serde_json::json!(input)
+    }
+}
+
+fn datum_plane(plane: &ferritecad_document::DatumPlane) -> Value {
+    use ferritecad_document::DatumPlane as D;
+    match plane {
+        D::Angle { base, line, angle } => json!({"kind":"angle","base":datum_input(*base),
+            "line":datum_input(*line),"angle":{"expression":angle.source}}),
+        D::Points { points } => json!({"kind":"points","points":points.map(datum_input)}),
+        D::Midplane { first, second } => json!({"kind":"midplane","first":datum_input(*first),
+            "second":datum_input(*second)}),
+        D::Normal { curve, end } => json!({"kind":"normal","curve":datum_input(*curve),"end":end}),
+
+        D::Fixed { placement } => json!({"kind":"fixed", "placement":placement}),
+        D::Offset { from, distance_mm } => json!({"kind":"offset", "from":from,
+                    "distance":{"value":distance_mm.value(),"unit":"mm"}}),
+        D::Face {
+            result,
+            face,
+            offset_mm,
+        } => json!({"kind":"face", "result":result,
+                    "face":references_json(&[*face])[0],
+                    "offset":{"value":offset_mm.value(),"unit":"mm"}}),
+    }
 }

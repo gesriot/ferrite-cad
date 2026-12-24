@@ -219,7 +219,7 @@ impl RebuildResult {
         kernel: &mut (impl GeometryKernel + ?Sized),
         context: &OperationContext,
     ) -> Result<SketchPlane> {
-        crate::datum::evaluate(object, plane, &self.planes, &self.topology, kernel, context)
+        crate::datum::evaluate(object, plane, self, kernel, context)
     }
 
     /// The profile a sketch converted to.
@@ -615,14 +615,7 @@ fn run<K: GeometryKernel + ?Sized>(
             }
             match &object.payload {
                 ObjectPayload::DatumPlane(datum) => {
-                    let plane = crate::datum::evaluate(
-                        *id,
-                        datum,
-                        &state.planes,
-                        &state.topology,
-                        kernel,
-                        &scoped,
-                    )?;
+                    let plane = state.evaluate_plane(*id, datum, kernel, &scoped)?;
                     state.planes.insert(*id, plane);
                 }
 

@@ -79,6 +79,7 @@
   - [41. Combine bodies](decisions/0041-combine-bodies.md)
   - [42. Export exact geometry to STEP](decisions/0042-step-export.md)
   - [43. Projected edges](decisions/0043-projected-edges.md)
+  - [44. Datum planes from geometry](decisions/0044-geometric-datum-planes.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)

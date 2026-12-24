@@ -13,6 +13,29 @@ fn project(plane: SketchPlane, p: Point3) -> Result<Point2> {
 }
 
 impl RebuildResult {
+    pub(crate) fn edge_reversed(
+        &self,
+        result: ObjectId,
+        [a, b]: [ferritecad_kernel::SubShapeHandle; 2],
+    ) -> std::result::Result<bool, &'static str> {
+        let result = self
+            .topology()
+            .features
+            .get(&result)
+            .ok_or("the operation has no result")?;
+        // A shape's traversal and native parameter direction can both change.
+        // Use the same total order on endpoint names on every read.
+        let na = result
+            .entities
+            .get(&a)
+            .ok_or("the start vertex is missing")?;
+        let nb = result.entities.get(&b).ok_or("the end vertex is missing")?;
+        if a != b && na == nb {
+            return Err("the two endpoints have ambiguous names");
+        }
+        Ok(na > nb)
+    }
+
     /// Read exactly one named occurrence from its requested history position.
     pub fn project_curve(
         &self,
@@ -75,20 +98,7 @@ impl RebuildResult {
             }
         })?;
         let [a, b] = edge.ends;
-        // A shape's traversal and native parameter direction can both change.
-        // Use the same total order on endpoint names on every read.
-        let na = result
-            .entities
-            .get(&a)
-            .ok_or_else(|| fail("the start vertex is missing"))?;
-        let nb = result
-            .entities
-            .get(&b)
-            .ok_or_else(|| fail("the end vertex is missing"))?;
-        if a != b && na == nb {
-            return Err(fail("the two endpoints have ambiguous names"));
-        }
-        let flip = na > nb;
+        let flip = self.edge_reversed(source.result, edge.ends).map_err(fail)?;
         let start = project(plane, kernel.vertex_point(if flip { b } else { a })?)?;
         if let Some(span) = edge.circle {
             if span.normal.cross(plane.normal())?.length() > tolerance.angular() {
