@@ -93,8 +93,6 @@ use ferritecad_ui::{
     PROJECTION_KEY, PointerButton, RowVisibility, SHOW_ALL_KEY, Selected, SolvedSketch, VIEWS,
     ViewportEvent, ViewportInput,
 };
-#[cfg(test)]
-use ferritecad_viewport::Camera;
 use ferritecad_viewport::{
     EdgePickId, FacePickId, Hovered, Marked, PickId, Projection, RenderSnapshot, SketchDrawing,
     SnapshotBuilder, StandardView, Visibility,
@@ -5938,7 +5936,7 @@ mod tests {
     use ferritecad_kernel::TessellationParams;
     use ferritecad_occt::OcctKernel;
     use ferritecad_scene::snapshot_of;
-    use ferritecad_viewport::PickId;
+    use ferritecad_viewport::{Camera, PickId};
 
     use super::*;
 
