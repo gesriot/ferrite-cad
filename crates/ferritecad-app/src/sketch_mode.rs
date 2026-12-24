@@ -378,8 +378,6 @@ impl Editor {
         let mut finish = false;
         let mut cancel = false;
         ui.separator();
-        ui.heading("Sketch drawing");
-        ui.label(&draft.name);
         if self.gesture.is_some()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -388,6 +386,22 @@ impl Editor {
         }
         let waiting = self.links.busy();
         let panel_enabled = !running && self.gesture.is_none() && !waiting;
+        let previous_tool = draft.tool;
+        // Keep two tool rows even with a redundant dimension shown at 768 pt.
+        ui.horizontal(|ui| {
+            ui.heading("Sketch drawing");
+            if ui
+                .add_enabled(
+                    panel_enabled,
+                    egui::Button::selectable(draft.tool == Tool::Project, Tool::Project.label()),
+                )
+                .on_hover_text("Use an edge or vertex of the model in this sketch.")
+                .clicked()
+            {
+                draft.tool = Tool::Project;
+            }
+        });
+        ui.label(&draft.name);
         let mut ready = false;
         ui.add_enabled_ui(panel_enabled, |ui| {
             if draft.original.is_none() {
@@ -414,7 +428,6 @@ impl Editor {
                     Tool::Trim,
                     Tool::Extend,
                     Tool::Offset,
-                    Tool::Project,
                 ] {
                     if matches!(tool, Tool::Trim | Tool::Extend | Tool::Offset)
                         && draft.selected_spline()
@@ -431,25 +444,23 @@ impl Editor {
                             .on_disabled_hover_text("Offset needs a sketch solver.");
                         continue;
                     }
-                    if ui
-                        .selectable_value(&mut draft.tool, tool, tool.label())
-                        .changed()
-                    {
-                        self.links.interrupt();
-                        self.hovered = None;
-                        self.snapped = None;
-                        self.cursor = None;
-                        self.highlight = None;
-                        self.offset_tool.reset();
-                        self.status.clear();
-                        if matches!(tool, Tool::Offset | Tool::Spline) {
-                            draft.state.selected.clear();
-                        }
-                        draft.pending = None;
-                        draft.clear_message();
-                    }
+                    ui.selectable_value(&mut draft.tool, tool, tool.label());
                 }
             });
+            if draft.tool != previous_tool {
+                self.links.interrupt();
+                self.hovered = None;
+                self.snapped = None;
+                self.cursor = None;
+                self.highlight = None;
+                self.offset_tool.reset();
+                self.status.clear();
+                if matches!(draft.tool, Tool::Offset | Tool::Spline) {
+                    draft.state.selected.clear();
+                }
+                draft.pending = None;
+                draft.clear_message();
+            }
             ui.horizontal(|ui| {
                 egui::ComboBox::from_label("Grid")
                     .width(75.)
