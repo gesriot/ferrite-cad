@@ -34,6 +34,7 @@ fn squares(root: &Path) -> Result<(Window, Ui, Vec<ObjectId>)> {
         parity(&mut w, change);
     }
     ui.press(&mut w, "Sketch 1 · sketch", false);
+    ui.press(&mut w, "Profiles", false);
     assert_eq!(ui.press(&mut w, "Loft…", false).tool_refusal, None);
     Ok((w, ui, ids))
 }

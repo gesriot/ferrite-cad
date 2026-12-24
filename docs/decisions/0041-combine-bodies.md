@@ -73,6 +73,22 @@ separate visibility state in a session.
 ## Consequences
 
 The [Combine recipe](../combine-bodies.md) uses the existing atomic edit
-request. The window displays the result and history and directs edits to
-the CLI. Editing a tool can change more than one target. To keep the
-original tool visible, enable the option on all consuming operations.
+request in the window and CLI. Editing a tool can change more than one
+target. To keep the original tool visible, enable the option on all
+consuming operations.
+
+### Window route
+
+A new Combine appends to the selected target. Editing an existing one
+preserves its history and sends only changed tools, operation and keep
+flag. Both paths use the same transaction and refusal as the CLI.
+
+The tree links tools to all consuming operations in the displayed
+histories. Edit Combine borrows the model at its predecessor for picking.
+Rolling back that target alone releases a tool only if no other active
+operation consumes it. The private evaluation also enables Keep tools
+on any remaining consumers of the inputs and hides those consumers
+where they would cover the inputs. Editing an earlier feature on a
+consumed body uses the same rule. The preview shows the changed feature
+while picking still uses the original inputs. Apply always uses the
+accepted document and excludes the temporary changes.

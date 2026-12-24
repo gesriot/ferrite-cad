@@ -24,7 +24,8 @@ with or without smoothing.
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
-the parameter table from the top row. In a narrow window scroll the row sideways.
+the parameter table from the top row. Open **Profiles** for Loft, Sweep
+and Helix.
 Hover over a disabled button to see what it needs. Press it to read the same
 reason in the status strip.
 
@@ -49,6 +50,12 @@ in the tree or the form, then check their order before applying.
 
 For [**Sweep…**](sweep-path.md), select the section sketch, then pick a
 different sketch for the path in the tree, the list or the view.
+
+Use [**Combine…**](combine-bodies.md) to add, cut or intersect existing
+bodies. Pick the blue target and orange tools in the viewport, Model or the
+form. Click a tool again to remove it. Model lists the operations
+that consumed each tool. Select the tool and follow **Consumed by** to find
+**Edit Combine…** and pick on the original bodies.
 
 For [**Hole…**](holes.md), select a sketch with one or more main points.
 Check the count and choose the target in the form if several bodies qualify.

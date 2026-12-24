@@ -34,6 +34,7 @@ mod cuts;
 mod dialogs;
 mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
+mod combine;
 mod commands;
 mod edge_selection;
 mod exports;
@@ -1803,7 +1804,7 @@ struct Live {
     surface: WindowSurface,
     scene: LiveScene<PreparedSnapshot>,
     feature_input: feature_input::Input,
-    preview: Option<PreparedSnapshot>,
+    preview: Option<(PreparedSnapshot, Visibility)>,
     egui: egui::Context,
     egui_state: egui_winit::State,
     egui_renderer: egui_wgpu::Renderer,
@@ -2693,10 +2694,11 @@ impl ApplicationHandler<AppEvent> for App {
                 if let Some(live) = self.live.as_mut() {
                     if let Some(picture) =
                         self.sessions.finish_preview(address, *result, |candidate| {
-                            live.renderer.prepare_keyed(
+                            let picture = live.renderer.prepare_keyed(
                                 Arc::new(candidate.snapshot.clone()),
                                 &candidate.mesh_keys,
-                            )
+                            )?;
+                            Ok((picture, live.feature_input.preview_visibility(candidate)))
                         })
                     {
                         live.preview = Some(picture);
@@ -3094,11 +3096,6 @@ impl ApplicationHandler<AppEvent> for App {
                         });
                     },
                 );
-                self.creates.sketch.preview.limit = self
-                    .creates
-                    .sketch
-                    .input_picker()
-                    .and_then(|p| p.target?.limit());
                 let leave = tab_availability(
                     &self.creates,
                     &self.loads,
@@ -5113,8 +5110,8 @@ impl App {
         let Some(live) = self.live.as_ref() else {
             return;
         };
-        let result = if let Some(trial) = &live.preview {
-            self.input.frame_extent(trial.snapshot().bounds())
+        let result = if let Some((trial, visible)) = &live.preview {
+            self.input.frame_extent(visible.bounds(trial.snapshot()))
         } else if live.scene.prepared.snapshot().bounds().is_none()
             && self.creates.sketch.sweeps.choosing_path()
         {
@@ -5155,7 +5152,10 @@ impl App {
         if self.creates.sketch.sweeps.choosing_path() {
             return;
         }
-        if live.preview.is_some() && self.creates.sketch.picker().is_none() {
+        if live.preview.is_some()
+            && !self.creates.sketch.combine.active()
+            && self.creates.sketch.picker().is_none()
+        {
             return;
         }
         let answer = match hover_request(row, interface_has_pointer, question) {
@@ -5206,7 +5206,7 @@ impl App {
         };
         let model = live.feature_input.scene(&live.scene);
         live.renderer.pointer_hit(
-            model.pictures(live.preview.as_ref()).pick,
+            model.pictures(live.preview.as_ref().map(|(p, _)| p)).pick,
             camera,
             &model.visibility,
             x,
@@ -5459,7 +5459,7 @@ impl Live {
         }
 
         let sweep_path = sections.sketch.sweeps.choosing_path();
-        let picking = sections.sketch.picker().is_some();
+        let picking = sections.sketch.combine.active() || sections.sketch.picker().is_some();
         let snapshot = scene.prepared.snapshot();
         interface_frame::prepare(scene, snapshot, |panel_scene| {
             let Some(frame) = surface.begin(renderer)? else {
@@ -5504,7 +5504,7 @@ impl Live {
                 feature_input.clear();
             }
             let model = feature_input.scene(scene);
-            let pictures = model.pictures(preview.as_ref());
+            let pictures = model.pictures(preview.as_ref().map(|(p, _)| p));
             let mut camera = *input.camera();
             if preview.is_some()
                 && let Some(bounds) = pictures.display.snapshot().bounds()
@@ -5516,7 +5516,6 @@ impl Live {
                 }
             }
             let overlay = picking || preview.is_some() || feature_input.active();
-            let all_visible = Visibility::default();
             let frame = frame.draw_scene(
                 pictures.display,
                 &camera,
@@ -5530,11 +5529,7 @@ impl Live {
                 } else {
                     scene.hovered
                 },
-                if preview.is_some() {
-                    &all_visible
-                } else {
-                    &model.visibility
-                },
+                preview.as_ref().map_or(&model.visibility, |(_, v)| v),
                 region,
             )?;
             // Asked after the pass, when egui knows the areas it just laid out.
@@ -18575,6 +18570,9 @@ mod test_names;
 #[path = "../../ferritecad-fixtures/tests/support/curve_edits.rs"]
 mod curve_fixtures;
 
+#[cfg(test)]
+#[path = "../../ferritecad-fixtures/tests/support/combine_model.rs"]
+mod combine_model;
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/path_model.rs"]
 mod path_model;

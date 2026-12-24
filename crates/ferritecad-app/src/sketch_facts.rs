@@ -12,6 +12,7 @@ pub(crate) enum SketchStart {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Source {
     facts: ferritecad_document::ExtrudeEditSource,
+    pub consumers: crate::combine::Consumers,
     /// Sketch identities that have a drawing in the accepted scene.
     pub built_sketches: Vec<ObjectId>,
     /// Resolved datum frames from that same rebuild; never recomputed by a form.
@@ -92,6 +93,7 @@ impl From<ferritecad_document::ExtrudeEditSource> for Source {
             cut_bodies,
             cut_features,
             fillet_bodies,
+            consumers: crate::combine::Consumers::read(&mut facts),
             facts,
             conflicts: Vec::new(),
             sketch_reports: Vec::new(),
