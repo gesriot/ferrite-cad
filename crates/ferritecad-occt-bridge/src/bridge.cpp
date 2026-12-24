@@ -2013,15 +2013,7 @@ FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *plane
         frame, wires, edges, cancel, cancel_context, out_error, !closed);
     if (status != FC_OCCT_OK) return status;
 
-    // RightCorner fits the intersection of two spline walls with a
-    // tolerance of up to 5e-6 mm, sometimes splitting one rim into
-    // several indistinguishable edges. Cut each wall against the plane
-    // instead. The spline pole records follow the section edges.
-    const auto spline = [](const FcOcctSegment &edge) {
-      return edge.kind == FC_OCCT_SEGMENT_SPLINE || edge.kind == FC_OCCT_CLOSED_SPLINE;
-    };
-    if (mitres && (mitre::needs_planes(mitres, lengths[1]) ||
-                   std::any_of(section, section + lengths[0], spline))) {
+    if (mitres) {
       ShapeRecord record;
       mitre::Assembly walls;
       Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
@@ -2054,7 +2046,6 @@ FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *plane
     BRepOffsetAPI_MakePipeShell pipe(wires.back());
     pipe.SetIsBuildHistory(true);
     pipe.SetMode(frame.Direction());
-    if (mitres) pipe.SetTransitionMode(BRepBuilderAPI_RightCorner);
     pipe.SetTolerance(1.e-9, 1.e-9, 1.e-9);
     // The limit applies to one path curve. A long spline needs several
     // segments for each of its spans. Every pole is a record in path_count.

@@ -25,9 +25,11 @@ For a full circular path use two arcs to specify the joint.
 Check endpoint degrees, then walk the unique chain from a free end,
 or a joint on a closed path. There must be no unused edge. Two lines
 may turn at their joint, including the seam. Require a common oriented
-tangent wherever either neighbour is curved. Extending an arc or a
-spline to a cutting plane changes its transport and can introduce a
-second intersection. Use a tangent bend for a rounded joint.
+tangent wherever either neighbour is curved. The sketch solver leaves
+about 1e-11 radian at such a joint, so accept a turn that moves no wall
+by more than the linear tolerance. Extending an arc or a spline to a
+cutting plane changes its transport and can introduce a second
+intersection. Use a tangent bend for a rounded joint.
 
 Each start candidate lies on the profile plane with tangent parallel to
 its normal. On a periodic spline use its first interpolation point.
@@ -56,21 +58,26 @@ to get its wall area, using edge length and its line centroid in
 place of area and area centroid. For a 60 by 40 mm frame a centred
 2 mm square gives 800 mm³. Moving it 2 mm inward gives 736 mm³.
 
-Leave the pipe transition untouched for smooth paths so their
-archives stay identical. Use RightCorner for ordinary mitres. OCCT
-8.0.2 can smooth turns below 0.01 radian or refuse turns within 0.025
-radian of a reversal. On spline sections its wall intersections also
-split a single rim into ambiguous edges with tolerances of 5e-6 mm.
-On a stepped path the upper bound along the binormal varied by
-5.64e-7 mm between platforms, although every turn preserves height.
+Build a smooth path with one pipe shell, so its archives stay
+identical. At a corner extend both straight runs past the bisector plane
+by the size of the section, cut them against it and sew the walls with
+just the two external caps for an open path. Follow generated faces and
+edges through clipping and sewing. The cut factors derive from the
+directed segments and tolerance already in the key. There is no new
+field in the file or cache key.
 
-For those angles and for sections containing a spline, extend straight
-runs and cut them against the bisector planes. Sew the walls with just
-the two external caps for an open path. This kept the spline rim
-tolerance at 1e-7 mm and removed the extra splits in the frame.
-Follow generated faces and edges through clipping and sewing.
-The cut factors derive from the directed segments and tolerance
-already in the key. There is no new field in the file or cache key.
+OCCT has a corner mode of its own, RightCorner. In 8.0.2 it smooths turns
+below 0.01 radian, refuses turns within 0.025 radian of a reversal and
+fits the intersection of two spline walls within 5e-6 mm. On a stepped
+path the upper bound along the binormal then varied by 5.64e-7 mm between
+platforms, although every turn preserves height. It also splits the rim
+of a round or spline wall into edges with the same history, which cannot
+be named apart. Cutting against the plane leaves one edge with a
+tolerance of 1e-7 mm. A square section on a path of 400 lines takes
+1.6 s instead of 0.7 s.
+
+A round wall cut at a turn near 1e-7 radian comes out with a circle for
+its rim, up to 6e-7 mm from the other side. Sew within 1e-6 mm.
 
 On a quarter circle of radius 10 mm, a square of side 2 mm centred
 2 mm inward travels on radius 8 mm. Pappus gives 4 × 8 × π/2 = 16π mm³.

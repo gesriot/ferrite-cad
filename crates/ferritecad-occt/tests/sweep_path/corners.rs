@@ -237,12 +237,12 @@ pub(super) fn append_measurements(k: &mut OcctKernel, table: &mut String) -> Res
                             "{case}: {actual} vs {expected}"
                         );
                     }
-                    assert_eq!(
-                        b.topology().features[&id(7)].ambiguous().count(),
-                        0,
-                        "{case}"
-                    );
                 }
+                assert_eq!(
+                    b.topology().features[&id(7)].ambiguous().count(),
+                    0,
+                    "{case}"
+                );
                 let history = k.naming_history(h)?;
                 let mut pairs = std::collections::BTreeSet::new();
                 for face in b.topology().features[&id(7)].topology.entities(Kind::Face) {
@@ -298,9 +298,16 @@ fn shallow_and_nearly_reversing_mitres_keep_the_same_names_and_exact_cut() -> Re
     let mut k = OcctKernel::new()?;
     for kind in ["square", "round", "spline"] {
         let mut names = None;
-        for degrees in [90_f64, 0.2, 179.] {
-            let t = degrees.to_radians();
-            let l = if degrees > 178. { 500. } else { 50. };
+        for t in [
+            Q,
+            0.2_f64.to_radians(),
+            179_f64.to_radians(),
+            PI - 0.025,
+            // A solver residue, then a round rim 3e-7 mm off its plane.
+            1e-11,
+            3e-7,
+        ] {
+            let l = if t > 3. { 500. } else { 50. };
             let spine = polyline(&[[0., 0.], [0., l], [-l * t.sin(), l + l * t.cos()]]);
             let sect = section(kind, 0.5)?;
             let tmp = tempfile::tempdir()?;
@@ -324,12 +331,40 @@ fn shallow_and_nearly_reversing_mitres_keep_the_same_names_and_exact_cut() -> Re
                 .cloned()
                 .collect::<Vec<_>>();
             if let Some(ref reference) = names {
-                assert_eq!(&current, reference, "{kind} {degrees}");
+                assert_eq!(&current, reference, "{kind} {t}");
             } else {
                 names = Some(current);
             }
             b.release_all(&mut k);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_tangent_joint_may_keep_the_rounding_of_the_sketch_solver() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    for (t, built) in [(1.4e-11_f64, true), (-9e-8, true), (2e-7, false)] {
+        let tmp = tempfile::tempdir()?;
+        let mut doc = base(
+            &tmp.path().join("joint.fcad"),
+            section("round", 0.)?.sketch,
+            chain(vec![
+                line(10, [0., 0.], [0., 20.]),
+                arc(11, -10. * t.cos(), 20. - 10. * t.sin(), 10., t, Q),
+            ]),
+            Transform::IDENTITY,
+        )?;
+        doc.write_changes(&[sweep(SolidOperation::NewBody, false)])?;
+        let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+        assert_eq!(b.all_built(), built, "{t}: {:?}", b.report());
+        if built {
+            verify(&b, &mut k, PI * (20. + 10. * Q), 4)?;
+        }
+        b.release_all(&mut k);
     }
     Ok(())
 }

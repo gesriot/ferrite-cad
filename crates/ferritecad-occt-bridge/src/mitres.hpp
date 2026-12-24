@@ -24,17 +24,10 @@
 
 namespace mitre {
 
-// BRepFill ignores turns below 0.01 radians and refuses turns within
-// 0.025 radians of a reversal. The former can even pass BRepCheck with
-// the wrong volume. Cut the runs independently in these two ranges.
-inline bool needs_planes(const double *cuts, size_t count) {
-  for (size_t i = 0; i < count; ++i) {
-    const double h = std::abs(cuts[2 * i + 1]);
-    if (h > 0. && (h <= std::tan(0.005) || h >= 1. / std::tan(0.0125))) return true;
-  }
-  return false;
-}
-
+// Join straight runs at a turn. BRepBuilderAPI_RightCorner smooths turns
+// below 0.01 radian, refuses turns within 0.025 radian of a reversal and
+// splits the rim of a curved wall into edges with the same history. Extend
+// each run instead, cut it against the bisector planes and sew the walls.
 struct Wall {
   TopoDS_Shape face;
   size_t run, section;
@@ -102,13 +95,18 @@ struct Assembly {
         base = gp_Ax3(from, binormal, tangent);
         // An upper bound on |n| for the extensions only. The cut planes
         // themselves depend on the path and not on the size of this box.
+        // Extend by one more radius so that the cut always removes the
+        // whole temporary end, however small the turn.
         bounds.Add(from);
         radius = std::sqrt(bounds.SquareExtent());
       }
       const double a = cuts[2 * i], b = cuts[2 * i + 1];
-      const gp_Pnt start = from.Translated(tangent * (-std::abs(a) * radius));
+      const auto extension = [&](double cut) {
+        return cut == 0. ? 0. : (1. + std::abs(cut)) * radius;
+      };
+      const gp_Pnt start = from.Translated(tangent * -extension(a));
       if (a != 0. || b != 0.)
-        edge = BRepBuilderAPI_MakeEdge(start, to.Translated(tangent * (std::abs(b) * radius)));
+        edge = BRepBuilderAPI_MakeEdge(start, to.Translated(tangent * extension(b)));
       gp_Trsf place;
       place.SetDisplacement(base, gp_Ax3(start, binormal, tangent));
       BRepBuilderAPI_Transform placed(section, place, true);
@@ -164,7 +162,9 @@ struct Assembly {
       if (b != 0. && !trim(piece, first, rails, width + i, true,
                            to, -tangent - left * b, work.Next())) return false;
     }
-    BRepBuilderAPI_Sewing sew(Precision::Confusion());
+    // Near 1e-7 radian the intersection of a round wall and a plane
+    // comes out as a circle. The two rims then differ by up to 6e-7 mm.
+    BRepBuilderAPI_Sewing sew(1.e-6);
     for (const auto &wall : faces) sew.Add(wall.face);
     sew.Perform(work.Next());
     const auto &shell = sew.SewedShape();

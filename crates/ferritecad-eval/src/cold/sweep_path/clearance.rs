@@ -197,9 +197,14 @@ fn dimension(value: f64) -> String {
 fn mitres(
     path: &[Edge],
     closed: bool,
-    angular: f64,
+    reach: [f64; 2],
+    tol: ferritecad_types::Tolerance,
     labels: &SketchLabels,
 ) -> Result<Vec<[f64; 2]>> {
+    // The sketch solver leaves about 1e-11 radian at a Tangent joint, above
+    // the angular tolerance. Beside a curve accept any turn that moves no
+    // wall by more than the linear tolerance.
+    let tangent = tol.linear() / reach[0].abs().max(reach[1].abs());
     let mut cuts = Vec::new();
     for i in 1..path.len() + usize::from(closed) {
         let j = i % path.len();
@@ -207,17 +212,20 @@ fn mitres(
         let u = super::frame(&a.geometry, true).1;
         let v = super::frame(&b.geometry, false).1;
         let turn = dot(left(u), v).atan2(dot(u, v));
-        if turn.abs() <= angular {
+        if turn.abs() <= tol.angular() {
             continue;
         }
         let names = || (labels.curve(a.label), labels.curve(b.label));
-        if !turn.is_finite() || std::f64::consts::PI - turn.abs() <= angular {
+        if !turn.is_finite() || std::f64::consts::PI - turn.abs() <= tol.angular() {
             let (a, b) = names();
             return Err(CadError::input(format!(
                 "{a} and {b} turn back through 180°, change the path direction"
             )));
         }
         if !matches!((&a.geometry, &b.geometry), (G::Line { .. }, G::Line { .. })) {
+            if turn.abs() <= tangent {
+                continue;
+            }
             let (a, b) = names();
             return Err(CadError::input(format!(
                 "{a} and {b} meet at a {}° turn, insert a short tangent line or round the joint",
@@ -227,9 +235,9 @@ fn mitres(
         if cuts.is_empty() {
             cuts.resize(path.len(), [0.; 2]);
         }
-        let tangent = (turn * 0.5).tan();
-        cuts[i - 1][1] = tangent;
-        cuts[j][0] = tangent;
+        let cut = (turn * 0.5).tan();
+        cuts[i - 1][1] = cut;
+        cuts[j][0] = cut;
     }
     Ok(cuts)
 }
@@ -242,7 +250,7 @@ pub(super) fn check(
     labels: &SketchLabels,
 ) -> Result<Vec<[f64; 2]>> {
     let eps = tol.linear();
-    let cuts = mitres(path, closed, tol.angular(), labels)?;
+    let cuts = mitres(path, closed, reach, tol, labels)?;
     let mut boundary = Vec::new();
     for (edge, e) in path.iter().enumerate() {
         let mut parts = Vec::new();
