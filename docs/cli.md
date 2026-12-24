@@ -193,6 +193,15 @@ A missing or ambiguous selection refuses export. A shapeless or degraded
 selection is reported as omitted and publishes no mesh. The window's
 Export STL command also selects a body and confirms replacement.
 
+### Export STEP
+
+`ferritecad export-step SOURCE -o MODEL [--force] [--json]`
+
+Write all shown Bodies and imported assemblies as exact STEP AP214 geometry.
+The file declares its length unit. A partial export exits 6 and lists the
+omitted Bodies. Use `--force` to replace an existing file. The source document
+cannot be a destination.
+
 ### Export FBX
 
 `ferritecad export-fbx SOURCE -o MODEL [--force] [--json]`
@@ -201,7 +210,7 @@ Write the whole scene as FBX 7.4 ASCII. The model retains definition sharing,
 local placement transforms and hierarchy. A partial export exits 6 with the
 published file and identified omissions. Unsafe destinations and operational
 failures refuse publication. Export FBX in the window uses the same export
-job. Both export formats need OCCT and need PlaneGCS for geometry that depends
+job. All three formats need OCCT and need PlaneGCS for geometry that depends
 on a constrained sketch. See [import and export](import-export.md).
 
 ## Recover window work
