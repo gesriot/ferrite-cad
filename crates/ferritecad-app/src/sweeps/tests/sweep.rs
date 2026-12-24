@@ -34,7 +34,7 @@ fn sweep_rail_and_seal_send_the_cli_inputs_and_undo_once() -> Result<()> {
     if !native() {
         return Ok(());
     }
-    for shape in [bend(10.), ring()] {
+    for shape in [bend(10.), ring(), model::frame(60., 40.)] {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("start.fcad");
         base(&path, square(0.)?, shape, Transform::IDENTITY)?.close()?;
@@ -156,9 +156,9 @@ fn sweep_refuses_then_repairs_a_stored_failure_and_new_paths() -> Result<()> {
         (
             chain(vec![
                 model::line(10, [0., 0.], [0., 20.]),
-                model::line(11, [0., 20.], [10., 20.]),
+                model::line(11, [0., 20.], [0., 10.]),
             ]),
-            "Tangent",
+            "180°",
         ),
         (quarter(0.5), "radius"),
         (chain(vec![model::line(10, [0., 2.], [0., 5.])]), "2 mm"),
@@ -286,6 +286,27 @@ fn sweep_pick_follows_the_solved_line_in_viewport_pixels() -> Result<()> {
             scale as f32,
         );
         assert!(editor.form.as_ref().expect("form").draft.path.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn preview_mitred_frame_then_cancel() -> Result<()> {
+    if native() {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("frame.fcad");
+        base(
+            &file,
+            square(0.)?,
+            model::frame(60., 40.),
+            Transform::IDENTITY,
+        )?
+        .close()?;
+        let mut w = open(&file, Drawn::Native);
+        enter(&mut w, id(10), ModelEdit::Sweep);
+        let mut ui = Ui::new(&mut w);
+        ui.press(&mut w, "Sketch 20 · sketch", false);
+        crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     }
     Ok(())
 }

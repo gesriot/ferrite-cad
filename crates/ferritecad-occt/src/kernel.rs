@@ -725,6 +725,7 @@ impl GeometryKernel for OcctKernel {
             ],
             lengths,
             request.closed,
+            &request.mitres,
             context.cancel(),
         )?;
         let shape = ShapeHandle::new(self.session_id, raw);

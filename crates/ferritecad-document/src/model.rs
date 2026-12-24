@@ -1154,7 +1154,7 @@ pub struct Loft {
     pub previous: Option<ObjectId>,
 }
 
-/// Transport one planar section along a tangent chain in another sketch.
+/// Transport one planar section along a continuous chain in another sketch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sweep {

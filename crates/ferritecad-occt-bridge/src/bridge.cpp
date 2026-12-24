@@ -15,6 +15,7 @@
 #include "step_writer.hpp"
 #include "next_boundary.hpp"
 #include "spline_mesh.hpp"
+#include "mitres.hpp"
 
 #include <XSControl_WorkSession.hxx>
 
@@ -1989,12 +1990,19 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
 
 FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *planes,
     const FcOcctSegment *section, size_t section_count, const FcOcctSegment *path,
-    size_t path_count, const size_t *lengths, int32_t closed, FcOcctCancelFn cancel,
-    void *cancel_context, uint64_t *out_shape, FcOcctError *out_error) noexcept {
+    size_t path_count, const size_t *lengths, int32_t closed, const double *mitres,
+    FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape, FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
     if (!session || !planes || !section || !path || !lengths || !out_shape ||
         !lengths[0] || !lengths[1] || (closed != 0 && closed != 1))
       return FC_OCCT_INVALID_INPUT;
+    const auto publish = [&](ShapeRecord &&record) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      const uint64_t id = session->next_shape++;
+      session->shapes.emplace(id, std::move(record));
+      *out_shape = id;
+      return FC_OCCT_OK;
+    };
     std::vector<TopoDS_Edge> edges;
     std::vector<TopoDS_Wire> wires;
     gp_Ax3 frame;
@@ -2005,6 +2013,34 @@ FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *plane
         frame, wires, edges, cancel, cancel_context, out_error, !closed);
     if (status != FC_OCCT_OK) return status;
 
+    if (mitres) {
+      ShapeRecord record;
+      mitre::Assembly walls;
+      Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+      if (!walls.build(edges, wires.front(), frame.Direction(), lengths[0], mitres,
+                       closed, path_count, indicator->Start())) {
+        if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+        write_error(out_error, "Sweep could not trim the walls at the bisector");
+        return FC_OCCT_KERNEL;
+      }
+      record.replace_shape(walls.solid);
+      if (checked_result(record, "Sweep", true, out_error) != FC_OCCT_OK)
+        return FC_OCCT_KERNEL;
+      prepare_result(record, {}, [&] {
+        naming_inventory(record);
+        for (const auto &w : walls.witnesses)
+          naming_link(record, 0, w.input, w.end ? 5 : 4, 2, w.edge);
+        for (const auto &wall : walls.faces) {
+          if (wall.cap) {
+            naming_link(record, 0, wall.run, 6, 2, wall.face);
+          } else {
+            naming_link(record, 0, wall.section, 3, 2, wall.face);
+            naming_link(record, 0, lengths[0] + wall.run, 3, 2, wall.face);
+          }
+        }
+      });
+      return publish(std::move(record));
+    }
     TopoDS_Vertex first, last;
     TopExp::Vertices(wires.back(), first, last);
     BRepOffsetAPI_MakePipeShell pipe(wires.back());
@@ -2034,11 +2070,7 @@ FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *plane
     prepare_result(record, {}, [&] {
       name_sections(record, pipe, edges, sources.data(), !closed);
     });
-    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
-    const uint64_t id = session->next_shape++;
-    session->shapes.emplace(id, std::move(record));
-    *out_shape = id;
-    return FC_OCCT_OK;
+    return publish(std::move(record));
   });
 }
 

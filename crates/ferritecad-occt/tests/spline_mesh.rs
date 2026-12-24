@@ -396,6 +396,7 @@ fn swept_offset_walls() -> Result<()> {
                     path,
                     planes,
                     closed: false,
+                    mitres: Vec::new(),
                     reversed: false,
                 },
                 &OperationContext::default(),
@@ -428,6 +429,76 @@ fn swept_offset_walls() -> Result<()> {
             if long { "long" } else { "short" },
             if long { &[92, 94] } else { &[52, 52] },
         )?;
+        k.release(shape);
+    }
+    Ok(())
+}
+
+#[test]
+fn spline_on_each_side_of_a_mitre_keeps_its_deflection() -> Result<()> {
+    use ferritecad_types::{ObjectId, Point3, Vec3};
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let ctx = OperationContext::default();
+    for clamped in [false, true] {
+        let (section, id, spans) = profile(clamped)?;
+        let planes = [ObjectId::new(), ObjectId::new()];
+        let runs = [Id::new(), Id::new()];
+        let p = |x, y| PlanarPoint { x, y };
+        let path = vec![
+            ProfileSegment::new(runs[0], SegmentGeometry::line(p(0., 0.), p(0., 30.))?),
+            ProfileSegment::new(runs[1], SegmentGeometry::line(p(0., 30.), p(-30., 30.))?),
+        ];
+        let shape = k
+            .sweep_path(
+                &SweepPathRequest {
+                    profile: section,
+                    path_plane: SketchPlane::new(Point3::ORIGIN, Vec3::X, Vec3::new(0., -1., 0.)?)?,
+                    path,
+                    planes,
+                    closed: false,
+                    reversed: false,
+                    mitres: vec![[0., 1.], [1., 0.]],
+                },
+                &ctx,
+            )?
+            .shape;
+        let mut faces = |plane, curve| {
+            naming::generated(
+                &mut k,
+                shape,
+                NamingInput::Section {
+                    plane,
+                    curve,
+                    end: None,
+                },
+                SubShapeKind::Face,
+            )
+        };
+        let walls = faces(planes[0], id);
+        assert_eq!(walls.len(), 2);
+        let pair = runs.map(|run| {
+            faces(planes[1], run)
+                .into_iter()
+                .find(|f| walls.contains(f))
+                .expect("one spline wall per run")
+        });
+        assert_ne!(pair[0], pair[1]);
+        for (linear, angle) in [(0.01, 0.5), (0.001, 0.05), (0.0002, 0.02)] {
+            let mesh =
+                k.tessellate(shape, &TessellationParams::new(linear, angle, false)?, &ctx)?;
+            for (i, face) in pair.into_iter().enumerate() {
+                // The second run rotates the section's +X axis into +Z.
+                let (triangles, worst) = measure(&mesh, face, |x, y, z| {
+                    distance(if i == 0 { x } else { z - 30. }, y, &spans, false)
+                });
+                assert!(triangles > 0);
+                eprintln!("mitre {i} clamped={clamped} linear={linear} worst={worst:.9}");
+                assert!(worst <= linear, "wall deviation {worst} mm at {linear} mm");
+            }
+        }
         k.release(shape);
     }
     Ok(())
