@@ -24,7 +24,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
-#include <initializer_list>
+#include <optional>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -1986,20 +1986,6 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
   });
 }
 
-FcOcctStatus fc_occt_sweep_area(FcOcctSession *session, uint64_t shape,
-                                double *out_area, FcOcctError *out_error) noexcept {
-  return guarded(out_error, [&]() -> FcOcctStatus {
-    if (!session || !out_area) return FC_OCCT_INVALID_INPUT;
-    const auto found = session->shapes.find(shape);
-    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
-    const auto &solid = found->second.shape;
-    GProp_GProps area;
-    BRepGProp::SurfaceProperties(has_sweep_knots(solid) ? smooth_patches(solid) : solid, area);
-    *out_area = area.Mass();
-    return FC_OCCT_OK;
-  });
-}
-
 FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *planes,
     const FcOcctSegment *section, size_t section_count, const FcOcctSegment *path,
     size_t path_count, const size_t *lengths, int32_t closed, FcOcctCancelFn cancel,
@@ -2368,7 +2354,13 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
 
     // Remove internal seams between coplanar Body faces before asking
     // for history. SimplifyResult merges its changes into the same history.
-    if (simplify) algorithm.SimplifyResult();
+    // Merging an old seam of the target also changes the last digits of its
+    // integral, so measure what a cut left before that.
+    std::optional<double> left;
+    if (simplify) {
+      if (kind == 0) left = result_properties(algorithm.Shape(), false, true).volume;
+      algorithm.SimplifyResult();
+    }
     const TopoDS_Shape &produced = algorithm.Shape();
     // Validate the complete result before recording its provenance.
     const TopoDS_Shape &result_shape = produced;
@@ -2379,12 +2371,14 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
         kind == 0 ? "cut" : kind == 1 ? "add" : "intersect", true, out_error);
     if (status != FC_OCCT_OK)
       return pattern && status == FC_OCCT_UNSUPPORTED ? FC_OCCT_KERNEL : status;
-    const double removed = before - record.properties->volume;
+    const double removed = before - left.value_or(record.properties->volume);
     if (!std::isfinite(removed)) {
       write_error(out_error, "the " + operation + " produced a non-finite volume change");
       return FC_OCCT_KERNEL;
     }
-    if (!pattern && kind == 0 && removed <= 0.0) {
+    // Contact alone can split a face of the target. Its integral then
+    // differs in the last place without any material removed.
+    if (!pattern && kind == 0 && removed <= 1e-14 * before) {
       write_error(out_error,
                   "the tool removed no material, so this is not a cut");
       return FC_OCCT_UNSUPPORTED;

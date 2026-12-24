@@ -412,12 +412,6 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
-    fn fc_occt_sweep_area(
-        session: *mut RawSession,
-        shape: u64,
-        out_area: *mut f64,
-        out_error: *mut RawError,
-    ) -> i32;
     fn fc_occt_sweep_path(
         session: *mut RawSession,
         planes: *const Plane,
@@ -1210,15 +1204,6 @@ impl Session {
         };
         interpret(status, &error, "building a helix")?;
         Ok(shape)
-    }
-
-    pub(crate) fn sweep_area(&mut self, shape: u64) -> Result<f64> {
-        let mut area = 0.;
-        let mut error = RawError::empty();
-        // SAFETY: both outputs are live through the call.
-        let status = unsafe { fc_occt_sweep_area(self.raw, shape, &mut area, &mut error) };
-        interpret(status, &error, "measuring Sweep area")?;
-        Ok(area)
     }
 
     pub(crate) fn sweep_path(

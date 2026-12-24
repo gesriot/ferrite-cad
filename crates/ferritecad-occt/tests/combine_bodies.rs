@@ -7,12 +7,21 @@ use SolidOperation::*;
 use combine_model::*;
 use ferritecad_document::*;
 use ferritecad_eval::{RebuildResult, rebuild_cold};
-use ferritecad_kernel::{GeometryKernel, OperationContext, SubShapeKind as Kind};
+use ferritecad_kernel::{
+    GeometryKernel, Measurement, OperationContext, ShapeHandle, SubShapeKind as Kind,
+};
 use ferritecad_occt::OcctKernel;
 use ferritecad_types::Result;
 fn available() -> bool {
     ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")])
 }
+fn total_area(k: &mut OcctKernel, shape: ShapeHandle) -> Result<f64> {
+    let Measurement::Body { area, .. } = k.measure(shape, None)? else {
+        unreachable!()
+    };
+    Ok(area)
+}
+
 fn verify(k: &mut OcctKernel, b: &RebuildResult, v: f64, area: f64, solids: usize) -> Result<()> {
     assert!(b.all_built(), "{:?}", b.report());
     let h = b.shape(id(10)).expect("target");
@@ -20,14 +29,14 @@ fn verify(k: &mut OcctKernel, b: &RebuildResult, v: f64, area: f64, solids: usiz
     assert_eq!(k.solid_count(h)?, solids);
     let actual = k.shape_stats(h)?.1;
     assert!((actual - v).abs() < 1e-7 * v, "volume {actual} vs {v}");
-    let a = k.sweep_area(h)?;
+    let a = total_area(k, h)?;
     assert!((a - area).abs() < 1e-7 * area, "area {a} vs {area}");
     Ok(())
 }
 
 fn row(k: &mut OcctKernel, b: &RebuildResult, case: &str) -> Result<String> {
     let mut line = measurement::row(case, b, k, id(13))?;
-    let a = k.sweep_area(b.shape(id(13)).expect("combine"))?;
+    let a = total_area(k, b.shape(id(13)).expect("combine"))?;
     let index = line.match_indices('\t').nth(1).expect("volume").0;
     line.insert_str(index, &format!("\t{a:.12}"));
     Ok(line)

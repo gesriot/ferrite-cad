@@ -225,11 +225,6 @@ impl OcctKernel {
         self.session.shape_stats(self.raw(shape)?)
     }
 
-    /// Total area of a swept solid in square millimetres.
-    pub fn sweep_area(&mut self, shape: ShapeHandle) -> Result<f64> {
-        self.session.sweep_area(self.raw(shape)?)
-    }
-
     /// The analytic surface one named face lies on.
     ///
     /// The one way to tell a solid whose side really is a cylinder from one
