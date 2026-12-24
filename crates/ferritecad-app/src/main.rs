@@ -480,7 +480,6 @@ impl Status {
     }
 }
 
-/// The extension the export dialog filters on and suggests.
 /// What the export dialog offers as a name for the file.
 ///
 /// The document's own name with the format's extension, because that is the

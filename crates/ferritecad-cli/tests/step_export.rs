@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#[path = "../../ferritecad-fixtures/tests/support/combine_model.rs"]
+mod combine_model;
 #[path = "../../ferritecad-fixtures/tests/support/fillet_model.rs"]
 mod fillet_model;
 #[path = "../../ferritecad-fixtures/tests/support/helix_model.rs"]
@@ -233,6 +235,45 @@ fn partial_file_skips_a_failed_tip_its_preview_a_suppressed_root_and_an_empty_bo
     assert_eq!(omitted[0]["reason"], r["rebuild"]["failed"][0]["message"]);
     assert_eq!(omitted[1]["reason"], "the shown feature is suppressed");
     assert_eq!(omitted[2]["reason"], "the body is empty");
+    Ok(())
+}
+
+#[test]
+fn a_consumed_tool_is_neither_written_nor_reported_missing() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    use combine_model::*;
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("joined.fcad");
+    let mut doc = base(&path)?;
+    doc.write_changes(&block(10, 0., 10., 10.)?)?;
+    doc.write_changes(&block(20, 5., 10., 10.)?)?;
+    doc.write_changes(&[combine(10, &[20], SolidOperation::Add)])?;
+    doc.close()?;
+    let text = check(&path, 1500.)?;
+    assert_eq!(text.matches(" = PRODUCT(").count(), 1);
+
+    // A failed tool takes the target with it. Only the target is missing.
+    let mut doc = Document::open(&path)?;
+    doc.write_changes(&block(30, 50., 10., 10.)?)?;
+    doc.write_changes(&[EditChange::AddFeature {
+        body: id(20),
+        object: ObjectId::new(),
+        name: Some("Thin".into()),
+        feature: FeatureAddition::Shell {
+            direction: ShellDirection::Inward,
+            faces: vec![],
+            thickness_mm: Expression::constant(100.)?,
+        },
+    }])?;
+    doc.close()?;
+    for (op, file) in [("export-step", "part.step"), ("export-fbx", "part.fbx")] {
+        let response = run(op, &path, &tmp.path().join(file), 6);
+        let omitted = response["result"]["omissions"].as_array().expect("list");
+        assert_eq!(omitted.len(), 1, "{omitted:?}");
+        assert!(omitted[0].to_string().contains(&id(10).to_string()));
+    }
     Ok(())
 }
 

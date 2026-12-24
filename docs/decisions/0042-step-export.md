@@ -16,6 +16,8 @@ The writer passes that compound to XDE without automatic assembly expansion.
 An inner shell stays a void. Names are Unicode labels, never keys. A displayed
 history rollback selects its earlier result. A fallback after failure only
 helps with repairs and must stay out of the file.
+A tool Body consumed under [ADR 0041](0041-combine-bodies.md) is part of
+its target, so it is neither written nor reported as omitted.
 
 Reconstruct imported XDE trees from the verified embedded STEP sources. This
 keeps repeated uses of a definition, parent transforms and occurrence colour

@@ -70,6 +70,7 @@ pub fn export_document_as_step<K: GeometryKernel>(
     let mut omissions = Vec::new();
     let encoded = (|| -> Result<_> {
         let objects = doc.objects()?;
+        let consumed = ferritecad_document::consumed_bodies(&objects);
         // A standalone import has no native dimensions. Preserve the
         // source unit instead of inheriting the new document's default.
         if let [object] = objects.as_slice()
@@ -88,6 +89,8 @@ pub fn export_document_as_step<K: GeometryKernel>(
         for object in objects {
             context.check_cancelled()?;
             match object.payload {
+                // Its geometry belongs to the Body that used it.
+                ObjectPayload::Body(_) if consumed.contains(&object.id) => {}
                 ObjectPayload::Body(body) => {
                     let name = object.name.unwrap_or_else(|| "Body".to_owned());
                     // The shape of a degraded Body is a repair preview. Only

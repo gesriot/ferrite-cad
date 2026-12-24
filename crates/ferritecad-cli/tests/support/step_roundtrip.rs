@@ -148,11 +148,9 @@ pub fn check(path: &Path, expected: f64) -> Result<String> {
     let doc = Document::open_read_only(path)?;
     let built = ferritecad_eval::rebuild_cold(&doc, &mut k, &OperationContext::default())?;
     let scene = read(&mut k, &path.with_extension("back.fcad"))?;
-    let bodies: Vec<_> = doc
-        .objects()?
-        .into_iter()
-        .filter(|o| matches!(o.payload, ObjectPayload::Body(_)))
-        .collect();
+    let mut bodies = doc.objects()?;
+    let consumed = ferritecad_document::consumed_bodies(&bodies);
+    bodies.retain(|o| matches!(o.payload, ObjectPayload::Body(_)) && !consumed.contains(&o.id));
     assert_eq!(text.matches(" = PRODUCT(").count(), bodies.len());
     assert_eq!(scene.definitions.len(), bodies.len());
     assert_eq!(scene.instances.len(), bodies.len());
