@@ -17,6 +17,8 @@ pub enum ExpressionSlot {
     ExtrudeDistance,
     ExtrudeEndOffset,
     DatumOffset,
+    /// Signed rotation about a datum's reference line in radians.
+    DatumAngle,
     FilletRadius,
     /// Radius at the other end of a variable fillet.
     FilletEndRadius,
@@ -62,6 +64,7 @@ impl ExpressionSlot {
             Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::DraftAngle
+            | Self::DatumAngle
             | Self::PatternAngle
             | Self::RevolveAngle
             | Self::DirectedAngle { .. } => Dimension::Angle,
@@ -74,6 +77,7 @@ impl std::fmt::Display for ExpressionSlot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let (kind, constraint) = match self {
             Self::DatumOffset => ("datum_offset", None),
+            Self::DatumAngle => ("datum_angle", None),
             Self::ExtrudeEndOffset => ("extrude_end_offset", None),
             Self::ExtrudeDistance => ("extrude_distance", None),
             Self::FilletRadius => ("fillet_radius", None),
@@ -162,6 +166,11 @@ pub enum EditChange {
     AddDatumPlane {
         object: ObjectId,
         name: Option<String>,
+        plane: crate::DatumPlane,
+    },
+    /// Replace the definition and its supports without replacing the plane.
+    SetDatumPlane {
+        object: ObjectId,
         plane: crate::DatumPlane,
     },
     SetDatumFace {
@@ -617,6 +626,7 @@ impl EditChange {
             | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
             | Self::AddDatumPlane { .. }
+            | Self::SetDatumPlane { .. }
             | Self::SetDatumFace { .. }
             | Self::AddBody { .. }
             | Self::SetRegions { .. }
@@ -679,6 +689,7 @@ impl EditChange {
             | Self::SetKeepTools { object, .. }
             | Self::SetKeepSelection { object, .. }
             | Self::AddDatumPlane { object, .. }
+            | Self::SetDatumPlane { object, .. }
             | Self::SetDatumFace { object, .. }
             | Self::AddBody { object, .. }
             | Self::SetEdges { object, .. }
@@ -749,6 +760,13 @@ impl EditChange {
             return set_expression(payload, *slot, Expression::new(source, 0.)?, false);
         }
         match self {
+            Self::SetDatumPlane { plane, .. } => {
+                let ObjectPayload::DatumPlane(saved) = payload else {
+                    return Err(CadError::input("the selected object is not a datum plane"));
+                };
+                *saved = plane.clone();
+                return Ok(());
+            }
             Self::SetDatumFace { face, .. } => {
                 let ObjectPayload::DatumPlane(crate::DatumPlane::Face { face: saved, .. }) =
                     payload
@@ -1139,6 +1157,7 @@ impl EditChange {
             Self::SetCombineTools { .. }
             | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
+            | Self::SetDatumPlane { .. }
             | Self::SetDatumFace { .. }
             | Self::SetEdges { .. }
             | Self::SetFilletVariable { .. }
@@ -1200,6 +1219,9 @@ macro_rules! visit_slots {
     ($payload:ident, $visit:ident) => {{
         use ExpressionSlot as S;
         match $payload {
+            ObjectPayload::DatumPlane(crate::DatumPlane::Angle { angle, .. }) => {
+                $visit(S::DatumAngle, angle)
+            }
             ObjectPayload::DatumPlane(crate::DatumPlane::Offset { distance_mm, .. }) => {
                 $visit(S::DatumOffset, distance_mm)
             }
@@ -1307,7 +1329,12 @@ macro_rules! visit_slots {
             | ObjectPayload::KeepSolids(_)
             | ObjectPayload::Loft(_)
             | ObjectPayload::Sweep(_)
-            | ObjectPayload::DatumPlane(crate::DatumPlane::Fixed { .. })
+            | ObjectPayload::DatumPlane(
+                crate::DatumPlane::Fixed { .. }
+                | crate::DatumPlane::Points { .. }
+                | crate::DatumPlane::Normal { .. }
+                | crate::DatumPlane::Midplane { .. },
+            )
             | ObjectPayload::Body(_)
             | ObjectPayload::Parameter(_)
             | ObjectPayload::ImportedStep(_) => {}
@@ -1523,6 +1550,7 @@ impl Document {
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
+                    | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::SetRegions { .. }
                     | EditChange::SetLoftProfiles { .. }

@@ -208,10 +208,53 @@ impl Candidate {
         Ok(())
     }
 
-    fn check_projections(&self) -> Result<()> {
-        // Follow all model dependencies, including face supports, tools
-        // and earlier sketches. A direct self-reference is only one case.
+    // Follow all model dependencies, including face supports, tools
+    // and earlier sketches. A direct self-reference is only one case.
+    fn reaches(&self, from: ObjectId, target: ObjectId) -> bool {
+        let mut pending = vec![from];
+        let mut seen = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if id == target {
+                return true;
+            }
+            if seen.insert(id)
+                && let Some(node) = self.objects.get(&id)
+            {
+                pending.extend(
+                    node.payload
+                        .dependencies(id)
+                        .into_iter()
+                        .map(|e| e.dependency),
+                );
+            }
+        }
+        false
+    }
+
+    fn check_geometry_sources(&self) -> Result<()> {
         for row in self.objects.values() {
+            if let ObjectPayload::DatumPlane(plane) = &row.payload
+                && self.old.contains_key(&row.id)
+            {
+                let name = row.name.as_deref().unwrap_or("Unnamed");
+                for (source, _) in plane.inputs() {
+                    let (from, _) = source.dependency();
+                    let Some(support) = self.objects.get(&from) else {
+                        return Err(CadError::input(format!(
+                            "Datum plane ‘{name}’ has a missing support"
+                        )));
+                    };
+                    if self.reaches(from, row.id) {
+                        let via = support
+                            .name
+                            .as_deref()
+                            .unwrap_or_else(|| support.payload.display_kind());
+                        return Err(CadError::input(format!(
+                            "Datum plane ‘{name}’ would create a cycle through ‘{via}’"
+                        )));
+                    }
+                }
+            }
             let ObjectPayload::Sketch(sketch) = &row.payload else {
                 continue;
             };
@@ -241,24 +284,10 @@ impl Candidate {
                 {
                     return Err(fail("a projection needs a feature result"));
                 }
-                let mut pending = vec![result.id];
-                let mut seen = BTreeSet::new();
-                while let Some(id) = pending.pop() {
-                    if id == row.id {
-                        return Err(fail(
-                            "the operation depends on this sketch and would create a cycle",
-                        ));
-                    }
-                    if seen.insert(id)
-                        && let Some(node) = self.objects.get(&id)
-                    {
-                        pending.extend(
-                            node.payload
-                                .dependencies(id)
-                                .into_iter()
-                                .map(|e| e.dependency),
-                        );
-                    }
+                if self.reaches(result.id, row.id) {
+                    return Err(fail(
+                        "the operation depends on this sketch and would create a cycle",
+                    ));
                 }
             }
         }
@@ -443,7 +472,7 @@ impl Candidate {
                     .map(|o| (o.id, o.name.as_deref(), &o.payload)),
             )?;
         }
-        self.check_projections()?;
+        self.check_geometry_sources()?;
         let new_parameters = self.prepare_edits(eps)?;
         let mut old: BTreeSet<_> = document
             .dependencies()?

@@ -323,7 +323,12 @@ impl Editor {
         };
         match event {
             ViewportEvent::PointerPressed(PointerButton::Primary) => {
-                if claimed || !editable || draft.tool != Tool::Select || input.is_dragging() {
+                if claimed
+                    || !editable
+                    || self.links.busy()
+                    || draft.tool != Tool::Select
+                    || input.is_dragging()
+                {
                     return false;
                 }
                 if self.gesture.is_some() {
