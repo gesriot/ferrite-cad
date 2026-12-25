@@ -80,6 +80,7 @@
   - [42. Export exact geometry to STEP](decisions/0042-step-export.md)
   - [43. Projected edges](decisions/0043-projected-edges.md)
   - [44. Datum planes from geometry](decisions/0044-geometric-datum-planes.md)
+  - [47. Sketch corners and mirror](decisions/0047-sketch-corners-and-mirror.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)
