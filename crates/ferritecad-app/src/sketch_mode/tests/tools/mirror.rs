@@ -275,7 +275,7 @@ fn half_flange_in_the_window_matches_the_cli_and_drag_moves_the_other_hole() {
     let out = ui.settle(&mut w);
     let rect = |s| super::super::widgets::rect(&out, s, false);
     assert!(
-        (rect("Mirror").center().y - rect("Line").center().y).abs() < 3.,
+        (rect("Mirror").center().y - rect("Trim").center().y).abs() < 3.,
         "{:?}",
         rect("Mirror")
     );

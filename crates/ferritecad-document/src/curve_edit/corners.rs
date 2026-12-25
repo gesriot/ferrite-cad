@@ -8,7 +8,7 @@ use super::{
 use crate::{
     EditChange, Expression, Point2, Sketch, SketchConstraint, SketchConstraintRule as Rule,
     SketchCurve, SketchGeometry as G, SketchPointRef as Point, SketchPointSelector as At,
-    SketchTangency,
+    SketchTangency, SketchUnits,
 };
 use ferritecad_types::{CadError, Result, StableEntityId as Id};
 use std::f64::consts::TAU;
@@ -112,7 +112,7 @@ impl Join {
         None
     }
 
-    fn round(&self, r: f64, eps: f64) -> Result<Cut> {
+    fn round(&self, r: f64, eps: f64, units: SketchUnits) -> Result<Cut> {
         if !r.is_finite() || r <= eps {
             return Err(CadError::input(
                 "enter a positive radius above sketch tolerance",
@@ -142,7 +142,8 @@ impl Join {
             }
         }
         Err(CadError::input(format!(
-            "Radius too large. Use less than {hi:.9} mm and leave both sides above sketch tolerance."
+            "Radius too large. Use less than {} and leave both sides above sketch tolerance.",
+            units.length(hi)
         )))
     }
 
@@ -171,11 +172,16 @@ impl Join {
     }
 }
 
-fn plan(change: &EditChange, curves: &[SketchCurve], eps: f64) -> Result<(Join, Cut)> {
+fn plan(
+    change: &EditChange,
+    curves: &[SketchCurve],
+    eps: f64,
+    units: SketchUnits,
+) -> Result<(Join, Cut)> {
     match *change {
         EditChange::FilletCorner { a, b, radius, .. } => {
             let join = Join::new(curves, a, b, eps)?;
-            let cut = join.round(radius, eps)?;
+            let cut = join.round(radius, eps, units)?;
             Ok((join, cut))
         }
         EditChange::ChamferCorner {
@@ -195,8 +201,13 @@ fn plan(change: &EditChange, curves: &[SketchCurve], eps: f64) -> Result<(Join, 
 
 impl EditChange {
     /// The new corner on a solved drawing, without building rules or solving.
-    pub fn corner_preview(&self, curves: &[SketchCurve], eps: f64) -> Result<G> {
-        Ok(plan(self, curves, eps)?.1.bridge)
+    pub fn corner_preview(
+        &self,
+        curves: &[SketchCurve],
+        eps: f64,
+        units: SketchUnits,
+    ) -> Result<G> {
+        Ok(plan(self, curves, eps, units)?.1.bridge)
     }
 }
 
@@ -206,9 +217,25 @@ pub(super) fn apply(
     drawing: &mut Sketch,
     written: &mut Vec<Id>,
     eps: f64,
+    units: SketchUnits,
     constrain: bool,
 ) -> Result<Vec<Id>> {
-    let (join, cut) = plan(change, &drawing.curves, eps)?;
+    let (join, cut) = plan(change, &drawing.curves, eps, units)?;
+    // A smooth joint to a third curve cannot move to the corner point, which
+    // has no direction. Dropping it silently would free that curve.
+    if edited.constraints.iter().any(|c| match c.rule {
+        Rule::Tangent(SketchTangency::Ends { a, b }) => {
+            join.ends.contains(&a) || join.ends.contains(&b)
+        }
+        Rule::Tangent(SketchTangency::SplineEnd { neighbour, .. }) => {
+            join.ends.contains(&neighbour)
+        }
+        _ => false,
+    }) {
+        return Err(CadError::input(
+            "another curve is tangent to a side at this corner. Replace that Tangent with Coincident first",
+        ));
+    }
     for ((p, path), t) in join.ends.into_iter().zip(join.paths).zip(cut.travel) {
         let i = drawing
             .curves

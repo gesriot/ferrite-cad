@@ -170,7 +170,7 @@ impl Corners {
         };
         if !click {
             return change
-                .corner_preview(&draft.state.curves, eps)
+                .corner_preview(&draft.state.curves, eps, draft.units)
                 .map(Some)
                 .map_err(|e| e.to_string());
         }

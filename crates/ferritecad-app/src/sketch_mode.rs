@@ -443,17 +443,17 @@ impl Editor {
                 for tool in [
                     Tool::Line,
                     Tool::Circle,
-                    Tool::Point,
                     Tool::Rectangle,
                     Tool::Spline,
-                    Tool::Chamfer,
-                    Tool::Mirror,
                     Tool::ThreePointArc,
                     Tool::CenterArc,
+                    Tool::Point,
                     Tool::Trim,
                     Tool::Extend,
                     Tool::Offset,
                     Tool::Fillet,
+                    Tool::Chamfer,
+                    Tool::Mirror,
                 ] {
                     if tool != Tool::Mirror && tool.curve_tool() && draft.selected_spline() {
                         ui.add_enabled(false, egui::Button::selectable(false, tool.label()))

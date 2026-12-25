@@ -188,7 +188,7 @@ fn exhausting_a_side_refuses_atomically_and_names_the_limit() {
                 parameter: None,
             })
             .expect_err("no surviving side");
-        assert!(error.contains("less than 10."), "{error}");
+        assert!(error.contains("less than 10 mm"), "{error}");
         assert_eq!(d.state, before);
         assert!(d.undo.is_empty());
     }
@@ -215,14 +215,16 @@ fn two_rows_preview_and_clicks_survive_finish() {
     let out = ui.settle(&mut w);
     let rect = |s| super::super::widgets::rect(&out, s, false);
     for row in [
-        ["Line", "Circle", "Point", "Rectangle", "Spline", "Chamfer"],
-        [
+        &[
+            "Line",
+            "Circle",
+            "Rectangle",
+            "Spline",
             "3-point arc",
             "Center arc",
-            "Trim",
-            "Extend",
-            "Offset",
-            "Fillet",
+        ][..],
+        &[
+            "Point", "Trim", "Extend", "Offset", "Fillet", "Chamfer", "Mirror",
         ],
     ] {
         for label in row {
@@ -371,6 +373,48 @@ fn third_side_dimension_and_projection_follow_the_virtual_vertex() {
     assert!(s.report.as_ref().expect("solve").redundant().is_empty());
     assert!(matches!(s.constraints[2].rule,R::Distance{a,..} if a.curve==s.curves[5].id));
     assert!(matches!(s.curves[5].geometry,G::Point{at} if at.x.hypot(at.y)<1e-7));
+}
+
+#[test]
+fn a_curve_tangent_at_the_corner_refuses_before_cutting() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
+    let mut d = existing(vec![
+        line([0., 0.], [10., 0.]),
+        line([0., 0.], [0., 10.]),
+        line([0., 0.], [-6., 0.]),
+    ]);
+    let [a, b, c] = [0, 1, 2].map(|i| P::new(d.state.curves[i].id, Start));
+    d.state.constraints = [
+        R::Coincident { a, b },
+        R::Tangent(ferritecad_document::SketchTangency::Ends { a, b: c }),
+    ]
+    .map(|rule| SketchConstraint {
+        id: StableEntityId::new(),
+        rule,
+    })
+    .to_vec();
+    d.original
+        .as_mut()
+        .expect("base")
+        .constraints
+        .clone_from(&d.state.constraints);
+    let before = d.state.clone();
+    let error = d
+        .apply_curve(EditChange::FilletCorner {
+            sketch: d.sketch,
+            a,
+            b,
+            radius: 2.,
+            parameter: None,
+        })
+        .expect_err("tangent continuation");
+    assert!(
+        error.contains("Replace that Tangent with Coincident first"),
+        "{error}"
+    );
+    assert_eq!(d.state, before);
 }
 
 #[test]

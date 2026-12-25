@@ -30,6 +30,8 @@ sign. This follows the local solution even on arcs with two possible roots.
 Use the original supports to recover the contacts and retain each far end.
 Refuse a radius that exhausts a side, collapses a support or merges the
 roots. On refusal, bracket the limiting radius and bisect without a solve.
+Refuse while a third curve is tangent at the vertex. A point has no
+direction, so that rule cannot move there.
 
 Keep a construction point at the sharp vertex. Transfer the old end
 references there, keeping dimension IDs, expressions and directed segments.

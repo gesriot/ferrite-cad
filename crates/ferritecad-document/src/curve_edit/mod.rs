@@ -231,6 +231,7 @@ impl EditChange {
                 &mut drawing,
                 &mut written,
                 eps,
+                units,
                 solver_available,
             )?
         } else if let Self::OffsetCurves {
