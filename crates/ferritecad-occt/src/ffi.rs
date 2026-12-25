@@ -18,6 +18,24 @@ use std::ffi::{CStr, c_char, c_void};
 use ferritecad_kernel::{CancelToken, FaceSurface, TessellationRefusal};
 use ferritecad_types::{CadError, Result};
 
+#[repr(C)]
+struct Element {
+    shape: u64,
+    index: u64,
+    world: [[f64; 4]; 3],
+    kind: i32,
+}
+
+#[derive(Default)]
+#[repr(C)]
+struct RawBetween {
+    distance: f64,
+    points: [[f64; 3]; 2],
+    value: f64,
+    rays: [[f64; 3]; 2],
+    relation: i32,
+}
+
 pub(crate) enum EndLimit<'a> {
     Face(&'a [u64], f64),
     Next,
@@ -527,6 +545,14 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_between(
+        session: *mut RawSession,
+        elements: *const Element,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out: *mut RawBetween,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_measure(
         session: *mut RawSession,
         shape: u64,
@@ -1727,6 +1753,74 @@ impl Session {
             unsafe { fc_occt_shape_stats(self.raw, shape, &mut faces, &mut volume, &mut error) };
         interpret(status, &error, "measuring a shape")?;
         Ok((faces, volume))
+    }
+
+    pub(crate) fn between(
+        &mut self,
+        pair: [(u64, ferritecad_kernel::LocatedElement); 2],
+        cancel: &CancelToken,
+    ) -> Result<ferritecad_kernel::Between> {
+        use ferritecad_kernel::{Between, Relation, SubShapeKind};
+        let element = |(shape, e): (u64, ferritecad_kernel::LocatedElement)| {
+            let kind = match e.part.map(|p| p.kind()) {
+                None => 0,
+                Some(SubShapeKind::Face) => 1,
+                Some(SubShapeKind::Edge) => 2,
+                Some(SubShapeKind::Vertex) => 3,
+                _ => return Err(CadError::input("unsupported measurement element")),
+            };
+            Ok(Element {
+                shape,
+                index: e.part.map_or(0, |p| p.index()),
+                world: *e.world.rows(),
+                kind,
+            })
+        };
+        let elements = [element(pair[0])?, element(pair[1])?];
+        let mut out = RawBetween::default();
+        let mut error = RawError::empty();
+        // SAFETY: the pair, both outputs and the cancellation token live through this synchronous call.
+        let status = unsafe {
+            fc_occt_between(
+                self.raw,
+                elements.as_ptr(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut error,
+            )
+        };
+        cancel.check()?;
+        interpret(status, &error, "measuring between elements")?;
+        if !out.distance.is_finite()
+            || out.distance < 0.
+            || !out.value.is_finite()
+            || out.value < 0.
+            || out
+                .points
+                .iter()
+                .chain(&out.rays)
+                .flatten()
+                .any(|x| !x.is_finite())
+        {
+            return Err(CadError::kernel("invalid distance or support geometry"));
+        }
+        let relation = match out.relation {
+            0 => None,
+            1 => Some(Relation::ParallelPlanes(out.value)),
+            2 => Some(Relation::ParallelLines(out.value)),
+            3 => Some(Relation::Axes(out.value)),
+            4 => Some(Relation::Angle {
+                radians: out.value,
+                rays: out.rays,
+            }),
+            _ => return Err(CadError::kernel("unknown support relation")),
+        };
+        Ok(Between {
+            distance: out.distance,
+            points: out.points,
+            relation,
+        })
     }
 
     pub(crate) fn properties(

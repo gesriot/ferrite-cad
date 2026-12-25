@@ -48,6 +48,7 @@
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <gp_Lin.hxx>
@@ -1178,6 +1179,8 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 }
 
 }  // namespace
+
+#include "between.hpp"
 
 extern "C" {
 
@@ -2638,6 +2641,81 @@ FcOcctStatus fc_occt_sub_shape_count(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_UNKNOWN_HANDLE;
     }
     *out_count = found->second.sub_shapes.size();
+    return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_between(FcOcctSession *session, const FcOcctElement elements[2],
+                             FcOcctCancelFn cancel, void *context, FcOcctBetween *out,
+                             FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !elements || !out) return FC_OCCT_INVALID_INPUT;
+    *out = {};
+    std::vector<TopoDS_Shape> parts[2];
+    Support supports[2];
+    for (int i = 0; i < 2; ++i) {
+      if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+      const auto &e = elements[i];
+      const auto found = session->shapes.find(e.shape);
+      if (found == session->shapes.end()) {
+        write_error(error, "the measured shape is no longer available");
+        return FC_OCCT_UNKNOWN_HANDLE;
+      }
+      const auto &record = found->second;
+      TopoDS_Shape shape = record.shape;
+      if (e.kind != FC_OCCT_MEASURE_BODY) {
+        if (e.index >= record.sub_shapes.size() || (shape = record.sub_shapes[e.index]).IsNull() ||
+            !((e.kind == FC_OCCT_MEASURE_FACE && shape.ShapeType() == TopAbs_FACE) ||
+              (e.kind == FC_OCCT_MEASURE_EDGE && shape.ShapeType() == TopAbs_EDGE) ||
+              (e.kind == FC_OCCT_MEASURE_VERTEX && shape.ShapeType() == TopAbs_VERTEX))) {
+          write_error(error, "the measured part is missing or has the wrong kind");
+          return FC_OCCT_INVALID_INPUT;
+        }
+      }
+      const double *m = e.world;
+      gp_Trsf world;
+      world.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
+      if (world.Form() != gp_Identity) shape = BRepBuilderAPI_Transform(shape, world).Shape();
+      if (e.kind != FC_OCCT_MEASURE_BODY) supports[i] = support_of(shape);
+      components(shape, parts[i]);
+      if (parts[i].empty()) {
+        write_error(error, "the measured element is empty");
+        return FC_OCCT_INVALID_INPUT;
+      }
+    }
+    relation_of(supports[0], supports[1], *out);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, context);
+    out->distance = std::numeric_limits<double>::infinity();
+    for (const auto &a : parts[0]) {
+      for (const auto &b : parts[1]) {
+        if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+        if (out->relation == FC_OCCT_PLANES) {
+          if (plane_witness(a, b, 0, indicator, *out) ||
+              plane_witness(b, a, 1, indicator, *out)) return FC_OCCT_OK;
+          if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+        }
+        BRepExtrema_DistShapeShape search;
+        search.SetDeflection(1.e-9);
+        search.LoadS1(a);
+        search.LoadS2(b);
+        const bool done = search.Perform(indicator->Start());
+        if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+        if (!done || search.NbSolution() == 0) {
+          write_error(error, "no closest points found on the selected geometry");
+          return FC_OCCT_KERNEL;
+        }
+        for (int n = 1; n <= search.NbSolution(); ++n) {
+          const auto &p = search.PointOnShape1(n);
+          const auto &q = search.PointOnShape2(n);
+          const double distance = p.Distance(q);
+          if (distance >= out->distance) continue;
+          out->distance = distance;
+          p.Coord(out->points[0][0], out->points[0][1], out->points[0][2]);
+          q.Coord(out->points[1][0], out->points[1][1], out->points[1][2]);
+          if (distance == 0) return FC_OCCT_OK;
+        }
+      }
+    }
     return FC_OCCT_OK;
   });
 }

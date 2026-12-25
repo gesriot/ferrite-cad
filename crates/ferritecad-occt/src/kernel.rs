@@ -989,6 +989,26 @@ impl GeometryKernel for OcctKernel {
         self.session.write_step(&products, model)
     }
 
+    fn measure_between(
+        &mut self,
+        elements: [ferritecad_kernel::LocatedElement; 2],
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::Between> {
+        context.check_cancelled()?;
+        for e in elements {
+            if e.part.is_some_and(|part| part.shape() != e.shape) {
+                return Err(CadError::input(
+                    "the measured part belongs to a different shape",
+                ));
+            }
+        }
+        let pair = [
+            (self.raw(elements[0].shape)?, elements[0]),
+            (self.raw(elements[1].shape)?, elements[1]),
+        ];
+        self.session.between(pair, context.cancel())
+    }
+
     fn measure(
         &mut self,
         shape: ShapeHandle,

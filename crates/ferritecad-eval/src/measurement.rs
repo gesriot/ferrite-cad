@@ -24,13 +24,8 @@ pub struct Measured {
 }
 
 impl RebuildResult {
-    /// Use only direct, unique bindings on the displayed Body. Never choose a descendant.
-    pub fn measure(
-        &self,
-        kernel: &mut impl GeometryKernel,
-        target: MeasureTarget,
-        unit: Unit,
-    ) -> Result<Measured> {
+    /// Resolve a unique name against the displayed body of this revision.
+    pub fn locate(&self, target: MeasureTarget) -> Result<ferritecad_kernel::LocatedElement> {
         let shape = self
             .shape(target.body)
             .ok_or_else(|| CadError::input("the body has no built solid to measure"))?;
@@ -51,6 +46,22 @@ impl RebuildResult {
         } else {
             None
         };
+        Ok(ferritecad_kernel::LocatedElement {
+            shape,
+            part: entity,
+            world: Default::default(),
+        })
+    }
+
+    /// Use only direct, unique bindings on the displayed Body. Never choose a descendant.
+    pub fn measure(
+        &self,
+        kernel: &mut impl GeometryKernel,
+        target: MeasureTarget,
+        unit: Unit,
+    ) -> Result<Measured> {
+        let element = self.locate(target)?;
+        let (shape, entity) = (element.shape, element.part);
         let mut geometry = kernel.measure(shape, entity)?;
         let mm = unit.per_base_unit();
         let square = mm * mm;

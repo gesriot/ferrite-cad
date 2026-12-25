@@ -861,3 +861,6 @@ fn a_hole_that_encloses_nothing_is_refused() {
     assert_eq!(err.kind(), ErrorKind::Input);
     assert_eq!(kernel.live_shape_count(), 0);
 }
+
+#[path = "support/between.rs"]
+mod between;

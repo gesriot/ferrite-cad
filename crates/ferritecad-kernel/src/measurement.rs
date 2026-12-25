@@ -58,3 +58,35 @@ pub struct CircularSpan {
     /// Positive radians about the normal, including major arcs.
     pub sweep: f64,
 }
+
+/// An exact shape or part in its world placement, valid only in its owning kernel.
+#[derive(Debug, Clone, Copy)]
+pub struct LocatedElement {
+    pub shape: crate::ShapeHandle,
+    pub part: Option<crate::SubShapeHandle>,
+    pub world: ferritecad_types::Transform,
+}
+
+/// An additional relation between unbounded supports. Directions are the
+/// two unit rays of the acute (or right) angle, in world coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Relation {
+    ParallelPlanes(f64),
+    ParallelLines(f64),
+    Axes(f64),
+    Angle { radians: f64, rays: [[f64; 3]; 2] },
+}
+
+/// Minimum distance on the bounded elements. Witnesses follow argument order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Between {
+    pub distance: f64,
+    pub points: [[f64; 3]; 2],
+    pub relation: Option<Relation>,
+}
+
+impl Between {
+    pub fn delta(&self) -> [f64; 3] {
+        std::array::from_fn(|i| self.points[1][i] - self.points[0][i])
+    }
+}

@@ -22,7 +22,7 @@ use ferritecad_types::{CadError, ObjectId, Result};
 
 use crate::RebuildArgs;
 
-fn evaluate(args: &RebuildArgs) -> Result<(Document, OcctKernel, RebuildResult)> {
+pub(crate) fn evaluate(args: &RebuildArgs) -> Result<(Document, OcctKernel, RebuildResult)> {
     if !args.cold {
         return Err(CadError::input(
             "rebuild needs --cold; a rebuild that consults the cache is not implemented yet, and \
