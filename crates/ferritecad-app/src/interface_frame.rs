@@ -119,6 +119,10 @@ pub(super) fn layout(
                     nav,
                 );
             }
+            let sketch = &view.sections.sketch;
+            answers.ghost = sketch
+                .split
+                .ghost(&sketch.preview.feedback, answers.preview.as_ref());
             view.sections.sketch.combine.paint(
                 ui.ctx(),
                 input.camera(),

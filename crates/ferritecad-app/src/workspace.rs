@@ -103,6 +103,7 @@ pub(crate) struct View<'a> {
 /// What the person asked for in this frame, and where the picture is.
 #[derive(Debug)]
 pub(crate) struct Answers {
+    pub(crate) ghost: Option<(usize, ferritecad_viewport::SectionPlane)>,
     pub(crate) editing_input: bool,
     pub(crate) preview: Option<crate::sessions::preview::Request>,
     pub(crate) chosen: commands::Chosen,
@@ -119,6 +120,7 @@ impl Default for Answers {
             chosen: commands::Chosen::default(),
             replace: ReplaceChoice::default(),
             asked: NewChoice::default(),
+            ghost: None,
             editing_input: false,
             preview: None,
             pointed_row: None,
@@ -451,6 +453,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             if !view.sections.creating {
                 view.sections.sketch.sweeps.choose_sketch(row.0);
                 view.sections.sketch.combine.choose(row.0);
+                view.sections.sketch.split.row(row.0);
                 view.sections.sketch.planes.row(row.0);
             }
         },

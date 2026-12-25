@@ -222,6 +222,17 @@ impl RebuildResult {
         crate::datum::evaluate(object, plane, self, kernel, context)
     }
 
+    /// Resolve the directed half-spaces used by Split for its window preview.
+    pub fn cutting_plane(
+        &self,
+        object: ObjectId,
+        plane: ferritecad_document::DatumReference,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        context: &OperationContext,
+    ) -> Result<SketchPlane> {
+        crate::datum::cutting_plane(self, object, plane, kernel, context)
+    }
+
     /// The profile a sketch converted to.
     pub fn profile(&self, object: ObjectId) -> Option<&Profile> {
         self.profiles.get(&object)
@@ -888,8 +899,7 @@ fn run<K: GeometryKernel + ?Sized>(
                 ObjectPayload::SplitBody(split) => {
                     use ferritecad_document::SplitSide;
                     use ferritecad_kernel::SplitSide as Side;
-                    let plane =
-                        crate::datum::cutting_plane(state, *id, split.plane, kernel, &scoped)?;
+                    let plane = state.cutting_plane(*id, split.plane, kernel, &scoped)?;
                     let (side, tag) = match split.side {
                         SplitSide::Both => (Side::Both, 0),
                         SplitSide::Positive => (Side::Positive, 1),

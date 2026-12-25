@@ -1039,6 +1039,10 @@ impl Renderer {
             pass.set_pipeline(line_pipeline);
             Self::draw_lines(&mut pass, prepared, visibility, self.draw_stride);
 
+            if let (Some(ghost), Some(pipelines)) = (&prepared.ghost, &pipeline.ghost) {
+                ghost.draw(&mut pass, self.draw_stride, pipelines);
+            }
+
             // The document's drawings, over the model and under the marks,
             // exactly where the readback puts them and through the very same
             // call. A window's pass is colour-only already, so the drawings
@@ -1832,6 +1836,7 @@ impl Renderer {
             snapshot,
             meshes,
             section: None,
+            ghost: None,
             bindings,
             #[cfg(fcad_memory_stress)]
             _draws,
@@ -2526,6 +2531,7 @@ pub struct PreparedSnapshot {
     snapshot: Arc<RenderSnapshot>,
     meshes: Vec<Arc<GpuMesh>>,
     section: Option<section::Section>,
+    ghost: Option<section::Ghost>,
     /// The per-draw uniforms are not held separately: a bind group keeps the
     /// resources it names alive, so a second handle to that buffer would only
     /// be a second thing to keep in step.
@@ -3359,6 +3365,7 @@ const CAP_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
 struct ModelPipelines {
     surface: wgpu::RenderPipeline,
     cap: wgpu::RenderPipeline,
+    ghost: Option<[wgpu::RenderPipeline; 2]>,
 }
 
 fn build_pipeline(
@@ -3395,7 +3402,7 @@ fn build_pipeline(
         }));
     }
 
-    let build = |compare, bias| {
+    let build = |compare, bias, targets: &[Option<wgpu::ColorTargetState>]| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ferritecad viewport pipeline"),
             layout: Some(pipeline_layout),
@@ -3412,7 +3419,7 @@ fn build_pipeline(
                 // they record about each pixel.
                 entry_point: Some(identities_entry_point(with_identities)),
                 compilation_options: Default::default(),
-                targets: &targets,
+                targets,
             }),
             primitive: wgpu::PrimitiveState {
                 // No culling. An imported assembly is not obliged to have
@@ -3436,8 +3443,36 @@ fn build_pipeline(
     // Caps are coplanar. Tiny interpolation errors must not decide which
     // body wins at each sample. Write them in order before testing surfaces.
     ModelPipelines {
-        cap: build(wgpu::CompareFunction::Always, CAP_BIAS),
-        surface: build(wgpu::CompareFunction::Less, Default::default()),
+        cap: build(wgpu::CompareFunction::Always, CAP_BIAS, &targets),
+        surface: build(wgpu::CompareFunction::Less, Default::default(), &targets),
+        // Only the nearest skin contributes colour. Otherwise alpha would
+        // depend on triangle order, especially inside a hollow part.
+        ghost: (!with_identities).then(|| {
+            let mut colour = targets[0].clone().expect("window colour");
+            colour.write_mask = wgpu::ColorWrites::empty();
+            let depth = build(
+                wgpu::CompareFunction::Less,
+                Default::default(),
+                &[Some(colour.clone())],
+            );
+            colour.write_mask = wgpu::ColorWrites::ALL;
+            colour.blend = Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Constant,
+                    dst_factor: wgpu::BlendFactor::OneMinusConstant,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent::REPLACE,
+            });
+            [
+                depth,
+                build(
+                    wgpu::CompareFunction::Equal,
+                    Default::default(),
+                    &[Some(colour)],
+                ),
+            ]
+        }),
     }
 }
 

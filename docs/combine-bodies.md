@@ -6,7 +6,7 @@ punch updates every cut. Use the window or the [CLI](cli.md).
 
 ## Combine in the window
 
-1. Choose **Combine…**. Click the target in the view, the Model tree or
+1. Choose **Bodies** → **Combine…**. Click the target in the view, the Model tree or
    the form list. A selected body starts as the target. Click **Target**
    to choose another one. The blue outline marks the target.
 2. Under **Tools**, click one or more bodies the same way. The numbered

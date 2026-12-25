@@ -307,3 +307,57 @@ fn a_cap_covers_the_coplanar_face_of_an_overlapping_body() {
         assert_eq!(hit.face(), FacePickId::NOTHING);
     }
 }
+
+#[test]
+fn a_discarded_half_tints_only_the_window_and_never_owns_a_pick() {
+    let mut renderer = renderer_or_skip!();
+    let (input, camera) = setup(
+        &mut renderer,
+        &[solid(&[([0.; 3], 10.)], false)],
+        &[(0, Transform::IDENTITY)],
+    );
+    let (mut preview, _) = setup(
+        &mut renderer,
+        &[solid(&[([0.; 3], 4.)], false)],
+        &[(0, Transform::IDENTITY)],
+    );
+    let visible = Visibility::default();
+    let colour = |r: &mut Renderer, p: &ferritecad_viewport_gpu::PreparedSnapshot| {
+        let image = r
+            .draw_window_image(
+                p,
+                &camera,
+                Marked::Nothing,
+                Hovered::Nothing,
+                &visible,
+                (640, 640),
+                PixelRect::new(0, 0, 640, 640),
+            )
+            .expect("draw");
+        [200, 320, 440].map(|x| image.colour_at(x, 320).expect("inside"))
+    };
+    let original = colour(&mut renderer, &preview);
+    let hits = |r: &mut Renderer, p: &ferritecad_viewport_gpu::PreparedSnapshot| {
+        let frame = r.render_for_picking(p, &camera, &visible).expect("read");
+        [200, 320, 440].map(|x| frame.hit_at(x, 320).definition())
+    };
+    let picked = hits(&mut renderer, &preview);
+    assert_eq!(picked[0], PickId::NOTHING);
+    let left = SectionPlane {
+        normal: [1., 0., 0.],
+        offset: 0.,
+    };
+    for (plane, tint, clear) in [(left, 0, 2), (left.flipped(), 2, 0)] {
+        renderer
+            .set_ghost(&mut preview, &input, Some((0, plane)))
+            .expect("half");
+        let shown = colour(&mut renderer, &preview);
+        assert_ne!(shown[tint], original[tint]);
+        assert_eq!(shown[clear], original[clear]);
+        assert_eq!(hits(&mut renderer, &preview), picked);
+    }
+    renderer
+        .set_ghost(&mut preview, &input, None)
+        .expect("remove");
+    assert_eq!(colour(&mut renderer, &preview), original);
+}

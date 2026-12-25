@@ -446,3 +446,84 @@ mod tests {
         }
     }
 }
+
+/// A window-only overlay. No cap, edges or pick IDs are submitted for it.
+#[derive(Debug)]
+pub(super) struct Ghost {
+    source: std::sync::Weak<RenderSnapshot>,
+    side: (usize, SectionPlane),
+    index: usize,
+    bindings: wgpu::BindGroup,
+    mesh: GpuMesh,
+}
+
+impl Ghost {
+    pub(super) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        stride: u64,
+        pipelines: &[wgpu::RenderPipeline; 2],
+    ) {
+        let i = self.index;
+        pass.set_blend_constant(wgpu::Color {
+            r: 0.34,
+            g: 0.34,
+            b: 0.34,
+            a: 1.,
+        });
+        for pipeline in pipelines {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &self.bindings, &[(i as u64 * stride) as u32]);
+            pass.set_vertex_buffer(0, self.mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, self.mesh.faces.slice(..));
+            pass.set_index_buffer(self.mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.mesh.index_count, 0, i as u32..i as u32 + 1);
+        }
+    }
+}
+
+impl Renderer {
+    /// Draw one half of the original mesh behind the split controls. Cache
+    /// by input picture as well as plane since indices are picture-local.
+    pub fn set_ghost(
+        &self,
+        preview: &mut PreparedSnapshot,
+        input: &PreparedSnapshot,
+        side: Option<(usize, SectionPlane)>,
+    ) -> Result<()> {
+        self.require_own(preview)?;
+        self.require_own(input)?;
+        let snapshot = input.snapshot();
+        let source = Arc::downgrade(snapshot);
+        if preview
+            .ghost
+            .as_ref()
+            .is_some_and(|g| g.source.ptr_eq(&source) && Some(g.side) == side)
+        {
+            return Ok(());
+        }
+        preview.ghost = None;
+        let Some((definition, plane)) = side else {
+            return Ok(());
+        };
+        let (index, draw) = snapshot
+            .draws()
+            .iter()
+            .enumerate()
+            .find(|(_, d)| d.mesh == definition)
+            .ok_or_else(|| CadError::rendering("Missing split input body"))?;
+        let (mesh, _) = self.clip(&snapshot.meshes()[definition], plane.local(draw.transform))?;
+        let (bindings, _) =
+            self.draw_bindings(snapshot, self.validate_snapshot(snapshot)?, |_, _| {
+                [1., 0.35, 0.05, 1.]
+            })?;
+        preview.ghost = Some(Ghost {
+            source,
+            side: (definition, plane),
+            index,
+            bindings,
+            mesh,
+        });
+        Ok(())
+    }
+}

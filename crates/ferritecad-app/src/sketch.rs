@@ -21,6 +21,7 @@ pub(crate) struct Editor {
     pub(crate) preview: Preview,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
+    pub(crate) split: crate::split::Editor,
     pub(crate) combine: crate::combine::Editor,
     pub(crate) planes: crate::planes::Editor,
     pub(crate) holes: crate::holes::Editor,
@@ -52,6 +53,7 @@ impl Editor {
         self.holes.set_apply(available);
         self.sweeps.set_apply(available);
         self.shells.set_apply(available);
+        self.split.can_apply = available;
         self.combine.can_apply = available;
         self.planes.can_apply = available;
         self.patterns.set_apply(available);
@@ -64,6 +66,7 @@ impl Editor {
             .or_else(|| self.holes.take_request())
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
+            .or_else(|| self.split.pending.take())
             .or_else(|| self.combine.pending.take())
             .or_else(|| self.planes.pending.take())
             .or_else(|| self.patterns.take_request())
@@ -145,6 +148,7 @@ impl Editor {
             || self.holes.active()
             || self.sweeps.active()
             || self.shells.active()
+            || self.split.active()
             || self.combine.active()
             || self.planes.active()
             || self.patterns.active()
@@ -191,6 +195,10 @@ impl Editor {
         }
         if self.planes.active() {
             self.planes.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
+        if self.split.active() {
+            self.split.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.combine.active() {

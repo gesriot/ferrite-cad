@@ -475,6 +475,16 @@ pub struct SurfaceFrame<'a> {
 }
 
 impl<'a> SurfaceFrame<'a> {
+    /// Show the discarded side of one input body in a result preview.
+    pub fn set_ghost(
+        &self,
+        preview: &mut PreparedSnapshot,
+        input: &PreparedSnapshot,
+        side: Option<(usize, ferritecad_viewport::SectionPlane)>,
+    ) -> Result<()> {
+        self.renderer.set_ghost(preview, input, side)
+    }
+
     /// Apply changes from this frame's controls before drawing or picking.
     pub fn set_section(
         &self,

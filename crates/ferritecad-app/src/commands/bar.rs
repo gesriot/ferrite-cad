@@ -34,6 +34,7 @@ enum Tool {
     Draft,
     Cut,
     Combine,
+    Split,
     Pattern,
     Mirror,
     Parameters,
@@ -42,11 +43,13 @@ enum Tool {
 use Tool::*;
 
 const PROFILES: &[Tool] = &[Loft, Sweep, Helix];
+const BODIES: &[Tool] = &[Combine, Split];
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch, Plane],
     &[Extrude, Revolve],
     PROFILES,
-    &[Hole, Fillet, Chamfer, Shell, Draft, Cut, Combine],
+    &[Hole, Fillet, Chamfer, Shell, Draft, Cut],
+    BODIES,
     &[Pattern, Mirror],
     &[Parameters],
 ];
@@ -69,6 +72,7 @@ impl Tool {
             Draft => ModelEdit::Draft.label(),
             Cut => "Cut…",
             Combine => "Combine…",
+            Split => "Split…",
             Pattern => ModelEdit::Pattern.label(),
             Mirror => ModelEdit::Mirror.label(),
             Parameters => "Parameters…",
@@ -131,6 +135,7 @@ enum Start<'a> {
     Faces(ObjectId, Option<&'a EntityMeaning>, ModelEdit),
     Cut(ObjectId),
     Combine(Option<ObjectId>),
+    Split(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
 }
@@ -209,6 +214,13 @@ impl<'frame, 'a> Context<'frame, 'a> {
             }
             Parameters => Ok(Start::Table),
             Plane => Ok(Start::Plane),
+            Split => {
+                let id = self.body(source)?;
+                if !source.objects.iter().any(|o| o.id==id && matches!(&o.payload,ObjectPayload::Body(b) if b.shown_feature().is_some())) {
+                    return Err("Select a Body with a solid.".into());
+                }
+                Ok(Start::Split(id))
+            }
             Combine => Ok(Start::Combine(self.body(source).ok())),
             Sketch | Extrude | Revolve | Loft | Sweep | Helix | Hole => {
                 let id = self.sketch(source)?;
@@ -326,8 +338,13 @@ impl<'frame, 'a> Context<'frame, 'a> {
         let mut pressed = None;
         ferritecad_ui::modelling_bar(ui, |ui| {
             for (i, group) in GROUPS.iter().enumerate() {
-                if *group == PROFILES {
-                    let menu = ui.menu_button("Profiles", |ui| {
+                if *group == PROFILES || *group == BODIES {
+                    let (label, hint) = if *group == PROFILES {
+                        ("Profiles", "Loft, Sweep or Helix")
+                    } else {
+                        ("Bodies", "Combine or Split")
+                    };
+                    let menu = ui.menu_button(label, |ui| {
                         self.buttons(ui, group, &mut pressed);
                         if pressed.is_some() {
                             ui.close();
@@ -335,12 +352,9 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     });
                     #[cfg(test)]
                     ui.ctx().data_mut(|d| {
-                        d.insert_temp(
-                            egui::Id::new(("top button", "Profiles")),
-                            menu.response.rect,
-                        )
+                        d.insert_temp(egui::Id::new(("top button", label)), menu.response.rect)
                     });
-                    menu.response.on_hover_text("Loft, Sweep or Helix");
+                    menu.response.on_hover_text(hint);
                     continue;
                 }
                 if i != 0 {
@@ -454,6 +468,7 @@ impl Press<'_> {
             Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),
             Start::Table => editor.parameters.begin(source),
             Start::Plane => editor.planes.begin(path, source, None),
+            Start::Split(body) => editor.split.begin(path, source, body),
             Start::Combine(body) => editor.combine.begin(path, source, body),
         };
         opened
