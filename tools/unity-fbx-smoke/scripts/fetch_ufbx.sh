@@ -12,7 +12,7 @@ fetch() {
   local expected="$2"
   local path="$cache/$name"
   if [ ! -f "$path" ]; then
-    curl -fsSL "https://raw.githubusercontent.com/ufbx/ufbx/$commit/$name" -o "$path"
+    curl -fsSL --retry 5 "https://raw.githubusercontent.com/ufbx/ufbx/$commit/$name" -o "$path"
   fi
   local actual
   if command -v sha256sum >/dev/null 2>&1; then
