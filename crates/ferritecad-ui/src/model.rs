@@ -274,7 +274,6 @@ pub fn model_panel<C: Copy>(
     const OPEN: egui::KeyboardShortcut =
         egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter);
     navigation.hovered = None;
-    ui.heading("Model");
     if rows.is_empty() {
         ui.label("No stored model objects");
         return None;

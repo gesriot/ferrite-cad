@@ -6,7 +6,7 @@ use crate::{
     sessions::tests::tabs::{Drawn, Window},
     sketch_mode::tests::{
         tools::{parity, volume},
-        widgets::{Ui, text},
+        widgets::{Ui, rect, text},
         window::{click, enter, finish, open, start_new},
     },
 };
@@ -389,7 +389,12 @@ fn visibility_and_cancel_are_local_to_the_tab() -> Result<()> {
     let mut ui = Ui::new(&mut w);
     let s = show(&w);
     let tab = w.sessions.tab();
+    let before = rect(&ui.settle(&mut w), "Support · datum plane", false);
     ui.press(&mut w, "Support · datum plane", false);
+    assert_eq!(
+        before,
+        rect(&ui.settle(&mut w), "Support · datum plane", false)
+    );
     ui.press(&mut w, "Show plane", false);
     paint(&mut w, &ui, &s);
     let at = w.creates.sketch.planes.overlay.corner();
