@@ -35,6 +35,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::ExtendCurve { sketch, .. }
             | EditChange::FilletCorner { sketch, .. }
             | EditChange::ChamferCorner { sketch, .. }
+            | EditChange::MirrorCurves { sketch, .. }
             | EditChange::OffsetCurves { sketch, .. }
             | EditChange::RemoveCurve { sketch, .. }
             | EditChange::SetConstruction { sketch, .. }
@@ -248,6 +249,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::ExtendCurve { .. }
             | EditChange::FilletCorner { .. }
             | EditChange::ChamferCorner { .. }
+            | EditChange::MirrorCurves { .. }
             | EditChange::OffsetCurves { .. }
             | EditChange::RemoveCurve { .. }
             | EditChange::SetConstruction { .. }
@@ -382,6 +384,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::ExtendCurve { .. }
                     | EditChange::FilletCorner { .. }
                     | EditChange::ChamferCorner { .. }
+                    | EditChange::MirrorCurves { .. }
                     | EditChange::OffsetCurves { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. }
@@ -484,6 +487,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::ExtendCurve { .. }
                     | EditChange::FilletCorner { .. }
                     | EditChange::ChamferCorner { .. }
+                    | EditChange::MirrorCurves { .. }
                     | EditChange::OffsetCurves { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. }

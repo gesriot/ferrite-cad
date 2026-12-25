@@ -90,6 +90,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::ExtendCurve { .. }
                 | EditChange::FilletCorner { .. }
                 | EditChange::ChamferCorner { .. }
+                | EditChange::MirrorCurves { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
@@ -176,6 +177,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::ExtendCurve { .. }
                 | EditChange::FilletCorner { .. }
                 | EditChange::ChamferCorner { .. }
+                | EditChange::MirrorCurves { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
@@ -247,6 +249,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::ExtendCurve { .. }
                 | EditChange::FilletCorner { .. }
                 | EditChange::ChamferCorner { .. }
+                | EditChange::MirrorCurves { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
@@ -319,6 +322,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::ExtendCurve { .. }
                 | EditChange::FilletCorner { .. }
                 | EditChange::ChamferCorner { .. }
+                | EditChange::MirrorCurves { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
@@ -381,6 +385,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::ExtendCurve { .. }
                 | EditChange::FilletCorner { .. }
                 | EditChange::ChamferCorner { .. }
+                | EditChange::MirrorCurves { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }

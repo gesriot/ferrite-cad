@@ -51,6 +51,13 @@ pub(super) fn projected_curve(
     state: &super::draft::State,
     curve: &SketchCurve,
 ) -> Vec<[f64; 2]> {
+    samples(state, curve)
+        .into_iter()
+        .filter_map(|p| screen(camera, plane, p))
+        .collect()
+}
+
+pub(super) fn samples(state: &super::draft::State, curve: &SketchCurve) -> Vec<Point2> {
     if matches!(curve.geometry, SketchGeometry::Spline { .. }) {
         return curve
             .fit_spline(
@@ -58,15 +65,10 @@ pub(super) fn projected_curve(
                 &state.constraints,
                 ferritecad_types::Tolerance::DEFAULT_LINEAR,
             )
-            .map(|fit| {
-                fit.polyline()
-                    .into_iter()
-                    .filter_map(|p| screen(camera, plane, p))
-                    .collect()
-            })
+            .map(|fit| fit.polyline())
             .unwrap_or_default();
     }
-    projected(camera, plane, &curve.geometry)
+    trace(&curve.geometry)
 }
 
 /// The same screen polyline is painted and measured for selection.
@@ -75,7 +77,14 @@ pub(crate) fn projected(
     plane: SketchPlane,
     geometry: &SketchGeometry,
 ) -> Vec<[f64; 2]> {
-    let points = match geometry {
+    trace(geometry)
+        .into_iter()
+        .filter_map(|p| screen(camera, plane, p))
+        .collect()
+}
+
+fn trace(geometry: &SketchGeometry) -> Vec<Point2> {
+    match geometry {
         SketchGeometry::Point { at } => vec![*at],
         SketchGeometry::Line { start, end } => vec![*start, *end],
         SketchGeometry::Circle { center, radius } => {
@@ -88,11 +97,7 @@ pub(crate) fn projected(
             end_angle,
         } => arc(*center, *radius, *start_angle, *end_angle),
         _ => Vec::new(),
-    };
-    points
-        .into_iter()
-        .filter_map(|p| screen(camera, plane, p))
-        .collect()
+    }
 }
 
 fn arc(center: Point2, radius: f64, start: f64, end: f64) -> Vec<Point2> {

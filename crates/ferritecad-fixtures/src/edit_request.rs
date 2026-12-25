@@ -256,6 +256,13 @@ fn change_json(change: &EditChange) -> Value {
         } => json!({
             "kind":"chamfer_corner","sketch":sketch,"a":a,"b":b,"distance":{"value":distance,"unit":"mm"},"second":second.map(|n|json!({"value":n,"unit":"mm"}))
         }),
+        EditChange::MirrorCurves {
+            sketch,
+            curves,
+            axis,
+        } => json!({
+            "kind":"mirror_curves","sketch":sketch,"curves":curves,"axis":axis
+        }),
         EditChange::OffsetCurves {
             sketch,
             curves,

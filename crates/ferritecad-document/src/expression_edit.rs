@@ -353,6 +353,12 @@ pub enum EditChange {
         distance: f64,
         second: Option<f64>,
     },
+    /// Reflect the selection about a straight sketch line.
+    MirrorCurves {
+        sketch: ObjectId,
+        curves: Vec<StableEntityId>,
+        axis: StableEntityId,
+    },
     /// Copy one connected chain at a positive distance in millimetres.
     OffsetCurves {
         sketch: ObjectId,
@@ -678,6 +684,7 @@ impl EditChange {
             | Self::ExtendCurve { .. }
             | Self::FilletCorner { .. }
             | Self::ChamferCorner { .. }
+            | Self::MirrorCurves { .. }
             | Self::OffsetCurves { .. }
             | Self::RemoveCurve { .. }
             | Self::SetConstruction { .. }
@@ -744,6 +751,7 @@ impl EditChange {
             | Self::ExtendCurve { sketch, .. }
             | Self::FilletCorner { sketch, .. }
             | Self::ChamferCorner { sketch, .. }
+            | Self::MirrorCurves { sketch, .. }
             | Self::OffsetCurves { sketch, .. }
             | Self::RemoveCurve { sketch, .. }
             | Self::SetConstruction { sketch, .. }
@@ -1052,6 +1060,7 @@ impl EditChange {
             | Self::ExtendCurve { .. }
             | Self::FilletCorner { .. }
             | Self::ChamferCorner { .. }
+            | Self::MirrorCurves { .. }
             | Self::OffsetCurves { .. }
             | Self::RemoveCurve { .. }
             | Self::SetConstruction { .. }
@@ -1098,6 +1107,7 @@ impl EditChange {
             | Self::ExtendCurve { .. }
             | Self::FilletCorner { .. }
             | Self::ChamferCorner { .. }
+            | Self::MirrorCurves { .. }
             | Self::OffsetCurves { .. } => {
                 (*sketch, _) = self.edit_curve(
                     sketch,
@@ -1541,6 +1551,7 @@ impl Document {
                     | EditChange::ExtendCurve { .. }
                     | EditChange::FilletCorner { .. }
                     | EditChange::ChamferCorner { .. }
+                    | EditChange::MirrorCurves { .. }
                     | EditChange::OffsetCurves { .. } => {
                         if solver_available
                             && let EditChange::FilletCorner {

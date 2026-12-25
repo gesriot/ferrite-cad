@@ -147,6 +147,7 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
                 | EditChange::ExtendCurve { .. }
                 | EditChange::FilletCorner { .. }
                 | EditChange::ChamferCorner { .. }
+                | EditChange::MirrorCurves { .. }
                 | EditChange::OffsetCurves { .. }
         )
     }) {

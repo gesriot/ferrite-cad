@@ -4,6 +4,7 @@
 mod corners;
 mod cuts;
 mod geometry;
+mod mirror;
 mod offset;
 mod transfer;
 pub(crate) use offset::OffsetTargets;
@@ -184,6 +185,12 @@ impl EditChange {
         mut solve: impl FnMut(&Sketch) -> Result<Option<(Sketch, usize)>>,
     ) -> Result<(Sketch, CurveEditReport)> {
         let (id, action) = match self {
+            Self::MirrorCurves { curves, .. } => (
+                *curves
+                    .first()
+                    .ok_or_else(|| CadError::input("select curves to mirror"))?,
+                "mirror",
+            ),
             Self::OffsetCurves { curves, .. } => (
                 *curves
                     .first()
@@ -203,65 +210,78 @@ impl EditChange {
         let (mut drawing, degrees_of_freedom_before) = solved_drawing(sketch, solve(sketch)?)?;
         let mut edited = sketch.clone();
         let mut written = Vec::new();
-        let removed_constraints =
-            if matches!(self, Self::FilletCorner { .. } | Self::ChamferCorner { .. }) {
-                corners::apply(
-                    self,
-                    &mut edited,
-                    &mut drawing,
-                    &mut written,
-                    eps,
-                    solver_available,
-                )?
-            } else if let Self::OffsetCurves {
+        let removed_constraints = if let Self::MirrorCurves { curves, axis, .. } = self {
+            let start = edited.curves.len();
+            mirror::append(
+                &mut edited,
+                &drawing,
                 curves,
-                distance,
-                side,
-                keep_distance,
-                ..
-            } = self
-            {
-                let chain = OffsetChain::selected(&drawing.curves, curves, eps)?;
-                let start = edited.curves.len();
-                chain.append(
-                    &mut edited,
-                    &before,
-                    *distance,
-                    *side,
-                    keep_distance.as_deref(),
-                )?;
-                written.extend(edited.curves[start..].iter().map(|c| c.id));
-                drawing.curves.extend_from_slice(&edited.curves[start..]);
-                Vec::new()
-            } else {
-                let pieces = self
-                    .cut(
-                        &drawing.curves,
-                        &drawing.constraints,
-                        &drawing.curves[index],
-                        eps,
-                    )?
-                    .pieces;
-                let (removed_constraints, released) =
-                    transfer::transfer(&mut edited, &drawing, id, &pieces, eps);
-                // Do this before splicing. Only the subject can change identity or
-                // ordering, and its replacement pieces already use solved geometry.
-                for (saved, shown) in edited.curves.iter_mut().zip(&drawing.curves) {
-                    if saved.id == id {
-                        written.extend(pieces.iter().map(|p| p.curve.id));
-                    } else if released.contains(&saved.id) {
-                        saved.geometry.clone_from(&shown.geometry);
-                        written.push(saved.id);
-                    }
+                *axis,
+                eps,
+                solver_available.then_some(degrees_of_freedom_before),
+                &mut solve,
+            )?;
+            written.extend(edited.curves[start..].iter().map(|c| c.id));
+            drawing.curves.extend_from_slice(&edited.curves[start..]);
+            Vec::new()
+        } else if matches!(self, Self::FilletCorner { .. } | Self::ChamferCorner { .. }) {
+            corners::apply(
+                self,
+                &mut edited,
+                &mut drawing,
+                &mut written,
+                eps,
+                solver_available,
+            )?
+        } else if let Self::OffsetCurves {
+            curves,
+            distance,
+            side,
+            keep_distance,
+            ..
+        } = self
+        {
+            let chain = OffsetChain::selected(&drawing.curves, curves, eps)?;
+            let start = edited.curves.len();
+            chain.append(
+                &mut edited,
+                &before,
+                *distance,
+                *side,
+                keep_distance.as_deref(),
+            )?;
+            written.extend(edited.curves[start..].iter().map(|c| c.id));
+            drawing.curves.extend_from_slice(&edited.curves[start..]);
+            Vec::new()
+        } else {
+            let pieces = self
+                .cut(
+                    &drawing.curves,
+                    &drawing.constraints,
+                    &drawing.curves[index],
+                    eps,
+                )?
+                .pieces;
+            let (removed_constraints, released) =
+                transfer::transfer(&mut edited, &drawing, id, &pieces, eps);
+            // Do this before splicing. Only the subject can change identity or
+            // ordering, and its replacement pieces already use solved geometry.
+            for (saved, shown) in edited.curves.iter_mut().zip(&drawing.curves) {
+                if saved.id == id {
+                    written.extend(pieces.iter().map(|p| p.curve.id));
+                } else if released.contains(&saved.id) {
+                    saved.geometry.clone_from(&shown.geometry);
+                    written.push(saved.id);
                 }
-                edited
-                    .curves
-                    .splice(index..=index, pieces.iter().map(|p| p.curve.clone()));
-                drawing
-                    .curves
-                    .splice(index..=index, pieces.into_iter().map(|p| p.curve));
-                removed_constraints
-            };
+            }
+            edited
+                .curves
+                .splice(index..=index, pieces.iter().map(|p| p.curve.clone()));
+            drawing
+                .curves
+                .splice(index..=index, pieces.into_iter().map(|p| p.curve));
+            removed_constraints
+        };
         edited.validate()?;
         let after = SketchLabels::from_parts(&edited.curves, &[], units);
         let (actual, degrees_of_freedom_after) = solved_drawing(&edited, solve(&edited)?)?;

@@ -243,6 +243,11 @@ pub(super) enum Change {
         distance: Number,
         second: Option<Number>,
     },
+    MirrorCurves {
+        sketch: ObjectId,
+        curves: Vec<StableEntityId>,
+        axis: StableEntityId,
+    },
     OffsetCurves {
         sketch: ObjectId,
         curves: Vec<StableEntityId>,
@@ -567,6 +572,15 @@ impl Change {
                 b: b.into(),
                 distance: distance.base(Dimension::Length)?,
                 second: second.map(|n| n.base(Dimension::Length)).transpose()?,
+            },
+            Self::MirrorCurves {
+                sketch,
+                curves,
+                axis,
+            } => EditChange::MirrorCurves {
+                sketch,
+                curves,
+                axis,
             },
             Self::OffsetCurves {
                 sketch,

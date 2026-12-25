@@ -45,6 +45,36 @@ from the virtual vertex to its new end. On an arc the shorter chord gives
 a point distance the solver already understands. A single input initializes
 both dimensions to the same value.
 
+### Mirror
+
+Reflect the solved coordinates across a straight line in the sketch plane.
+Keep construction flags and drawing order. Give each copy and each new
+spline point a fresh ID. Reflection reverses arc travel. Leave a projected
+source linked to its model and reflect its geometry as an ordinary curve.
+
+Use **Symmetric** for pairs of points. At a seam, put the original end on
+the axis and join the copy with **Coincident**. Skip an axis equation when
+the point is already joined to an axis end or the equation removes no
+freedom from an existing constrained drawing. Reuse standalone points and
+straight lines on the axis and circles centred on it.
+
+A circle has no named rim point. Locate a construction point horizontally
+from the source centre on the circle. Reflect that point as well as the
+centre and require the reflected point to lie on the copy. This transfers
+changes of radius without storing a second number.
+
+An arc has five degrees of freedom. Reflect the two ends, then use one
+parallel rule. The centre lies on the chord bisector. Its direction from
+the new start must match the direction to the reflected original centre.
+The two lines intersect uniquely for any nonzero chord, including a
+diameter. Use a construction point for the reflected centre or reuse the
+centre itself when it lies on the axis.
+
+Interpolate reflected spline points in their original order. A clamped end
+keeps its tangency to the reflected neighbour. Use a construction copy of
+that neighbour when only the spline was selected. The joint already joins
+the endpoints, so it replaces the point pair at that end.
+
 ### Persistence
 
 Only the edit request gains operations. The saved geometry, parameters,

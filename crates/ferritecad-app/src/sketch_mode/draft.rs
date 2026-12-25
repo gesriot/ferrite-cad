@@ -80,6 +80,7 @@ pub(super) enum Tool {
     Offset,
     Fillet,
     Chamfer,
+    Mirror,
 }
 
 impl Tool {
@@ -87,7 +88,11 @@ impl Tool {
         matches!(self, Self::Fillet | Self::Chamfer)
     }
     pub fn curve_tool(self) -> bool {
-        self.corner() || matches!(self, Self::Trim | Self::Extend | Self::Offset)
+        self.corner()
+            || matches!(
+                self,
+                Self::Trim | Self::Extend | Self::Offset | Self::Mirror
+            )
     }
 
     pub fn label(self) -> &'static str {
@@ -106,6 +111,7 @@ impl Tool {
             Self::Offset => "Offset",
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
+            Self::Mirror => "Mirror",
         }
     }
 }
@@ -276,6 +282,7 @@ impl Draft {
             | Tool::Trim
             | Tool::Extend
             | Tool::Offset
+            | Tool::Mirror
             | Tool::Fillet
             | Tool::Chamfer => {}
             Tool::Spline => self.spline_click(point),

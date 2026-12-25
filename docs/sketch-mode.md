@@ -166,6 +166,25 @@ the limiting size. **Undo** restores one corner, including its rules.
 Without PlaneGCS the same picks change the coordinates of an unconstrained
 drawing. No rules or shared parameters are created.
 
+## Mirror
+
+Draw one side of the profile. Use a straight construction line for the axis
+if it should stay out of the solid. Choose **Mirror** and click curves to
+select or deselect them. Click **Choose axis** and move over a line to
+preview the other side in green. Click the line to make the copy. You can
+also select curves with **Select** and Shift before choosing **Mirror**.
+**Change selection** goes back to the curve picks.
+
+For example, draw half a flange with both open ends on the axis and two
+circles for holes. Select the three outer sides and the holes, leaving out
+the axis. Mirror them, then drag a hole centre with **Select**. With PlaneGCS
+the opposite hole follows. Fix the axis if it must stay still. Ends on the
+axis stay joined. Points already on it stay single. Construction geometry
+stays construction. **Undo** removes the entire copy in one step.
+
+Without PlaneGCS, Mirror reflects the coordinates once. Subsequent edits
+are independent. See [the CLI request](edit-transactions.md#mirror-sketch-curves).
+
 ## Offset
 
 Choose **Offset** and enter a positive **Distance** in millimetres. Click

@@ -1285,6 +1285,7 @@ fn requested_circles(
                     | ferritecad_document::EditChange::ExtendCurve { .. }
                     | ferritecad_document::EditChange::FilletCorner { .. }
                     | ferritecad_document::EditChange::ChamferCorner { .. }
+                    | ferritecad_document::EditChange::MirrorCurves { .. }
                     | ferritecad_document::EditChange::OffsetCurves { .. }
                     | ferritecad_document::EditChange::RemoveCurve { .. }
                     | ferritecad_document::EditChange::SetConstruction { .. }

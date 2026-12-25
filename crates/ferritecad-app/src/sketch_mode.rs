@@ -8,6 +8,7 @@ mod drag;
 mod geometry;
 mod integration;
 mod issues;
+mod mirror;
 mod offset;
 mod paint;
 mod point_line;
@@ -52,6 +53,7 @@ pub(crate) struct Editor {
     snapped: Option<Point2>,
     hovered: Option<Selection>,
     corners: corners::Corners,
+    mirror: mirror::Mirror,
     offset_tool: offset::Tool,
     highlight: Option<ferritecad_document::SketchGeometry>,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
@@ -233,6 +235,7 @@ impl Editor {
         self.links.interrupt();
         self.offset_tool.reset();
         self.corners.first = None;
+        self.mirror = Default::default();
         self.status.clear();
         self.highlight = None;
         if let Some(draft) = &mut self.draft {
@@ -294,7 +297,13 @@ impl Editor {
             self.snapping.held = None;
             self.hovered = None;
             self.status.clear();
-            if draft.tool.corner() {
+            if draft.tool == Tool::Mirror {
+                let pick = geometry::pick(&draft.state, camera, plane, at);
+                self.hovered = pick.map(Selection::Curve);
+                if click && let Err(reason) = self.mirror.click(draft, pick) {
+                    draft.message = reason;
+                }
+            } else if draft.tool.corner() {
                 match self.corners.point(draft, camera, plane, at, click) {
                     Ok(span) => self.highlight = span,
                     Err(reason) if click => draft.message = reason,
@@ -429,8 +438,8 @@ impl Editor {
             ui.horizontal_wrapped(|ui| {
                 // Keep the tool rows and the selected rule's details visible at 768 pt.
                 ui.style_mut().override_font_id = Some(egui::FontId::proportional(12.));
-                ui.spacing_mut().item_spacing.x = 3.;
-                ui.spacing_mut().button_padding.x = 2.;
+                ui.spacing_mut().item_spacing.x = 2.;
+                ui.spacing_mut().button_padding.x = 1.;
                 for tool in [
                     Tool::Line,
                     Tool::Circle,
@@ -438,6 +447,7 @@ impl Editor {
                     Tool::Rectangle,
                     Tool::Spline,
                     Tool::Chamfer,
+                    Tool::Mirror,
                     Tool::ThreePointArc,
                     Tool::CenterArc,
                     Tool::Trim,
@@ -445,7 +455,7 @@ impl Editor {
                     Tool::Offset,
                     Tool::Fillet,
                 ] {
-                    if tool.curve_tool() && draft.selected_spline() {
+                    if tool != Tool::Mirror && tool.curve_tool() && draft.selected_spline() {
                         ui.add_enabled(false, egui::Button::selectable(false, tool.label()))
                             .on_disabled_hover_text(format!(
                                 "{} cannot use a spline. Clear the selection to edit other curves.",
@@ -469,7 +479,11 @@ impl Editor {
                 self.highlight = None;
                 self.offset_tool.reset();
                 self.corners.first = None;
+                self.mirror = Default::default();
                 self.status.clear();
+                if draft.tool == Tool::Mirror {
+                    self.mirror.start(draft);
+                }
                 if draft.tool.corner() || matches!(draft.tool, Tool::Offset | Tool::Spline) {
                     draft.state.selected.clear();
                 }
@@ -504,6 +518,10 @@ impl Editor {
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);
                 draft.pending.is_some()
+            } else if draft.tool == Tool::Mirror {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                self.mirror.panel(ui)
             } else if draft.tool.corner() {
                 self.rectangle_fields = None;
                 self.value_field = None;
@@ -581,6 +599,7 @@ impl Editor {
                 {
                     self.offset_tool.reset();
                     self.corners.first = None;
+                    self.mirror = Default::default();
                     self.links.interrupt();
                     draft.delete();
                 }
@@ -604,6 +623,7 @@ impl Editor {
                 {
                     self.offset_tool.reset();
                     self.corners.first = None;
+                    self.mirror = Default::default();
                     draft.toggle();
                 }
                 if ui
@@ -615,6 +635,7 @@ impl Editor {
                 {
                     self.offset_tool.reset();
                     self.corners.first = None;
+                    self.mirror = Default::default();
                     self.status.clear();
                     self.links.interrupt();
                     draft.history(true);
@@ -629,6 +650,7 @@ impl Editor {
                 {
                     self.offset_tool.reset();
                     self.corners.first = None;
+                    self.mirror = Default::default();
                     self.status.clear();
                     self.links.interrupt();
                     draft.history(false);
@@ -638,11 +660,15 @@ impl Editor {
             if panel_enabled && !ui.ctx().egui_wants_keyboard_input() {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                     self.highlight = None;
-                    if self.corners.first.is_some()
+                    if draft.tool == Tool::Mirror && self.mirror.escape() {
+                        self.status.clear();
+                        draft.clear_message();
+                    } else if self.corners.first.is_some()
                         || (draft.tool == Tool::Offset && !self.offset_tool.picking())
                     {
                         self.offset_tool.reset();
                         self.corners.first = None;
+                        self.mirror = Default::default();
                         self.status.clear();
                         draft.message.clear();
                     } else {
@@ -658,6 +684,7 @@ impl Editor {
                     self.highlight = None;
                     self.offset_tool.reset();
                     self.corners.first = None;
+                    self.mirror = Default::default();
                     self.links.interrupt();
                     draft.delete();
                 }

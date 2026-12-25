@@ -157,6 +157,25 @@ With PlaneGCS, dimensions follow the virtual vertex and the response lists
 any removed joint in `curve_edits`. Without it, only unconstrained drawings
 can be edited and the result has no rules or parameters.
 
+### Mirror sketch curves
+
+Supply one or more curve IDs from the drawing and a different straight
+line as the axis. The line can be a construction line or a projection.
+Copies follow drawing order and keep the source construction flags.
+Use `curve_edits` to find their new IDs, including construction guides.
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"mirror_curves","sketch":"<sketch>",
+   "curves":["<line>","<arc>","<circle>","<spline>"],"axis":"<axis line>"}
+]}
+```
+
+A point or line on the axis and a circle centred on it need no copy.
+At least one selected curve must produce a copy. PlaneGCS keeps the
+[reflected points linked](decisions/0047-sketch-corners-and-mirror.md).
+Without a solver, an unconstrained drawing gets coordinates only.
+
 ### Offset a chain
 
 Choose one connected set of lines and arcs, or one circle. Supply each
