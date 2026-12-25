@@ -39,16 +39,20 @@ other eligible end or refuses when there is none. For a closed chain
 start along the section normal when possible. Reverse requires the
 other direction to be perpendicular to the profile at that same joint.
 
-On a closed path try existing joints first. That preserves the traversal,
-key and archive of every previously successful sweep. If no joint
-qualifies, also consider perpendicular crossings inside lines and arcs.
-Intersect each line with the section plane. For an arc that plane must
-contain its centre within linear tolerance. Test both radial directions
-in the plane against the stored angular interval. Rank crossings by the
-same projected midpoint and local X and Y, then by curve ID. Reverse
-uses the same crossing, with the opposite travel direction. Within
-linear tolerance of a joint a section can qualify on just one side.
-If Reverse would otherwise fail there, look for a strictly interior
+On a closed path also consider perpendicular crossings inside lines and
+arcs. Intersect each line with the section plane. For an arc that plane
+must contain its centre within linear tolerance. Test both radial
+directions in the plane against the stored angular interval. Rank joints
+and crossings by the same projected midpoint, then local X and Y and
+curve ID. A joint wins a tie within linear tolerance, which preserves the
+traversal, key and archive of a sweep that starts at one. Without a
+nearer crossing a joint anywhere on the profile plane would take over: a
+profile halfway up one side of a stepped outline would start at the step
+on the opposite side.
+
+Reverse uses the same crossing, with the opposite travel direction.
+Within linear tolerance of a joint a section can qualify on just one
+side. If Reverse would otherwise fail there, look for a strictly interior
 crossing of that same curve only.
 
 Start construction at the endpoint from which travel reaches that

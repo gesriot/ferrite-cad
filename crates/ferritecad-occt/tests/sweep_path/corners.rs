@@ -470,3 +470,36 @@ fn interior_sections(k: &mut OcctKernel, table: &mut String) -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn the_start_nearest_the_profile_beats_a_distant_joint() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    // The profile sits halfway up the side at x = 0. The joint of the step
+    // at x = -60 lies in the same plane, and its upper side is vertical too.
+    let step = polyline(&[
+        [0., -20.],
+        [0., 20.],
+        [-60., 20.],
+        [-60., 0.],
+        [-40., 0.],
+        [-40., -20.],
+        [0., -20.],
+    ]);
+    for reverse in [false, true] {
+        let tmp = tempfile::tempdir()?;
+        let mut doc = base(
+            &tmp.path().join("step.fcad"),
+            section("square", 0.)?.sketch,
+            step.clone(),
+            Transform::IDENTITY,
+        )?;
+        doc.write_changes(&[sweep(SolidOperation::NewBody, reverse)])?;
+        let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+        verify(&b, &mut k, 4. * 200., 24)?;
+        b.release_all(&mut k);
+    }
+    Ok(())
+}

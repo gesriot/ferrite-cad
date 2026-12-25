@@ -252,23 +252,26 @@ fn order(
             .then(a.2.y.total_cmp(&b.2.y))
             .then(b.3.cmp(&a.3))
     });
-    if closed && let Some(&(_, _, start, _, _)) = candidates.first() {
-        candidates.retain(|v| length(delta(v.2, start)) <= tol.linear());
-        candidates.sort_by_key(|v| !v.3);
-    }
-    // Retain every previously successful start. Right at the linear
-    // tolerance a crossing can qualify as a joint on only one side.
-    // Try Reverse inside that same curve, never at a distant crossing.
-    if closed && candidates.len() <= usize::from(reversed) {
-        let range = candidates.first().map_or(0..edges.len(), |c| c.0..c.0 + 1);
-        if let Some((i, flip, placed)) =
-            seam::interior(&edges[range.clone()], plane, profile, reversed, tol)?
+    if closed {
+        let nearest = candidates.first().map(|c| (c.2, c.4));
+        if let Some((start, _)) = nearest {
+            candidates.retain(|v| length(delta(v.2, start)) <= tol.linear());
+            candidates.sort_by_key(|v| !v.3);
+        }
+        // A joint wins a tie, so it keeps the start of an existing sweep.
+        let limit = nearest.map_or(f64::INFINITY, |(_, d)| d - tol.linear());
+        let mut inside = seam::interior(&edges, plane, profile, reversed, limit, tol)?;
+        // Right at the linear tolerance a crossing can qualify as a joint on
+        // only one side. Try Reverse inside that same curve.
+        if inside.is_none()
+            && reversed
+            && let [(i, ..)] = candidates[..]
         {
-            return Ok((
-                walk(edges, range.start + i, flip, tol, labels)?,
-                true,
-                placed,
-            ));
+            inside = seam::interior(&edges[i..=i], plane, profile, reversed, f64::INFINITY, tol)?
+                .map(|(_, flip, placed)| (i, flip, placed));
+        }
+        if let Some((i, flip, placed)) = inside {
+            return Ok((walk(edges, i, flip, tol, labels)?, true, placed));
         }
     }
     if candidates.is_empty() {

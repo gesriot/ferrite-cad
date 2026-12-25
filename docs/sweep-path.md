@@ -85,8 +85,8 @@ of the section projected into the path plane. Local X then Y break a
 tie. Reverse starts at the other end. With just one eligible end, a
 request to reverse is refused.
 
-On a closed chain Sweep prefers eligible joints. If there are none,
-it chooses an interior crossing by the same distance and tie rules.
+On a closed chain Sweep compares the joints and the crossings inside
+lines and arcs by the same distance. A joint wins a tie.
 Travel starts along the profile normal when possible. Reverse works
 in both directions within a line or arc. At a joint both sides must
 leave at right angles to the profile. At a corner of the frame above,

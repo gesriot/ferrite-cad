@@ -10,11 +10,14 @@ struct Crossing {
     distance: f64,
 }
 
+/// The crossing inside a line or an arc nearest the middle of the profile,
+/// provided that it is nearer than `limit`.
 pub(super) fn interior(
     edges: &[Edge],
     plane: SketchPlane,
     profile: &Profile,
     reversed: bool,
+    limit: f64,
     tol: Tolerance,
 ) -> Result<Option<(usize, bool, Profile)>> {
     let section = *profile.plane();
@@ -100,6 +103,7 @@ pub(super) fn interior(
             _ => {}
         }
     }
+    hits.retain(|h| h.distance < limit);
     let Some(hit) = hits.into_iter().min_by(|a, b| {
         a.distance
             .total_cmp(&b.distance)
