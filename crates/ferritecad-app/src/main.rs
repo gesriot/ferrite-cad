@@ -61,6 +61,7 @@ use workspace::form_window;
 mod object_names;
 mod recoveries;
 mod restores;
+mod section;
 mod sessions;
 mod shells;
 mod shortcuts;
@@ -93,8 +94,8 @@ use ferritecad_ui::{
     ViewportEvent, ViewportInput,
 };
 use ferritecad_viewport::{
-    Camera, EdgePickId, FacePickId, Hovered, Marked, PickId, Projection, RenderSnapshot,
-    SketchDrawing, SnapshotBuilder, StandardView, Visibility,
+    EdgePickId, FacePickId, Hovered, Marked, PickId, Projection, RenderSnapshot, SketchDrawing,
+    SnapshotBuilder, StandardView, Visibility,
 };
 use ferritecad_viewport_gpu::{Hit, PreparedSnapshot, Renderer, WindowSurface};
 use winit::application::ApplicationHandler;
@@ -1407,6 +1408,7 @@ fn prepare_arrival<P>(
     prepare: impl FnOnce(Arc<RenderSnapshot>, &[SketchDrawing]) -> Result<P>,
 ) -> Result<PreparedLoad<P>> {
     let loaded = loaded?;
+    section::follow(&mut input, &loaded);
     let snapshot = if keep_camera {
         // A gesture or question was about the picture being replaced.
         input.forget_pending();
@@ -1497,9 +1499,12 @@ fn present<P>(
             .view_for(*generation, input)
             .ok_or_else(|| CadError::input("that tab is no longer being shown"))
             .and_then(|view| prepare_view(view, document, loaded, prepare)),
-        sessions::Bind::Open(_) | sessions::Bind::Staged => {
-            prepare_load(input, document, loaded, prepare)
+        sessions::Bind::Open(_) => {
+            let mut fresh = input.clone();
+            fresh.section = None;
+            prepare_load(&fresh, document, loaded, prepare)
         }
+        sessions::Bind::Staged => prepare_load(input, document, loaded, prepare),
     };
     // Between preparing and showing, and the only fallible step between them: the
     // session change and the scene change are one statement, so the version a
@@ -1549,6 +1554,7 @@ fn close_shown<P>(
         Vec::new(),
     );
     input.forget_pending();
+    input.section = None;
     checkpoint_name.clear();
     Ok(next)
 }
@@ -5205,7 +5211,7 @@ impl App {
                 // One offscreen frame, and only because the pointer moved. A
                 // pixel is the only thing that knows which face, edge or
                 // vertex it came from.
-                match Self::hit_at(live, self.input.camera(), x, y) {
+                match Self::hit_at(live, &self.input, x, y) {
                     Ok(hit) => Some(hovered_at(hit)),
                     Err(error) => {
                         journal::report(format_args!("ferritecad: {error}"));
@@ -5230,17 +5236,20 @@ impl App {
     }
 
     /// Hover and click both resolve the same logical radii from one readback.
-    fn hit_at(live: &mut Live, camera: &Camera, x: f32, y: f32) -> Result<Hit> {
+    fn hit_at(live: &mut Live, input: &ViewportInput, x: f32, y: f32) -> Result<Hit> {
         let (Ok(x), Ok(y)) = (
             u32::try_from(x.round() as i64),
             u32::try_from(y.round() as i64),
         ) else {
             return Ok(Hit::NOTHING);
         };
-        let model = live.feature_input.scene(&live.scene);
+        // A new scene may have arrived between redraws.
+        let model = live.feature_input.hover_scene(&mut live.scene);
+        live.renderer
+            .set_section(&mut model.prepared, input.section.map(|view| view.plane()))?;
         live.renderer.pointer_hit(
             model.pictures(live.preview.as_ref().map(|(p, _)| p)).pick,
-            camera,
+            input.camera(),
             &model.visibility,
             x,
             y,
@@ -5494,102 +5503,122 @@ impl Live {
         let sweep_path = sections.sketch.sweeps.choosing_path();
         let picking = sections.sketch.combine.active() || sections.sketch.picker().is_some();
         let snapshot = scene.prepared.snapshot();
-        interface_frame::prepare(scene, snapshot, |panel_scene| {
-            let Some(frame) = surface.begin(renderer)? else {
-                // No area, nobody watching, or the compositor was busy. Leave
-                // egui input queued for the next drawable frame.
-                return Ok(None);
-            };
-            let surface_size = frame.size();
+        let Some(frame) = surface.begin(renderer)? else {
+            // No area, nobody watching, or the compositor was busy. Leave
+            // egui input queued for the next drawable frame.
+            return Ok(None);
+        };
+        let surface_size = frame.size();
 
-            // Laid out first, because what the panels leave is where the model
-            // goes. Only the arithmetic happens here: the interface is painted
-            // after the model, below.
-            let model = feature_input.scene(scene);
-            let raw_input = egui_state.take_egui_input(window);
-            let (mut output, answers, placement) = interface_frame::layout(
-                egui,
-                raw_input,
-                workspace::View {
-                    activity,
-                    sections,
-                    scene: panel_scene,
-                },
-                interface_frame::Viewport {
-                    size: surface_size,
-                    input,
-                    ready: viewport_ready,
-                    visibility: &model.visibility,
-                    snapshot: model.prepared.snapshot(),
-                },
-            );
-            // The one rectangle of the window the model is drawn into and pointed
-            // at in. Handed to the reducer, which sizes the camera from it and
-            // forgets whatever was asked about the old one, and then to the
-            // renderer, so that the camera, the viewport and the pick frame all
-            // have the size the layout left.
-            placement?;
-            let region = input.region();
-            // Layout may have changed or closed the form in this very frame.
-            // Never replace any accepted selection, edit source or pick table.
-            feedback.retain_picture(preview, answers.preview.as_ref());
-            if !answers.editing_input {
-                feature_input.clear();
+        // Laid out first, because what the panels leave is where the model
+        // goes. Only the arithmetic happens here: the interface is painted
+        // after the model, below.
+        let old = input.section;
+        let (mut output, answers, placement) =
+            interface_frame::prepare(scene, snapshot, |panel_scene| {
+                let model = feature_input.scene(scene);
+                let raw_input = egui_state.take_egui_input(window);
+                interface_frame::layout(
+                    egui,
+                    raw_input,
+                    workspace::View {
+                        activity,
+                        sections,
+                        scene: panel_scene,
+                    },
+                    interface_frame::Viewport {
+                        size: surface_size,
+                        input,
+                        ready: viewport_ready,
+                        visibility: &model.visibility,
+                        snapshot: model.prepared.snapshot(),
+                        preview: preview.as_ref().map(|(p, v)| (p.snapshot().as_ref(), v)),
+                    },
+                )
+            });
+        // The one rectangle of the window the model is drawn into and pointed
+        // at in. Handed to the reducer, which sizes the camera from it and
+        // forgets whatever was asked about the old one, and then to the
+        // renderer, so that the camera, the viewport and the pick frame all
+        // have the size the layout left.
+        placement?;
+        let region = input.region();
+        // Layout may have changed or closed the form in this very frame.
+        // Never replace any accepted selection, edit source or pick table.
+        feedback.retain_picture(preview, answers.preview.as_ref());
+        if !answers.editing_input {
+            feature_input.clear();
+        }
+        if input.section != old {
+            input.forget_pending();
+            scene.hovered = Hovered::Nothing;
+        }
+        let mut cut = |plane| -> Result<()> {
+            frame.set_section(&mut feature_input.hover_scene(scene).prepared, plane)?;
+            if let Some((picture, _)) = preview.as_mut() {
+                frame.set_section(picture, plane)?;
             }
-            let model = feature_input.scene(scene);
-            let pictures = model.pictures(preview.as_ref().map(|(p, _)| p));
-            let mut camera = *input.camera();
-            if preview.is_some()
-                && let Some(bounds) = pictures.display.snapshot().bounds()
-            {
-                if !sweep_path && pictures.pick.snapshot().bounds().is_none() {
-                    camera.frame(bounds)?;
-                } else {
-                    camera = camera.with_depth_for(bounds);
-                }
+            Ok(())
+        };
+        // A cut the device cannot hold is no reason to lose the window.
+        if let Err(error) = cut(input.section.map(|view| view.plane())) {
+            journal::report(format_args!("ferritecad: section turned off: {error}"));
+            input.section = None;
+            cut(None)?;
+        }
+        let model = feature_input.scene(scene);
+        let pictures = model.pictures(preview.as_ref().map(|(p, _)| p));
+        let mut camera = *input.camera();
+        if preview.is_some()
+            && let Some(bounds) = pictures.display.snapshot().bounds()
+        {
+            if !sweep_path && pictures.pick.snapshot().bounds().is_none() {
+                camera.frame(bounds)?;
+            } else {
+                camera = camera.with_depth_for(bounds);
             }
-            let overlay = picking || preview.is_some() || feature_input.active();
-            let frame = frame.draw_scene(
-                pictures.display,
-                &camera,
-                if overlay {
-                    Marked::Nothing
-                } else {
-                    scene.selection.marked()
-                },
-                if overlay {
-                    Hovered::Nothing
-                } else {
-                    scene.hovered
-                },
-                preview.as_ref().map_or(&model.visibility, |(_, v)| v),
-                region,
-            )?;
-            // Asked after the pass, when egui knows the areas it just laid out.
-            // `EventResponse::consumed` deliberately means something narrower for
-            // CursorMoved and is false for an idle pointer over a toolbar.
-            let interface_has_pointer = egui.egui_wants_pointer_input();
-            egui_state.handle_platform_output(window, output.platform_output);
+        }
+        let overlay = picking || preview.is_some() || feature_input.active();
+        let frame = frame.draw_scene(
+            pictures.display,
+            &camera,
+            if overlay {
+                Marked::Nothing
+            } else {
+                scene.selection.marked()
+            },
+            if overlay {
+                Hovered::Nothing
+            } else {
+                scene.hovered
+            },
+            preview.as_ref().map_or(&model.visibility, |(_, v)| v),
+            region,
+        )?;
+        // Asked after the pass, when egui knows the areas it just laid out.
+        // `EventResponse::consumed` deliberately means something narrower for
+        // CursorMoved and is false for an idle pointer over a toolbar.
+        let interface_has_pointer = egui.egui_wants_pointer_input();
+        egui_state.handle_platform_output(window, output.platform_output);
 
-            let (width, height) = frame.size();
-            let descriptor = egui_wgpu::ScreenDescriptor {
-                size_in_pixels: [width, height],
-                pixels_per_point: egui.pixels_per_point(),
-            };
-            // The submitted model pass can run on the GPU while egui tessellates.
-            let primitives = egui.tessellate(output.shapes, egui.pixels_per_point());
-            interface_frame::paint(
-                egui_renderer,
-                frame.device(),
-                frame.queue(),
-                frame.view(),
-                &descriptor,
-                &primitives,
-                &mut output.textures_delta,
-            );
-            frame.present();
-            Ok(Some((answers, interface_has_pointer)))
-        })
+        let (width, height) = frame.size();
+        let descriptor = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [width, height],
+            pixels_per_point: egui.pixels_per_point(),
+        };
+        // The submitted model pass can run on the GPU while egui tessellates.
+        let primitives = egui.tessellate(output.shapes, egui.pixels_per_point());
+        interface_frame::paint(
+            egui_renderer,
+            frame.device(),
+            frame.queue(),
+            frame.view(),
+            &descriptor,
+            &primitives,
+            &mut output.textures_delta,
+        );
+        frame.present();
+        Ok(Some((answers, interface_has_pointer)))
     }
 }
 
@@ -5915,7 +5944,7 @@ mod tests {
     use ferritecad_kernel::TessellationParams;
     use ferritecad_occt::OcctKernel;
     use ferritecad_scene::snapshot_of;
-    use ferritecad_viewport::PickId;
+    use ferritecad_viewport::{Camera, PickId};
 
     use super::*;
 

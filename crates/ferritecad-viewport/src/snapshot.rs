@@ -181,6 +181,18 @@ struct PackedCorners {
     occurrence_counts: Vec<u32>,
 }
 
+fn runs<'a>(
+    indices: &'a [u32],
+    counts: &'a [u32],
+    stride: usize,
+) -> impl Iterator<Item = &'a [u32]> {
+    counts.iter().scan(indices, move |tail, &count| {
+        let (run, rest) = tail.split_at(count as usize * stride);
+        *tail = rest;
+        Some(run)
+    })
+}
+
 impl PackedMesh {
     /// Offsets of the mesh's local face, edge and corner numbers in this picture.
     pub fn pick_bases(&self) -> [u32; 3] {
@@ -282,6 +294,19 @@ impl PackedMesh {
             .map(|count| *count as usize)
             .sum();
         corners.occurrences.get(first..first + count)
+    }
+
+    /// Traverse packed runs once when building a view of all edges or corners.
+    pub fn edge_runs(&self) -> impl Iterator<Item = &[u32]> {
+        self.edges
+            .iter()
+            .flat_map(|e| runs(&e.segments, &e.segment_counts, 2))
+    }
+
+    pub fn corner_runs(&self) -> impl Iterator<Item = &[u32]> {
+        self.corners
+            .iter()
+            .flat_map(|c| runs(&c.occurrences, &c.occurrence_counts, 1))
     }
 
     /// The corners of this mesh's own bounding box, before any placement.
