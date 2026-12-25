@@ -67,6 +67,7 @@ pub(super) fn planes(objects: &[ObjectRecord], built: &[(ObjectId, SketchPlane)]
 pub(super) enum Tool {
     #[default]
     Select,
+    Project,
     Line,
     Circle,
     Point,
@@ -83,6 +84,7 @@ impl Tool {
     pub fn label(self) -> &'static str {
         match self {
             Self::Select => "Select",
+            Self::Project => "Project",
             Self::Line => "Line",
             Self::Circle => "Circle",
             Self::Point => "Point",
@@ -258,7 +260,7 @@ impl Draft {
 
     pub fn click(&mut self, point: Point2) {
         match self.tool {
-            Tool::Select | Tool::Trim | Tool::Extend | Tool::Offset => {}
+            Tool::Select | Tool::Project | Tool::Trim | Tool::Extend | Tool::Offset => {}
             Tool::Spline => self.spline_click(point),
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
             Tool::Line => match self.pending {
@@ -617,6 +619,32 @@ impl Draft {
             (drawing, geometry)
         };
         let Some(original) = &self.original else {
+            // A projection is a separate named pick in an edit request.
+            // Keep drawing order, then install rules once every ID exists.
+            if drawing.has_projections() {
+                changes.push(EditChange::AddSketch {
+                    object: sketch,
+                    name: Some(self.name.clone()),
+                    sketch: Sketch {
+                        plane: drawing.plane,
+                        curves: Vec::new(),
+                        constraints: Vec::new(),
+                    },
+                });
+                changes.extend(
+                    drawing
+                        .curves
+                        .into_iter()
+                        .map(|curve| EditChange::AddCurve { sketch, curve }),
+                );
+                changes.extend(
+                    drawing
+                        .constraints
+                        .into_iter()
+                        .map(|constraint| EditChange::AddConstraint { sketch, constraint }),
+                );
+                return Ok(changes);
+            }
             changes.push(EditChange::AddSketch {
                 object: sketch,
                 name: Some(self.name.clone()),
@@ -648,6 +676,11 @@ impl Draft {
                     sketch,
                     curve: curve.clone(),
                 });
+            }
+        }
+        for curve in &self.state.curves {
+            if let Some(prior) = original.curves.iter().find(|c| c.id == curve.id) {
+                changes.extend(super::projections::change(sketch, prior, curve));
             }
         }
         changes.extend(geometry);
@@ -699,6 +732,11 @@ impl Draft {
         for curve in &self.state.curves {
             if let Some((construction, geometry)) = self.opened_curves.get(&curve.id) {
                 if curve.construction != *construction
+                    || self
+                        .original
+                        .as_ref()
+                        .and_then(|o| o.curves.iter().find(|c| c.id == curve.id))
+                        .is_some_and(|c| c.projection != curve.projection)
                     || !super::prediction::agrees(geometry, &curve.geometry)
                 {
                     changed += 1;

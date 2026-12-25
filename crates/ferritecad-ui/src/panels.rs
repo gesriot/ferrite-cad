@@ -37,6 +37,7 @@ pub struct Chosen {
     pub stl: crate::StlChoice,
     /// A direction to look from.
     pub view: Option<StandardView>,
+    pub section: bool,
     /// The user wants to open a different document.
     pub open: bool,
     /// The user wants the accepted changes written to the document's file.
@@ -1488,6 +1489,10 @@ pub fn toolbar_actions(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
                 chosen.view = Some(*view);
             }
         }
+        chosen.section = ui
+            .button("Section")
+            .on_hover_text("Toggle a section through the model")
+            .clicked();
     });
     chosen
 }

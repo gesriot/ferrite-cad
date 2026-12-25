@@ -69,6 +69,7 @@ pub(super) struct Viewport<'a> {
     pub ready: &'a mut bool,
     pub visibility: &'a Visibility,
     pub snapshot: &'a RenderSnapshot,
+    pub preview: Option<crate::section::Display<'a>>,
 }
 
 pub(super) fn layout(
@@ -83,6 +84,7 @@ pub(super) fn layout(
         ready: viewport_ready,
         visibility,
         snapshot,
+        preview,
     } = viewport;
     let mut answers = workspace::Answers::default();
     let mut placement = Ok(());
@@ -91,11 +93,16 @@ pub(super) fn layout(
         // request means to the camera is the reducer's, and having one
         // place for that is what stops a button and a keystroke drifting
         // apart.
-        answers = workspace::compose(ui, &mut view);
+        let bounds = visibility.bounds(snapshot);
+        answers = workspace::compose_view(
+            ui,
+            &mut view,
+            &mut input.section,
+            Some(preview.unwrap_or((snapshot, visibility))),
+        );
         let region =
             workspace::region_of(answers.central, ui.ctx().pixels_per_point(), surface_size);
-        placement =
-            workspace::place_view(input, region, visibility.bounds(snapshot), viewport_ready);
+        placement = workspace::place_view(input, region, bounds, viewport_ready);
         if placement.is_ok() && !region.is_empty() && snapshot.bounds().is_none() {
             placement = view.sections.sketch.sweeps.fit_inputs(input);
         }
@@ -106,9 +113,17 @@ pub(super) fn layout(
                 region,
                 snapshot,
                 visibility,
+                input.section.map(|view| view.plane()),
             );
             if let Some(picker) = view.sections.sketch.picker() {
-                picker.paint(ui.ctx(), input.camera(), region, snapshot, visibility);
+                picker.paint(
+                    ui.ctx(),
+                    input.camera(),
+                    region,
+                    snapshot,
+                    visibility,
+                    input.section.map(|view| view.plane()),
+                );
             }
             view.sections
                 .sketch

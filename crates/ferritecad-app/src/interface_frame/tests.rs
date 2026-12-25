@@ -271,6 +271,7 @@ impl WindowFrame {
                     ready: &mut self.viewport_ready,
                     visibility: &w.scene.visibility,
                     snapshot,
+                    preview: None,
                 },
             );
             placement.expect("layout");

@@ -141,6 +141,7 @@ fn four_picks_remove_the_second_during_preview_and_apply_the_visible_list() {
             PixelRect::new(0, 0, 800, 800),
             &picture,
             &scene.visibility,
+            None,
         );
     });
     for point in points {
@@ -177,6 +178,30 @@ fn four_picks_remove_the_second_during_preview_and_apply_the_visible_list() {
     let candidate = renderer
         .prepare(trial.snapshot.clone().into())
         .expect("upload");
+    // A plane 1 mm under the top cuts the input right up to its
+    // boundary. At the same pixel the rounded preview exposes a real face.
+    let mut base = renderer.prepare(picture.clone()).expect("input");
+    let mut candidate = candidate;
+    let plane = Some(ferritecad_viewport::SectionPlane {
+        normal: [0., 0., 1.],
+        offset: 9.,
+    });
+    let mut top = camera;
+    top.set_projection(ferritecad_viewport::Projection::Orthographic);
+    let [x, y] = top
+        .project_point([30., 0.6, 9.])
+        .expect("rim")
+        .map(|v| v as u32);
+    for (model, cap) in [(&mut base, true), (&mut candidate, false)] {
+        renderer.set_section(model, plane).expect("section");
+        let frame = renderer
+            .render_for_picking(model, &top, &Visibility::default())
+            .expect("draw");
+        let hit = frame.hit_at(x, y);
+        assert_ne!(hit.definition(), ferritecad_viewport::PickId::NOTHING);
+        assert_eq!(hit.face() == ferritecad_viewport::FacePickId::NOTHING, cap);
+        renderer.set_section(model, None).expect("whole");
+    }
     let mark = pick(&mut renderer, Some(&candidate), [30., 38., 9.]);
     editor
         .picker()

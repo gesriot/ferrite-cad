@@ -81,12 +81,20 @@ impl Editor {
                 SKETCH_SELECTED_COLOUR
             } else if self.hovered == Some(Selection::Curve(curve.id)) {
                 SKETCH_HOVER_COLOUR
+            } else if curve.projection.is_some() {
+                [0.73, 0.42, 1.0]
             } else if curve.construction {
                 SKETCH_CONSTRUCTION_COLOUR
             } else {
                 SKETCH_COLOUR
             };
-            let width = if curve.construction {
+            let width = if curve.projection.is_some() {
+                if curve.construction {
+                    1.5 * scale
+                } else {
+                    3. * scale
+                }
+            } else if curve.construction {
                 SKETCH_CONSTRUCTION_STROKE_PIXELS
             } else {
                 SKETCH_STROKE_PIXELS
