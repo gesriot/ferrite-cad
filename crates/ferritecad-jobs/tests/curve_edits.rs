@@ -35,6 +35,7 @@ fn adding_all_curve_kinds_is_one_undo_and_same_construction_is_no_change() -> Te
         }),
         curve(SketchGeometry::Point { at: point(0., 0.) }),
         SketchCurve {
+            projection: None,
             construction: true,
             ..line([1., 0.], [1., 5.])
         },

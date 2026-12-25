@@ -457,6 +457,7 @@ impl OffsetChain {
                 }
             }
             sketch.curves.push(SketchCurve {
+                projection: None,
                 id,
                 geometry,
                 construction: m.construction,

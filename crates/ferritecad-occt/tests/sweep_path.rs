@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#[path = "sweep_path/corners.rs"]
+mod corners;
 #[path = "support/measurement.rs"]
 mod measurement;
 #[path = "../../ferritecad-fixtures/tests/support/path_model.rs"]
@@ -44,6 +46,22 @@ fn verify(b: &RebuildResult, k: &mut OcctKernel, volume: f64, faces: usize) -> R
     for face in n.topology.entities(Kind::Face) {
         assert_eq!(n.bindings[&n.entities[&face]].len(), 1)
     }
+    Ok(())
+}
+
+fn append_row(
+    table: &mut String,
+    case: &str,
+    b: &RebuildResult,
+    k: &mut OcctKernel,
+    area: f64,
+) -> Result<()> {
+    let row = measurement::row(case, b, k, id(7))?;
+    let mut fields = row.split('\t').collect::<Vec<_>>();
+    let value = format!("{area:.12}");
+    fields.insert(2, &value);
+    table.push_str(&fields.join("\t"));
+    table.push('\n');
     Ok(())
 }
 
@@ -110,14 +128,10 @@ fn transport_without_twist() -> Result<()> {
             (area - expected).abs() < 1e-7 * expected,
             "{area} vs {expected}"
         );
-        let row = measurement::row(case, &b, &mut k, id(7))?;
-        let mut fields = row.split('\t').collect::<Vec<_>>();
-        let value = format!("{area:.12}");
-        fields.insert(2, &value);
-        table.push_str(&fields.join("\t"));
-        table.push('\n');
+        append_row(&mut table, case, &b, &mut k, area)?;
         b.release_all(&mut k);
     }
+    corners::append_measurements(&mut k, &mut table)?;
     if let Some(dir) = std::env::var_os("FCAD_SWEEP_ARTIFACTS") {
         use std::io::Write;
         std::fs::File::create_new(Path::new(&dir).join("sweep-path.tsv"))?
@@ -154,6 +168,7 @@ fn clamped_spline_path() -> Result<()> {
             })
             .collect();
         rail.curves.push(SketchCurve {
+            projection: None,
             id: curve(11),
             construction: false,
             geometry: SketchGeometry::Spline {
@@ -412,6 +427,7 @@ fn periodic() -> SketchCurve {
         })
         .collect();
     SketchCurve {
+        projection: None,
         id: curve(20),
         construction: false,
         geometry: SketchGeometry::Spline {

@@ -350,6 +350,7 @@ fn verify_slot(w: &Window, sketch: ObjectId, radius: f64) {
         .curves()
         .iter()
         .map(|c| SketchCurve {
+            projection: None,
             id: c.id(),
             construction: false,
             geometry: c.geometry().clone(),

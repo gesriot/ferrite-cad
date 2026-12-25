@@ -362,6 +362,14 @@ unsafe extern "C" {
         out_shape: *mut u64,
         out_error: *mut RawError,
     ) -> i32;
+    fn fc_occt_analytic_edge(
+        session: *mut RawSession,
+        shape: u64,
+        edge: u64,
+        vertices: *mut u64,
+        data: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_vertex_point(
         session: *mut RawSession,
         shape: u64,
@@ -433,6 +441,7 @@ unsafe extern "C" {
         path_count: usize,
         section_lengths: *const usize,
         closed: i32,
+        mitres: *const f64,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_shape: *mut u64,
@@ -1104,6 +1113,25 @@ impl Session {
         Ok(count)
     }
 
+    pub(crate) fn analytic_edge(&mut self, shape: u64, edge: u64) -> Result<([u64; 2], [f64; 8])> {
+        let mut ends = [0; 2];
+        let mut data = [0.; 8];
+        let mut error = RawError::empty();
+        // SAFETY: both arrays have the exact output lengths of the noexcept bridge.
+        let status = unsafe {
+            fc_occt_analytic_edge(
+                self.raw,
+                shape,
+                edge,
+                ends.as_mut_ptr(),
+                data.as_mut_ptr(),
+                &mut error,
+            )
+        };
+        interpret(status, &error, "reading an analytic edge")?;
+        Ok((ends, data))
+    }
+
     pub(crate) fn vertex_point(&mut self, shape: u64, vertex: u64) -> Result<[f64; 3]> {
         let mut point = [0.; 3];
         let mut error = RawError::empty();
@@ -1295,11 +1323,21 @@ impl Session {
         wires: [&[Segment]; 2],
         lengths: [usize; 2],
         closed: bool,
+        mitres: &[[f64; 2]],
         cancel: &CancelToken,
     ) -> Result<u64> {
         let mut shape = 0;
         let mut error = RawError::empty();
-        // SAFETY: one length per plane, arrays and token live for the call.
+        let cuts = if mitres.is_empty() {
+            std::ptr::null()
+        } else {
+            if mitres.len() != lengths[1] {
+                return Err(CadError::input("Sweep needs two cuts per path edge"));
+            }
+            mitres.as_flattened().as_ptr()
+        };
+        // SAFETY: one length per plane and either no cuts or one pair per
+        // path edge. The arrays and token live for the call.
         let status = unsafe {
             fc_occt_sweep_path(
                 self.raw,
@@ -1310,6 +1348,7 @@ impl Session {
                 wires[1].len(),
                 lengths.as_ptr(),
                 i32::from(closed),
+                cuts,
                 Some(cancel_trampoline),
                 cancel as *const CancelToken as *mut c_void,
                 &mut shape,

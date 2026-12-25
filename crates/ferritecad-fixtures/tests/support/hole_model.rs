@@ -11,6 +11,7 @@ pub fn id(n: usize) -> ObjectId {
 }
 pub fn centre(i: usize, x: f64, y: f64) -> Result<SketchCurve> {
     Ok(SketchCurve {
+        projection: None,
         id: StableEntityId::from_bytes(id(100 + i).to_bytes())?,
         construction: false,
         geometry: SketchGeometry::Point {

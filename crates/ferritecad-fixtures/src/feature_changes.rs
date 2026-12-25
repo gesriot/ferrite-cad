@@ -79,6 +79,7 @@ pub fn circular_tool(
                 sketch: Sketch {
                     plane: base.plane,
                     curves: vec![SketchCurve {
+                        projection: None,
                         id: curve,
                         construction: false,
                         geometry: SketchGeometry::Circle {

@@ -851,3 +851,35 @@ fn free_spline_drag_refuses_a_collapsed_span_and_undo_restores_the_same_ids() {
     ui.press(&mut w, "Undo", true);
     near(at(&w, handle), points[1].at);
 }
+
+#[test]
+fn a_projected_endpoint_explains_why_it_cannot_move() {
+    use ferritecad_document::{
+        EntityKind, EntityReference, Projection, ReferenceMeaning, Selection,
+    };
+    let side = line([0., 0.], [10., 0.]);
+    let end = SketchPointRef::new(side.id, S::End);
+    let (_f, mut w, _ui) = fixture(vec![side], vec![], Drawn::Mock);
+    let result = ferritecad_types::ObjectId::new();
+    let draft = w.creates.sketch.viewport.draft.as_mut().expect("draft");
+    draft.state.curves[0].projection = Some(Box::new(Projection {
+        result,
+        entity: EntityReference::new(ReferenceMeaning {
+            producer: result,
+            kind: EntityKind::Edge,
+            digest: ferritecad_types::ContentHash::of_bytes(b"edge"),
+            selection: Selection::One,
+        }),
+    }));
+    press(&mut w, point(10., 0.));
+    movement(&mut w, point(16., 4.));
+    frame(&mut w);
+    release(&mut w);
+    near(at(&w, end), point(10., 0.));
+    assert!(d(&w).undo.is_empty());
+    assert!(
+        d(&w).message.contains("follows the model"),
+        "{}",
+        d(&w).message
+    );
+}

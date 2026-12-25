@@ -89,6 +89,7 @@ fn circle_changes(
                 constraints: vec![],
                 curves: vec![
                     SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Circle {
@@ -97,6 +98,7 @@ fn circle_changes(
                         },
                     },
                     SketchCurve {
+                        projection: None,
                         id: axis,
                         construction: true,
                         geometry: SketchGeometry::Line {

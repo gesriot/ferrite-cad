@@ -277,6 +277,7 @@ fn rebuild_counts_the_holes_of_every_region() {
         panic!("the fixture starts with its sketch");
     };
     sketch.curves.push(SketchCurve {
+        projection: None,
         id: ferritecad_types::StableEntityId::new(),
         construction: false,
         geometry: SketchGeometry::Circle {

@@ -15,6 +15,7 @@
 #include "step_writer.hpp"
 #include "next_boundary.hpp"
 #include "spline_mesh.hpp"
+#include "mitres.hpp"
 
 #include <XSControl_WorkSession.hxx>
 
@@ -55,6 +56,7 @@
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <GeomConvert_CurveToAnaCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_SurfaceOfRevolution.hxx>
@@ -1899,6 +1901,54 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
                        cancel, cancel_context, out_shape, out_error);
 }
 
+// A loft keeps its straight sides as splines. The curve stays inside the
+// hull of its poles, so poles on one line leave no other shape.
+static bool straight(const BRepAdaptor_Curve &curve) {
+  if (curve.GetType() == GeomAbs_Line) return true;
+  if (curve.GetType() != GeomAbs_BSplineCurve) return false;
+  double deviation;
+  return GeomConvert_CurveToAnaCurve::IsLinear(curve.BSpline()->Poles(), 1.e-9, deviation);
+}
+
+FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
+    uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !vertices || !data) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    naming_inventory(found->second);
+    const auto &subs = found->second.sub_shapes;
+    if (edge >= subs.size() || subs[edge].ShapeType() != TopAbs_EDGE)
+      return FC_OCCT_INVALID_INPUT;
+    const auto &e = TopoDS::Edge(subs[edge]);
+    const BRepAdaptor_Curve curve(e);
+    if (curve.GetType() == GeomAbs_Circle) {
+      const auto circle = curve.Circle();
+      circle.Location().Coord(data[0], data[1], data[2]);
+      circle.Axis().Direction().Coord(data[3], data[4], data[5]);
+      data[6] = circle.Radius();
+      data[7] = curve.LastParameter() - curve.FirstParameter();
+    } else if (straight(curve)) {
+      std::fill_n(data, 8, 0.);
+    } else {
+      write_error(error, "only straight and circular edges can be projected");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    TopoDS_Vertex ends[2];
+    TopExp::Vertices(e, ends[0], ends[1], false);
+    for (int i = 0; i < 2; ++i) {
+      const auto it = std::find_if(subs.begin(), subs.end(),
+          [&](const TopoDS_Shape &s) { return s.IsSame(ends[i]); });
+      if (it == subs.end()) {
+        write_error(error, "the edge has no named endpoint");
+        return FC_OCCT_KERNEL;
+      }
+      vertices[i] = static_cast<uint64_t>(it - subs.begin());
+    }
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_vertex_point(FcOcctSession *session, uint64_t shape,
     uint64_t vertex, double *point, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
@@ -1989,12 +2039,19 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
 
 FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *planes,
     const FcOcctSegment *section, size_t section_count, const FcOcctSegment *path,
-    size_t path_count, const size_t *lengths, int32_t closed, FcOcctCancelFn cancel,
-    void *cancel_context, uint64_t *out_shape, FcOcctError *out_error) noexcept {
+    size_t path_count, const size_t *lengths, int32_t closed, const double *mitres,
+    FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape, FcOcctError *out_error) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
     if (!session || !planes || !section || !path || !lengths || !out_shape ||
         !lengths[0] || !lengths[1] || (closed != 0 && closed != 1))
       return FC_OCCT_INVALID_INPUT;
+    const auto publish = [&](ShapeRecord &&record) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      const uint64_t id = session->next_shape++;
+      session->shapes.emplace(id, std::move(record));
+      *out_shape = id;
+      return FC_OCCT_OK;
+    };
     std::vector<TopoDS_Edge> edges;
     std::vector<TopoDS_Wire> wires;
     gp_Ax3 frame;
@@ -2005,6 +2062,34 @@ FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *plane
         frame, wires, edges, cancel, cancel_context, out_error, !closed);
     if (status != FC_OCCT_OK) return status;
 
+    if (mitres) {
+      ShapeRecord record;
+      mitre::Assembly walls;
+      Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+      if (!walls.build(edges, wires.front(), frame.Direction(), lengths[0], mitres,
+                       closed, path_count, indicator->Start())) {
+        if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+        write_error(out_error, "Sweep could not trim the walls at the bisector");
+        return FC_OCCT_KERNEL;
+      }
+      record.replace_shape(walls.solid);
+      if (checked_result(record, "Sweep", true, out_error) != FC_OCCT_OK)
+        return FC_OCCT_KERNEL;
+      prepare_result(record, {}, [&] {
+        naming_inventory(record);
+        for (const auto &w : walls.witnesses)
+          naming_link(record, 0, w.input, w.end ? 5 : 4, 2, w.edge);
+        for (const auto &wall : walls.faces) {
+          if (wall.cap) {
+            naming_link(record, 0, wall.run, 6, 2, wall.face);
+          } else {
+            naming_link(record, 0, wall.section, 3, 2, wall.face);
+            naming_link(record, 0, lengths[0] + wall.run, 3, 2, wall.face);
+          }
+        }
+      });
+      return publish(std::move(record));
+    }
     TopoDS_Vertex first, last;
     TopExp::Vertices(wires.back(), first, last);
     BRepOffsetAPI_MakePipeShell pipe(wires.back());
@@ -2034,11 +2119,7 @@ FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *plane
     prepare_result(record, {}, [&] {
       name_sections(record, pipe, edges, sources.data(), !closed);
     });
-    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
-    const uint64_t id = session->next_shape++;
-    session->shapes.emplace(id, std::move(record));
-    *out_shape = id;
-    return FC_OCCT_OK;
+    return publish(std::move(record));
   });
 }
 

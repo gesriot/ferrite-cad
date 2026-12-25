@@ -50,6 +50,11 @@ impl Document {
                 users.entry(r.meaning.producer).or_default().insert(row.id);
             };
             match &row.payload {
+                ObjectPayload::Sketch(s) => {
+                    for link in s.curves.iter().filter_map(|c| c.projection.as_ref()) {
+                        reference(&link.entity);
+                    }
+                }
                 ObjectPayload::DatumPlane(DatumPlane::Face { face, .. }) => reference(face),
                 ObjectPayload::Extrude(feature) => match &feature.end_condition {
                     EndCondition::UpToFace { face, .. } => reference(face),
@@ -96,7 +101,6 @@ impl Document {
                 ObjectPayload::Parameter(_)
                 | ObjectPayload::Combine(_)
                 | ObjectPayload::Hole(_)
-                | ObjectPayload::Sketch(_)
                 | ObjectPayload::DatumPlane(DatumPlane::Fixed { .. } | DatumPlane::Offset { .. })
                 | ObjectPayload::Revolve(_)
                 | ObjectPayload::Loft(_)

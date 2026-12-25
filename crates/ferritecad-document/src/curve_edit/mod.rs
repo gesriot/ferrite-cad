@@ -47,6 +47,7 @@ fn solved_drawing(sketch: &Sketch, solved: Option<(Sketch, usize)>) -> Result<(S
     let free = sketch
         .curves
         .iter()
+        .filter(|curve| curve.projection.is_none())
         .map(|curve| match curve.geometry {
             Geometry::Point { .. } => 2,
             Geometry::Line { .. } => 4,
@@ -90,6 +91,11 @@ impl EditChange {
         curve: &crate::SketchCurve,
         eps: f64,
     ) -> Result<cuts::Cut> {
+        if curve.projection.is_some() {
+            return Err(CadError::input(
+                "Detach the projection before trimming or extending it",
+            ));
+        }
         let refusal = || {
             CadError::unsupported(
                 "Trim and Extend cannot use a spline as a curve or cutting boundary",

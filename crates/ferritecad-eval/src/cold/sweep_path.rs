@@ -58,6 +58,7 @@ pub(super) fn request(
                 )));
             }
             g => crate::convert::segment_geometry(&ferritecad_document::SketchCurve {
+                projection: None,
                 id: c.id(),
                 construction: false,
                 geometry: g.clone(),
@@ -76,13 +77,14 @@ pub(super) fn request(
     let (start, t) = frame(&path[0].geometry, false);
     let normal = model_vector(path_plane, left(t))?;
     let reach = extent(profile, path_plane.to_model(start)?, normal)?;
-    clearance::check(&path, closed, reach, tol.linear(), &labels)?;
+    let mitres = clearance::check(&path, closed, reach, tol, &labels)?;
     Ok(SweepPathRequest {
         profile: profile.clone(),
         path_plane,
         path,
         planes: [section.plane, spine.plane],
         closed,
+        mitres,
         reversed: s.reversed,
     })
 }
@@ -269,6 +271,13 @@ fn order(
         candidates.sort_by_key(|v| !v.3);
     }
     if reversed && candidates.len() < 2 {
+        if closed {
+            return Err(CadError::input(format!(
+                "Only {} leaves the joint at 90° to the section, Reverse needs both sides \
+                 perpendicular to the section",
+                name(&edges[candidates[0].0])
+            )));
+        }
         return Err(CadError::input(format!(
             "{} is the only valid start, Reverse needs 2 directions",
             name(&edges[candidates[0].0])
@@ -304,20 +313,6 @@ fn order(
             )));
         };
         (index, flip) = next;
-    }
-    for i in 1..path.len() + usize::from(closed) {
-        let (a, b) = (&path[i - 1], &path[i % path.len()]);
-        let u = frame(&a.geometry, true).1;
-        let v = frame(&b.geometry, false).1;
-        let angle = dot(left(u), v).abs().atan2(dot(u, v));
-        if !angle.is_finite() || angle > tol.angular() {
-            return Err(CadError::input(format!(
-                "{} and {} meet with a {}° turn, apply Tangent",
-                name(a),
-                name(b),
-                angle.to_degrees()
-            )));
-        }
     }
     Ok((path, closed))
 }

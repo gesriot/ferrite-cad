@@ -155,6 +155,7 @@ fn construction_axis(sketch: &Sketch) -> SketchCurve {
         panic!("line")
     };
     SketchCurve {
+        projection: None,
         id: StableEntityId::new(),
         construction: true,
         geometry: SketchGeometry::Line {

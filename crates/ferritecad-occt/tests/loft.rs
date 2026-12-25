@@ -150,6 +150,7 @@ fn many_sections(path: &Path, ruled: bool) -> Result<Document> {
         };
         for j in 0..32 {
             shape.curves.push(SketchCurve {
+                projection: None,
                 id: curve(n, j),
                 construction: false,
                 geometry: SketchGeometry::Line {

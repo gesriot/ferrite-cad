@@ -258,6 +258,7 @@ pub fn write_plate(path: &Path) -> Result<()> {
         let (sx, sy) = corners[index];
         let (ex, ey) = corners[(index + 1) % corners.len()];
         curves.push(SketchCurve {
+            projection: None,
             id: *segment,
             construction: false,
             geometry: SketchGeometry::Line {
@@ -715,6 +716,8 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetFaces { .. }
             | ferritecad_document::EditChange::SetEndCondition { .. }
             | ferritecad_document::EditChange::SetExpression { .. }
+            | ferritecad_document::EditChange::ReplaceProjection { .. }
+            | ferritecad_document::EditChange::DetachProjection { .. }
             | ferritecad_document::EditChange::AddCurve { .. }
             | ferritecad_document::EditChange::TrimCurve { .. }
             | ferritecad_document::EditChange::ExtendCurve { .. }

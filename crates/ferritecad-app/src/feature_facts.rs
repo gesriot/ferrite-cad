@@ -59,6 +59,7 @@ impl CircularCut {
         let payload = Sketch {
             plane: target.plane,
             curves: vec![SketchCurve {
+                projection: None,
                 id: circle,
                 construction: false,
                 geometry: self.geometry()?,

@@ -62,6 +62,7 @@ fn a_held_sketch_keeps_its_lines_and_selection_until_cancel() {
     assert_eq!(strokes(&mut w), [false, true, false, false]);
     w.open(&b_file);
     let added = SketchCurve {
+        projection: None,
         id: ferritecad_types::StableEntityId::new(),
         construction: true,
         geometry: SketchGeometry::Line {

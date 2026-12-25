@@ -180,7 +180,7 @@ pub(super) fn changes(sketch: ObjectId, original: &Sketch, saved: &Sketch) -> Ve
         });
     }
     for (prior, c) in original.curves.iter().zip(&saved.curves[..curves]) {
-        if prior.geometry != c.geometry {
+        if c.projection.is_none() && prior.geometry != c.geometry {
             out.push(EditChange::SetCurveGeometry {
                 sketch,
                 curve: c.id,

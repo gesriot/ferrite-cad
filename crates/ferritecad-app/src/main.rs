@@ -10678,6 +10678,7 @@ mod tests {
                         let (sx, sy) = corners[index];
                         let (ex, ey) = corners[(index + 1) % corners.len()];
                         curves.push(SketchCurve {
+                            projection: None,
                             id: ferritecad_types::StableEntityId::new(),
                             construction: false,
                             geometry: SketchGeometry::Line {
@@ -15887,6 +15888,7 @@ mod tests {
         end: (f64, f64),
     ) -> ferritecad_document::SketchCurve {
         ferritecad_document::SketchCurve {
+            projection: None,
             id,
             construction: false,
             geometry: ferritecad_document::SketchGeometry::Line {

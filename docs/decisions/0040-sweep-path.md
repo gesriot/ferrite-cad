@@ -23,14 +23,21 @@ For a full circular path use two arcs to specify the joint.
 ## Transport
 
 Check endpoint degrees, then walk the unique chain from a free end,
-or a joint on a closed path. There must be no unused edge. Require a
-common oriented tangent at every joint including the seam. Each start
-candidate lies on the profile plane with tangent parallel to its normal.
-On a periodic spline use its first interpolation point. Prefer the start
-nearest the midpoint of the profile's projected width in the path plane,
-breaking ties by local X then Y. Reverse chooses the other eligible end
-or refuses when there is none. For a closed chain start along the section
-normal, reversing at that same joint on request.
+or a joint on a closed path. There must be no unused edge. Two lines
+may turn at their joint, including the seam. Require a common oriented
+tangent wherever either neighbour is curved. The sketch solver leaves
+about 1e-11 radian at such a joint, so accept a turn that moves no wall
+by more than the linear tolerance. Extending an arc or a spline to a
+cutting plane changes its transport and can introduce a second
+intersection. Use a tangent bend for a rounded joint.
+
+Each start candidate lies on the profile plane with tangent parallel to
+its normal. On a periodic spline use its first interpolation point.
+Prefer the start nearest the midpoint of the profile's projected width
+in the path plane, breaking ties by local X then Y. Reverse chooses the
+other eligible end or refuses when there is none. For a closed chain
+start along the section normal when possible. Reverse requires the
+other direction to be perpendicular to the profile at that same joint.
 
 Use a pipe shell with the path plane normal as fixed binormal. Place
 the original section at the first vertex without correction. With
@@ -40,12 +47,40 @@ is C(s) + n N(s) + b B. Its Jacobian is 1 − n κ, where κ is signed
 curvature. Integrating over the section and path gives
 
 ```text
-V = A (L − n_centroid Δθ)
+V = A (L − n_centroid (Δθ + 2 Σ tan(θᵢ/2)))
 ```
 
-Use the accumulated signed turn including full turns. On a quarter
-circle of radius 10 mm, a square of side 2 mm centred 2 mm inward
-travels on radius 8 mm. Pappus gives 4 × 8 × π/2 = 16π mm³.
+Δθ counts continuous signed turn including full turns. At a sharp
+turn θᵢ the plane through the joint normal to the sum of the unit
+tangents cuts both straight runs. Each loses n tan(θᵢ/2) in length,
+negative on the outside. Integrate this length over a section edge
+to get its wall area, using edge length and its line centroid in
+place of area and area centroid. For a 60 by 40 mm frame a centred
+2 mm square gives 800 mm³. Moving it 2 mm inward gives 736 mm³.
+
+Build a smooth path with one pipe shell, so its archives stay
+identical. At a corner extend both straight runs past the bisector plane
+by the size of the section, cut them against it and sew the walls with
+just the two external caps for an open path. Follow generated faces and
+edges through clipping and sewing. The cut factors derive from the
+directed segments and tolerance already in the key. There is no new
+field in the file or cache key.
+
+OCCT has a corner mode of its own, RightCorner. In 8.0.2 it smooths turns
+below 0.01 radian, refuses turns within 0.025 radian of a reversal and
+fits the intersection of two spline walls within 5e-6 mm. On a stepped
+path the upper bound along the binormal then varied by 5.64e-7 mm between
+platforms, although every turn preserves height. It also splits the rim
+of a round or spline wall into edges with the same history, which cannot
+be named apart. Cutting against the plane leaves one edge with a
+tolerance of 1e-7 mm. A square section on a path of 400 lines takes
+1.6 s instead of 0.7 s.
+
+A round wall cut at a turn near 1e-7 radian comes out with a circle for
+its rim, up to 6e-7 mm from the other side. Sew within 1e-6 mm.
+
+On a quarter circle of radius 10 mm, a square of side 2 mm centred
+2 mm inward travels on radius 8 mm. Pappus gives 4 × 8 × π/2 = 16π mm³.
 With the same outward displacement the volume is 24π mm³. Two
 10 mm straight runs add 80 mm³. The latter chain with the inward
 offset gave 130.26548245744 mm³, 12 planes and 2 cylinders. Each of
@@ -62,6 +97,13 @@ cross product of the first two derivatives using every pair of
 derivative controls. Subdivide if the bound cannot certify clearance.
 Refuse a singular tangent or an unresolved bound.
 
+Refuse a 180° reversal. For a line between turns α and β require
+its length to exceed n (tan(α/2) + tan(β/2)) by the linear tolerance
+at both extremes of n. Use zero for an open end or a smooth joint.
+Opposite turns can cancel. Trim or extend the offset lines to their
+bisectors before checking distance, so a projecting tip can hit a
+distant wall even when the original path clears it.
+
 The two offsets at the ends of the projection interval and, for an
 open path, the two end segments bound a planar band. A regular offset
 has the same tangent directions as the underlying curve. Restrict each
@@ -69,9 +111,10 @@ piece to a narrow tangent cone so it projects monotonically along its
 chord. Bound its lateral deviation by the maximum tangent slope times
 half the chord length, using the nearer endpoint. Separate nonadjacent
 boundary pieces by projection, bisecting the longer chord until the
-bounds separate or touch within tolerance. Neighbours have a common
-monotone projection or meet an end segment normally. This conservative
-band can reject a section whose full widths occur at different heights.
+bounds separate or touch within tolerance. Smooth neighbours have a common
+monotone projection. Straight neighbours at a turn meet only at their
+mitre. End segments are normal to the path. This conservative band can
+reject a section whose full widths occur at different heights.
 
 ## Measurement and names
 

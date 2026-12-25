@@ -516,6 +516,7 @@ fn cache_and_names_ignore_storage_order_and_non_point_geometry() -> Result<()> {
     let mut guide = centre(4, 30., 20.)?;
     guide.construction = true;
     let circle = SketchCurve {
+        projection: None,
         id: centre(5, 0., 0.)?.id,
         construction: false,
         geometry: SketchGeometry::Circle {

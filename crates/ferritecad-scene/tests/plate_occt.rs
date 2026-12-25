@@ -316,6 +316,7 @@ fn curve_end_derivations_separate_the_two_corners_of_a_lens() {
                     plane,
                     curves: vec![
                         SketchCurve {
+                            projection: None,
                             id: arc,
                             construction: false,
                             geometry: SketchGeometry::Arc {
@@ -326,6 +327,7 @@ fn curve_end_derivations_separate_the_two_corners_of_a_lens() {
                             },
                         },
                         SketchCurve {
+                            projection: None,
                             id: line,
                             construction: false,
                             geometry: SketchGeometry::Line {

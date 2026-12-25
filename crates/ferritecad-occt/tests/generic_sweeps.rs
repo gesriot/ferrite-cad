@@ -25,6 +25,7 @@ fn put(d: &mut Document, payload: ObjectPayload) -> ObjectId {
 fn rectangle(d: &mut Document, plane: ObjectId, points: [[f64; 2]; 4]) -> ObjectId {
     let curves = (0..4)
         .map(|i| SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Line {
@@ -331,6 +332,7 @@ fn revolve_axes_and_curved_profiles() {
             }),
         );
         let circle = |radius| SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Circle {
@@ -353,6 +355,7 @@ fn revolve_axes_and_curved_profiles() {
                 };
                 let id = StableEntityId::new();
                 s.curves.push(SketchCurve {
+                    projection: None,
                     id,
                     construction: true,
                     geometry: SketchGeometry::Line {
@@ -380,6 +383,7 @@ fn revolve_axes_and_curved_profiles() {
             "arc" => {
                 let curves = vec![
                     SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Arc {
@@ -390,6 +394,7 @@ fn revolve_axes_and_curved_profiles() {
                         },
                     },
                     SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Line {
@@ -465,6 +470,7 @@ fn partial_turn_follows_the_directed_line_axis() {
                 constraints: vec![],
                 curves: vec![
                     SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Circle {
@@ -473,6 +479,7 @@ fn partial_turn_follows_the_directed_line_axis() {
                         },
                     },
                     SketchCurve {
+                        projection: None,
                         id: axis,
                         construction: true,
                         geometry: SketchGeometry::Line {
@@ -682,6 +689,7 @@ fn through_all_projects_rotated_planes_over_symmetric_and_revolved_targets() {
                             plane,
                             constraints: vec![],
                             curves: vec![SketchCurve {
+                                projection: None,
                                 id: StableEntityId::new(),
                                 construction: false,
                                 geometry: SketchGeometry::Circle {
@@ -872,6 +880,7 @@ fn projected_bounds_ignore_triangulation_and_preserve_symmetric_face_planes() {
         ObjectPayload::Sketch(Sketch {
             plane,
             curves: vec![SketchCurve {
+                projection: None,
                 id: StableEntityId::new(),
                 construction: false,
                 geometry: SketchGeometry::Circle {

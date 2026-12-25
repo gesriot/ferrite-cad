@@ -377,17 +377,81 @@ impl SketchGeometry {
     }
 }
 
+/// A single occurrence in a particular operation's result. The named
+/// entity can have been created by an earlier operation or a tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Projection {
+    pub result: ObjectId,
+    pub entity: crate::EntityReference,
+}
+
 /// One element of a sketch.
 ///
 /// The identifier is the durable half of the naming scheme: a topology
 /// reference names *this segment*, not "the third curve", so inserting a
 /// segment ahead of it does not silently retarget anything.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SketchCurve {
     pub id: StableEntityId,
     /// Construction geometry guides the sketch but produces no edges.
     pub construction: bool,
+    /// When present, geometry is the last available drawing for recovery.
+    /// A rebuild always reads the named entity again.
+    pub projection: Option<Box<Projection>>,
     pub geometry: SketchGeometry,
+}
+
+// Keep the ordinary wire shape (including field order). A reader without
+// projection support must never mistake recovery coordinates for free geometry.
+impl Serialize for SketchCurve {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut row = serializer
+            .serialize_struct("SketchCurve", if self.projection.is_some() { 4 } else { 3 })?;
+        row.serialize_field("id", &self.id)?;
+        row.serialize_field("construction", &self.construction)?;
+        if let Some(source) = &self.projection {
+            row.serialize_field("projection", source)?;
+            row.serialize_field("last_geometry", &self.geometry)?;
+        } else {
+            row.serialize_field("geometry", &self.geometry)?;
+        }
+        row.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for SketchCurve {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: StableEntityId,
+            construction: bool,
+            geometry: Option<SketchGeometry>,
+            projection: Option<Box<Projection>>,
+            last_geometry: Option<SketchGeometry>,
+        }
+        let row = Row::deserialize(deserializer)?;
+        let geometry = match (&row.projection, row.geometry, row.last_geometry) {
+            (None, Some(g), None) | (Some(_), None, Some(g)) => g,
+            _ => {
+                return Err(serde::de::Error::custom(
+                    "expected geometry or a projection with last_geometry",
+                ));
+            }
+        };
+        Ok(Self {
+            id: row.id,
+            construction: row.construction,
+            projection: row.projection,
+            geometry,
+        })
+    }
 }
 
 /// Which point of a curve a constraint names. Arc ends are derived from
@@ -854,6 +918,11 @@ pub struct Sketch {
 }
 
 impl Sketch {
+    /// Whether this drawing needs model geometry before it can be solved.
+    pub fn has_projections(&self) -> bool {
+        self.curves.iter().any(|curve| curve.projection.is_some())
+    }
+
     /// Everything the persistence boundary has to be sure of about a sketch.
     ///
     /// One implementation, called from [`ObjectPayload::validate`], which is
@@ -868,6 +937,25 @@ impl Sketch {
                     "sketch contains duplicate curve id {}",
                     curve.id
                 )));
+            }
+            if let Some(source) = &curve.projection {
+                let meaning = source.entity.meaning;
+                if meaning.selection != crate::Selection::One
+                    || !matches!(
+                        (meaning.kind, &curve.geometry),
+                        (crate::EntityKind::Vertex, SketchGeometry::Point { .. })
+                            | (
+                                crate::EntityKind::Edge,
+                                SketchGeometry::Line { .. }
+                                    | SketchGeometry::Circle { .. }
+                                    | SketchGeometry::Arc { .. }
+                            )
+                    )
+                {
+                    return Err(CadError::input(
+                        "A projection needs one edge or vertex and its matching sketch geometry",
+                    ));
+                }
             }
             curve.geometry.validate()?;
         }
@@ -1154,7 +1242,7 @@ pub struct Loft {
     pub previous: Option<ObjectId>,
 }
 
-/// Transport one planar section along a tangent chain in another sketch.
+/// Transport one planar section along a continuous chain in another sketch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sweep {
@@ -1907,7 +1995,15 @@ impl ObjectPayload {
             Self::DatumPlane(DatumPlane::Face { result, .. }) => {
                 references.push((*result, R::Support));
             }
-            Self::Sketch(s) => references.push((s.plane, R::Plane)),
+            Self::Sketch(s) => {
+                references.push((s.plane, R::Plane));
+                let sources = s
+                    .curves
+                    .iter()
+                    .filter_map(|c| c.projection.as_ref().map(|p| p.result))
+                    .collect::<BTreeSet<_>>();
+                references.extend(sources.into_iter().map(|id| (id, R::Support)));
+            }
             Self::Extrude(e) => {
                 references.push((e.profile, R::Profile));
                 references.extend(e.end_condition.support().map(|id| (id, R::Support)));
@@ -2321,6 +2417,53 @@ mod tests {
     use ferritecad_types::Tolerance;
 
     #[test]
+    fn projection_snapshots_cannot_be_read_as_ordinary_geometry() {
+        #[derive(Serialize, Deserialize)]
+        struct Original {
+            id: StableEntityId,
+            construction: bool,
+            geometry: SketchGeometry,
+        }
+        let mut curve = SketchCurve {
+            id: StableEntityId::new(),
+            construction: true,
+            geometry: SketchGeometry::Point {
+                at: Point2::new(3., 4.).expect("position"),
+            },
+            projection: None,
+        };
+        let original = Original {
+            id: curve.id,
+            construction: true,
+            geometry: curve.geometry.clone(),
+        };
+        let encode = |value: &SketchCurve| {
+            let mut bytes = Vec::new();
+            ciborium::into_writer(value, &mut bytes).expect("curve");
+            bytes
+        };
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&original, &mut bytes).expect("original");
+        assert_eq!(encode(&curve), bytes);
+        let decoded: SketchCurve = ciborium::from_reader(bytes.as_slice()).expect("old curve");
+        assert_eq!(decoded, curve);
+        let result = ObjectId::new();
+        curve.projection = Some(Box::new(Projection {
+            result,
+            entity: crate::EntityReference::new(crate::ReferenceMeaning {
+                producer: result,
+                kind: crate::EntityKind::Vertex,
+                digest: ContentHash::of_bytes(b"vertex"),
+                selection: crate::Selection::One,
+            }),
+        }));
+        let linked = encode(&curve);
+        assert!(ciborium::from_reader::<Original, _>(linked.as_slice()).is_err());
+        let decoded: SketchCurve = ciborium::from_reader(linked.as_slice()).expect("link");
+        assert_eq!(decoded, curve);
+    }
+
+    #[test]
     fn a_partial_angle_validates_its_value_and_keys_geometry() {
         for bad in [
             0.0,
@@ -2641,6 +2784,7 @@ mod tests {
             ObjectPayload::Sketch(Sketch {
                 plane: ObjectId::new(),
                 curves: vec![SketchCurve {
+                    projection: None,
                     id: StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Line {

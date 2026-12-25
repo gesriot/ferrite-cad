@@ -50,6 +50,7 @@ fn chain_with_ids(
             sketch: Sketch {
                 plane,
                 curves: vec![SketchCurve {
+                    projection: None,
                     id: StableEntityId::new(),
                     construction: false,
                     geometry: SketchGeometry::Circle {

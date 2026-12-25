@@ -2953,6 +2953,7 @@ mod tests {
                         let (sx, sy) = corners[corner];
                         let (ex, ey) = corners[(corner + 1) % corners.len()];
                         curves.push(SketchCurve {
+                            projection: None,
                             id: StableEntityId::new(),
                             construction: false,
                             geometry: SketchGeometry::Line {
@@ -5421,6 +5422,7 @@ mod tests {
                     let (sx, sy) = corners[corner];
                     let (ex, ey) = corners[(corner + 1) % corners.len()];
                     curves.push(SketchCurve {
+                        projection: None,
                         id: *id,
                         construction: false,
                         geometry: SketchGeometry::Line {
@@ -5917,6 +5919,7 @@ mod tests {
         let corners = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)];
         let curves = (0..2)
             .map(|index| SketchCurve {
+                projection: None,
                 id: StableEntityId::new(),
                 construction: false,
                 geometry: SketchGeometry::Line {

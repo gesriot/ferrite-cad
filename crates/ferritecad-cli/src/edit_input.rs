@@ -194,6 +194,23 @@ pub(super) enum Change {
         #[serde(default, deserialize_with = "present")]
         expression: Option<String>,
     },
+    AddProjection {
+        sketch: ObjectId,
+        curve: StableEntityId,
+        result: ObjectId,
+        entity: Reference,
+        construction: Option<bool>,
+    },
+    ReplaceProjection {
+        sketch: ObjectId,
+        curve: StableEntityId,
+        result: ObjectId,
+        entity: Reference,
+    },
+    DetachProjection {
+        sketch: ObjectId,
+        curve: StableEntityId,
+    },
     AddCurve {
         sketch: ObjectId,
         curve: Curve,
@@ -246,7 +263,10 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 impl Change {
-    pub(super) fn into_edit(self) -> Result<EditChange> {
+    pub(super) fn into_edit(
+        self,
+        mut project: impl FnMut(ObjectId, ferritecad_document::Projection) -> Result<SketchGeometry>,
+    ) -> Result<EditChange> {
         Ok(match self {
             Self::SetCombineTools { object, tools } => {
                 EditChange::SetCombineTools { object, tools }
@@ -443,6 +463,47 @@ impl Change {
                     ));
                 }
             },
+            Self::AddProjection {
+                sketch,
+                curve,
+                result,
+                entity,
+                construction,
+            } => {
+                let source = ferritecad_document::Projection {
+                    result,
+                    entity: entity.into_reference()?,
+                };
+                EditChange::AddCurve {
+                    sketch,
+                    curve: ferritecad_document::SketchCurve {
+                        id: curve,
+                        construction: construction.unwrap_or(true),
+                        projection: Some(Box::new(source)),
+                        geometry: project(sketch, source)?,
+                    },
+                }
+            }
+            Self::ReplaceProjection {
+                sketch,
+                curve,
+                result,
+                entity,
+            } => {
+                let source = ferritecad_document::Projection {
+                    result,
+                    entity: entity.into_reference()?,
+                };
+                EditChange::ReplaceProjection {
+                    sketch,
+                    curve,
+                    source,
+                    geometry: project(sketch, source)?,
+                }
+            }
+            Self::DetachProjection { sketch, curve } => {
+                EditChange::DetachProjection { sketch, curve }
+            }
             Self::AddCurve { sketch, curve } => EditChange::AddCurve {
                 sketch,
                 curve: curve.into_curve()?,
@@ -854,6 +915,7 @@ pub(super) struct Curve {
 impl Curve {
     fn into_curve(self) -> Result<ferritecad_document::SketchCurve> {
         Ok(ferritecad_document::SketchCurve {
+            projection: None,
             id: self.id,
             construction: self.construction,
             geometry: self.geometry.into_geometry()?,

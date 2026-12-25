@@ -41,3 +41,20 @@ pub enum Measurement {
         point: [f64; 3],
     },
 }
+
+/// End vertices are session-local. A circle uses its seam twice.
+#[derive(Debug, Clone, Copy)]
+pub struct AnalyticEdge {
+    pub ends: [crate::SubShapeHandle; 2],
+    /// Absent for a straight segment.
+    pub circle: Option<CircularSpan>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CircularSpan {
+    pub center: ferritecad_types::Point3,
+    pub normal: ferritecad_types::Vec3,
+    pub radius: f64,
+    /// Positive radians about the normal, including major arcs.
+    pub sweep: f64,
+}

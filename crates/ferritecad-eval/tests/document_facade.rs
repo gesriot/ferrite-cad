@@ -51,6 +51,7 @@ fn populate(document: &mut Document, width: f64, depth: f64, height: f64) -> Res
     let mut curves = Vec::with_capacity(corners.len());
     for (index, start) in corners.iter().enumerate() {
         curves.push(SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Line {

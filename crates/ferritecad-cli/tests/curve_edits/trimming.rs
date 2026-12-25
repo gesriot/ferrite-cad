@@ -244,6 +244,7 @@ fn middle_trim_preserves_start_and_transfers_end_to_new_piece() {
         vec![
             line([0., 0.], [12., 0.]),
             SketchCurve {
+                projection: None,
                 construction: true,
                 ..line([3., -2.], [3., 2.])
             },

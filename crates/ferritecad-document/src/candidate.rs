@@ -208,6 +208,63 @@ impl Candidate {
         Ok(())
     }
 
+    fn check_projections(&self) -> Result<()> {
+        // Follow all model dependencies, including face supports, tools
+        // and earlier sketches. A direct self-reference is only one case.
+        for row in self.objects.values() {
+            let ObjectPayload::Sketch(sketch) = &row.payload else {
+                continue;
+            };
+            let mut checked = BTreeSet::new();
+            for source in sketch.curves.iter().filter_map(|c| c.projection.as_deref()) {
+                if !checked.insert(source.result) {
+                    continue;
+                }
+                let result = self
+                    .objects
+                    .get(&source.result)
+                    .ok_or_else(|| CadError::input("The projection source operation is missing"))?;
+                let fail = |why: &str| {
+                    CadError::input(format!(
+                        "{} cannot project from {} because {why}",
+                        row.payload.label(row.name.as_deref(), row.id),
+                        result.payload.label(result.name.as_deref(), result.id)
+                    ))
+                };
+                if matches!(result.payload, ObjectPayload::ImportedStep(_)) {
+                    return Err(fail("imported STEP objects have no named feature result"));
+                }
+                if !result
+                    .payload
+                    .kind()
+                    .is_some_and(crate::ObjectKind::is_feature)
+                {
+                    return Err(fail("a projection needs a feature result"));
+                }
+                let mut pending = vec![result.id];
+                let mut seen = BTreeSet::new();
+                while let Some(id) = pending.pop() {
+                    if id == row.id {
+                        return Err(fail(
+                            "the operation depends on this sketch and would create a cycle",
+                        ));
+                    }
+                    if seen.insert(id)
+                        && let Some(node) = self.objects.get(&id)
+                    {
+                        pending.extend(
+                            node.payload
+                                .dependencies(id)
+                                .into_iter()
+                                .map(|e| e.dependency),
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn validate_target(&self, edge: Dependency) -> Result<()> {
         let target = self
             .objects
@@ -386,6 +443,7 @@ impl Candidate {
                     .map(|o| (o.id, o.name.as_deref(), &o.payload)),
             )?;
         }
+        self.check_projections()?;
         let new_parameters = self.prepare_edits(eps)?;
         let mut old: BTreeSet<_> = document
             .dependencies()?

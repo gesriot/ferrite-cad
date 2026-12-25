@@ -77,7 +77,7 @@ pub(super) fn seed(original: Option<&Sketch>, drawing: &Sketch) -> Sketch {
         if let Some(saved) = original.and_then(|s| s.curves.iter().find(|s| s.id == c.id)) {
             // A new point may already carry a rule. The first trial solve
             // must use the edited membership even before coordinate writes.
-            if !membership_changed(&saved.geometry, &c.geometry) {
+            if c.projection.is_none() && !membership_changed(&saved.geometry, &c.geometry) {
                 c.geometry = saved.geometry.clone();
             }
         }
@@ -131,6 +131,7 @@ pub(super) fn geometry_changes(
     let (_, writes) = checked_seed(original, drawing, solve)?;
     Ok(writes
         .into_iter()
+        .filter(|&i| drawing.curves[i].projection.is_none())
         .map(|i| EditChange::SetCurveGeometry {
             sketch: id,
             curve: drawing.curves[i].id,
