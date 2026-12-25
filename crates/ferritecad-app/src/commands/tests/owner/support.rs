@@ -293,3 +293,48 @@ fn native_cylinder_side_refuses_a_sketch_without_opening_a_standard_plane() -> R
     assert_eq!(version(&w), before);
     Ok(())
 }
+
+#[test]
+fn section_follows_the_top_after_apply_and_freezes_on_undoing_the_extrude() -> Result<()> {
+    let Some((mut w, _, _, _)) = on_top()? else {
+        return Ok(());
+    };
+    let Selection::Face(top) = &w.scene.selection else {
+        panic!("top")
+    };
+    let name = &top.meanings()[0];
+    let body = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("facts")
+        .body_of(name.producer)
+        .expect("body");
+    w.input.section = Some(ferritecad_ui::SectionView {
+        base: ferritecad_viewport::SectionPlane {
+            normal: [0., 0., 1.],
+            offset: 20.,
+        },
+        source: ferritecad_ui::SectionSource::Face {
+            body,
+            producer: name.producer,
+            digest: name.digest,
+        },
+        offset_mm: -2.,
+        flipped: false,
+        missing: false,
+    });
+    w.apply(25.);
+    let view = w.input.section.expect("same tab");
+    assert!(!view.missing);
+    assert_eq!(view.plane().offset, 23.);
+    w.step(true);
+    assert_eq!(w.input.section.expect("undo height").plane().offset, 18.);
+    w.step(true);
+    let frozen = w.input.section.expect("lost face");
+    assert!(frozen.missing);
+    assert_eq!(frozen.plane().offset, 18.);
+    w.step(false);
+    assert!(!w.input.section.expect("rebound").missing);
+    Ok(())
+}

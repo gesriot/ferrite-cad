@@ -13,6 +13,7 @@ impl Picker {
         region: PixelRect,
         snapshot: &RenderSnapshot,
         visibility: &Visibility,
+        plane: Option<ferritecad_viewport::SectionPlane>,
     ) {
         if self.stale || self.picture != snapshot.pick_of(0) {
             return;
@@ -63,19 +64,29 @@ impl Picker {
                 .iter()
                 .filter(|item| item.mesh == definition)
             {
-                let project = |index: u32| -> Option<Pos2> {
+                let world = |index: u32| {
                     let xyz = &mesh.vertices()[index as usize * VERTEX_FLOATS..];
                     let t = &draw.transform;
-                    let world = std::array::from_fn(|row| {
+                    std::array::from_fn(|row| {
                         f64::from(
                             t[row] * xyz[0]
                                 + t[4 + row] * xyz[1]
                                 + t[8 + row] * xyz[2]
                                 + t[12 + row],
                         )
-                    });
-                    let [x, y] = camera.project_point(world)?;
+                    })
+                };
+                let project = |position| -> Option<Pos2> {
+                    let [x, y] = camera.project_point(position)?;
                     Some(origin + vec2(x as f32, y as f32) / scale)
+                };
+                let segment = |a, b| {
+                    let pair = [world(a), world(b)];
+                    let [p, q] = match plane {
+                        Some(plane) => plane.segment(pair[0], pair[1])?,
+                        None => pair,
+                    };
+                    Some([project(p)?, project(q)?])
                 };
                 match mark {
                     Marked::Edge(edge) => {
@@ -85,7 +96,7 @@ impl Picker {
                             .as_chunks::<2>()
                             .0
                         {
-                            if let (Some(a), Some(b)) = (project(pair[0]), project(pair[1])) {
+                            if let Some([a, b]) = segment(pair[0], pair[1]) {
                                 painter.line_segment(
                                     [a, b],
                                     Stroke::new(3.5, Color32::from_black_alpha(165)),
@@ -98,7 +109,9 @@ impl Picker {
                         if let Some(point) = snapshot
                             .occurrences_of_vertex(vertex)
                             .and_then(|v| v.first())
-                            .and_then(|&i| project(i))
+                            .map(|&i| world(i))
+                            .filter(|&p| plane.is_none_or(|plane| plane.distance(p) <= 0.))
+                            .and_then(project)
                         {
                             painter.circle(point, 5., colour, Stroke::new(1., Color32::BLACK));
                         }
@@ -107,14 +120,19 @@ impl Picker {
                         let mut fill = egui::Mesh::default();
                         let indices = snapshot.indices_of_face(face).unwrap_or_default();
                         for tri in indices.as_chunks::<3>().0 {
-                            if let (Some(a), Some(b), Some(c)) =
-                                (project(tri[0]), project(tri[1]), project(tri[2]))
-                            {
-                                let i = fill.vertices.len() as u32;
-                                for point in [a, b, c] {
-                                    fill.colored_vertex(point, colour.gamma_multiply(0.36));
+                            let p = tri.map(world);
+                            let mut polygon = [p[0]; 4];
+                            let count = crate::section::clip_triangle(plane, p, &mut polygon);
+                            for k in 2..count {
+                                if let [Some(a), Some(b), Some(c)] =
+                                    [polygon[0], polygon[k - 1], polygon[k]].map(project)
+                                {
+                                    let i = fill.vertices.len() as u32;
+                                    for point in [a, b, c] {
+                                        fill.colored_vertex(point, colour.gamma_multiply(0.36));
+                                    }
+                                    fill.add_triangle(i, i + 1, i + 2);
                                 }
-                                fill.add_triangle(i, i + 1, i + 2);
                             }
                         }
                         painter.add(egui::Shape::mesh(fill));
@@ -123,7 +141,7 @@ impl Picker {
                                 self.outlines.get(&mesh.faces_of_vertices()[v as usize])
                         {
                             for &[a, b] in lines {
-                                if let (Some(a), Some(b)) = (project(a), project(b)) {
+                                if let Some([a, b]) = segment(a, b) {
                                     painter.line_segment([a, b], Stroke::new(1.5, colour));
                                 }
                             }

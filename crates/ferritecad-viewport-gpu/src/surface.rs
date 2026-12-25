@@ -475,6 +475,15 @@ pub struct SurfaceFrame<'a> {
 }
 
 impl<'a> SurfaceFrame<'a> {
+    /// Apply changes from this frame's controls before drawing or picking.
+    pub fn set_section(
+        &self,
+        prepared: &mut PreparedSnapshot,
+        plane: Option<ferritecad_viewport::SectionPlane>,
+    ) -> Result<()> {
+        self.renderer.set_section(prepared, plane)
+    }
+
     /// The size of the texture this frame draws into, which is the window's.
     ///
     /// Known before anything is drawn, because where the model goes in it is

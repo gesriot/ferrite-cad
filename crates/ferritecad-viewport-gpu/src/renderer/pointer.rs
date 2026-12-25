@@ -11,7 +11,7 @@ const PIXEL_BYTES: usize = 16;
 #[derive(Debug)]
 pub(super) struct Pipelines {
     reset: wgpu::RenderPipeline,
-    model: wgpu::RenderPipeline,
+    model: super::ModelPipelines,
     corner: wgpu::RenderPipeline,
     edge: wgpu::RenderPipeline,
 }
@@ -33,7 +33,7 @@ impl Pipelines {
                         compare| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(fragment),
-                layout: (compare != Compare::Always).then_some(layout),
+                layout: (!buffers.is_empty()).then_some(layout),
                 vertex: wgpu::VertexState {
                     module: shader,
                     entry_point: Some(vertex),
@@ -59,7 +59,12 @@ impl Pipelines {
                     depth_write_enabled: Some(compare != Compare::LessEqual),
                     depth_compare: Some(compare),
                     stencil: Default::default(),
-                    bias: Default::default(),
+                    // The one model pass that ignores depth draws the caps.
+                    bias: if compare == Compare::Always && !buffers.is_empty() {
+                        super::CAP_BIAS
+                    } else {
+                        Default::default()
+                    },
                 }),
                 multisample: Default::default(),
                 multiview_mask: None,
@@ -75,14 +80,24 @@ impl Pipelines {
                 Mask::ALL,
                 Compare::Always,
             ),
-            model: pipeline(
-                "vertex_main",
-                "pointer_model",
-                &vertex_buffer_layouts(),
-                Topology::TriangleList,
-                Mask::RED | Mask::GREEN,
-                Compare::Less,
-            ),
+            model: super::ModelPipelines {
+                surface: pipeline(
+                    "vertex_main",
+                    "pointer_model",
+                    &vertex_buffer_layouts(),
+                    Topology::TriangleList,
+                    Mask::RED | Mask::GREEN,
+                    Compare::Less,
+                ),
+                cap: pipeline(
+                    "vertex_main",
+                    "pointer_model",
+                    &vertex_buffer_layouts(),
+                    Topology::TriangleList,
+                    Mask::RED | Mask::GREEN,
+                    Compare::Always,
+                ),
+            },
             corner: pipeline(
                 "vertex_corner",
                 "pointer_corner",
@@ -229,8 +244,13 @@ impl Renderer {
             pass.set_scissor_rect(left, top, area.width, area.height);
             pass.set_pipeline(&self.pointer_pipelines.reset);
             pass.draw(0..3, 0..1);
-            pass.set_pipeline(&self.pointer_pipelines.model);
-            Self::draw_model(&mut pass, prepared, visibility, self.draw_stride);
+            Self::draw_model(
+                &mut pass,
+                prepared,
+                visibility,
+                self.draw_stride,
+                &self.pointer_pipelines.model,
+            );
             pass.set_pipeline(&self.pointer_pipelines.corner);
             Self::draw_corners(&mut pass, prepared, visibility, self.draw_stride);
             pass.set_pipeline(&self.pointer_pipelines.edge);
@@ -261,6 +281,7 @@ impl Renderer {
         self.with_readback(&targets.staging, |bytes| {
             let count = (area.width * area.height) as usize;
             let mut frame = Frame {
+                sectioned: prepared.section.is_some(),
                 snapshot: Arc::clone(&prepared.snapshot),
                 width: area.width,
                 height: area.height,

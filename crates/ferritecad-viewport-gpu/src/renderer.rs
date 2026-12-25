@@ -2,6 +2,7 @@
 //! The device, the targets and one pass over a snapshot.
 
 mod pointer;
+mod section;
 mod window;
 use window::{Attachments, Target};
 
@@ -276,7 +277,7 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     /// The offscreen pipeline, which writes colour and identities together.
-    pipeline: wgpu::RenderPipeline,
+    pipeline: ModelPipelines,
     /// The offscreen pipeline that draws where faces stop. Built beside the
     /// fill, from the same shader and layout, so the two cannot disagree
     /// about where the model is.
@@ -284,7 +285,7 @@ pub struct Renderer {
     /// One pipeline per surface format met so far. A window chooses its own
     /// format and a pipeline is built for the format it is drawn into, not for
     /// the one this crate would have preferred.
-    surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
+    surface_pipelines: std::collections::HashMap<Target, ModelPipelines>,
     /// The same linework for a window format, learned when a window is.
     line_surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
     /// Draws the topological edges into their own identity target. Offscreen
@@ -1028,8 +1029,7 @@ impl Renderer {
                 Self::draw_grid(&mut pass, grid_pipeline, &self.grid_bindings);
             }
 
-            pass.set_pipeline(pipeline);
-            Self::draw_model(&mut pass, prepared, visibility, self.draw_stride);
+            Self::draw_model(&mut pass, prepared, visibility, self.draw_stride, pipeline);
 
             // Last, over the surfaces they bound and behind anything nearer.
             let line_pipeline = self
@@ -1173,7 +1173,13 @@ impl Renderer {
         prepared: &PreparedSnapshot,
         visibility: &Visibility,
         stride: u64,
+        pipelines: &ModelPipelines,
     ) {
+        if let Some(section) = &prepared.section {
+            pass.set_pipeline(&pipelines.cap);
+            section.draw_caps(pass, prepared, visibility, stride);
+        }
+        pass.set_pipeline(&pipelines.surface);
         let hidden = visibility.hidden_in(prepared.snapshot());
         // In the order the snapshot lists them. A renderer that sorted to save
         // state changes would make two frames of one model differ.
@@ -1181,7 +1187,9 @@ impl Renderer {
             if hidden.get(item.mesh).copied().unwrap_or(false) {
                 continue;
             }
-            let mesh = &prepared.meshes[item.mesh];
+            let Some(mesh) = prepared.mesh(index, item.mesh) else {
+                continue;
+            };
             if mesh.index_count == 0 {
                 continue;
             }
@@ -1211,7 +1219,9 @@ impl Renderer {
             if hidden.get(item.mesh).copied().unwrap_or(false) {
                 continue;
             }
-            let mesh = &prepared.meshes[item.mesh];
+            let Some(mesh) = prepared.mesh(index, item.mesh) else {
+                continue;
+            };
             if mesh.line_index_count == 0 {
                 continue;
             }
@@ -1245,7 +1255,9 @@ impl Renderer {
             if hidden.get(item.mesh).copied().unwrap_or(false) {
                 continue;
             }
-            let mesh = &prepared.meshes[item.mesh];
+            let Some(mesh) = prepared.mesh(index, item.mesh) else {
+                continue;
+            };
             if mesh.edge_vertex_count == 0 {
                 continue;
             }
@@ -1272,7 +1284,9 @@ impl Renderer {
             if hidden.get(item.mesh).copied().unwrap_or(false) {
                 continue;
             }
-            let mesh = &prepared.meshes[item.mesh];
+            let Some(mesh) = prepared.mesh(index, item.mesh) else {
+                continue;
+            };
             if mesh.corner_vertex_count == 0 {
                 continue;
             }
@@ -1618,19 +1632,12 @@ impl Renderer {
         self.prepare_keyed(snapshot, &[])
     }
 
-    /// Shares immutable definition buffers while any prepared scene still owns them.
-    pub fn prepare_keyed(
-        &mut self,
-        snapshot: Arc<RenderSnapshot>,
-        keys: &[Option<ContentHash>],
-    ) -> Result<PreparedSnapshot> {
-        if !keys.is_empty() && keys.len() != snapshot.meshes().len() {
-            return Err(CadError::rendering("the mesh keys do not match the scene"));
-        }
-        self.resident
-            .retain(|_, buffers| buffers.strong_count() != 0);
-        let draw_buffer_size = self.validate_snapshot(&snapshot)?;
-
+    fn draw_bindings(
+        &self,
+        snapshot: &RenderSnapshot,
+        draw_buffer_size: usize,
+        colour: impl Fn(usize, [f32; 4]) -> [f32; 4],
+    ) -> Result<(wgpu::BindGroup, Buffer)> {
         // Every draw's uniform data in one buffer, each at a device-aligned
         // offset. An empty snapshot still needs one stride of buffer, because a
         // zero-sized uniform buffer is not a thing a device will bind.
@@ -1642,7 +1649,7 @@ impl Renderer {
         for (index, item) in snapshot.draws().iter().enumerate() {
             let uniform = DrawUniform {
                 transform: item.transform,
-                colour: item.colour,
+                colour: colour(index, item.colour),
                 pick: item.pick.to_raw(),
                 pick_bases: snapshot.meshes()[item.mesh].pick_bases(),
             };
@@ -1677,6 +1684,24 @@ impl Renderer {
             ],
         });
 
+        Ok((bindings, draws))
+    }
+
+    /// Shares immutable definition buffers while any prepared scene still owns them.
+    pub fn prepare_keyed(
+        &mut self,
+        snapshot: Arc<RenderSnapshot>,
+        keys: &[Option<ContentHash>],
+    ) -> Result<PreparedSnapshot> {
+        if !keys.is_empty() && keys.len() != snapshot.meshes().len() {
+            return Err(CadError::rendering("the mesh keys do not match the scene"));
+        }
+        self.resident
+            .retain(|_, buffers| buffers.strong_count() != 0);
+        let draw_buffer_size = self.validate_snapshot(&snapshot)?;
+
+        let (bindings, _draws) =
+            self.draw_bindings(&snapshot, draw_buffer_size, |_, colour| colour)?;
         // One vertex and one index buffer per packed mesh.
         let mut meshes = Vec::new();
         meshes
@@ -1806,9 +1831,10 @@ impl Renderer {
             renderer: self.id,
             snapshot,
             meshes,
+            section: None,
             bindings,
             #[cfg(fcad_memory_stress)]
-            _draws: draws,
+            _draws,
             // Not here. A picture and the drawings behind it arrive from two
             // halves of one load, and this half knows only the picture.
             sketch: None,
@@ -1877,6 +1903,7 @@ impl Renderer {
             // nothing to draw into and nothing to read back, and that is an
             // answer rather than an error.
             return Ok(Frame {
+                sectioned: prepared.section.is_some(),
                 snapshot,
                 width,
                 height,
@@ -1984,8 +2011,13 @@ impl Renderer {
                 Self::draw_grid(&mut pass, &self.grid_pipeline, &self.grid_bindings);
             }
 
-            pass.set_pipeline(&self.pipeline);
-            Self::draw_model(&mut pass, prepared, visibility, self.draw_stride);
+            Self::draw_model(
+                &mut pass,
+                prepared,
+                visibility,
+                self.draw_stride,
+                &self.pipeline,
+            );
 
             // Last, over the surfaces they bound and behind anything nearer.
             pass.set_pipeline(&self.line_pipeline);
@@ -2222,6 +2254,7 @@ impl Renderer {
         let corners = self.take(corner_read, height, readback)?;
 
         Ok(Frame {
+            sectioned: prepared.section.is_some(),
             snapshot,
             width,
             height,
@@ -2492,6 +2525,7 @@ pub struct PreparedSnapshot {
     renderer: RendererId,
     snapshot: Arc<RenderSnapshot>,
     meshes: Vec<Arc<GpuMesh>>,
+    section: Option<section::Section>,
     /// The per-draw uniforms are not held separately: a bind group keeps the
     /// resources it names alive, so a second handle to that buffer would only
     /// be a second thing to keep in step.
@@ -2730,14 +2764,8 @@ fn build_line_pipeline(
 /// association is empty, both produce nothing here: neither has an edge this
 /// picture can name, so neither gets geometry.
 fn edge_stream(mesh: &ferritecad_viewport::PackedMesh) -> Result<Vec<EdgeVertex>> {
-    let Some(count) = mesh.edge_count() else {
-        return Ok(Vec::new());
-    };
     let mut stream: Vec<EdgeVertex> = Vec::new();
-    for ordinal in 0..count {
-        let segments = mesh
-            .segments_of_edge(ordinal)
-            .ok_or_else(|| CadError::rendering("an edge of this picture draws nothing"))?;
+    for (ordinal, segments) in mesh.edge_runs().enumerate() {
         for pair in segments.as_chunks::<2>().0 {
             for index in pair {
                 let at = *index as usize * VERTEX_FLOATS;
@@ -3197,9 +3225,6 @@ fn build_corner_pipeline(
 /// not change where the square goes, and all of them carry the one identity
 /// the picture gave that corner.
 fn corner_stream(mesh: &ferritecad_viewport::PackedMesh) -> Result<Vec<CornerVertex>> {
-    let Some(count) = mesh.corner_count() else {
-        return Ok(Vec::new());
-    };
     // Two triangles of a square, in the order a triangle list reads them.
     const OFFSETS: [[f32; 2]; 6] = [
         [-1.0, -1.0],
@@ -3210,10 +3235,7 @@ fn corner_stream(mesh: &ferritecad_viewport::PackedMesh) -> Result<Vec<CornerVer
         [-1.0, 1.0],
     ];
     let mut stream: Vec<CornerVertex> = Vec::new();
-    for ordinal in 0..count {
-        let occurrences = mesh
-            .occurrences_of_corner(ordinal)
-            .ok_or_else(|| CadError::rendering("a vertex of this picture is drawn nowhere"))?;
+    for (ordinal, occurrences) in mesh.corner_runs().enumerate() {
         let first = *occurrences
             .first()
             .ok_or_else(|| CadError::rendering("a vertex of this picture owns no occurrence"))?;
@@ -3325,13 +3347,27 @@ fn vertex_buffer_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
     ]
 }
 
+/// A section through the face of one body meets that face where the bodies
+/// overlap. The cap wins there, or rounding would mix the two pixel by pixel.
+const CAP_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: -32,
+    slope_scale: -1.0,
+    clamp: 0.0,
+};
+
+#[derive(Debug)]
+struct ModelPipelines {
+    surface: wgpu::RenderPipeline,
+    cap: wgpu::RenderPipeline,
+}
+
 fn build_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
     target: Target,
     with_identities: bool,
-) -> wgpu::RenderPipeline {
+) -> ModelPipelines {
     // The number of entries is part of the render-pass contract. `[colour,
     // None]` does not mean "one target" to wgpu: it means two attachment
     // slots, the second deliberately unwritten, and is incompatible with the
@@ -3359,42 +3395,50 @@ fn build_pipeline(
         }));
     }
 
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("ferritecad viewport pipeline"),
-        layout: Some(pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vertex_main"),
-            compilation_options: Default::default(),
-            buffers: &vertex_buffer_layouts(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            // The entry point that writes exactly the targets this pipeline
-            // has. Both shade the model identically; they differ only in what
-            // they record about each pixel.
-            entry_point: Some(identities_entry_point(with_identities)),
-            compilation_options: Default::default(),
-            targets: &targets,
-        }),
-        primitive: wgpu::PrimitiveState {
-            // No culling. An imported assembly is not obliged to have
-            // consistent winding, and a part that vanished because of it
-            // would be blamed on the import.
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: target.sampling(),
-        multiview_mask: None,
-        cache: None,
-    })
+    let build = |compare, bias| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ferritecad viewport pipeline"),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vertex_main"),
+                compilation_options: Default::default(),
+                buffers: &vertex_buffer_layouts(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                // The entry point that writes exactly the targets this pipeline
+                // has. Both shade the model identically; they differ only in what
+                // they record about each pixel.
+                entry_point: Some(identities_entry_point(with_identities)),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            primitive: wgpu::PrimitiveState {
+                // No culling. An imported assembly is not obliged to have
+                // consistent winding, and a part that vanished because of it
+                // would be blamed on the import.
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(compare),
+                stencil: Default::default(),
+                bias,
+            }),
+            multisample: target.sampling(),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    // Caps are coplanar. Tiny interpolation errors must not decide which
+    // body wins at each sample. Write them in order before testing surfaces.
+    ModelPipelines {
+        cap: build(wgpu::CompareFunction::Always, CAP_BIAS),
+        surface: build(wgpu::CompareFunction::Less, Default::default()),
+    }
 }
 
 /// A window texture as the window path drew it, read back.
@@ -3432,6 +3476,7 @@ impl WindowImage {
 /// One drawn frame, and the snapshot it was drawn from.
 #[derive(Debug)]
 pub struct Frame {
+    sectioned: bool,
     snapshot: Arc<RenderSnapshot>,
     width: u32,
     height: u32,
@@ -3600,8 +3645,19 @@ impl Frame {
     /// The centre supplies the fallback surface. Edges and corners may use
     /// any incident surface in their own open disk, including across a silhouette.
     pub fn pointer_hit(&self, x: u32, y: u32, pixels_per_point: f32) -> Hit {
-        if self.index(x, y).is_none() || !pixels_per_point.is_finite() || pixels_per_point <= 0.0 {
+        let Some(centre) = self.index(x, y) else {
             return Hit::NOTHING;
+        };
+        if !pixels_per_point.is_finite() || pixels_per_point <= 0.0 {
+            return Hit::NOTHING;
+        }
+        // A section has a definition but no supporting face. Its centre
+        // wins even when the aperture reaches the far lip of a pocket.
+        if self.sectioned
+            && self.pick_at(x, y) != PickId::NOTHING
+            && self.faces.get(centre) == Some(&0)
+        {
+            return self.hit_at(x, y);
         }
         let edge_radius = EDGE_PICK_RADIUS_POINTS * pixels_per_point;
         let vertex_radius = VERTEX_PICK_RADIUS_POINTS * pixels_per_point;
@@ -4929,6 +4985,7 @@ mod tests {
         builder.add_mesh(&mesh(1)).expect("packs second");
         let snapshot = Arc::new(builder.build());
         let frame = Frame {
+            sectioned: false,
             vertices: Vec::new(),
             snapshot: Arc::clone(&snapshot),
             width: 1,
@@ -4961,6 +5018,7 @@ mod tests {
         // The agreeing case, so the refusal above is about the contradiction
         // and not about edges never surviving at all.
         let agreeing = Frame {
+            sectioned: false,
             vertices: Vec::new(),
             snapshot: Arc::clone(&snapshot),
             width: 1,
@@ -5016,6 +5074,7 @@ mod tests {
         assert!(!snapshot.edge_bounds_face(edge, other_face));
 
         let frame = Frame {
+            sectioned: false,
             vertices: Vec::new(),
             snapshot: Arc::clone(&snapshot),
             width: 1,
@@ -5032,6 +5091,7 @@ mod tests {
         assert_eq!(frame.edge_at(0, 0), edge, "the raw target is unchanged");
 
         let agreeing = Frame {
+            sectioned: false,
             vertices: Vec::new(),
             snapshot,
             width: 1,
@@ -5070,6 +5130,7 @@ mod tests {
         builder.add_mesh(&mesh).expect("packs");
         let snapshot = Arc::new(builder.build());
         let frame = Frame {
+            sectioned: false,
             vertices: Vec::new(),
             snapshot,
             width: 1,

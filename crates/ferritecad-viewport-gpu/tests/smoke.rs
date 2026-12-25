@@ -7873,3 +7873,6 @@ fn reused_meshes_use_new_pick_bases_and_match_fresh_uploads() {
         }
     }
 }
+
+#[path = "smoke/section.rs"]
+mod section;

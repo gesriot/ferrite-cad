@@ -256,3 +256,81 @@ fn native_gpu_imported_entity_selects_the_stored_import_object() -> Result<()> {
     drop(tab);
     Ok(())
 }
+
+#[test]
+fn section_of_a_step_assembly_keeps_all_four_copies_independent() -> Result<()> {
+    let Some(mut renderer) = renderer()? else {
+        return Ok(());
+    };
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("import.fcad");
+    let step = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/step/canonical/03-nested-assembly.step");
+    let outcome = ferritecad_jobs::import_step_document(
+        &ferritecad_jobs::ImportStepRequest {
+            source: &step,
+            destination: &path,
+            name: Some("Imported part"),
+            existing: ferritecad_jobs::Existing::Keep {
+                advice: "choose another output",
+            },
+        },
+        ferritecad_occt::OcctKernel::new,
+        ferritecad_occt::OcctKernel::import_step,
+        &OperationContext::default(),
+    )?;
+    let ferritecad_jobs::StepImportOutcome::Published(_) = outcome else {
+        panic!("supported import");
+    };
+    let (loaded, _tab) =
+        crate::sessions::open_for_view(root.path(), &path, &OperationContext::default())?;
+
+    let scene = Arc::new(loaded.snapshot);
+    assert_eq!((scene.meshes().len(), scene.draws().len()), (1, 4));
+    let mut prepared = renderer.prepare(scene.clone())?;
+    let mut camera = Camera::new();
+    camera.resize(512, 512);
+    let bounds = scene.bounds().expect("assembly");
+    camera.frame(bounds)?;
+    camera.look_from(StandardView::Top);
+    camera.set_projection(ferritecad_viewport::Projection::Orthographic);
+    let visible = Visibility::new(&scene);
+    let (lo, hi) = scene.meshes()[0].bounds();
+    let centre = std::array::from_fn::<_, 3, _>(|i| (lo[i] + hi[i]) * 0.5);
+    let centres = scene
+        .draws()
+        .iter()
+        .map(|draw| {
+            let m = draw.transform;
+            std::array::from_fn(|i| {
+                f64::from(
+                    m[i] * centre[0] + m[i + 4] * centre[1] + m[i + 8] * centre[2] + m[i + 12],
+                )
+            })
+        })
+        .collect::<Vec<[f64; 3]>>();
+    let section = |normal, offset| Some(ferritecad_viewport::SectionPlane { normal, offset });
+    renderer.set_section(&mut prepared, section([0., 0., 1.], centres[0][2]))?;
+    let cut = renderer.render_for_picking(&prepared, &camera, &visible)?;
+    let mut colours = std::collections::HashSet::new();
+    for &point in &centres {
+        let [x, y] = camera.project_point(point).expect("copy").map(|v| v as u32);
+        let hit = renderer.pointer_hit(&prepared, &camera, &visible, x, y, 1.)?;
+        assert_eq!(hit, cut.hit_at(x, y));
+        assert_eq!(Some(hit.definition()), scene.pick_of(0));
+        assert_eq!(hit.face(), FacePickId::NOTHING);
+        colours.insert(cut.colour_at(x, y));
+    }
+    assert_eq!(colours.len(), 4);
+    let mid = f64::from(bounds.0[0] + bounds.1[0]) * 0.5;
+    renderer.set_section(&mut prepared, section([1., 0., 0.], mid))?;
+    let half = renderer.render_for_picking(&prepared, &camera, &visible)?;
+    for &point in &centres {
+        let [x, y] = camera.project_point(point).expect("copy").map(|v| v as u32);
+        assert_eq!(
+            half.pick_at(x, y) != ferritecad_viewport::PickId::NOTHING,
+            point[0] < mid
+        );
+    }
+    Ok(())
+}

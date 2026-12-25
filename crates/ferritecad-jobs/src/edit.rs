@@ -206,6 +206,10 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
         if let Some(scene) = &mut checked.scene {
             if let Some(source) = &mut scene.edit_source {
                 source.objects = document.objects()?;
+                // Dimension slots and revolve profiles also copy sketch geometry.
+                // Keep the window's editable inputs in sync with the saved links.
+                source.expression_slots = document.expression_slots()?;
+                source.revolves = ferritecad_document::revolve_choices(&source.objects);
                 source.version = version;
             }
             if let Some(facts) = &mut scene.rebuild_facts {

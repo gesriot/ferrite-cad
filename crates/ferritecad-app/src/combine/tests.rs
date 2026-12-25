@@ -334,10 +334,10 @@ fn editing_the_first_tool_of_a_chain_hides_every_body_built_from_it() -> Result<
     ])?;
     doc.close()?;
     let mut w = open(&path, Drawn::Native);
-    let accepted = live_scene(&mut gpu, &path);
+    let mut accepted = live_scene(&mut gpu, &path);
     assert_eq!(visible(&accepted), [id(10)]);
     enter(&mut w, id(33), ModelEdit::EditCombine);
-    let input = ready(&mut gpu, &mut w, &accepted);
+    let mut input = ready(&mut gpu, &mut w, &accepted);
     assert_eq!(visible(input.scene(&accepted)), [id(30), id(40)]);
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Cut", true);
@@ -356,6 +356,44 @@ fn editing_the_first_tool_of_a_chain_hides_every_body_built_from_it() -> Result<
                 .map(|(_, entry)| &entry.item)
                 .collect();
             assert_eq!(bodies, [&ferritecad_scene::SceneItem::Body(id(30))]);
+            // The preview has lost the tool, but its section is still a
+            // valid input. Neither consumer may cover it in either picture.
+            use ferritecad_viewport::{Camera, FacePickId, PickId, SectionPlane, StandardView};
+            let plane = Some(SectionPlane {
+                normal: [0., 0., 1.],
+                offset: 5.,
+            });
+            let model = input.hover_scene(&mut accepted);
+            let mut trial = gpu.prepare(loaded.snapshot.clone().into())?;
+            gpu.set_section(&mut model.prepared, plane)?;
+            gpu.set_section(&mut trial, plane)?;
+            let pictures = model.pictures(Some(&trial));
+            let mut camera = Camera::new();
+            camera.resize(480, 480);
+            camera.look_from(StandardView::Top);
+            camera.frame(
+                model
+                    .visibility
+                    .bounds(pictures.pick.snapshot())
+                    .expect("tools"),
+            )?;
+            let display = gpu.render_for_picking(pictures.display, &camera, &shown)?;
+            let [x, y] = camera
+                .project_point([14., 5., 5.])
+                .expect("tool")
+                .map(|v| v as u32);
+            assert_eq!(display.pick_at(x, y), PickId::NOTHING);
+            let hit = gpu.pointer_hit(pictures.pick, &camera, &model.visibility, x, y, 1.)?;
+            assert_eq!(hit.face(), FacePickId::NOTHING);
+            let i = pictures
+                .pick
+                .snapshot()
+                .definition(hit.definition())
+                .expect("tool body");
+            assert_eq!(
+                model.catalogue[i].item,
+                ferritecad_scene::SceneItem::Body(id(40))
+            );
             Ok(())
         })
         .expect("preview of the first joint");
