@@ -20,6 +20,7 @@ use ferritecad_viewport::RenderSnapshot;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tool {
     NewSketch,
+    Plane,
     Sketch,
     Loft,
     Sweep,
@@ -42,7 +43,7 @@ use Tool::*;
 
 const PROFILES: &[Tool] = &[Loft, Sweep, Helix];
 const GROUPS: &[&[Tool]] = &[
-    &[NewSketch, Sketch],
+    &[NewSketch, Sketch, Plane],
     &[Extrude, Revolve],
     PROFILES,
     &[Hole, Fillet, Chamfer, Shell, Draft, Cut, Combine],
@@ -54,6 +55,7 @@ impl Tool {
     fn label(self) -> &'static str {
         match self {
             NewSketch => ModelEdit::NewSketch.label(),
+            Plane => "Plane…",
             Sketch => ModelEdit::Sketch.label(),
             Extrude => ModelEdit::Extrude.label(),
             Revolve => ModelEdit::Revolve.label(),
@@ -119,6 +121,7 @@ pub(crate) struct Context<'frame, 'a> {
 #[derive(Debug, PartialEq)]
 enum Start<'a> {
     Drawing(Option<ObjectId>),
+    Plane,
     Face(&'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
@@ -205,6 +208,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Drawing(plane))
             }
             Parameters => Ok(Start::Table),
+            Plane => Ok(Start::Plane),
             Combine => Ok(Start::Combine(self.body(source).ok())),
             Sketch | Extrude | Revolve | Loft | Sweep | Helix | Hole => {
                 let id = self.sketch(source)?;
@@ -449,6 +453,7 @@ impl Press<'_> {
             Start::Cut(body) => editor.cuts.begin(path, source, body),
             Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),
             Start::Table => editor.parameters.begin(source),
+            Start::Plane => editor.planes.begin(path, source, None),
             Start::Combine(body) => editor.combine.begin(path, source, body),
         };
         opened
