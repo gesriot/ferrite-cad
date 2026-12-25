@@ -336,6 +336,23 @@ pub enum EditChange {
         curve: StableEntityId,
         end: crate::SketchPointSelector,
     },
+    /// Shorten two meeting ends and insert a tangent arc.
+    FilletCorner {
+        sketch: ObjectId,
+        a: crate::SketchPointRef,
+        b: crate::SketchPointRef,
+        radius: f64,
+        /// Share a new length across corners of one transaction.
+        parameter: Option<String>,
+    },
+    /// Distances from the vertex to each new end, measured as chords.
+    ChamferCorner {
+        sketch: ObjectId,
+        a: crate::SketchPointRef,
+        b: crate::SketchPointRef,
+        distance: f64,
+        second: Option<f64>,
+    },
     /// Copy one connected chain at a positive distance in millimetres.
     OffsetCurves {
         sketch: ObjectId,
@@ -659,6 +676,8 @@ impl EditChange {
             | Self::AddCurve { .. }
             | Self::TrimCurve { .. }
             | Self::ExtendCurve { .. }
+            | Self::FilletCorner { .. }
+            | Self::ChamferCorner { .. }
             | Self::OffsetCurves { .. }
             | Self::RemoveCurve { .. }
             | Self::SetConstruction { .. }
@@ -723,6 +742,8 @@ impl EditChange {
             | Self::DetachProjection { sketch, .. }
             | Self::TrimCurve { sketch, .. }
             | Self::ExtendCurve { sketch, .. }
+            | Self::FilletCorner { sketch, .. }
+            | Self::ChamferCorner { sketch, .. }
             | Self::OffsetCurves { sketch, .. }
             | Self::RemoveCurve { sketch, .. }
             | Self::SetConstruction { sketch, .. }
@@ -1029,6 +1050,8 @@ impl EditChange {
             | Self::AddCurve { .. }
             | Self::TrimCurve { .. }
             | Self::ExtendCurve { .. }
+            | Self::FilletCorner { .. }
+            | Self::ChamferCorner { .. }
             | Self::OffsetCurves { .. }
             | Self::RemoveCurve { .. }
             | Self::SetConstruction { .. }
@@ -1071,12 +1094,17 @@ impl EditChange {
                 }
                 sketch.curves.push(curve.clone());
             }
-            Self::TrimCurve { .. } | Self::ExtendCurve { .. } | Self::OffsetCurves { .. } => {
+            Self::TrimCurve { .. }
+            | Self::ExtendCurve { .. }
+            | Self::FilletCorner { .. }
+            | Self::ChamferCorner { .. }
+            | Self::OffsetCurves { .. } => {
                 (*sketch, _) = self.edit_curve(
                     sketch,
                     "Unnamed",
                     crate::SketchUnits::default(),
                     ferritecad_types::Tolerance::default().linear(),
+                    false,
                     |_| Ok(None),
                 )?;
             }
@@ -1420,9 +1448,12 @@ impl Document {
     /// Apply in request order and write each changed object once in one SQLite transaction.
     /// Use [Self::write_changes_with_solver] to trim or extend constrained geometry.
     pub fn write_changes(&mut self, changes: &[EditChange]) -> Result<()> {
-        self.write_changes_with_solver(changes, ferritecad_types::Tolerance::default(), |_, _| {
-            Ok(None)
-        })
+        self.write_changes_with_solver(
+            changes,
+            ferritecad_types::Tolerance::default(),
+            false,
+            |_, _| Ok(None),
+        )
         .map(|_| ())
     }
 
@@ -1432,10 +1463,12 @@ impl Document {
         &mut self,
         changes: &[EditChange],
         tolerance: ferritecad_types::Tolerance,
+        solver_available: bool,
         mut solve: impl FnMut(ObjectId, &crate::Sketch) -> Result<Option<(crate::Sketch, usize)>>,
     ) -> Result<Vec<crate::CurveEditReport>> {
         self.write_reading(|document, writer| {
             let mut reports = Vec::new();
+            let mut radii = std::collections::BTreeMap::new();
             let units = crate::SketchUnits::from(document.meta());
             let mut candidate = Candidate::read(document)?;
             for change in changes {
@@ -1506,7 +1539,31 @@ impl Document {
                     }
                     EditChange::TrimCurve { .. }
                     | EditChange::ExtendCurve { .. }
+                    | EditChange::FilletCorner { .. }
+                    | EditChange::ChamferCorner { .. }
                     | EditChange::OffsetCurves { .. } => {
+                        if solver_available
+                            && let EditChange::FilletCorner {
+                                parameter: Some(name),
+                                radius,
+                                ..
+                            } = change
+                        {
+                            if let Some(previous) = radii.insert(name, *radius) {
+                                if previous != *radius {
+                                    return Err(CadError::input(format!(
+                                        "use one radius for {name}"
+                                    )));
+                                }
+                            } else {
+                                candidate.add_parameter(
+                                    ObjectId::new(),
+                                    name,
+                                    Dimension::Length,
+                                    &format!("{radius} mm"),
+                                )?;
+                            }
+                        }
                         if let EditChange::OffsetCurves {
                             keep_distance: Some(name),
                             distance,
@@ -1523,7 +1580,14 @@ impl Document {
                         candidate.prepare_edits(tolerance.linear())?;
                         let (name, sketch) = candidate.edit_sketch(id)?;
                         let (edited, outcome) = change
-                            .edit_curve(sketch, name, units, tolerance.linear(), |s| solve(id, s))
+                            .edit_curve(
+                                sketch,
+                                name,
+                                units,
+                                tolerance.linear(),
+                                solver_available,
+                                |s| solve(id, s),
+                            )
                             .map_err(|source| CadError::Context {
                                 kind: source.kind(),
                                 message: format!("Sketch {name:?}: {source}"),

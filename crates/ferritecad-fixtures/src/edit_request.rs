@@ -238,6 +238,24 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::ExtendCurve { sketch, curve, end } => json!({
             "kind":"extend_curve","sketch":sketch,"curve":curve,"end":end,
         }),
+        EditChange::FilletCorner {
+            sketch,
+            a,
+            b,
+            radius,
+            parameter,
+        } => json!({
+            "kind":"fillet_corner","sketch":sketch,"a":a,"b":b,"radius":{"value":radius,"unit":"mm"},"parameter":parameter
+        }),
+        EditChange::ChamferCorner {
+            sketch,
+            a,
+            b,
+            distance,
+            second,
+        } => json!({
+            "kind":"chamfer_corner","sketch":sketch,"a":a,"b":b,"distance":{"value":distance,"unit":"mm"},"second":second.map(|n|json!({"value":n,"unit":"mm"}))
+        }),
         EditChange::OffsetCurves {
             sketch,
             curves,

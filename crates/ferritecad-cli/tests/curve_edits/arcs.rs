@@ -549,5 +549,7 @@ mod point_line_distance;
 #[path = "offset.rs"]
 mod offset;
 
+#[path = "corners.rs"]
+mod corners;
 #[path = "splines.rs"]
 mod splines;

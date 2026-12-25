@@ -22,7 +22,7 @@ has constraints. Use `rebuild --cold` to see what actually builds.
 ## Request and publication
 
 The envelope is `{"request_version":1,"changes":[...]}`. Every change has a `kind`.
-Explicit additions use caller-supplied UUIDv7 identities. Trim, extend and offset allocate
+Explicit additions use caller-supplied UUIDv7 identities. Curve tools allocate
 identities for their new pieces and constraints. A later
 change can use an object created earlier in the same request. All lengths and angles
 in a numeric request carry units; the model uses mm and rad internally.
@@ -130,6 +130,32 @@ with removed rules, written curves and the sketch's degrees of freedom
 before and after. Removed rules keep their original labels. Written curves
 use their labels after the operation. Both lists include IDs for subsequent
 edits. Undo restores the whole request in one step.
+
+### Round or bevel a corner
+
+Name two meeting ends on different lines or arcs. Both changes keep the
+side IDs. The first two entries below share one **new** length parameter.
+Omit `parameter` to give an arc its own numeric radius. For a chamfer,
+`distance` applies to `a` and `second` to `b`. Omit `second` to use
+the first distance on both sides. Use positive lengths with units.
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"fillet_corner","sketch":"<sketch>",
+   "a":{"curve":"<bottom>","at":"end"},"b":{"curve":"<right>","at":"start"},
+   "radius":{"value":5,"unit":"mm"},"parameter":"Fillet1"},
+  {"kind":"fillet_corner","sketch":"<sketch>",
+   "a":{"curve":"<right>","at":"end"},"b":{"curve":"<top>","at":"start"},
+   "radius":{"value":5,"unit":"mm"},"parameter":"Fillet1"},
+  {"kind":"chamfer_corner","sketch":"<sketch>",
+   "a":{"curve":"<top>","at":"end"},"b":{"curve":"<left>","at":"start"},
+   "distance":{"value":0.125,"unit":"in"},"second":{"value":2,"unit":"mm"}}
+]}
+```
+
+With PlaneGCS, dimensions follow the virtual vertex and the response lists
+any removed joint in `curve_edits`. Without it, only unconstrained drawings
+can be edited and the result has no rules or parameters.
 
 ### Offset a chain
 

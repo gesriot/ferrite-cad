@@ -90,12 +90,19 @@ impl Draft {
         // its drawing and report, and the stored seed separately for Finish.
         let mut last = None;
         let (edited, report) = edit
-            .edit_curve(&seed, &self.name, units, eps, |s| {
-                last = ferritecad_eval::solve_sketch_with_units(s, sketch, units)?;
-                Ok(last
-                    .as_ref()
-                    .map(|(solved, report)| (solved.clone(), report.degrees_of_freedom())))
-            })
+            .edit_curve(
+                &seed,
+                &self.name,
+                units,
+                eps,
+                ferritecad_eval::solver_available(),
+                |s| {
+                    last = ferritecad_eval::solve_sketch_with_units(s, sketch, units)?;
+                    Ok(last
+                        .as_ref()
+                        .map(|(solved, report)| (solved.clone(), report.degrees_of_freedom())))
+                },
+            )
             .map_err(|error| {
                 self.refused(error);
                 self.message.clone()
@@ -108,7 +115,7 @@ impl Draft {
             curves,
             constraints: edited.constraints.clone(),
             report: solve,
-            offsets: self.state.offsets.clone(),
+            lengths: self.state.lengths.clone(),
             cut: Some(Arc::new(edited)),
             ..Default::default()
         };
@@ -118,7 +125,17 @@ impl Draft {
             ..
         } = edit
         {
-            next.offsets.insert(name, (ObjectId::new(), distance));
+            next.lengths.insert(name, (ObjectId::new(), distance));
+        } else if let EditChange::FilletCorner {
+            parameter: Some(name),
+            radius,
+            ..
+        } = edit
+            && ferritecad_eval::solver_available()
+        {
+            next.lengths
+                .entry(name)
+                .or_insert_with(|| (ObjectId::new(), radius));
         }
         next.diameters.extend(
             self.state

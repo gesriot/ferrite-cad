@@ -72,6 +72,52 @@ fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64
         }
         Some(())
     };
+    match rule {
+        Rule::Radius { curve, .. } => *curve = first,
+        Rule::RadiusDifference {
+            source: curve_a,
+            copy: curve_b,
+            ..
+        }
+        | Rule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
+            if *curve_a == id {
+                *curve_a = first;
+            }
+            if *curve_b == id {
+                *curve_b = first;
+            }
+        }
+        Rule::PointLineDistance { point, line, .. } if *line == id => {
+            // Splitting preserves direction. Follow the perpendicular foot
+            // when it lands on the second piece, otherwise keep the first.
+            *line = first;
+            if let Some(last) = pieces.get(1) {
+                let path = Path::new(&last.curve.geometry, eps)?;
+                if path.contains(path.projection(position(drawing, *point, eps)?)) {
+                    *line = last.curve.id;
+                }
+            }
+        }
+        Rule::PointOnCurve { point, curve } if *curve == id => {
+            // A support extends beyond both pieces. Prefer the piece that
+            // still contains the other point, then the original support.
+            *curve = first;
+            if let Some(last) = pieces.get(1) {
+                let p = position(drawing, *point, eps)?;
+                let path = Path::new(&last.curve.geometry, eps)?;
+                if path.parameter(p, eps).is_some_and(|t| path.contains(t)) {
+                    *curve = last.curve.id;
+                }
+            }
+        }
+        _ => {}
+    }
+    map_points(rule, remap)
+}
+
+/// Move references without losing the direction of a segment or the
+/// distinction between a named point and its supporting curve.
+pub(super) fn map_points(rule: &mut Rule, remap: impl Fn(&mut Point) -> Option<()>) -> Option<()> {
     let segment = |s: &mut Segment| {
         remap(&mut s.from)?;
         remap(&mut s.to)
@@ -109,49 +155,10 @@ fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64
             remap(point)?;
             segment(s)?;
         }
-        Rule::Radius { curve, .. } => *curve = first,
-        Rule::RadiusDifference {
-            source: curve_a,
-            copy: curve_b,
-            ..
-        }
-        | Rule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
-            if *curve_a == id {
-                *curve_a = first;
-            }
-            if *curve_b == id {
-                *curve_b = first;
-            }
-        }
-        Rule::PointLineDistance { point, line, .. } => {
-            if *line == id {
-                // Splitting preserves direction. Follow the perpendicular foot
-                // when it lands on the second piece, otherwise keep the first.
-                *line = first;
-                if let Some(last) = pieces.get(1) {
-                    let path = Path::new(&last.curve.geometry, eps)?;
-                    if path.contains(path.projection(position(drawing, *point, eps)?)) {
-                        *line = last.curve.id;
-                    }
-                }
-            }
-            remap(point)?;
-        }
-        Rule::PointOnCurve { point, curve } => {
-            if *curve == id {
-                // A support extends beyond both pieces. Prefer the piece that
-                // still contains the other point, then the original support.
-                *curve = first;
-                if let Some(last) = pieces.get(1) {
-                    let p = position(drawing, *point, eps)?;
-                    let path = Path::new(&last.curve.geometry, eps)?;
-                    if path.parameter(p, eps).is_some_and(|t| path.contains(t)) {
-                        *curve = last.curve.id;
-                    }
-                }
-            }
-            remap(point)?;
-        }
+        Rule::PointLineDistance { point, .. } | Rule::PointOnCurve { point, .. } => remap(point)?,
+        Rule::Radius { .. }
+        | Rule::RadiusDifference { .. }
+        | Rule::Tangent(SketchTangency::Curves { .. }) => {}
     }
     Some(())
 }

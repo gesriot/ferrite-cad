@@ -119,7 +119,7 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
         click(&mut w, at, false);
         let result = draft(&w).state.clone();
         assert_eq!(
-            result.offsets.len(),
+            result.lengths.len(),
             usize::from(keep),
             "{}",
             draft(&w).message
@@ -154,7 +154,7 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
         extrude(&mut w, &mut ui, "5");
         volume(&w, expected);
         if keep {
-            let (object, _) = result.offsets["Offset1"];
+            let (object, _) = result.lengths["Offset1"];
             let resize = EditRequest {
                 source: w.sessions.export_path().expect("thick wall"),
                 destination: root.path().join("thin.fcad"),

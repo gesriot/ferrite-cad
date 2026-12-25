@@ -229,6 +229,20 @@ pub(super) enum Change {
         curve: StableEntityId,
         end: SketchPointSelector,
     },
+    FilletCorner {
+        sketch: ObjectId,
+        a: PointRef,
+        b: PointRef,
+        radius: Number,
+        parameter: Option<String>,
+    },
+    ChamferCorner {
+        sketch: ObjectId,
+        a: PointRef,
+        b: PointRef,
+        distance: Number,
+        second: Option<Number>,
+    },
     OffsetCurves {
         sketch: ObjectId,
         curves: Vec<StableEntityId>,
@@ -528,6 +542,32 @@ impl Change {
             Self::ExtendCurve { sketch, curve, end } => {
                 EditChange::ExtendCurve { sketch, curve, end }
             }
+            Self::FilletCorner {
+                sketch,
+                a,
+                b,
+                radius,
+                parameter,
+            } => EditChange::FilletCorner {
+                sketch,
+                a: a.into(),
+                b: b.into(),
+                radius: radius.base(Dimension::Length)?,
+                parameter,
+            },
+            Self::ChamferCorner {
+                sketch,
+                a,
+                b,
+                distance,
+                second,
+            } => EditChange::ChamferCorner {
+                sketch,
+                a: a.into(),
+                b: b.into(),
+                distance: distance.base(Dimension::Length)?,
+                second: second.map(|n| n.base(Dimension::Length)).transpose()?,
+            },
             Self::OffsetCurves {
                 sketch,
                 curves,

@@ -143,6 +143,29 @@ of the right side and set its rim at the top right corner. Trim the right
 side, then the left half of the circle. The three remaining sides and the
 outer semicircle now form a closed profile.
 
+## Fillet and Chamfer
+
+Choose **Fillet**, enter the **Radius** and move over a corner. Check the
+preview, then click. A new arc touches both shortened sides. Try a 60 × 40 mm
+rectangle and click all four corners at 5 mm. The dimensions still measure
+the full width and height. With PlaneGCS, the four arcs share **Fillet1**
+(or the next free name). Change it in **Parameters** after **Finish**.
+Different radii in this draft get separate parameters.
+
+Choose **Chamfer** for a straight cut. Enter **Distance** or enable **Two
+distances** and enter **Second** as well. Pick the first side, then the second
+to control which gets which distance. A single corner click uses drawing
+order. On an arc the distance is a straight chord from the old corner.
+
+Both tools accept lines and arcs meeting at their ends. At a branch, click
+the two sides away from the joint. **Esc** clears the first pick. A projected
+edge can locate the corner but must be detached before shortening it.
+Keep some length on both sides. A radius that consumes either side shows
+the limiting size. **Undo** restores one corner, including its rules.
+
+Without PlaneGCS the same picks change the coordinates of an unconstrained
+drawing. No rules or shared parameters are created.
+
 ## Offset
 
 Choose **Offset** and enter a positive **Distance** in millimetres. Click

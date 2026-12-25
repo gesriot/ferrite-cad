@@ -33,6 +33,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             EditChange::AddCurve { sketch, .. }
             | EditChange::TrimCurve { sketch, .. }
             | EditChange::ExtendCurve { sketch, .. }
+            | EditChange::FilletCorner { sketch, .. }
+            | EditChange::ChamferCorner { sketch, .. }
             | EditChange::OffsetCurves { sketch, .. }
             | EditChange::RemoveCurve { sketch, .. }
             | EditChange::SetConstruction { sketch, .. }
@@ -244,6 +246,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::AddCurve { .. }
             | EditChange::TrimCurve { .. }
             | EditChange::ExtendCurve { .. }
+            | EditChange::FilletCorner { .. }
+            | EditChange::ChamferCorner { .. }
             | EditChange::OffsetCurves { .. }
             | EditChange::RemoveCurve { .. }
             | EditChange::SetConstruction { .. }
@@ -376,6 +380,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::AddCurve { .. }
                     | EditChange::TrimCurve { .. }
                     | EditChange::ExtendCurve { .. }
+                    | EditChange::FilletCorner { .. }
+                    | EditChange::ChamferCorner { .. }
                     | EditChange::OffsetCurves { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. }
@@ -476,6 +482,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::AddCurve { .. }
                     | EditChange::TrimCurve { .. }
                     | EditChange::ExtendCurve { .. }
+                    | EditChange::FilletCorner { .. }
+                    | EditChange::ChamferCorner { .. }
                     | EditChange::OffsetCurves { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. }

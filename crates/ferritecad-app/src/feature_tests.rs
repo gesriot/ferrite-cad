@@ -88,6 +88,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::FilletCorner { .. }
+                | EditChange::ChamferCorner { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
@@ -172,6 +174,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::FilletCorner { .. }
+                | EditChange::ChamferCorner { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
@@ -241,6 +245,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::FilletCorner { .. }
+                | EditChange::ChamferCorner { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
@@ -311,6 +317,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::FilletCorner { .. }
+                | EditChange::ChamferCorner { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
@@ -371,6 +379,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::FilletCorner { .. }
+                | EditChange::ChamferCorner { .. }
                 | EditChange::OffsetCurves { .. }
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }

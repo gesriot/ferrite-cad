@@ -72,6 +72,7 @@ impl Editor {
                 }
             }
             let rgb = if self.offset_tool.selected.contains(&curve.id)
+                || self.corners.first == Some(curve.id)
                 || draft
                     .state
                     .selected
@@ -235,10 +236,7 @@ impl Editor {
         }
         // The form may already fill the available height. Keep the cut report
         // over the drawing, clear of the pointer and independent of scrolling.
-        if matches!(
-            draft.tool,
-            super::Tool::Trim | super::Tool::Extend | super::Tool::Offset
-        ) {
+        if draft.tool.curve_tool() {
             let label = if draft.message.is_empty() {
                 &self.status
             } else {

@@ -31,7 +31,7 @@ fn next_parameter(draft: &Draft) -> String {
     (1..)
         .map(|i| format!("Offset{i}"))
         .find(|name| {
-            !draft.parameter_names.contains(name) && !draft.state.offsets.contains_key(name)
+            !draft.parameter_names.contains(name) && !draft.state.lengths.contains_key(name)
         })
         .expect("available parameter name")
 }

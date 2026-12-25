@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+//! A vertex pick is shorthand for two side picks. At a branch the two
+//! sides must be explicit, and the first one owns the first setback.
+use super::{Camera, Draft, Tool, geometry, rules};
+use ferritecad_document::{EditChange, Point2, SketchGeometry as G, SketchPointSelector as At};
+use ferritecad_types::{StableEntityId as Id, Tolerance};
+
+#[derive(Debug)]
+pub(super) struct Corners {
+    radius: String,
+    distances: [String; 2],
+    unequal: bool,
+    pub first: Option<Id>,
+}
+
+impl Default for Corners {
+    fn default() -> Self {
+        Self {
+            radius: "5".into(),
+            distances: ["2".into(), "1".into()],
+            unequal: false,
+            first: None,
+        }
+    }
+}
+
+fn parameter(draft: &Draft, r: f64) -> String {
+    let lengths = &draft.state.lengths;
+    if let Some((name, _)) = lengths
+        .iter()
+        .find(|(name, (_, v))| name.starts_with("Fillet") && *v == r)
+    {
+        return name.clone();
+    }
+    (1..)
+        .map(|i| format!("Fillet{i}"))
+        .find(|name| !draft.parameter_names.contains(name) && !lengths.contains_key(name))
+        .expect("free parameter name")
+}
+
+impl Corners {
+    pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        let unit = draft.units.length_unit();
+        let tool = draft.tool;
+        let mut field = |ui: &mut egui::Ui, label: &str, value: &mut String| {
+            ui.label(label);
+            if ui
+                .add(egui::TextEdit::singleline(value).desired_width(70.))
+                .changed()
+            {
+                draft.clear_message();
+            }
+            ui.label(unit.symbol());
+        };
+        if tool == Tool::Fillet {
+            ui.horizontal(|ui| field(ui, "Radius", &mut self.radius));
+            if ferritecad_eval::solver_available()
+                && let Ok(r) = rules::parse_length(&self.radius)
+            {
+                ui.label(format!(
+                    "{} · Edit in Parameters",
+                    parameter(draft, r.get() * unit.per_base_unit())
+                ));
+            }
+        } else {
+            ui.horizontal(|ui| {
+                field(ui, "Distance", &mut self.distances[0]);
+                ui.checkbox(&mut self.unequal, "Two distances");
+            });
+            if self.unequal {
+                ui.horizontal(|ui| field(ui, "Second", &mut self.distances[1]));
+            }
+        }
+        ui.label(if self.first.is_some() {
+            "Pick the second side. Esc clears the first."
+        } else {
+            "Pick a corner or two sides in order."
+        });
+        self.first.is_some()
+    }
+
+    pub fn point(
+        &mut self,
+        draft: &mut Draft,
+        camera: &Camera,
+        plane: ferritecad_kernel::SketchPlane,
+        at: [f64; 2],
+        click: bool,
+    ) -> Result<Option<G>, String> {
+        let eps = Tolerance::default().linear();
+        let ends: Vec<_> = draft
+            .state
+            .curves
+            .iter()
+            .flat_map(rules::handles)
+            .filter(|(p, _)| matches!(p.at, At::Start | At::End))
+            .collect();
+        let near = |p: Point2| {
+            geometry::screen(camera, plane, p)
+                .map_or(f64::INFINITY, |q| (q[0] - at[0]).hypot(q[1] - at[1]))
+        };
+        let same = |p: Point2, q: Point2| (p.x - q.x).hypot(p.y - q.y) <= eps;
+        let mut hit = ends
+            .iter()
+            .filter(|(_, p)| near(*p) <= geometry::PICK_PIXELS)
+            .min_by(|a, b| near(a.1).total_cmp(&near(b.1)))
+            .map(|(_, p)| {
+                ends.iter()
+                    .filter(|(_, q)| same(*p, *q))
+                    .map(|(p, _)| *p)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let pick = geometry::pick(&draft.state, camera, plane, at);
+        if let Some(first) = self.first {
+            let other = pick
+                .filter(|&id| id != first)
+                .ok_or("Pick the second side.")?;
+            let (a, b) = ends
+                .iter()
+                .filter(|(a, _)| a.curve == first)
+                .filter_map(|(a, p)| {
+                    let (b, _) = ends
+                        .iter()
+                        .find(|(b, q)| b.curve == other && same(*p, *q))?;
+                    Some(((*a, *b), near(*p)))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .ok_or("Pick two sides meeting at an end.")?
+                .0;
+            hit = vec![a, b];
+        }
+        let &[a, b] = hit.as_slice() else {
+            if hit.len() > 2 {
+                return Err("Several ends meet here. Pick two sides away from the vertex.".into());
+            }
+            if click {
+                let id = pick
+                    .filter(|id| ends.iter().any(|(p, _)| p.curve == *id))
+                    .ok_or("Pick a corner or a line or arc.")?;
+                self.first = Some(id);
+                draft.clear_message();
+            }
+            return Ok(None);
+        };
+        let sketch = draft.sketch;
+        let length = |text: &str| {
+            rules::parse_length(text).map(|n| n.get() * draft.units.length_unit().per_base_unit())
+        };
+        let change = if draft.tool == Tool::Fillet {
+            let radius = length(&self.radius)?;
+            EditChange::FilletCorner {
+                sketch,
+                a,
+                b,
+                radius,
+                parameter: ferritecad_eval::solver_available().then(|| parameter(draft, radius)),
+            }
+        } else {
+            EditChange::ChamferCorner {
+                sketch,
+                a,
+                b,
+                distance: length(&self.distances[0])?,
+                second: self
+                    .unequal
+                    .then(|| length(&self.distances[1]))
+                    .transpose()?,
+            }
+        };
+        if !click {
+            return change
+                .corner_preview(&draft.state.curves, eps)
+                .map(Some)
+                .map_err(|e| e.to_string());
+        }
+        draft.apply_curve(change)?;
+        self.first = None;
+        Ok(None)
+    }
+}

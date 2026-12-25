@@ -679,6 +679,8 @@ fn gate(name: &str) {
             | ferritecad_document::EditChange::AddCurve { .. }
             | ferritecad_document::EditChange::TrimCurve { .. }
             | ferritecad_document::EditChange::ExtendCurve { .. }
+            | ferritecad_document::EditChange::FilletCorner { .. }
+            | ferritecad_document::EditChange::ChamferCorner { .. }
             | ferritecad_document::EditChange::OffsetCurves { .. }
             | ferritecad_document::EditChange::RemoveCurve { .. }
             | ferritecad_document::EditChange::SetConstruction { .. }
