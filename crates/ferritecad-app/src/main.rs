@@ -5553,10 +5553,18 @@ impl Live {
             input.forget_pending();
             scene.hovered = Hovered::Nothing;
         }
-        let plane = input.section.map(|view| view.plane());
-        frame.set_section(&mut feature_input.hover_scene(scene).prepared, plane)?;
-        if let Some((picture, _)) = preview.as_mut() {
-            frame.set_section(picture, plane)?;
+        let mut cut = |plane| -> Result<()> {
+            frame.set_section(&mut feature_input.hover_scene(scene).prepared, plane)?;
+            if let Some((picture, _)) = preview.as_mut() {
+                frame.set_section(picture, plane)?;
+            }
+            Ok(())
+        };
+        // A cut the device cannot hold is no reason to lose the window.
+        if let Err(error) = cut(input.section.map(|view| view.plane())) {
+            journal::report(format_args!("ferritecad: section turned off: {error}"));
+            input.section = None;
+            cut(None)?;
         }
         let model = feature_input.scene(scene);
         let pictures = model.pictures(preview.as_ref().map(|(p, _)| p));

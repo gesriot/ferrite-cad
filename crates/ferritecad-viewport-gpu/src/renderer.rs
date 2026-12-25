@@ -3347,6 +3347,14 @@ fn vertex_buffer_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
     ]
 }
 
+/// A section through the face of one body meets that face where the bodies
+/// overlap. The cap wins there, or rounding would mix the two pixel by pixel.
+const CAP_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: -32,
+    slope_scale: -1.0,
+    clamp: 0.0,
+};
+
 #[derive(Debug)]
 struct ModelPipelines {
     surface: wgpu::RenderPipeline,
@@ -3387,7 +3395,7 @@ fn build_pipeline(
         }));
     }
 
-    let build = |compare| {
+    let build = |compare, bias| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ferritecad viewport pipeline"),
             layout: Some(pipeline_layout),
@@ -3418,7 +3426,7 @@ fn build_pipeline(
                 depth_write_enabled: Some(true),
                 depth_compare: Some(compare),
                 stencil: Default::default(),
-                bias: Default::default(),
+                bias,
             }),
             multisample: target.sampling(),
             multiview_mask: None,
@@ -3428,8 +3436,8 @@ fn build_pipeline(
     // Caps are coplanar. Tiny interpolation errors must not decide which
     // body wins at each sample. Write them in order before testing surfaces.
     ModelPipelines {
-        cap: build(wgpu::CompareFunction::Always),
-        surface: build(wgpu::CompareFunction::Less),
+        cap: build(wgpu::CompareFunction::Always, CAP_BIAS),
+        surface: build(wgpu::CompareFunction::Less, Default::default()),
     }
 }
 

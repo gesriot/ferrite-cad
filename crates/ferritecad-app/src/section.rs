@@ -196,7 +196,7 @@ pub(super) fn controls(
                     let face = selected(scene.pick);
                     if ui
                         .add_enabled(face.is_some(), egui::Button::new("Selected face"))
-                        .on_disabled_hover_text("Select a planar face first")
+                        .on_disabled_hover_text("Select a planar face of a native Body first")
                         .clicked()
                     {
                         next = face;

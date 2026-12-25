@@ -269,3 +269,41 @@ fn a_mirrored_placement_and_two_islands_never_bridge_the_gap() {
         }
     }
 }
+
+#[test]
+fn a_cap_covers_the_coplanar_face_of_an_overlapping_body() {
+    let mut renderer = renderer_or_skip!();
+    let (mut scene, mut camera) = setup(
+        &mut renderer,
+        &[
+            solid(&[([0., 0., -4.], 4.)], false),
+            solid(&[([0.; 3], 10.)], false),
+        ],
+        &[(0, Transform::IDENTITY), (1, Transform::IDENTITY)],
+    );
+    // The top of the small box lies on the plane, so it has no cap.
+    renderer.set_section(&mut scene, Some(XY)).expect("section");
+    let outer = scene.snapshot().pick_of(1).expect("outer");
+    let visible = Visibility::default();
+    for view in [StandardView::Isometric, StandardView::Top] {
+        camera.look_from(view);
+        let [x, y] = camera
+            .project_point([0.; 3])
+            .expect("middle")
+            .map(|v| v as u32);
+        let frame = renderer
+            .render_for_picking(&scene, &camera, &visible)
+            .expect("overlap");
+        for i in x - 40..=x + 40 {
+            for j in y - 20..=y + 20 {
+                assert_eq!(frame.pick_at(i, j), outer, "{i} {j}");
+                assert!(cap(&frame, i, j));
+            }
+        }
+        let hit = renderer
+            .pointer_hit(&scene, &camera, &visible, x, y, 2.)
+            .expect("pointer");
+        assert_eq!(hit.definition(), outer);
+        assert_eq!(hit.face(), FacePickId::NOTHING);
+    }
+}

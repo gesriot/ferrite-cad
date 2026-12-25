@@ -173,7 +173,8 @@ or frame. An empty native Body is shown as empty.
    the visible model, parallel to XY. Try **Iso (7)** to see the wall of
    a closed Shell or the bottom of a blind hole.
 2. Choose **XY**, **XZ** or **YZ**, or use a datum from the document.
-   To use a face, click a planar face on the model and choose **Selected face**.
+   To use a face, click a planar face of a native Body and choose
+   **Selected face**. Faces of imported STEP parts cannot carry the section.
    A datum or face starts at zero offset. If the face moves after an edit,
    the section follows it. If its reference is lost, the last plane stays in
    place with a warning. Choose another plane to replace it.

@@ -264,7 +264,9 @@ impl Cut {
     // Even-odd fill per placement. Between consecutive vertex heights the
     // order of a closed solid's boundaries cannot change. Each pair spans
     // one trapezoid, so holes, islands and disconnected pieces need neither
-    // winding conventions nor a camera-dependent depth correction.
+    // winding conventions nor a camera-dependent depth correction. A pair
+    // that stays adjacent over several heights is one trapezoid, otherwise
+    // a plate would repeat all its other holes at every vertex of each hole.
     fn fill(&mut self, plane: SectionPlane) -> Result<()> {
         let n = plane.normal.map(f64::abs);
         let drop = if n[0] >= n[1].max(n[2]) {
@@ -286,44 +288,77 @@ impl Cut {
         heights.dedup();
         self.segments
             .sort_unstable_by(|a, b| a[0][y].total_cmp(&b[0][y]));
-        let mut pending = self.segments.as_slice();
-        let mut active: Vec<[Point; 2]> = Vec::new();
-        let mut spans = Vec::new();
-        for pair in heights.windows(2) {
-            let (lo, hi) = (pair[0], pair[1]);
-            while let Some((s, rest)) = pending.split_first()
-                && s[0][y] <= lo
-            {
-                active.push(*s);
-                pending = rest;
+        let segments = std::mem::take(&mut self.segments);
+        let at = |s: usize, h: usize| {
+            let [a, b] = segments[s];
+            interpolate(
+                a,
+                b,
+                (f64::from(heights[h]) - f64::from(a[y])) / (f64::from(b[y]) - f64::from(a[y])),
+            )
+        };
+        let mut next = 0;
+        let mut active: Vec<(f32, usize)> = Vec::new();
+        // By left boundary, the index of its trapezoid that may still grow.
+        let mut open = vec![usize::MAX; segments.len()];
+        let mut trapezoids: Vec<([usize; 2], [usize; 2])> = Vec::new();
+        for (lo, pair) in heights.windows(2).enumerate() {
+            let hi = lo + 1;
+            while next < segments.len() && segments[next][0][y] <= pair[0] {
+                active.push((0., next));
+                next += 1;
             }
-            active.retain(|s| s[1][y] > lo);
-            spans.clear();
-            for &[a, b] in &active {
-                let at = |h: f32| {
-                    interpolate(
-                        a,
-                        b,
-                        (f64::from(h) - f64::from(a[y])) / (f64::from(b[y]) - f64::from(a[y])),
-                    )
-                };
-                spans.push([at(lo), at(hi)]);
+            active.retain(|&(_, s)| segments[s][1][y] > pair[0]);
+            for (mid, s) in &mut active {
+                *mid = at(*s, lo)[x] + at(*s, hi)[x];
             }
-            let mid = |s: &[Point; 2]| s[0][x] + s[1][x];
-            spans.sort_unstable_by(|a, b| mid(a).total_cmp(&mid(b)));
-            for &[left, right] in spans.as_chunks::<2>().0 {
-                if left == right {
-                    continue;
+            active.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            for &[(_, left), (_, right)] in active.as_chunks::<2>().0 {
+                match trapezoids.get_mut(open[left]) {
+                    Some((sides, span)) if sides[1] == right && span[1] == lo => span[1] = hi,
+                    _ => {
+                        open[left] = trapezoids.len();
+                        trapezoids.push(([left, right], [lo, hi]));
+                    }
                 }
-                let i = self.vertices.len() as u32;
-                if i > u32::MAX - 4 {
-                    return Err(CadError::rendering("Too many section vertices"));
-                }
-                for [x, y, z] in left.into_iter().chain(right) {
-                    self.vertices.push([x, y, z, 0., 0., 0.]);
-                    self.faces.push(0);
-                }
-                self.indices.extend([i, i + 2, i + 3, i, i + 3, i + 1]);
+            }
+        }
+        trapezoids.retain(|(s, span)| span.iter().any(|&h| at(s[0], h) != at(s[1], h)));
+
+        // Neighbours above and below share every corner between them. A
+        // corner on the inside of a longer edge would leave a crack there.
+        let mut corners: Vec<(usize, Point)> = trapezoids
+            .iter()
+            .flat_map(|&(s, span)| s.map(|s| span.map(|h| (h, at(s, h)))))
+            .flatten()
+            .collect();
+        let order =
+            |a: &(usize, Point), b: &(usize, Point)| a.0.cmp(&b.0).then(a.1[x].total_cmp(&b.1[x]));
+        corners.sort_unstable_by(order);
+        corners.dedup_by(|a, b| order(a, b).is_eq());
+        let base = self.vertices.len();
+        if base + corners.len() > u32::MAX as usize {
+            return Err(CadError::rendering("Too many section vertices"));
+        }
+        for &(_, [x, y, z]) in &corners {
+            self.vertices.push([x, y, z, 0., 0., 0.]);
+            self.faces.push(0);
+        }
+        for (s, span) in trapezoids {
+            let [mut a, mut b] = span.map(|h| {
+                s.map(|s| {
+                    let key = (h, at(s, h));
+                    corners.partition_point(|c| order(c, &key).is_lt())
+                })
+            });
+            while a[0] < a[1] || b[0] < b[1] {
+                let lower =
+                    b[0] == b[1] || a[0] < a[1] && corners[a[0] + 1].1[x] <= corners[b[0] + 1].1[x];
+                let from = [a[0], b[0]];
+                let side = if lower { &mut a } else { &mut b };
+                side[0] += 1;
+                self.indices
+                    .extend([from[0], from[1], side[0]].map(|i| (base + i) as u32));
             }
         }
         Ok(())
@@ -335,4 +370,75 @@ fn interpolate<const N: usize>(a: [f32; N], b: [f32; N], t: f64) -> [f32; N] {
         let start = f64::from(a[i]);
         (start + (f64::from(b[i]) - start) * t) as f32
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_perforated_cap_grows_with_its_boundary_and_has_no_cracks() {
+        const SIDE: u32 = 12;
+        const RIM: usize = 24;
+        let mut cut = Cut {
+            distance: vec![],
+            vertices: vec![],
+            faces: vec![],
+            indices: vec![],
+            segments: vec![],
+        };
+        let size = SIDE as f32 * 10.;
+        let mut area = f64::from(size).powi(2);
+        let mut rings = vec![vec![[0., 0.], [size, 0.], [size, size], [0., size]]];
+        for n in 0..SIDE * SIDE {
+            // No two holes share a height, unlike a regular grid.
+            let shift = (f64::from(n) * 0.61803).fract() - 0.5;
+            let (cx, cy) = (n % SIDE * 10 + 5, n / SIDE * 10 + 5);
+            let r = 2.5 + shift;
+            area -= 0.5 * RIM as f64 * r * r * (std::f64::consts::TAU / RIM as f64).sin();
+            rings.push(
+                (0..RIM)
+                    .map(|i| {
+                        let t = std::f64::consts::TAU * (i as f64 + 0.3) / RIM as f64;
+                        [
+                            (f64::from(cx) + shift + r * t.cos()) as f32,
+                            (f64::from(cy) - shift + r * t.sin()) as f32,
+                        ]
+                    })
+                    .collect(),
+            );
+        }
+        for ring in &rings {
+            for (i, &[x, y]) in ring.iter().enumerate() {
+                let [u, v] = ring[(i + 1) % ring.len()];
+                cut.segments.push([[x, y, 0.], [u, v, 0.]]);
+            }
+        }
+        let boundary = cut.segments.len();
+        cut.fill(SectionPlane {
+            normal: [0., 0., 1.],
+            offset: 0.,
+        })
+        .expect("cap");
+        assert!(cut.vertices.len() < 3 * boundary, "{}", cut.vertices.len());
+
+        let at = |i: u32| position(cut.vertices[i as usize]).map(f64::from);
+        let mut filled = 0.;
+        let mut uses = std::collections::HashMap::new();
+        for &tri in cut.indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(at);
+            filled += ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / 2.;
+            for [a, b] in [[tri[0], tri[1]], [tri[1], tri[2]], [tri[2], tri[0]]] {
+                *uses.entry([a.min(b), a.max(b)]).or_insert(0) += 1;
+            }
+        }
+        assert!((filled / area - 1.).abs() < 1e-6, "{filled} vs {area}");
+        // A level edge inside the material always joins two triangles.
+        for ([a, b], count) in uses {
+            let (a, b) = (at(a), at(b));
+            if a[1] == b[1] && a[1] != 0. && a[1] != f64::from(size) {
+                assert_eq!(count, 2, "{a:?} {b:?}");
+            }
+        }
+    }
 }

@@ -59,7 +59,12 @@ impl Pipelines {
                     depth_write_enabled: Some(compare != Compare::LessEqual),
                     depth_compare: Some(compare),
                     stencil: Default::default(),
-                    bias: Default::default(),
+                    // The one model pass that ignores depth draws the caps.
+                    bias: if compare == Compare::Always && !buffers.is_empty() {
+                        super::CAP_BIAS
+                    } else {
+                        Default::default()
+                    },
                 }),
                 multisample: Default::default(),
                 multiview_mask: None,
