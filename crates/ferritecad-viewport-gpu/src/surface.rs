@@ -405,6 +405,7 @@ impl WindowSurface {
             .expect("a drawable surface has a configured size");
         let view = texture.texture.create_view(&Default::default());
         Ok(Some(SurfaceFrame {
+            translation: None,
             surface: self,
             renderer,
             texture: Some(texture),
@@ -463,6 +464,7 @@ impl WindowSurface {
 /// ```
 #[derive(Debug)]
 pub struct SurfaceFrame<'a> {
+    translation: Option<(usize, [f32; 3])>,
     surface: &'a mut WindowSurface,
     renderer: &'a mut Renderer,
     /// Taken by [`Self::present`]. Dropping it without presenting discards the
@@ -475,6 +477,12 @@ pub struct SurfaceFrame<'a> {
 }
 
 impl<'a> SurfaceFrame<'a> {
+    /// Move the resident mesh for one frame while an axis handle is dragged.
+    pub fn with_translation(mut self, translation: Option<(usize, [f32; 3])>) -> Self {
+        self.translation = translation;
+        self
+    }
+
     /// Apply changes from this frame's controls before drawing or picking.
     pub fn set_section(
         &self,
@@ -516,7 +524,10 @@ impl<'a> SurfaceFrame<'a> {
         visibility: &Visibility,
         region: PixelRect,
     ) -> Result<ComposedSurfaceFrame<'a>> {
-        self.renderer.draw_into(
+        if let Some((index, offset)) = self.translation {
+            self.renderer.translate_draw(prepared, index, offset)?;
+        }
+        let result = self.renderer.draw_into(
             prepared,
             camera,
             selected,
@@ -527,7 +538,11 @@ impl<'a> SurfaceFrame<'a> {
             self.width,
             self.height,
             region,
-        )?;
+        );
+        if let Some((index, _)) = self.translation {
+            self.renderer.translate_draw(prepared, index, [0.; 3])?;
+        }
+        result?;
         Ok(ComposedSurfaceFrame { frame: self })
     }
 }

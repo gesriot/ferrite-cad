@@ -14,7 +14,7 @@ pub(super) struct Section {
     placements: Vec<Option<Arc<GpuMesh>>>,
     caps: Vec<(usize, u32)>,
     bindings: wgpu::BindGroup,
-    _uniforms: Buffer,
+    pub(super) uniforms: Buffer,
 }
 
 impl PreparedSnapshot {
@@ -81,12 +81,12 @@ impl Renderer {
         let Some(plane) = plane else { return Ok(()) };
         let snapshot = prepared.snapshot();
         let bytes = self.validate_snapshot(snapshot)?;
-        let (bindings, _uniforms) =
+        let (bindings, uniforms) =
             self.draw_bindings(snapshot, bytes, |index, _| cap_colour(index))?;
         let mut section = Section {
             plane,
             bindings,
-            _uniforms,
+            uniforms,
             placements: Vec::new(),
             caps: Vec::new(),
         };

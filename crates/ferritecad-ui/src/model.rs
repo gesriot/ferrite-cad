@@ -55,6 +55,8 @@ pub enum ModelEdit {
     EditHelix,
     /// Show why a saved Combine is read-only.
     EditCombine,
+    EditMove,
+    EditCopy,
     EditPlane,
     /// Edit a saved Sweep, including one that failed to build.
     EditSweep,
@@ -102,6 +104,8 @@ impl ModelEdit {
             Self::Loft => "Loft…",
             Self::EditLoft => "Edit Loft…",
             Self::Helix => "Helix…",
+            Self::EditMove => "Edit Move…",
+            Self::EditCopy => "Edit Copy…",
             Self::EditCombine => "Edit Combine…",
             Self::EditPlane => "Edit plane…",
             Self::EditSweep => "Edit Sweep…",
