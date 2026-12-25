@@ -126,6 +126,12 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    /// Change the cutting reference and retained material together.
+    SetSplit {
+        object: ObjectId,
+        plane: crate::DatumReference,
+        side: crate::SplitSide,
+    },
     /// Replace the whole motion, including any reference changes.
     SetMotion {
         object: ObjectId,
@@ -402,6 +408,11 @@ pub enum EditChange {
 /// A feature's stated inputs; the candidate Body supplies its predecessor.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FeatureAddition {
+    /// Cut the preceding result at a plane.
+    SplitBody {
+        plane: crate::DatumReference,
+        side: crate::SplitSide,
+    },
     /// Move the preceding result.
     MoveBody {
         motion: crate::Motion,
@@ -495,6 +506,12 @@ pub enum FeatureAddition {
 impl FeatureAddition {
     pub fn payload(&self, previous: Option<ObjectId>) -> Result<ObjectPayload> {
         Ok(match self {
+            Self::SplitBody { plane, side } => ObjectPayload::SplitBody(crate::SplitBody {
+                previous: previous
+                    .ok_or_else(|| CadError::input("Split needs a preceding result"))?,
+                plane: *plane,
+                side: *side,
+            }),
             Self::MoveBody { motion } => ObjectPayload::MoveBody(crate::MoveBody {
                 previous: previous
                     .ok_or_else(|| CadError::input("Move needs a preceding result"))?,
@@ -668,6 +685,7 @@ impl EditChange {
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
+            | Self::SetSplit { .. }
             | Self::SetMotion { .. }
             | Self::SetCopySource { .. }
             | Self::SetCombineTools { .. }
@@ -733,6 +751,7 @@ impl EditChange {
             | Self::SetSuppressed { object, .. }
             | Self::SetRollback { object, .. }
             | Self::SetExpressionText { object, .. }
+            | Self::SetSplit { object, .. }
             | Self::SetMotion { object, .. }
             | Self::SetCopySource { object, .. }
             | Self::SetCombineTools { object, .. }
@@ -825,6 +844,14 @@ impl EditChange {
                 };
                 crate::entity_reference::validate_kind(face, crate::EntityKind::Face)?;
                 *saved = *face;
+                return Ok(());
+            }
+            Self::SetSplit { plane, side, .. } => {
+                let ObjectPayload::SplitBody(saved) = payload else {
+                    return Err(CadError::input("Only a Split has a cutting plane and side"));
+                };
+                saved.plane = *plane;
+                saved.side = *side;
                 return Ok(());
             }
             Self::SetMotion { motion, .. } => {
@@ -1219,7 +1246,8 @@ impl EditChange {
                     "an object addition must be applied to the document",
                 ));
             }
-            Self::SetMotion { .. }
+            Self::SetSplit { .. }
+            | Self::SetMotion { .. }
             | Self::SetCopySource { .. }
             | Self::SetCombineTools { .. }
             | Self::SetKeepTools { .. }
@@ -1403,6 +1431,7 @@ macro_rules! visit_slots {
                 }
             }
             ObjectPayload::Combine(_)
+            | ObjectPayload::SplitBody(_)
             | ObjectPayload::KeepSolids(_)
             | ObjectPayload::Loft(_)
             | ObjectPayload::Sweep(_)
@@ -1623,7 +1652,9 @@ impl Document {
                         }
                         change.apply(&mut object.payload).map_err(cannot_edit)?;
                     }
-                    EditChange::SetMotion { .. } | EditChange::SetCopySource { .. } => {
+                    EditChange::SetSplit { .. }
+                    | EditChange::SetMotion { .. }
+                    | EditChange::SetCopySource { .. } => {
                         let object = candidate.edit(id)?;
                         object.reject_import()?;
                         change.apply(&mut object.payload).map_err(cannot_edit)?;

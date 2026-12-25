@@ -83,7 +83,10 @@ impl Candidate<'_> {
         if let [failure] = report.failed.as_slice()
             && self.objects.iter().any(|o| {
                 o.id == failure.id
-                    && matches!(o.payload, Payload::MoveBody(_) | Payload::CopyBody(_))
+                    && matches!(
+                        o.payload,
+                        Payload::MoveBody(_) | Payload::CopyBody(_) | Payload::SplitBody(_)
+                    )
             })
             && report.skipped.iter().all(|s| {
                 self.objects.iter().any(|o| {
@@ -336,6 +339,7 @@ impl Candidate<'_> {
         let mut reason = m;
         for prefix in [
             "invalid input: ",
+            "splitting a body: ",
             "unresolved topology reference: ",
             "geometry kernel failure: ",
             "rounding the selected edges: ",

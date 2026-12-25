@@ -552,6 +552,36 @@ fn check_semantic_references(
                 }
             }
         }
+        ObjectPayload::SplitBody(s) => {
+            check_sweep_predecessor(
+                object,
+                crate::SolidOperation::Cut,
+                Some(s.previous),
+                by_id,
+                edges,
+                report,
+            );
+            let (id, role) = s.plane.dependency();
+            match s.plane {
+                crate::DatumReference::Plane { .. } => {
+                    require(id, role, ObjectKind::DatumPlane, "Split", report)
+                }
+                _ => {
+                    if !by_id
+                        .get(&id)
+                        .and_then(|o| o.payload.kind())
+                        .is_some_and(ObjectKind::is_feature)
+                        || !edges.contains(&(object.id, id, role))
+                    {
+                        report.error(
+                            "reference.invalid-support",
+                            Some(object.id),
+                            format!("Split needs a planar face at {id}"),
+                        );
+                    }
+                }
+            }
+        }
         ObjectPayload::Combine(c) => {
             check_sweep_predecessor(object, c.operation, Some(c.previous), by_id, edges, report);
             for &tool in &c.tools {
@@ -741,6 +771,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Pattern(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
+            | ObjectPayload::SplitBody(_)
             | ObjectPayload::KeepSolids(_) => {
                 if let Some(previous) = object.payload.previous_feature() {
                     consumers.entry(previous).or_default().push(object.id);
@@ -811,6 +842,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Pattern(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
+            | ObjectPayload::SplitBody(_)
             | ObjectPayload::KeepSolids(_) => Some((object.id, object.payload.previous_feature())),
             _ => None,
         })

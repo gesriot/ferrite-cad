@@ -314,7 +314,9 @@ impl Candidate {
         if !valid {
             if matches!(
                 self.objects[&edge.dependent].payload,
-                ObjectPayload::MoveBody(_) | ObjectPayload::CopyBody(_)
+                ObjectPayload::MoveBody(_)
+                    | ObjectPayload::CopyBody(_)
+                    | ObjectPayload::SplitBody(_)
             ) {
                 target.reject_import()?;
             }

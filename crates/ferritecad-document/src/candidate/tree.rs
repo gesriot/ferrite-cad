@@ -56,7 +56,9 @@ impl Candidate {
         let ObjectPayload::Body(part) = &saved.payload else {
             if matches!(
                 feature,
-                crate::FeatureAddition::MoveBody { .. } | crate::FeatureAddition::CopyBody { .. }
+                crate::FeatureAddition::MoveBody { .. }
+                    | crate::FeatureAddition::CopyBody { .. }
+                    | crate::FeatureAddition::SplitBody { .. }
             ) {
                 saved.reject_import()?;
             }
@@ -285,6 +287,7 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::Draft(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Shell(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Combine(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::SplitBody(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::MoveBody(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::CopyBody(_) => unreachable!("a copy is a history root"),
         ObjectPayload::KeepSolids(feature) => feature.previous = previous.expect("predecessor"),

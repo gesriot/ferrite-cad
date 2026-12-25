@@ -91,6 +91,11 @@ impl Document {
                         }
                     }
                 }
+                ObjectPayload::SplitBody(s) => {
+                    if let crate::DatumReference::Model { entity, .. } = &s.plane {
+                        reference(entity);
+                    }
+                }
                 ObjectPayload::Draft(d) => d.faces.iter().for_each(reference),
                 ObjectPayload::Shell(feature) => feature.faces.iter().for_each(reference),
                 ObjectPayload::KeepSolids(feature) => match &feature.selection {

@@ -144,6 +144,12 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRevolveExtent { object, extent } => json!({
             "kind":"set_revolve_extent", "object":object, "extent":turn_json(extent),
         }),
+        EditChange::SetSplit {
+            object,
+            plane,
+            side,
+        } => json!({"kind":"set_split","object":object,
+            "plane":datum_input(*plane),"side":side}),
         EditChange::SetMotion { object, motion } => json!({"kind":"set_motion",
             "object":object,"motion":motion_json(motion)}),
         EditChange::SetCopySource { object, source } => json!({"kind":"set_copy_source",
@@ -356,6 +362,9 @@ fn end_json(end: &ferritecad_document::EndCondition) -> Value {
 fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
     use ferritecad_document::FeatureAddition as F;
     match feature {
+        F::SplitBody { plane, side } => {
+            json!({"kind":"split_body","plane":datum_input(*plane),"side":side})
+        }
         F::MoveBody { motion } => json!({"kind":"move_body","motion":motion_json(motion)}),
         F::CopyBody { source, motion } => json!({"kind":"copy_body","source":source,
             "motion":motion_json(motion)}),

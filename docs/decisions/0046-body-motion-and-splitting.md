@@ -47,3 +47,28 @@ Key the result by operation, resolved input feature and result key, rigid
 matrix, kernel identity, tolerance and naming context. Neither a changed
 parameter nor a change of displayed source can reuse stale geometry.
 Existing operations retain their key and archive encodings.
+
+## Split in model space
+
+Use one non-destructive split against the infinite plane of a datum
+or a named planar face. Its directed normal defines the positive side.
+Classify each solid by its centre of mass. The entire solid lies in a
+single half-space, even if the centre lies in a cavity. Keep all solids
+on the requested side, including islands that the plane missed.
+
+On a 10 mm cube, a plane at Z = 5 mm produced two solids with one
+common cut face. At Z = 10 mm the splitter still reported a modified
+tool face, but only one solid. Require a tool face shared across both
+sides. This accepts a diagonal cut through existing edges and refuses
+a plane that merely touches the part.
+
+For both sides, separate the topology of the positive part. Otherwise
+the two solids would share a face with opposite orientations and only
+one address. Give each cut face a cap name from the Split, the cutting
+reference and the side. Preserve one-to-one names and record divided
+entities as descendants under [ADR 7](0007-generative-topological-naming.md).
+Do not assign ranks to indistinguishable siblings.
+
+A Split stays in one Body. To make separate parts, branch a linked
+copy at the last common feature and keep opposite sides in the two
+histories. Each part can then move independently.

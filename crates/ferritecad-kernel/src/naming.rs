@@ -127,6 +127,8 @@ pub enum NamingOperation {
     Sweep,
     /// A rigid, one-to-one mapping of the preceding result.
     Move,
+    /// Separate solids at an oriented plane.
+    Split,
 }
 
 impl NamingOperation {
@@ -148,6 +150,7 @@ impl NamingOperation {
             Self::Helix => 13,
             Self::Sweep => 14,
             Self::Move => 15,
+            Self::Split => 16,
         }
     }
 
@@ -170,6 +173,7 @@ impl NamingOperation {
             Self::Sweep,
             Self::Helix,
             Self::Move,
+            Self::Split,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

@@ -825,3 +825,60 @@ fn native_motion_rows_share_tree_commands_and_history() {
         assert_eq!(history(&mut w, true), before);
     }
 }
+
+#[test]
+fn native_split_uses_the_standard_tree_and_undo_path() {
+    use ferritecad_document::{
+        DatumPlane, DatumReference, Expression, FeatureAddition, Motion, SplitSide,
+    };
+    use ferritecad_types::{Transform, Vec3};
+    if !native() {
+        return;
+    }
+    let (_root, path, _) = crate::cuts::tests::session_apply::fixture(0);
+    let mut d = Document::open(&path).expect("plate");
+    let body = ferritecad_fixtures::feature_changes::body(&d).expect("body");
+    let plane = ObjectId::new();
+    let split = ObjectId::new();
+    let placement =
+        Transform::from_translation(Vec3::new(0., 0., 5.).expect("offset")).expect("translation");
+    d.write_changes(&[
+        EditChange::AddDatumPlane {
+            object: plane,
+            name: None,
+            plane: DatumPlane::Fixed { placement },
+        },
+        EditChange::AddFeature {
+            object: split,
+            body,
+            name: Some("Section".into()),
+            feature: FeatureAddition::SplitBody {
+                plane: DatumReference::Plane { object: plane },
+                side: SplitSide::Positive,
+            },
+        },
+        EditChange::AddFeature {
+            object: ObjectId::new(),
+            body,
+            name: None,
+            feature: FeatureAddition::MoveBody {
+                motion: Motion::Translate {
+                    x: Expression::constant(10.).expect("offset"),
+                    y: Expression::constant(0.).expect("offset"),
+                    z: Expression::constant(0.).expect("offset"),
+                },
+            },
+        },
+    ])
+    .expect("split then move");
+    d.close().expect("saved");
+    let mut w = Window::new(Drawn::Native, None);
+    w.open(&path);
+    let before = w.picture(&path).expect("trimmed plate");
+    for command in [Command::Rollback, Command::Suppress, Command::Delete] {
+        let after = execute(&mut w, split, command).expect("tree edit");
+        assert!(after.rebuild.all_built());
+        assert_ne!(before.snapshot, after.snapshot);
+        assert_eq!(history(&mut w, true), before);
+    }
+}

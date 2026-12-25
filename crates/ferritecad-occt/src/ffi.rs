@@ -327,6 +327,17 @@ unsafe extern "C" {
         null_shape: *mut i32,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_split(
+        session: *mut RawSession,
+        target: u64,
+        origin: *const f64,
+        normal: *const f64,
+        side: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_transform(
         session: *mut RawSession,
         target: u64,
@@ -1091,6 +1102,34 @@ impl Session {
         };
         interpret(status, &error, "checking every solid in a result")?;
         Ok((count, volume, valid != 0, free != 0, null != 0))
+    }
+
+    pub(crate) fn split(
+        &mut self,
+        target: u64,
+        origin: [f64; 3],
+        normal: [f64; 3],
+        side: i32,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: both triplets, the token and the output storage outlive this synchronous call.
+        let status = unsafe {
+            fc_occt_split(
+                self.raw,
+                target,
+                origin.as_ptr(),
+                normal.as_ptr(),
+                side,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "splitting a body")?;
+        Ok(shape)
     }
 
     pub(crate) fn transform(&mut self, target: u64, rows: &[[f64; 4]; 3]) -> Result<u64> {

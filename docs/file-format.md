@@ -205,6 +205,12 @@ plane references. The result key includes the selected source result ID
 and key, operation kind, transformation matrix, kernel, tolerances and
 naming context.
 
+[`feature.split_body`](split-bodies.md) stores `previous`, an oriented
+`plane` reference and `side` (`both`, `positive` or `negative`). Use the
+predecessor key, retained side, resolved plane origin and normal, kernel
+identity, tolerances and naming context for reuse. A plane or supporting
+result ID contributes to the cut face names.
+
 [`feature.combine`](combine-bodies.md) stores the target predecessor in
 `previous`, an array of distinct Body IDs in `tools`, `operation` and
 `keep_tools`. The target owns this feature. Each `tool_body` dependency

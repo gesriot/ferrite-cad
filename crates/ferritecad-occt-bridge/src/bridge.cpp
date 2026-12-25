@@ -1814,6 +1814,111 @@ FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t s
   });
 }
 
+FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,
+    const double *origin, const double *normal, int side, FcOcctCancelFn cancel,
+    void *cancel_context, uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !origin || !normal || side < -1 || side > 1 || !out_shape)
+      return FC_OCCT_INVALID_INPUT;
+    *out_shape = 0;
+    const auto found = session->shapes.find(target);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    auto &source = found->second;
+    const gp_Pnt point(origin[0], origin[1], origin[2]);
+    const gp_Dir axis(normal[0], normal[1], normal[2]);
+    const auto plane = BRepBuilderAPI_MakeFace(gp_Pln(point, axis)).Face();
+    TopTools_ListOfShape arguments, tools;
+    arguments.Append(source.shape);
+    tools.Append(plane);
+    BRepAlgoAPI_Splitter split;
+    split.SetArguments(arguments);
+    split.SetTools(tools);
+    split.SetNonDestructive(true);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    split.Build(indicator->Start());
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!split.IsDone() || split.HasErrors()) {
+      write_error(error, "could not split the solid with the plane");
+      return FC_OCCT_KERNEL;
+    }
+
+    // The centre of mass of each resulting cell lies in its half-space,
+    // even for a hollow cell or a disconnected island off the cutting plane.
+    TopoDS_Compound halves[2];
+    BRep_Builder builder;
+    for (auto &half : halves) builder.MakeCompound(half);
+    for (TopExp_Explorer it(split.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(it.Current(), props);
+      const bool positive = gp_Vec(point, props.CentreOfMass()).Dot(gp_Vec(axis)) > 0.;
+      builder.Add(halves[positive], it.Current());
+    }
+    TopTools_IndexedMapOfShape members[2];
+    for (int i = 0; i < 2; ++i) TopExp::MapShapes(halves[i], members[i]);
+    // A coplanar touch also reports a modified tool face. Only a shared
+    // boundary of two cells separates material.
+    TopTools_IndexedMapOfShape caps;
+    for (const auto &face : split.Modified(plane)) {
+      if (face.ShapeType() == TopAbs_FACE && members[0].Contains(face) &&
+          members[1].Contains(face)) caps.Add(face);
+    }
+    if (caps.IsEmpty()) {
+      write_error(error, "the plane does not cut through the body");
+      return FC_OCCT_INVALID_INPUT;
+    }
+
+    // The splitter shares topology at the interface. Separate the positive
+    // side when keeping both so each part can own and name its own cut.
+    BRepBuilderAPI_Copy separate;
+    ShapeRecord result;
+    if (side == 0) {
+      separate.Perform(halves[1], false, false);
+      TopoDS_Compound both;
+      builder.MakeCompound(both);
+      builder.Add(both, halves[0]);
+      builder.Add(both, separate.Shape());
+      result.replace_shape(both);
+    } else {
+      result.replace_shape(halves[side > 0]);
+    }
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const auto status = checked_result(result, "Split", true, error);
+    if (status != FC_OCCT_OK) return status;
+    naming_inventory(source);
+    prepare_result(result, {source.shape}, [&] {
+      naming_inventory(result);
+      for (int cap = 1; cap <= caps.Extent(); ++cap) {
+        if (side <= 0) naming_link(result, 0, 0, 6, 2, caps(cap));
+        if (side >= 0) naming_link(result, 0, 1, 6, 2,
+            side == 0 ? separate.ModifiedShape(caps(cap)) : caps(cap));
+      }
+      for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+        const auto &sub = source.sub_shapes[i];
+        const auto kind = naming_kind(sub);
+        auto emit = [&](const TopoDS_Shape &piece, uint64_t relation) {
+          const bool lo = side <= 0 && members[0].Contains(piece);
+          const bool hi = side >= 0 && members[1].Contains(piece);
+          // An edge in the plane can survive on both copies of the cut.
+          if (lo && hi && relation == 0) relation = 1;
+          if (lo) naming_link(result, target, i, kind, relation, piece);
+          if (hi) naming_link(result, target, i, kind, relation,
+              side == 0 ? separate.ModifiedShape(piece) : piece);
+        };
+        const auto before = result.naming_history.size();
+        for (const auto &piece : split.Modified(sub)) emit(piece, 1);
+        if (before == result.naming_history.size()) emit(sub, 0);
+        if (before == result.naming_history.size()) naming_deleted(result, target, i, kind);
+        for (const auto &piece : split.Generated(sub)) emit(piece, 2);
+      }
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const uint64_t id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,
     const double *m, uint64_t *out_shape, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {

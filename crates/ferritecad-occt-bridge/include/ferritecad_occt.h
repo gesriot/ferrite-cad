@@ -229,6 +229,12 @@ FcOcctStatus fc_occt_check_solid_properties(size_t count, double minimum_volume,
 FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t shape,
     FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Split solids with an infinite oriented plane. Side -1 keeps the negative
+ * half, +1 the positive half, and zero both with separate interfaces. */
+FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,
+    const double *origin, const double *normal, int side, FcOcctCancelFn cancel,
+    void *cancel_context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Proper rigid transform, three rows of four doubles. The result owns
  * new geometry and an exact input-to-output sub-shape correspondence. */
 FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,

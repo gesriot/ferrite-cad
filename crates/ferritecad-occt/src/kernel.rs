@@ -1184,6 +1184,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Chamfer) => "chamfer",
             Some(NamingOperation::Fuse) => "add",
             Some(NamingOperation::Common) => "intersect",
+            Some(NamingOperation::Split) => "split",
             Some(NamingOperation::Move) => "move",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
             Some(NamingOperation::Hole) => "hole",
@@ -1435,6 +1436,44 @@ impl GeometryKernel for OcctKernel {
                 Err(error)
             }
         }
+    }
+
+    fn split(
+        &mut self,
+        target: ShapeHandle,
+        plane: &SketchPlane,
+        side: ferritecad_kernel::SplitSide,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        use ferritecad_kernel::SplitSide;
+        context.check_cancelled()?;
+        let raw = self.raw(target)?;
+        let p = plane.origin();
+        let n = plane.normal();
+        let side = match side {
+            SplitSide::Both => 0,
+            SplitSide::Positive => 1,
+            SplitSide::Negative => -1,
+        };
+        let raw = self.session.split(
+            raw,
+            [p.x, p.y, p.z],
+            [n.x, n.y, n.z],
+            side,
+            context.cancel(),
+        )?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Split);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
     }
 
     fn transform(

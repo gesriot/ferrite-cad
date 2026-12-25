@@ -56,6 +56,8 @@ pub enum ObjectKind {
     MoveBody,
     /// A linked body root.
     CopyBody,
+    /// A plane cut with a choice of side.
+    SplitBody,
     KeepSolids,
 }
 
@@ -82,6 +84,7 @@ impl ObjectKind {
             Self::Combine => "feature.combine",
             Self::MoveBody => "feature.move_body",
             Self::CopyBody => "feature.copy_body",
+            Self::SplitBody => "feature.split_body",
             Self::KeepSolids => "feature.keep_solids",
         }
     }
@@ -109,6 +112,7 @@ impl ObjectKind {
             "feature.combine" => Some(Self::Combine),
             "feature.move_body" => Some(Self::MoveBody),
             "feature.copy_body" => Some(Self::CopyBody),
+            "feature.split_body" => Some(Self::SplitBody),
             "feature.keep_solids" => Some(Self::KeepSolids),
             _ => None,
         }
@@ -132,6 +136,7 @@ impl ObjectKind {
                 | Self::Combine
                 | Self::MoveBody
                 | Self::CopyBody
+                | Self::SplitBody
                 | Self::KeepSolids
         )
     }
@@ -158,6 +163,7 @@ impl ObjectKind {
             Self::Combine => "Combine",
             Self::MoveBody => "Move",
             Self::CopyBody => "Copy",
+            Self::SplitBody => "Split",
             Self::KeepSolids => "KeepSolids",
         }
     }
@@ -2018,6 +2024,8 @@ pub enum ObjectPayload {
     MoveBody(crate::MoveBody),
     /// Start a Body with a transformed copy of another result.
     CopyBody(crate::CopyBody),
+    /// Split a solid set at an oriented plane.
+    SplitBody(crate::SplitBody),
     KeepSolids(crate::KeepSolids),
     /// A STEP file and the scene one reading of it produced.
     ImportedStep(ImportedStep),
@@ -2093,6 +2101,7 @@ impl ObjectPayload {
                     }
                 }
             }
+            Self::SplitBody(s) => references.push(s.plane.dependency()),
             Self::Combine(c) => references.extend(c.tools.iter().map(|id| (*id, R::ToolBody))),
         }
         references.extend(
@@ -2130,6 +2139,7 @@ impl ObjectPayload {
             Self::Combine(_) => ObjectKind::Combine.as_str(),
             Self::MoveBody(_) => ObjectKind::MoveBody.as_str(),
             Self::CopyBody(_) => ObjectKind::CopyBody.as_str(),
+            Self::SplitBody(_) => ObjectKind::SplitBody.as_str(),
             Self::KeepSolids(_) => ObjectKind::KeepSolids.as_str(),
             Self::ImportedStep(_) => ObjectKind::ImportedStep.as_str(),
         }
@@ -2179,6 +2189,7 @@ impl ObjectPayload {
             Self::Combine(v) => Envelope::encode(name, v)?,
             Self::MoveBody(v) => Envelope::encode(name, v)?,
             Self::CopyBody(v) => Envelope::encode(name, v)?,
+            Self::SplitBody(v) => Envelope::encode(name, v)?,
             Self::KeepSolids(v) => Envelope::encode(name, v)?,
             Self::ImportedStep(v) => Envelope::encode(name, v)?,
         };
@@ -2227,6 +2238,7 @@ impl ObjectPayload {
             ObjectKind::Combine => Self::Combine(envelope.decode()?),
             ObjectKind::MoveBody => Self::MoveBody(envelope.decode()?),
             ObjectKind::CopyBody => Self::CopyBody(envelope.decode()?),
+            ObjectKind::SplitBody => Self::SplitBody(envelope.decode()?),
             ObjectKind::KeepSolids => Self::KeepSolids(envelope.decode()?),
             ObjectKind::ImportedStep => Self::ImportedStep(envelope.decode()?),
         };
@@ -2315,6 +2327,7 @@ impl ObjectPayload {
             | Self::Combine(_)
             | Self::MoveBody(_)
             | Self::CopyBody(_)
+            | Self::SplitBody(_)
             | Self::KeepSolids(_)
             | Self::ImportedStep(_) => Ok(()),
         }
@@ -2437,6 +2450,9 @@ impl ObjectPayload {
             | Self::CopyBody(crate::CopyBody { motion, .. }) => {
                 crate::datum::validate_inputs(motion.inputs(), self.display_kind())
             }
+            Self::SplitBody(s) => {
+                crate::datum::validate_inputs(vec![(s.plane, crate::EntityKind::Face)], "Split")
+            }
             Self::KeepSolids(keep) => keep.selection.validate(),
         }
     }
@@ -2462,6 +2478,7 @@ impl ObjectPayload {
             Self::Combine(c) => Some(c.previous),
             Self::MoveBody(m) => Some(m.previous),
             Self::CopyBody(_) => None,
+            Self::SplitBody(s) => Some(s.previous),
             Self::KeepSolids(keep) => Some(keep.previous),
             Self::Parameter(_)
             | Self::DatumPlane(_)

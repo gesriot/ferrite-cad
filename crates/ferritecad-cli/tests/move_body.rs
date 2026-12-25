@@ -168,7 +168,7 @@ fn a_move_exposes_original_producers_and_copy_source_is_editable() -> Result<()>
 }
 
 #[test]
-fn imported_scenes_have_no_native_history_to_move_or_copy() -> Result<()> {
+fn imported_scenes_have_no_native_history_to_move_copy_or_split() -> Result<()> {
     if !available() {
         return Ok(());
     }
@@ -191,6 +191,20 @@ fn imported_scenes_have_no_native_history_to_move_or_copy() -> Result<()> {
     let object = Document::open_read_only(&file)?.objects()?[0].id;
     let motion = shift("5 mm")?;
     let mut edits = vec![
+        EditChange::AddFeature {
+            object: id(13),
+            body: object,
+            name: None,
+            feature: FeatureAddition::SplitBody {
+                plane: DatumReference::Plane { object: id(50) },
+                side: SplitSide::Both,
+            },
+        },
+        EditChange::SetSplit {
+            object,
+            plane: DatumReference::Plane { object: id(50) },
+            side: SplitSide::Both,
+        },
         EditChange::AddFeature {
             object: id(13),
             body: object,

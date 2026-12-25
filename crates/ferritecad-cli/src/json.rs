@@ -133,6 +133,7 @@ pub struct Inspection {
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
+    splits: Vec<serde_json::Value>,
     motions: Vec<serde_json::Value>,
     combines: Vec<serde_json::Value>,
     sweeps: Vec<serde_json::Value>,
@@ -829,6 +830,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         fillets: fillet_rows(&document, &source.objects),
         chamfers,
         drafts: draft_rows(&document, &source.objects),
+        splits: split_rows(&source.objects),
         motions: motion_rows(&source.objects),
         combines: combine_rows(&source.objects),
         sweeps: sweep_rows(&source.objects),
@@ -1120,6 +1122,33 @@ pub(super) fn hole_rows(
             )
         })
         .collect()
+}
+
+pub(super) fn split_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|row| {
+            let ferritecad_document::ObjectPayload::SplitBody(s) = &row.payload else {
+                return None;
+            };
+            Some(serde_json::json!({
+                "feature_id": row.id,
+                "name": row.name,
+                "previous_feature_id": s.previous,
+                "plane": datum_input(s.plane),
+                "side": s.side
+            }))
+        })
+        .collect()
+}
+
+pub(super) fn split_label(side: ferritecad_document::SplitSide) -> &'static str {
+    use ferritecad_document::SplitSide;
+    match side {
+        SplitSide::Both => "split, both sides",
+        SplitSide::Positive => "split, positive side",
+        SplitSide::Negative => "split, negative side",
+    }
 }
 
 pub(super) fn motion_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {

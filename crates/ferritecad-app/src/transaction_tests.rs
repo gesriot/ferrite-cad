@@ -47,6 +47,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetSuppressed { .. }
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
+            | EditChange::SetSplit { .. }
             | EditChange::SetMotion { .. }
             | EditChange::SetCopySource { .. }
             | EditChange::SetCombineTools { .. }
@@ -208,6 +209,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetSuppressed { .. }
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
+            | EditChange::SetSplit { .. }
             | EditChange::SetMotion { .. }
             | EditChange::SetCopySource { .. }
             | EditChange::SetCombineTools { .. }
@@ -342,6 +344,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetSuppressed { .. }
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
+                    | EditChange::SetSplit { .. }
                     | EditChange::SetMotion { .. }
                     | EditChange::SetCopySource { .. }
                     | EditChange::SetCombineTools { .. }
@@ -444,6 +447,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetSuppressed { .. }
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
+                    | EditChange::SetSplit { .. }
                     | EditChange::SetMotion { .. }
                     | EditChange::SetCopySource { .. }
                     | EditChange::SetCombineTools { .. }

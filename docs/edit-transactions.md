@@ -170,6 +170,7 @@ or change of shape during the solve rejects the request as a whole.
 | Edit | Inputs and result |
 | --- | --- |
 | [Extrude or Revolve](extrude-and-revolve.md#cli-edits) | `add_body` takes `object`, `feature_object`, optional names and a NewBody feature. `add_feature` adds to the Body's shown result. `set_regions` selects outer boundaries. Operation, direction, axis and end/extent changes retain the feature UUID. |
+| [Split bodies](split-bodies.md) | Append `split_body` to a Body. Change the cutting plane and side with `set_split`. |
 | [Move and copy](move-bodies.md) | Append `move_body` or begin a Body with `copy_body`. Replace placement with `set_motion` and relink a copy with `set_copy_source`. |
 | [Combine](combine-bodies.md) | Append a Boolean with Body IDs in `tools`. Use `set_combine_tools`, `set_operation` and `set_keep_tools` on its feature ID. |
 | [Sweep](sweep-path.md) | Move one `profile` along a `path`. Use `set_sweep_profile`, `set_sweep_path`, `set_reversed` and `set_operation`. |

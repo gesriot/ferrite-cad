@@ -17,6 +17,7 @@
 - [Helix](helix.md)
 - [Combine bodies](combine-bodies.md)
 - [Move and copy bodies](move-bodies.md)
+- [Split bodies](split-bodies.md)
 - [Project edges and vertices](projected-edges.md)
 - [Sweep along a path](sweep-path.md)
 - [Keep pieces of a Body](keep-solids.md)

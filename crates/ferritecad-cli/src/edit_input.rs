@@ -13,6 +13,11 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetSplit {
+        object: ObjectId,
+        plane: PlaneInput,
+        side: ferritecad_document::SplitSide,
+    },
     SetMotion {
         object: ObjectId,
         motion: MotionInput,
@@ -280,6 +285,15 @@ impl Change {
         mut project: impl FnMut(ObjectId, ferritecad_document::Projection) -> Result<SketchGeometry>,
     ) -> Result<EditChange> {
         Ok(match self {
+            Self::SetSplit {
+                object,
+                plane,
+                side,
+            } => EditChange::SetSplit {
+                object,
+                plane: plane.read()?,
+                side,
+            },
             Self::SetMotion { object, motion } => EditChange::SetMotion {
                 object,
                 motion: motion.read()?,
@@ -1002,6 +1016,10 @@ impl End {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Feature {
+    SplitBody {
+        plane: PlaneInput,
+        side: ferritecad_document::SplitSide,
+    },
     MoveBody {
         motion: MotionInput,
     },
@@ -1104,6 +1122,10 @@ impl Feature {
     ) -> Result<ferritecad_document::FeatureAddition> {
         use ferritecad_document::FeatureAddition as F;
         Ok(match self {
+            Self::SplitBody { plane, side } => F::SplitBody {
+                plane: plane.read()?,
+                side,
+            },
             Self::MoveBody { motion } => F::MoveBody {
                 motion: motion.read()?,
             },

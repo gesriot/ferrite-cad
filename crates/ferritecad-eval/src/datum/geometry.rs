@@ -357,6 +357,22 @@ pub(super) fn evaluate(
     .frame(datum)
 }
 
+pub(crate) fn cutting_plane(
+    state: &RebuildResult,
+    object: ObjectId,
+    source: Source,
+    kernel: &mut (impl GeometryKernel + ?Sized),
+    context: &OperationContext,
+) -> Result<SketchPlane> {
+    Inputs {
+        state,
+        object,
+        kernel,
+        context,
+    }
+    .plane(source)
+}
+
 /// Resolve references at their saved history position before cache lookup.
 pub(crate) fn motion(
     state: &RebuildResult,
