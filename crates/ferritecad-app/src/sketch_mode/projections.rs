@@ -3,6 +3,7 @@
 use super::{Draft, Editor, Selection, Source, Tool, geometry};
 use crate::{Hovered, LiveScene, edge_selection::Kind, sessions::Sessions};
 use ferritecad_document::{EditChange, ObjectLabels, Projection, SketchCurve, SketchGeometry};
+use ferritecad_scene::EntityMeaning;
 use ferritecad_types::{ObjectId, StableEntityId as Id};
 use ferritecad_viewport::RenderSnapshot;
 use std::{
@@ -17,7 +18,10 @@ type Read = Arc<OnceLock<Answer>>;
 #[derive(Debug, Default)]
 pub(super) struct Links {
     labels: Arc<ObjectLabels>,
+    /// This sketch and everything built from it.
     blocked: HashSet<ObjectId>,
+    /// Feature to the one before it in the same Body.
+    previous: HashMap<ObjectId, ObjectId>,
     pub(super) recovering: bool,
     missing: HashMap<Id, String>,
     replacing: Option<Id>,
@@ -73,6 +77,9 @@ impl Links {
                 original.has_projections() && !source.built_sketches.contains(&draft.sketch);
             let mut consumers = HashMap::<_, Vec<_>>::new();
             for obj in &source.objects {
+                if let Some(previous) = obj.payload.previous_feature() {
+                    links.previous.insert(obj.id, previous);
+                }
                 for edge in obj.payload.dependencies(obj.id) {
                     consumers.entry(edge.dependency).or_default().push(obj.id);
                 }
@@ -102,12 +109,27 @@ impl Links {
         self.preview = None;
     }
 
+    /// The picture shows each Body after its last feature. When that one is
+    /// built from this sketch, read the entity from the last result that is
+    /// not. A tool Body joined later is outside that history, so its entity
+    /// comes from the feature that made it.
+    fn result(&self, name: &EntityMeaning) -> Option<ObjectId> {
+        if self.blocked.contains(&name.producer) {
+            return None;
+        }
+        let history = |from| std::iter::successors(Some(from), |id| self.previous.get(id).copied());
+        history(name.feature)
+            .find(|id| !self.blocked.contains(id))
+            .filter(|&id| history(id).any(|id| id == name.producer))
+            .or(Some(name.producer))
+    }
+
     fn target<'a, P>(
         &self,
         scene: &'a LiveScene<P>,
         snapshot: &RenderSnapshot,
         hit: Hovered,
-    ) -> Result<(Kind, &'a ferritecad_scene::EntityMeaning), String> {
+    ) -> Result<(Kind, &'a EntityMeaning, ObjectId), String> {
         let (kind, names) = match hit {
             Hovered::Edge(id) => (Kind::Edge, scene.edges.of(id, snapshot)),
             Hovered::Vertex(id) => (Kind::Vertex, scene.vertices.of(id, snapshot)),
@@ -119,20 +141,18 @@ impl Links {
             );
         }
         let name = kind.unique(names)?;
-        if self.blocked.contains(&name.feature) {
-            return Err(format!(
-                "{} depends on this sketch.",
-                self.labels.get(name.feature)
-            ));
-        }
-        Ok((kind, name))
+        let result = self
+            .result(name)
+            .ok_or_else(|| format!("{} depends on this sketch.", self.labels.get(name.producer)))?;
+        Ok((kind, name, result))
     }
 
     fn duplicate(&self, draft: &mut Draft, source: Projection) -> bool {
+        // A later feature moves the result on, but the edge stays the same.
         let Some(curve) = draft.state.curves.iter().find(|c| {
-            c.projection.as_ref().is_some_and(|s| {
-                s.result == source.result && s.entity.meaning == source.entity.meaning
-            })
+            c.projection
+                .as_ref()
+                .is_some_and(|s| s.entity.meaning == source.entity.meaning)
         }) else {
             return false;
         };
@@ -230,11 +250,11 @@ impl Editor {
             return hit;
         }
         self.links.preview = None;
-        let Ok((kind, name)) = self.links.target(scene, snapshot, hit) else {
+        let Ok((kind, name, result)) = self.links.target(scene, snapshot, hit) else {
             return Hovered::Nothing;
         };
         let source = Projection {
-            result: name.feature,
+            result,
             entity: kind.reference(name).reference,
         };
         if let Ok(read) = self.read_links(sessions, ctx, vec![source]) {
@@ -263,14 +283,14 @@ impl Editor {
             .take()
             .filter(|(prior, _)| hit.as_ref().ok() == Some(prior));
         let result = hit.map_err(|e| e.to_string()).and_then(|hit| {
-            let (kind, name) = self.links.target(scene, snapshot, hit)?;
+            let (kind, name, result) = self.links.target(scene, snapshot, hit)?;
             let picked = kind.pick(
                 scene.edit_source.as_ref().map(|s| s.version),
                 self.version,
                 Some(std::slice::from_ref(name)),
             )?;
             Ok(Projection {
-                result: name.feature,
+                result,
                 entity: picked.reference,
             })
         });

@@ -690,3 +690,88 @@ fn fractional_links_support_tangent_ends_concentric_circles_and_point_rules() {
         }
     }
 }
+
+#[test]
+fn a_used_sketch_links_to_the_body_as_it_was_before_it() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("pocket.fcad");
+    let mut doc = base(&path)?;
+    doc.write_changes(&block(10, 0., 20.25, 9.125)?)?;
+    doc.write_changes(&[
+        EditChange::AddSketch {
+            object: id(31),
+            name: None,
+            sketch: ferritecad_fixtures::result_sets::rectangle(id(1), [2., 2.], [17., 8.])?,
+        },
+        EditChange::AddFeature {
+            object: id(13),
+            body: id(10),
+            name: None,
+            feature: extrusion(id(31), SolidOperation::Cut, 1.25)?,
+        },
+    ])?;
+    doc.close()?;
+    // The picture shows the plate with the pocket of this very sketch.
+    let (mut w, mut ui, picture) = shown(&path);
+    ui.press(&mut w, "Project", false);
+    let rim = edge(&picture, |a, b| {
+        a[2] == 0. && b[2] == 0. && a[1] == 2. && b[1] == 2.
+    });
+    assert_eq!(
+        w.creates
+            .sketch
+            .viewport
+            .project_hover(&w.sessions, &ui.ctx, &w.scene, &picture, rim),
+        Hovered::Nothing
+    );
+    let side = edge(&picture, |a, b| {
+        a[2] == 0. && b[2] == 0. && a[1] == 0. && b[1] == 0.
+    });
+    let link = project(&mut w, &mut ui, &picture, side);
+    assert_eq!(link.projection.expect("projected").result, id(12));
+    let request = finish(&mut w, &mut ui);
+    parity(&mut w, request);
+    volume(&w, 20.25 * 10. * 9.125 - 15. * 6. * 1.25);
+    Ok(())
+}
+
+#[test]
+fn a_later_feature_does_not_make_a_projected_edge_new() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("later.fcad");
+    plate(&path, false)?;
+    let mut doc = Document::open(&path)?;
+    let mut kernel = OcctKernel::new()?;
+    let built = ferritecad_eval::rebuild_cold(&doc, &mut kernel, &Default::default())?;
+    // The lower front edge, linked before the bevel and kept by it.
+    let lower = built.topology().features[&id(12)]
+        .topology
+        .entities(SubShapeKind::Edge)
+        .find_map(|e| {
+            let [a, b] = kernel.analytic_edge(e).ok()?.ends;
+            [kernel.vertex_point(a).ok()?, kernel.vertex_point(b).ok()?]
+                .iter()
+                .all(|p| p.y == 10. && p.z == 0.)
+                .then(|| link(&built, 12, e))
+        })
+        .expect("lower edge");
+    built.release_all(&mut kernel);
+    let geometry = line([0., 0.], [23.625, 0.]).geometry;
+    doc.write_changes(&[add(31, 300, lower, geometry, true)])?;
+    doc.close()?;
+    let (mut w, mut ui, picture) = shown(&path);
+    ui.press(&mut w, "Project", false);
+    let hit = front(&picture, 0.);
+    send(&mut w, &ui, &picture, hit);
+    settle(&mut w, &ui);
+    assert!(draft(&w).undo.is_empty());
+    assert_eq!(draft(&w).state.curves.len(), 1);
+    assert_eq!(draft(&w).state.selected, [Selection::Curve(cid(300))]);
+    Ok(())
+}

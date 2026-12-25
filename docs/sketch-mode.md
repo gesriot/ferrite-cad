@@ -87,6 +87,10 @@ edge, a circle or arc parallel to the sketch, or a vertex. A perpendicular
 edge projects to a point, so pick its vertex. Imported STEP geometry and
 operations that depend on the drawing cannot supply a link.
 
+You can also link a sketch that already cuts or extends a Body. The picture
+shows the finished Body, and the link reads the edge from the Body as it was
+before this sketch. An edge that the sketch itself made cannot be picked.
+
 ### Repair a projection
 
 If a feature removes an edge, open **Edit sketch…** and use **Lost projections**
