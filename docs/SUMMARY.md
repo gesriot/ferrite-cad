@@ -85,6 +85,7 @@
   - [45. Measuring between two elements](decisions/0045-measure-between.md)
   - [46. Body motion, linked copies and splitting](decisions/0046-body-motion-and-splitting.md)
   - [47. Sketch corners and mirror](decisions/0047-sketch-corners-and-mirror.md)
+  - [49. Large sketch dimension changes](decisions/0049-large-sketch-dimensions.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)
