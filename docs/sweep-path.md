@@ -7,8 +7,9 @@ about the path.
 
 ## Draw the sketches
 
-1. Draw one region without holes in the profile sketch. Its position
-   matters. A section offset toward a bend travels a shorter distance.
+1. Draw one region in the profile sketch. For a tube, draw one or more
+   closed contours inside the outer one. Leave space between all contours.
+   A section offset toward a bend travels a shorter distance.
 2. In another sketch draw a continuous path of lines, arcs and splines.
    Make guides construction geometry. Use two tangent arcs for a full
    circle. Two lines can meet at a sharp corner. Where either
@@ -56,6 +57,24 @@ each side loses the distance from the path to the inside edge. A run
 between two such turns needs room for both cuts. Move the square 2 mm
 toward negative X to make a smaller frame on the same path (736 mm³).
 
+### Sweep a tube around a 60 × 40 mm frame
+
+1. On XY draw two circles centred at the origin with radii 1 and
+   0.5 mm. Keep both as model curves. Finish the sketch.
+2. On XZ make a rounded rectangle with X from −60 to 0 and Z from
+   −20 to 20 mm. These are the dimensions of the path. Use four
+   10 mm quarter circles, with centres at (−10, ±10) and (−50, ±10).
+   Join the arcs with two 40 mm horizontal lines and two 20 mm
+   vertical lines. The right upright passes through the section centre.
+3. Select the circles' sketch, choose **Sweep…** and pick the rounded
+   path. Choose **New body**, check **Preview** and press **Apply**.
+   The bore follows all four bends. A section cut across an upright
+   shows a 0.5 mm wall.
+
+The centreline length is 120 + 20π mm. Multiply by the section area
+0.75π mm² to get about 430.7874 mm³. The frame has eight outside faces,
+eight inside faces and no end caps.
+
 ## Edit requests
 
 Use a feature like this in [`add_body`](edit-transactions.md).
@@ -100,11 +119,13 @@ dimensions or reordering the curves keeps those names.
 
 Set `FERRITECAD` to the CLI executable. This example starts in XY,
 travels 10 mm along Z and bends through a quarter turn of radius 10 mm.
-The second edit builds the rectangular frame from the same empty file.
+Two more edits build the mitred frame and the tube with rounded corners
+from the same empty file.
 
 ```python
 # PATH_RECIPE
 import json
+from math import pi
 import os
 from pathlib import Path
 import subprocess
@@ -180,5 +201,32 @@ with tempfile.TemporaryDirectory() as work:
     assert rebuilt["feature_results"] == [{"feature_id": uid(6), "solid_count": 1}]
     body, = rebuilt["measurements"]["bodies"]
     assert abs(body["properties"]["volume"] - 800) < 1e-7
-    print("PATH_OK quarter bend, one solid")
+
+    def line(x, y, u, v):
+        return {"kind": "line", "start": point(x, y), "end": point(u, v)}
+
+    def corner(x, y, angle):
+        return {"kind": "arc", "center": point(x, y), "radius": mm(10),
+                "start_angle": {"value": angle, "unit": "deg"},
+                "end_angle": {"value": angle + 90, "unit": "deg"}}
+
+    changes[2] = sketch(3, 1, [
+        {"kind": "circle", "center": point(0, 0), "radius": mm(r)}
+        for r in (1, 0.5)])
+    changes[3] = sketch(4, 2, [
+        line(0, -10, 0, 10), corner(-10, 10, 0),
+        line(-10, 20, -50, 20), corner(-50, 10, 90),
+        line(-60, 10, -60, -10), corner(-50, -10, 180),
+        line(-50, -20, -10, -20), corner(-10, -10, -90)])
+    request.write_text(json.dumps({"request_version": 1, "changes": changes}))
+    tube = root / "tube.fcad"
+    reply = run("edit", start, "--expect-version", version, "--request",
+                request, "--output", tube)
+    assert "error" not in reply, reply
+    rounded = run("rebuild", tube, "--cold")["result"]
+    assert rounded["feature_results"] == [{"feature_id": uid(6), "solid_count": 1}]
+    body, = rounded["measurements"]["bodies"]
+    expected = 0.75 * pi * (120 + 20 * pi)
+    assert abs(body["properties"]["volume"] - expected) <= expected * 1e-7
+    print("PATH_OK quarter bend, mitred frame and hollow rounded frame")
 ```

@@ -56,6 +56,7 @@
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepAlgoAPI_Section.hxx>
 #include <GeomConvert_CurveToAnaCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
@@ -445,14 +446,17 @@ TopoDS_Shape split_for_measurement(ShapeUpgrade_ShapeDivide &divide, const TopoD
 TopoDS_Shape smooth_patches(const TopoDS_Shape &shape) {
   BRepBuilderAPI_Copy copy(shape, true, false);
   auto patches = copy.Shape();
-  // A closed meridian can share a seam with itself. Open it before
-  // splitting at knots or the divider can discard part of the revolution.
+  // Open shared seams before splitting at knots. Otherwise the divider
+  // can lose a patch on a revolution or mis-trim a doubly closed tube
+  // where the circular profile and periodic path both have a seam.
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
     TopLoc_Location location;
     auto surface = BRep_Tool::Surface(TopoDS::Face(it.Current()), location);
     if (auto trim = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface))
       surface = trim->BasisSurface();
-    if (!surface->IsKind(STANDARD_TYPE(Geom_SurfaceOfRevolution))) continue;
+    const bool tube = surface->IsKind(STANDARD_TYPE(Geom_BSplineSurface)) &&
+                      surface->IsUClosed() && surface->IsVClosed();
+    if (!tube && !surface->IsKind(STANDARD_TYPE(Geom_SurfaceOfRevolution))) continue;
     ShapeUpgrade_ShapeDivideClosed seams(patches);
     patches = split_for_measurement(seams, patches);
     break;
@@ -2247,6 +2251,123 @@ FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
     const uint64_t id = session->next_shape++;
     session->shapes.emplace(id, std::move(record));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
+// Keep the side faces and their boundary edges by identity. Each inner
+// wall has material on the other side. On an open path the two caps
+// share those same edges with all walls, including divided Loft rims.
+FcOcctStatus fc_occt_join_walls(FcOcctSession *session, const uint64_t *parts,
+    size_t count, int32_t closed, FcOcctCancelFn cancel, void *cancel_context,
+    uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !parts || count < 2 || !out_shape) return FC_OCCT_INVALID_INPUT;
+    BRep_Builder builder;
+    TopoDS_Solid solid;
+    builder.MakeSolid(solid);
+    TopoDS_Shell shell;
+    builder.MakeShell(shell);
+    TopoDS_Face caps[2];
+    std::vector<const ShapeRecord *> walls;
+    for (size_t i = 0; i < count; ++i) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      const auto it = session->shapes.find(parts[2 * i]);
+      if (it == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+      const auto &part = it->second;
+      walls.push_back(&part);
+      TopoDS_Face ends[2];
+      for (size_t j = 0; j < part.naming_history.size(); j += 6) {
+        const auto *row = part.naming_history.data() + j;
+        if (row[2] == 6 && row[1] < 2 && row[3] == 2)
+          ends[row[1]] = TopoDS::Face(part.sub_shapes.at(row[4]));
+      }
+      TopoDS_Shell sides;
+      builder.MakeShell(sides);
+      for (TopExp_Explorer f(part.shape, TopAbs_FACE); f.More(); f.Next()) {
+        const auto face = TopoDS::Face(f.Current());
+        if (!closed && (face.IsSame(ends[0]) || face.IsSame(ends[1]))) {
+          // Use the outward occurrence, not the builder's history orientation.
+          const int end = face.IsSame(ends[1]);
+          if (!i) caps[end] = face;
+          else {
+            BRepBuilderAPI_MakeFace perforate(caps[end]);
+            auto wire = BRepTools::OuterWire(face);
+            wire.Reverse();
+            perforate.Add(wire);
+            if (!perforate.IsDone()) {
+              write_error(error, "could not add the inner wire to the end face");
+              return FC_OCCT_KERNEL;
+            }
+            caps[end] = perforate.Face();
+          }
+        } else {
+          builder.Add(sides, i ? face.Reversed() : f.Current());
+        }
+      }
+      if (!closed && (ends[0].IsNull() || ends[1].IsNull())) {
+        write_error(error, "a section wall is missing an end face");
+        return FC_OCCT_KERNEL;
+      }
+      if (closed) {
+        sides.Closed(true);
+        builder.Add(solid, sides);
+      } else {
+        // Disjoint end wires alone do not guarantee disjoint walls between
+        // sections. In particular two Loft holes can exchange places.
+        if (i) {
+          BRepAlgoAPI_Section crossing;
+          TopTools_ListOfShape arguments, tools;
+          arguments.Append(shell);
+          tools.Append(sides);
+          crossing.SetArguments(arguments);
+          crossing.SetTools(tools);
+          crossing.SetNonDestructive(true);
+          Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+          crossing.Build(indicator->Start());
+          if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+          if (!crossing.IsDone()) {
+            write_error(error, "could not check for intersections between section walls");
+            return FC_OCCT_KERNEL;
+          }
+          if (TopExp_Explorer(crossing.Shape(), TopAbs_VERTEX).More()) {
+            write_error(error, "the section walls intersect or touch");
+            return FC_OCCT_KERNEL;
+          }
+        }
+        for (TopExp_Explorer f(sides, TopAbs_FACE); f.More(); f.Next())
+          builder.Add(shell, f.Current());
+      }
+    }
+    if (!closed) {
+      for (const auto &cap : caps) builder.Add(shell, cap);
+      shell.Closed(true);
+      builder.Add(solid, shell);
+    }
+
+    ShapeRecord result;
+    result.replace_shape(solid);
+    if (checked_result(result, "hollow section", true, error) != FC_OCCT_OK)
+      return FC_OCCT_KERNEL;
+    prepare_result(result, {}, [&] {
+      naming_inventory(result);
+      for (size_t i = 0; i < count; ++i) {
+        const auto &part = *walls[i];
+        for (size_t j = 0; j < part.naming_history.size(); j += 6) {
+          const auto *row = part.naming_history.data() + j;
+          if (row[2] == 6) continue;
+          const auto index = parts[2 * i + 1] + row[1];
+          if (row[3] == 3) naming_deleted(result, 0, index, row[2]);
+          else naming_link(result, 0, index, row[2], row[3], part.sub_shapes.at(row[4]));
+        }
+      }
+      if (!closed)
+        for (int end = 0; end < 2; ++end) naming_link(result, 0, end, 6, 2, caps[end]);
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
     *out_shape = id;
     return FC_OCCT_OK;
   });

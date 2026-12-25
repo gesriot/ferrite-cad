@@ -179,14 +179,18 @@ impl Candidate<'_> {
         if m.ends_with("result is empty and contains no solid") {
             return "the result would contain no solid".into();
         }
-        if m.contains("gives no profile")
-            || m.contains("has multiple regions")
-            || m.ends_with("has an inner contour")
+        if let Payload::Loft(loft) = &o.payload
+            && m.contains(", the first section has ")
         {
+            for &sketch in &loft.profiles {
+                if let Some((_, counts)) = m.split_once(&format!("sketch {sketch} has ")) {
+                    return format!("{} has {counts}", self.name(sketch));
+                }
+            }
+        }
+        if m.contains("gives no profile") || m.contains("has multiple regions") {
             let why = if m.contains("has multiple regions") {
                 "each region needs its own sketch"
-            } else if m.ends_with("has an inner contour") {
-                "the profile must have no inner contour"
             } else if m.ends_with("a line segment needs two distinct endpoints") {
                 "a line segment needs two distinct endpoints"
             } else if m.contains("does not close") {

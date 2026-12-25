@@ -14,7 +14,7 @@ existing encoding and keys for other kinds. The tool key uses version 1
 of `feature.sweep`, the kernel, tolerance, solved section, resolved path
 frame, directed segments in traversal order, closure and reversal.
 
-Use one region without holes and the solved presentation of the path.
+Use one region and the solved presentation of the path.
 An open drawing can supply a path even when it supplies no region.
 Use every non-construction line, arc and cubic. A spline keeps its fitted
 poles and knots, including any [end tangents](0039-spline-tangent.md).
@@ -139,6 +139,26 @@ monotone projection. Straight neighbours at a turn meet only at their
 mitre. End segments are normal to the path. This conservative band can
 reject a section whose full widths occur at different heights.
 
+## Hollow sections
+
+Carry all loops of the region through the same placement, including a
+start inside a path edge. Project every loop into the clearance interval.
+The extreme coordinates bound the section once. A hole inside the outer
+contour cannot increase the required corner length.
+
+Sweep, Helix and Loft build each boundary with the original solid
+builder. Keep the outer sides and reverse the inner sides. On an open
+run, reuse each outer cap and add the reversed boundary wires of the
+corresponding inner caps. On a closed path, each reversed shell encloses
+a cavity. Validate the assembled solid before publication. A single
+contour goes through the original builder without assembly.
+
+Transfer each wall's history by shape identity with the curve indices
+of its own contour. Keep just one pair of cap roots on open runs.
+Subtracting solids would introduce a second history operation and
+could replace the original wall edges. The solved region already feeds
+the cache key, including every inner contour.
+
 ## Measurement and names
 
 Split a private copy into smooth patches for integration at spline knots,
@@ -148,6 +168,14 @@ A 2 mm square swept along a 10 mm line and a clamped spline gave
 132.6933602450 mm³ with ordinary integration and 132.6933813863 mm³
 after splitting. Integrating the speed of each cubic independently
 gave 132.6933813855 mm³.
+
+A circular section on a periodic spline can have two seams on one
+surface. Open them on the measurement copy before dividing at knots.
+On a four-span loop through (0, 0), (−10, 10), (−20, 0) and (−10, −10),
+splitting directly gave a negative signed volume for a valid solid.
+Opening the seams gave 145.977368776 mm³ for radii 1 and 0.5 mm, matching
+the integrated path length times the annular area. Each wall's two seam
+edges have the same incident face and no distinct stored endpoints.
 
 Use operation tag 14 and the set of Generated witnesses from both
 wires under [ADR 0007](0007-generative-topological-naming.md). Qualify

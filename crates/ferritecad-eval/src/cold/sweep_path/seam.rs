@@ -129,6 +129,6 @@ pub(super) fn interior(
     Ok(Some((
         hit.index,
         flip,
-        Profile::new(placed, profile.outer().clone(), vec![])?,
+        Profile::new(placed, profile.outer().clone(), profile.inner().to_vec())?,
     )))
 }

@@ -72,6 +72,8 @@ def main():
     compare(root, "projected-edges", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "datum-planes", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "normal-sections", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "hollow-sections", ("case",),
+            ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "sweep-path", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "shell", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "pattern", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))

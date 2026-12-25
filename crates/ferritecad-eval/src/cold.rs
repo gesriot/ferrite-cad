@@ -1470,11 +1470,6 @@ fn section_profile<'a>(
              each {kind} profile needs its own sketch"
         )));
     }
-    if !profile.inner().is_empty() {
-        return Err(CadError::input(format!(
-            "{kind} {id} sketch {sketch} has an inner contour"
-        )));
-    }
     Ok(profile)
 }
 
@@ -1487,6 +1482,7 @@ fn loft_request(
 ) -> Result<ferritecad_kernel::LoftRequest> {
     let mut profiles = Vec::with_capacity(loft.profiles.len());
     let mut centres = Vec::with_capacity(loft.profiles.len());
+    let mut holes = None;
     let mut previous: Option<(ObjectId, SketchPlane)> = None;
     for &sketch in &loft.profiles {
         let ObjectPayload::Sketch(drawing) = &objects[&sketch].payload else {
@@ -1495,6 +1491,14 @@ fn loft_request(
             )));
         };
         let profile = section_profile("Loft", id, sketch, state)?;
+        let count = profile.inner().len();
+        let first = *holes.get_or_insert(count);
+        if first != count {
+            return Err(CadError::input(format!(
+                "Loft {id} sketch {sketch} has {count} inner {}, the first section has {first}",
+                if count == 1 { "contour" } else { "contours" }
+            )));
+        }
         let plane = *profile.plane();
         if let Some((other, from)) = previous {
             let a = from.origin();

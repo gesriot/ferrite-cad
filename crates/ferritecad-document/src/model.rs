@@ -1270,7 +1270,7 @@ pub struct Loft {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sweep {
-    /// Sketch with one region without holes.
+    /// Sketch with one region, optionally with holes.
     pub profile: ObjectId,
     /// Sketch whose non-construction curves form the path.
     pub path: ObjectId,

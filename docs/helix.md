@@ -23,7 +23,10 @@ the form open for correction.
 
 ## Section and axis
 
-Draw one region without holes. The sketch plane contains the axis.
+Draw one region. For a hollow spring, draw two concentric circles
+on the same side of the axis. The inner circle defines the bore.
+You can also draw several separate holes inside the outer contour.
+The sketch plane contains the axis.
 Choose `"sketch_x"`, `"sketch_y"` or `{"line":"<curve UUID>"}`. A line
 runs from its saved start to its end, as for [Revolve](extrude-and-revolve.md).
 Use a construction line to keep it out of the section.

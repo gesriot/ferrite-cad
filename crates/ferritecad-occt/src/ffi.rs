@@ -448,6 +448,17 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_join_walls(
+        session: *mut RawSession,
+        parts: *const u64,
+        count: usize,
+        closed: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
     fn fc_occt_loft(
         session: *mut RawSession,
         planes: *const Plane,
@@ -1356,6 +1367,32 @@ impl Session {
             )
         };
         interpret(status, &error, "building a Sweep")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn join_walls(
+        &mut self,
+        parts: &[[u64; 2]],
+        closed: bool,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: one handle and one history offset per part. All parts,
+        // the slice and the token remain live until the call returns.
+        let status = unsafe {
+            fc_occt_join_walls(
+                self.raw,
+                parts.as_flattened().as_ptr(),
+                parts.len(),
+                i32::from(closed),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "joining the section walls")?;
         Ok(shape)
     }
 

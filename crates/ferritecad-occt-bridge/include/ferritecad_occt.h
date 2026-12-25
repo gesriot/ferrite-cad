@@ -343,6 +343,12 @@ FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
     FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape,
     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Pairs of shape ID and first curve index, outer wall first. Only a
+ * closed Sweep has no end caps. The caller retains all input shapes. */
+FcOcctStatus fc_occt_join_walls(FcOcctSession *session, const uint64_t *parts,
+    size_t count, int32_t closed, FcOcctCancelFn cancel, void *cancel_context,
+    uint64_t *out_shape, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
 /* Turn the same planar region accepted by extrude about an in-plane model-space axis.
  * angle is in (0, 2*pi], and 2*pi is the full turn with no caps. */
 FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,

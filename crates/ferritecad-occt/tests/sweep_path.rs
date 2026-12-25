@@ -417,48 +417,21 @@ fn straight_rail_on_a_named_face_matches_extrusion() -> Result<()> {
     Ok(())
 }
 
-fn periodic() -> SketchCurve {
-    let points = [(0., 0.), (-10., 10.), (-20., 0.), (-10., -10.)]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (x, y))| SplinePoint {
-            id: curve(70 + i),
-            at: Point2 { x, y },
-        })
-        .collect();
-    SketchCurve {
-        projection: None,
-        id: curve(20),
-        construction: false,
-        geometry: SketchGeometry::Spline {
-            points,
-            closed: true,
-        },
-    }
-}
-
+#[path = "support/periodic.rs"]
+mod periodic;
 #[test]
 fn periodic_path_and_round_rail() -> Result<()> {
     if !available() {
         return Ok(());
     }
     let mut k = OcctKernel::new()?;
-    // Four equal chords. The first cubic has control points
-    // (0,0), (0,5), (-5,10), (-10,10). All quarters have equal length.
-    let n = 16384;
-    let quarter_length = (0..n)
-        .map(|i| {
-            let t = (i as f64 + 0.5) / n as f64;
-            (15. * t * (2. - t)).hypot(15. * (1. - t * t))
-        })
-        .sum::<f64>()
-        / n as f64;
+    let quarter_length = periodic::quarter_length();
     for reverse in [false, true] {
         let tmp = tempfile::tempdir()?;
         let mut doc = base(
             &tmp.path().join("seal.fcad"),
             square(0.)?,
-            chain(vec![periodic()]),
+            chain(vec![periodic::periodic()]),
             Transform::IDENTITY,
         )?;
         doc.write_changes(&[sweep(SolidOperation::NewBody, reverse)])?;

@@ -29,12 +29,11 @@ pub(super) fn request(
             name(s.profile)
         ))
     })?;
-    if profile.regions().len() != 1 || !profile.inner().is_empty() {
+    if profile.regions().len() != 1 {
         return Err(CadError::input(format!(
-            "{} has {} regions and {} inner contours, Sweep needs 1 region without holes",
+            "{} has {} regions, Sweep needs 1 region",
             name(s.profile),
-            profile.regions().len(),
-            profile.inner().len()
+            profile.regions().len()
         )));
     }
     let drawing = &state.presentations[&s.path];

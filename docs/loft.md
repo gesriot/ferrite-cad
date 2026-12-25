@@ -24,10 +24,17 @@ the same. A refusal leaves the list open for correction.
 
 ## Choose the sections
 
-Use 2 to 100 distinct sketches. Each sketch must supply one closed
-outer contour without holes. Points and construction geometry do not
-contribute to the contour. Make stray lines construction geometry.
-Move separate regions into separate sketches.
+Use 2 to 100 distinct sketches. Each sketch must supply one region.
+Points and construction geometry do not contribute to the contour.
+Make stray lines construction geometry. Move separate regions into
+separate sketches.
+
+For a hollow Loft, draw the same number of holes in every section.
+Loft pairs the first hole with the first, the second with the second,
+and so on. The earliest saved curve of each hole determines its order.
+For example, draw the left hole first on both ends of a two-channel
+duct. Reversing that order can make the passages intersect. A hole can
+change shape along the duct, including from a square to a circle.
 
 List sketches in the order the solid should pass through them. The
 solid must not turn back: the sections before and after each

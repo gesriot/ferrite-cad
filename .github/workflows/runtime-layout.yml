@@ -436,7 +436,7 @@ jobs:
           import os, shutil
           from pathlib import Path
           for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix", "sweep-path", "combine", "projected-edges",
-                         "datum-planes", "normal-sections",
+                         "datum-planes", "normal-sections", "hollow-sections",
                          "variable-fillet", "shell-offset", "sketch-splines"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-0-${{ matrix.name }}.tsv")
@@ -459,7 +459,7 @@ jobs:
           import os, shutil
           from pathlib import Path
           for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix", "sweep-path", "combine", "projected-edges",
-                         "datum-planes", "normal-sections",
+                         "datum-planes", "normal-sections", "hollow-sections",
                          "variable-fillet", "shell-offset", "sketch-splines", "sketch-arcs"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-1-${{ matrix.name }}.tsv")
@@ -479,6 +479,7 @@ jobs:
             loft-*-${{ matrix.name }}.tsv
             helix-*-${{ matrix.name }}.tsv
             combine-*-${{ matrix.name }}.tsv
+            hollow-sections-*-${{ matrix.name }}.tsv
             normal-sections-*-${{ matrix.name }}.tsv
             datum-planes-*-${{ matrix.name }}.tsv
             projected-edges-*-${{ matrix.name }}.tsv
