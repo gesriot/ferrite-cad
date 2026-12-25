@@ -3450,9 +3450,12 @@ fn build_pipeline(
         ghost: (!with_identities).then(|| {
             let mut colour = targets[0].clone().expect("window colour");
             colour.write_mask = wgpu::ColorWrites::empty();
+            // Before either half is moved away, the copy can occupy exactly
+            // this surface. Apply the same bias to both passes so a different
+            // triangulation cannot punch holes in the tint.
             let depth = build(
                 wgpu::CompareFunction::Less,
-                Default::default(),
+                CAP_BIAS,
                 &[Some(colour.clone())],
             );
             colour.write_mask = wgpu::ColorWrites::ALL;
@@ -3466,11 +3469,7 @@ fn build_pipeline(
             });
             [
                 depth,
-                build(
-                    wgpu::CompareFunction::Equal,
-                    Default::default(),
-                    &[Some(colour)],
-                ),
+                build(wgpu::CompareFunction::Equal, CAP_BIAS, &[Some(colour)]),
             ]
         }),
     }

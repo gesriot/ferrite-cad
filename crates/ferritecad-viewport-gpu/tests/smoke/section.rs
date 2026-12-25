@@ -361,3 +361,53 @@ fn a_discarded_half_tints_only_the_window_and_never_owns_a_pick() {
         .expect("remove");
     assert_eq!(colour(&mut renderer, &preview), original);
 }
+
+#[test]
+fn an_overlapping_copy_does_not_hide_triangles_of_a_discarded_side() {
+    let mut renderer = renderer_or_skip!();
+    let mut cube = || {
+        setup(
+            &mut renderer,
+            &[solid(&[([0.; 3], 10.)], false)],
+            &[(0, Transform::IDENTITY)],
+        )
+    };
+    let (input, mut camera) = cube();
+    let (mut preview, _) = cube();
+    camera.look_from(StandardView::Isometric);
+    camera.set_projection(Projection::Perspective);
+    let draw = |r: &mut Renderer, p: &ferritecad_viewport_gpu::PreparedSnapshot| {
+        r.draw_window_image(
+            p,
+            &camera,
+            Marked::Nothing,
+            Hovered::Nothing,
+            &Visibility::default(),
+            (640, 640),
+            PixelRect::new(0, 0, 640, 640),
+        )
+        .expect("draw")
+    };
+    let original = draw(&mut renderer, &preview);
+    renderer
+        .set_ghost(&mut preview, &input, Some((0, XY.flipped())))
+        .expect("upper half");
+    let shown = draw(&mut renderer, &preview);
+    for i in -8..=8 {
+        let along = f64::from(i);
+        for j in 1..=8 {
+            let z = f64::from(j);
+            for point in [[10., along, z], [along, -10., z]] {
+                let [x, y] = camera
+                    .project_point(point)
+                    .expect("visible")
+                    .map(|a| a as u32);
+                assert_ne!(
+                    shown.colour_at(x, y),
+                    original.colour_at(x, y),
+                    "untinted sample at {point:?}"
+                );
+            }
+        }
+    }
+}
