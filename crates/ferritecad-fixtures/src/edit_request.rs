@@ -4,8 +4,31 @@ use serde_json::{Value, json};
 
 /// Encode a test's domain changes at the CLI boundary, with explicit units.
 pub fn edit_request_json(changes: &[EditChange]) -> Value {
-    let changes: Vec<_> = changes.iter().map(change_json).collect();
-    json!({"request_version":1, "changes":changes})
+    let mut encoded = Vec::with_capacity(changes.len());
+    for change in changes {
+        encoded.push(change_json(change));
+        // Radius inputs take a number and a unit. Bind a shared fillet
+        // parameter in the same transaction, once the rule has an ID.
+        let (object, rules) = match change {
+            EditChange::AddSketch { object, sketch, .. } => (object, sketch.constraints.as_slice()),
+            EditChange::AddConstraint { sketch, constraint } => {
+                (sketch, std::slice::from_ref(constraint))
+            }
+            _ => continue,
+        };
+        for rule in rules {
+            if let ferritecad_document::SketchConstraintRule::Radius { radius, .. } = &rule.rule
+                && radius.source != radius.value().to_string()
+            {
+                encoded.push(json!({
+                    "kind":"set_expression", "object":object,
+                    "slot":ferritecad_document::ExpressionSlot::Radius { constraint: rule.id },
+                    "expression":radius.source,
+                }));
+            }
+        }
+    }
+    json!({"request_version":1, "changes":encoded})
 }
 
 fn change_json(change: &EditChange) -> Value {
@@ -75,11 +98,11 @@ fn change_json(change: &EditChange) -> Value {
                 .constraints
                 .iter()
                 .map(|constraint| {
-                    let encoded = edit_request_json(&[EditChange::AddConstraint {
+                    change_json(&EditChange::AddConstraint {
                         sketch: *object,
                         constraint: constraint.clone(),
-                    }]);
-                    encoded["changes"][0]["constraint"].clone()
+                    })["constraint"]
+                        .clone()
                 })
                 .collect();
             json!({
