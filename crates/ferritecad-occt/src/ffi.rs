@@ -1917,6 +1917,8 @@ impl Session {
                 radians: out.value,
                 rays: out.rays,
             }),
+            5 => Some(Relation::AxisPlane(out.value)),
+            6 => Some(Relation::AxisLine(out.value)),
             _ => return Err(CadError::kernel("unknown support relation")),
         };
         Ok(Between {

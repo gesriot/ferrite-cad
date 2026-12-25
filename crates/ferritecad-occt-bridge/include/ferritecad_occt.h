@@ -524,7 +524,10 @@ typedef struct {
   int32_t kind;
 } FcOcctElement;
 
-enum { FC_OCCT_PLANES = 1, FC_OCCT_LINES = 2, FC_OCCT_AXES = 3, FC_OCCT_ANGLE = 4 };
+enum {
+  FC_OCCT_PLANES = 1, FC_OCCT_LINES = 2, FC_OCCT_AXES = 3, FC_OCCT_ANGLE = 4,
+  FC_OCCT_AXIS_PLANE = 5, FC_OCCT_AXIS_LINE = 6
+};
 typedef struct {
   double distance, points[2][3], value, rays[2][3];
   int32_t relation;
