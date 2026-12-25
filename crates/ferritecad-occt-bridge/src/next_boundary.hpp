@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include "ferritecad_occt.h"
+#include "face_plane.hpp"
 
 namespace next_boundary {
 
@@ -55,15 +56,12 @@ inline FcOcctStatus check_patch(const TopoDS_Face &face, const gp_Dir &direction
   const BRepAdaptor_Surface surface(face);
   const char *unsupported = nullptr;
   bool forward = false;
-  switch (surface.GetType()) {
-  case GeomAbs_Plane: {
-    const auto plane = surface.Plane();
-    gp_Dir normal = plane.Axis().Direction();
-    if (!plane.Direct()) normal.Reverse();
+  if (const auto plane = ferritecad::face_plane(surface)) {
+    gp_Dir normal = plane->Axis().Direction();
+    if (!plane->Direct()) normal.Reverse();
     if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
     forward = normal.IsNormal(direction, Precision::Angular()) || normal.Dot(direction) > 0.;
-    break;
-  }
+  } else switch (surface.GetType()) {
   case GeomAbs_Cylinder: forward = forward_quadric(surface.Cylinder(), face, direction); break;
   case GeomAbs_Sphere: forward = forward_quadric(surface.Sphere(), face, direction); break;
   case GeomAbs_Cone: forward = forward_quadric(surface.Cone(), face, direction); break;

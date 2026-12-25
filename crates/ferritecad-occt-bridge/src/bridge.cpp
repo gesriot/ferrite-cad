@@ -13,6 +13,7 @@
 #include "step_identity.hpp"
 #include "step_document.hpp"
 #include "step_writer.hpp"
+#include "face_plane.hpp"
 #include "next_boundary.hpp"
 #include "spline_mesh.hpp"
 #include "mitres.hpp"
@@ -1990,7 +1991,7 @@ FcOcctStatus fc_occt_extrude_to_face(FcOcctSession *session, const FcOcctPlane *
         if (it.Current().IsSame(sub)) { face = TopoDS::Face(it.Current()); break; }
       if (face.IsNull()) return FC_OCCT_UNKNOWN_HANDLE;
       if (!i) first = face;
-      else if (BRepAdaptor_Surface(first).GetType() == GeomAbs_Plane) {
+      else if (ferritecad::face_plane(BRepAdaptor_Surface(first))) {
         double p[6];
         const auto status = fc_occt_support_plane(session, shape, ids, count,
                                                   linear, angular, p, error);
@@ -2010,6 +2011,11 @@ FcOcctStatus fc_occt_extrude_to_face(FcOcctSession *session, const FcOcctPlane *
     if (first.Orientation() != TopAbs_FORWARD && first.Orientation() != TopAbs_REVERSED)
       return FC_OCCT_INVALID_INPUT;
     Handle(Geom_Surface) surface = BRep_Tool::Surface(first);
+    // A planar spline has finite parameter bounds. Up to face uses the
+    // untrimmed support even beyond the original control net.
+    const BRepAdaptor_Surface basis(first);
+    if (basis.GetType() != GeomAbs_Plane)
+      if (const auto flat = ferritecad::face_plane(basis)) surface = new Geom_Plane(*flat);
     if (offset != 0.) {
       Handle(Geom_OffsetSurface) shifted = new Geom_OffsetSurface(surface,
           first.Orientation() == TopAbs_REVERSED ? -offset : offset);
@@ -2718,8 +2724,8 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       out->area = props.Mass();
       const BRepAdaptor_Surface surface(TopoDS::Face(part));
       const char *label = "other";
-      switch (surface.GetType()) {
-      case GeomAbs_Plane: label = "plane"; break;
+      if (ferritecad::face_plane(surface)) label = "plane";
+      else switch (surface.GetType()) {
       case GeomAbs_Cylinder:
         label = "cylinder";
         out->radius = surface.Cylinder().Radius();
@@ -2800,10 +2806,8 @@ FcOcctStatus fc_occt_face_surface(FcOcctSession *session, uint64_t shape,
     // over, which is exactly the difference this call exists to report.
     const BRepAdaptor_Surface adaptor(TopoDS::Face(sub));
     *out_radius = 0.0;
-    switch (adaptor.GetType()) {
-    case GeomAbs_Plane:
-      *out_kind = FC_OCCT_SURFACE_PLANE;
-      break;
+    if (ferritecad::face_plane(adaptor)) *out_kind = FC_OCCT_SURFACE_PLANE;
+    else switch (adaptor.GetType()) {
     case GeomAbs_Cylinder:
       *out_kind = FC_OCCT_SURFACE_CYLINDER;
       *out_radius = adaptor.Cylinder().Radius();
@@ -2882,7 +2886,7 @@ FcOcctStatus fc_occt_face_plane(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_KERNEL;
     }
     const BRepAdaptor_Surface adaptor(planar);
-    const gp_Pln plane = adaptor.Plane();
+    const gp_Pln plane = ferritecad::face_plane(adaptor).value();
     GProp_GProps properties;
     BRepGProp::SurfaceProperties(planar, properties);
     // Face orientation is topological. Its centre of mass can lie in a hole
@@ -3816,6 +3820,31 @@ FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept
   });
 }
 
+// DraftAngle only accepts elementary supports. Its neighbouring faces
+// also take part in recomputing the intersections. Work on a topology copy
+// and keep the source indices for history, even on an unchanged edge.
+static const ShapeRecord &draft_input(const ShapeRecord &source, ShapeRecord &copy) {
+  std::vector<std::pair<TopoDS_Face, gp_Pln>> planes;
+  for (TopExp_Explorer it(source.shape, TopAbs_FACE); it.More(); it.Next()) {
+    const auto face = TopoDS::Face(it.Current());
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() == GeomAbs_Plane) continue;
+    if (const auto plane = ferritecad::face_plane(surface)) planes.emplace_back(face, *plane);
+  }
+  if (planes.empty()) return source;
+  BRepBuilderAPI_Copy duplicate(source.shape, false);
+  copy.replace_shape(duplicate.Shape());
+  for (const auto &sub : source.sub_shapes) copy.remember(duplicate.ModifiedShape(sub));
+  BRep_Builder builder;
+  for (const auto &[original, plane] : planes) {
+    const auto face = TopoDS::Face(duplicate.ModifiedShape(original));
+    builder.UpdateFace(face, new Geom_Plane(plane), TopLoc_Location(), BRep_Tool::Tolerance(face));
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next())
+      BRepLib::BuildPCurveForEdgeOnPlane(TopoDS::Edge(e.Current()), face);
+  }
+  return copy;
+}
+
 FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
                            const uint64_t *faces, size_t count, const FcOcctPlane *plane,
                            int32_t reversed, double angle, FcOcctCancelFn cancel,
@@ -3840,11 +3869,13 @@ FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
     const gp_Dir normal(plane->normal[0], plane->normal[1], plane->normal[2]);
     const gp_Pln neutral(origin, normal);
     const gp_Dir pull = reversed ? normal.Reversed() : normal;
-    BRepOffsetAPI_DraftAngle maker(source.shape);
+    ShapeRecord copy;
+    const auto &input = draft_input(source, copy);
+    BRepOffsetAPI_DraftAngle maker(input.shape);
     auto failure = [&]() {
       const auto &problem = maker.ProblematicShape();
       if (!problem.IsNull() && problem.ShapeType() == TopAbs_FACE) {
-        const int index = source.sub_shape_ids.FindIndex(problem);
+        const int index = input.sub_shape_ids.FindIndex(problem);
         if (index > 0) *out_problem_face = static_cast<uint64_t>(index - 1);
       }
       const char *message = "the draft builder failed";
@@ -3860,11 +3891,11 @@ FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
     for (size_t i = 0; i < count; ++i) {
       if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
       const auto index = faces[i];
-      if (index >= source.sub_shapes.size() || source.sub_shapes[index].ShapeType() != TopAbs_FACE) {
+      if (index >= input.sub_shapes.size() || input.sub_shapes[index].ShapeType() != TopAbs_FACE) {
         write_error(out_error, "the selected handle is not a face of the input shape");
         return FC_OCCT_INVALID_INPUT;
       }
-      maker.Add(TopoDS::Face(source.sub_shapes[index]), pull, angle, neutral);
+      maker.Add(TopoDS::Face(input.sub_shapes[index]), pull, angle, neutral);
       if (!maker.AddDone()) return failure();
     }
     maker.Build();
@@ -3874,9 +3905,9 @@ FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
     result.replace_shape(maker.Shape());
     if (checked_result(result, "draft", true, out_error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
     const double removed = input_volume(source, session->input_integral) - result.properties->volume;
-    prepare_result(result, {source.shape}, [&] {
+    prepare_result(result, {input.shape}, [&] {
       naming_inventory(result);
-      naming_operation(result, maker, shape, source);
+      naming_operation(result, maker, shape, input);
     });
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
     const auto id = session->next_shape++;

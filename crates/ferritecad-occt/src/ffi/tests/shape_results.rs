@@ -5,6 +5,7 @@ use ferritecad_kernel::{
 };
 
 unsafe extern "C" {
+    fn fc_test_planar_patch(lift: f64) -> i32;
     fn fc_test_closed_wall_offset(shells: i32, outward: i32, original: f64, offset: f64) -> i32;
     fn fc_test_shell_boundary(
         session: *const RawSession,
@@ -308,5 +309,13 @@ fn one_solid_has_two_boundaries_only_when_closed_and_the_void_is_outside() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn every_pole_must_be_within_one_billionth_of_a_millimetre() {
+    for (lift, expected) in [(0.99e-9, 1), (1e-9, 1), (1.01e-9, 0), (1e-6, 0)] {
+        // SAFETY: the test passes a finite scalar and retains no native handles.
+        assert_eq!(unsafe { fc_test_planar_patch(lift) }, expected, "{lift}");
     }
 }

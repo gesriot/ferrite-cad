@@ -49,6 +49,11 @@ of about 4666.67 mm³. The smooth result has six faces and a volume of
 about 3733.33 mm³. With just two aligned squares both modes give the
 same truncated pyramid.
 
+A flat side can support a sketch, a datum plane, Draft or Up to face
+even when the kernel stores it as a spline. All control points must
+lie within 1e-9 mm of the plane. Details identifies the surface as a
+plane. A twisted side with straight edges can still be curved.
+
 ## Twist and starting vertices
 
 The kernel aligns the wires and can split edges to match different
