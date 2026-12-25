@@ -97,6 +97,8 @@ pub(crate) fn validate(document: &Document) -> Result<ValidationReport> {
                 by_id.get(&id).map(|o| &o.payload),
                 Some(ObjectPayload::Combine(c)) if c.tools.contains(&tool)
             )
+            && !matches!(by_id.get(&id).map(|o| &o.payload),
+                Some(ObjectPayload::CopyBody(c)) if c.source == crate::CopySource::Body(tool))
         {
             report.error(
                 "combine.extra-tool",
@@ -488,6 +490,98 @@ fn check_semantic_references(
                 report,
             );
         }
+        ObjectPayload::MoveBody(crate::MoveBody { motion, .. })
+        | ObjectPayload::CopyBody(crate::CopyBody { motion, .. }) => {
+            if let ObjectPayload::CopyBody(c) = &object.payload {
+                match c.source {
+                    crate::CopySource::Body(id) => require(
+                        id,
+                        DependencyRole::ToolBody,
+                        ObjectKind::Body,
+                        "Copy",
+                        report,
+                    ),
+                    crate::CopySource::Feature(id) => {
+                        if !by_id
+                            .get(&id)
+                            .and_then(|o| o.payload.kind())
+                            .is_some_and(ObjectKind::is_feature)
+                            || !edges.contains(&(object.id, id, DependencyRole::Support))
+                        {
+                            report.error(
+                                "copy.source",
+                                Some(object.id),
+                                "Copy requires a feature result".to_owned(),
+                            );
+                        }
+                    }
+                }
+            } else {
+                check_sweep_predecessor(
+                    object,
+                    crate::SolidOperation::Cut,
+                    object.payload.previous_feature(),
+                    by_id,
+                    edges,
+                    report,
+                );
+            }
+            for (source, _) in motion.inputs() {
+                let (id, role) = source.dependency();
+                match role {
+                    DependencyRole::Plane => {
+                        require(id, role, ObjectKind::DatumPlane, "Motion", report)
+                    }
+                    DependencyRole::Profile => {
+                        require(id, role, ObjectKind::Sketch, "Motion", report)
+                    }
+                    _ => {
+                        if !by_id
+                            .get(&id)
+                            .and_then(|o| o.payload.kind())
+                            .is_some_and(ObjectKind::is_feature)
+                            || !edges.contains(&(object.id, id, role))
+                        {
+                            report.error(
+                                "reference.invalid-support",
+                                Some(object.id),
+                                format!("Motion needs a feature result at {id}"),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        ObjectPayload::SplitBody(s) => {
+            check_sweep_predecessor(
+                object,
+                crate::SolidOperation::Cut,
+                Some(s.previous),
+                by_id,
+                edges,
+                report,
+            );
+            let (id, role) = s.plane.dependency();
+            match s.plane {
+                crate::DatumReference::Plane { .. } => {
+                    require(id, role, ObjectKind::DatumPlane, "Split", report)
+                }
+                _ => {
+                    if !by_id
+                        .get(&id)
+                        .and_then(|o| o.payload.kind())
+                        .is_some_and(ObjectKind::is_feature)
+                        || !edges.contains(&(object.id, id, role))
+                    {
+                        report.error(
+                            "reference.invalid-support",
+                            Some(object.id),
+                            format!("Split needs a planar face at {id}"),
+                        );
+                    }
+                }
+            }
+        }
         ObjectPayload::Combine(c) => {
             check_sweep_predecessor(object, c.operation, Some(c.previous), by_id, edges, report);
             for &tool in &c.tools {
@@ -671,10 +765,13 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
+            | ObjectPayload::MoveBody(_)
+            | ObjectPayload::CopyBody(_)
             | ObjectPayload::Combine(_)
             | ObjectPayload::Pattern(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
+            | ObjectPayload::SplitBody(_)
             | ObjectPayload::KeepSolids(_) => {
                 if let Some(previous) = object.payload.previous_feature() {
                     consumers.entry(previous).or_default().push(object.id);
@@ -739,10 +836,13 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
+            | ObjectPayload::MoveBody(_)
+            | ObjectPayload::CopyBody(_)
             | ObjectPayload::Combine(_)
             | ObjectPayload::Pattern(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
+            | ObjectPayload::SplitBody(_)
             | ObjectPayload::KeepSolids(_) => Some((object.id, object.payload.previous_feature())),
             _ => None,
         })

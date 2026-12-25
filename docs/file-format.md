@@ -38,7 +38,7 @@ The common envelope has an optional boolean `suppressed`. Absence means false; w
 `suppressed: true` for a suppressed history feature and omit it otherwise. The existing payload
 hash covers the complete envelope including this flag. A present flag on any non-feature kind
 is an `input` error during opening, even when false. Null is not a boolean. No separate flag is
-stored in Extrude, Revolve, Fillet, Chamfer, Shell, Pattern, Hole, Draft, Loft, Helix, Sweep, Combine or KeepSolids payloads.
+stored in Extrude, Revolve, Fillet, Chamfer, Shell, Pattern, Hole, Draft, Loft, Helix, Sweep, Move, Copy, Combine or KeepSolids payloads.
 
 Removing history entries rewrites retained `previous` fields, `predecessor` rows and Body tips
 in the same transaction. A Body with no remaining features stores `tip_feature: None`; it is
@@ -197,6 +197,19 @@ document tolerance, ordered evaluated profiles and `ruled`. NewBody uses
 the tool directly. The common boolean key adds the operation, predecessor
 ID and predecessor key. Names also depend on the feature and section
 plane IDs. The envelope and all earlier payloads are unchanged.
+
+[`feature.move_body`](move-bodies.md) stores `previous` and a rigid `motion`.
+`feature.copy_body` stores a `source` Body or feature and the same motion.
+The three definitions hold model-axis lengths, a line and angle, or two
+plane references. The result key includes the selected source result ID
+and key, operation kind, transformation matrix, kernel, tolerances and
+naming context.
+
+[`feature.split_body`](split-bodies.md) stores `previous`, an oriented
+`plane` reference and `side` (`both`, `positive` or `negative`). Use the
+predecessor key, retained side, resolved plane origin and normal, kernel
+identity, tolerances and naming context for reuse. A plane or supporting
+result ID contributes to the cut face names.
 
 [`feature.combine`](combine-bodies.md) stores the target predecessor in
 `previous`, an array of distinct Body IDs in `tools`, `operation` and

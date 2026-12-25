@@ -501,6 +501,19 @@ impl GeometryKernel for MockKernel {
         context.check_cancelled()?;
 
         let result = self.store(moved);
+        let mut history = crate::NamingHistory {
+            operation: Some(crate::NamingOperation::Move),
+            ..Default::default()
+        };
+        for sub in self.shape_topology(shape)?.adjacent_faces.into_keys() {
+            let new = crate::SubShapeHandle::new(result, sub.kind(), sub.index());
+            history.relations.insert((
+                crate::NamingInput::SubShape(sub),
+                crate::NamingRelation::Kept,
+                Some(new),
+            ));
+        }
+        self.histories.insert(result, history);
         context.progress().report(1.0);
         Ok(OperationResult {
             shape: result,

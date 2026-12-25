@@ -167,6 +167,16 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRevolveExtent { object, extent } => json!({
             "kind":"set_revolve_extent", "object":object, "extent":turn_json(extent),
         }),
+        EditChange::SetSplit {
+            object,
+            plane,
+            side,
+        } => json!({"kind":"set_split","object":object,
+            "plane":datum_input(*plane),"side":side}),
+        EditChange::SetMotion { object, motion } => json!({"kind":"set_motion",
+            "object":object,"motion":motion_json(motion)}),
+        EditChange::SetCopySource { object, source } => json!({"kind":"set_copy_source",
+            "object":object,"source":source}),
         EditChange::SetCombineTools { object, tools } => {
             json!({"kind":"set_combine_tools","object":object,"tools":tools})
         }
@@ -400,6 +410,12 @@ fn end_json(end: &ferritecad_document::EndCondition) -> Value {
 fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
     use ferritecad_document::FeatureAddition as F;
     match feature {
+        F::SplitBody { plane, side } => {
+            json!({"kind":"split_body","plane":datum_input(*plane),"side":side})
+        }
+        F::MoveBody { motion } => json!({"kind":"move_body","motion":motion_json(motion)}),
+        F::CopyBody { source, motion } => json!({"kind":"copy_body","source":source,
+            "motion":motion_json(motion)}),
         F::Combine {
             tools,
             operation,
@@ -644,5 +660,17 @@ fn datum_plane(plane: &ferritecad_document::DatumPlane) -> Value {
         } => json!({"kind":"face", "result":result,
                     "face":references_json(&[*face])[0],
                     "offset":{"value":offset_mm.value(),"unit":"mm"}}),
+    }
+}
+
+fn motion_json(m: &ferritecad_document::Motion) -> Value {
+    use ferritecad_document::Motion;
+    match m {
+        Motion::Translate { x, y, z } => json!({"kind":"translate","x":{"expression":x.source},
+            "y":{"expression":y.source},"z":{"expression":z.source}}),
+        Motion::Rotate { axis, angle } => json!({"kind":"rotate","axis":datum_input(*axis),
+            "angle":{"expression":angle.source}}),
+        Motion::Align { from, to } => json!({"kind":"align","from":datum_input(*from),
+            "to":datum_input(*to)}),
     }
 }

@@ -396,7 +396,7 @@ impl Editor {
             match saved.map_or(0, |s| s.regions) {
                 _ if matches!(draft.kind, Kind::Loft | Kind::Sweep) => {}
                 _ if draft.kind == Kind::Helix => {
-                    ui.label("Use one region without holes on one side of the axis.");
+                    ui.label("Use one region on one side of the axis.");
                 }
                 0 => {
                     ui.label("All closed regions of the sketch are used.");

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "../src/face_plane.hpp"
 #include "../src/shape_session.hpp"
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -341,6 +342,21 @@ extern "C" int fc_test_shell_boundary(const FcOcctSession *session, uint64_t id,
     for (TopExp_Explorer shell(solid.Current(), TopAbs_SHELL); shell.More(); shell.Next()) ++count;
     solid.Next();
     return solid.More() ? -1 : count;
+  } catch (...) {
+    return -1;
+  }
+}
+
+// A flat boundary conceals a single lifted interior pole.
+extern "C" int fc_test_planar_patch(double lift) noexcept {
+  try {
+    NCollection_Array2<gp_Pnt> poles(1, 3, 1, 3);
+    for (int i = 1; i <= 3; ++i)
+      for (int j = 1; j <= 3; ++j)
+        poles(i, j) = gp_Pnt(i, j, i == 2 && j == 2 ? lift : 0.);
+    Handle(Geom_BezierSurface) surface = new Geom_BezierSurface(poles);
+    const auto face = BRepBuilderAPI_MakeFace(surface, Precision::Confusion()).Face();
+    return ferritecad::face_plane(BRepAdaptor_Surface(face)) ? 1 : 0;
   } catch (...) {
     return -1;
   }

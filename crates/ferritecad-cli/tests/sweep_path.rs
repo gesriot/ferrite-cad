@@ -205,16 +205,6 @@ fn refuse_bad_paths_without_writing_an_output() -> Result<()> {
     }
     let tmp = tempfile::tempdir()?;
     let a = line(10, [0., 0.], [0., 20.]);
-    let mut hole = square(0.)?;
-    hole.curves.push(SketchCurve {
-        projection: None,
-        id: curve(98),
-        construction: false,
-        geometry: SketchGeometry::Circle {
-            center: Point2 { x: 0., y: 0. },
-            radius: 0.5,
-        },
-    });
     let hook = chain(vec![
         a.clone(),
         arc(11, -5., 20., 5., 0., PI),
@@ -259,7 +249,6 @@ fn refuse_bad_paths_without_writing_an_output() -> Result<()> {
             ]),
             "put a path joint",
         ),
-        (hole, quarter(10.), "inner contour"),
     ]
     .into_iter()
     .enumerate()
@@ -277,6 +266,32 @@ fn refuse_bad_paths_without_writing_an_output() -> Result<()> {
 
 #[path = "support/step_roundtrip.rs"]
 mod step_roundtrip;
+
+#[test]
+fn step_round_trip_preserves_the_tube_and_both_openings() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    let tmp = tempfile::tempdir()?;
+    let from = tmp.path().join("input.fcad");
+    let path = tmp.path().join("tube.fcad");
+    let mut hole = square(0.)?;
+    hole.curves.push(SketchCurve {
+        projection: None,
+        id: curve(98),
+        construction: false,
+        geometry: SketchGeometry::Circle {
+            center: Point2 { x: 0., y: 0. },
+            radius: 0.5,
+        },
+    });
+    base(&from, hole, quarter(10.), Transform::IDENTITY)?.close()?;
+    edit(&from, &path, &[sweep(NewBody, false)], 0);
+    let expected = (4. - PI * 0.25) * 10. * Q;
+    check(&path, expected)?;
+    step_roundtrip::check(&path, expected)?;
+    Ok(())
+}
 
 #[test]
 fn step_sweep_along_a_clamped_spline() -> Result<()> {

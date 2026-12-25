@@ -61,28 +61,31 @@ impl DatumPlane {
     }
 
     pub(crate) fn validate_inputs(&self) -> Result<()> {
-        use DatumReference as R;
-        for (input, kind) in self.inputs() {
-            match (input, kind) {
-                (R::Plane { .. }, EntityKind::Face)
-                | (R::Curve { .. }, EntityKind::Edge)
-                | (R::Point { .. }, EntityKind::Vertex) => {}
-                (R::Model { entity, .. }, _)
-                    if entity.meaning.kind == kind
-                        && entity.meaning.selection == Selection::One => {}
-                _ => {
-                    let need = match kind {
-                        EntityKind::Face => "a plane or one planar face",
-                        EntityKind::Edge => "a sketch curve or one edge",
-                        EntityKind::Vertex => "a sketch point or one vertex",
-                    };
-                    return Err(CadError::input(format!(
-                        "{} plane needs {need}",
-                        self.kind_name()
-                    )));
-                }
+        validate_inputs(self.inputs(), &format!("{} plane", self.kind_name()))
+    }
+}
+
+pub(crate) fn validate_inputs(
+    inputs: Vec<(DatumReference, EntityKind)>,
+    label: &str,
+) -> Result<()> {
+    use DatumReference as R;
+    for (input, kind) in inputs {
+        match (input, kind) {
+            (R::Plane { .. }, EntityKind::Face)
+            | (R::Curve { .. }, EntityKind::Edge)
+            | (R::Point { .. }, EntityKind::Vertex) => {}
+            (R::Model { entity, .. }, _)
+                if entity.meaning.kind == kind && entity.meaning.selection == Selection::One => {}
+            _ => {
+                let need = match kind {
+                    EntityKind::Face => "a plane or one planar face",
+                    EntityKind::Edge => "a sketch curve or one edge",
+                    EntityKind::Vertex => "a sketch point or one vertex",
+                };
+                return Err(CadError::input(format!("{label} needs {need}")));
             }
         }
-        Ok(())
     }
+    Ok(())
 }

@@ -38,6 +38,14 @@ pub enum ExpressionSlot {
     PatternAngle,
     /// Taper in radians.
     DraftAngle,
+    /// Translation along X, in millimetres.
+    MoveX,
+    /// Translation along Y, in millimetres.
+    MoveY,
+    /// Translation along Z, in millimetres.
+    MoveZ,
+    /// Signed rotation, in radians.
+    MoveAngle,
     ShellThickness,
     RevolveAngle,
     Distance {
@@ -63,6 +71,7 @@ impl ExpressionSlot {
             Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
             Self::HoleTipAngle
             | Self::HoleHeadAngle
+            | Self::MoveAngle
             | Self::DraftAngle
             | Self::DatumAngle
             | Self::PatternAngle
@@ -94,6 +103,10 @@ impl std::fmt::Display for ExpressionSlot {
             Self::PatternCount => ("pattern_count", None),
             Self::PatternSpacing => ("pattern_spacing", None),
             Self::PatternAngle => ("pattern_angle", None),
+            Self::MoveX => ("move_x", None),
+            Self::MoveY => ("move_y", None),
+            Self::MoveZ => ("move_z", None),
+            Self::MoveAngle => ("move_angle", None),
             Self::DraftAngle => ("draft_angle", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
@@ -113,6 +126,22 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    /// Change the cutting reference and retained material together.
+    SetSplit {
+        object: ObjectId,
+        plane: crate::DatumReference,
+        side: crate::SplitSide,
+    },
+    /// Replace the whole motion, including any reference changes.
+    SetMotion {
+        object: ObjectId,
+        motion: crate::Motion,
+    },
+    /// Read another Body or branch from a particular feature.
+    SetCopySource {
+        object: ObjectId,
+        source: crate::CopySource,
+    },
     AddParameter {
         object: ObjectId,
         name: String,
@@ -402,6 +431,20 @@ pub enum EditChange {
 /// A feature's stated inputs; the candidate Body supplies its predecessor.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FeatureAddition {
+    /// Cut the preceding result at a plane.
+    SplitBody {
+        plane: crate::DatumReference,
+        side: crate::SplitSide,
+    },
+    /// Move the preceding result.
+    MoveBody {
+        motion: crate::Motion,
+    },
+    /// Begin a Body with a linked copy.
+    CopyBody {
+        source: crate::CopySource,
+        motion: crate::Motion,
+    },
     Combine {
         tools: Vec<ObjectId>,
         operation: crate::SolidOperation,
@@ -486,6 +529,26 @@ pub enum FeatureAddition {
 impl FeatureAddition {
     pub fn payload(&self, previous: Option<ObjectId>) -> Result<ObjectPayload> {
         Ok(match self {
+            Self::SplitBody { plane, side } => ObjectPayload::SplitBody(crate::SplitBody {
+                previous: previous
+                    .ok_or_else(|| CadError::input("Split needs a preceding result"))?,
+                plane: *plane,
+                side: *side,
+            }),
+            Self::MoveBody { motion } => ObjectPayload::MoveBody(crate::MoveBody {
+                previous: previous
+                    .ok_or_else(|| CadError::input("Move needs a preceding result"))?,
+                motion: motion.clone(),
+            }),
+            Self::CopyBody { source, motion } => {
+                if previous.is_some() {
+                    return Err(CadError::input("Copy needs an empty Body"));
+                }
+                ObjectPayload::CopyBody(crate::CopyBody {
+                    source: *source,
+                    motion: motion.clone(),
+                })
+            }
             Self::Combine {
                 tools,
                 operation,
@@ -645,6 +708,9 @@ impl EditChange {
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
+            | Self::SetSplit { .. }
+            | Self::SetMotion { .. }
+            | Self::SetCopySource { .. }
             | Self::SetCombineTools { .. }
             | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
@@ -711,6 +777,9 @@ impl EditChange {
             | Self::SetSuppressed { object, .. }
             | Self::SetRollback { object, .. }
             | Self::SetExpressionText { object, .. }
+            | Self::SetSplit { object, .. }
+            | Self::SetMotion { object, .. }
+            | Self::SetCopySource { object, .. }
             | Self::SetCombineTools { object, .. }
             | Self::SetKeepTools { object, .. }
             | Self::SetKeepSelection { object, .. }
@@ -804,6 +873,29 @@ impl EditChange {
                 };
                 crate::entity_reference::validate_kind(face, crate::EntityKind::Face)?;
                 *saved = *face;
+                return Ok(());
+            }
+            Self::SetSplit { plane, side, .. } => {
+                let ObjectPayload::SplitBody(saved) = payload else {
+                    return Err(CadError::input("Only a Split has a cutting plane and side"));
+                };
+                saved.plane = *plane;
+                saved.side = *side;
+                return Ok(());
+            }
+            Self::SetMotion { motion, .. } => {
+                match payload {
+                    ObjectPayload::MoveBody(m) => m.motion = motion.clone(),
+                    ObjectPayload::CopyBody(c) => c.motion = motion.clone(),
+                    _ => return Err(CadError::input("Motion requires a Move or Copy")),
+                }
+                return Ok(());
+            }
+            Self::SetCopySource { source, .. } => {
+                let ObjectPayload::CopyBody(c) = payload else {
+                    return Err(CadError::input("Changing the source requires a Copy"));
+                };
+                c.source = *source;
                 return Ok(());
             }
             Self::SetCombineTools { tools, .. } => {
@@ -1192,7 +1284,10 @@ impl EditChange {
                     "an object addition must be applied to the document",
                 ));
             }
-            Self::SetCombineTools { .. }
+            Self::SetSplit { .. }
+            | Self::SetMotion { .. }
+            | Self::SetCopySource { .. }
+            | Self::SetCombineTools { .. }
             | Self::SetKeepTools { .. }
             | Self::SetKeepSelection { .. }
             | Self::SetDatumPlane { .. }
@@ -1330,6 +1425,16 @@ macro_rules! visit_slots {
                 $visit(S::HelixPitch, pitch);
                 $visit(S::HelixTurns, turns);
             }
+            ObjectPayload::MoveBody(crate::MoveBody { motion, .. })
+            | ObjectPayload::CopyBody(crate::CopyBody { motion, .. }) => match motion {
+                crate::Motion::Translate { x, y, z } => {
+                    $visit(S::MoveX, x);
+                    $visit(S::MoveY, y);
+                    $visit(S::MoveZ, z);
+                }
+                crate::Motion::Rotate { angle, .. } => $visit(S::MoveAngle, angle),
+                crate::Motion::Align { .. } => {}
+            },
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
                 $visit(S::ShellThickness, thickness_mm)
@@ -1364,6 +1469,7 @@ macro_rules! visit_slots {
                 }
             }
             ObjectPayload::Combine(_)
+            | ObjectPayload::SplitBody(_)
             | ObjectPayload::KeepSolids(_)
             | ObjectPayload::Loft(_)
             | ObjectPayload::Sweep(_)
@@ -1619,6 +1725,13 @@ impl Document {
                                 object.payload.label(object.name.as_deref(), id)
                             )));
                         }
+                        change.apply(&mut object.payload).map_err(cannot_edit)?;
+                    }
+                    EditChange::SetSplit { .. }
+                    | EditChange::SetMotion { .. }
+                    | EditChange::SetCopySource { .. } => {
+                        let object = candidate.edit(id)?;
+                        object.reject_import()?;
                         change.apply(&mut object.payload).map_err(cannot_edit)?;
                     }
                     EditChange::SetExpressionText { .. }

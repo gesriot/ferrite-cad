@@ -327,6 +327,24 @@ unsafe extern "C" {
         null_shape: *mut i32,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_split(
+        session: *mut RawSession,
+        target: u64,
+        origin: *const f64,
+        normal: *const f64,
+        side: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_transform(
+        session: *mut RawSession,
+        target: u64,
+        rows: *const f64,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     #[allow(clippy::too_many_arguments)]
     fn fc_occt_keep_solids(
         session: *mut RawSession,
@@ -442,6 +460,18 @@ unsafe extern "C" {
         section_lengths: *const usize,
         closed: i32,
         mitres: *const f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
+    fn fc_occt_join_walls(
+        session: *mut RawSession,
+        parts: *const u64,
+        count: usize,
+        closed: i32,
+        crossing: i32,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_shape: *mut u64,
@@ -1074,6 +1104,51 @@ impl Session {
         Ok((count, volume, valid != 0, free != 0, null != 0))
     }
 
+    pub(crate) fn split(
+        &mut self,
+        target: u64,
+        origin: [f64; 3],
+        normal: [f64; 3],
+        side: i32,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: both triplets, the token and the output storage outlive this synchronous call.
+        let status = unsafe {
+            fc_occt_split(
+                self.raw,
+                target,
+                origin.as_ptr(),
+                normal.as_ptr(),
+                side,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "splitting a body")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn transform(&mut self, target: u64, rows: &[[f64; 4]; 3]) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the matrix is contiguous and all pointers outlive the call.
+        let status = unsafe {
+            fc_occt_transform(
+                self.raw,
+                target,
+                rows.as_flattened().as_ptr(),
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "moving a body")?;
+        Ok(shape)
+    }
+
     pub(crate) fn keep_solids(
         &mut self,
         target: u64,
@@ -1356,6 +1431,34 @@ impl Session {
             )
         };
         interpret(status, &error, "building a Sweep")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn join_walls(
+        &mut self,
+        parts: &[[u64; 2]],
+        closed: bool,
+        crossing: bool,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: one handle and one history offset per part. All parts,
+        // the slice and the token remain live until the call returns.
+        let status = unsafe {
+            fc_occt_join_walls(
+                self.raw,
+                parts.as_flattened().as_ptr(),
+                parts.len(),
+                i32::from(closed),
+                i32::from(crossing),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "joining the section walls")?;
         Ok(shape)
     }
 

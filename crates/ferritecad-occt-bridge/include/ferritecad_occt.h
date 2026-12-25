@@ -229,6 +229,17 @@ FcOcctStatus fc_occt_check_solid_properties(size_t count, double minimum_volume,
 FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t shape,
     FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Split solids with an infinite oriented plane. Side -1 keeps the negative
+ * half, +1 the positive half, and zero both with separate interfaces. */
+FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,
+    const double *origin, const double *normal, int side, FcOcctCancelFn cancel,
+    void *cancel_context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
+/* Proper rigid transform, three rows of four doubles. The result owns
+ * new geometry and an exact input-to-output sub-shape correspondence. */
+FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,
+    const double *rows, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Each family must have one native owning solid. No owner ordinals are returned.
  * A refusal sets the family counts and leaves out_shape zero; All has no families. */
 FcOcctStatus fc_occt_keep_solids(FcOcctSession *session, uint64_t target,
@@ -342,6 +353,14 @@ FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
     const size_t *section_lengths, size_t section_count, int32_t ruled,
     FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape,
     FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
+/* Pairs of shape ID and first curve index, outer wall first. Only a
+ * closed Sweep has no end caps. crossing asks to check that the walls stay
+ * apart between the caps, which only a Loft can violate. The caller retains
+ * all input shapes. */
+FcOcctStatus fc_occt_join_walls(FcOcctSession *session, const uint64_t *parts,
+    size_t count, int32_t closed, int32_t crossing, FcOcctCancelFn cancel, void *cancel_context,
+    uint64_t *out_shape, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
 /* Turn the same planar region accepted by extrude about an in-plane model-space axis.
  * angle is in (0, 2*pi], and 2*pi is the full turn with no caps. */

@@ -705,7 +705,7 @@ fn the_build_field_fingerprints_the_bridge_toolchain_and_names_the_target() {
 }
 
 #[test]
-fn the_operations_this_slice_omits_say_so() {
+fn a_rigid_transform_returns_independent_tessellatable_geometry() {
     let mut kernel = kernel_or_skip!();
     let plate = rectangle(10.0, 10.0, 2.0).expect("a valid rectangle");
     let result = kernel
@@ -715,24 +715,19 @@ fn the_operations_this_slice_omits_say_so() {
 
     let moved =
         Transform::from_translation(Vec3::new(1.0, 0.0, 0.0).expect("finite")).expect("finite");
-    let err = kernel
+    let translated = kernel
         .transform(result.shape, &moved, &context)
-        .map(|_| ())
-        .expect_err("transform is not implemented");
-
-    // Refusing is the honest answer; the alternative is a plausible wrong one
-    // that nobody notices until much later.
-    assert_eq!(err.kind(), ErrorKind::Unsupported);
-
-    // Tessellation used to be in this list and is not any more; see
-    // tests/tessellation_occt.rs for what it now has to get right.
+        .expect("move")
+        .shape;
+    assert_ne!(translated, result.shape);
+    kernel.release(result.shape);
     assert!(
         kernel
-            .tessellate(result.shape, &TessellationParams::default(), &context)
+            .tessellate(translated, &TessellationParams::default(), &context)
             .is_ok()
     );
 
-    kernel.release(result.shape);
+    kernel.release(translated);
 }
 
 /// A closed chain of lines inside another one, cut out of it.

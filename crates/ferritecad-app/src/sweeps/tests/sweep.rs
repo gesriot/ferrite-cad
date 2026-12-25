@@ -310,3 +310,37 @@ fn preview_mitred_frame_then_cancel() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn preview_shows_the_inner_wall_and_both_annular_caps() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("profile.fcad");
+    let peer = dir.path().join("tube.fcad");
+    let mut section = ferritecad_fixtures::datum_planes::circle(id(11), [0., 0.], 2.)?;
+    let mut bore = ferritecad_fixtures::datum_planes::circle(id(11), [0., 0.], 1.)?;
+    bore.curves[0].id = curve(98);
+    section.curves.extend(bore.curves);
+    let rail = model::polyline(&[[0., 0.], [0., 10.]]);
+    base(&file, section, rail, Transform::IDENTITY)?.close()?;
+    let mut w = open(&file, Drawn::Native);
+    let original = version(&w);
+    enter(&mut w, id(10), ModelEdit::Sweep);
+    let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Sketch 20 · sketch", false);
+    // The pick identities include the proposed body and feature IDs.
+    ui.settle(&mut w);
+    let change = ui.preview.as_ref().expect("preview request");
+    cli(&file, &peer, &change.changes)?;
+    let expected = w.picture(&peer).expect("CLI result").snapshot;
+    let preview = crate::sessions::preview::tests::compute(&mut w, &mut ui).expect("tube");
+    assert_eq!(preview.face_count(), 4);
+    assert_eq!(preview, expected);
+    ui.press(&mut w, "Cancel", true);
+    ui.settle(&mut w);
+    assert!(ui.preview.is_none());
+    assert_eq!(version(&w), original);
+    Ok(())
+}

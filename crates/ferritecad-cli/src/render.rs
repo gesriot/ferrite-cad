@@ -306,6 +306,9 @@ fn describe(
                 openings
             )
         }
+        ObjectPayload::SplitBody(s) => crate::json::split_label(s.side).into(),
+        ObjectPayload::MoveBody(m) => format!("move result of {}", m.previous),
+        ObjectPayload::CopyBody(c) => format!("copy of {}", c.source.id()),
         ObjectPayload::KeepSolids(keep) => {
             format!("keep {}, previous {}", keep.selection, keep.previous)
         }
