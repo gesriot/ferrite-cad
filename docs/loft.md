@@ -51,7 +51,7 @@ same truncated pyramid.
 
 A flat side can support a sketch, a datum plane, Draft or Up to face
 even when the kernel stores it as a spline. All control points must
-lie within 1e-9 mm of the plane. Details identifies the surface as a
+lie within 1e-7 mm of the plane. Details identifies the surface as a
 plane. A twisted side with straight edges can still be curved.
 
 ## Twist and starting vertices

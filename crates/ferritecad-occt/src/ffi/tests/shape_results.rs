@@ -313,8 +313,8 @@ fn one_solid_has_two_boundaries_only_when_closed_and_the_void_is_outside() {
 }
 
 #[test]
-fn every_pole_must_be_within_one_billionth_of_a_millimetre() {
-    for (lift, expected) in [(0.99e-9, 1), (1e-9, 1), (1.01e-9, 0), (1e-6, 0)] {
+fn every_pole_must_be_within_the_linear_tolerance() {
+    for (lift, expected) in [(5e-9, 1), (0.99e-7, 1), (1.01e-7, 0), (1e-6, 0)] {
         // SAFETY: the test passes a finite scalar and retains no native handles.
         assert_eq!(unsafe { fc_test_planar_patch(lift) }, expected, "{lift}");
     }

@@ -11,11 +11,14 @@
 
 namespace ferritecad {
 
+// In mm. Corners placed by the sketch solver leave a flat side of a loft
+// up to 5e-9 mm out of its plane.
+constexpr double FLAT = 1e-7;
+
 // A sampled normal cannot distinguish a plane from a slightly twisted loft.
 // Require the whole control net, including poles outside the face trim.
 template <class Patch>
 std::optional<gp_Pln> spline_plane(const Patch &patch, const BRepAdaptor_Surface &surface) {
-  constexpr double tolerance = 1e-9; // mm
   // Use displacements from a pole. A fit to the absolute coordinates can
   // reject a plane after a rigid translation. Take a long baseline and
   // the largest triangle on that baseline to avoid nearly parallel spans.
@@ -37,7 +40,7 @@ std::optional<gp_Pln> spline_plane(const Patch &patch, const BRepAdaptor_Surface
   gp_Dir normal(area);
   double gap = 0.;
   each([&](const gp_Vec &p) { gap = std::max(gap, std::abs(p.Dot(gp_Vec(normal)))); });
-  if (gap > tolerance) return {};
+  if (gap > FLAT) return {};
 
   // The triangle may give either sign. Keep the original UV sense so that the
   // occurrence orientation still gives the outside of the solid.

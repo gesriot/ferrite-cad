@@ -1908,7 +1908,8 @@ static bool straight(const BRepAdaptor_Curve &curve) {
   if (curve.GetType() == GeomAbs_Line) return true;
   if (curve.GetType() != GeomAbs_BSplineCurve) return false;
   double deviation;
-  return GeomConvert_CurveToAnaCurve::IsLinear(curve.BSpline()->Poles(), 1.e-9, deviation);
+  return GeomConvert_CurveToAnaCurve::IsLinear(curve.BSpline()->Poles(), ferritecad::FLAT,
+                                               deviation);
 }
 
 FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
