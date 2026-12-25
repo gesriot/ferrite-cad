@@ -2267,7 +2267,7 @@ FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
 // wall has material on the other side. On an open path the two caps
 // share those same edges with all walls, including divided Loft rims.
 FcOcctStatus fc_occt_join_walls(FcOcctSession *session, const uint64_t *parts,
-    size_t count, int32_t closed, FcOcctCancelFn cancel, void *cancel_context,
+    size_t count, int32_t closed, int32_t crossing, FcOcctCancelFn cancel, void *cancel_context,
     uint64_t *out_shape, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     if (!session || !parts || count < 2 || !out_shape) return FC_OCCT_INVALID_INPUT;
@@ -2322,24 +2322,27 @@ FcOcctStatus fc_occt_join_walls(FcOcctSession *session, const uint64_t *parts,
         builder.Add(solid, sides);
       } else {
         // Disjoint end wires alone do not guarantee disjoint walls between
-        // sections. In particular two Loft holes can exchange places.
-        if (i) {
-          BRepAlgoAPI_Section crossing;
+        // sections. In particular two Loft holes can exchange places. Sweep
+        // and Helix carry one rigid section past a checked clearance, and on
+        // a long spring this search takes most of the time.
+        if (i && crossing) {
+          BRepAlgoAPI_Section common;
           TopTools_ListOfShape arguments, tools;
           arguments.Append(shell);
           tools.Append(sides);
-          crossing.SetArguments(arguments);
-          crossing.SetTools(tools);
-          crossing.SetNonDestructive(true);
+          common.SetArguments(arguments);
+          common.SetTools(tools);
+          common.SetNonDestructive(true);
           Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
-          crossing.Build(indicator->Start());
+          common.Build(indicator->Start());
           if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
-          if (!crossing.IsDone()) {
+          if (!common.IsDone()) {
             write_error(error, "could not check for intersections between section walls");
             return FC_OCCT_KERNEL;
           }
-          if (TopExp_Explorer(crossing.Shape(), TopAbs_VERTEX).More()) {
-            write_error(error, "the section walls intersect or touch");
+          if (TopExp_Explorer(common.Shape(), TopAbs_VERTEX).More()) {
+            write_error(error, "the section walls intersect or touch, "
+                               "draw the holes in the same order in every sketch");
             return FC_OCCT_KERNEL;
           }
         }

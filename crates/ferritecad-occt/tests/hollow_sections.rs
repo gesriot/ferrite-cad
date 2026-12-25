@@ -309,7 +309,8 @@ fn swapping_loft_channels_rejects_intersecting_walls() -> Result<()> {
         b.report().failed[0].message,
         format!(
             "Loft {}: geometry kernel failure: joining the section walls: \
-             the section walls intersect or touch",
+             the section walls intersect or touch, \
+             draw the holes in the same order in every sketch",
             loft_model::id(7)
         )
     );

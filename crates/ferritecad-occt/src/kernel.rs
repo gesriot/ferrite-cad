@@ -95,7 +95,9 @@ impl OcctKernel {
             if parts.len() == 1 {
                 Ok(parts[0][0])
             } else {
-                self.session.join_walls(&parts, closed, context.cancel())
+                let crossing = operation == ferritecad_kernel::NamingOperation::Loft;
+                self.session
+                    .join_walls(&parts, closed, crossing, context.cancel())
             }
         })();
         if count > 1 {

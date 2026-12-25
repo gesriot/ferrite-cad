@@ -453,6 +453,7 @@ unsafe extern "C" {
         parts: *const u64,
         count: usize,
         closed: i32,
+        crossing: i32,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_shape: *mut u64,
@@ -1374,6 +1375,7 @@ impl Session {
         &mut self,
         parts: &[[u64; 2]],
         closed: bool,
+        crossing: bool,
         cancel: &CancelToken,
     ) -> Result<u64> {
         let mut shape = 0;
@@ -1386,6 +1388,7 @@ impl Session {
                 parts.as_flattened().as_ptr(),
                 parts.len(),
                 i32::from(closed),
+                i32::from(crossing),
                 Some(cancel_trampoline),
                 cancel as *const CancelToken as *mut c_void,
                 &mut shape,

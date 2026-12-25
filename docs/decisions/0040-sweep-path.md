@@ -159,6 +159,10 @@ Subtracting solids would introduce a second history operation and
 could replace the original wall edges. The solved region already feeds
 the cache key, including every inner contour.
 
+Only a Loft can bring two walls together between its sections, so only
+there are the walls intersected with each other. On a spring of 30 turns
+that search took 1.1 s of 1.8 s.
+
 ## Measurement and names
 
 Split a private copy into smooth patches for integration at spline knots,
