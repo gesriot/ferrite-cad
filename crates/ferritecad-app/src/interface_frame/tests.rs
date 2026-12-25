@@ -382,6 +382,45 @@ fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
     }
 }
 
+#[test]
+fn measurement_buttons_copy_only_the_displayed_number() {
+    let ctx = egui::Context::default();
+    let m = ferritecad_ui::Dimension {
+        primary: Some(("Angle", "30°".into())),
+        minimum: "0.125 in".into(),
+        delta: "ΔZ 0.125 in".into(),
+        points: [[0.; 3]; 2],
+        angle: None,
+    };
+    let mut nav = ferritecad_ui::ModelNavigation {
+        dimension: Some(m),
+        ..Default::default()
+    };
+    let mut frame = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                crate::dimension::details(ui, &mut nav);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    for (label, number) in [("30°", "30"), ("0.125 in", "0.125")] {
+        let at = text_positions(&frame(vec![]), label)[0];
+        frame(vec![egui::Event::PointerMoved(at)]);
+        frame(vec![button(at, true)]);
+        let output = frame(vec![button(at, false)]);
+        assert!(matches!(
+            output.platform_output.commands.as_slice(),
+            [egui::OutputCommand::CopyText(value)] if value == number
+        ));
+    }
+}
+
 fn scenarios(
     path: &Path,
     feature: Option<ObjectId>,

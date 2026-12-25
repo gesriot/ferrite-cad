@@ -516,7 +516,23 @@ typedef struct {
   char surface[32];
 } FcOcctProperties;
 
-enum { FC_OCCT_MEASURE_BODY = 0, FC_OCCT_MEASURE_FACE = 1, FC_OCCT_MEASURE_EDGE = 2 };
+enum { FC_OCCT_MEASURE_BODY = 0, FC_OCCT_MEASURE_FACE = 1, FC_OCCT_MEASURE_EDGE = 2, FC_OCCT_MEASURE_VERTEX = 3 };
+
+typedef struct {
+  uint64_t shape, index;
+  double world[12];
+  int32_t kind;
+} FcOcctElement;
+
+enum { FC_OCCT_PLANES = 1, FC_OCCT_LINES = 2, FC_OCCT_AXES = 3, FC_OCCT_ANGLE = 4 };
+typedef struct {
+  double distance, points[2][3], value, rays[2][3];
+  int32_t relation;
+} FcOcctBetween;
+
+FcOcctStatus fc_occt_between(FcOcctSession *session, const FcOcctElement elements[2],
+                             FcOcctCancelFn cancel, void *context, FcOcctBetween *out,
+                             FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
                             int32_t kind, uint64_t index, FcOcctProperties *out,

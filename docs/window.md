@@ -173,11 +173,11 @@ or frame. An empty native Body is shown as empty.
    the visible model, parallel to XY. Try **Iso (7)** to see the wall of
    a closed Shell or the bottom of a blind hole.
 2. Choose **XY**, **XZ** or **YZ**, or use a datum from the document.
-   To use a face, click a planar face of a native Body and choose
-   **Selected face**. Faces of imported STEP parts cannot carry the section.
-   A datum or face starts at zero offset. If the face moves after an edit,
-   the section follows it. If its reference is lost, the last plane stays in
-   place with a warning. Choose another plane to replace it.
+   To use a face, click a planar face and choose **Selected face**.
+   A datum or face starts at zero offset. A STEP face sets a fixed plane at
+   the clicked placement. The section follows a native face through edits.
+   If its reference is lost, the last plane stays in place with a warning.
+   Choose another plane to replace it.
 3. Drag **Offset** or click the number, type a distance in the displayed
    units and press Enter. **Flip** keeps the plane in place and exchanges
    the visible and hidden sides. If the entire model vanishes or nothing
@@ -222,6 +222,29 @@ The tab measures the selected geometry in document units and remembers the
 answer until the version changes. A selection without measurable geometry
 shows the reason. The [CLI report](cli-json-v1.md#measurements) gives the same
 properties for every Body and its named entities.
+
+### Measure between two elements
+
+Click the first face, edge or vertex, then Shift-click the second. You can
+also start with a Body in the model tree. While a form is open, finish picking
+its inputs first. In **Section**, click an exposed face to measure the wall.
+Clicking the filled cut selects the whole Body.
+
+**Details** shows the minimum distance and the X, Y and Z changes from the
+first point to the second. A line joins these points in the view. For two
+holes, pick their cylindrical walls or circular rims. **Axes** gives the
+centre spacing and **Minimum** gives the clearance. Parallel planes and
+straight lines give their separation. For inclined planes or straight lines
+the arc shows the smaller angle, up to 90°. Click a value to copy the number
+without its unit.
+
+The measurement follows a completed preview, Apply and Undo. If an element
+disappears from the model, Details explains why the measurement was cleared.
+Shift-click another element to replace the second pick. Click **Clear** or
+make a new selection to start again. Measuring leaves the file and history
+unchanged.
+
+### Picking in the view
 
 Hover and click use the same circular search in logical screen points. A
 visible corner closer than 7 points takes priority over an edge closer than

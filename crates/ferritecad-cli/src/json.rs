@@ -34,6 +34,7 @@ const EXIT_REPORT_DELIVERY: u8 = 7;
 #[serde(rename_all = "kebab-case")]
 pub enum Operation {
     Rebuild,
+    Measure,
     Inspect,
     Edit,
     Create,

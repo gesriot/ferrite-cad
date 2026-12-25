@@ -37,7 +37,7 @@ mod handle;
 mod identity;
 mod kernel;
 mod measurement;
-pub use measurement::{AnalyticEdge, CircularSpan, Measurement};
+pub use measurement::{AnalyticEdge, Between, CircularSpan, LocatedElement, Measurement, Relation};
 mod naming;
 mod profile;
 mod refusal;

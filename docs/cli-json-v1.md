@@ -142,6 +142,20 @@ the name and can precede that result.
 If a body is empty or an entity cannot be measured, its properties contain
 only `unavailable` with the reason. The window uses the same geometry and units.
 
+Each body and entity also has a `reference` for `measure`. The forms are
+`body:ID` and `KIND:BODY:FEATURE:DIGEST` with `face`, `edge` or `vertex`
+as `KIND`. The `occurrences` array lists imported leaf placements with
+`definition`, `name` and `reference` (`step:OCCURRENCE`). An optional
+`:KIND:NUMBER` suffix selects a one-based partition of that placed shape
+within the current reading only.
+
+The `measure` operation returns `length_unit`, `minimum`, `points` (two
+XYZ triples in input order), `delta` (second minus first) and `primary`.
+The last field is null or an object with `kind`, `value` and `unit`.
+The kinds `parallel_planes`, `parallel_lines` and `axes` use the document
+length unit. `angle` uses the document angle unit. See the
+[measurement rules](decisions/0045-measure-between.md).
+
 ### Sweeps and references
 
 An Extrude `end_condition` with `kind: "blind"` or `"symmetric"` has

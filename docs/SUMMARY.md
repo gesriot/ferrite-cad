@@ -82,6 +82,7 @@
   - [42. Export exact geometry to STEP](decisions/0042-step-export.md)
   - [43. Projected edges](decisions/0043-projected-edges.md)
   - [44. Datum planes from geometry](decisions/0044-geometric-datum-planes.md)
+  - [45. Measuring between two elements](decisions/0045-measure-between.md)
   - [46. Body motion, linked copies and splitting](decisions/0046-body-motion-and-splitting.md)
   - [47. Sketch corners and mirror](decisions/0047-sketch-corners-and-mirror.md)
 - [Measurements](measurements/)

@@ -82,6 +82,56 @@ where
         Ok((owner, scene))
     }
 
+    /// Read a displayed revision. Native names need no I/O. Imported
+    /// placements use stored STEP bytes from the matching pinned snapshot.
+    pub fn inspect_elements<T, const N: usize>(
+        &mut self,
+        snapshot: &crate::Snapshot,
+        preview: bool,
+        mut targets: [ferritecad_scene::ElementRef; N],
+        context: &OperationContext,
+        read: impl FnOnce(&mut K, [ferritecad_kernel::LocatedElement; N]) -> Result<T>,
+    ) -> Result<T> {
+        context.check_cancelled()?;
+        let built = if preview && self.candidate.is_some() {
+            self.model.prepared()
+        } else if !preview {
+            self.model
+                .accepted()
+                .ok_or_else(|| CadError::input("there is no accepted geometry to measure"))?
+        } else {
+            return Err(CadError::input("the preview is no longer available"));
+        };
+        // A later operation can keep a published name on a new result.
+        // Follow that exact name on the same body, never an arbitrary descendant.
+        for t in &mut targets {
+            if let ferritecad_scene::ElementRef::Native(target) = t
+                && let Some((feature, _, _)) = &mut target.entity
+                && let Some(shape) = built.shape(target.body)
+                && let Some((&tip, _)) = built.topology().features.iter().find(|(id, names)| {
+                    !built.topology().is_inherited_result(**id) && names.shape() == Some(shape)
+                })
+            {
+                *feature = tip;
+            }
+        }
+        let document = targets
+            .iter()
+            .any(|t| matches!(t, ferritecad_scene::ElementRef::Step { .. }))
+            .then(|| Document::open_read_only(snapshot.path()))
+            .transpose()?;
+        ferritecad_scene::inspect_elements(
+            document.as_ref(),
+            built,
+            &mut self.kernel,
+            &mut self.read_step,
+            targets,
+            &self.params,
+            context,
+            read,
+        )
+    }
+
     pub fn prepare_edit(
         &mut self,
         ticket: crate::StepTicket,

@@ -181,18 +181,33 @@ impl Renderer {
         y: u32,
         pixels_per_point: f32,
     ) -> Result<Hit> {
+        self.placed_hit(prepared, camera, visibility, x, y, pixels_per_point)
+            .map(|(hit, _)| hit)
+    }
+
+    /// The ordinary aperture hit plus the draw behind its supporting sample.
+    /// Copies of one definition share pick IDs but have distinct placements.
+    pub fn placed_hit(
+        &mut self,
+        prepared: &PreparedSnapshot,
+        camera: &Camera,
+        visibility: &Visibility,
+        x: u32,
+        y: u32,
+        pixels_per_point: f32,
+    ) -> Result<(Hit, Option<usize>)> {
         self.require_own(prepared)?;
         let (width, height) = (camera.width(), camera.height());
         if !camera.is_drawable() {
             self.release_targets();
-            return Ok(Hit::NOTHING);
+            return Ok((Hit::NOTHING, None));
         }
         if prepared.snapshot().draws().is_empty() {
             self.pointer_targets = None;
-            return Ok(Hit::NOTHING);
+            return Ok((Hit::NOTHING, None));
         }
         if x >= width || y >= height || !pixels_per_point.is_finite() || pixels_per_point <= 0.0 {
-            return Ok(Hit::NOTHING);
+            return Ok((Hit::NOTHING, None));
         }
         let reach = (VERTEX_PICK_RADIUS_POINTS.max(EDGE_PICK_RADIUS_POINTS) * pixels_per_point)
             .ceil() as u32;
@@ -280,6 +295,7 @@ impl Renderer {
         self.queue.submit(Some(encoder.finish()));
         self.with_readback(&targets.staging, |bytes| {
             let count = (area.width * area.height) as usize;
+            let mut placements = Vec::with_capacity(count);
             let mut frame = Frame {
                 sectioned: prepared.section.is_some(),
                 snapshot: Arc::clone(&prepared.snapshot),
@@ -299,13 +315,42 @@ impl Renderer {
                 for pixel in &pixels[..area.width as usize] {
                     let [pick, face, edge, vertex] =
                         bytemuck::pod_read_unaligned::<[u32; 4]>(pixel).map(u32::from_le);
-                    frame.picks.push(pick);
+                    let draw = (pick as usize).checked_sub(1);
+                    placements.push(draw);
+                    frame.picks.push(
+                        draw.and_then(|i| frame.snapshot.draws().get(i))
+                            .map_or(0, |item| item.pick.to_raw()),
+                    );
                     frame.faces.push(face);
                     frame.edges.push(edge);
                     frame.vertices.push(vertex);
                 }
             }
-            Ok(frame.pointer_hit(x - left, y - top, pixels_per_point))
+            let (cx, cy) = (x - left, y - top);
+            let hit = frame.pointer_hit(cx, cy, pixels_per_point);
+            let placement = if hit.definition == PickId::NOTHING {
+                None
+            } else {
+                // A silhouette hit can be supported by a neighbouring pixel.
+                // Pick the nearest sample of the winning face within this patch.
+                let width = area.width as usize;
+                let centre = cy as usize * width + cx as usize;
+                let matches = |i: usize| {
+                    frame.faces[i] == hit.face.to_raw() && frame.picks[i] == hit.definition.to_raw()
+                };
+                if matches(centre) {
+                    placements[centre]
+                } else {
+                    (0..count)
+                        .filter(|&i| matches(i))
+                        .min_by_key(|&i| {
+                            (i % width).abs_diff(cx as usize).pow(2)
+                                + (i / width).abs_diff(cy as usize).pow(2)
+                        })
+                        .and_then(|i| placements[i])
+                }
+            };
+            Ok((hit, placement))
         })
     }
 }

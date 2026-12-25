@@ -36,6 +36,7 @@ mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
 mod combine;
 mod commands;
+mod dimension;
 mod edge_selection;
 mod exports;
 mod feature_facts;
@@ -5261,17 +5262,26 @@ impl App {
 
     /// Hover and click both resolve the same logical radii from one readback.
     fn hit_at(live: &mut Live, input: &ViewportInput, x: f32, y: f32) -> Result<Hit> {
+        Self::sample_at(live, input, x, y).map(|(hit, _)| hit)
+    }
+
+    fn sample_at(
+        live: &mut Live,
+        input: &ViewportInput,
+        x: f32,
+        y: f32,
+    ) -> Result<(Hit, Option<usize>)> {
         let (Ok(x), Ok(y)) = (
             u32::try_from(x.round() as i64),
             u32::try_from(y.round() as i64),
         ) else {
-            return Ok(Hit::NOTHING);
+            return Ok((Hit::NOTHING, None));
         };
         // A new scene may have arrived between redraws.
         let model = live.feature_input.hover_scene(&mut live.scene);
         live.renderer
             .set_section(&mut model.prepared, input.section.map(|view| view.plane()))?;
-        live.renderer.pointer_hit(
+        live.renderer.placed_hit(
             model.pictures(live.preview.as_ref().map(|(p, _)| p)).pick,
             input.camera(),
             &model.visibility,
@@ -5291,7 +5301,15 @@ impl App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        self.tabs.model_navigation(self.sessions.tab()).picture = true;
+        let nav = self.tabs.model_navigation(self.sessions.tab());
+        nav.picture = true;
+        let target = live.scene.catalogue.get(row).and_then(|e| match e.item {
+            SceneItem::Body(body) => Some(ferritecad_scene::ElementRef::Native(
+                ferritecad_eval::MeasureTarget { body, entity: None },
+            )),
+            _ => None,
+        });
+        self.sessions.measure_pick(target, false, nav);
         select_definition_row(
             &mut live.scene.selection,
             live.scene.prepared.snapshot(),

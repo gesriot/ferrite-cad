@@ -72,7 +72,7 @@ pub use close_form::{
 mod model;
 mod scroll_rows;
 pub use model::{
-    ModelAction, ModelCommand, ModelEdit, ModelKey, ModelNavigation, ModelRow, model_commands,
-    model_panel, modelling_bar,
+    Dimension, ModelAction, ModelCommand, ModelEdit, ModelKey, ModelNavigation, ModelRow,
+    model_commands, model_panel, modelling_bar,
 };
 pub use scroll_rows::ScrollRows;

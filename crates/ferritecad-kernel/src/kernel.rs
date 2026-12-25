@@ -207,6 +207,17 @@ pub trait GeometryKernel {
         ))
     }
 
+    /// Shortest distance in millimetres on the placed, bounded geometry.
+    fn measure_between(
+        &mut self,
+        _elements: [crate::LocatedElement; 2],
+        _context: &OperationContext,
+    ) -> Result<crate::Between> {
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot measure between elements",
+        ))
+    }
+
     /// Analytic edge geometry and the vertices at increasing curve parameters.
     fn analytic_edge(&mut self, _edge: SubShapeHandle) -> Result<crate::AnalyticEdge> {
         Err(ferritecad_types::CadError::unsupported(
