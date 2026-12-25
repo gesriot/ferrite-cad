@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Intersections and ray parity for closed profile boundaries.
 pub(crate) mod cubic;
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use ferritecad_kernel::{
     PlanarPoint as P, Profile, ProfileLoop, ProfileRegion, SegmentGeometry as G, SketchPlane,
@@ -257,47 +257,77 @@ fn intersections(a: &G, b: &G) -> (Vec<P>, bool) {
     (points, false)
 }
 
+fn end_point(g: &G) -> P {
+    match *g {
+        G::Line { end, .. } => end,
+        G::Arc {
+            center,
+            radius,
+            end_angle,
+            ..
+        } => at(center, radius, end_angle),
+        G::Circle { center, radius } => at(center, radius, TAU),
+        G::Spline(ref s) => s.spans[s.spans.len() - 1][3],
+        _ => unreachable!("unsupported profile geometry"),
+    }
+}
+
+/// Count the pieces of the boundary that a ray along +X passes through.
+///
+/// Adjacent curves compute their common end separately, so its two heights can
+/// differ in the last bit. A ray between them would pass both curves or
+/// neither. Count the gap as a piece too, which keeps the boundary closed.
 fn contains(boundary: &ProfileLoop, point: P) -> bool {
+    let straight = |a: P, b: P| {
+        (a.y > point.y) != (b.y > point.y)
+            && a.x + (point.y - a.y) * (b.x - a.x) / (b.y - a.y) > point.x
+    };
+    let segments = boundary.segments();
+    let mut last = end_point(&segments[segments.len() - 1].geometry);
     let mut crossings = 0;
-    for segment in boundary.segments() {
-        match segment.geometry {
-            G::Line { start, end } => {
-                if (start.y > point.y) != (end.y > point.y) {
-                    let x = start.x + (point.y - start.y) * (end.x - start.x) / (end.y - start.y);
-                    crossings += usize::from(x > point.x);
-                }
-            }
+    for segment in segments {
+        let g = &segment.geometry;
+        crossings += usize::from(straight(last, boundary_point(g)));
+        last = end_point(g);
+        match *g {
+            G::Line { start, end } => crossings += usize::from(straight(start, end)),
             G::Spline(ref s) => {
-                for &span in &s.spans {
+                for (i, &span) in s.spans.iter().enumerate() {
+                    if i > 0 {
+                        crossings += usize::from(straight(s.spans[i - 1][3], span[0]));
+                    }
                     crossings += usize::from(cubic::crosses(span, point, 48));
                 }
             }
-            ref g @ (G::Circle { .. } | G::Arc { .. }) => {
+            G::Circle { .. } | G::Arc { .. } => {
                 let (center, radius) = circle(g);
-                for (lo, hi) in intervals(g) {
-                    let mut breaks = vec![lo];
-                    breaks.extend(
-                        [FRAC_PI_2, 3. * FRAC_PI_2]
-                            .into_iter()
-                            .filter(|x| *x > lo && *x < hi),
-                    );
-                    breaks.push(hi);
-                    for pair in breaks.windows(2) {
-                        let start = at(center, radius, pair[0]);
-                        let end = at(center, radius, pair[1]);
-                        if (start.y > point.y) == (end.y > point.y) {
-                            continue;
-                        }
+                let (from, to) = match *g {
+                    G::Arc {
+                        start_angle,
+                        end_angle,
+                        ..
+                    } => (start_angle, end_angle),
+                    _ => (0., TAU),
+                };
+                let (lo, hi) = (from.min(to), from.max(to));
+                // Between two extrema of Y a piece has one crossing at most
+                // and stays on one side of the centre.
+                let first = FRAC_PI_2 + ((lo - FRAC_PI_2) / PI).floor() * PI;
+                let mut breaks = vec![lo];
+                breaks.extend(
+                    [first, first + PI, first + TAU]
+                        .into_iter()
+                        .filter(|a| *a > lo && *a < hi),
+                );
+                breaks.push(hi);
+                for pair in breaks.windows(2) {
+                    let start = at(center, radius, pair[0]);
+                    let end = at(center, radius, pair[1]);
+                    if (start.y > point.y) != (end.y > point.y) {
                         let dy = point.y - center.y;
                         let dx = (radius * radius - dy * dy).max(0.).sqrt();
-                        // This interval is monotone in y; its x-side changes only at extrema.
-                        let middle = (pair[0] + pair[1]) / 2.;
-                        let sign = if middle > FRAC_PI_2 && middle < 3. * FRAC_PI_2 {
-                            -1.
-                        } else {
-                            1.
-                        };
-                        crossings += usize::from(center.x + sign * dx > point.x);
+                        let side = ((pair[0] + pair[1]) / 2.).cos();
+                        crossings += usize::from(center.x + dx.copysign(side) > point.x);
                     }
                 }
             }
@@ -312,7 +342,6 @@ mod tests {
     use super::*;
     use ferritecad_kernel::ProfileSegment;
     use ferritecad_types::StableEntityId;
-    use std::f64::consts::PI;
     fn ring(x: f64, radius: f64) -> ProfileLoop {
         ProfileLoop::closed_curve(ProfileSegment::new(
             StableEntityId::new(),
@@ -349,6 +378,73 @@ mod tests {
         for theta in [0., PI / 4., FRAC_PI_2, PI, 3. * FRAC_PI_2] {
             assert!(contains(&ring(0., 3.), at(P::ORIGIN, 2., theta)));
             assert!(!contains(&ring(0., 3.), at(P::ORIGIN, 4., theta)));
+        }
+    }
+    #[test]
+    fn a_ray_at_the_height_of_a_joint_counts_it_once() {
+        // A hole on a bolt circle at 180 or 360 degrees sits a rounding step
+        // away from the height of the flange centre.
+        let flange = ring(0., 50.);
+        for y in [0., 1e-17, -1e-17, 1e-15, -1e-15, 6.2e-15, -6.2e-15, -1e-14] {
+            for x in [-35., 0., 35.] {
+                assert!(contains(&flange, P { x, y }), "{x}, {y:e}");
+            }
+            assert!(!contains(&flange, P { x: -51., y }), "{y:e}");
+            assert!(!contains(&flange, P { x: 51., y }), "{y:e}");
+        }
+        for count in 3..=12_u32 {
+            let holes = (0..count).map(|i| {
+                let center = at(P::ORIGIN, 35., TAU * f64::from(i) / f64::from(count));
+                let hole = G::circle(center, 4.).expect("radius");
+                ProfileLoop::closed_curve(ProfileSegment::new(StableEntityId::new(), hole))
+                    .expect("closed")
+            });
+            let loops = std::iter::once(ring(0., 50.)).chain(holes).collect();
+            let result = profile(SketchPlane::world_xy(), loops).expect("flange");
+            assert_eq!(result.regions().len(), 1, "{count} holes");
+            assert_eq!(result.regions()[0].inner.len(), count as usize);
+        }
+        // A plate with rounded corners, where a line ends a rounding step
+        // above or below the arc it joins.
+        let (w, h, r) = (40., 30., 5.);
+        let step = f64::EPSILON * 16.;
+        for (low, high) in [(0., 0.), (step, step), (-step, step), (step, -step)] {
+            let line = |a: [f64; 2], b: [f64; 2]| G::Line {
+                start: P { x: a[0], y: a[1] },
+                end: P { x: b[0], y: b[1] },
+            };
+            let round = |x, y, quarter: f64| G::Arc {
+                center: P { x, y },
+                radius: r,
+                start_angle: quarter * FRAC_PI_2,
+                end_angle: (quarter + 1.) * FRAC_PI_2,
+            };
+            let plate = ProfileLoop::new(
+                [
+                    line([r, low], [w - r, high]),
+                    round(w - r, r, -1.),
+                    line([w, r + low], [w, h - r + high]),
+                    round(w - r, h - r, 0.),
+                    line([w - r, h + low], [r, h + high]),
+                    round(r, h - r, 1.),
+                    line([0., h - r + high], [0., r + low]),
+                    round(r, r, 2.),
+                ]
+                .map(|g| ProfileSegment::new(StableEntityId::new(), g))
+                .to_vec(),
+            )
+            .expect("closed plate");
+            for joint in [0., r, h - r, h] {
+                for k in -4..=4 {
+                    let y = joint + f64::from(k) * step / 2.;
+                    for x in [-1., w + 1.] {
+                        assert!(!contains(&plate, P { x, y }), "{low:e} {high:e} {x} {y:e}");
+                    }
+                    if joint == r || joint == h - r {
+                        assert!(contains(&plate, P { x: 9., y }), "{low:e} {high:e} {y:e}");
+                    }
+                }
+            }
         }
     }
 }
