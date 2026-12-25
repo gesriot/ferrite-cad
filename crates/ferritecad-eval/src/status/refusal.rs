@@ -78,6 +78,29 @@ impl Candidate<'_> {
             .iter()
             .map(|f| self.failure(f))
             .collect::<Vec<_>>();
+        // A failed tip already explains why its owning Body rolls back.
+        // Keep the full graph in Details, and still report any other dependents.
+        if let [failure] = report.failed.as_slice()
+            && self.objects.iter().any(|o| {
+                o.id == failure.id
+                    && matches!(
+                        o.payload,
+                        Payload::StepBody(_)
+                            | Payload::MoveBody(_)
+                            | Payload::CopyBody(_)
+                            | Payload::SplitBody(_)
+                    )
+            })
+            && report.skipped.iter().all(|s| {
+                self.objects.iter().any(|o| {
+                    o.id == s.id
+                        && matches!(&o.payload, Payload::Body(b)
+                        if b.shown_feature() == Some(failure.id))
+                })
+            })
+        {
+            return lines.remove(0);
+        }
         if !report.skipped.is_empty() {
             let skipped = report
                 .skipped
@@ -101,6 +124,9 @@ impl Candidate<'_> {
         let Some(o) = self.objects.iter().find(|o| o.id == f.id) else {
             return "An operation could not be built. See Details.".into();
         };
+        if matches!(o.payload, Payload::StepBody(_)) && f.message.starts_with("STEP part ‘") {
+            return f.message.clone();
+        }
         if matches!(o.payload, Payload::Sketch(_)) && f.kind == "constraint" {
             return f.message.clone();
         }
@@ -179,14 +205,18 @@ impl Candidate<'_> {
         if m.ends_with("result is empty and contains no solid") {
             return "the result would contain no solid".into();
         }
-        if m.contains("gives no profile")
-            || m.contains("has multiple regions")
-            || m.ends_with("has an inner contour")
+        if let Payload::Loft(loft) = &o.payload
+            && m.contains(", the first section has ")
         {
+            for &sketch in &loft.profiles {
+                if let Some((_, counts)) = m.split_once(&format!("sketch {sketch} has ")) {
+                    return format!("{} has {counts}", self.name(sketch));
+                }
+            }
+        }
+        if m.contains("gives no profile") || m.contains("has multiple regions") {
             let why = if m.contains("has multiple regions") {
                 "each region needs its own sketch"
-            } else if m.ends_with("has an inner contour") {
-                "the profile must have no inner contour"
             } else if m.ends_with("a line segment needs two distinct endpoints") {
                 "a line segment needs two distinct endpoints"
             } else if m.contains("does not close") {
@@ -315,6 +345,7 @@ impl Candidate<'_> {
         let mut reason = m;
         for prefix in [
             "invalid input: ",
+            "splitting a body: ",
             "unresolved topology reference: ",
             "geometry kernel failure: ",
             "rounding the selected edges: ",

@@ -71,6 +71,8 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
             "measurements":measurements::bodies(&document,&objects,&built,&mut kernel),
             "fillets":crate::json::fillet_rows(&document,&objects),
             "holes":crate::json::hole_rows(&document,&objects),
+            "splits":crate::json::split_rows(&objects),
+            "motions":crate::json::motion_rows(&objects),
             "combines":crate::json::combine_rows(&objects),
             "sweeps":crate::json::sweep_rows(&objects),
             "helices":crate::json::helix_rows(&document,&objects),
@@ -148,7 +150,17 @@ fn report(
     // report that mentioned only what it built would read as if that were
     // everything the file contains.
     let imports = built.imports().len();
-    if imports > 0 {
+    if objects
+        .iter()
+        .any(|o| matches!(o.payload, ObjectPayload::StepBody(_)))
+    {
+        writeln!(
+            out,
+            "  {imports} imported source{} with stored geometry for STEP parts",
+            if imports == 1 { "" } else { "s" }
+        )
+        .expect("String write");
+    } else if imports > 0 {
         writeln!(
             out,
             "  {imports} imported object{} carrying stored geometry, which a rebuild does not \
@@ -169,6 +181,9 @@ fn report(
             object.payload.type_name()
         );
 
+        if matches!(object.payload, ObjectPayload::StepBody(_)) {
+            line.push(' ');
+        }
         match built.status(*id) {
             Some(ferritecad_eval::RebuildStatus::Built) => line.push_str("Built; "),
             Some(ferritecad_eval::RebuildStatus::Suppressed) => line.push_str("Suppressed; "),
@@ -285,6 +300,17 @@ fn report(
                     )
                     .expect("writing to a String cannot fail");
                 }
+            }
+            ObjectPayload::StepBody(s) => line.push_str(&format!(
+                "STEP import {}, occurrence {}",
+                s.import, s.occurrence
+            )),
+            ObjectPayload::SplitBody(s) => line.push_str(crate::json::split_label(s.side)),
+            ObjectPayload::MoveBody(m) => {
+                line.push_str(&format!("move result of {}", named(m.previous)))
+            }
+            ObjectPayload::CopyBody(c) => {
+                line.push_str(&format!("copy of {}", named(c.source.id())))
             }
             ObjectPayload::Combine(c) => line.push_str(&crate::render::combine_detail(c)),
             ObjectPayload::Sweep(s) => line.push_str(&crate::render::sweep_detail(s)),

@@ -111,6 +111,12 @@ pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels};
 #[cfg(test)]
 mod test_changes;
 
+mod split;
+mod step_body;
+pub use split::{SplitBody, SplitSide};
+pub use step_body::{StepBody, StepReplacement, StepUse};
+mod motion;
+pub use motion::{CopyBody, CopySource, Motion, MoveBody};
 mod combine;
 pub use combine::{Combine, consumed_bodies};
 mod keep_solids;

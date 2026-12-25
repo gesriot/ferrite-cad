@@ -548,10 +548,30 @@ fn open_drawing() -> Result<()> {
 }
 
 #[test]
-fn nested_contour() -> Result<()> {
+fn unequal_hole_counts() -> Result<()> {
     let mut shape = square(10, 10.)?;
     shape.curves.extend(circle(id(11), [0., 0.], 1.)?.curves);
-    bad_sketch(shape, "has an inner contour")
+    bad_sketch(shape, "has 1 inner contour, the first section has 0")
+}
+
+#[test]
+fn holes_must_clear_the_boundary_and_each_other() -> Result<()> {
+    for (centres, a, b) in [(vec![4.], 1, 4), (vec![4.5], 1, 4), (vec![0., 1.], 4, 5)] {
+        let mut shape = square(10, 10.)?;
+        for x in centres {
+            shape.curves.extend(circle(id(11), [x, 0.], 1.)?.curves);
+        }
+        bad_sketch(
+            shape,
+            &format!(
+                "gives no profile: invalid input: profile curves {} and {} intersect or touch; \
+             check for self-intersections",
+                curve(20, a),
+                curve(20, b)
+            ),
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

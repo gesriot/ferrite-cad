@@ -29,6 +29,10 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetSuppressed { .. }
             | crate::EditChange::SetRollback { .. }
             | crate::EditChange::SetExpressionText { .. }
+            | crate::EditChange::SetSplit { .. }
+            | crate::EditChange::SetMotion { .. }
+            | crate::EditChange::ReplaceStep { .. }
+            | crate::EditChange::SetCopySource { .. }
             | crate::EditChange::SetCombineTools { .. }
             | crate::EditChange::SetKeepTools { .. }
             | crate::EditChange::SetKeepSelection { .. }

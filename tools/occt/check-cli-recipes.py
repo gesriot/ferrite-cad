@@ -10,10 +10,14 @@ import sys
 import tempfile
 
 RECIPES = [
+ ('docs/step-bodies.md', 'STEP_BODY_RECIPE',
+  {'no-solver': 'STEP_BODY_OK ', 'solver': 'STEP_BODY_OK '}),
  ('docs/holes.md', 'HOLE_RECIPE',
   {'no-solver': 'HOLE_OK ', 'solver': 'HOLE_OK ', 'stub': 'HOLE_NO_KERNEL '}),
  ('docs/projected-edges.md', 'PROJECTION_RECIPE',
   {'no-solver': 'PROJECTION_OK ', 'solver': 'PROJECTION_OK ', 'stub': 'PROJECTION_NO_KERNEL '}),
+ ('docs/split-bodies.md', 'SPLIT_RECIPE',
+  {'no-solver': 'SPLIT_OK ', 'solver': 'SPLIT_OK ', 'stub': 'SPLIT_NO_KERNEL '}),
  ('docs/combine-bodies.md', 'COMBINE_RECIPE',
   {'no-solver': 'COMBINE_OK ', 'solver': 'COMBINE_OK ', 'stub': 'COMBINE_NO_KERNEL '}),
  ('docs/sweep-path.md', 'PATH_RECIPE',

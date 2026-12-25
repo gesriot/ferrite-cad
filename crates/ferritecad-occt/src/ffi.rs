@@ -109,6 +109,10 @@ struct RawSession {
 struct StepProduct {
     shape: u64,
     name: *const c_char,
+    instance: *const c_char,
+    parent: usize,
+    placement: [f64; 12],
+    colour: [f64; 3],
 }
 
 #[repr(C)]
@@ -327,6 +331,24 @@ unsafe extern "C" {
         null_shape: *mut i32,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_split(
+        session: *mut RawSession,
+        target: u64,
+        origin: *const f64,
+        normal: *const f64,
+        side: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_transform(
+        session: *mut RawSession,
+        target: u64,
+        rows: *const f64,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     #[allow(clippy::too_many_arguments)]
     fn fc_occt_keep_solids(
         session: *mut RawSession,
@@ -442,6 +464,18 @@ unsafe extern "C" {
         section_lengths: *const usize,
         closed: i32,
         mitres: *const f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
+    fn fc_occt_join_walls(
+        session: *mut RawSession,
+        parts: *const u64,
+        count: usize,
+        closed: i32,
+        crossing: i32,
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out_shape: *mut u64,
@@ -584,6 +618,20 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_import_parts(
+        session: *mut RawSession,
+        bytes: *const u8,
+        length: usize,
+        out_buffer: *mut *mut RawBytes,
+        out_error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_part_faces(
+        session: *mut RawSession,
+        shape: u64,
+        out: *mut u32,
+        count: usize,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_import_step(
         session: *mut RawSession,
         bytes: *const u8,
@@ -972,7 +1020,7 @@ impl Drop for OwnedMesh {
 impl Session {
     pub(crate) fn write_step(
         &mut self,
-        products: &[(u64, &str)],
+        products: &[Option<u64>],
         model: &ferritecad_kernel::StepModel<'_>,
     ) -> Result<Vec<u8>> {
         use std::ffi::CString;
@@ -982,16 +1030,22 @@ impl Session {
         let unit = text(model.unit.symbol())?;
         let timestamp = text(model.modified_at)?;
         let system = text(concat!("FerriteCAD ", env!("CARGO_PKG_VERSION")))?;
-        let names = products
+        let names = model
+            .products
             .iter()
-            .map(|(_, name)| text(name))
+            .map(|p| Ok((text(&p.name)?, text(&p.instance)?)))
             .collect::<Result<Vec<_>>>()?;
         let entries: Vec<_> = products
             .iter()
             .zip(&names)
-            .map(|((shape, _), name)| StepProduct {
-                shape: *shape,
+            .zip(&model.products)
+            .map(|((shape, (name, instance)), product)| StepProduct {
+                shape: shape.unwrap_or(0),
                 name: name.as_ptr(),
+                instance: instance.as_ptr(),
+                parent: product.parent.unwrap_or(usize::MAX),
+                placement: product.placement,
+                colour: product.colour.unwrap_or([-1.; 3]),
             })
             .collect();
         let sources: Vec<_> = model
@@ -1072,6 +1126,51 @@ impl Session {
         };
         interpret(status, &error, "checking every solid in a result")?;
         Ok((count, volume, valid != 0, free != 0, null != 0))
+    }
+
+    pub(crate) fn split(
+        &mut self,
+        target: u64,
+        origin: [f64; 3],
+        normal: [f64; 3],
+        side: i32,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: both triplets, the token and the output storage outlive this synchronous call.
+        let status = unsafe {
+            fc_occt_split(
+                self.raw,
+                target,
+                origin.as_ptr(),
+                normal.as_ptr(),
+                side,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "splitting a body")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn transform(&mut self, target: u64, rows: &[[f64; 4]; 3]) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the matrix is contiguous and all pointers outlive the call.
+        let status = unsafe {
+            fc_occt_transform(
+                self.raw,
+                target,
+                rows.as_flattened().as_ptr(),
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "moving a body")?;
+        Ok(shape)
     }
 
     pub(crate) fn keep_solids(
@@ -1356,6 +1455,34 @@ impl Session {
             )
         };
         interpret(status, &error, "building a Sweep")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn join_walls(
+        &mut self,
+        parts: &[[u64; 2]],
+        closed: bool,
+        crossing: bool,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: one handle and one history offset per part. All parts,
+        // the slice and the token remain live until the call returns.
+        let status = unsafe {
+            fc_occt_join_walls(
+                self.raw,
+                parts.as_flattened().as_ptr(),
+                parts.len(),
+                i32::from(closed),
+                i32::from(crossing),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "joining the section walls")?;
         Ok(shape)
     }
 
@@ -1843,15 +1970,32 @@ impl Session {
 
     /// Reads a STEP file that is already in memory, in a single pass.
     pub(crate) fn import_step(&mut self, step: &[u8]) -> Result<Vec<u8>> {
+        self.read_step(step, false)
+    }
+
+    pub(crate) fn part_faces(&mut self, raw: u64, count: usize) -> Result<Vec<u32>> {
+        let mut faces = vec![0; count];
+        let mut error = RawError::empty();
+        // SAFETY: the session is live and the vector owns count writable slots.
+        let status =
+            unsafe { fc_occt_part_faces(self.raw, raw, faces.as_mut_ptr(), count, &mut error) };
+        interpret(status, &error, "reading STEP faces")?;
+        Ok(faces)
+    }
+
+    pub(crate) fn read_step(&mut self, step: &[u8], parts: bool) -> Result<Vec<u8>> {
         const WHAT: &str = "reading a STEP file";
+        let read = if parts {
+            fc_occt_import_parts
+        } else {
+            fc_occt_import_step
+        };
 
         let mut handle: *mut RawBytes = std::ptr::null_mut();
         let mut error = RawError::empty();
         // SAFETY: the input slice lives across the call with its length; the
         // out-parameters are valid; `OwnedBytes` frees `handle` on exit.
-        let status = unsafe {
-            fc_occt_import_step(self.raw, step.as_ptr(), step.len(), &mut handle, &mut error)
-        };
+        let status = unsafe { read(self.raw, step.as_ptr(), step.len(), &mut handle, &mut error) };
         let owned = OwnedBytes(handle);
         interpret(status, &error, WHAT)?;
         owned.to_vec(WHAT)

@@ -81,6 +81,7 @@ pub struct ModelNaming {
     pub(crate) operations: BTreeMap<ObjectId, NamingOperation>,
     pub(crate) planes: BTreeMap<ObjectId, ObjectId>,
     loft_planes: BTreeMap<ObjectId, Vec<ObjectId>>,
+    pub(crate) parts: BTreeMap<ObjectId, (ContentHash, ferritecad_document::StepBody)>,
     hole_points: BTreeMap<ObjectId, BTreeSet<ferritecad_types::StableEntityId>>,
     pattern_counts: BTreeMap<ObjectId, u16>,
     sweeps: BTreeMap<ObjectId, NamingOperation>,
@@ -278,6 +279,35 @@ impl ModelNaming {
                 }
                 ObjectPayload::Draft(_) => NamingOperation::Draft,
                 ObjectPayload::Shell(_) => NamingOperation::Shell,
+                ObjectPayload::SplitBody(s) => {
+                    let plane = match s.plane {
+                        ferritecad_document::DatumReference::Plane { object } => object,
+                        ferritecad_document::DatumReference::Model { result, .. } => result,
+                        _ => return Err(CadError::input("Split needs a plane or a face")),
+                    };
+                    self.planes.insert(object.id, plane);
+                    NamingOperation::Split
+                }
+                ObjectPayload::MoveBody(_) => NamingOperation::Move,
+                ObjectPayload::StepBody(part) => {
+                    let Some(ObjectPayload::ImportedStep(import)) =
+                        objects.get(&part.import).map(|o| &o.payload)
+                    else {
+                        return Err(CadError::input("missing STEP source"));
+                    };
+                    self.parts
+                        .insert(object.id, (import.source_hash, part.clone()));
+                    // The kernel operation places the definition rigidly in the model.
+                    NamingOperation::Move
+                }
+                ObjectPayload::CopyBody(copy) => {
+                    if !object.suppressed
+                        && let Some(shown) = copy.source.result(objects)
+                    {
+                        self.tool_sources.insert(object.id, vec![shown]);
+                    }
+                    NamingOperation::Move
+                }
                 ObjectPayload::Combine(c) => {
                     if !object.suppressed {
                         self.tool_sources.insert(
@@ -448,6 +478,72 @@ impl ModelNaming {
         }
     }
 
+    /// Carry file numbers through rigid placement, then name the incident boundaries.
+    pub fn name_part(
+        &self,
+        owner: ObjectId,
+        local: ShapeHandle,
+        placed: ShapeHandle,
+        labels: &[u32],
+        kernel: &mut (impl GeometryKernel + ?Sized),
+    ) -> Result<FeatureNaming> {
+        let (hash, part) = self
+            .parts
+            .get(&owner)
+            .ok_or_else(|| CadError::input("missing STEP part"))?;
+        let topology = kernel.shape_topology(placed)?;
+        let mut entities = BTreeMap::new();
+        let mut derivations = Derivations::new();
+        let mut seen = BTreeSet::new();
+        let invalid = || CadError::topology("incomplete STEP face history after placement");
+        for (input, relation, output) in kernel.naming_history(placed)?.relations {
+            let Some(face) = output.filter(|s| s.kind() == SubShapeKind::Face) else {
+                continue;
+            };
+            let NamingInput::SubShape(src) = input else {
+                return Err(invalid());
+            };
+            if src.shape() != local
+                || src.kind() != SubShapeKind::Face
+                || relation != NamingRelation::Kept
+                || !topology.adjacent_faces.contains_key(&face)
+            {
+                return Err(invalid());
+            }
+            let number = *labels.get(src.index() as usize).ok_or_else(invalid)?;
+            let (source, id) = part.root(*hash, number);
+            let name = derivation::intern(
+                &mut derivations,
+                &self.derivations,
+                Derivation::Step(owner, source, id),
+            )?;
+            if !seen.insert(name) || entities.insert(face, name).is_some() {
+                return Err(invalid());
+            }
+        }
+        if seen.len() != labels.len()
+            || seen.len() != topology.entities(SubShapeKind::Face).count()
+            || !part.retained.keys().all(|key| labels.contains(key))
+        {
+            return Err(invalid());
+        }
+        for kind in [SubShapeKind::Edge, SubShapeKind::Vertex] {
+            for entity in topology.entities(kind) {
+                let name = boundary(
+                    owner,
+                    entity,
+                    &topology,
+                    &entities,
+                    &mut derivations,
+                    &self.derivations,
+                    std::iter::empty(),
+                )?;
+                entities.insert(entity, name);
+            }
+        }
+        bind(topology, entities, derivations, BTreeMap::new())
+    }
+
     pub fn name_operation(
         &self,
         owner: ObjectId,
@@ -566,6 +662,13 @@ impl ModelNaming {
                 ));
             }
             let valid = match &**node {
+                Derivation::Step(owner, hash, number) => {
+                    *owner == producer
+                        && self.parts.get(owner).is_some_and(|(source, part)| {
+                            (*source == *hash && !part.retained.contains_key(number))
+                                || part.retained.values().any(|v| *v == (*hash, *number))
+                        })
+                }
                 Derivation::Hole(owner, point, _) => {
                     *owner == producer
                         && self
@@ -576,7 +679,10 @@ impl ModelNaming {
                 Derivation::Instance(owner, index, _) => {
                     *owner == producer
                         && *index > 0
-                        && self.pattern_counts.get(owner).is_some_and(|n| index < n)
+                        && (self.pattern_counts.get(owner).is_some_and(|n| index < n)
+                            || (*index == 1
+                                && self.operations.get(owner) == Some(&NamingOperation::Move)
+                                && self.tool_sources.contains_key(owner)))
                 }
                 Derivation::Curve(owner, curve, plane) => {
                     self.in_lineage(producer, *owner)
@@ -597,7 +703,8 @@ impl ModelNaming {
                 }
                 Derivation::Cap(owner, end, plane) => {
                     self.in_lineage(producer, *owner)
-                        && self.roots.contains_key(owner)
+                        && (self.roots.contains_key(owner)
+                            || self.operations.get(owner) == Some(&NamingOperation::Split))
                         && self.cap_plane(*owner, *end) == *plane
                 }
                 Derivation::Expression {
@@ -772,8 +879,31 @@ fn derive(
         model.outer_curves.get(&owner),
         model.pattern_counts.get(&owner).copied(),
     )?;
-    if operation == NamingOperation::KeepSolids {
-        return retain_names(topology, &history, inputs);
+    if matches!(
+        operation,
+        NamingOperation::KeepSolids | NamingOperation::Move
+    ) {
+        let mut kept = retain_names(topology, &history, inputs)?;
+        if operation == NamingOperation::Move && model.tool_sources.contains_key(&owner) {
+            // A copy and its original can meet again in a Combine. Qualify each
+            // surviving meaning, including ancestors of already divided faces.
+            let mut qualify = |parent| {
+                derivation::intern(
+                    &mut kept.derivations,
+                    &model.derivations,
+                    Derivation::Instance(owner, 1, parent),
+                )
+            };
+            for name in kept.entities.values_mut() {
+                *name = qualify(*name)?;
+            }
+            for map in [&mut kept.bindings, &mut kept.ancestry] {
+                for (name, members) in std::mem::take(map) {
+                    map.insert(qualify(name)?, members);
+                }
+            }
+        }
+        return Ok(kept);
     }
     let mut derivations = Derivations::new();
     for source in inputs {
@@ -990,41 +1120,71 @@ fn derive(
                     )?
                 }
             } else {
-                let adjacent = topology.adjacent_faces[&entity]
-                    .iter()
-                    .map(|face| {
-                        entities
-                            .get(face)
-                            .copied()
-                            .ok_or_else(|| CadError::topology("incident face is not named"))
-                    })
-                    .collect::<Result<BTreeSet<_>>>()?;
-                if adjacent.is_empty() {
-                    return Err(CadError::topology("entity has no incident named faces"));
-                }
-                let incidence = derivation::expression(
+                boundary(
+                    owner,
+                    entity,
+                    &topology,
+                    &entities,
                     &mut derivations,
                     inherited,
-                    kind,
-                    "incident-faces",
-                    None,
-                    adjacent,
-                    0,
-                )?;
-                // Provenance is a witness, never a traversal ordinal or a coordinate.
-                derivation::expression(
-                    &mut derivations,
-                    inherited,
-                    kind,
-                    "boundary",
-                    Some(owner),
-                    provenance.into_iter().chain([incidence]),
-                    0,
+                    provenance.into_iter(),
                 )?
             };
             entities.insert(entity, name);
         }
     }
+    bind(topology, entities, derivations, ancestry)
+}
+
+fn boundary(
+    owner: ObjectId,
+    entity: SubShapeHandle,
+    topology: &ShapeTopology,
+    entities: &BTreeMap<SubShapeHandle, Name>,
+    derivations: &mut Derivations,
+    inherited: &Derivations,
+    provenance: impl Iterator<Item = Name>,
+) -> Result<Name> {
+    let kind = entity.kind();
+    let adjacent = topology.adjacent_faces[&entity]
+        .iter()
+        .map(|face| {
+            entities
+                .get(face)
+                .copied()
+                .ok_or_else(|| CadError::topology("incident face is not named"))
+        })
+        .collect::<Result<BTreeSet<_>>>()?;
+    if adjacent.is_empty() {
+        return Err(CadError::topology("entity has no incident named faces"));
+    }
+    let incidence = derivation::expression(
+        derivations,
+        inherited,
+        kind,
+        "incident-faces",
+        None,
+        adjacent,
+        0,
+    )?;
+    // Provenance is a witness, never a traversal ordinal or a coordinate.
+    derivation::expression(
+        derivations,
+        inherited,
+        kind,
+        "boundary",
+        Some(owner),
+        provenance.chain([incidence]),
+        0,
+    )
+}
+
+fn bind(
+    topology: ShapeTopology,
+    entities: BTreeMap<SubShapeHandle, Name>,
+    derivations: Derivations,
+    mut ancestry: BTreeMap<Name, BTreeSet<SubShapeHandle>>,
+) -> Result<FeatureNaming> {
     let mut bindings: BTreeMap<Name, BTreeSet<SubShapeHandle>> = BTreeMap::new();
     for (entity, name) in &entities {
         bindings.entry(*name).or_default().insert(*entity);
@@ -1140,7 +1300,11 @@ fn validate_history(
                 .flatten()
         })
         .collect();
-    if caps.len() > 2 || !history.cap_boundaries.is_empty() {
+    if history.operation == Some(NamingOperation::Split) {
+        if inputs.len() != 1 || caps.is_empty() || !history.cap_boundaries.is_empty() {
+            return Err(bad());
+        }
+    } else if caps.len() > 2 || !history.cap_boundaries.is_empty() {
         let outer = outer_curves.ok_or_else(bad)?;
         if !inputs.is_empty() {
             return Err(bad());
@@ -1208,6 +1372,13 @@ fn validate_history(
                     .or_default()
                     .entry(*relation)
                     .or_default() += 1;
+            }
+        } else if history.operation == Some(NamingOperation::Split) {
+            if !matches!(input, NamingInput::Cap { .. })
+                || *relation != NamingRelation::Generated
+                || !output.is_some_and(|o| o.kind() == SubShapeKind::Face)
+            {
+                return Err(bad());
             }
         } else if matches!(input, NamingInput::Hole { .. }) {
             if history.operation != Some(NamingOperation::Hole)

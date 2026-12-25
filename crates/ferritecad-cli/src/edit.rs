@@ -64,13 +64,15 @@ fn result(args: &EditArgs) -> Result<EditedDocument> {
     let needs_model = input.changes.iter().any(|change| {
         matches!(
             change,
-            Change::AddProjection { .. } | Change::ReplaceProjection { .. }
+            Change::AddProjection { .. }
+                | Change::ReplaceProjection { .. }
+                | Change::ReplaceStep { .. }
         )
     });
     let (changes, mut kernel) = if needs_model {
         let mut kernel = ferritecad_occt::OcctKernel::new()?;
         (
-            projection_changes(input.changes, &document, &mut kernel, &context)?,
+            resolved_changes(input.changes, &document, &mut kernel, &context)?,
             kernel,
         )
     } else {
@@ -98,7 +100,7 @@ fn result(args: &EditArgs) -> Result<EditedDocument> {
 
 // Read the selected occurrence from the input file. The candidate
 // rebuild resolves it independently, including edits in the same request.
-fn projection_changes(
+fn resolved_changes(
     changes: Vec<Change>,
     document: &Document,
     kernel: &mut ferritecad_occt::OcctKernel,
@@ -142,6 +144,12 @@ fn projection_changes(
     let result = (|| {
         let mut out = Vec::new();
         for change in changes {
+            if let Change::ReplaceStep { object, file } = change {
+                out.push(ferritecad_jobs::replace_step(
+                    document, object, &file, kernel, context,
+                )?);
+                continue;
+            }
             let edit = change.into_edit(|sketch, source| {
                 let Some(P::Sketch(target)) = object(sketch) else {
                     return Err(CadError::input("Choose a sketch for the projection"));

@@ -52,6 +52,14 @@ pub enum ObjectKind {
     /// Repetition of earlier tools or of the complete predecessor.
     Pattern,
     Combine,
+    /// A rigid motion within a body.
+    MoveBody,
+    /// A placed part of a STEP import.
+    StepBody,
+    /// A linked body root.
+    CopyBody,
+    /// A plane cut with a choice of side.
+    SplitBody,
     KeepSolids,
 }
 
@@ -76,6 +84,10 @@ impl ObjectKind {
             Self::Pattern => "feature.pattern",
             Self::Shell => "feature.shell",
             Self::Combine => "feature.combine",
+            Self::MoveBody => "feature.move_body",
+            Self::StepBody => "feature.step_body",
+            Self::CopyBody => "feature.copy_body",
+            Self::SplitBody => "feature.split_body",
             Self::KeepSolids => "feature.keep_solids",
         }
     }
@@ -101,6 +113,10 @@ impl ObjectKind {
             "feature.pattern" => Some(Self::Pattern),
             "feature.shell" => Some(Self::Shell),
             "feature.combine" => Some(Self::Combine),
+            "feature.move_body" => Some(Self::MoveBody),
+            "feature.step_body" => Some(Self::StepBody),
+            "feature.copy_body" => Some(Self::CopyBody),
+            "feature.split_body" => Some(Self::SplitBody),
             "feature.keep_solids" => Some(Self::KeepSolids),
             _ => None,
         }
@@ -122,6 +138,10 @@ impl ObjectKind {
                 | Self::Pattern
                 | Self::Shell
                 | Self::Combine
+                | Self::MoveBody
+                | Self::StepBody
+                | Self::CopyBody
+                | Self::SplitBody
                 | Self::KeepSolids
         )
     }
@@ -146,6 +166,10 @@ impl ObjectKind {
             Self::Pattern => "Pattern",
             Self::Shell => "Shell",
             Self::Combine => "Combine",
+            Self::MoveBody => "Move",
+            Self::StepBody => "STEP part",
+            Self::CopyBody => "Copy",
+            Self::SplitBody => "Split",
             Self::KeepSolids => "KeepSolids",
         }
     }
@@ -1270,7 +1294,7 @@ pub struct Loft {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sweep {
-    /// Sketch with one region without holes.
+    /// Sketch with one region, optionally with holes.
     pub profile: ObjectId,
     /// Sketch whose non-construction curves form the path.
     pub path: ObjectId,
@@ -2002,6 +2026,14 @@ pub enum ObjectPayload {
     /// Repeated tools or a whole Body.
     Pattern(crate::Pattern),
     Combine(crate::Combine),
+    /// Apply a rigid motion to the previous result.
+    MoveBody(crate::MoveBody),
+    /// A placed part of a STEP import.
+    StepBody(crate::StepBody),
+    /// Start a Body with a transformed copy of another result.
+    CopyBody(crate::CopyBody),
+    /// Split a solid set at an oriented plane.
+    SplitBody(crate::SplitBody),
     KeepSolids(crate::KeepSolids),
     /// A STEP file and the scene one reading of it produced.
     ImportedStep(ImportedStep),
@@ -2062,6 +2094,23 @@ impl ObjectPayload {
             | Self::Shell(_)
             | Self::KeepSolids(_)
             | Self::ImportedStep(_) => {}
+            Self::MoveBody(crate::MoveBody { motion, .. })
+            | Self::CopyBody(crate::CopyBody { motion, .. }) => {
+                if let Self::CopyBody(copy) = self {
+                    references.push(match copy.source {
+                        crate::CopySource::Body(id) => (id, R::ToolBody),
+                        crate::CopySource::Feature(id) => (id, R::Support),
+                    });
+                }
+                for (input, _) in motion.inputs() {
+                    let edge = input.dependency();
+                    if !references.contains(&edge) {
+                        references.push(edge);
+                    }
+                }
+            }
+            Self::StepBody(s) => references.push((s.import, R::Support)),
+            Self::SplitBody(s) => references.push(s.plane.dependency()),
             Self::Combine(c) => references.extend(c.tools.iter().map(|id| (*id, R::ToolBody))),
         }
         references.extend(
@@ -2097,6 +2146,10 @@ impl ObjectPayload {
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
             Self::Shell(_) => ObjectKind::Shell.as_str(),
             Self::Combine(_) => ObjectKind::Combine.as_str(),
+            Self::MoveBody(_) => ObjectKind::MoveBody.as_str(),
+            Self::StepBody(_) => ObjectKind::StepBody.as_str(),
+            Self::CopyBody(_) => ObjectKind::CopyBody.as_str(),
+            Self::SplitBody(_) => ObjectKind::SplitBody.as_str(),
             Self::KeepSolids(_) => ObjectKind::KeepSolids.as_str(),
             Self::ImportedStep(_) => ObjectKind::ImportedStep.as_str(),
         }
@@ -2144,6 +2197,10 @@ impl ObjectPayload {
             Self::Pattern(v) => Envelope::encode(name, v)?,
             Self::Shell(v) => Envelope::encode(name, v)?,
             Self::Combine(v) => Envelope::encode(name, v)?,
+            Self::MoveBody(v) => Envelope::encode(name, v)?,
+            Self::StepBody(v) => Envelope::encode(name, v)?,
+            Self::CopyBody(v) => Envelope::encode(name, v)?,
+            Self::SplitBody(v) => Envelope::encode(name, v)?,
             Self::KeepSolids(v) => Envelope::encode(name, v)?,
             Self::ImportedStep(v) => Envelope::encode(name, v)?,
         };
@@ -2190,6 +2247,10 @@ impl ObjectPayload {
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
             ObjectKind::Shell => Self::Shell(envelope.decode()?),
             ObjectKind::Combine => Self::Combine(envelope.decode()?),
+            ObjectKind::MoveBody => Self::MoveBody(envelope.decode()?),
+            ObjectKind::StepBody => Self::StepBody(envelope.decode()?),
+            ObjectKind::CopyBody => Self::CopyBody(envelope.decode()?),
+            ObjectKind::SplitBody => Self::SplitBody(envelope.decode()?),
             ObjectKind::KeepSolids => Self::KeepSolids(envelope.decode()?),
             ObjectKind::ImportedStep => Self::ImportedStep(envelope.decode()?),
         };
@@ -2276,6 +2337,10 @@ impl ObjectPayload {
             )
             | Self::Body(_)
             | Self::Combine(_)
+            | Self::MoveBody(_)
+            | Self::StepBody(_)
+            | Self::CopyBody(_)
+            | Self::SplitBody(_)
             | Self::KeepSolids(_)
             | Self::ImportedStep(_) => Ok(()),
         }
@@ -2392,8 +2457,16 @@ impl ObjectPayload {
             Self::Hole(_) => Ok(()),
             Self::Pattern(p) => p.structure(),
             Self::Shell(shell) => crate::entity_reference::validate_faces(&shell.faces),
+            Self::StepBody(part) => part.validate(),
             Self::ImportedStep(imported) => imported.validate(),
             Self::Combine(c) => c.validate(),
+            Self::MoveBody(crate::MoveBody { motion, .. })
+            | Self::CopyBody(crate::CopyBody { motion, .. }) => {
+                crate::datum::validate_inputs(motion.inputs(), self.display_kind())
+            }
+            Self::SplitBody(s) => {
+                crate::datum::validate_inputs(vec![(s.plane, crate::EntityKind::Face)], "Split")
+            }
             Self::KeepSolids(keep) => keep.selection.validate(),
         }
     }
@@ -2417,6 +2490,10 @@ impl ObjectPayload {
             Self::Pattern(p) => Some(p.previous),
             Self::Shell(shell) => Some(shell.previous),
             Self::Combine(c) => Some(c.previous),
+            Self::MoveBody(m) => Some(m.previous),
+            Self::StepBody(_) => None,
+            Self::CopyBody(_) => None,
+            Self::SplitBody(s) => Some(s.previous),
             Self::KeepSolids(keep) => Some(keep.previous),
             Self::Parameter(_)
             | Self::DatumPlane(_)

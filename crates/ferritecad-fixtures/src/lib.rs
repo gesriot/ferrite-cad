@@ -684,6 +684,10 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetSuppressed { .. }
             | ferritecad_document::EditChange::SetRollback { .. }
             | ferritecad_document::EditChange::SetExpressionText { .. }
+            | ferritecad_document::EditChange::SetSplit { .. }
+            | ferritecad_document::EditChange::SetMotion { .. }
+            | ferritecad_document::EditChange::ReplaceStep { .. }
+            | ferritecad_document::EditChange::SetCopySource { .. }
             | ferritecad_document::EditChange::SetCombineTools { .. }
             | ferritecad_document::EditChange::SetKeepTools { .. }
             | ferritecad_document::EditChange::SetKeepSelection { .. }

@@ -13,6 +13,23 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetSplit {
+        object: ObjectId,
+        plane: PlaneInput,
+        side: ferritecad_document::SplitSide,
+    },
+    SetMotion {
+        object: ObjectId,
+        motion: MotionInput,
+    },
+    ReplaceStep {
+        object: ObjectId,
+        file: std::path::PathBuf,
+    },
+    SetCopySource {
+        object: ObjectId,
+        source: ferritecad_document::CopySource,
+    },
     SetCombineTools {
         object: ObjectId,
         tools: Vec<ObjectId>,
@@ -272,6 +289,23 @@ impl Change {
         mut project: impl FnMut(ObjectId, ferritecad_document::Projection) -> Result<SketchGeometry>,
     ) -> Result<EditChange> {
         Ok(match self {
+            Self::SetSplit {
+                object,
+                plane,
+                side,
+            } => EditChange::SetSplit {
+                object,
+                plane: plane.read()?,
+                side,
+            },
+            Self::SetMotion { object, motion } => EditChange::SetMotion {
+                object,
+                motion: motion.read()?,
+            },
+            Self::ReplaceStep { .. } => {
+                return Err(CadError::input("STEP replacement needs its source"));
+            }
+            Self::SetCopySource { object, source } => EditChange::SetCopySource { object, source },
             Self::SetCombineTools { object, tools } => {
                 EditChange::SetCombineTools { object, tools }
             }
@@ -989,6 +1023,21 @@ impl End {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Feature {
+    SplitBody {
+        plane: PlaneInput,
+        side: ferritecad_document::SplitSide,
+    },
+    MoveBody {
+        motion: MotionInput,
+    },
+    StepBody {
+        import: ObjectId,
+        occurrence: ferritecad_types::OccurrenceId,
+    },
+    CopyBody {
+        source: ferritecad_document::CopySource,
+        motion: MotionInput,
+    },
     Combine {
         tools: Vec<ObjectId>,
         operation: SolidOperation,
@@ -1084,6 +1133,18 @@ impl Feature {
     ) -> Result<ferritecad_document::FeatureAddition> {
         use ferritecad_document::FeatureAddition as F;
         Ok(match self {
+            Self::SplitBody { plane, side } => F::SplitBody {
+                plane: plane.read()?,
+                side,
+            },
+            Self::MoveBody { motion } => F::MoveBody {
+                motion: motion.read()?,
+            },
+            Self::StepBody { import, occurrence } => F::StepBody { import, occurrence },
+            Self::CopyBody { source, motion } => F::CopyBody {
+                source,
+                motion: motion.read()?,
+            },
             Self::Combine {
                 tools,
                 operation,
@@ -1566,6 +1627,35 @@ impl PatternInput {
                 angle: angle.read(Dimension::Angle)?,
             },
             Self::Mirror { plane } => PatternTransform::Mirror { plane },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum MotionInput {
+    Translate { x: Measure, y: Measure, z: Measure },
+    Rotate { axis: PlaneInput, angle: Measure },
+    Align { from: PlaneInput, to: PlaneInput },
+}
+
+impl MotionInput {
+    fn read(self) -> Result<ferritecad_document::Motion> {
+        use ferritecad_document::Motion;
+        Ok(match self {
+            Self::Translate { x, y, z } => Motion::Translate {
+                x: x.read(Dimension::Length)?,
+                y: y.read(Dimension::Length)?,
+                z: z.read(Dimension::Length)?,
+            },
+            Self::Rotate { axis, angle } => Motion::Rotate {
+                axis: axis.read()?,
+                angle: angle.read(Dimension::Angle)?,
+            },
+            Self::Align { from, to } => Motion::Align {
+                from: from.read()?,
+                to: to.read()?,
+            },
         })
     }
 }

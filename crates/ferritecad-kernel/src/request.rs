@@ -36,7 +36,7 @@ impl SweepPathRequest {
 /// A constant-pitch sweep. The section starts in its sketch plane.
 #[derive(Debug, Clone)]
 pub struct HelixRequest {
-    /// A single closed profile without holes.
+    /// One region, including its inner contours.
     pub profile: Profile,
     /// The same directed in-plane axis used by a revolution.
     pub axis: RevolveAxis,
@@ -69,7 +69,7 @@ impl HelixRequest {
 /// A solid interpolating ordered profiles. Plane IDs qualify the curve roots.
 #[derive(Debug, Clone)]
 pub struct LoftRequest {
-    /// One simple closed boundary per section, in construction order.
+    /// One region per section, with corresponding inner contours in sketch order.
     pub profiles: Vec<(ferritecad_types::ObjectId, Profile)>,
     /// Use a linear span between each pair of neighbouring sections.
     pub ruled: bool,

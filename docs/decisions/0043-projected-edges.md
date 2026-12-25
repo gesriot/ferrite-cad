@@ -40,7 +40,7 @@ vertex gives a full circle. For an arc, reverse the sign of the span for
 opposite normals and again for exchanged ends. Retain the full span to
 distinguish major and minor arcs. OCCT stores the straight sides of a
 loft as splines. Read one as a segment if all its poles lie within
-1e-9 mm of one line. Reject other curves.
+1e-7 mm of one line. Reject other curves.
 
 Resolve links before solving. The same drawing feeds presentation,
 profile conversion, downstream names and geometry. For a constrained

@@ -515,3 +515,6 @@ fn changing_section_size_keeps_all_names() -> Result<()> {
     b.release_all(&mut k);
     Ok(())
 }
+
+#[path = "loft/planar.rs"]
+mod planar;

@@ -63,7 +63,65 @@ pub struct OcctKernel {
     naming_operations: BTreeMap<ShapeHandle, ferritecad_kernel::NamingOperation>,
 }
 
+// A contour uses the same native builder and witnesses as a solid
+// section. Its indices are local until the walls share their caps.
+struct Wall {
+    raw: u64,
+    curves: Vec<ferritecad_kernel::ProfileSegment>,
+    planes: Vec<ferritecad_types::ObjectId>,
+}
+
 impl OcctKernel {
+    fn walls(
+        &mut self,
+        count: usize,
+        closed: bool,
+        operation: ferritecad_kernel::NamingOperation,
+        context: &OperationContext,
+        mut build: impl FnMut(&mut ffi::Session, usize) -> Result<Wall>,
+    ) -> Result<OperationResult> {
+        context.progress().report(0.);
+        let mut parts = Vec::new();
+        let mut curves = Vec::new();
+        let mut planes = Vec::new();
+        let built = (|| {
+            for i in 0..count {
+                context.check_cancelled()?;
+                let wall = build(&mut self.session, i)?;
+                parts.push([wall.raw, curves.len() as u64]);
+                curves.extend(wall.curves);
+                planes.extend(wall.planes);
+            }
+            if parts.len() == 1 {
+                Ok(parts[0][0])
+            } else {
+                let crossing = operation == ferritecad_kernel::NamingOperation::Loft;
+                self.session
+                    .join_walls(&parts, closed, crossing, context.cancel())
+            }
+        })();
+        if count > 1 {
+            for [part, _] in parts {
+                self.session.release(part);
+            }
+        }
+        let shape = ShapeHandle::new(self.session_id, built?);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations.insert(shape, operation);
+        self.naming_curves.insert(shape, curves);
+        if !planes.is_empty() {
+            self.section_planes.insert(shape, planes);
+        }
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
     fn combine(
         &mut self,
         request: &BooleanRequest,
@@ -493,6 +551,38 @@ impl GeometryKernel for OcctKernel {
         )
     }
 
+    fn transfer_step(&mut self, bytes: &[u8]) -> Result<(Vec<u8>, ferritecad_kernel::SessionId)> {
+        Ok((self.session.read_step(bytes, true)?, self.session_id))
+    }
+
+    fn step_faces(&mut self, shape: ShapeHandle) -> Result<Vec<u32>> {
+        let (count, volume, valid, free, null) = self.session.solid_properties(self.raw(shape)?)?;
+        if null || count == 0 || free {
+            return Err(CadError::input(
+                "the part must consist entirely of closed solids",
+            ));
+        }
+        if !valid || !volume.is_finite() || volume <= 0. {
+            return Err(CadError::input(
+                "the part has an invalid or non-positive solid",
+            ));
+        }
+        let count = self
+            .shape_topology(shape)?
+            .adjacent_faces
+            .keys()
+            .filter(|e| e.kind() == SubShapeKind::Face)
+            .count();
+        let ids = self.session.part_faces(self.raw(shape)?, count)?;
+        if ids.contains(&0) || ids.iter().collect::<std::collections::BTreeSet<_>>().len() != count
+        {
+            return Err(CadError::input(
+                "the faces have no unique STEP entity numbers",
+            ));
+        }
+        Ok(ids)
+    }
+
     fn shape_topology(&mut self, shape: ShapeHandle) -> Result<ferritecad_kernel::ShapeTopology> {
         let raw = self.raw(shape)?;
         let words = self.session.naming_data(raw, false)?;
@@ -707,50 +797,39 @@ impl GeometryKernel for OcctKernel {
     ) -> Result<OperationResult> {
         context.check_cancelled()?;
         let profile = &request.profile;
-        if profile.regions().len() != 1 || !profile.inner().is_empty() || request.path.is_empty() {
-            return Err(CadError::input(
-                "Sweep needs 1 outer wire without holes and 1 nonempty path",
-            ));
+        if profile.regions().len() != 1 || request.path.is_empty() {
+            return Err(CadError::input("Sweep needs 1 region and 1 nonempty path"));
         }
-        let section = profile.outer().segments();
-        let curves: Vec<_> = section.iter().chain(&request.path).collect();
         let planes = [plane_of(profile.plane()), plane_of(&request.path_plane)];
-        let lengths = [section.len(), request.path.len()];
-        context.progress().report(0.);
-        let raw = self.session.sweep_path(
-            &planes,
-            [
-                &sweep_segments(profile),
-                &wire_segments(&request.path.iter().collect::<Vec<_>>()),
-            ],
-            lengths,
+        let path = wire_segments(&request.path.iter().collect::<Vec<_>>());
+        self.walls(
+            1 + profile.inner().len(),
             request.closed,
-            &request.mitres,
-            context.cancel(),
-        )?;
-        let shape = ShapeHandle::new(self.session_id, raw);
-        context.progress().report(1.);
-        if let Err(error) = context.check_cancelled() {
-            self.release(shape);
-            return Err(error);
-        }
-        self.naming_operations
-            .insert(shape, ferritecad_kernel::NamingOperation::Sweep);
-        self.naming_curves
-            .insert(shape, curves.into_iter().cloned().collect());
-        self.section_planes.insert(
-            shape,
-            request
-                .planes
-                .into_iter()
-                .zip(lengths)
-                .flat_map(|(plane, n)| std::iter::repeat_n(plane, n))
-                .collect(),
-        );
-        Ok(OperationResult {
-            shape,
-            removed_volume: 0.,
-        })
+            ferritecad_kernel::NamingOperation::Sweep,
+            context,
+            |session, i| {
+                let section = contour(profile, i).segments();
+                let lengths = [section.len(), request.path.len()];
+                let raw = session.sweep_path(
+                    &planes,
+                    [&wire_segments(&section.iter().collect::<Vec<_>>()), &path],
+                    lengths,
+                    request.closed,
+                    &request.mitres,
+                    context.cancel(),
+                )?;
+                Ok(Wall {
+                    raw,
+                    curves: section.iter().chain(&request.path).cloned().collect(),
+                    planes: request
+                        .planes
+                        .into_iter()
+                        .zip(lengths)
+                        .flat_map(|(plane, n)| std::iter::repeat_n(plane, n))
+                        .collect(),
+                })
+            },
+        )
     }
 
     fn helix(
@@ -760,8 +839,8 @@ impl GeometryKernel for OcctKernel {
     ) -> Result<OperationResult> {
         context.check_cancelled()?;
         let profile = &request.profile;
-        if profile.regions().len() != 1 || !profile.inner().is_empty() {
-            return Err(CadError::input("a Helix needs one outer wire and no holes"));
+        if profile.regions().len() != 1 {
+            return Err(CadError::input("a Helix needs one region"));
         }
         if profile
             .segments()
@@ -771,25 +850,23 @@ impl GeometryKernel for OcctKernel {
         }
         let plane = profile.plane();
         let axis = model_axis(plane, request.axis)?;
-        let segments = sweep_segments(profile);
-        context.progress().report(0.);
-        let raw =
-            self.session
-                .helix(&plane_of(plane), &segments, axis, request, context.cancel())?;
-        let shape = ShapeHandle::new(self.session_id, raw);
-        context.progress().report(1.);
-        if let Err(error) = context.check_cancelled() {
-            self.release(shape);
-            return Err(error);
-        }
-        self.naming_operations
-            .insert(shape, ferritecad_kernel::NamingOperation::Helix);
-        self.naming_curves
-            .insert(shape, profile.segments().cloned().collect());
-        Ok(OperationResult {
-            shape,
-            removed_volume: 0.,
-        })
+        self.walls(
+            1 + profile.inner().len(),
+            false,
+            ferritecad_kernel::NamingOperation::Helix,
+            context,
+            |session, i| {
+                let curves = contour(profile, i).segments();
+                let segments: Vec<_> = curves.iter().map(|s| segment_of(&s.geometry)).collect();
+                let raw =
+                    session.helix(&plane_of(plane), &segments, axis, request, context.cancel())?;
+                Ok(Wall {
+                    raw,
+                    curves: curves.to_vec(),
+                    planes: vec![],
+                })
+            },
+        )
     }
 
     fn loft(
@@ -798,14 +875,14 @@ impl GeometryKernel for OcctKernel {
         context: &OperationContext,
     ) -> Result<OperationResult> {
         context.check_cancelled()?;
+        let Some((_, first)) = request.profiles.first() else {
+            return Err(CadError::input("Loft needs sections"));
+        };
         let mut planes = Vec::new();
-        let mut lengths = Vec::new();
-        let mut curves = Vec::new();
-        let mut roots = Vec::new();
-        for (plane, profile) in &request.profiles {
-            if profile.regions().len() != 1 || !profile.inner().is_empty() {
+        for (_, profile) in &request.profiles {
+            if profile.regions().len() != 1 || profile.inner().len() != first.inner().len() {
                 return Err(CadError::input(
-                    "each Loft section needs one outer wire and no holes",
+                    "Loft sections need one region each and equal hole counts",
                 ));
             }
             planes.push(plane_of(profile.plane()));
@@ -815,34 +892,37 @@ impl GeometryKernel for OcctKernel {
             {
                 return Err(CadError::unsupported("Loft cannot use a spline section"));
             }
-            let segments = profile.outer().segments();
-            lengths.push(segments.len());
-            curves.extend_from_slice(segments);
-            roots.extend(std::iter::repeat_n(*plane, segments.len()));
         }
-        let segments: Vec<_> = curves.iter().map(|s| segment_of(&s.geometry)).collect();
-        context.progress().report(0.);
-        let raw = self.session.loft(
-            &planes,
-            &segments,
-            &lengths,
-            request.ruled,
-            context.cancel(),
-        )?;
-        let shape = ShapeHandle::new(self.session_id, raw);
-        context.progress().report(1.);
-        if let Err(error) = context.check_cancelled() {
-            self.release(shape);
-            return Err(error);
-        }
-        self.naming_operations
-            .insert(shape, ferritecad_kernel::NamingOperation::Loft);
-        self.naming_curves.insert(shape, curves);
-        self.section_planes.insert(shape, roots);
-        Ok(OperationResult {
-            shape,
-            removed_volume: 0.,
-        })
+        self.walls(
+            1 + first.inner().len(),
+            false,
+            ferritecad_kernel::NamingOperation::Loft,
+            context,
+            |session, i| {
+                let mut lengths = Vec::new();
+                let mut curves = Vec::new();
+                let mut roots = Vec::new();
+                for (plane, profile) in &request.profiles {
+                    let segments = contour(profile, i).segments();
+                    lengths.push(segments.len());
+                    curves.extend_from_slice(segments);
+                    roots.extend(std::iter::repeat_n(*plane, segments.len()));
+                }
+                let segments: Vec<_> = curves.iter().map(|s| segment_of(&s.geometry)).collect();
+                let raw = session.loft(
+                    &planes,
+                    &segments,
+                    &lengths,
+                    request.ruled,
+                    context.cancel(),
+                )?;
+                Ok(Wall {
+                    raw,
+                    curves,
+                    planes: roots,
+                })
+            },
+        )
     }
 
     fn revolve(
@@ -982,9 +1062,9 @@ impl GeometryKernel for OcctKernel {
 
     fn write_step(&mut self, model: &ferritecad_kernel::StepModel<'_>) -> Result<Vec<u8>> {
         let products = model
-            .bodies
+            .products
             .iter()
-            .map(|(shape, name)| Ok((self.raw(*shape)?, name.as_str())))
+            .map(|p| p.shape.map(|s| self.raw(s)).transpose())
             .collect::<Result<Vec<_>>>()?;
         self.session.write_step(&products, model)
     }
@@ -1136,6 +1216,8 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Chamfer) => "chamfer",
             Some(NamingOperation::Fuse) => "add",
             Some(NamingOperation::Common) => "intersect",
+            Some(NamingOperation::Split) => "split",
+            Some(NamingOperation::Move) => "move",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
             Some(NamingOperation::Hole) => "hole",
             Some(NamingOperation::Pattern) => "pattern",
@@ -1388,15 +1470,86 @@ impl GeometryKernel for OcctKernel {
         }
     }
 
+    fn split(
+        &mut self,
+        target: ShapeHandle,
+        plane: &SketchPlane,
+        side: ferritecad_kernel::SplitSide,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        use ferritecad_kernel::SplitSide;
+        context.check_cancelled()?;
+        let raw = self.raw(target)?;
+        let p = plane.origin();
+        let n = plane.normal();
+        let side = match side {
+            SplitSide::Both => 0,
+            SplitSide::Positive => 1,
+            SplitSide::Negative => -1,
+        };
+        let raw = self.session.split(
+            raw,
+            [p.x, p.y, p.z],
+            [n.x, n.y, n.z],
+            side,
+            context.cancel(),
+        )?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Split);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
     fn transform(
         &mut self,
-        _shape: ShapeHandle,
-        _transform: &Transform,
-        _context: &OperationContext,
-    ) -> Result<ferritecad_kernel::OperationResult> {
-        Err(CadError::unsupported(
-            "the Open CASCADE adapter does not implement transform yet",
-        ))
+        shape: ShapeHandle,
+        transform: &Transform,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(shape)?;
+        // SetValues orthogonalises its input. Refuse scale, reflection or shear
+        // instead of silently returning a different transformation.
+        use ferritecad_types::Vec3;
+        let [x, y, z] = [Vec3::X, Vec3::Y, Vec3::Z].map(|v| transform.apply_to_vector(v));
+        let (x, y, z) = (x?, y?, z?);
+        if [
+            x.dot(x) - 1.,
+            y.dot(y) - 1.,
+            z.dot(z) - 1.,
+            x.dot(y),
+            x.dot(z),
+            y.dot(z),
+            x.cross(y)?.dot(z) - 1.,
+        ]
+        .into_iter()
+        .any(|v| !v.is_finite() || v.abs() > 1e-12)
+        {
+            return Err(CadError::input(
+                "Body motion needs a rigid, right-handed frame",
+            ));
+        }
+        let raw = self.session.transform(target, transform.rows())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Move);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
     }
 
     fn tessellate(
@@ -1635,6 +1788,14 @@ fn plane_of(plane: &SketchPlane) -> ffi::Plane {
         origin: [origin.x, origin.y, origin.z],
         x_axis: [x_axis.x, x_axis.y, x_axis.z],
         normal: [normal.x, normal.y, normal.z],
+    }
+}
+
+fn contour(profile: &ferritecad_kernel::Profile, index: usize) -> &ProfileLoop {
+    if index == 0 {
+        profile.outer()
+    } else {
+        &profile.inner()[index - 1]
     }
 }
 

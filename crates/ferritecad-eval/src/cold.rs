@@ -402,6 +402,7 @@ fn run<K: GeometryKernel + ?Sized>(
         .flatten()
         .copied()
         .collect();
+    let mut definitions = BTreeMap::new();
     let mut tools = BTreeMap::new();
     state.topology.prepare(&objects)?;
     let mut parameters = ferritecad_document::ParameterValues::default();
@@ -560,7 +561,7 @@ fn run<K: GeometryKernel + ?Sized>(
             }
             continue;
         }
-        let owned_before = state.owned.len();
+        let mut owned_before = state.owned.len();
         let outcome = (|| -> Result<()> {
             if object.suppressed {
                 let mut h = ferritecad_types::CanonicalHasher::new("eval.suppressed");
@@ -885,6 +886,157 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.keys.insert(*id, key);
                 }
 
+                ObjectPayload::StepBody(part) => {
+                    let ObjectPayload::ImportedStep(import) = &objects[&part.import].payload else {
+                        return Err(CadError::input("missing STEP import"));
+                    };
+                    let (leaf, placement) = import.part(part.occurrence)?;
+                    let mut h = ferritecad_types::CanonicalHasher::new("eval.step.named");
+                    h.algorithm_version(1)
+                        .hash(&import.source_hash)
+                        .str(&leaf.definition);
+                    placement.feed(&mut h);
+                    source.identity(kernel).feed(&mut h);
+                    scoped.tolerance().feed(&mut h);
+                    for (no, (hash, original)) in &part.retained {
+                        h.u64(u64::from(*no)).hash(hash).u64(u64::from(*original));
+                    }
+                    let key = state.topology.cache_key(*id, h.finish());
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let entry = definitions.entry(part.import);
+                        let parts = match entry {
+                            std::collections::btree_map::Entry::Occupied(v) => v.into_mut(),
+                            std::collections::btree_map::Entry::Vacant(v) => {
+                                let stored = document
+                                    .step_import(part.import)?
+                                    .ok_or_else(|| CadError::input("missing STEP source"))?;
+                                let shapes =
+                                    stored.imported.scene.read_parts(kernel, &stored.source)?;
+                                // Other occurrences may need this transfer even when this
+                                // particular part fails validation below.
+                                state.owned.extend(shapes.values().copied());
+                                owned_before = state.owned.len();
+                                v.insert(shapes)
+                            }
+                        };
+                        let local = *parts
+                            .get(&leaf.definition)
+                            .ok_or_else(|| CadError::input("missing STEP definition"))?;
+                        let labels = kernel.step_faces(local).map_err(|e| {
+                            let reason = e.to_string();
+                            let reason = reason.strip_prefix("invalid input: ").unwrap_or(&reason);
+                            CadError::Context {
+                                kind: e.kind(),
+                                message: format!(
+                                    "STEP part ‘{}’: {reason}.",
+                                    import.part_name(leaf)
+                                ),
+                                source: Box::new(e),
+                            }
+                        })?;
+                        let placed = kernel.transform(local, &placement, &scoped)?.shape;
+                        state.owned.push(placed);
+                        let names = state
+                            .topology
+                            .name_part(*id, local, placed, &labels, kernel)?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, placed);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
+                ObjectPayload::SplitBody(split) => {
+                    use ferritecad_document::SplitSide;
+                    use ferritecad_kernel::SplitSide as Side;
+                    let plane =
+                        crate::datum::cutting_plane(state, *id, split.plane, kernel, &scoped)?;
+                    let (side, tag) = match split.side {
+                        SplitSide::Both => (Side::Both, 0),
+                        SplitSide::Positive => (Side::Positive, 1),
+                        SplitSide::Negative => (Side::Negative, 2),
+                    };
+                    let mut h = ferritecad_types::CanonicalHasher::new("eval.split.named");
+                    h.algorithm_version(1)
+                        .hash(&state.keys[&split.previous])
+                        .u64(tag);
+                    let p = plane.origin();
+                    let n = plane.normal();
+                    for value in [p.x, p.y, p.z, n.x, n.y, n.z] {
+                        h.f64(value)?;
+                    }
+                    source.identity(kernel).feed(&mut h);
+                    scoped.tolerance().feed(&mut h);
+                    let key = state.topology.cache_key(*id, h.finish());
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let result =
+                            kernel.split(state.shapes[&split.previous], &plane, side, &scoped)?;
+                        state.owned.push(result.shape);
+                        let names = state.topology.name_operation(
+                            *id,
+                            result.shape,
+                            &[&state.topology.features[&split.previous]],
+                            kernel,
+                        )?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, result.shape);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
+                ObjectPayload::MoveBody(ferritecad_document::MoveBody { motion, .. })
+                | ObjectPayload::CopyBody(ferritecad_document::CopyBody { motion, .. }) => {
+                    let input = match &object.payload {
+                        ObjectPayload::CopyBody(copy) => {
+                            let result = copy.source.result(&objects);
+                            result
+                                .filter(|id| state.shape(*id).is_some())
+                                .ok_or_else(|| {
+                                    CadError::input(format!(
+                                        "the source ‘{}’ has no built result",
+                                        objects[&copy.source.id()]
+                                            .name
+                                            .as_deref()
+                                            .unwrap_or("Body")
+                                    ))
+                                })?
+                        }
+                        _ => object
+                            .payload
+                            .previous_feature()
+                            .expect("Move has a predecessor"),
+                    };
+                    let transform = crate::datum::motion(state, *id, motion, kernel, &scoped)?;
+
+                    let mut h = ferritecad_types::CanonicalHasher::new("eval.motion.named");
+                    h.algorithm_version(1)
+                        .str(object.payload.type_name())
+                        .bytes(&input.to_bytes())
+                        .hash(&state.keys[&input]);
+                    source.identity(kernel).feed(&mut h);
+                    scoped.tolerance().feed(&mut h);
+                    transform.feed(&mut h);
+                    let key = state.topology.cache_key(*id, h.finish());
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let result = kernel.transform(state.shapes[&input], &transform, &scoped)?;
+                        state.owned.push(result.shape);
+                        let names = state.topology.name_operation(
+                            *id,
+                            result.shape,
+                            &[&state.topology.features[&input]],
+                            kernel,
+                        )?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, result.shape);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::Combine(c) => {
                     let inputs = combine::Inputs::resolve(
                         *id,
@@ -986,16 +1138,7 @@ fn run<K: GeometryKernel + ?Sized>(
                 // stage; evaluating one here would be inventing a semantics.
                 ObjectPayload::Parameter(p) => parameters.bind(p)?,
 
-                // An imported STEP object holds geometry that was never built from
-                // features. It comes from bytes the document stores, and reading
-                // them again needs an importer rather than a geometry kernel –
-                // which is why this stops here rather than being wired through:
-                // nothing in the shipped graph points from a kernel adapter back
-                // at the document, and rebuilding through this crate would.
-                //
-                // Named rather than skipped. A document that holds imported
-                // geometry and rebuilds "completely" would be telling a caller
-                // that this result covers everything in it, and it does not.
+                // Unclaimed occurrences still belong to the imported scene.
                 ObjectPayload::ImportedStep(_) => {
                     state.imports.push(*id);
                 }
@@ -1229,6 +1372,16 @@ fn run<K: GeometryKernel + ?Sized>(
                 };
                 state.statuses.insert(*id, RebuildStatus::Failed { error });
             }
+        }
+    }
+    if !definitions.is_empty() {
+        let local: std::collections::BTreeSet<_> = definitions
+            .into_values()
+            .flat_map(|m| m.into_values())
+            .collect();
+        state.owned.retain(|s| !local.contains(s));
+        for shape in local {
+            kernel.release(shape);
         }
     }
     for (_, _, tool) in tools.into_values() {
@@ -1470,11 +1623,6 @@ fn section_profile<'a>(
              each {kind} profile needs its own sketch"
         )));
     }
-    if !profile.inner().is_empty() {
-        return Err(CadError::input(format!(
-            "{kind} {id} sketch {sketch} has an inner contour"
-        )));
-    }
     Ok(profile)
 }
 
@@ -1487,6 +1635,7 @@ fn loft_request(
 ) -> Result<ferritecad_kernel::LoftRequest> {
     let mut profiles = Vec::with_capacity(loft.profiles.len());
     let mut centres = Vec::with_capacity(loft.profiles.len());
+    let mut holes = None;
     let mut previous: Option<(ObjectId, SketchPlane)> = None;
     for &sketch in &loft.profiles {
         let ObjectPayload::Sketch(drawing) = &objects[&sketch].payload else {
@@ -1495,6 +1644,14 @@ fn loft_request(
             )));
         };
         let profile = section_profile("Loft", id, sketch, state)?;
+        let count = profile.inner().len();
+        let first = *holes.get_or_insert(count);
+        if first != count {
+            return Err(CadError::input(format!(
+                "Loft {id} sketch {sketch} has {count} inner {}, the first section has {first}",
+                if count == 1 { "contour" } else { "contours" }
+            )));
+        }
         let plane = *profile.plane();
         if let Some((other, from)) = previous {
             let a = from.origin();

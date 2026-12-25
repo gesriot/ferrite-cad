@@ -10,6 +10,17 @@ use crate::request::{
 };
 use crate::result::{ArchiveSlot, BrepBlob, Mesh, OperationResult};
 
+/// Which material to retain relative to a directed cutting plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitSide {
+    /// Keep both results, each with its own cut faces.
+    Both,
+    /// Retain material in the direction of the normal.
+    Positive,
+    /// Retain material opposite the normal.
+    Negative,
+}
+
 /// Relative precision of measurements after a shape archive round trip. OCCT calls
 /// `gp_Trsf::SetValues` when reading locations and can change signed zero in plane axes.
 /// In a 220-degree revolve the restored volume differed by one `f64` step.
@@ -31,12 +42,29 @@ pub fn archive_error_fraction(fresh: f64, restored: f64, scale: f64) -> f64 {
     (restored - fresh).abs() / scale / ARCHIVE_RELATIVE_TOLERANCE
 }
 
+/// A STEP export node. Assemblies have no shape of their own.
+#[derive(Debug)]
+pub struct StepProduct {
+    /// Native output or a local definition of the remaining assembly.
+    pub shape: Option<ShapeHandle>,
+    /// Definition name.
+    pub name: String,
+    /// Occurrence name, which can differ from the definition.
+    pub instance: String,
+    /// Parent in the output list, preceding this node.
+    pub parent: Option<usize>,
+    /// Placement in the parent frame, in millimetres.
+    pub placement: [f64; 12],
+    /// Optional linear RGB surface colour.
+    pub colour: Option<[f64; 3]>,
+}
+
 /// A cold rebuild's visible native products and verified STEP sources.
 /// Handles live until the writer returns. Coordinates in the session are mm.
 #[derive(Debug)]
 pub struct StepModel<'a> {
-    /// One display name and one shape per product, including compound shapes.
-    pub bodies: Vec<(ShapeHandle, String)>,
+    /// Native products and any retained assembly branches.
+    pub products: Vec<StepProduct>,
     /// Each import keeps its own definitions, occurrences and colours.
     pub sources: Vec<Vec<u8>>,
     /// The length unit to declare in the file.
@@ -73,6 +101,21 @@ pub trait GeometryKernel {
     /// Which kernel this is, for cache keys and error messages.
     fn identity(&self) -> &KernelIdentity;
 
+    /// Transfer a STEP scene with file labels retained. Decode in the issuing session.
+    fn transfer_step(&mut self, bytes: &[u8]) -> Result<(Vec<u8>, crate::SessionId)> {
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "this kernel cannot transfer a STEP part ({} bytes)",
+            bytes.len()
+        )))
+    }
+
+    /// Require a sound solid set and identify each face by its file number.
+    fn step_faces(&mut self, shape: ShapeHandle) -> Result<Vec<u32>> {
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "no STEP faces for {shape}"
+        )))
+    }
+
     /// Enumerates every elementary result entity and its incident faces.
     fn shape_topology(&mut self, shape: ShapeHandle) -> Result<crate::ShapeTopology> {
         let _ = shape;
@@ -101,6 +144,21 @@ pub trait GeometryKernel {
         Err(ferritecad_types::CadError::unsupported(format!(
             "this kernel does not validate the solids of {shape}"
         )))
+    }
+
+    /// Split by an infinite plane. A touch alone leaves no cut to name.
+    fn split(
+        &mut self,
+        target: ShapeHandle,
+        plane: &crate::SketchPlane,
+        side: SplitSide,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let _ = (target, plane, side);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot split a body",
+        ))
     }
 
     /// Keep the union selected by face families. Empty witnesses means All.
