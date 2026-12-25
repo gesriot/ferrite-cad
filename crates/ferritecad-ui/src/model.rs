@@ -21,6 +21,7 @@ pub struct ModelNavigation {
     pub selected: Option<ModelKey>,
     pub hovered: Option<ModelKey>,
     pub collapsed: HashSet<ModelKey>,
+    pub shown_planes: HashSet<ObjectId>,
     pub epoch: u64,
 }
 
@@ -40,6 +41,7 @@ pub enum ModelEdit {
     EditHelix,
     /// Show why a saved Combine is read-only.
     EditCombine,
+    EditPlane,
     /// Edit a saved Sweep, including one that failed to build.
     EditSweep,
     /// Create an extrusion from the accepted sketch profile.
@@ -87,6 +89,7 @@ impl ModelEdit {
             Self::EditLoft => "Edit Loft…",
             Self::Helix => "Helix…",
             Self::EditCombine => "Edit Combine…",
+            Self::EditPlane => "Edit plane…",
             Self::EditSweep => "Edit Sweep…",
             Self::EditHelix => "Edit Helix…",
             Self::Extrude => "Extrude…",

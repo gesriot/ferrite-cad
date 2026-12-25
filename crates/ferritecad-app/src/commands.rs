@@ -119,7 +119,12 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
         Some(ObjectPayload::Fillet(_)) => out.push(ModelEdit::Fillet),
         Some(ObjectPayload::Parameter(_)) => out.push(ModelEdit::Parameters),
-        Some(ObjectPayload::DatumPlane(_)) => out.push(ModelEdit::NewSketch),
+        Some(ObjectPayload::DatumPlane(plane)) => {
+            out.push(ModelEdit::NewSketch);
+            if !matches!(plane, ferritecad_document::DatumPlane::Fixed { .. }) {
+                out.push(ModelEdit::EditPlane);
+            }
+        }
         _ => {}
     }
     match source.sketch_start(id) {
@@ -162,6 +167,7 @@ fn open_editor(
     let id = asked.row.0;
     match asked.edit {
         ModelEdit::EditCombine => creates.sketch.combine.edit(path, source, id),
+        ModelEdit::EditPlane => creates.sketch.planes.begin(path, source, Some(id)),
         ModelEdit::Sketch => creates
             .sketch
             .viewport
@@ -588,6 +594,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditRevolve
                     | ModelEdit::EditLoft
                     | ModelEdit::EditCombine
+                    | ModelEdit::EditPlane
                     | ModelEdit::EditSweep
                     | ModelEdit::EditHelix
                     | ModelEdit::EditPattern
@@ -811,13 +818,14 @@ impl crate::App {
             }
             return;
         }
+        let planes = self.creates.sketch.planes.active();
+        let idle = !self.creates.sketch.active();
         let combining = self.creates.sketch.combine.active();
-        if combining && (context || !can_pick) {
+        if (planes || combining) && (context || !can_pick) {
             return;
         }
-        let picker = self.creates.sketch.picker();
         if (live.preview.is_some() || live.feature_input.active())
-            && (context || (!combining && picker.is_none()))
+            && (context || (!combining && !planes && self.creates.sketch.picker().is_none()))
         {
             return;
         }
@@ -840,6 +848,24 @@ impl crate::App {
                 return;
             }
         };
+        if !context
+            && (planes || idle)
+            && self.creates.sketch.planes.click(
+                &live.scene,
+                live.scene.prepared.snapshot(),
+                crate::hovered_at(hit),
+                egui::pos2(x as f32, y as f32),
+                self.modifiers.shift_key(),
+                self.tabs.model_navigation(self.sessions.tab()),
+            )
+        {
+            if idle {
+                live.scene.selection = ferritecad_scene::Selection::Nothing;
+            }
+            self.input.request_redraw();
+            return;
+        }
+        let picker = self.creates.sketch.picker();
         if combining {
             let scene = live.feature_input.scene(&live.scene);
             let snapshot = scene.prepared.snapshot();
