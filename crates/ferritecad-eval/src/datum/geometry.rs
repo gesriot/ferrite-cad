@@ -71,6 +71,8 @@ fn point(c: &PresentedCurve, at: At) -> Result<Point2> {
 struct Axis {
     origin: Point3,
     tangent: Vec3,
+    // Between the two ends of a straight line, zero for any other curve.
+    length: f64,
     // A sketch supplies a persistent binormal even for a straight line.
     binormal: Option<Vec3>,
 }
@@ -170,8 +172,13 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
         if let Source::Curve { sketch, curve } = input {
             let (plane, c) = self.drawing(sketch, curve)?;
             let at = if last { At::End } else { At::Start };
+            let mut length = 0.;
             let (p, dx, dy) = match c.geometry() {
-                G::Line { start, end } => (point(c, at)?, end.x - start.x, end.y - start.y),
+                G::Line { start, end } => {
+                    let (dx, dy) = (end.x - start.x, end.y - start.y);
+                    length = dx.hypot(dy);
+                    (point(c, at)?, dx, dy)
+                }
                 _ if end.is_none() => {
                     return Err(CadError::input("the rotation axis needs a straight line"));
                 }
@@ -209,6 +216,7 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
             return Ok(Axis {
                 origin: model(plane, p)?,
                 tangent,
+                length,
                 binormal: Some(plane.normal()),
             });
         }
@@ -242,12 +250,15 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
             return Ok(Axis {
                 origin,
                 tangent: n.cross(vector(circle.center, origin)?)?.normalized()?,
+                length: 0.,
                 binormal: Some(n),
             });
         }
+        let along = vector(a, b)?;
         Ok(Axis {
             origin,
-            tangent: vector(a, b)?.normalized()?,
+            tangent: along.normalized()?,
+            length: along.length(),
             binormal: None,
         })
     }
@@ -265,7 +276,10 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
                 let x = axis.tangent;
                 let n = base.normal();
                 let tilt = n.dot(x).abs().atan2(n.cross(x)?.length());
-                if tilt > tol.angular() {
+                // The ends of a short edge carry the rounding of their
+                // coordinates. The far end lies in the base plane as well
+                // as the near one if it is within the linear tolerance.
+                if tilt > tol.angular() && tilt * axis.length > tol.linear() {
                     return Err(CadError::input(format!(
                         "the axis is {}° out of parallel with the base plane",
                         tilt.to_degrees()
@@ -304,7 +318,9 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
                 let a = self.plane(first)?;
                 let b = self.plane(second)?;
                 let (u, v) = (a.normal(), b.normal());
-                let sign = if u.dot(v) < 0. { -1. } else { 1. };
+                // Rounding leaves about 1e-17 between perpendicular normals.
+                // Its sign must not choose the bisector.
+                let sign = if u.dot(v) < -tol.angular() { -1. } else { 1. };
                 let sum = Vec3::new(u.x + sign * v.x, u.y + sign * v.y, u.z + sign * v.z)?;
                 // Project the first origin onto the equal-distance plane.
                 let d = sign * vector(a.origin(), b.origin())?.dot(v) / sum.length();

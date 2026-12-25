@@ -3,7 +3,7 @@ use super::*;
 use DatumReference as R;
 use ferritecad_fixtures::result_sets::{extrusion, rectangle};
 use ferritecad_kernel::{SketchPlane, SubShapeHandle};
-use ferritecad_types::{Dimension, Point3, Result};
+use ferritecad_types::{Dimension, Point3, Result, Transform};
 use projection_model::{base, body, cid, depth, id, link};
 use std::f64::consts::PI;
 
@@ -741,6 +741,94 @@ fn line_offset_and_point_separation_use_opposite_sides_of_linear_tolerance() -> 
         assert_eq!(
             b.evaluate_plane(id(41), &points, &mut k, &ctx).is_ok(),
             factor > 1.
+        );
+        b.release_all(&mut k);
+    }
+    Ok(())
+}
+
+#[test]
+fn rounding_neither_flips_a_right_angle_bisector_nor_refuses_a_short_axis() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    for i in 0..24 {
+        let root = tempfile::tempdir()?;
+        let turn = Transform::from_rotation(Vec3::X, 0.21 + 0.37 * f64::from(i))?
+            .then(&Transform::from_rotation(Vec3::Z, 0.43 * f64::from(i))?)?
+            .then(&Transform::from_translation(Vec3::new(
+                -876.543, 789.12, 654.321,
+            )?)?)?;
+        let mut d = base(&root.path().join("turned.fcad"))?;
+        d.write_changes(&[add(2, DatumPlane::Fixed { placement: turn })])?;
+        // The sides along Y are only 0.012 mm long.
+        d.write_changes(&body(
+            10,
+            rectangle(id(2), [3.3, 4.7], [23.4, 4.712])?,
+            extrusion(id(11), SolidOperation::NewBody, 7.1)?,
+        ))?;
+        let b = build(&d, &mut k);
+        let cap = top(&b, &mut k)?;
+        let ends = [23.4, 3.3].map(|x| {
+            let [p, q] = [4.7, 4.712].map(|y| {
+                let p = turn
+                    .apply_to_point(Point3::new(x, y, 7.1).expect("corner"))
+                    .expect("corner");
+                b.topology().features[&id(12)]
+                    .topology
+                    .entities(SubShapeKind::Vertex)
+                    .find(|h| {
+                        let v = k.vertex_point(*h).expect("vertex");
+                        (v.x - p.x).hypot(v.y - p.y).hypot(v.z - p.z) < 1e-6
+                    })
+                    .expect("corner")
+            });
+            edge(&b, &mut k, p, q)
+        });
+        b.release_all(&mut k);
+        let side = |curve: usize| R::Curve {
+            sketch: id(11),
+            curve: cid(1000 + curve),
+        };
+        // Two planes through the sides of the sketch stand at right angles.
+        let upright = |line| DatumPlane::Angle {
+            base: source(2),
+            line,
+            angle: number(PI / 2.),
+        };
+        d.write_changes(&[
+            add(20, upright(side(0))),
+            add(21, upright(side(1))),
+            add(
+                22,
+                DatumPlane::Midplane {
+                    first: source(20),
+                    second: source(21),
+                },
+            ),
+            add(
+                23,
+                DatumPlane::Angle {
+                    base: cap,
+                    line: ends[0],
+                    angle: number(0.3),
+                },
+            ),
+            add(
+                24,
+                DatumPlane::Angle {
+                    base: cap,
+                    line: ends[1],
+                    angle: number(0.3),
+                },
+            ),
+        ])?;
+        let b = build(&d, &mut k);
+        let [u, v] = [20, 21].map(|n| frame(&b, n).normal());
+        direction(
+            frame(&b, 22).normal(),
+            Vec3::new(u.x + v.x, u.y + v.y, u.z + v.z)?.normalized()?,
         );
         b.release_all(&mut k);
     }

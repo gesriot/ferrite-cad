@@ -39,8 +39,9 @@ All frames are right-handed. Normalize the normal, project X into the
 plane and normalize it. Y is the normal crossed with X.
 
 * **Angle.** Use the first endpoint as origin and the directed straight
-  line as X. Require the direction to be parallel to the base within
-  angular tolerance and the origin to lie on it within linear tolerance.
+  line as X. Require both ends to lie on the base within linear
+  tolerance. An angular limit alone would refuse a short edge: at 900 mm
+  from the origin rounding turns an edge of 0.02 mm by 5e-12 radian.
   Rotate the base normal about X by the signed angle, using the right-hand
   rule. Do not choose a new axis at 90° or at 180°.
 * **Points.** Use the first point as origin and aim X at the second.
@@ -49,7 +50,8 @@ plane and normalize it. Y is the normal crossed with X.
   or a distance to that line at or below linear tolerance.
 * **Midplane.** Keep the first normal and reverse the second if their
   dot product is negative. Their sum gives the normal of the acute
-  bisector. For perpendicular planes use the supplied senses. Take the
+  bisector. For planes perpendicular within angular tolerance use the
+  supplied senses, so that rounding cannot turn the result by 90°. Take the
   plane where the two signed distances sum to zero and project the
   first origin onto it. Project the first X axis into that plane.
   Opposite parallel faces therefore give the plane halfway between them.
