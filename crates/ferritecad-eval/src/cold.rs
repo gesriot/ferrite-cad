@@ -885,6 +885,56 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.keys.insert(*id, key);
                 }
 
+                ObjectPayload::MoveBody(ferritecad_document::MoveBody { motion, .. })
+                | ObjectPayload::CopyBody(ferritecad_document::CopyBody { motion, .. }) => {
+                    let input = match &object.payload {
+                        ObjectPayload::CopyBody(copy) => {
+                            let result = copy.source.result(&objects);
+                            result
+                                .filter(|id| state.shape(*id).is_some())
+                                .ok_or_else(|| {
+                                    CadError::input(format!(
+                                        "the source ‘{}’ has no built result",
+                                        objects[&copy.source.id()]
+                                            .name
+                                            .as_deref()
+                                            .unwrap_or("Body")
+                                    ))
+                                })?
+                        }
+                        _ => object
+                            .payload
+                            .previous_feature()
+                            .expect("Move has a predecessor"),
+                    };
+                    let transform = crate::datum::motion(state, *id, motion, kernel, &scoped)?;
+
+                    let mut h = ferritecad_types::CanonicalHasher::new("eval.motion.named");
+                    h.algorithm_version(1)
+                        .str(object.payload.type_name())
+                        .bytes(&input.to_bytes())
+                        .hash(&state.keys[&input]);
+                    source.identity(kernel).feed(&mut h);
+                    scoped.tolerance().feed(&mut h);
+                    transform.feed(&mut h);
+                    let key = state.topology.cache_key(*id, h.finish());
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let result = kernel.transform(state.shapes[&input], &transform, &scoped)?;
+                        state.owned.push(result.shape);
+                        let names = state.topology.name_operation(
+                            *id,
+                            result.shape,
+                            &[&state.topology.features[&input]],
+                            kernel,
+                        )?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, result.shape);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::Combine(c) => {
                     let inputs = combine::Inputs::resolve(
                         *id,

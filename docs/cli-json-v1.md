@@ -105,6 +105,7 @@ error fields. `rebuild_error` is omitted when absent.
 | `patterns` | `feature_id`, nullable `name`, `previous_feature_id`, `source`, `transform` (including placement and saved expressions), `instances`. Linear spacing and circular span also have `display_value` and `display_unit`. See [patterns and mirrors](patterns.md). |
 | `holes` | `feature_id`, nullable `name`, `previous_feature_id`, `sketch`, main point count `points`, `reversed`, `diameter`, `extent` and `head`. Each dimension gives the source text in `expression`, base `value` in mm or radians, `display_value` and `display_unit`. See [holes](holes.md). |
 | `drafts` | `feature_id`, nullable `name`, `previous_feature_id`, neutral `plane`, `reversed`, `face_count`, `faces` (semantic references including diagnostic IDs), angle `expression` (source and value in radians), `display_value` and `display_unit`. See [Draft](draft.md). |
+| `motions` | `feature_id`, nullable `name`, `kind`, nullable `previous_feature_id`, nullable `source` (Body or feature) and saved `motion`. See [Move and copy](move-bodies.md). |
 | `combines` | `feature_id`, nullable `name`, `previous_feature_id`, tool Body IDs in `tools`, `operation` and `keep_tools`. See [Combine](combine-bodies.md). |
 | `sweeps` | `feature_id`, nullable `name` and `previous_feature_id`, sketch IDs `profile` and `path`, `reversed` and `operation`. See [Sweep](sweep-path.md). |
 | `helices` | `feature_id`, nullable `name` and `previous_feature_id`, sketch ID `profile`, `axis`, `pitch`, `turns`, `left_handed`, `reversed` and `operation`. Both quantities give `expression` (source and value), `display_value` and `display_unit`. Turns use an empty unit. See [Helix](helix.md). |
@@ -126,7 +127,9 @@ A successful cold rebuild also returns `result.measurements`. Its `length_unit` 
 document display unit. Areas use its square and volumes use its cube. The
 `bodies` array follows document order. Each entry has a `body_id`, `properties` and
 an `entities` array for the displayed result. Each named entity carries its
-`feature_id`, `kind`, `digest` and `properties`.
+`feature_id`, `producer`, `kind`, `digest` and `properties`. The first ID names
+the displayed result. The producer identifies the feature that created
+the name and can precede that result.
 
 | Selection | Fields in `properties` |
 | --- | --- |

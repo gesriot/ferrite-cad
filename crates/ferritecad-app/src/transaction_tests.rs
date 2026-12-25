@@ -47,6 +47,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetSuppressed { .. }
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
+            | EditChange::SetMotion { .. }
+            | EditChange::SetCopySource { .. }
             | EditChange::SetCombineTools { .. }
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
@@ -206,6 +208,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetSuppressed { .. }
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
+            | EditChange::SetMotion { .. }
+            | EditChange::SetCopySource { .. }
             | EditChange::SetCombineTools { .. }
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
@@ -338,6 +342,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetSuppressed { .. }
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
+                    | EditChange::SetMotion { .. }
+                    | EditChange::SetCopySource { .. }
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
@@ -438,6 +444,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetSuppressed { .. }
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
+                    | EditChange::SetMotion { .. }
+                    | EditChange::SetCopySource { .. }
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }

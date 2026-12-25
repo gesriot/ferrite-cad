@@ -327,6 +327,13 @@ unsafe extern "C" {
         null_shape: *mut i32,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_transform(
+        session: *mut RawSession,
+        target: u64,
+        rows: *const f64,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     #[allow(clippy::too_many_arguments)]
     fn fc_occt_keep_solids(
         session: *mut RawSession,
@@ -1084,6 +1091,23 @@ impl Session {
         };
         interpret(status, &error, "checking every solid in a result")?;
         Ok((count, volume, valid != 0, free != 0, null != 0))
+    }
+
+    pub(crate) fn transform(&mut self, target: u64, rows: &[[f64; 4]; 3]) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the matrix is contiguous and all pointers outlive the call.
+        let status = unsafe {
+            fc_occt_transform(
+                self.raw,
+                target,
+                rows.as_flattened().as_ptr(),
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "moving a body")?;
+        Ok(shape)
     }
 
     pub(crate) fn keep_solids(

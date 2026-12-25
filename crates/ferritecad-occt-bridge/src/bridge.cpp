@@ -1814,6 +1814,40 @@ FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t s
   });
 }
 
+FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,
+    const double *m, uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !m || !out_shape) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(target);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    auto &source = found->second;
+    gp_Trsf motion;
+    motion.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                     m[8], m[9], m[10], m[11]);
+    // Always copy geometry, even for a pure translation. Later operations
+    // see ordinary model coordinates and cannot edit the source topology.
+    BRepBuilderAPI_Transform moved(source.shape, motion, true);
+    if (!moved.IsDone()) {
+      write_error(error, "could not transform the body");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord result;
+    result.replace_shape(moved.Shape());
+    prepare_result(result, {source.shape}, [&] {
+      naming_inventory(source);
+      naming_inventory(result);
+      for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+        const auto &sub = source.sub_shapes[i];
+        naming_link(result, target, i, naming_kind(sub), 0, moved.ModifiedShape(sub));
+      }
+    });
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_keep_solids(FcOcctSession *session, uint64_t target,
     const uint64_t *faces, const size_t *offsets, size_t family_count,
     size_t *owner_counts, uint64_t *out_shape, FcOcctError *error) noexcept {

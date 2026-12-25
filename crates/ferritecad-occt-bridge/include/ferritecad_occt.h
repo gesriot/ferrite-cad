@@ -229,6 +229,11 @@ FcOcctStatus fc_occt_check_solid_properties(size_t count, double minimum_volume,
 FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t shape,
     FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Proper rigid transform, three rows of four doubles. The result owns
+ * new geometry and an exact input-to-output sub-shape correspondence. */
+FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,
+    const double *rows, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Each family must have one native owning solid. No owner ordinals are returned.
  * A refusal sets the family counts and leaves out_shape zero; All has no families. */
 FcOcctStatus fc_occt_keep_solids(FcOcctSession *session, uint64_t target,

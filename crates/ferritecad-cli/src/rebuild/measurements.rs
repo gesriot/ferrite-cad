@@ -73,6 +73,7 @@ pub(super) fn bodies(
                 };
                 entities.push(json!({
                     "feature_id":feature, "kind":name.kind.as_str(),"digest":name.digest,
+                    "producer":built.topology().producer(&name.digest),
                     "properties":values(built,kernel,target,unit),
                 }));
             }

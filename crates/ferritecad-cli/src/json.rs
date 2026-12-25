@@ -133,6 +133,7 @@ pub struct Inspection {
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
+    motions: Vec<serde_json::Value>,
     combines: Vec<serde_json::Value>,
     sweeps: Vec<serde_json::Value>,
     helices: Vec<serde_json::Value>,
@@ -828,6 +829,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         fillets: fillet_rows(&document, &source.objects),
         chamfers,
         drafts: draft_rows(&document, &source.objects),
+        motions: motion_rows(&source.objects),
         combines: combine_rows(&source.objects),
         sweeps: sweep_rows(&source.objects),
         helices: helix_rows(&document, &source.objects),
@@ -1116,6 +1118,33 @@ pub(super) fn hole_rows(
             "reversed":h.reversed,
             "diameter":measure(&h.diameter,length),"extent":extent,"head":head}),
             )
+        })
+        .collect()
+}
+
+pub(super) fn motion_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
+    use ferritecad_document::ObjectPayload as P;
+    objects
+        .iter()
+        .filter_map(|row| {
+            let (motion, source) = match &row.payload {
+                P::MoveBody(m) => (&m.motion, None),
+                P::CopyBody(c) => (&c.motion, Some(c.source)),
+                _ => return None,
+            };
+            use ferritecad_document::Motion;
+            let motion = match motion {
+                Motion::Translate { .. } => serde_json::json!(motion),
+                Motion::Rotate { axis, angle } => serde_json::json!({
+                    "kind":"rotate","axis":datum_input(*axis),"angle":angle
+                }),
+                Motion::Align { from, to } => serde_json::json!({
+                    "kind":"align","from":datum_input(*from),"to":datum_input(*to)
+                }),
+            };
+            Some(serde_json::json!({"feature_id":row.id,"name":row.name,
+            "kind":row.payload.type_name(),"previous_feature_id":row.payload.previous_feature(),
+            "source":source,"motion":motion}))
         })
         .collect()
 }

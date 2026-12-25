@@ -125,6 +125,8 @@ pub enum NamingOperation {
     Helix,
     /// Transport along a planar path.
     Sweep,
+    /// A rigid, one-to-one mapping of the preceding result.
+    Move,
 }
 
 impl NamingOperation {
@@ -145,6 +147,7 @@ impl NamingOperation {
             Self::Loft => 12,
             Self::Helix => 13,
             Self::Sweep => 14,
+            Self::Move => 15,
         }
     }
 
@@ -166,6 +169,7 @@ impl NamingOperation {
             Self::Loft,
             Self::Sweep,
             Self::Helix,
+            Self::Move,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

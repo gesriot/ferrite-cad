@@ -13,6 +13,14 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetMotion {
+        object: ObjectId,
+        motion: MotionInput,
+    },
+    SetCopySource {
+        object: ObjectId,
+        source: ferritecad_document::CopySource,
+    },
     SetCombineTools {
         object: ObjectId,
         tools: Vec<ObjectId>,
@@ -272,6 +280,11 @@ impl Change {
         mut project: impl FnMut(ObjectId, ferritecad_document::Projection) -> Result<SketchGeometry>,
     ) -> Result<EditChange> {
         Ok(match self {
+            Self::SetMotion { object, motion } => EditChange::SetMotion {
+                object,
+                motion: motion.read()?,
+            },
+            Self::SetCopySource { object, source } => EditChange::SetCopySource { object, source },
             Self::SetCombineTools { object, tools } => {
                 EditChange::SetCombineTools { object, tools }
             }
@@ -989,6 +1002,13 @@ impl End {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Feature {
+    MoveBody {
+        motion: MotionInput,
+    },
+    CopyBody {
+        source: ferritecad_document::CopySource,
+        motion: MotionInput,
+    },
     Combine {
         tools: Vec<ObjectId>,
         operation: SolidOperation,
@@ -1084,6 +1104,13 @@ impl Feature {
     ) -> Result<ferritecad_document::FeatureAddition> {
         use ferritecad_document::FeatureAddition as F;
         Ok(match self {
+            Self::MoveBody { motion } => F::MoveBody {
+                motion: motion.read()?,
+            },
+            Self::CopyBody { source, motion } => F::CopyBody {
+                source,
+                motion: motion.read()?,
+            },
             Self::Combine {
                 tools,
                 operation,
@@ -1566,6 +1593,35 @@ impl PatternInput {
                 angle: angle.read(Dimension::Angle)?,
             },
             Self::Mirror { plane } => PatternTransform::Mirror { plane },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum MotionInput {
+    Translate { x: Measure, y: Measure, z: Measure },
+    Rotate { axis: PlaneInput, angle: Measure },
+    Align { from: PlaneInput, to: PlaneInput },
+}
+
+impl MotionInput {
+    fn read(self) -> Result<ferritecad_document::Motion> {
+        use ferritecad_document::Motion;
+        Ok(match self {
+            Self::Translate { x, y, z } => Motion::Translate {
+                x: x.read(Dimension::Length)?,
+                y: y.read(Dimension::Length)?,
+                z: z.read(Dimension::Length)?,
+            },
+            Self::Rotate { axis, angle } => Motion::Rotate {
+                axis: axis.read()?,
+                angle: angle.read(Dimension::Angle)?,
+            },
+            Self::Align { from, to } => Motion::Align {
+                from: from.read()?,
+                to: to.read()?,
+            },
         })
     }
 }

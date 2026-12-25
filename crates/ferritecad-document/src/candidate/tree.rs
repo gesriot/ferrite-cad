@@ -2,6 +2,20 @@
 use super::*;
 
 impl Row {
+    pub(crate) fn reject_import(&self) -> Result<()> {
+        if let ObjectPayload::ImportedStep(step) = &self.payload {
+            let name = self
+                .name
+                .as_deref()
+                .or(step.source_name.as_deref())
+                .unwrap_or("STEP");
+            return Err(CadError::input(format!(
+                "‘{name}’ is an imported STEP scene without a Body history"
+            )));
+        }
+        Ok(())
+    }
+
     fn label(&self) -> String {
         self.payload.label(self.name.as_deref(), self.id)
     }
@@ -40,6 +54,12 @@ impl Candidate {
     ) -> Result<()> {
         let saved = self.edit(body)?;
         let ObjectPayload::Body(part) = &saved.payload else {
+            if matches!(
+                feature,
+                crate::FeatureAddition::MoveBody { .. } | crate::FeatureAddition::CopyBody { .. }
+            ) {
+                saved.reject_import()?;
+            }
             return Err(CadError::input(format!("object {body} is not a Body")));
         };
         let previous = part.shown_feature();
@@ -265,6 +285,8 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::Draft(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Shell(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Combine(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::MoveBody(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::CopyBody(_) => unreachable!("a copy is a history root"),
         ObjectPayload::KeepSolids(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Body(_)
         | ObjectPayload::Sketch(_)

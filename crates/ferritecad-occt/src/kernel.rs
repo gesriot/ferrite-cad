@@ -1184,6 +1184,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Chamfer) => "chamfer",
             Some(NamingOperation::Fuse) => "add",
             Some(NamingOperation::Common) => "intersect",
+            Some(NamingOperation::Move) => "move",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
             Some(NamingOperation::Hole) => "hole",
             Some(NamingOperation::Pattern) => "pattern",
@@ -1438,13 +1439,46 @@ impl GeometryKernel for OcctKernel {
 
     fn transform(
         &mut self,
-        _shape: ShapeHandle,
-        _transform: &Transform,
-        _context: &OperationContext,
-    ) -> Result<ferritecad_kernel::OperationResult> {
-        Err(CadError::unsupported(
-            "the Open CASCADE adapter does not implement transform yet",
-        ))
+        shape: ShapeHandle,
+        transform: &Transform,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(shape)?;
+        // SetValues orthogonalises its input. Refuse scale, reflection or shear
+        // instead of silently returning a different transformation.
+        use ferritecad_types::Vec3;
+        let [x, y, z] = [Vec3::X, Vec3::Y, Vec3::Z].map(|v| transform.apply_to_vector(v));
+        let (x, y, z) = (x?, y?, z?);
+        if [
+            x.dot(x) - 1.,
+            y.dot(y) - 1.,
+            z.dot(z) - 1.,
+            x.dot(y),
+            x.dot(z),
+            y.dot(z),
+            x.cross(y)?.dot(z) - 1.,
+        ]
+        .into_iter()
+        .any(|v| !v.is_finite() || v.abs() > 1e-12)
+        {
+            return Err(CadError::input(
+                "Body motion needs a rigid, right-handed frame",
+            ));
+        }
+        let raw = self.session.transform(target, transform.rows())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Move);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
     }
 
     fn tessellate(

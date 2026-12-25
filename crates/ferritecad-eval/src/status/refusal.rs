@@ -78,6 +78,23 @@ impl Candidate<'_> {
             .iter()
             .map(|f| self.failure(f))
             .collect::<Vec<_>>();
+        // A failed tip already explains why its owning Body rolls back.
+        // Keep the full graph in Details, and still report any other dependents.
+        if let [failure] = report.failed.as_slice()
+            && self.objects.iter().any(|o| {
+                o.id == failure.id
+                    && matches!(o.payload, Payload::MoveBody(_) | Payload::CopyBody(_))
+            })
+            && report.skipped.iter().all(|s| {
+                self.objects.iter().any(|o| {
+                    o.id == s.id
+                        && matches!(&o.payload, Payload::Body(b)
+                        if b.shown_feature() == Some(failure.id))
+                })
+            })
+        {
+            return lines.remove(0);
+        }
         if !report.skipped.is_empty() {
             let skipped = report
                 .skipped

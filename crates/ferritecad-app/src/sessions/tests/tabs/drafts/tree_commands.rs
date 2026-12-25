@@ -766,3 +766,62 @@ fn native_tree_suppression_rebuilds_only_the_suffix_and_undo_restores_the_pictur
         assert_eq!(std::fs::read(&path).expect("source preserved"), bytes);
     }
 }
+
+#[test]
+fn native_motion_rows_share_tree_commands_and_history() {
+    use ferritecad_document::{CopySource, Expression, FeatureAddition, Motion};
+    if !native() {
+        return;
+    }
+    let (_root, path, _) = crate::cuts::tests::session_apply::fixture(0);
+    let mut d = Document::open(&path).expect("plate");
+    let body = ferritecad_fixtures::feature_changes::body(&d).expect("body");
+    let move_id = ObjectId::new();
+    let copy_id = ObjectId::new();
+    let shift = |x| Motion::Translate {
+        x: Expression::constant(x).expect("offset"),
+        y: Expression::constant(0.).expect("offset"),
+        z: Expression::constant(0.).expect("offset"),
+    };
+    d.write_changes(&[
+        EditChange::AddFeature {
+            object: move_id,
+            body,
+            name: Some("Position".into()),
+            feature: FeatureAddition::MoveBody { motion: shift(5.) },
+        },
+        EditChange::AddFeature {
+            object: ObjectId::new(),
+            body,
+            name: None,
+            feature: FeatureAddition::MoveBody { motion: shift(15.) },
+        },
+        EditChange::AddBody {
+            object: ObjectId::new(),
+            name: None,
+            feature_object: copy_id,
+            feature_name: Some("Twin".into()),
+            feature: FeatureAddition::CopyBody {
+                source: CopySource::Body(body),
+                motion: shift(120.),
+            },
+        },
+    ])
+    .expect("move and copy");
+    d.close().expect("saved");
+    let mut w = Window::new(Drawn::Native, None);
+    w.open(&path);
+    let before = w.picture(&path).expect("both bodies");
+    for (id, command) in [
+        (move_id, Command::Rollback),
+        (move_id, Command::Suppress),
+        (copy_id, Command::Suppress),
+        (copy_id, Command::Delete),
+        (move_id, Command::Delete),
+    ] {
+        let after = execute(&mut w, id, command).expect("tree edit");
+        assert!(after.rebuild.all_built());
+        assert_ne!(before.snapshot, after.snapshot);
+        assert_eq!(history(&mut w, true), before);
+    }
+}

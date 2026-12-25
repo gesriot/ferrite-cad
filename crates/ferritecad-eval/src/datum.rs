@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+pub(crate) use geometry::motion;
 mod geometry;
 
 use ferritecad_document::{DatumPlane, EntityKind};

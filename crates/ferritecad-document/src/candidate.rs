@@ -312,6 +312,12 @@ impl Candidate {
             DependencyRole::Parameter => matches!(target.payload, ObjectPayload::Parameter(_)),
         };
         if !valid {
+            if matches!(
+                self.objects[&edge.dependent].payload,
+                ObjectPayload::MoveBody(_) | ObjectPayload::CopyBody(_)
+            ) {
+                target.reject_import()?;
+            }
             if edge.role == DependencyRole::Plane
                 && matches!(
                     self.objects[&edge.dependent].payload,
@@ -459,11 +465,12 @@ impl Candidate {
                 p.check_sources(|id| self.objects.get(&id).map(|o| &o.payload))?;
             }
         }
-        if self
-            .objects
-            .values()
-            .any(|o| matches!(o.payload, ObjectPayload::Combine(_)))
-        {
+        if self.objects.values().any(|o| {
+            matches!(
+                o.payload,
+                ObjectPayload::Combine(_) | ObjectPayload::CopyBody(_)
+            )
+        }) {
             let mut records = self.objects.values().collect::<Vec<_>>();
             records.sort_by_key(|o| (o.parent, o.ordinal, o.id));
             crate::combine::check(

@@ -356,3 +356,50 @@ pub(super) fn evaluate(
     }
     .frame(datum)
 }
+
+/// Resolve references at their saved history position before cache lookup.
+pub(crate) fn motion(
+    state: &RebuildResult,
+    object: ObjectId,
+    motion: &ferritecad_document::Motion,
+    kernel: &mut (impl GeometryKernel + ?Sized),
+    context: &OperationContext,
+) -> Result<Transform> {
+    use ferritecad_document::Motion;
+    let mut inputs = Inputs {
+        state,
+        object,
+        kernel,
+        context,
+    };
+    match *motion {
+        Motion::Translate {
+            ref x,
+            ref y,
+            ref z,
+        } => Transform::from_translation(Vec3::new(x.value(), y.value(), z.value())?),
+        Motion::Rotate { axis, ref angle } => {
+            let axis = inputs.axis(axis, None)?;
+            let p = axis.origin;
+            Transform::from_translation(Vec3::new(-p.x, -p.y, -p.z)?)?
+                .then(&Transform::from_rotation(axis.tangent, angle.value())?)?
+                .then(&Transform::from_translation(Vec3::new(p.x, p.y, p.z)?)?)
+        }
+        Motion::Align { from, to } => {
+            let a = inputs.plane(from)?;
+            let b = inputs.plane(to)?;
+            // Express the model in the source frame, then use the destination basis.
+            let p = a.origin();
+            let v = Vec3::new(p.x, p.y, p.z)?;
+            let local = Transform::from_rows(
+                [a.x_axis(), a.y_axis(), a.normal()].map(|d| [d.x, d.y, d.z, -d.dot(v)]),
+            )?;
+            let (x, y, z, o) = (b.x_axis(), b.y_axis(), b.normal(), b.origin());
+            local.then(&Transform::from_rows([
+                [x.x, y.x, z.x, o.x],
+                [x.y, y.y, z.y, o.y],
+                [x.z, y.z, z.z, o.z],
+            ])?)
+        }
+    }
+}

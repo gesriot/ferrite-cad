@@ -51,6 +51,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetMotion { .. }
+                | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
@@ -135,6 +137,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetMotion { .. }
+                | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
@@ -205,6 +209,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetMotion { .. }
+                | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
@@ -275,6 +281,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetMotion { .. }
+                | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
@@ -334,6 +342,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetSuppressed { .. }
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
+                | EditChange::SetMotion { .. }
+                | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
