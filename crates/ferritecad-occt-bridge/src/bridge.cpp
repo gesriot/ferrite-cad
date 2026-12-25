@@ -52,6 +52,7 @@
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <ElCLib.hxx>
 #include <gp_Lin.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Circ.hxx>
@@ -2048,16 +2049,6 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
                        cancel, cancel_context, out_shape, out_error);
 }
 
-// A loft keeps its straight sides as splines. The curve stays inside the
-// hull of its poles, so poles on one line leave no other shape.
-static bool straight(const BRepAdaptor_Curve &curve) {
-  if (curve.GetType() == GeomAbs_Line) return true;
-  if (curve.GetType() != GeomAbs_BSplineCurve) return false;
-  double deviation;
-  return GeomConvert_CurveToAnaCurve::IsLinear(curve.BSpline()->Poles(), ferritecad::FLAT,
-                                               deviation);
-}
-
 FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
     uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
@@ -2076,7 +2067,7 @@ FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
       circle.Axis().Direction().Coord(data[3], data[4], data[5]);
       data[6] = circle.Radius();
       data[7] = curve.LastParameter() - curve.FirstParameter();
-    } else if (straight(curve)) {
+    } else if (ferritecad::straight_line(curve)) {
       std::fill_n(data, 8, 0.);
     } else {
       write_error(error, "only straight and circular edges can be projected");
@@ -2553,7 +2544,7 @@ FcOcctStatus fc_occt_pattern_axis(FcOcctSession *session, uint64_t shape, uint64
     }
     BRepAdaptor_Curve curve(TopoDS::Edge(subs[edge]));
     gp_Ax1 line;
-    if (curve.GetType() == GeomAbs_Line) line = curve.Line().Position();
+    if (const auto straight = ferritecad::straight_line(curve)) line = *straight;
     else if (rotation && curve.GetType() == GeomAbs_Circle) line = curve.Circle().Axis();
     else {
       write_error(error, rotation ? "a pattern axis needs a straight or circular edge"
@@ -2953,7 +2944,12 @@ FcOcctStatus fc_occt_between(FcOcctSession *session, const FcOcctElement element
         return FC_OCCT_INVALID_INPUT;
       }
     }
-    relation_of(supports[0], supports[1], *out);
+    if (supports[0].kind != Support::Other && supports[1].kind != Support::Other) {
+      Bnd_Box bounds;
+      for (const auto &side : parts)
+        for (const auto &part : side) BRepBndLib::Add(part, bounds, false);
+      relation_of(supports[0], supports[1], std::sqrt(bounds.SquareExtent()), *out);
+    }
     Handle(CancelIndicator) indicator = new CancelIndicator(cancel, context);
     out->distance = std::numeric_limits<double>::infinity();
     for (const auto &a : parts[0]) {

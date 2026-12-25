@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <GeomConvert_CurveToAnaCurve.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <Geom_BezierCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <gp_Pln.hxx>
@@ -61,5 +65,29 @@ inline std::optional<gp_Pln> face_plane(const BRepAdaptor_Surface &surface) {
   case GeomAbs_BezierSurface: return spline_plane(surface.Bezier(), surface);
   default: return {};
   }
+}
+
+// A loft keeps its straight sides as splines, or as one Bezier curve between
+// equal sections. The curve stays inside the hull of its poles, so poles on
+// one line leave no other shape.
+inline std::optional<gp_Ax1> straight_line(const BRepAdaptor_Curve &curve) {
+  const auto linear = [](const auto &spline) {
+    double deviation;
+    return GeomConvert_CurveToAnaCurve::IsLinear(spline->Poles(), FLAT, deviation);
+  };
+  switch (curve.GetType()) {
+  case GeomAbs_Line: return curve.Line().Position();
+  case GeomAbs_BSplineCurve:
+    if (!linear(curve.BSpline())) return {};
+    break;
+  case GeomAbs_BezierCurve:
+    if (!linear(curve.Bezier())) return {};
+    break;
+  default: return {};
+  }
+  const gp_Pnt from = curve.Value(curve.FirstParameter());
+  const gp_Vec along(from, curve.Value(curve.LastParameter()));
+  if (along.Magnitude() <= gp::Resolution()) return {};
+  return gp_Ax1(from, gp_Dir(along));
 }
 } // namespace ferritecad

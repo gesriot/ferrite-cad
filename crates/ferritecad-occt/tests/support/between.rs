@@ -260,3 +260,119 @@ fn many_holes() -> Result<()> {
     k.release(shape);
     Ok(())
 }
+
+#[test]
+fn a_rounding_residue_keeps_walls_and_axes_parallel() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let ctx = OperationContext::default();
+    let shape = perforated(&mut k, 2)?;
+    let top = horizontal(&mut k, shape, 10.)?;
+    let bottom = horizontal(&mut k, shape, 0.)?;
+    let topology = k.shape_topology(shape)?;
+    let hole = part(
+        topology
+            .entities(Kind::Face)
+            .find(|&f| k.cylinder_axis(f).is_ok())
+            .expect("hole"),
+    );
+    for tilt in [0., 1e-16, -3e-14, 1e-11, 2e-10] {
+        // The axes lean towards each other in the plane through both.
+        let lean = Transform::from_rotation(Vec3::Y, tilt)?;
+        let m = k.measure_between([top, placed(bottom, lean)], &ctx)?;
+        let Some(Relation::ParallelPlanes(d)) = m.relation else {
+            panic!("{tilt:e} {m:?}")
+        };
+        close(d, 10.);
+        close(m.distance, 10.);
+        for turn in [0., std::f64::consts::PI] {
+            let world = Transform::from_rotation(Vec3::X, turn)?
+                .then(&lean)?
+                .then(&shift(62., 0., 0.)?)?;
+            let y = if turn == 0. { 0. } else { 10. };
+            let m = k.measure_between([hole, placed(hole, world)], &ctx)?;
+            let Some(Relation::Axes(d)) = m.relation else {
+                panic!("{tilt:e} {m:?}")
+            };
+            close(d, 62_f64.hypot(y));
+        }
+    }
+    let lean = Transform::from_rotation(Vec3::Y, 1e-6)?;
+    angle(
+        k.measure_between([top, placed(bottom, lean)], &ctx)?,
+        1e-6_f64.to_degrees(),
+    );
+    k.release(shape);
+    Ok(())
+}
+
+#[test]
+fn flat_sides_and_straight_edges_of_a_loft_are_supports() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let ctx = OperationContext::default();
+    // Equal sections keep Bezier edges, unequal ones splines.
+    for (top, walls, corners) in [(14., 2, 6), (10., 1, 2)] {
+        let section = |depth: f64, z: f64| -> Result<(ferritecad_types::ObjectId, Profile)> {
+            let r = rectangle(20., depth, 1.)?;
+            let plane = SketchPlane::world_xy().offset_by(z)?;
+            let profile = Profile::new(plane, r.request.profile().outer().clone(), Vec::new())?;
+            Ok((ferritecad_types::ObjectId::new(), profile))
+        };
+        let request = ferritecad_kernel::LoftRequest {
+            profiles: vec![section(14., 0.)?, section(top, 30.)?],
+            ruled: false,
+        };
+        let loft = k.loft(&request, &ctx)?.shape;
+        let topology = k.shape_topology(loft)?;
+        let mut parallel = 0;
+        let mut angles = 0;
+        let sides: Vec<_> = topology
+            .entities(Kind::Face)
+            .filter(|&f| k.face_plane(f).is_ok_and(|(_, n, _)| n[2].abs() < 0.5))
+            .collect();
+        assert_eq!(sides.len(), 4);
+        for (i, &a) in sides.iter().enumerate() {
+            for &b in &sides[..i] {
+                match k.measure_between([part(a), part(b)], &ctx)?.relation {
+                    Some(Relation::ParallelPlanes(d)) => {
+                        assert!((d - 20.).abs() < 1e-7 || (d - 14.).abs() < 1e-7, "{d}");
+                        parallel += 1;
+                    }
+                    Some(Relation::Angle { .. }) => angles += 1,
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
+        assert_eq!((parallel, angles), (walls, 6 - walls));
+        let upright: Vec<_> = topology
+            .entities(Kind::Edge)
+            .filter(|&e| {
+                let [a, b] = k
+                    .analytic_edge(e)
+                    .expect("straight edge")
+                    .ends
+                    .map(|p| k.vertex_point(p).expect("point"));
+                a.z != b.z
+            })
+            .collect();
+        assert_eq!(upright.len(), 4);
+        let mut lines = 0;
+        for (i, &a) in upright.iter().enumerate() {
+            for &b in &upright[..i] {
+                match k.measure_between([part(a), part(b)], &ctx)?.relation {
+                    Some(Relation::ParallelLines(_)) => lines += 1,
+                    Some(Relation::Angle { .. }) => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
+        assert_eq!(lines, corners);
+        k.release(loft);
+    }
+    Ok(())
+}

@@ -29,6 +29,13 @@ outward normal leaves the angle unchanged. Skew lines still have an
 angle. A line in a plane has zero inclination and a normal has 90 degrees.
 Intersecting axes have zero separation even if the finite parts are disjoint.
 
+Directions count as parallel when their tilt moves nothing by more than
+1e-7 mm across both elements. The sketch solver and chained placements
+leave smaller residues. Compared exactly, a wall would read as an angle
+of zero and two parallel axes would seem to meet far away. A flat side
+of a loft is a plane and its straight edge a line, although the kernel
+stores both as splines.
+
 ## Consequences
 
 The kernel returns millimetres and radians. Clients convert once to the
