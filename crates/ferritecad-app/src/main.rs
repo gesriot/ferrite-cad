@@ -51,6 +51,7 @@ mod last_tabs;
 mod macos_quit;
 mod numeric;
 mod operation;
+mod planes;
 mod sketch_conflicts;
 use numeric::{
     can_add_chamfer, can_add_cut, can_add_fillet, can_apply_chamfer_distance, can_apply_cut,
@@ -3287,6 +3288,10 @@ impl ApplicationHandler<AppEvent> for App {
                     .sketch
                     .viewport
                     .check_links(&self.sessions, &live.egui);
+                self.creates
+                    .sketch
+                    .planes
+                    .inspect(&self.sessions, &live.egui);
                 edge_selection::update(
                     &mut self.creates.sketch,
                     live.feature_input.scene(&live.scene),
@@ -5200,6 +5205,7 @@ impl App {
         }
         if live.preview.is_some()
             && !self.creates.sketch.combine.active()
+            && !self.creates.sketch.planes.active()
             && self.creates.sketch.picker().is_none()
         {
             return;
@@ -5243,6 +5249,11 @@ impl App {
             live.scene.prepared.snapshot(),
             answer,
         );
+        let answer =
+            self.creates
+                .sketch
+                .planes
+                .hover(&live.scene, live.scene.prepared.snapshot(), answer);
         let model = live.feature_input.hover_scene(&mut live.scene);
         if hover(&mut model.hovered, model.prepared.snapshot(), answer) {
             self.input.request_redraw();

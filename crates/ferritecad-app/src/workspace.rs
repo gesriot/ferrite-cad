@@ -405,6 +405,24 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         return;
     };
     let source = view.scene.edit_source;
+    ui.horizontal(|ui| {
+        ui.heading("Model");
+        if let Some((id, None, None)) = navigation.selected
+            && source.is_some_and(|s| s.datum_planes.iter().any(|(object, _)| *object == id))
+        {
+            let shown = navigation.shown_planes.contains(&id);
+            if ui
+                .button(if shown { "Hide plane" } else { "Show plane" })
+                .clicked()
+            {
+                if shown {
+                    navigation.shown_planes.remove(&id);
+                } else {
+                    navigation.shown_planes.insert(id);
+                }
+            }
+        }
+    });
     if !view.sections.sketch.combine.active()
         && let (Some(source), Some((id, None, None))) = (source, navigation.selected)
     {
@@ -433,6 +451,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             if !view.sections.creating {
                 view.sections.sketch.sweeps.choose_sketch(row.0);
                 view.sections.sketch.combine.choose(row.0);
+                view.sections.sketch.planes.row(row.0);
             }
         },
         |key| {

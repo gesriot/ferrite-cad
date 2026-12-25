@@ -22,6 +22,7 @@ pub(crate) struct Editor {
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) combine: crate::combine::Editor,
+    pub(crate) planes: crate::planes::Editor,
     pub(crate) holes: crate::holes::Editor,
     /// Sweep drafts share saved-object ownership, tab parking and publication.
     pub(crate) sweeps: crate::sweeps::Editor,
@@ -52,6 +53,7 @@ impl Editor {
         self.sweeps.set_apply(available);
         self.shells.set_apply(available);
         self.combine.can_apply = available;
+        self.planes.can_apply = available;
         self.patterns.set_apply(available);
     }
 
@@ -63,6 +65,7 @@ impl Editor {
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
             .or_else(|| self.combine.pending.take())
+            .or_else(|| self.planes.pending.take())
             .or_else(|| self.patterns.take_request())
             .or_else(|| self.rename.as_mut()?.pending.take())
     }
@@ -116,6 +119,7 @@ impl Editor {
     ) {
         if let Some(source) = source {
             self.viewport.select_created(source, navigation);
+            self.planes.select_created(source, navigation);
         }
         self.parameters.document_arrived(source);
         self.finish_session_change();
@@ -142,6 +146,7 @@ impl Editor {
             || self.sweeps.active()
             || self.shells.active()
             || self.combine.active()
+            || self.planes.active()
             || self.patterns.active()
     }
     /// A captured sketch-mode handle holds window transitions
@@ -182,6 +187,10 @@ impl Editor {
             if form.draw(ui, running, outcome) {
                 self.rename = None;
             }
+            return;
+        }
+        if self.planes.active() {
+            self.planes.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.combine.active() {
@@ -225,7 +234,7 @@ impl Editor {
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
     pub(crate) limit: Vec<ferritecad_document::EditChange>,
-    off: bool,
+    pub(crate) off: bool,
     initial_status: Option<String>,
     pub(crate) feedback: crate::sessions::preview::Feedback,
     input: Option<crate::sessions::preview::Request>,

@@ -8,7 +8,9 @@ use ferritecad_scene::EntityMeaning;
 use ferritecad_types::ObjectId;
 use ferritecad_viewport::{Hovered, Marked, PickId, RenderSnapshot};
 use std::collections::BTreeMap;
+mod history;
 mod paint;
+pub(crate) use history::History;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
