@@ -138,6 +138,14 @@ depends on its result feature with role `support`. Definitions and dependency ro
 must agree. Sketches still store only their plane UUID. Computed frames are derived,
 not persisted. See [datum planes](datum-planes.md) for orientation and refusals.
 
+Four further kinds use [geometric inputs](decisions/0044-geometric-datum-planes.md).
+`angle` stores `base`, `line` and an `angle` expression in radians. `points`
+stores three ordered inputs in `points`. `midplane` stores `first` and `second`.
+`normal` stores `curve` and `end` (start or end). An input is a datum object,
+a curve or point selector in a sketch, or a model result with an entity
+reference requiring a single match. The respective dependency roles are
+`plane`, `profile` and `support`. Existing definitions and file version are unchanged.
+
 The `brep.generative.v2` cache stores a feature's own derivation nodes, bindings,
 ancestry and incidence with its B-Rep; model lineage shares predecessor derivations.
 Scene entities carry the feature whose result holds them, the producer that

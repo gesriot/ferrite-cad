@@ -51,6 +51,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
             | EditChange::AddDatumPlane { .. }
+            | EditChange::SetDatumPlane { .. }
             | EditChange::SetDatumFace { .. }
             | EditChange::AddBody { .. }
             | EditChange::SetRegions { .. }
@@ -209,6 +210,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
             | EditChange::AddDatumPlane { .. }
+            | EditChange::SetDatumPlane { .. }
             | EditChange::SetDatumFace { .. }
             | EditChange::AddBody { .. }
             | EditChange::SetRegions { .. }
@@ -340,6 +342,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
                     | EditChange::AddDatumPlane { .. }
+                    | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::AddBody { .. }
                     | EditChange::SetRegions { .. }
@@ -439,6 +442,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
                     | EditChange::AddDatumPlane { .. }
+                    | EditChange::SetDatumPlane { .. }
                     | EditChange::SetDatumFace { .. }
                     | EditChange::AddBody { .. }
                     | EditChange::SetRegions { .. }

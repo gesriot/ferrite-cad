@@ -55,6 +55,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
@@ -138,6 +139,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
@@ -207,6 +209,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
@@ -276,6 +279,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }
@@ -334,6 +338,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetKeepTools { .. }
                 | EditChange::SetKeepSelection { .. }
                 | EditChange::AddDatumPlane { .. }
+                | EditChange::SetDatumPlane { .. }
                 | EditChange::SetDatumFace { .. }
                 | EditChange::AddBody { .. }
                 | EditChange::SetRegions { .. }

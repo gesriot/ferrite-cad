@@ -150,6 +150,14 @@ pub struct Inspection {
     feature_results: Vec<serde_json::Value>,
 }
 
+fn datum_input(input: ferritecad_document::DatumReference) -> serde_json::Value {
+    if let ferritecad_document::DatumReference::Model { result, entity } = input {
+        serde_json::json!({"kind":"model","result":result,"entity":reference_json(&entity)})
+    } else {
+        serde_json::json!(input)
+    }
+}
+
 fn reference_json(reference: &ferritecad_document::EntityReference) -> serde_json::Value {
     serde_json::json!({
         "id": reference.id, "producer": reference.meaning.producer,
@@ -602,6 +610,24 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 return None;
             };
             let definition = match datum {
+                D::Angle { base, line, angle } => {
+                    serde_json::json!({
+                        "kind": "angle", "base": datum_input(base),
+                        "line": datum_input(line), "angle": angle,
+                    })
+                }
+                D::Points { points } => {
+                    serde_json::json!({"kind":"points","points":points.map(datum_input)})
+                }
+                D::Midplane { first, second } => {
+                    serde_json::json!({
+                        "kind": "midplane", "first": datum_input(first),
+                        "second": datum_input(second),
+                    })
+                }
+                D::Normal { curve, end } => {
+                    serde_json::json!({"kind":"normal","curve":datum_input(curve),"end":end})
+                }
                 D::Fixed { placement } => {
                     serde_json::json!({"kind": "fixed", "placement": placement})
                 }
