@@ -185,7 +185,7 @@ impl Tool {
 
 fn dimension(m: &ferritecad_kernel::Between, units: SketchUnits) -> Dimension {
     let unit = units.length_unit();
-    let places = (6. + unit.per_base_unit().log10()).ceil() as usize;
+    let places = (7. + unit.per_base_unit().log10()).ceil() as usize;
     let length = |mm: f64| {
         let text = trimmed(format!("{:.places$}", mm / unit.per_base_unit()));
         if text == "-0" { "0".to_owned() } else { text }
@@ -198,7 +198,14 @@ fn dimension(m: &ferritecad_kernel::Between, units: SketchUnits) -> Dimension {
         Relation::Axes(x) => ("Axes", distance(x)),
         Relation::Angle { radians, rays } => {
             angle = Some((rays, radians));
-            ("Angle", units.angle(radians))
+            // Sketch labels can abbreviate values with an ellipsis. Keep the
+            // entire copyable number within 1e-9 radians in either unit.
+            let value = if units.angle_unit() == ferritecad_types::Unit::Degree {
+                format!("{}°", trimmed(format!("{:.8}", radians.to_degrees())))
+            } else {
+                format!("{} rad", trimmed(format!("{radians:.10}")))
+            };
+            ("Angle", value)
         }
     });
     let [x, y, z] = m.delta().map(length);
@@ -233,6 +240,26 @@ impl Sessions {
 mod tests {
     use super::*;
     use ferritecad_kernel::Between;
+
+    #[test]
+    fn measured_angles_are_numbers_even_when_the_supports_round_differently() {
+        let degrees = |radians| {
+            let m = Between {
+                distance: 0.,
+                points: [[0.; 3]; 2],
+                relation: Some(Relation::Angle {
+                    radians,
+                    rays: [[0.; 3]; 2],
+                }),
+            };
+            dimension(&m, SketchUnits::default())
+                .primary
+                .expect("angle")
+                .1
+        };
+        assert_eq!(degrees(30_f64.to_radians().next_up()), "30°");
+        assert_eq!(degrees(30.123456789_f64.to_radians()), "30.12345679°");
+    }
 
     #[test]
     fn an_unread_reply_cannot_cross_versions_or_a_new_pair() -> ferritecad_types::Result<()> {
