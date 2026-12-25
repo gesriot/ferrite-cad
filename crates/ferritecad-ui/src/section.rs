@@ -9,6 +9,7 @@ pub enum SectionSource {
     XZ,
     YZ,
     Datum(ObjectId),
+    FixedFace,
     Face {
         body: ObjectId,
         producer: ObjectId,

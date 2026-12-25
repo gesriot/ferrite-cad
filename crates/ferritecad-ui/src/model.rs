@@ -12,8 +12,22 @@ const DISCLOSURE_WIDTH: f32 = 18.0;
 
 pub type ModelKey = (ObjectId, Option<ObjectId>, Option<ObjectId>);
 
+/// Formatted for Details, with world coordinates for the viewport overlay.
+#[derive(Debug)]
+pub struct Dimension {
+    pub primary: Option<(&'static str, String)>,
+    pub minimum: String,
+    pub delta: String,
+    pub points: [[f64; 3]; 2],
+    pub angle: Option<([[f64; 3]; 2], f64)>,
+}
+
 #[derive(Debug, Default)]
 pub struct ModelNavigation {
+    pub measurement_status: Option<Arc<str>>,
+    pub dimension: Option<Dimension>,
+    pub step_plane: Option<ferritecad_viewport::SectionPlane>,
+    pub clear_measurement: bool,
     /// A picture pick takes precedence over its producer highlight until a tree click.
     pub picture: bool,
     /// Display lines for the current selection, filled by the document owner.
@@ -384,6 +398,10 @@ pub fn model_panel<C: Copy>(
                             }
                             navigation.selected = Some(row.key);
                             navigation.picture = false;
+                            navigation.clear_measurement = true;
+                            navigation.measurement_status = None;
+                            navigation.dimension = None;
+                            navigation.step_plane = None;
                         }
                         if response.clicked() {
                             pick(row.key);

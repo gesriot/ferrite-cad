@@ -132,6 +132,7 @@ pub(super) fn controls(
     scene: &workspace::Scene<'_>,
     display: Option<Display<'_>>,
     toggle: bool,
+    imported: Option<SectionPlane>,
 ) {
     let mut centre = toggle;
     let axes = [
@@ -179,6 +180,7 @@ pub(super) fn controls(
                 Source::YZ => "YZ".to_owned(),
                 Source::Datum(id) => datum(id),
                 Source::Face { .. } => "Face".to_owned(),
+                Source::FixedFace => "STEP face".to_owned(),
             };
             let mut next = None;
             egui::ComboBox::from_id_salt("plane")
@@ -193,10 +195,11 @@ pub(super) fn controls(
                             next = Some((source, base));
                         }
                     }
-                    let face = selected(scene.pick);
+                    let face =
+                        selected(scene.pick).or_else(|| imported.map(|p| (Source::FixedFace, p)));
                     if ui
                         .add_enabled(face.is_some(), egui::Button::new("Selected face"))
-                        .on_disabled_hover_text("Select a planar face of a native Body first")
+                        .on_disabled_hover_text("Select a planar face first")
                         .clicked()
                     {
                         next = face;

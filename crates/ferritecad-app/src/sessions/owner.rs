@@ -25,6 +25,18 @@ impl<T> Drop for Reply<T> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Query {
+    Pair([ferritecad_scene::ElementRef; 2]),
+    Plane(ferritecad_scene::ElementRef),
+}
+
+#[derive(Debug)]
+pub(super) enum Reading {
+    Pair(ferritecad_kernel::Between),
+    Plane(ferritecad_kernel::FacePlane),
+}
+
 enum Command {
     Edit(
         Address,
@@ -36,6 +48,13 @@ enum Command {
     ),
     Draw(Address, Target, CancelToken, Reply<LoadedScene>),
     Finish(Address, bool, Sender<()>),
+    Inspect(
+        Arc<Snapshot>,
+        DocumentVersion,
+        Query,
+        CancelToken,
+        Reply<Reading>,
+    ),
     Measure(
         DocumentVersion,
         ferritecad_eval::MeasureTarget,
@@ -103,6 +122,7 @@ pub(super) struct Owner {
 
 impl Drop for Owner {
     fn drop(&mut self) {
+        self.measurements.cancel();
         let _ = self.port.0.send(Command::Stop);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -111,6 +131,23 @@ impl Drop for Owner {
 }
 
 impl Port {
+    pub(super) fn inspect(
+        &self,
+        snapshot: Arc<Snapshot>,
+        version: DocumentVersion,
+        query: Query,
+        cancel: CancelToken,
+        reply: impl FnOnce(Result<Reading>) + Send + 'static,
+    ) {
+        let _ = self.0.send(Command::Inspect(
+            snapshot,
+            version,
+            query,
+            cancel,
+            Reply::new(reply),
+        ));
+    }
+
     pub(super) fn measure(
         &self,
         version: DocumentVersion,
@@ -307,6 +344,55 @@ where
                             }
                         }
                         let _ = acknowledge.send(());
+                    }
+                    Command::Inspect(snapshot, version, query, cancel, reply) => {
+                        let ctx = OperationContext::default().with_cancel(cancel);
+                        let result = (|| {
+                            ctx.check_cancelled()?;
+                            let preview = version != snapshot.version();
+                            let scene = if preview {
+                                candidate_scene.as_ref()
+                            } else {
+                                Some(&accepted_scene)
+                            };
+                            if scene
+                                .and_then(|s| s.edit_source.as_ref())
+                                .is_none_or(|s| s.version != version)
+                            {
+                                return Err(CadError::input(
+                                    "the selection belongs to an older version",
+                                ));
+                            }
+                            match query {
+                                Query::Pair(targets) => evaluator.inspect_elements(
+                                    &snapshot,
+                                    preview,
+                                    targets,
+                                    &ctx,
+                                    |k, e| k.measure_between(e, &ctx).map(Reading::Pair),
+                                ),
+                                Query::Plane(target) => evaluator.inspect_elements(
+                                    &snapshot,
+                                    preview,
+                                    [target],
+                                    &ctx,
+                                    |k, [e]| {
+                                        let face = e.part.ok_or_else(|| {
+                                            CadError::input("expected a STEP face")
+                                        })?;
+                                        let plane = k.support_plane(&[face], &ctx)?;
+                                        let point = e.world.apply_to_point(plane.point())?;
+                                        let normal = e
+                                            .world
+                                            .apply_to_vector(plane.normal())?
+                                            .normalized()?;
+                                        ferritecad_kernel::FacePlane::new(point, normal)
+                                            .map(Reading::Plane)
+                                    },
+                                ),
+                            }
+                        })();
+                        reply.send(result);
                     }
                     Command::Measure(version, target, reply) => {
                         let result = match &accepted_scene.edit_source {

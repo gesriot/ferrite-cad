@@ -816,8 +816,9 @@ impl crate::App {
             return;
         }
         let picker = self.creates.sketch.picker();
+        let measuring = !context && !combining && picker.is_none() && !live.feature_input.active();
         if (live.preview.is_some() || live.feature_input.active())
-            && (context || (!combining && picker.is_none()))
+            && (context || (!combining && picker.is_none() && !measuring))
         {
             return;
         }
@@ -830,7 +831,39 @@ impl crate::App {
         ) else {
             return;
         };
-        let hit = match Self::hit_at(live, &self.input, x as f32, y as f32) {
+        let shift = self.modifiers.shift_key();
+        if measuring && let Some((picture, visibility)) = &live.preview {
+            // During calculation the previous image can still be on screen.
+            // Only an installed, matching candidate has geometry to ask.
+            let Some(scene) = self.sessions.displayed_trial() else {
+                return;
+            };
+            let Ok((hit, draw)) = live.renderer.placed_hit(
+                picture,
+                self.input.camera(),
+                visibility,
+                x,
+                y,
+                live.egui.pixels_per_point(),
+            ) else {
+                return;
+            };
+            let target = crate::dimension::target(
+                hit,
+                draw,
+                picture.snapshot(),
+                &scene.catalogue,
+                &scene.faces,
+                &scene.edges,
+                &scene.vertices,
+            );
+            let nav = self.tabs.model_navigation(self.sessions.tab());
+            self.sessions.measure_pick(target, shift, nav);
+            nav.picture = true;
+            self.input.request_redraw();
+            return;
+        }
+        let (hit, draw) = match Self::sample_at(live, &self.input, x as f32, y as f32) {
             Ok(hit) => hit,
             // A failed pick chooses nothing and changes nothing. The model is
             // still on screen and still correct; the click simply went
@@ -872,6 +905,21 @@ impl crate::App {
             return;
         }
         let snapshot = live.scene.prepared.snapshot();
+        let target = crate::dimension::target(
+            hit,
+            draw,
+            snapshot,
+            &live.scene.catalogue,
+            &live.scene.faces,
+            &live.scene.edges,
+            &live.scene.vertices,
+        );
+        let nav = self.tabs.model_navigation(self.sessions.tab());
+        if self.sessions.measure_pick(target, measuring && shift, nav) {
+            nav.picture = true;
+            self.input.request_redraw();
+            return;
+        }
         live.scene.selection = crate::selection_at(
             hit,
             snapshot,

@@ -338,3 +338,70 @@ fn section_follows_the_top_after_apply_and_freezes_on_undoing_the_extrude() -> R
     assert!(!w.input.section.expect("rebound").missing);
     Ok(())
 }
+
+#[test]
+fn measurement_tracks_the_accepted_height_and_clears_when_a_face_disappears() -> Result<()> {
+    let Some((mut w, ui, _, _)) = on_top()? else {
+        return Ok(());
+    };
+    let picture = ui.picture.expect("plate");
+    let mut picks = Vec::new();
+    for i in 0..picture.face_count() {
+        let Some(face) = picture.face_of(0, i) else {
+            continue;
+        };
+        let (lo, hi) = picture.bounds_of_face(face).expect("bounds");
+        if (hi[2] - lo[2]).abs() > 1e-6 {
+            continue;
+        }
+        let name = &w.scene.faces.of(face, &picture)[0];
+        let body = w
+            .scene
+            .edit_source
+            .as_ref()
+            .expect("facts")
+            .body_of(name.producer)
+            .expect("body");
+        picks.push(ferritecad_scene::ElementRef::Native(
+            ferritecad_eval::MeasureTarget {
+                body,
+                entity: Some((name.feature, name.kind, name.digest)),
+            },
+        ));
+    }
+    assert_eq!(picks.len(), 2);
+    let tab = w.sessions.tab();
+    let before = version(&w);
+    let nav = w.tabs.model_navigation(tab);
+    nav.picture = true;
+    assert!(!w.sessions.measure_pick(Some(picks[0]), false, nav));
+    assert!(w.sessions.measure_pick(Some(picks[1]), true, nav));
+    let ctx = egui::Context::default();
+    let read = |w: &mut Window| {
+        let nav = w.tabs.model_navigation(tab);
+        for _ in 0..2000 {
+            w.sessions.measure_selection(&w.scene, &picture, nav, &ctx);
+            if let Some(m) = &nav.dimension {
+                return m.minimum.clone();
+            }
+            if let Some(text) = &nav.measurement_status
+                && &**text != "Measuring…"
+            {
+                return text.to_string();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        panic!("missing owner reply")
+    };
+    assert_eq!(read(&mut w), "20 mm");
+    assert_eq!(version(&w), before);
+    w.apply(25.);
+    assert_eq!(read(&mut w), "25 mm");
+    w.step(true);
+    assert_eq!(read(&mut w), "20 mm");
+    w.step(true);
+    assert!(read(&mut w).contains("Measurement cleared"));
+    w.step(false);
+    assert!(w.tabs.model_navigation(tab).dimension.is_none());
+    Ok(())
+}

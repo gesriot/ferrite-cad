@@ -41,16 +41,45 @@ pub fn measure_between<K: GeometryKernel>(
     params: &TessellationParams,
     context: &OperationContext,
 ) -> Result<Between> {
+    inspect_elements(
+        Some(document),
+        built,
+        kernel,
+        &mut read_step,
+        targets,
+        params,
+        context,
+        |k, p| k.measure_between(p, context),
+    )
+}
+
+/// Resolve references for the duration of a synchronous read on the owner.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "same inputs as measure_between and a scoped reader"
+)]
+pub fn inspect_elements<K: GeometryKernel, T, const N: usize>(
+    document: Option<&Document>,
+    built: &RebuildResult,
+    kernel: &mut K,
+    mut read_step: impl FnMut(&mut K, &[u8]) -> Result<Import>,
+    targets: [ElementRef; N],
+    params: &TessellationParams,
+    context: &OperationContext,
+    read: impl FnOnce(&mut K, [LocatedElement; N]) -> Result<T>,
+) -> Result<T> {
     context.check_cancelled()?;
     let mut imported = Vec::new();
     let result = (|| {
-        let mut elements = [None; 2];
+        let mut elements = [None; N];
         for (slot, target) in targets.iter().enumerate() {
             if let ElementRef::Native(target) = target {
                 elements[slot] = Some(built.locate(*target)?);
             }
         }
         if elements.iter().any(Option::is_none) {
+            let document =
+                document.ok_or_else(|| CadError::input("missing STEP source document"))?;
             for object in document.objects()? {
                 let ObjectPayload::ImportedStep(step) = object.payload else {
                     continue;
@@ -63,7 +92,7 @@ pub fn measure_between<K: GeometryKernel>(
                         .position(|i| i.occurrence == occurrence),
                     _ => None,
                 });
-                if indices == [None; 2] {
+                if indices == [None; N] {
                     continue;
                 }
                 context.check_cancelled()?;
@@ -109,11 +138,11 @@ pub fn measure_between<K: GeometryKernel>(
                 }
             }
         }
-        let [Some(first), Some(second)] = elements else {
+        if elements.iter().any(Option::is_none) {
             return Err(CadError::input("the STEP occurrence is missing"));
         };
         context.check_cancelled()?;
-        kernel.measure_between([first, second], context)
+        read(kernel, elements.map(|e| e.expect("all slots resolved")))
     })();
     for shape in imported.into_iter().rev() {
         kernel.release(shape);

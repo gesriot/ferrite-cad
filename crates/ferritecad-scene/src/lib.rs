@@ -36,7 +36,7 @@
 mod drawing;
 mod export;
 mod live;
-pub use prepare::between::{ElementRef, measure_between};
+pub use prepare::between::{ElementRef, inspect_elements, measure_between};
 mod prepare;
 use live::{BodyDrawing, BodyNames};
 pub use live::{BodyMeshes, snapshot_from_revision};
@@ -409,6 +409,7 @@ impl VertexNames {
 /// invented entry: a name that was not stored is not a name.
 #[derive(Clone, PartialEq)]
 pub struct FaceNames {
+    occurrences: BTreeMap<usize, ferritecad_types::OccurrenceId>,
     /// One pick from the snapshot whose semantic context produced `by_face`.
     /// It is only a binding check and is deliberately absent from `Debug`:
     /// transient identity is not part of what a face is called.
@@ -424,6 +425,7 @@ impl Default for FaceNames {
             picture: PickId::NOTHING,
             by_face: Vec::new(),
             supports: BTreeMap::new(),
+            occurrences: BTreeMap::new(),
         }
     }
 }
@@ -439,6 +441,16 @@ impl fmt::Debug for FaceNames {
 }
 
 impl FaceNames {
+    /// The placement behind a hit, distinct from the shared definition.
+    pub fn occurrence(
+        &self,
+        draw: usize,
+        snapshot: &RenderSnapshot,
+    ) -> Option<ferritecad_types::OccurrenceId> {
+        snapshot.definition(self.picture)?;
+        self.occurrences.get(&draw).copied()
+    }
+
     /// What the rebuilt model calls this face, or nothing.
     ///
     /// Answered through the picture that issued the face, so a face of a
@@ -848,6 +860,7 @@ pub fn snapshot_from_rebuild<K: GeometryKernel + ?Sized>(
 
 /// What a picture keeps from one reading of a document.
 struct Picture<'a> {
+    occurrences: BTreeMap<usize, ferritecad_types::OccurrenceId>,
     params: TessellationParams,
     body_results: BTreeMap<ObjectId, ContentHash>,
     source_hashes: BTreeMap<ferritecad_types::ImportedSourceId, ContentHash>,
@@ -888,6 +901,7 @@ impl Picture<'_> {
             params,
             body_results: BTreeMap::new(),
             source_hashes: BTreeMap::new(),
+            occurrences: BTreeMap::new(),
             meshes: None,
             rebuild_facts: None,
             rebuild: Default::default(),
@@ -1227,7 +1241,10 @@ impl prepare::LoadSink for Picture<'_> {
             ColourSource::None => BODY_COLOUR,
             _ => node.colour,
         };
-        self.builder.place(mesh, None, &node.world, colour)?;
+        let draw = self.builder.place(mesh, None, &node.world, colour)?;
+        if let prepare::NodeIdentity::Occurrence(id) = node.identity {
+            self.occurrences.insert(draw, id);
+        }
         Ok(())
     }
 
@@ -1302,7 +1319,10 @@ impl prepare::LoadSink for Picture<'_> {
             rebuild_facts: self.rebuild_facts,
             rebuild: self.rebuild,
             edit_source: self.edit_source,
-            faces: face_names(&snapshot, self.names)?,
+            faces: FaceNames {
+                occurrences: self.occurrences,
+                ..face_names(&snapshot, self.names)?
+            },
             edges: edge_names(&snapshot, self.edge_named)?,
             vertices: vertex_names(&snapshot, self.vertex_named)?,
             snapshot,
@@ -1347,6 +1367,7 @@ fn face_names(
         }
     }
     Ok(FaceNames {
+        occurrences: BTreeMap::new(),
         picture: snapshot.pick_of(0).unwrap_or(PickId::NOTHING),
         by_face,
         supports,

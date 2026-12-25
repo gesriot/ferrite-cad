@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! One outstanding read per tab. Edits and draw requests use the same owner queue.
+mod pair;
 use super::{Sessions, owner::Port};
 use ferritecad_document::DocumentVersion;
 use ferritecad_eval::{MeasureTarget, Measured};
@@ -14,12 +15,17 @@ use std::{
 
 #[derive(Debug, Default)]
 pub(super) struct Cache {
+    pair: pair::Tool,
     version: Option<DocumentVersion>,
     pending: Option<(MeasureTarget, mpsc::Receiver<Arc<str>>)>,
     answers: BTreeMap<MeasureTarget, Arc<str>>,
 }
 
 impl Cache {
+    pub(super) fn cancel(&mut self) {
+        self.pair.reset();
+    }
+
     pub(super) fn read(
         &mut self,
         port: &Port,
@@ -70,9 +76,32 @@ impl Sessions {
         ctx: &egui::Context,
     ) {
         nav.readout = None;
+        nav.measurement_status = None;
+        nav.dimension = None;
+        nav.step_plane = None;
         let Some(source) = &scene.edit_source else {
             return;
         };
+        let view = match self.displayed_trial().and_then(|s| s.edit_source.as_ref()) {
+            Some(s) => pair::View::Trial(s.version),
+            None if matches!(self.preview_feedback(), super::preview::Feedback::Pending) => {
+                pair::View::Pending
+            }
+            None => pair::View::Accepted,
+        };
+        if let Some(snapshot) = self.export_source()
+            && let Some(owner) = &mut self.owner
+            && owner.measurements.pair.show(
+                &owner.port,
+                snapshot,
+                view,
+                source.sketch_units,
+                nav,
+                ctx,
+            )
+        {
+            return;
+        }
         let target = if !nav.picture
             && let Some((id, _, _)) = nav.selected
         {
@@ -82,10 +111,14 @@ impl Sessions {
             if row.kind != "body" {
                 return;
             }
-            MeasureTarget {
+            let target = MeasureTarget {
                 body: id,
                 entity: None,
+            };
+            if let Some(owner) = &mut self.owner {
+                owner.measurements.pair.body(target);
             }
+            target
         } else {
             let Some(index) = scene.selection.owning_definition(snapshot) else {
                 return;

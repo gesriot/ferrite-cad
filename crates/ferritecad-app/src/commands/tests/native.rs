@@ -282,7 +282,7 @@ fn section_of_a_step_assembly_keeps_all_four_copies_independent() -> Result<()> 
     let ferritecad_jobs::StepImportOutcome::Published(_) = outcome else {
         panic!("supported import");
     };
-    let (loaded, _tab) =
+    let (loaded, tab) =
         crate::sessions::open_for_view(root.path(), &path, &OperationContext::default())?;
 
     let scene = Arc::new(loaded.snapshot);
@@ -309,6 +309,46 @@ fn section_of_a_step_assembly_keeps_all_four_copies_independent() -> Result<()> 
             })
         })
         .collect::<Vec<[f64; 3]>>();
+    let mut w = crate::sessions::tests::tabs::Window::new(
+        crate::sessions::tests::tabs::Drawn::Native,
+        None,
+    );
+    w.sessions.adopt(tab);
+    let nav = w.tabs.model_navigation(w.sessions.tab());
+    nav.picture = true;
+    let ctx = egui::Context::default();
+    w.scene.edit_source = loaded.edit_source.clone().map(Into::into);
+    let sample = |renderer: &mut Renderer,
+                  prepared: &ferritecad_viewport_gpu::PreparedSnapshot,
+                  i: usize|
+     -> Result<_> {
+        let [x, y] = camera
+            .project_point(centres[i])
+            .expect("copy")
+            .map(|v| v as u32);
+        let (hit, draw) = renderer.placed_hit(prepared, &camera, &visible, x, y, 1.)?;
+        assert_eq!(draw, Some(i));
+        Ok(crate::dimension::target(
+            hit,
+            draw,
+            &scene,
+            &loaded.catalogue,
+            &loaded.faces,
+            &loaded.edges,
+            &loaded.vertices,
+        )
+        .expect("placed element"))
+    };
+    w.sessions
+        .measure_pick(Some(sample(&mut renderer, &prepared, 0)?), false, nav);
+    for _ in 0..2000 {
+        w.sessions.measure_selection(&w.scene, &scene, nav, &ctx);
+        if nav.step_plane.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!((nav.step_plane.expect("STEP plane").offset.abs() - 20.).abs() < 1e-7);
     let section = |normal, offset| Some(ferritecad_viewport::SectionPlane { normal, offset });
     renderer.set_section(&mut prepared, section([0., 0., 1.], centres[0][2]))?;
     let cut = renderer.render_for_picking(&prepared, &camera, &visible)?;
@@ -322,6 +362,22 @@ fn section_of_a_step_assembly_keeps_all_four_copies_independent() -> Result<()> 
         colours.insert(cut.colour_at(x, y));
     }
     assert_eq!(colours.len(), 4);
+    for i in 0..2 {
+        let target = sample(&mut renderer, &prepared, i)?;
+        assert!(matches!(
+            target,
+            ferritecad_scene::ElementRef::Step { part: None, .. }
+        ));
+        assert_eq!(w.sessions.measure_pick(Some(target), i == 1, nav), i == 1);
+    }
+    for _ in 0..2000 {
+        w.sessions.measure_selection(&w.scene, &scene, nav, &ctx);
+        if nav.dimension.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(nav.dimension.as_ref().expect("two copies").minimum, "10 mm");
     let mid = f64::from(bounds.0[0] + bounds.1[0]) * 0.5;
     renderer.set_section(&mut prepared, section([1., 0., 0.], mid))?;
     let half = renderer.render_for_picking(&prepared, &camera, &visible)?;

@@ -262,6 +262,7 @@ pub(crate) fn compose_view(
                     &view.scene,
                     display,
                     answers.chosen.window.section,
+                    view.sections.model.as_ref().and_then(|(_, n)| n.step_plane),
                 );
                 pressed = commands::bar::Context::new(
                     &view.scene,
@@ -334,7 +335,22 @@ pub(crate) fn compose_view(
                 && sections.model_confirmation.is_none()
                 && sections.sketch.operation_open()
             {
-                ui.add_enabled_ui(!modal, |ui| editors(ui, view, &mut answers));
+                let measuring = sections.model.as_ref().is_some_and(|(_, nav)| {
+                    nav.dimension.is_some() || nav.measurement_status.is_some()
+                });
+                ui.add_enabled_ui(!modal, |ui| {
+                    // Reserve space below the form. Its fields already scroll.
+                    if measuring {
+                        ui.set_max_height((ui.available_height() - 125.).max(265.));
+                    }
+                    editors(ui, view, &mut answers);
+                });
+                if measuring && let Some((_, nav)) = &mut view.sections.model {
+                    scrolled(ui, "measurement", |ui| {
+                        ui.heading("Details");
+                        crate::dimension::details(ui, nav);
+                    });
+                }
             } else {
                 scrolled(ui, "ferritecad actions scroll", |ui| {
                     actions(ui, view, &mut answers);
@@ -400,6 +416,10 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 commands::select_row(source, navigation, (feature, Some(owner), None));
                 navigation.picture = false;
                 navigation.readout = None;
+                navigation.clear_measurement = true;
+                navigation.measurement_status = None;
+                navigation.dimension = None;
+                navigation.step_plane = None;
             }
         }
     }
@@ -561,6 +581,9 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     // What is in the picture and what is chosen in it.
     ui.separator();
     ui.heading("Details");
+    if let Some((_, nav)) = &mut sections.model {
+        crate::dimension::details(ui, nav);
+    }
     sections.sketch.viewport.draw_details(ui);
     if let Some((_, navigation)) = &sections.model
         && let Some(key) = navigation.selected
