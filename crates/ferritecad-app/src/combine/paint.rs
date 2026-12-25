@@ -37,6 +37,7 @@ impl Editor {
         region: PixelRect,
         snapshot: &RenderSnapshot,
         visibility: &Visibility,
+        plane: Option<ferritecad_viewport::SectionPlane>,
     ) {
         let Some(form) = &self.form else { return };
         if self.blocked.is_some() {
@@ -69,16 +70,26 @@ impl Editor {
                 continue;
             }
             let mesh = &snapshot.meshes()[definition];
-            let project = |index: u32| -> Option<Pos2> {
+            let world = |index: u32| {
                 let xyz = &mesh.vertices()[index as usize * VERTEX_FLOATS..];
                 let t = &draw.transform;
-                let world = std::array::from_fn(|row| {
+                std::array::from_fn(|row| {
                     f64::from(
                         t[row] * xyz[0] + t[4 + row] * xyz[1] + t[8 + row] * xyz[2] + t[12 + row],
                     )
-                });
-                let [x, y] = camera.project_point(world)?;
+                })
+            };
+            let project = |position| -> Option<Pos2> {
+                let [x, y] = camera.project_point(position)?;
                 Some(origin + vec2(x as f32, y as f32) / scale)
+            };
+            let segment = |a, b| {
+                let pair = [world(a), world(b)];
+                let [p, q] = match plane {
+                    Some(plane) => plane.segment(pair[0], pair[1])?,
+                    None => pair,
+                };
+                Some([project(p)?, project(q)?])
             };
 
             for ordinal in 0..mesh.edge_count().unwrap_or_default() {
@@ -91,7 +102,7 @@ impl Editor {
                     .as_chunks::<2>()
                     .0
                 {
-                    if let (Some(a), Some(b)) = (project(a), project(b)) {
+                    if let Some([a, b]) = segment(a, b) {
                         painter.line_segment([a, b], Stroke::new(2., colour));
                     }
                 }

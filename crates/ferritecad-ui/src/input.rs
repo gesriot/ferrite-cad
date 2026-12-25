@@ -122,6 +122,7 @@ const CLICK_SLOP: f32 = 4.0;
 /// The camera, and what the user is in the middle of doing to it.
 #[derive(Debug, Clone)]
 pub struct ViewportInput {
+    pub section: Option<crate::SectionView>,
     camera: Camera,
     /// Where the picture is in the window. The camera's size is always this
     /// rectangle's size; they are set together, in [`Self::set_region`].
@@ -165,6 +166,7 @@ impl ViewportInput {
 
     pub fn new() -> Self {
         Self {
+            section: None,
             camera: Camera::new(),
             region: PixelRect::default(),
             pointer: None,

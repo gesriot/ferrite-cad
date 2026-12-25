@@ -830,7 +830,7 @@ impl crate::App {
         ) else {
             return;
         };
-        let hit = match Self::hit_at(live, self.input.camera(), x as f32, y as f32) {
+        let hit = match Self::hit_at(live, &self.input, x as f32, y as f32) {
             Ok(hit) => hit,
             // A failed pick chooses nothing and changes nothing. The model is
             // still on screen and still correct; the click simply went
@@ -894,11 +894,30 @@ impl crate::App {
             return;
         };
         self.tabs.model_navigation(self.sessions.tab()).picture = true;
-        let row = match picked_row(
-            source,
-            &live.scene.selection,
-            &live.scene.catalogue,
-            snapshot,
+        // The section identifies the body itself. It has no feature or
+        // topology name to resolve through the normal producer lookup.
+        let body = if self.input.section.is_some()
+            && hit.face() == ferritecad_viewport::FacePickId::NOTHING
+        {
+            snapshot.definition(hit.definition()).and_then(|i| {
+                match live.scene.catalogue.get(i)?.item {
+                    ferritecad_scene::SceneItem::Body(id) => Some((id, None, None)),
+                    _ => None,
+                }
+            })
+        } else {
+            None
+        };
+        let row = match body.map_or_else(
+            || {
+                picked_row(
+                    source,
+                    &live.scene.selection,
+                    &live.scene.catalogue,
+                    snapshot,
+                )
+            },
+            |key| Ok(Some(key)),
         ) {
             Ok(Some(row)) => {
                 select_row(source, self.tabs.model_navigation(self.sessions.tab()), row);

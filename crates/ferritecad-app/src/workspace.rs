@@ -218,7 +218,17 @@ fn width_range(
 }
 
 /// Lays the whole interface out and draws it, and returns what was asked for.
+#[cfg(test)]
 pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
+    compose_view(ui, view, &mut None, None)
+}
+
+pub(crate) fn compose_view(
+    ui: &mut egui::Ui,
+    view: &mut View<'_>,
+    section: &mut Option<ferritecad_ui::SectionView>,
+    display: Option<crate::section::Display<'_>>,
+) -> Answers {
     let mut answers = Answers::default();
     let modal = view.sections.closing_form
         || view.sections.model_confirmation.is_some()
@@ -244,6 +254,15 @@ pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
                     .show(ui, |ui| {
                         answers.chosen.window = ferritecad_ui::toolbar_actions(ui, activity);
                     });
+                let tab = view.sections.model.as_ref().map(|(tab, _)| *tab);
+                crate::section::controls(
+                    ui,
+                    tab,
+                    section,
+                    &view.scene,
+                    display,
+                    answers.chosen.window.section,
+                );
                 pressed = commands::bar::Context::new(
                     &view.scene,
                     view.sections.model.as_ref().map(|(_, nav)| &**nav),
