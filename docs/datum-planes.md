@@ -20,6 +20,10 @@ that plane takes its offset from a formula. Choose such a plane from the list.
 | `fixed` | `placement` | The frame stored in the document. |
 | `offset` | Base datum `from` and signed length `distance` | Translate along the base normal, keeping the axes. |
 | `face` | Supporting feature `result`, named `face` and signed length `offset` | Follow the outward normal of the selected planar face. Zero lies on the face. |
+| `angle` | `base` plane or face, straight `line` in it and signed `angle` | Rotate about the line from its first end towards its second. |
+| `points` | Three ordered `points` | Start at the first point, aim X at the second and put the third on the positive Y side. |
+| `midplane` | `first` and `second` planes or faces | Halfway between parallel planes, or on the acute bisector of inclined planes. |
+| `normal` | `curve` and `end` (`start` or `end`) | Perpendicular to the curve at that end, with normal along the tangent. |
 
 For a face plane, the origin is the projection of the model origin onto the plane.
 Its X axis is the normalized projection of model X. If model X is parallel to
@@ -38,10 +42,31 @@ Put this change before its sketch and consuming sweep in the same [edit request]
 ```
 
 `set_datum_face` takes the plane's `object` and a replacement `face`; it retains
-the support feature. Edit the signed offset of either derived definition with the
+the support feature. Edit the signed offset of a face or offset plane with the
 `datum_offset` expression slot. `inspect --json` reports the definition and the
 computed origin, X axis and normal. A failed datum has no computed frame. Text
 `rebuild` reports the definition and normal.
+
+Use `set_datum_plane` with the existing `object` and a new `plane` to
+change the references. An angle accepts a value and angular unit or
+`{"expression":"tilt"}` for an angle parameter. Change just that
+expression with the `datum_angle` slot. To move a sketch away from a
+geometric plane, add an offset plane based on it.
+
+The four geometric definitions take these inputs:
+
+| Input | JSON example |
+| --- | --- |
+| Datum | `{"kind":"plane","object":"<datum UUID>"}` |
+| Solved sketch curve | `{"kind":"curve","sketch":"<sketch UUID>","curve":"<curve UUID>"}` |
+| Point in a solved sketch | `{"kind":"point","sketch":"<sketch UUID>","point":{"curve":"<curve UUID>","at":"start"}}` |
+| Face, edge or vertex | `{"kind":"model","result":"<feature UUID>","entity":{"producer":"<feature UUID>","kind":"edge","digest":"<64 hex digits>","selection":"one"}}` |
+
+A sketch line, arc or open spline follows its stored direction. A model
+line or circular arc starts at the endpoint with the smaller vertex name.
+Use the right-hand rule for a positive rotation about that direction.
+See [frame conventions](decisions/0044-geometric-datum-planes.md) for
+the origin and X axis of each plane.
 
 ## Refusals
 
@@ -50,6 +75,12 @@ that feature. With `one`, a deleted face, unknown name or split face fails. With
 `all_descendants`, every member must be planar, coplanar and have the same outward
 normal within tolerance. A curved surface cannot carry a planar sketch. Replacing
 the support with one of its own dependents would create a cycle and refuses.
+
+The four geometric definitions require each model input to resolve to
+one entity at the requested history step. If a cut splits an edge or a
+fillet consumes it, select a replacement. An angle axis must lie in its
+base plane. Three collinear points cannot define a plane. A normal needs
+a distinct endpoint and a nonzero tangent.
 
 A newly failing datum or dependent rejects the edit. In an already broken document,
 the datum carries the failure, its dependents can be skipped, and independent bodies
@@ -62,6 +93,13 @@ use the same naming system.
 
 Set `FERRITECAD` to the CLI. This example finds a cap by its reported derivation,
 attaches a boss to it, then creates a second body on an offset plane.
+
+The last part returns to the original plate. It tilts a plane 30° about
+the upper front edge and cuts a radius 1 mm pocket from a 4 mm offset.
+The blind cut travels 8 mm. The cylinder spends `4 + y tan(30°)` mm
+above the plate along its centre line. The sloping entry adds as much
+on one side as it removes on the other. The volume removed is therefore
+`π (4 − y tan(30°))` mm³, where `y` is the signed local coordinate in mm.
 
 ```python
 # DATUM_PLANES_RECIPE
@@ -182,5 +220,51 @@ error = edit(raised, refused, [{"kind": "set_datum_face", "object": plane,
                                "face": {**face, "kind": "edge"}}], code=2)
 assert error["error"]["kind"] == "input", error
 assert raised.read_bytes() == before and not refused.exists()
+
+# Use normal planes to identify the long upper edge at Y = 0 by its coordinates.
+# Each edge starts at the endpoint with the smaller vertex name.
+import math
+
+plate = root / "plate.fcad"
+measurements = call("rebuild", plate, "--cold", "--json")["result"]["measurements"]
+axes = {}
+for item in measurements["bodies"][0]["entities"]:
+    if item["kind"] == "edge" and item["properties"]["length"] == 60:
+        edge = {"kind": "edge", "producer": base, "digest": item["digest"], "selection": "one"}
+        axes[identity()] = {"kind": "model", "result": base, "entity": edge}
+probe_file = root / "ends.fcad"
+edit(plate, probe_file, [
+    {"kind": "add_datum_plane", "object": key,
+     "plane": {"kind": "normal", "curve": line, "end": "start"}}
+    for key, line in axes.items()
+])
+ends = call("inspect", probe_file, "--json")["result"]["datum_planes"]
+axis, = [p for p in ends if p["object"] in axes and p["computed"]["origin"]["y"] == 0
+         and p["computed"]["origin"]["z"] == 10]
+line = axes[axis["object"]]
+y = 4 * axis["computed"]["normal"]["x"]
+
+# Start the cut 4 mm above the tilted plane. Keep the circle on the inside
+# of the plate for either direction of the named edge.
+tilt, start, ring, cut = [identity() for _ in range(4)]
+section = sketch(ring, start)
+section["curves"][0]["geometry"].update(radius=mm(1), center={"x": mm(30), "y": mm(y)})
+pocket = root / "pocket.fcad"
+edit(plate, pocket, [
+    {"kind": "add_datum_plane", "object": tilt, "name": "Inclined",
+     "plane": {"kind": "angle", "base": {"kind": "model", "result": base, "entity": face},
+               "line": line, "angle": {"value": 30, "unit": "deg"}}},
+    {"kind": "add_datum_plane", "object": start,
+     "plane": {"kind": "offset", "from": tilt, "distance": mm(4)}},
+    section,
+    {"kind": "add_feature", "object": cut, "body": body,
+     "feature": {"kind": "extrude", "profile": ring, "operation": "cut", "reversed": True,
+                 "end_condition": {"kind": "blind", "distance": mm(8)}}},
+])
+built = call("rebuild", pocket, "--cold", "--json")["result"]
+volume = built["measurements"]["bodies"][0]["properties"]["volume"]
+expected = 60 * 40 * 10 - math.pi * (4 - y * math.tan(math.radians(30)))
+assert abs(volume - expected) < 1e-6, (volume, expected)
+
 print("DATUM_PLANES_OK boss, offset body, moving support and atomic refusal")
 ```

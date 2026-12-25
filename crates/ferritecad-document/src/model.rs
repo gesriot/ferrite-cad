@@ -213,6 +213,26 @@ pub struct Parameter {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DatumPlane {
+    /// Rotate the base normal around an oriented straight line in that plane.
+    Angle {
+        base: crate::DatumReference,
+        line: crate::DatumReference,
+        angle: Expression,
+    },
+    /// The first point is the origin, the second defines X and the third defines positive Y.
+    Points {
+        points: Box<[crate::DatumReference; 3]>,
+    },
+    /// Bisect two supports, measuring from the first.
+    Midplane {
+        first: crate::DatumReference,
+        second: crate::DatumReference,
+    },
+    /// Normal to a curve at a named end.
+    Normal {
+        curve: crate::DatumReference,
+        end: crate::DatumEnd,
+    },
     /// Maps the plane's local XY frame into model space.
     Fixed { placement: Transform },
     Offset {
@@ -229,6 +249,10 @@ pub enum DatumPlane {
 impl DatumPlane {
     pub fn kind_name(&self) -> &'static str {
         match self {
+            Self::Angle { .. } => "angle",
+            Self::Points { .. } => "points",
+            Self::Midplane { .. } => "midplane",
+            Self::Normal { .. } => "normal",
             Self::Fixed { .. } => "fixed",
             Self::Offset { .. } => "offset",
             Self::Face { .. } => "face",
@@ -2024,8 +2048,15 @@ impl ObjectPayload {
                 }
             }
             Self::Body(b) => references.extend(b.tip_feature.map(|tip| (tip, R::BodyTip))),
+            Self::DatumPlane(plane) => {
+                for (input, _) in plane.inputs() {
+                    let edge = input.dependency();
+                    if !references.contains(&edge) {
+                        references.push(edge);
+                    }
+                }
+            }
             Self::Parameter(_)
-            | Self::DatumPlane(DatumPlane::Fixed { .. })
             | Self::Fillet(_)
             | Self::Chamfer(_)
             | Self::Shell(_)
@@ -2178,6 +2209,7 @@ impl ObjectPayload {
     pub(crate) fn validate_values(&self) -> Result<()> {
         match self {
             Self::Parameter(p) => p.expression.validate(),
+            Self::DatumPlane(DatumPlane::Angle { angle, .. }) => angle.validate(),
             Self::DatumPlane(DatumPlane::Offset { distance_mm, .. }) => distance_mm.validate(),
             Self::DatumPlane(DatumPlane::Face { offset_mm, .. }) => offset_mm.validate(),
             Self::Sketch(s) => s
@@ -2236,7 +2268,12 @@ impl ObjectPayload {
             Self::Shell(shell) => {
                 validate_amount(shell.thickness_mm.value(), "a wall thickness", " mm")
             }
-            Self::DatumPlane(DatumPlane::Fixed { .. })
+            Self::DatumPlane(
+                DatumPlane::Fixed { .. }
+                | DatumPlane::Normal { .. }
+                | DatumPlane::Midplane { .. }
+                | DatumPlane::Points { .. },
+            )
             | Self::Body(_)
             | Self::Combine(_)
             | Self::KeepSolids(_)
@@ -2256,6 +2293,10 @@ impl ObjectPayload {
                     }
                     Ok(())
                 }
+                DatumPlane::Angle { .. }
+                | DatumPlane::Points { .. }
+                | DatumPlane::Midplane { .. }
+                | DatumPlane::Normal { .. } => plane.validate_inputs(),
                 DatumPlane::Offset { .. } => Ok(()),
                 DatumPlane::Face { face, .. } => {
                     crate::entity_reference::validate_kind(face, crate::EntityKind::Face)

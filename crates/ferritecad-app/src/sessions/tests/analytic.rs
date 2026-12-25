@@ -1250,6 +1250,7 @@ fn requested_circles(
                     | ferritecad_document::EditChange::SetKeepSelection { .. }
                     | ferritecad_document::EditChange::AddDatumPlane { .. }
                     | ferritecad_document::EditChange::SetDatumFace { .. }
+                    | ferritecad_document::EditChange::SetDatumPlane { .. }
                     | ferritecad_document::EditChange::AddBody { .. }
                     | ferritecad_document::EditChange::SetRegions { .. }
                     | ferritecad_document::EditChange::SetLoftProfiles { .. }

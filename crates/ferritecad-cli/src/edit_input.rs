@@ -30,6 +30,10 @@ pub(super) enum Change {
         name: Option<String>,
         plane: Plane,
     },
+    SetDatumPlane {
+        object: ObjectId,
+        plane: Plane,
+    },
     SetDatumFace {
         object: ObjectId,
         face: Reference,
@@ -285,6 +289,10 @@ impl Change {
             } => EditChange::AddDatumPlane {
                 object,
                 name,
+                plane: plane.into_plane()?,
+            },
+            Self::SetDatumPlane { object, plane } => EditChange::SetDatumPlane {
+                object,
                 plane: plane.into_plane()?,
             },
             Self::SetDatumFace { object, face } => EditChange::SetDatumFace {
@@ -1290,7 +1298,57 @@ impl TurnInput {
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum PlaneInput {
+    Plane {
+        object: ObjectId,
+    },
+    Point {
+        sketch: ObjectId,
+        point: SketchPointRef,
+    },
+    Curve {
+        sketch: ObjectId,
+        curve: StableEntityId,
+    },
+    Model {
+        result: ObjectId,
+        entity: Reference,
+    },
+}
+impl PlaneInput {
+    fn read(self) -> Result<ferritecad_document::DatumReference> {
+        use ferritecad_document::DatumReference as R;
+        Ok(match self {
+            Self::Plane { object } => R::Plane { object },
+            Self::Point { sketch, point } => R::Point { sketch, point },
+            Self::Curve { sketch, curve } => R::Curve { sketch, curve },
+            Self::Model { result, entity } => R::Model {
+                result,
+                entity: entity.into_reference()?,
+            },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Plane {
+    Angle {
+        base: PlaneInput,
+        line: PlaneInput,
+        angle: Measure,
+    },
+    Points {
+        points: Box<[PlaneInput; 3]>,
+    },
+    Midplane {
+        first: PlaneInput,
+        second: PlaneInput,
+    },
+    Normal {
+        curve: PlaneInput,
+        end: ferritecad_document::DatumEnd,
+    },
     Fixed {
         placement: ferritecad_types::Transform,
     },
@@ -1309,6 +1367,25 @@ impl Plane {
     fn into_plane(self) -> Result<ferritecad_document::DatumPlane> {
         use ferritecad_document::DatumPlane as D;
         Ok(match self {
+            Self::Angle { base, line, angle } => D::Angle {
+                base: base.read()?,
+                line: line.read()?,
+                angle: angle.read(Dimension::Angle)?,
+            },
+            Self::Points { points } => {
+                let [a, b, c] = *points;
+                D::Points {
+                    points: Box::new([a.read()?, b.read()?, c.read()?]),
+                }
+            }
+            Self::Midplane { first, second } => D::Midplane {
+                first: first.read()?,
+                second: second.read()?,
+            },
+            Self::Normal { curve, end } => D::Normal {
+                curve: curve.read()?,
+                end,
+            },
             Self::Fixed { placement } => D::Fixed { placement },
             Self::Offset { from, distance } => D::Offset {
                 from,

@@ -612,3 +612,10 @@ fn deleted_support_skips_dependents_and_other_reference_failures_name_the_consum
     }
     broken.release_all(&mut kernel);
 }
+
+#[path = "datum_planes/geometry.rs"]
+mod geometry;
+#[path = "support/measurement.rs"]
+mod measurement;
+#[path = "../../ferritecad-fixtures/tests/support/projection_model.rs"]
+mod projection_model;

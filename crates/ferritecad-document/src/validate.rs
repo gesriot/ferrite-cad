@@ -297,9 +297,37 @@ fn check_semantic_references(
                 }
             }
             let expected = object.payload.dependencies(object.id);
+            for (input, _) in plane.inputs() {
+                let (id, role) = input.dependency();
+                match role {
+                    DependencyRole::Plane => {
+                        require(id, role, ObjectKind::DatumPlane, "datum plane", report)
+                    }
+                    DependencyRole::Profile => {
+                        require(id, role, ObjectKind::Sketch, "datum plane", report)
+                    }
+                    _ => {
+                        if !by_id
+                            .get(&id)
+                            .and_then(|o| o.payload.kind())
+                            .is_some_and(ObjectKind::is_feature)
+                            || !edges.contains(&(object.id, id, role))
+                        {
+                            report.error(
+                                "reference.invalid-support",
+                                Some(object.id),
+                                format!("datum plane {} needs a feature result at {id}", object.id),
+                            );
+                        }
+                    }
+                }
+            }
             for &(dependent, dependency, role) in edges {
                 if dependent == object.id
-                    && matches!(role, DependencyRole::Plane | DependencyRole::Support)
+                    && matches!(
+                        role,
+                        DependencyRole::Plane | DependencyRole::Support | DependencyRole::Profile
+                    )
                     && !expected
                         .iter()
                         .any(|d| d.dependency == dependency && d.role == role)
