@@ -27,7 +27,7 @@ impl Selection {
     }
 }
 
-pub(super) fn handles(curve: &SketchCurve) -> Vec<(P, Point2)> {
+pub(crate) fn handles(curve: &SketchCurve) -> Vec<(P, Point2)> {
     let at = |s, p| (P::new(curve.id, s), p);
     match curve.geometry {
         G::Spline { ref points, .. } => points

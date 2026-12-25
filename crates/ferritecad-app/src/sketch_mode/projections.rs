@@ -7,7 +7,7 @@ use ferritecad_scene::EntityMeaning;
 use ferritecad_types::{ObjectId, StableEntityId as Id};
 use ferritecad_viewport::RenderSnapshot;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, OnceLock},
 };
 
@@ -18,10 +18,7 @@ type Read = Arc<OnceLock<Answer>>;
 #[derive(Debug, Default)]
 pub(super) struct Links {
     labels: Arc<ObjectLabels>,
-    /// This sketch and everything built from it.
-    blocked: HashSet<ObjectId>,
-    /// Feature to the one before it in the same Body.
-    previous: HashMap<ObjectId, ObjectId>,
+    history: crate::edge_selection::History,
     pub(super) recovering: bool,
     missing: HashMap<Id, String>,
     replacing: Option<Id>,
@@ -75,23 +72,7 @@ impl Links {
         if let Some(original) = &draft.original {
             links.recovering =
                 original.has_projections() && !source.built_sketches.contains(&draft.sketch);
-            let mut consumers = HashMap::<_, Vec<_>>::new();
-            for obj in &source.objects {
-                if let Some(previous) = obj.payload.previous_feature() {
-                    links.previous.insert(obj.id, previous);
-                }
-                for edge in obj.payload.dependencies(obj.id) {
-                    consumers.entry(edge.dependency).or_default().push(obj.id);
-                }
-            }
-            let mut stack = vec![draft.sketch];
-            while let Some(id) = stack.pop() {
-                if links.blocked.insert(id)
-                    && let Some(next) = consumers.remove(&id)
-                {
-                    stack.extend(next);
-                }
-            }
+            links.history = crate::edge_selection::History::before(source, draft.sketch);
         }
         links
     }
@@ -107,21 +88,6 @@ impl Links {
         self.replacing = None;
         self.menu = None;
         self.preview = None;
-    }
-
-    /// The picture shows each Body after its last feature. When that one is
-    /// built from this sketch, read the entity from the last result that is
-    /// not. A tool Body joined later is outside that history, so its entity
-    /// comes from the feature that made it.
-    fn result(&self, name: &EntityMeaning) -> Option<ObjectId> {
-        if self.blocked.contains(&name.producer) {
-            return None;
-        }
-        let history = |from| std::iter::successors(Some(from), |id| self.previous.get(id).copied());
-        history(name.feature)
-            .find(|id| !self.blocked.contains(id))
-            .filter(|&id| history(id).any(|id| id == name.producer))
-            .or(Some(name.producer))
     }
 
     fn target<'a, P>(
@@ -142,6 +108,7 @@ impl Links {
         }
         let name = kind.unique(names)?;
         let result = self
+            .history
             .result(name)
             .ok_or_else(|| format!("{} depends on this sketch.", self.labels.get(name.producer)))?;
         Ok((kind, name, result))

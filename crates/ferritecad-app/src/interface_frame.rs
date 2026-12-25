@@ -107,6 +107,18 @@ pub(super) fn layout(
             placement = view.sections.sketch.sweeps.fit_inputs(input);
         }
         if placement.is_ok() {
+            if !view.sections.sketch.viewport.active()
+                && let Some((_, nav)) = &view.sections.model
+            {
+                view.sections.sketch.paint_planes(
+                    ui.ctx(),
+                    input.camera(),
+                    region,
+                    bounds,
+                    &view.scene,
+                    nav,
+                );
+            }
             view.sections.sketch.combine.paint(
                 ui.ctx(),
                 input.camera(),

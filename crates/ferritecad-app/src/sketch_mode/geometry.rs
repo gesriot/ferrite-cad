@@ -34,7 +34,7 @@ pub(super) fn point_on_plane(
     Point2::new(dot(local, [x.x, x.y, x.z]), dot(local, [y.x, y.y, y.z])).ok()
 }
 
-pub(super) fn screen(camera: &Camera, plane: SketchPlane, point: Point2) -> Option<[f64; 2]> {
+pub(crate) fn screen(camera: &Camera, plane: SketchPlane, point: Point2) -> Option<[f64; 2]> {
     let origin = plane.origin();
     let x = plane.x_axis();
     let y = plane.y_axis();
@@ -70,7 +70,7 @@ pub(super) fn projected_curve(
 }
 
 /// The same screen polyline is painted and measured for selection.
-pub(super) fn projected(
+pub(crate) fn projected(
     camera: &Camera,
     plane: SketchPlane,
     geometry: &SketchGeometry,
@@ -121,7 +121,7 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-pub(super) fn curve_distance(points: &[[f64; 2]], at: [f64; 2]) -> f64 {
+pub(crate) fn curve_distance(points: &[[f64; 2]], at: [f64; 2]) -> f64 {
     if let [point] = points {
         return distance(*point, at);
     }

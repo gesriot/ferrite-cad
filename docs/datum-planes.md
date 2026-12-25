@@ -13,6 +13,40 @@ on the same result with the same offset reuses its existing built plane, unless
 that plane takes its offset from a formula. Choose such a plane from the list.
 **Cancel** leaves no plane behind.
 
+## Cut an inclined pocket in the window
+
+1. Open a 60 × 40 × 10 mm plate. Choose **Plane…** and leave **Angle**
+   selected. Pick the top face, then the straight front edge of that face.
+   Enter `30` for 30°, a value such as `0.5 rad`, or an angle parameter name.
+   The readout uses the document units. The preview shows the local X axis
+   along the edge and **N** along the rotated normal. Try `-30` to see the
+   other side, then return to `30` and choose **Apply**.
+2. Choose **Plane…** again, select **Offset** and click the inclined plane
+   in Model. Enter 4 mm in the displayed length unit and choose **Apply**.
+   The new plane is selected. Choose **New sketch…**.
+3. Draw a circle of radius 1 mm at local X = 30 mm and Y = 4 mm or −4 mm.
+   Use positive Y if X points along model X and negative Y otherwise, so
+   the circle sits over the plate. Choose **Finish**.
+4. Select the circle sketch and choose **Extrude…**, **Cut**, **Blind** and
+   **Reversed**. Set the depth to 8 mm and choose **Apply**.
+5. Select the inclined plane in Model and choose **Edit plane…**. Change
+   the angle to 15°. With **Preview** on, check the new orientation and
+   the pocket. **Apply** commits one step. **Undo** restores the angle,
+   sketch and cut together.
+
+For **Three points**, select vertices or sketch points in order. For
+**Midplane**, choose two saved planes or planar faces. For **Normal**,
+choose an open sketch curve or model edge and select **Start** or **End**.
+Hold Shift to pick sketch geometry where it overlaps an edge or vertex.
+Select a field to replace its input, or choose **Clear** to empty it.
+A lost edge can be replaced in the same form. A plane cannot use its own
+sketch or a face created by its pocket.
+
+In Model, select a plane and choose **Show plane** or **Hide plane**.
+Click the visible outline or caption away from the solid to select it.
+The translucent fill leaves model picks available. These guides belong
+to the tab and do not affect the part bounds, measurements or exports.
+
 ## Define a plane
 
 | Definition | What you supply in an edit | Where the sketch lies |
