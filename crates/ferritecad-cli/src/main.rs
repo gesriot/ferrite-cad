@@ -185,6 +185,10 @@ struct ValidateArgs {
 
 #[derive(Debug, Args)]
 struct ImportStepArgs {
+    /// Start one editable Body for each part in the assembly.
+    #[arg(long)]
+    as_bodies: bool,
+
     /// Path to the STEP file. Opened once, read, and never written to.
     path: PathBuf,
 

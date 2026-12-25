@@ -140,6 +140,7 @@ impl Document {
                 | ObjectPayload::Loft(_)
                 | ObjectPayload::Sweep(_)
                 | ObjectPayload::Helix(_)
+                | ObjectPayload::StepBody(_)
                 | ObjectPayload::ImportedStep(_) => {}
             }
         }

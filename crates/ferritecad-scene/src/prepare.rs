@@ -492,6 +492,7 @@ where
     let output = (|| -> Result<S::Output> {
         let objects = document.objects()?;
         let consumed = ferritecad_document::consumed_bodies(&objects);
+        let usage = ferritecad_document::StepUse::of(&objects, |id| built.shape(id).is_some())?;
         sink.opened(document, &objects, built)?;
         sink.bind_supports(kernel, context)?;
 
@@ -615,19 +616,32 @@ where
                         // the same. A body is placed exactly once, so the
                         // object is already the place.
                         identity: NodeIdentity::Object(object.id),
-                        colour_source: ColourSource::None,
-                        colour: [0.0; 3],
+                        colour_source: if usage.colour(object.id).is_some() {
+                            ColourSource::Definition
+                        } else {
+                            ColourSource::None
+                        },
+                        colour: usage.colour(object.id).unwrap_or_default(),
                     })?;
                     nodes += 1;
                 }
 
                 ObjectPayload::ImportedStep(stored) => {
-                    let previous = sink.import_drawings().and_then(|(old, next)| {
-                        next.imports
-                            .get(&stored.source_hash)
-                            .or_else(|| old.imports.get(&stored.source_hash))
-                            .cloned()
-                    });
+                    let remaining = usage.remaining(object.id, stored);
+                    let visible = remaining.as_ref().unwrap_or(&stored.scene);
+                    if remaining.is_some() && visible.instances.is_empty() {
+                        continue;
+                    }
+                    // A filtered drawing cannot serve a later Undo of promotion.
+                    let previous = sink
+                        .import_drawings()
+                        .filter(|_| remaining.is_none())
+                        .and_then(|(old, next)| {
+                            next.imports
+                                .get(&stored.source_hash)
+                                .or_else(|| old.imports.get(&stored.source_hash))
+                                .cloned()
+                        });
                     let fresh = if let Some(previous) = &previous {
                         stored.scene.require_same_reading(&previous.scene)?;
                         None
@@ -641,6 +655,7 @@ where
                         Some(reopened)
                     };
                     let occurrences = match &fresh {
+                        _ if remaining.is_some() => Cow::Owned(visible.occurrences()),
                         Some(reopened) => Cow::Borrowed(reopened.occurrences()),
                         None => Cow::Owned(
                             stored
@@ -672,7 +687,7 @@ where
                         .flat_map(|f| &f.scene.definitions)
                         .map(|d| (d.key.as_str(), d.shape))
                         .collect();
-                    let cache = sink.import_drawings().is_some();
+                    let cache = remaining.is_none() && sink.import_drawings().is_some();
                     let mut drawings = BTreeMap::new();
                     read_imported(
                         &mut registry,
@@ -683,7 +698,7 @@ where
                             occurrences: &occurrences,
                             file: file_name_of(stored.source_name.as_deref()),
                             omittable: &omittable,
-                            scene: &stored.scene,
+                            scene: visible,
                             context: &scoped,
                         },
                         |key, context| {
@@ -726,7 +741,7 @@ where
                             mesh
                         },
                     )?;
-                    if let Some((_, next)) = sink.import_drawings() {
+                    if cache && let Some((_, next)) = sink.import_drawings() {
                         let drawing = previous.unwrap_or_else(|| {
                             Arc::new(StepDrawing {
                                 scene: stored.scene.clone(),

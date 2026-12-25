@@ -42,12 +42,29 @@ pub fn archive_error_fraction(fresh: f64, restored: f64, scale: f64) -> f64 {
     (restored - fresh).abs() / scale / ARCHIVE_RELATIVE_TOLERANCE
 }
 
+/// A STEP export node. Assemblies have no shape of their own.
+#[derive(Debug)]
+pub struct StepProduct {
+    /// Native output or a local definition of the remaining assembly.
+    pub shape: Option<ShapeHandle>,
+    /// Definition name.
+    pub name: String,
+    /// Occurrence name, which can differ from the definition.
+    pub instance: String,
+    /// Parent in the output list, preceding this node.
+    pub parent: Option<usize>,
+    /// Placement in the parent frame, in millimetres.
+    pub placement: [f64; 12],
+    /// Optional linear RGB surface colour.
+    pub colour: Option<[f64; 3]>,
+}
+
 /// A cold rebuild's visible native products and verified STEP sources.
 /// Handles live until the writer returns. Coordinates in the session are mm.
 #[derive(Debug)]
 pub struct StepModel<'a> {
-    /// One display name and one shape per product, including compound shapes.
-    pub bodies: Vec<(ShapeHandle, String)>,
+    /// Native products and any retained assembly branches.
+    pub products: Vec<StepProduct>,
     /// Each import keeps its own definitions, occurrences and colours.
     pub sources: Vec<Vec<u8>>,
     /// The length unit to declare in the file.
@@ -83,6 +100,21 @@ pub struct StepModel<'a> {
 pub trait GeometryKernel {
     /// Which kernel this is, for cache keys and error messages.
     fn identity(&self) -> &KernelIdentity;
+
+    /// Transfer a STEP scene with file labels retained. Decode in the issuing session.
+    fn transfer_step(&mut self, bytes: &[u8]) -> Result<(Vec<u8>, crate::SessionId)> {
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "this kernel cannot transfer a STEP part ({} bytes)",
+            bytes.len()
+        )))
+    }
+
+    /// Require a sound solid set and identify each face by its file number.
+    fn step_faces(&mut self, shape: ShapeHandle) -> Result<Vec<u32>> {
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "no STEP faces for {shape}"
+        )))
+    }
 
     /// Enumerates every elementary result entity and its incident faces.
     fn shape_topology(&mut self, shape: ShapeHandle) -> Result<crate::ShapeTopology> {

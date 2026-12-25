@@ -3,6 +3,7 @@
 #include "shape_session.hpp"
 #include <APIHeaderSection_MakeHeader.hxx>
 #include <Message.hxx>
+#include <Quantity_Color.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <StepData_StepModel.hxx>
@@ -12,6 +13,7 @@
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <algorithm>
 #include <mutex>
@@ -88,16 +90,37 @@ static std::vector<uint8_t> write_step(const FcOcctSession &session,
       throw std::runtime_error("could not transfer the stored STEP assembly");
   }
   const auto shapes = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+  const auto colours = XCAFDoc_DocumentTool::ColorTool(doc->Main());
+  std::vector<TDF_Label> labels;
+  bool assembly = false;
   for (size_t i = 0; i < count; ++i) {
     const auto &part = products[i];
-    const auto found = session.shapes.find(part.shape);
-    if (found == session.shapes.end() || !part.name)
-      throw std::runtime_error("the STEP product has no live shape or name");
-    // Never let XDE split a compound into an assembly of anonymous solids.
-    const auto label = shapes->AddShape(found->second.shape, false);
-    if (label.IsNull()) throw std::runtime_error("could not create a STEP product");
+    TDF_Label label;
+    if (part.shape) {
+      const auto found = session.shapes.find(part.shape);
+      if (found == session.shapes.end()) throw std::runtime_error("missing STEP shape");
+      // Native compounds are individual products, never anonymous assemblies.
+      label = shapes->AddShape(found->second.shape, false);
+    } else {
+      label = shapes->NewShape();
+    }
+    if (label.IsNull() || !part.name) throw std::runtime_error("missing STEP product");
     TDataStd_Name::Set(label, TCollection_ExtendedString(part.name, true));
+    labels.push_back(label);
+    if (part.parent != SIZE_MAX) {
+      if (part.parent >= i || !part.instance) throw std::runtime_error("invalid STEP parent");
+      assembly = true;
+      const auto &m = part.placement;
+      gp_Trsf t;
+      t.SetValues(m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11]);
+      label = shapes->AddComponent(labels[part.parent], label, TopLoc_Location(t));
+      TDataStd_Name::Set(label, TCollection_ExtendedString(part.instance, true));
+    }
+    const auto &c = part.colour;
+    if (c[0] >= 0)
+      colours->SetColor(label, Quantity_Color(c[0], c[1], c[2], Quantity_TOC_RGB), XCAFDoc_ColorSurf);
   }
+  if (assembly) shapes->UpdateAssemblies();
 
   DESTEP_Parameters parameters;
   parameters.WriteSchema = DESTEP_Parameters::WriteMode_StepSchema_AP214IS;

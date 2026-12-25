@@ -109,6 +109,10 @@ struct RawSession {
 struct StepProduct {
     shape: u64,
     name: *const c_char,
+    instance: *const c_char,
+    parent: usize,
+    placement: [f64; 12],
+    colour: [f64; 3],
 }
 
 #[repr(C)]
@@ -614,6 +618,20 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_import_parts(
+        session: *mut RawSession,
+        bytes: *const u8,
+        length: usize,
+        out_buffer: *mut *mut RawBytes,
+        out_error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_part_faces(
+        session: *mut RawSession,
+        shape: u64,
+        out: *mut u32,
+        count: usize,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_import_step(
         session: *mut RawSession,
         bytes: *const u8,
@@ -1002,7 +1020,7 @@ impl Drop for OwnedMesh {
 impl Session {
     pub(crate) fn write_step(
         &mut self,
-        products: &[(u64, &str)],
+        products: &[Option<u64>],
         model: &ferritecad_kernel::StepModel<'_>,
     ) -> Result<Vec<u8>> {
         use std::ffi::CString;
@@ -1012,16 +1030,22 @@ impl Session {
         let unit = text(model.unit.symbol())?;
         let timestamp = text(model.modified_at)?;
         let system = text(concat!("FerriteCAD ", env!("CARGO_PKG_VERSION")))?;
-        let names = products
+        let names = model
+            .products
             .iter()
-            .map(|(_, name)| text(name))
+            .map(|p| Ok((text(&p.name)?, text(&p.instance)?)))
             .collect::<Result<Vec<_>>>()?;
         let entries: Vec<_> = products
             .iter()
             .zip(&names)
-            .map(|((shape, _), name)| StepProduct {
-                shape: *shape,
+            .zip(&model.products)
+            .map(|((shape, (name, instance)), product)| StepProduct {
+                shape: shape.unwrap_or(0),
                 name: name.as_ptr(),
+                instance: instance.as_ptr(),
+                parent: product.parent.unwrap_or(usize::MAX),
+                placement: product.placement,
+                colour: product.colour.unwrap_or([-1.; 3]),
             })
             .collect();
         let sources: Vec<_> = model
@@ -1946,15 +1970,32 @@ impl Session {
 
     /// Reads a STEP file that is already in memory, in a single pass.
     pub(crate) fn import_step(&mut self, step: &[u8]) -> Result<Vec<u8>> {
+        self.read_step(step, false)
+    }
+
+    pub(crate) fn part_faces(&mut self, raw: u64, count: usize) -> Result<Vec<u32>> {
+        let mut faces = vec![0; count];
+        let mut error = RawError::empty();
+        // SAFETY: the session is live and the vector owns count writable slots.
+        let status =
+            unsafe { fc_occt_part_faces(self.raw, raw, faces.as_mut_ptr(), count, &mut error) };
+        interpret(status, &error, "reading STEP faces")?;
+        Ok(faces)
+    }
+
+    pub(crate) fn read_step(&mut self, step: &[u8], parts: bool) -> Result<Vec<u8>> {
         const WHAT: &str = "reading a STEP file";
+        let read = if parts {
+            fc_occt_import_parts
+        } else {
+            fc_occt_import_step
+        };
 
         let mut handle: *mut RawBytes = std::ptr::null_mut();
         let mut error = RawError::empty();
         // SAFETY: the input slice lives across the call with its length; the
         // out-parameters are valid; `OwnedBytes` frees `handle` on exit.
-        let status = unsafe {
-            fc_occt_import_step(self.raw, step.as_ptr(), step.len(), &mut handle, &mut error)
-        };
+        let status = unsafe { read(self.raw, step.as_ptr(), step.len(), &mut handle, &mut error) };
         let owned = OwnedBytes(handle);
         interpret(status, &error, WHAT)?;
         owned.to_vec(WHAT)

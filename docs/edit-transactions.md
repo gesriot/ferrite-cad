@@ -169,6 +169,7 @@ or change of shape during the solve rejects the request as a whole.
 
 | Edit | Inputs and result |
 | --- | --- |
+| [STEP part](step-bodies.md) | `add_body` with a `step_body` feature takes a saved `import` object and `occurrence`. `replace_step` takes the source object in `object` and reads the new `file` once for the transaction. |
 | [Extrude or Revolve](extrude-and-revolve.md#cli-edits) | `add_body` takes `object`, `feature_object`, optional names and a NewBody feature. `add_feature` adds to the Body's shown result. `set_regions` selects outer boundaries. Operation, direction, axis and end/extent changes retain the feature UUID. |
 | [Split bodies](split-bodies.md) | Append `split_body` to a Body. Change the cutting plane and side with `set_split`. |
 | [Move and copy](move-bodies.md) | Append `move_body` or begin a Body with `copy_body`. Replace placement with `set_motion` and relink a copy with `set_copy_source`. |
