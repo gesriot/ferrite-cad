@@ -39,6 +39,7 @@ fn populate(document: &mut Document) -> Result<Plate> {
 
     let curves = vec![
         SketchCurve {
+            projection: None,
             id: plate.first_segment,
             construction: false,
             geometry: SketchGeometry::Line {
@@ -47,6 +48,7 @@ fn populate(document: &mut Document) -> Result<Plate> {
             },
         },
         SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: true,
             geometry: SketchGeometry::Circle {
@@ -561,6 +563,7 @@ fn non_finite_geometry_cannot_cross_the_persistence_boundary() {
                 &ObjectPayload::Sketch(Sketch {
                     plane: ObjectId::new(),
                     curves: vec![SketchCurve {
+                        projection: None,
                         id: StableEntityId::new(),
                         construction: false,
                         geometry: SketchGeometry::Circle {

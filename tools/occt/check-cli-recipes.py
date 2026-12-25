@@ -12,6 +12,8 @@ import tempfile
 RECIPES = [
  ('docs/holes.md', 'HOLE_RECIPE',
   {'no-solver': 'HOLE_OK ', 'solver': 'HOLE_OK ', 'stub': 'HOLE_NO_KERNEL '}),
+ ('docs/projected-edges.md', 'PROJECTION_RECIPE',
+  {'no-solver': 'PROJECTION_OK ', 'solver': 'PROJECTION_OK ', 'stub': 'PROJECTION_NO_KERNEL '}),
  ('docs/combine-bodies.md', 'COMBINE_RECIPE',
   {'no-solver': 'COMBINE_OK ', 'solver': 'COMBINE_OK ', 'stub': 'COMBINE_NO_KERNEL '}),
  ('docs/sweep-path.md', 'PATH_RECIPE',

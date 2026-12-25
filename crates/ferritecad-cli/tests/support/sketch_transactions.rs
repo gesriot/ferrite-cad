@@ -89,6 +89,7 @@ fn inspect_reports_every_sketch_and_preserves_geometry_and_constraint_identities
         plane: sketch.plane,
         curves: vec![
             SketchCurve {
+                projection: None,
                 id: point,
                 construction: true,
                 geometry: SketchGeometry::Point {
@@ -96,6 +97,7 @@ fn inspect_reports_every_sketch_and_preserves_geometry_and_constraint_identities
                 },
             },
             SketchCurve {
+                projection: None,
                 id: circle,
                 construction: false,
                 geometry: SketchGeometry::Circle {
@@ -104,6 +106,7 @@ fn inspect_reports_every_sketch_and_preserves_geometry_and_constraint_identities
                 },
             },
             SketchCurve {
+                projection: None,
                 id: arc,
                 construction: true,
                 geometry: SketchGeometry::Arc {

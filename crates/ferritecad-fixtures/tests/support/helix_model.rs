@@ -26,6 +26,7 @@ pub fn section(case: &str) -> Result<Sketch> {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (start, end))| SketchCurve {
+                    projection: None,
                     id: curve(i),
                     construction: false,
                     geometry: SketchGeometry::Line { start, end },

@@ -505,6 +505,7 @@ mod tests {
 
     fn line(start: (f64, f64), end: (f64, f64)) -> SketchCurve {
         SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Line {
@@ -516,6 +517,7 @@ mod tests {
 
     fn spline(points: &[(f64, f64)], closed: bool) -> SketchCurve {
         SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Spline {
@@ -666,6 +668,7 @@ mod tests {
     fn construction_geometry_is_ignored() {
         let mut curves = square_curves();
         curves.push(SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: true,
             geometry: SketchGeometry::Circle {
@@ -684,6 +687,7 @@ mod tests {
 
     fn model_circle(center: (f64, f64), radius: f64) -> SketchCurve {
         SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Circle {
@@ -869,6 +873,7 @@ mod tests {
     fn a_model_point_does_not_change_the_profile() {
         let mut curves = square_curves();
         curves.push(SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Point { at: Point2::ORIGIN },

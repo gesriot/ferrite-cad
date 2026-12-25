@@ -157,6 +157,7 @@ fn write_annular_document(
         )?;
         let circle = |id, radius| -> ferritecad_types::Result<SketchCurve> {
             Ok(SketchCurve {
+                projection: None,
                 id,
                 construction: false,
                 geometry: SketchGeometry::Circle {

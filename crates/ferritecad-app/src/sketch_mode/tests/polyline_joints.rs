@@ -76,6 +76,7 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
         .iter()
         .enumerate()
         .map(|(i, c)| SketchCurve {
+            projection: None,
             id: c.id,
             construction: false,
             geometry: SketchGeometry::Line {

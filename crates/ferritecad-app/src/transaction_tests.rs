@@ -78,6 +78,8 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetShellDirection { .. }
             | EditChange::SetFaces { .. }
             | EditChange::SetEndCondition { .. }
+            | EditChange::ReplaceProjection { .. }
+            | EditChange::DetachProjection { .. }
             | EditChange::SetExpression { .. } => None,
         })
         .unwrap_or_else(|| {
@@ -235,6 +237,8 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetFaces { .. }
             | EditChange::SetEndCondition { .. }
             | EditChange::SetExpression { .. }
+            | EditChange::ReplaceProjection { .. }
+            | EditChange::DetachProjection { .. }
             | EditChange::AddCurve { .. }
             | EditChange::TrimCurve { .. }
             | EditChange::ExtendCurve { .. }
@@ -364,6 +368,8 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }
+                    | EditChange::ReplaceProjection { .. }
+                    | EditChange::DetachProjection { .. }
                     | EditChange::AddCurve { .. }
                     | EditChange::TrimCurve { .. }
                     | EditChange::ExtendCurve { .. }
@@ -461,6 +467,8 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetFaces { .. }
                     | EditChange::SetEndCondition { .. }
                     | EditChange::SetExpression { .. }
+                    | EditChange::ReplaceProjection { .. }
+                    | EditChange::DetachProjection { .. }
                     | EditChange::AddCurve { .. }
                     | EditChange::TrimCurve { .. }
                     | EditChange::ExtendCurve { .. }

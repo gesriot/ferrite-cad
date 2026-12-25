@@ -223,6 +223,7 @@ const SOLVED: [((f64, f64), (f64, f64)); 4] = [
 
 fn line(id: StableEntityId, start: (f64, f64), end: (f64, f64)) -> Result<SketchCurve> {
     Ok(SketchCurve {
+        projection: None,
         id,
         construction: false,
         geometry: SketchGeometry::Line {

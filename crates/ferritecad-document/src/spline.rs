@@ -296,6 +296,7 @@ mod tests {
 
     fn drawing() -> Sketch {
         let curve = |geometry| SketchCurve {
+            projection: None,
             id: Id::new(),
             construction: false,
             geometry,

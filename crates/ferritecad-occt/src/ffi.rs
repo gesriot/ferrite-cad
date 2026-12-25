@@ -362,6 +362,14 @@ unsafe extern "C" {
         out_shape: *mut u64,
         out_error: *mut RawError,
     ) -> i32;
+    fn fc_occt_analytic_edge(
+        session: *mut RawSession,
+        shape: u64,
+        edge: u64,
+        vertices: *mut u64,
+        data: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_vertex_point(
         session: *mut RawSession,
         shape: u64,
@@ -1103,6 +1111,25 @@ impl Session {
         let status = unsafe { fc_occt_solid_count(self.raw, shape, &mut count, &mut error) };
         interpret(status, &error, "counting solids")?;
         Ok(count)
+    }
+
+    pub(crate) fn analytic_edge(&mut self, shape: u64, edge: u64) -> Result<([u64; 2], [f64; 8])> {
+        let mut ends = [0; 2];
+        let mut data = [0.; 8];
+        let mut error = RawError::empty();
+        // SAFETY: both arrays have the exact output lengths of the noexcept bridge.
+        let status = unsafe {
+            fc_occt_analytic_edge(
+                self.raw,
+                shape,
+                edge,
+                ends.as_mut_ptr(),
+                data.as_mut_ptr(),
+                &mut error,
+            )
+        };
+        interpret(status, &error, "reading an analytic edge")?;
+        Ok((ends, data))
     }
 
     pub(crate) fn vertex_point(&mut self, shape: u64, vertex: u64) -> Result<[f64; 3]> {

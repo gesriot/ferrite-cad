@@ -82,6 +82,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
+                | EditChange::ReplaceProjection { .. }
+                | EditChange::DetachProjection { .. }
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
@@ -163,6 +165,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
+                | EditChange::ReplaceProjection { .. }
+                | EditChange::DetachProjection { .. }
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
@@ -229,6 +233,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
+                | EditChange::ReplaceProjection { .. }
+                | EditChange::DetachProjection { .. }
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
@@ -296,6 +302,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
                 | EditChange::SetExpression { .. }
+                | EditChange::ReplaceProjection { .. }
+                | EditChange::DetachProjection { .. }
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
@@ -353,6 +361,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFaces { .. }
                 | EditChange::SetEndCondition { .. }
                 | EditChange::SetExpression { .. }
+                | EditChange::ReplaceProjection { .. }
+                | EditChange::DetachProjection { .. }
                 | EditChange::AddCurve { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
@@ -548,6 +558,7 @@ pub(crate) fn write_round(
         let mut curves = Vec::new();
         for (id, radius) in drawn.iter().zip(radii) {
             curves.push(SketchCurve {
+                projection: None,
                 id: *id,
                 construction: false,
                 geometry: SketchGeometry::Circle {
@@ -931,6 +942,7 @@ pub(crate) fn write_sector(path: &std::path::Path, points: &[[f64; 2]], degrees:
         let curves = (0..n)
             .map(|i| {
                 Ok(SketchCurve {
+                    projection: None,
                     id: labels[i],
                     construction: false,
                     geometry: SketchGeometry::Line {

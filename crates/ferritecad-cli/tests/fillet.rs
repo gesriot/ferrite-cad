@@ -163,6 +163,7 @@ impl Plate {
                 let curves = (0..4)
                     .map(|i| {
                         Ok(SketchCurve {
+                            projection: None,
                             id: segments[i],
                             construction: false,
                             geometry: SketchGeometry::Line {

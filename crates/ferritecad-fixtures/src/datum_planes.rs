@@ -109,6 +109,7 @@ pub fn circle(plane: ObjectId, center: [f64; 2], radius: f64) -> Result<Sketch> 
         plane,
         constraints: vec![],
         curves: vec![SketchCurve {
+            projection: None,
             id: StableEntityId::new(),
             construction: false,
             geometry: SketchGeometry::Circle {

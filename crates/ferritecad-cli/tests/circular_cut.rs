@@ -212,6 +212,7 @@ fn write_polygon_document(path: &Path, corners: &[[f64; 2]], height: f64) {
             .enumerate()
             .map(|(i, id)| {
                 Ok(SketchCurve {
+                    projection: None,
                     id: *id,
                     construction: false,
                     geometry: SketchGeometry::Line {

@@ -253,6 +253,7 @@ fn prediction_writes_only_beyond_the_display_tolerance_per_coordinate() {
         plane: original.plane,
         constraints: vec![],
         curves: vec![SketchCurve {
+            projection: None,
             geometry: line([offset, offset], [10., 0.]).geometry,
             ..original.curves[0].clone()
         }],
@@ -378,6 +379,7 @@ fn finished_seed_uses_saved_coordinates_new_draft_curves_and_final_rule_values()
         plane,
         curves: vec![
             SketchCurve {
+                projection: None,
                 construction: true,
                 geometry: SketchGeometry::Point { at: point(2., 0.) },
                 ..a.clone()
@@ -392,6 +394,7 @@ fn finished_seed_uses_saved_coordinates_new_draft_curves_and_final_rule_values()
             plane,
             curves: vec![
                 SketchCurve {
+                    projection: None,
                     construction: true,
                     ..a
                 },

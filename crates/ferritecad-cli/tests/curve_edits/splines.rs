@@ -90,6 +90,7 @@ fn drill(
         ObjectPayload::Sketch(Sketch {
             plane,
             curves: vec![SketchCurve {
+                projection: None,
                 id: id(1),
                 construction: false,
                 geometry: SketchGeometry::Circle { center, radius },

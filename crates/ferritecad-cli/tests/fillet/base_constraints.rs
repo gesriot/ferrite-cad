@@ -138,6 +138,7 @@ fn near_solved_side(path: &Path) -> f64 {
         .curves()
         .iter()
         .map(|c| ferritecad_document::SketchCurve {
+            projection: None,
             id: c.id(),
             construction: c.is_construction(),
             geometry: c.geometry().clone(),

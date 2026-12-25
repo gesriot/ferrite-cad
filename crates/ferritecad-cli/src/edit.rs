@@ -55,15 +55,33 @@ fn result(args: &EditArgs) -> Result<EditedDocument> {
     if input.request_version != 1 {
         return Err(CadError::input("edit request_version must be 1"));
     }
-    let changes = input
-        .changes
-        .into_iter()
-        .map(Change::into_edit)
-        .collect::<Result<Vec<_>>>()?;
+    let context = OperationContext::default();
     let document = Document::open_read_only(&args.source)?;
     let expected = DocumentVersion {
         document_id: document.meta().document_id,
         content: args.expect_version,
+    };
+    let needs_model = input.changes.iter().any(|change| {
+        matches!(
+            change,
+            Change::AddProjection { .. } | Change::ReplaceProjection { .. }
+        )
+    });
+    let (changes, mut kernel) = if needs_model {
+        let mut kernel = ferritecad_occt::OcctKernel::new()?;
+        (
+            projection_changes(input.changes, &document, &mut kernel, &context)?,
+            kernel,
+        )
+    } else {
+        let changes = input
+            .changes
+            .into_iter()
+            .map(|change| {
+                change.into_edit(|_, _| Err(CadError::input("Projection requires a built model")))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        (changes, ferritecad_occt::OcctKernel::new()?)
     };
     document.close()?;
     ferritecad_jobs::edit_copy(
@@ -73,9 +91,91 @@ fn result(args: &EditArgs) -> Result<EditedDocument> {
             changes,
             destination: args.output.clone(),
         },
-        &mut ferritecad_occt::OcctKernel::new()?,
-        &OperationContext::default(),
+        &mut kernel,
+        &context,
     )
+}
+
+// Read the selected occurrence from the input file. The candidate
+// rebuild resolves it independently, including edits in the same request.
+fn projection_changes(
+    changes: Vec<Change>,
+    document: &Document,
+    kernel: &mut ferritecad_occt::OcctKernel,
+    context: &OperationContext,
+) -> Result<Vec<ferritecad_document::EditChange>> {
+    use ferritecad_document::{EditChange, ObjectLabels, ObjectPayload as P};
+    let objects = document.objects()?;
+    let additions = changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::AddSketch {
+                object,
+                name,
+                plane,
+                ..
+            } => Some((
+                *object,
+                name.clone(),
+                P::Sketch(ferritecad_document::Sketch {
+                    plane: *plane,
+                    curves: vec![],
+                    constraints: vec![],
+                }),
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let rows = || {
+        objects
+            .iter()
+            .map(|o| (o.id, o.name.as_deref(), &o.payload))
+            .chain(
+                additions
+                    .iter()
+                    .map(|(id, name, p)| (*id, name.as_deref(), p)),
+            )
+    };
+    let labels = ObjectLabels::from_rows(rows());
+    let object = |id| rows().find(|(key, _, _)| *key == id).map(|(_, _, p)| p);
+    let built = ferritecad_eval::rebuild_cold(document, kernel, context)?;
+    let result = (|| {
+        let mut out = Vec::new();
+        for change in changes {
+            let edit = change.into_edit(|sketch, source| {
+                let Some(P::Sketch(target)) = object(sketch) else {
+                    return Err(CadError::input("Choose a sketch for the projection"));
+                };
+                let name = labels.get(sketch);
+                let operation = labels.get(source.result);
+                if matches!(object(source.result), Some(P::ImportedStep(_))) {
+                    return Err(CadError::input(format!(
+                        "Sketch ‘{name}’ cannot project from ‘{operation}’ because STEP imports \
+                         have no named operation"
+                    )));
+                }
+                let added = out.iter().find_map(|change| match change {
+                    EditChange::AddDatumPlane { object, plane, .. } if *object == target.plane => {
+                        Some(plane)
+                    }
+                    _ => None,
+                });
+                let plane = match added {
+                    Some(datum) => built.evaluate_plane(target.plane, datum, kernel, context)?,
+                    None => built.plane(target.plane).ok_or_else(|| {
+                        CadError::input(format!(
+                            "Sketch ‘{name}’ needs a built plane to project from ‘{operation}’"
+                        ))
+                    })?,
+                };
+                built.project_curve(kernel, sketch, plane, source, &labels, context.tolerance())
+            })?;
+            out.push(edit);
+        }
+        Ok(out)
+    })();
+    built.release_all(kernel);
+    result
 }
 
 pub fn run(args: EditArgs) -> Result<ExitCode> {

@@ -295,6 +295,11 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
                              void *cancel_context, uint64_t *out_shape,
                              FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Line or circular span. Data are centre, unit axis, radius and angle.
+   The two vertices follow increasing parameters of the underlying curve. */
+FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
+    uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Returns the point of the exact vertex occurrence. */
 FcOcctStatus fc_occt_vertex_point(FcOcctSession *session, uint64_t shape,
     uint64_t vertex, double *point, FcOcctError *error) FC_OCCT_NOEXCEPT;

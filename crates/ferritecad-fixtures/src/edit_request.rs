@@ -216,6 +216,23 @@ fn change_json(change: &EditChange) -> Value {
             "value": expression.value(),
             "unit": slot.dimension().base_unit().symbol(),
         }),
+        EditChange::ReplaceProjection {
+            sketch,
+            curve,
+            source,
+            ..
+        } => json!({
+            "kind":"replace_projection","sketch":sketch,"curve":curve,
+            "result":source.result,"entity":references_json(&[source.entity])[0]
+        }),
+        EditChange::DetachProjection { sketch, curve } => {
+            json!({"kind":"detach_projection","sketch":sketch,"curve":curve})
+        }
+        EditChange::AddCurve { sketch, curve } if curve.projection.is_some() => {
+            let source = curve.projection.as_ref().expect("checked");
+            json!({"kind":"add_projection","sketch":sketch,"curve":curve.id,"construction":curve.construction,
+                "result":source.result,"entity":references_json(&[source.entity])[0]})
+        }
         EditChange::AddCurve { sketch, curve } => json!({
             "kind":"add_curve", "sketch":sketch, "curve":curve_json(curve),
         }),

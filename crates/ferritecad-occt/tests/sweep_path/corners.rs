@@ -94,6 +94,7 @@ fn section(kind: &str, n: f64) -> Result<Section> {
     let sketch = Sketch {
         plane: id(11),
         curves: vec![SketchCurve {
+            projection: None,
             id: curve(0),
             construction: false,
             geometry,
