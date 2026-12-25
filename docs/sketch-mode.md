@@ -59,6 +59,44 @@ to an existing handle adds a Coincident joint. On a centre arc the end must land
 on the rim for this to happen. Without PlaneGCS these tools place the geometry
 without adding constraints or dimensions.
 
+## Keep a hole 5 mm from an edge
+
+1. Right-click a planar face and choose **New sketch…**. Choose **Project** and
+   point at the model edge. When the edge lights up, click it. A second click
+   selects the existing projection. Click a vertex to bring in a point instead.
+2. Choose **Circle**. Place its centre near the edge and pick a point on the rim.
+   Leave enough room for the hole on the intended side of the edge.
+3. With PlaneGCS, choose **Select**, click the centre and Shift-click the
+   projected line away from its ends. Choose **Distance**, enter **5** in
+   **Value** and choose **Set**. The centre stays 5 mm from the line, on
+   that side, even if the edge moves. Add a second distance to another
+   edge to locate the centre along the first one.
+4. Choose **Finish**, then **Extrude…** and **Cut**. Set the direction into
+   the plate, enter the depth and choose **Apply**. Change the plate size
+   and reopen the sketch to check the dimension.
+
+Projected geometry is violet when unselected. It starts as construction
+geometry. For a pocket, project each edge of a closed boundary and clear
+**Construction** for each selected edge to include it
+in the profile. Points always stay out of the profile. You can snap to a
+projection, use it as a boundary for **Trim** or **Extend**, or make a separate
+copy with **Offset**. Detach a link before changing the linked geometry itself.
+
+The panel names the source operation and the kind of entity. Choose a straight
+edge, a circle or arc parallel to the sketch, or a vertex. A perpendicular
+edge projects to a point, so pick its vertex. Imported STEP geometry and
+operations that depend on the drawing cannot supply a link.
+
+### Repair a projection
+
+If a feature removes an edge, open **Edit sketch…** and use **Lost projections**
+to select the affected curve. Its last saved position lets you recognise it.
+Choose **Replace…** and click another edge or vertex to keep the curve's ID
+and rules. **Detach** keeps the displayed geometry as an ordinary curve.
+Both actions are also available by right-clicking the projection.
+**Delete** removes the curve and its rules. Repair all lost links before
+**Finish**. Each action has its own draft Undo step.
+
 ## Edit a spline
 
 In **Select**, drag any marked point to reshape the curve. Click a point
