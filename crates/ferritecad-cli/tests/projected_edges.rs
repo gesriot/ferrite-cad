@@ -359,3 +359,6 @@ fn imported_step_refuses_a_projection_by_name() -> Result<()> {
     }
     Ok(())
 }
+
+#[path = "datum_planes/geometry.rs"]
+mod geometric_planes;

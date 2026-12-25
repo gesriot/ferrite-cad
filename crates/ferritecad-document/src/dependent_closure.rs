@@ -56,6 +56,13 @@ impl Document {
                     }
                 }
                 ObjectPayload::DatumPlane(DatumPlane::Face { face, .. }) => reference(face),
+                ObjectPayload::DatumPlane(plane) => {
+                    for (input, _) in plane.inputs() {
+                        if let crate::DatumReference::Model { entity, .. } = input {
+                            reference(&entity);
+                        }
+                    }
+                }
                 ObjectPayload::Extrude(feature) => match &feature.end_condition {
                     EndCondition::UpToFace { face, .. } => reference(face),
                     EndCondition::UpToVertex { vertex, .. } => reference(vertex),
@@ -101,7 +108,6 @@ impl Document {
                 ObjectPayload::Parameter(_)
                 | ObjectPayload::Combine(_)
                 | ObjectPayload::Hole(_)
-                | ObjectPayload::DatumPlane(DatumPlane::Fixed { .. } | DatumPlane::Offset { .. })
                 | ObjectPayload::Revolve(_)
                 | ObjectPayload::Loft(_)
                 | ObjectPayload::Sweep(_)

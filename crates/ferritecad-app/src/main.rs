@@ -3283,6 +3283,10 @@ impl ApplicationHandler<AppEvent> for App {
                     .cuts
                     .set_session(session_idle, cut_apply);
                 self.creates.sketch.cuts.set_add(cut_add);
+                self.creates
+                    .sketch
+                    .viewport
+                    .check_links(&self.sessions, &live.egui);
                 edge_selection::update(
                     &mut self.creates.sketch,
                     live.feature_input.scene(&live.scene),
@@ -3728,7 +3732,9 @@ impl ApplicationHandler<AppEvent> for App {
                         if let Some((x, y)) = self.input.take_pick() {
                             self.draw_or_pick(x, y);
                         }
-                        if let Some((x, y)) = self.input.take_context_pick() {
+                        if let Some((x, y)) = self.input.take_context_pick()
+                            && !self.sketch_context(x, y)
+                        {
                             self.choose_at(x, y, true);
                         }
                         // What the pointer is over. A row of the list answers
@@ -5230,6 +5236,13 @@ impl App {
         let Some(answer) = answer else {
             return;
         };
+        let answer = self.creates.sketch.viewport.project_hover(
+            &self.sessions,
+            &live.egui,
+            &live.scene,
+            live.scene.prepared.snapshot(),
+            answer,
+        );
         let model = live.feature_input.hover_scene(&mut live.scene);
         if hover(&mut model.hovered, model.prepared.snapshot(), answer) {
             self.input.request_redraw();
@@ -5514,7 +5527,7 @@ impl Live {
             &sections.sketch.viewport,
         )?;
         sections.sketch.viewport.look(input);
-        if sections.sketch.viewport.active() {
+        if sections.sketch.viewport.active() && !sections.sketch.viewport.projecting() {
             scene.hovered = Hovered::Nothing;
         }
 
@@ -18653,8 +18666,10 @@ mod test_names;
 mod curve_fixtures;
 
 #[cfg(test)]
-#[path = "../../ferritecad-fixtures/tests/support/combine_model.rs"]
-mod combine_model;
+#[path = "../../ferritecad-fixtures/tests/support/projection_model.rs"]
+mod projection_model;
+#[cfg(test)]
+use projection_model as combine_model;
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/path_model.rs"]
 mod path_model;

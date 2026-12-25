@@ -13,9 +13,10 @@ about the path.
    Make guides construction geometry. Use two tangent arcs for a full
    circle. Two lines can meet at a sharp corner. Where either
    curve is an arc or a spline, use **Tangent** to make the joint smooth.
-3. Put a path end on the profile plane. The path must leave the plane at
-   right angles. For a closed path, put a joint there, or the first
-   point of a closed spline.
+3. Cross the profile plane at right angles. On an open path use an
+   end. On a closed path use a joint, any point inside a line or arc,
+   or the first point of a closed spline. For example, put the profile
+   halfway along an upright of the frame below.
 4. Check that the inside of the section clears the centre of each bend.
    Leave enough space between distant passes for the full width of
    the section. Sweep conservatively checks the whole projected width
@@ -82,11 +83,14 @@ Supply the Sweep feature ID as `object` in each change below.
 With two eligible ends, travel starts at the one nearest the middle
 of the section projected into the path plane. Local X then Y break a
 tie. Reverse starts at the other end. With just one eligible end, a
-request to reverse is refused. On a closed chain the nearest eligible
-joint is the seam. Travel starts along the profile normal. Reverse
-changes direction at the same seam only if the other side also
-leaves at right angles. At the corner of the frame above, only the
-upright qualifies.
+request to reverse is refused.
+
+On a closed chain Sweep compares the joints and the crossings inside
+lines and arcs by the same distance. A joint wins a tie.
+Travel starts along the profile normal when possible. Reverse works
+in both directions within a line or arc. At a joint both sides must
+leave at right angles to the profile. At a corner of the frame above,
+only the upright qualifies.
 
 Use `inspect --json` or `rebuild --cold --json` to read `sweeps`.
 Each side is named by its section curve and path curve. Changing

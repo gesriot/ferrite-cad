@@ -97,7 +97,7 @@ impl Tool {
                 cancel: cancel.clone(),
             });
             let wake = ctx.clone();
-            port.inspect(snapshot, version, query, cancel, move |reply| {
+            port.inspect_placed(snapshot, version, query, cancel, move |reply| {
                 if tx.send(reply).is_ok() {
                     wake.request_repaint();
                 }

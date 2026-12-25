@@ -233,6 +233,18 @@ where
 }
 
 impl<K: GeometryKernel, R> LiveEvaluator<K, R> {
+    /// Run a read on the owning thread, never against a prepared candidate.
+    pub fn inspect<T>(
+        &mut self,
+        read: impl FnOnce(&ferritecad_eval::RebuildResult, &mut dyn GeometryKernel) -> Result<T>,
+    ) -> Result<T> {
+        let model = self
+            .model
+            .accepted()
+            .ok_or_else(|| CadError::input("there is no accepted geometry"))?;
+        read(model, &mut self.kernel)
+    }
+
     /// Measure the accepted result on its owning thread. Prepared candidates remain private.
     pub fn measure(
         &mut self,

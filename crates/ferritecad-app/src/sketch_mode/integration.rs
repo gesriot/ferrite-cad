@@ -33,6 +33,20 @@ pub(crate) fn input_editable(
 impl App {
     pub(crate) fn draw_or_pick(&mut self, x: f32, y: f32) {
         let editable = input_editable(&self.creates, &self.sessions);
+        if self.creates.sketch.viewport.projecting() {
+            if editable && let Some(live) = &mut self.live {
+                let hit = Self::hit_at(live, &self.input, x, y);
+                self.creates.sketch.viewport.project_click(
+                    &self.sessions,
+                    &live.scene,
+                    live.scene.prepared.snapshot(),
+                    hit.map(crate::hovered_at),
+                    &live.egui,
+                );
+                self.input.request_redraw();
+            }
+            return;
+        }
         if !self.creates.sketch.viewport.take_click(
             &mut self.input,
             [x, y],
@@ -52,6 +66,9 @@ impl App {
     }
 
     pub(crate) fn sketch_hover(&mut self) -> bool {
+        if self.creates.sketch.viewport.projecting() {
+            return false;
+        }
         if !self.creates.sketch.viewport.take_hover(&mut self.input) {
             return false;
         }
@@ -107,7 +124,7 @@ impl super::Editor {
         if !self.active() {
             return false;
         }
-        if editable {
+        if editable && !self.links.busy() {
             self.pointer(input.camera(), at.map(f64::from), true, shift);
             input.request_redraw();
         }

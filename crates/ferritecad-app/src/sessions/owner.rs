@@ -37,6 +37,10 @@ pub(super) enum Reading {
     Plane(ferritecad_kernel::FacePlane),
 }
 
+type Inspection = Box<
+    dyn FnOnce(&ferritecad_eval::RebuildResult, &mut dyn ferritecad_kernel::GeometryKernel) + Send,
+>;
+
 enum Command {
     Edit(
         Address,
@@ -48,7 +52,7 @@ enum Command {
     ),
     Draw(Address, Target, CancelToken, Reply<LoadedScene>),
     Finish(Address, bool, Sender<()>),
-    Inspect(
+    InspectPlaced(
         Arc<Snapshot>,
         DocumentVersion,
         Query,
@@ -60,6 +64,7 @@ enum Command {
         ferritecad_eval::MeasureTarget,
         Reply<ferritecad_eval::Measured>,
     ),
+    Inspect(DocumentVersion, Inspection),
     Stop,
 }
 
@@ -131,7 +136,7 @@ impl Drop for Owner {
 }
 
 impl Port {
-    pub(super) fn inspect(
+    pub(super) fn inspect_placed(
         &self,
         snapshot: Arc<Snapshot>,
         version: DocumentVersion,
@@ -139,12 +144,33 @@ impl Port {
         cancel: CancelToken,
         reply: impl FnOnce(Result<Reading>) + Send + 'static,
     ) {
-        let _ = self.0.send(Command::Inspect(
+        let _ = self.0.send(Command::InspectPlaced(
             snapshot,
             version,
             query,
             cancel,
             Reply::new(reply),
+        ));
+    }
+
+    /// Dropping a queued read (including a stale version) completes its reply.
+    pub(crate) fn inspect<T: 'static>(
+        &self,
+        version: DocumentVersion,
+        read: impl FnOnce(
+            &ferritecad_eval::RebuildResult,
+            &mut dyn ferritecad_kernel::GeometryKernel,
+        ) -> Result<T>
+        + Send
+        + 'static,
+        reply: impl FnOnce(Result<T>) + Send + 'static,
+    ) {
+        let reply = Reply::new(reply);
+        let _ = self.0.send(Command::Inspect(
+            version,
+            Box::new(move |model, kernel| {
+                reply.send(read(model, kernel));
+            }),
         ));
     }
 
@@ -345,7 +371,7 @@ where
                         }
                         let _ = acknowledge.send(());
                     }
-                    Command::Inspect(snapshot, version, query, cancel, reply) => {
+                    Command::InspectPlaced(snapshot, version, query, cancel, reply) => {
                         let ctx = OperationContext::default().with_cancel(cancel);
                         let result = (|| {
                             ctx.check_cancelled()?;
@@ -393,6 +419,16 @@ where
                             }
                         })();
                         reply.send(result);
+                    }
+                    Command::Inspect(version, read) => {
+                        if let Some(source) = &accepted_scene.edit_source
+                            && source.version == version
+                        {
+                            let _ = evaluator.inspect(|model, kernel| {
+                                read(model, kernel);
+                                Ok(())
+                            });
+                        }
                     }
                     Command::Measure(version, target, reply) => {
                         let result = match &accepted_scene.edit_source {

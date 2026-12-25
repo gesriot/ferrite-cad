@@ -576,8 +576,6 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
 
     editors(ui, view, answers);
     let sections = &mut view.sections;
-    let scene = &view.scene;
-
     // What is in the picture and what is chosen in it.
     ui.separator();
     ui.heading("Details");
@@ -585,6 +583,16 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         crate::dimension::details(ui, nav);
     }
     sections.sketch.viewport.draw_details(ui);
+    if sections.sketch.viewport.projection_panel() {
+        ui.collapsing("Model details", |ui| model_details(ui, view, answers));
+    } else {
+        model_details(ui, view, answers);
+    }
+}
+
+fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+    let sections = &mut view.sections;
+    let scene = &view.scene;
     if let Some((_, navigation)) = &sections.model
         && let Some(key) = navigation.selected
         && let Some(row) = scene

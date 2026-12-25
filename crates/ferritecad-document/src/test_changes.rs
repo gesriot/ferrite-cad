@@ -33,6 +33,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetKeepTools { .. }
             | crate::EditChange::SetKeepSelection { .. }
             | crate::EditChange::AddDatumPlane { .. }
+            | crate::EditChange::SetDatumPlane { .. }
             | crate::EditChange::SetDatumFace { .. }
             | crate::EditChange::AddBody { .. }
             | crate::EditChange::SetRegions { .. }

@@ -19,6 +19,7 @@ pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> S
     let (label, constraint) = match slot {
         ExpressionSlot::ExtrudeDistance => ("Extrude distance", None),
         ExpressionSlot::ExtrudeEndOffset => ("Extrude end offset", None),
+        ExpressionSlot::DatumAngle => ("Datum plane angle", None),
         ExpressionSlot::DatumOffset => ("Datum plane offset", None),
         ExpressionSlot::FilletRadius => ("Fillet radius", None),
         ExpressionSlot::FilletEndRadius => ("Fillet end radius", None),
