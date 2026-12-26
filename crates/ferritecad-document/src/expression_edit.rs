@@ -126,6 +126,23 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    /// Insert an embedded STEP reading, claiming its bytes in this transaction.
+    AddStep {
+        /// Identity of this import, independent of the shared source.
+        object: ObjectId,
+        /// Label in the model tree.
+        name: Option<String>,
+        /// A complete reading prepared outside the transaction.
+        reading: Box<crate::StoredStepImport>,
+    },
+    /// Replace one source and all of its existing Body root correspondences.
+    ReplaceStep {
+        /// Imported object.
+        object: ObjectId,
+        /// Preflight result for this version.
+        replacement: Box<crate::StepReplacement>,
+    },
+
     /// Change the cutting reference and retained material together.
     SetSplit {
         object: ObjectId,
@@ -440,6 +457,13 @@ pub enum FeatureAddition {
     MoveBody {
         motion: crate::Motion,
     },
+    /// Take a single placed occurrence out of an imported scene.
+    StepBody {
+        /// Imported scene object.
+        import: ObjectId,
+        /// Saved instance in that scene.
+        occurrence: ferritecad_types::OccurrenceId,
+    },
     /// Begin a Body with a linked copy.
     CopyBody {
         source: crate::CopySource,
@@ -540,6 +564,16 @@ impl FeatureAddition {
                     .ok_or_else(|| CadError::input("Move needs a preceding result"))?,
                 motion: motion.clone(),
             }),
+            Self::StepBody { import, occurrence } => {
+                if previous.is_some() {
+                    return Err(CadError::input("a STEP part needs an empty Body"));
+                }
+                ObjectPayload::StepBody(crate::StepBody {
+                    import: *import,
+                    occurrence: *occurrence,
+                    retained: Default::default(),
+                })
+            }
             Self::CopyBody { source, motion } => {
                 if previous.is_some() {
                     return Err(CadError::input("Copy needs an empty Body"));
@@ -717,6 +751,8 @@ impl EditChange {
             | Self::AddDatumPlane { .. }
             | Self::SetDatumPlane { .. }
             | Self::SetDatumFace { .. }
+            | Self::AddStep { .. }
+            | Self::ReplaceStep { .. }
             | Self::AddBody { .. }
             | Self::SetRegions { .. }
             | Self::SetLoftProfiles { .. }
@@ -786,6 +822,8 @@ impl EditChange {
             | Self::AddDatumPlane { object, .. }
             | Self::SetDatumPlane { object, .. }
             | Self::SetDatumFace { object, .. }
+            | Self::AddStep { object, .. }
+            | Self::ReplaceStep { object, .. }
             | Self::AddBody { object, .. }
             | Self::SetEdges { object, .. }
             | Self::SetFilletVariable { object, .. }
@@ -1140,6 +1178,8 @@ impl EditChange {
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
             | Self::AddDatumPlane { .. }
+            | Self::AddStep { .. }
+            | Self::ReplaceStep { .. }
             | Self::AddBody { .. }
             | Self::AddSketch { .. }
             | Self::AddFeature { .. }
@@ -1277,6 +1317,8 @@ impl EditChange {
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
             | Self::AddDatumPlane { .. }
+            | Self::AddStep { .. }
+            | Self::ReplaceStep { .. }
             | Self::AddBody { .. }
             | Self::AddSketch { .. }
             | Self::AddFeature { .. } => {
@@ -1469,6 +1511,7 @@ macro_rules! visit_slots {
                 }
             }
             ObjectPayload::Combine(_)
+            | ObjectPayload::StepBody(_)
             | ObjectPayload::SplitBody(_)
             | ObjectPayload::KeepSolids(_)
             | ObjectPayload::Loft(_)
@@ -1621,6 +1664,33 @@ impl Document {
                     EditChange::SetSuppressed { suppressed, .. } => {
                         candidate.set_suppressed(id, *suppressed)?;
                     }
+                    EditChange::AddStep { reading, name, .. } => {
+                        let mut step = reading.imported.clone();
+                        step.source = writer.put_step_source(&reading.source)?;
+                        candidate.add(id, name, ObjectPayload::ImportedStep(step))?;
+                    }
+                    EditChange::ReplaceStep { replacement, .. } => {
+                        let target = &mut candidate.edit(id)?.payload;
+                        let ObjectPayload::ImportedStep(saved) = target else {
+                            return Err(CadError::input("choose an imported STEP source"));
+                        };
+                        if saved.source_hash != replacement.previous {
+                            return Err(CadError::input(
+                                "the STEP source changed before replacement",
+                            ));
+                        }
+                        *saved = replacement.reading.clone();
+                        saved.source = writer.put_step_source(&replacement.bytes)?;
+                        for (&root, part) in &replacement.roots {
+                            let payload = &mut candidate.edit(root)?.payload;
+                            if !matches!(payload,ObjectPayload::StepBody(s) if s.import==id)
+                                || part.import != id
+                            {
+                                return Err(CadError::input("the part belongs to another import"));
+                            }
+                            *payload = ObjectPayload::StepBody(part.clone());
+                        }
+                    }
                     EditChange::AddBody {
                         name,
                         feature_object,
@@ -1630,9 +1700,10 @@ impl Document {
                     } => {
                         let payload = feature.payload(None)?;
                         candidate.add(*feature_object, feature_name, payload)?;
+                        let body_name = name.clone().or(candidate.part_name(feature)?);
                         candidate.add(
                             id,
-                            name,
+                            &body_name,
                             ObjectPayload::Body(crate::Body {
                                 tip_feature: Some(*feature_object),
                                 rollback: None,

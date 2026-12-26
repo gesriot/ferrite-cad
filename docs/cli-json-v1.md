@@ -67,6 +67,11 @@ a partial export. A document operation that did not rebuild can report null.
 | `create-annular-extrude` | The same fields plus `sketch_id`, `extrude_id`, `body_id`, `outer_curve_id` and `inner_curve_id` for the newly created objects and circles. |
 | `edit` | `destination`, preserved `document_id`, the copy's complete `content_version`, and `rebuild`. [Trim and extend](edit-transactions.md#trim-and-extend) and [offset](edit-transactions.md#offset-a-chain) include `curve_edits` in request order. |
 
+When present, `step_diagnostics` lists reader messages for new and
+replacement files. Both `edit` and `import-step` include `remaining_parts`
+when bulk conversion leaves parts in the scene. Each entry gives the
+`occurrence`, `name` and `reason`.
+
 Each `curve_edits` entry includes `sketch_id`, `sketch_name`, the original
 `curve_id` and its `curve_label`. The two lists pair stable IDs with labels
 from the same drawing state as the corresponding inspection.
@@ -98,6 +103,7 @@ error fields. `rebuild_error` is omitted when absent.
 | --- | --- |
 | `parameters` | `object` UUID, `name`, `dimension`, saved expression `source` and base `value`, and `dependents` (object UUIDs with a parameter dependency). |
 | `expression_slots` | `object`, nullable `name`, tagged `slot`, `expression` with `source` and `value`, `dimension`, `display_value`, `display_unit`, and nullable `refusal` for numeric editing. Here lengths are mm and angles are degrees. |
+| `step_parts` | One row per imported leaf placement. `import` (object UUID), `occurrence`, `definition`, `name` and nullable `feature_id` linking the placement to a [Body root](step-bodies.md). |
 | `bodies` | Visible Bodies only. `body_id`, nullable `name`, ordered `history` UUIDs and an optional `rollback` feature UUID, omitted without a saved marker. |
 | `features` | Extrudes only. `feature_id`, nullable `name`, `operation`, `profile_sketch_id`, `regions`, nullable `previous_feature_id`, tagged `end_condition` and boolean `reversed`. |
 | `revolves` | `feature_id`, nullable `name` and `body_id`, `profile_sketch_id`, `regions`, nullable `plane_id`, `axis`, `axis_curve_id`, `extent`, `angle_deg`, `operation`, `profile`. |
@@ -152,8 +158,8 @@ within the current reading only.
 The `measure` operation returns `length_unit`, `minimum`, `points` (two
 XYZ triples in input order), `delta` (second minus first) and `primary`.
 The last field is null or an object with `kind`, `value` and `unit`.
-The kinds `parallel_planes`, `parallel_lines` and `axes` use the document
-length unit. `angle` uses the document angle unit. See the
+The kinds `parallel_planes`, `parallel_lines`, `axes`, `axis_plane` and
+`axis_line` use the document length unit. `angle` uses the document angle unit. See the
 [measurement rules](decisions/0045-measure-between.md).
 
 ### Sweeps and references

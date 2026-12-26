@@ -76,6 +76,8 @@ def main():
             ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "move-body", ("case",),
             ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "import-body", ("case",),
+            ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "split-body", ("case",),
             ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "sweep-path", ("case",), ("volume", "area", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))

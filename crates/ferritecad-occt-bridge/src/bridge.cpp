@@ -10,6 +10,7 @@
 
 #include "ferritecad_occt.h"
 #include "shape_session.hpp"
+#include <StepShape_AdvancedFace.hxx>
 #include "step_identity.hpp"
 #include "step_document.hpp"
 #include "step_writer.hpp"
@@ -3379,7 +3380,7 @@ bool well_formed(const TopoDS_Shape &shape) {
 static FcOcctStatus read_step_document(
     const Handle(TDocStd_Document)& doc, FcOcctSession *session, const uint8_t *bytes,
     size_t length, FcOcctBytes **out_buffer,
-    FcOcctError *out_error) noexcept {
+    FcOcctError *out_error, bool parts) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
     ImportShapes imported_shapes(session);
     ++session->pass_counts.step_transfers;
@@ -3683,6 +3684,32 @@ static FcOcctStatus read_step_document(
               "partial import");
     }
 
+    if (parts && !transfer.IsNull() && !model.IsNull()) {
+      // The transfer owns the only exact link to file entities. Model rank,
+      // XCAF label and face inventory order are all local to this reading.
+      TopTools_IndexedMapOfShape faces;
+      std::map<int, std::set<int>> labels;
+      const auto process = transfer->TransientProcess();
+      for (int i = 1; i <= model->NbEntities(); ++i) {
+        const auto entity = model->Value(i);
+        if (!entity->IsKind(STANDARD_TYPE(StepShape_AdvancedFace))) continue;
+        const auto face = TransferBRep::ShapeResult(process, entity);
+        if (!face.IsNull()) labels[faces.Add(face)].insert(model->IdentLabel(entity));
+      }
+      for (auto &definition : definitions) {
+        if (definition.assembly) continue;
+        auto &record = definition.record;
+        naming_inventory(record);
+        for (const auto &face : record.sub_shapes) {
+          if (face.ShapeType() != TopAbs_FACE) break;
+          auto key = faces.FindIndex(face);
+          if (!key) key = faces.FindIndex(face.Located(TopLoc_Location()));
+          const auto &ids = labels[key];
+          record.step_faces.push_back(ids.size() == 1 ? *ids.begin() : 0);
+        }
+      }
+    }
+
     put<uint32_t>(encoded, static_cast<uint32_t>(definitions.size()));
     for (std::size_t i = 0; i < definitions.size(); ++i) {
       imported_shapes.remember(definitions[i].id);
@@ -3703,7 +3730,7 @@ static FcOcctStatus read_step_document(
 FcOcctStatus ferritecad::import_step(
     Handle(TDocStd_Application) *observed, FcOcctSession *session, const uint8_t *bytes,
     size_t length, FcOcctBytes **out_buffer,
-    FcOcctError *out_error) noexcept {
+    FcOcctError *out_error, bool parts) noexcept {
   return guarded(out_error, [&]() -> FcOcctStatus {
     if (out_buffer != nullptr) {
       *out_buffer = nullptr;
@@ -3731,7 +3758,7 @@ FcOcctStatus ferritecad::import_step(
     // NewDocument registers the document and the document retains its application.
     // The reader converts every exception to a status before releasing that pair.
     const auto result = read_step_document(doc, session, bytes, length, out_buffer,
-                                           out_error);
+                                           out_error, parts);
     app->Close(doc);
     if (observed != nullptr) {
       *observed = app;
@@ -3867,6 +3894,36 @@ FcOcctStatus fc_occt_write_step(FcOcctSession *session,
     result->data = ferritecad::write_step(*session, products, count, sources, imports,
                                            unit, timestamp, system);
     *out_buffer = result.release();
+    return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_import_parts(FcOcctSession *session, const uint8_t *bytes,
+                                 size_t length, FcOcctBytes **out_buffer,
+                                 FcOcctError *out_error) noexcept {
+  return ferritecad::import_step(nullptr, session, bytes, length, out_buffer,
+                                 out_error, true);
+}
+
+FcOcctStatus fc_occt_part_faces(FcOcctSession *session, uint64_t shape,
+                                uint32_t *out, size_t count, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out || !count) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end() || found->second.step_faces.size() != count) {
+      write_error(error, "no STEP face correspondence for this definition");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const auto &record = found->second;
+    for (size_t i = 0; i < count; ++i) {
+      GProp_GProps area;
+      BRepGProp::SurfaceProperties(record.sub_shapes[i], area);
+      if (!(area.Mass() > 0.0)) {
+        write_error(error, "a face has no positive area");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      out[i] = record.step_faces[i];
+    }
     return FC_OCCT_OK;
   });
 }

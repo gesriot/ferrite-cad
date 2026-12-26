@@ -49,6 +49,10 @@ pub use polygon::{
 mod edit;
 mod fbx;
 mod import;
+mod parts;
+pub use parts::{PartEdits, PartRefusal, add_step, make_step_bodies, part_body};
+mod replacement;
+pub use replacement::replace_step;
 mod live;
 mod publish;
 mod recovery;
@@ -85,7 +89,7 @@ pub use edit::{EditRequest, EditedDocument, edit_copy, read_extrude_source};
 pub use fbx::{FbxExport, FbxExportRequest, SOURCE_IS_DESTINATION, export_document_as_fbx};
 pub use import::{
     ImportStepRequest, PublishedStepImport, STEP_SOURCE_IS_DESTINATION, StepImportOutcome,
-    StepReadFacts, import_step_document,
+    StepReadFacts, import_step_document, import_step_parts,
 };
 pub use publish::{
     Existing, Temporary, is_same_entry, path_entry_exists, refuse_source_as_destination,

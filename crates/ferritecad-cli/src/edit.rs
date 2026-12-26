@@ -34,7 +34,15 @@ struct Input {
 
 use crate::edit_input::Change;
 
-fn result(args: &EditArgs) -> Result<EditedDocument> {
+#[derive(Default)]
+pub(super) struct Notices {
+    pub remaining: Vec<ferritecad_jobs::PartRefusal>,
+    pub readings: Vec<String>,
+}
+
+pub(super) type Completed = (EditedDocument, Notices);
+
+fn result(args: &EditArgs) -> Result<Completed> {
     if args.json {
         for path in [&args.source, &args.request, &args.output] {
             crate::json::require_utf8_path(path)?;
@@ -64,13 +72,18 @@ fn result(args: &EditArgs) -> Result<EditedDocument> {
     let needs_model = input.changes.iter().any(|change| {
         matches!(
             change,
-            Change::AddProjection { .. } | Change::ReplaceProjection { .. }
+            Change::AddProjection { .. }
+                | Change::ReplaceProjection { .. }
+                | Change::AddStep { .. }
+                | Change::MakeStepBodies { .. }
+                | Change::ReplaceStep { .. }
         )
     });
+    let mut issues = Notices::default();
     let (changes, mut kernel) = if needs_model {
         let mut kernel = ferritecad_occt::OcctKernel::new()?;
         (
-            projection_changes(input.changes, &document, &mut kernel, &context)?,
+            resolved_changes(input.changes, &document, &mut kernel, &context, &mut issues)?,
             kernel,
         )
     } else {
@@ -84,7 +97,7 @@ fn result(args: &EditArgs) -> Result<EditedDocument> {
         (changes, ferritecad_occt::OcctKernel::new()?)
     };
     document.close()?;
-    ferritecad_jobs::edit_copy(
+    let edited = ferritecad_jobs::edit_copy(
         &EditRequest {
             source: args.source.clone(),
             expected,
@@ -93,16 +106,18 @@ fn result(args: &EditArgs) -> Result<EditedDocument> {
         },
         &mut kernel,
         &context,
-    )
+    )?;
+    Ok((edited, issues))
 }
 
 // Read the selected occurrence from the input file. The candidate
 // rebuild resolves it independently, including edits in the same request.
-fn projection_changes(
+fn resolved_changes(
     changes: Vec<Change>,
     document: &Document,
     kernel: &mut ferritecad_occt::OcctKernel,
     context: &OperationContext,
+    issues: &mut Notices,
 ) -> Result<Vec<ferritecad_document::EditChange>> {
     use ferritecad_document::{EditChange, ObjectLabels, ObjectPayload as P};
     let objects = document.objects()?;
@@ -142,6 +157,31 @@ fn projection_changes(
     let result = (|| {
         let mut out = Vec::new();
         for change in changes {
+            if let Change::AddStep {
+                object,
+                name,
+                file,
+                as_bodies,
+            } = change
+            {
+                let batch =
+                    ferritecad_jobs::add_step(object, name, &file, as_bodies, kernel, context)?;
+                issues.remaining.extend(batch.remaining);
+                out.extend(batch.changes);
+                continue;
+            }
+            if let Change::MakeStepBodies { object } = change {
+                let batch = ferritecad_jobs::make_step_bodies(document, object, kernel, context)?;
+                issues.remaining.extend(batch.remaining);
+                out.extend(batch.changes);
+                continue;
+            }
+            if let Change::ReplaceStep { object, file } = change {
+                out.push(ferritecad_jobs::replace_step(
+                    document, object, &file, kernel, context,
+                )?);
+                continue;
+            }
             let edit = change.into_edit(|sketch, source| {
                 let Some(P::Sketch(target)) = object(sketch) else {
                     return Err(CadError::input("Choose a sketch for the projection"));
@@ -172,6 +212,28 @@ fn projection_changes(
             })?;
             out.push(edit);
         }
+        for edit in &out {
+            let findings = match edit {
+                EditChange::AddStep { reading, .. } => &reading.imported.diagnostics_at_import,
+                EditChange::ReplaceStep { replacement, .. } => {
+                    &replacement.reading.diagnostics_at_import
+                }
+                _ => continue,
+            };
+            issues
+                .readings
+                .extend(findings.iter().map(ToString::to_string));
+        }
+        if out.is_empty() && !issues.remaining.is_empty() {
+            return Err(CadError::input(
+                issues
+                    .remaining
+                    .iter()
+                    .map(|r| format!("{} ({}): {}", r.name, r.occurrence, r.reason))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ));
+        }
         Ok(out)
     })();
     built.release_all(kernel);
@@ -186,7 +248,16 @@ pub fn run(args: EditArgs) -> Result<ExitCode> {
             result.map(crate::json::Edited::from),
         ))
     } else {
-        let edited = result?;
+        let (edited, issues) = result?;
+        for message in issues.readings {
+            println!("{message}");
+        }
+        for r in issues.remaining {
+            println!(
+                "Left in the scene: {} ({}): {}",
+                r.name, r.occurrence, r.reason
+            );
+        }
         println!(
             "saved {} ({}, version {})",
             edited.destination.display(),

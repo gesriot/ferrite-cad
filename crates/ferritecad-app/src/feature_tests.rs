@@ -53,6 +53,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
                 | EditChange::SetMotion { .. }
+                | EditChange::AddStep { .. }
+                | EditChange::ReplaceStep { .. }
                 | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
@@ -143,6 +145,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
                 | EditChange::SetMotion { .. }
+                | EditChange::AddStep { .. }
+                | EditChange::ReplaceStep { .. }
                 | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
@@ -219,6 +223,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
                 | EditChange::SetMotion { .. }
+                | EditChange::AddStep { .. }
+                | EditChange::ReplaceStep { .. }
                 | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
@@ -295,6 +301,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
                 | EditChange::SetMotion { .. }
+                | EditChange::AddStep { .. }
+                | EditChange::ReplaceStep { .. }
                 | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }
@@ -360,6 +368,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
                 | EditChange::SetMotion { .. }
+                | EditChange::AddStep { .. }
+                | EditChange::ReplaceStep { .. }
                 | EditChange::SetCopySource { .. }
                 | EditChange::SetCombineTools { .. }
                 | EditChange::SetKeepTools { .. }

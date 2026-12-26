@@ -188,6 +188,10 @@ struct ValidateArgs {
 
 #[derive(Debug, Args)]
 struct ImportStepArgs {
+    /// Make each usable part a Body and report the parts left in the scene.
+    #[arg(long)]
+    as_bodies: bool,
+
     /// Path to the STEP file. Opened once, read, and never written to.
     path: PathBuf,
 
