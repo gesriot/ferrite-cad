@@ -4,8 +4,9 @@ use crate::sketch_mode::profiles::Fields;
 
 #[test]
 fn two_picks_form_one_undo_step_even_with_rules() {
-    for (tool, count) in [(Tool::Slot, 4), (Tool::Polygon, 6)] {
-        let fields = Fields::default();
+    for (tool, count) in [(Tool::Slot, 4), (Tool::Polygon, 5)] {
+        let mut fields = Fields::default();
+        fields.sides.replace_range(.., "5");
         let mut d = empty();
         d.tool = tool;
         fields.click(&mut d, point(2., 3.));

@@ -5,7 +5,7 @@ use ferritecad_document::{Point2, SketchProfile};
 #[derive(Debug)]
 pub(super) struct Fields {
     width: String,
-    sides: String,
+    pub(super) sides: String,
     circumscribed: bool,
 }
 

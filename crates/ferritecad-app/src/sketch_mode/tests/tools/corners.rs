@@ -215,6 +215,7 @@ fn two_rows_preview_and_clicks_survive_finish() {
     let out = ui.settle(&mut w);
     let rect = |s| super::super::widgets::rect(&out, s, false);
     for row in [
+        &["Slot", "Polygon"][..],
         &[
             "Line",
             "Circle",

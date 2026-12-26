@@ -429,7 +429,14 @@ impl Editor {
                 draft.tool = Tool::Project;
             }
         });
-        ui.label(&draft.name);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(&draft.name);
+            ui.add_enabled_ui(panel_enabled, |ui| {
+                for tool in [Tool::Slot, Tool::Polygon] {
+                    ui.selectable_value(&mut draft.tool, tool, tool.label());
+                }
+            });
+        });
         let mut ready = false;
         ui.add_enabled_ui(panel_enabled, |ui| {
             if draft.original.is_none() {
@@ -449,8 +456,6 @@ impl Editor {
                     Tool::Line,
                     Tool::Circle,
                     Tool::Rectangle,
-                    Tool::Slot,
-                    Tool::Polygon,
                     Tool::Spline,
                     Tool::ThreePointArc,
                     Tool::CenterArc,
