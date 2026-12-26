@@ -126,7 +126,8 @@ impl Editor {
                 if mm.is_finite() {
                     let unit = f.units.length_unit().per_base_unit();
                     let value = (d.initial + f64::from(mm) / unit) * 1e6;
-                    let number = value.round() / 1e6;
+                    // Adding zero turns a rounded -0 into 0 in the field.
+                    let number = (value.round() + 0.) / 1e6;
                     f.xyz[d.arrow.axis] = number.to_string();
                     d.offset = ((number - d.initial) * unit) as f32;
                 }

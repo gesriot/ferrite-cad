@@ -20,7 +20,7 @@ can have a clearance of 19 mm.
 | --- | --- |
 | Parallel planes or parallel straight lines | Perpendicular separation of the infinite supports |
 | Two circular arcs, circles or cylinders, in any combination | Shortest distance between the infinite axes |
-| Axis of a cylinder, circle or arc and a parallel plane or straight line | Perpendicular distance from the axis to the infinite plane or line in the window |
+| Axis of a cylinder, circle or arc and a parallel plane or straight line | Perpendicular distance from the axis to the infinite plane or line |
 | Nonparallel planes or straight lines | Smaller angle between normals or directions |
 | Line and plane | Inclination of the line to the plane |
 | Other combinations | Use the minimum alone |

@@ -72,7 +72,10 @@ impl Translation {
         // Bound the cost of an impossible dimension, including a sequence
         // of accepted steps converging on a collapse just short of the goal.
         const ATTEMPTS: usize = 48;
-        const MIN_STEP: f64 = 1e-6;
+        // A failed solve costs several times a good one, and the person
+        // waits for the refusal. No path over 4800 edits of eight drawings
+        // needed more than seven failures.
+        const FAILURES: usize = 10;
         // For tangent circles the solver chooses internal or external
         // contact from the input centres and radii. A predicted centre
         // paired with an old radius could flip that choice. Reuse the
@@ -87,6 +90,7 @@ impl Translation {
         let mut stride = 1.;
         let mut t = 0.;
         let mut step: f64 = 0.5;
+        let mut failures = 0;
         for _ in 0..ATTEMPTS {
             step = step.min(1. - t);
             let next = t + step;
@@ -111,7 +115,8 @@ impl Translation {
                 continue;
             }
             step *= 0.5;
-            if step < MIN_STEP {
+            failures += 1;
+            if failures == FAILURES {
                 break;
             }
         }

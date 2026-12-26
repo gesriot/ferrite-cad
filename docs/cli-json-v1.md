@@ -153,8 +153,8 @@ within the current reading only.
 The `measure` operation returns `length_unit`, `minimum`, `points` (two
 XYZ triples in input order), `delta` (second minus first) and `primary`.
 The last field is null or an object with `kind`, `value` and `unit`.
-The kinds `parallel_planes`, `parallel_lines` and `axes` use the document
-length unit. `angle` uses the document angle unit. See the
+The kinds `parallel_planes`, `parallel_lines`, `axes`, `axis_plane` and
+`axis_line` use the document length unit. `angle` uses the document angle unit. See the
 [measurement rules](decisions/0045-measure-between.md).
 
 ### Sweeps and references

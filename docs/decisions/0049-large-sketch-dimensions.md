@@ -47,9 +47,10 @@ Only after non-convergence or a rejected solution, try intermediate sizes.
    the complete accepted geometry. The input centre separation relative
    to the radii determines internal or external contact.
 4. At the target use the original equations verbatim. Publish only that
-   solution and its report. Limit the search to 48 attempts and stop if
-   the increment falls below one millionth of the change. Keep the direct
-   refusal if the search fails. A diagnosed conflict returns immediately
+   solution and its report. Limit the search to 48 attempts and stop at
+   the tenth failure, because a failed solve takes several times as long
+   as a good one. The longest path over 4800 edits of eight drawings had
+   seven. Keep the direct refusal if the search fails. A diagnosed conflict returns immediately
    with the original list of constraints.
 
 ## Consequences
