@@ -76,3 +76,7 @@ tools/fbx/*  -text
 # Windows checkout could rewrite the regression input before its checksum is
 # checked.
 fixtures/step/interoperability/*.stp binary
+
+# STEP face names include the digest of the exact source bytes. Give each
+# platform the same canonical inputs, including their original line endings.
+fixtures/step/canonical/*.step -text

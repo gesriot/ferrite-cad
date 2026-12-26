@@ -154,6 +154,41 @@ pub fn check(path: &Path, expected: f64) -> Result<String> {
     assert_eq!(text.matches(" = PRODUCT(").count(), bodies.len());
     assert_eq!(scene.definitions.len(), bodies.len());
     assert_eq!(scene.instances.len(), bodies.len());
+    let output = path.with_extension("as-bodies.fcad");
+    let status = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+        .args(["import-step", "--as-bodies"])
+        .arg(path.with_extension("step"))
+        .arg("-o")
+        .arg(&output)
+        .output()?;
+    assert!(
+        status.status.success(),
+        "{}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+    let promoted = Document::open_read_only(&output)?;
+    let placed = ferritecad_eval::rebuild_cold(&promoted, &mut k, &OperationContext::default())?;
+    assert!(placed.all_built(), "{:?}", placed.report());
+    let parts = promoted
+        .objects()?
+        .into_iter()
+        .filter(|o| matches!(o.payload, ObjectPayload::Body(_)))
+        .collect::<Vec<_>>();
+    assert_eq!(parts.len(), bodies.len());
+    for (body, definition) in parts.iter().zip(&scene.definitions) {
+        let input = measured(&mut k, definition.shape)?;
+        let actual = measured(&mut k, placed.shape(body.id).expect("placed part"))?;
+        same(&input, &actual);
+        for (x, y) in input
+            .dimensions
+            .into_iter()
+            .zip(actual.dimensions)
+            .chain([(input.volume, actual.volume), (input.area, actual.area)])
+        {
+            assert!((x - y).abs() <= 1e-12 * x.abs(), "{x} vs {y}");
+        }
+    }
+    placed.release_all(&mut k);
     for (body, part) in bodies.iter().zip(&scene.definitions) {
         if let Some(name) = &body.name {
             assert_eq!(&part.name, name);

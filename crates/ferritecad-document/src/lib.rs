@@ -112,7 +112,9 @@ pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels};
 mod test_changes;
 
 mod split;
+mod step_body;
 pub use split::{SplitBody, SplitSide};
+pub use step_body::{StepBody, StepReplacement, StepUse};
 mod motion;
 pub use motion::{CopyBody, CopySource, Motion, MoveBody};
 mod combine;
