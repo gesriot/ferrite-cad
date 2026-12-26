@@ -65,6 +65,8 @@ fn four_corners_keep_dimensions_and_solve_without_redundancy() {
             }
         }
         assert!(d.accept(larger, true), "{}", d.message);
+        super::super::background::drain(&mut d);
+        assert!(d.message.is_empty(), "{}", d.message);
         let G::Line { start, end } = d.state.curves[0].geometry else {
             panic!()
         };
