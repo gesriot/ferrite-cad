@@ -69,6 +69,26 @@ switch documents. **Parameters…** opens a separate table.
 To keep a copy, choose **Apply** and then [**Save As…**](document-session.md).
 You can also use [CLI edit](edit-transactions.md) on a saved file.
 
+## Find a saved reference
+
+Point to a face, edge or vertex in the form to light it up through the
+solid. Click the name to frame the element without turning the camera.
+If a long name has an ellipsis in the middle, pause over it for the full
+name. Select a feature in Model to review its inputs in Details. Expand
+**Identifiers** on a selected element to copy its technical name.
+
+**Top** and **Bottom** refer to the end and start of the original operation.
+Turning or moving the part keeps these names. A side names its sketch curve.
+An edge can name the two faces that meet there. Instance and part numbers
+separate repeated geometry. **Plane 1** and **Sketch 1** are display names
+for unnamed inputs. They do not rename stored objects.
+
+**Missing** means that the saved choice no longer resolves at the step
+that needs it. Remove the missing entry and pick its replacement before
+choosing **Apply**. If the source is gone, only the kind and its original
+operation may still be known. For a rejected Sweep section, point to the
+unavailable command to see the curves that prevent the profile from closing.
+
 ## Preview an operation
 
 Leave **Preview** checked to see the result before you choose **Apply**.
@@ -100,7 +120,7 @@ Only the original body supplies names. To see it without the preview, clear
 **Preview**. Apply a change first if you want to pick a newly created edge.
 
 An invalid value or a failed operation also brings back the original model.
-Correct the value in the form to try again. If **Details** is available,
+Correct the value in the form to try again. If **Identifiers** is available,
 expand it to see the underlying errors.
 
 **Cancel** discards the preview. Only **Apply** changes the document and

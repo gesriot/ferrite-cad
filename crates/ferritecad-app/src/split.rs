@@ -311,7 +311,13 @@ impl Form {
             || "Pick…".into(),
             |p| crate::planes::reference_label(&self.names, &Default::default(), p),
         );
-        if ui.button(format!("Plane · {label}")).clicked() {
+        let clear = if let Some(r) = self.plane {
+            crate::references::link(ui, &format!("Plane · {label}"), r, false);
+            ui.small_button("Clear plane").clicked()
+        } else {
+            ui.button(format!("Plane · {label}")).clicked()
+        };
+        if clear {
             self.plane = None;
             self.problem = None;
             self.read = None;

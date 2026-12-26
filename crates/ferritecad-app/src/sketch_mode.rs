@@ -15,7 +15,7 @@ mod point_line;
 mod prediction;
 mod projections;
 mod rules;
-pub(crate) use geometry::{curve_distance, projected, screen};
+pub(crate) use geometry::{curve_distance, projected, screen, trace};
 pub(crate) use rules::handles;
 mod shapes;
 mod snapping;

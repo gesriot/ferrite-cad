@@ -93,13 +93,15 @@ impl From<&CadError> for Failure {
         let mut causes = Vec::new();
         let mut source = std::error::Error::source(error);
         while let Some(cause) = source {
-            causes.push(cause.to_string());
+            if !cause.is::<ferritecad_eval::ProfileIssue>() {
+                causes.push(cause.to_string());
+            }
             source = cause.source();
         }
         Self {
             rebuild: ferritecad_eval::RebuildRefusal::from_error(error).map(|r| r.report.clone()),
             kind: error.kind().as_str(),
-            message: ferritecad_eval::RebuildRefusal::message(error),
+            message: ferritecad_eval::RebuildRefusal::diagnostic(error),
             details: ferritecad_eval::RebuildRefusal::details(error),
             causes,
             rejection: None,

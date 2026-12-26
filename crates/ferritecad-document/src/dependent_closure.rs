@@ -46,102 +46,40 @@ impl Document {
             if root != row.id {
                 users.entry(root).or_default().insert(row.id);
             }
-            let mut reference = |r: &crate::EntityReference| {
-                users.entry(r.meaning.producer).or_default().insert(row.id);
-            };
-            match &row.payload {
-                ObjectPayload::Sketch(s) => {
-                    for link in s.curves.iter().filter_map(|c| c.projection.as_ref()) {
-                        reference(&link.entity);
+            for (_, reference) in row.payload.model_inputs() {
+                users
+                    .entry(reference.meaning.producer)
+                    .or_default()
+                    .insert(row.id);
+            }
+            if let ObjectPayload::Body(body) = &row.payload {
+                let mut next = body.tip_feature;
+                let mut chain = BTreeSet::new();
+                while let Some(id) = next {
+                    if !chain.insert(id) {
+                        break;
                     }
-                }
-                ObjectPayload::DatumPlane(DatumPlane::Face { face, .. }) => reference(face),
-                ObjectPayload::DatumPlane(plane) => {
-                    for (input, _) in plane.inputs() {
-                        if let crate::DatumReference::Model { entity, .. } = input {
-                            reference(&entity);
-                        }
-                    }
-                }
-                ObjectPayload::Extrude(feature) => match &feature.end_condition {
-                    EndCondition::UpToFace { face, .. } => reference(face),
-                    EndCondition::UpToVertex { vertex, .. } => reference(vertex),
-                    EndCondition::Blind { .. }
-                    | EndCondition::Symmetric { .. }
-                    | EndCondition::ThroughAll
-                    | EndCondition::UpToNext => {}
-                },
-                ObjectPayload::Fillet(feature) => {
-                    if let Some(variable) = &feature.variable {
-                        reference(&variable.start);
-                    }
-                    feature.edges.iter().for_each(reference);
-                }
-                ObjectPayload::Chamfer(feature) => feature.edges.iter().for_each(reference),
-                ObjectPayload::Pattern(p) => {
-                    if let Some(edge) = p.edge() {
-                        reference(edge);
-                    }
-                }
-                ObjectPayload::MoveBody(crate::MoveBody { motion, .. })
-                | ObjectPayload::CopyBody(crate::CopyBody { motion, .. }) => {
-                    for (input, _) in motion.inputs() {
-                        if let crate::DatumReference::Model { entity, .. } = input {
-                            reference(&entity);
-                        }
-                    }
-                }
-                ObjectPayload::SplitBody(s) => {
-                    if let crate::DatumReference::Model { entity, .. } = &s.plane {
-                        reference(entity);
-                    }
-                }
-                ObjectPayload::Draft(d) => d.faces.iter().for_each(reference),
-                ObjectPayload::Shell(feature) => feature.faces.iter().for_each(reference),
-                ObjectPayload::KeepSolids(feature) => match &feature.selection {
-                    KeepSelection::All => {}
-                    KeepSelection::ContainingFaces(faces) => {
-                        faces.iter().for_each(reference);
-                    }
-                },
-                ObjectPayload::Body(body) => {
-                    let mut next = body.tip_feature;
-                    let mut chain = BTreeSet::new();
-                    while let Some(id) = next {
-                        if !chain.insert(id) {
-                            break;
-                        }
-                        let feature = objects.get(&id).ok_or_else(|| {
-                            CadError::input(format!("missing history feature {id}"))
-                        })?;
-                        next = feature.payload.previous_feature();
-                        if next.is_none() {
-                            // Removing the root empties the Body even if its row survives.
-                            let copies: Vec<_> = users
-                                .get(&row.id)
-                                .into_iter()
-                                .flatten()
-                                .copied()
-                                .filter(|d| {
-                                    let payload = &objects[d].payload;
-                                    matches!(payload, ObjectPayload::CopyBody(c)
+                    let feature = objects
+                        .get(&id)
+                        .ok_or_else(|| CadError::input(format!("missing history feature {id}")))?;
+                    next = feature.payload.previous_feature();
+                    if next.is_none() {
+                        // Removing the root empties the Body even if its row survives.
+                        let copies: Vec<_> = users
+                            .get(&row.id)
+                            .into_iter()
+                            .flatten()
+                            .copied()
+                            .filter(|d| {
+                                let payload = &objects[d].payload;
+                                matches!(payload, ObjectPayload::CopyBody(c)
                                         if c.source == crate::CopySource::Body(row.id))
-                                })
-                                .collect();
-                            users.entry(id).or_default().extend(copies);
-                        }
+                            })
+                            .collect();
+                        users.entry(id).or_default().extend(copies);
                     }
-                    users.entry(row.id).or_default().extend(chain);
                 }
-                ObjectPayload::Parameter(_)
-                | ObjectPayload::Combine(_)
-                | ObjectPayload::Hole(_)
-                | ObjectPayload::Revolve(_)
-                | ObjectPayload::Loft(_)
-                | ObjectPayload::Sweep(_)
-                | ObjectPayload::Helix(_)
-                | ObjectPayload::StepBody(_)
-                | ObjectPayload::ImportedStep(_) => {}
+                users.entry(row.id).or_default().extend(chain);
             }
         }
         let mut removed = BTreeSet::new();
@@ -153,5 +91,63 @@ impl Document {
             pending.extend(users.get(&id).into_iter().flatten().copied());
         }
         Ok(removed.into_iter().collect())
+    }
+}
+
+impl ObjectPayload {
+    /// References paired with the result they consume, including uses outside Body history.
+    pub fn model_inputs(&self) -> Vec<(ObjectId, crate::EntityReference)> {
+        use crate::DatumReference::Model;
+        let mut items = Vec::new();
+        let mut datum = |input| {
+            if let Model { result, entity } = input {
+                items.push((result, entity));
+            }
+        };
+        match self {
+            Self::Sketch(s) => items.extend(
+                s.curves
+                    .iter()
+                    .filter_map(|c| c.projection.as_ref().map(|p| (p.result, p.entity))),
+            ),
+            Self::DatumPlane(DatumPlane::Face { result, face, .. }) => items.push((*result, *face)),
+            Self::DatumPlane(p) => p.inputs().into_iter().for_each(|(r, _)| datum(r)),
+            Self::Extrude(e) => match e.end_condition {
+                EndCondition::UpToFace { result, face, .. } => items.push((result, face)),
+                EndCondition::UpToVertex { result, vertex } => items.push((result, vertex)),
+                _ => {}
+            },
+            Self::Fillet(f) => {
+                items.extend(f.edges.iter().map(|r| (f.previous, *r)));
+                if let Some(v) = &f.variable {
+                    items.push((f.previous, v.start));
+                }
+            }
+            Self::Chamfer(f) => items.extend(f.edges.iter().map(|r| (f.previous, *r))),
+            Self::Pattern(p) => items.extend(p.edge().map(|r| (p.previous, *r))),
+            Self::MoveBody(crate::MoveBody { motion, .. })
+            | Self::CopyBody(crate::CopyBody { motion, .. }) => {
+                motion.inputs().into_iter().for_each(|(r, _)| datum(r))
+            }
+            Self::SplitBody(s) => datum(s.plane),
+            Self::Draft(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
+            Self::Shell(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
+            Self::KeepSolids(f) => {
+                if let KeepSelection::ContainingFaces(faces) = &f.selection {
+                    items.extend(faces.iter().map(|r| (f.previous, *r)));
+                }
+            }
+            Self::Body(_)
+            | ObjectPayload::Parameter(_)
+            | ObjectPayload::Combine(_)
+            | ObjectPayload::Hole(_)
+            | ObjectPayload::Revolve(_)
+            | ObjectPayload::Loft(_)
+            | ObjectPayload::Sweep(_)
+            | ObjectPayload::Helix(_)
+            | ObjectPayload::StepBody(_)
+            | ObjectPayload::ImportedStep(_) => {}
+        }
+        items
     }
 }

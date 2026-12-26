@@ -121,6 +121,7 @@ impl Commands {
         };
         if let Some(id) = self.editing {
             ui.heading("Edit kept solids");
+            crate::references::inputs(ui, source, id);
             ui.label(source.object_name(id));
             self.buttons(ui, path, source, Target::Feature(id));
             if let Some(reason) = &self.refusal {

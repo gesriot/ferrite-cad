@@ -122,7 +122,11 @@ fn report(
 
     let mut out = String::new();
     if !built.all_built() {
-        let summary = built.report().summary(&objects, document.meta().into());
+        let summary = built.report().summary_with_labels(
+            &objects,
+            document.meta().into(),
+            built.topology().labels(&objects),
+        );
         writeln!(out, "{summary}\nDetails:").expect("String write");
     }
     writeln!(
@@ -206,7 +210,7 @@ fn report(
                     write!(line, "; normal X {} Y {} Z {}", n.x, n.y, n.z).expect("String write");
                 }
             }
-            ObjectPayload::Sketch(_) => {
+            ObjectPayload::Sketch(sketch) => {
                 if let Some(profile) = built.profile(*id) {
                     // Every loop of every region. A profile with a hole has
                     // segments its boundary does not, and reporting only the
@@ -223,6 +227,10 @@ fn report(
                         write!(line, ", {holes} hole(s)").expect("writing to a String cannot fail");
                     }
                 } else if let Some(reason) = built.profile_failure(*id) {
+                    let reason = ferritecad_eval::ProfileIssue::of(reason).map_or_else(
+                        || reason.to_string(),
+                        |issue| issue.message(sketch, document.meta().into()),
+                    );
                     write!(line, "no profile: {reason}").expect("String write");
                 }
             }
@@ -385,6 +393,6 @@ fn report(
         writeln!(out, "{}", line.trim_end()).expect("writing to a String cannot fail");
     }
 
-    out.push_str(&crate::topology::report(built, kernel, false)?);
+    out.push_str(&crate::topology::report(built, kernel, false, &objects)?);
     Ok(out)
 }

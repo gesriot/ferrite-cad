@@ -32,7 +32,8 @@ fn tree_occurrences_show_errors_root_dependencies_and_body_fallback() {
             cause: chain.first,
         }],
     };
-    let statuses = ferritecad_scene::project_rebuild_status(&mut tree, &objects, &report);
+    let statuses =
+        ferritecad_scene::project_rebuild_status(&mut tree, &objects, &report, Default::default());
     assert_eq!(
         statuses.len(),
         3,

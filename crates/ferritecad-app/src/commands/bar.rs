@@ -405,6 +405,14 @@ impl<'frame, 'a> Context<'frame, 'a> {
             ui.ctx().data_mut(|d| {
                 d.insert_temp(egui::Id::new(("top button", tool.label())), button.rect)
             });
+            if answer.is_err()
+                && button.contains_pointer()
+                && matches!(tool, Extrude | Revolve | Sweep | Loft | Helix)
+                && let Some(source) = self.scene.edit_source
+                && let Ok(id) = self.sketch(source)
+            {
+                crate::references::problem(ui, id);
+            }
             let refused = answer.is_err()
                 && ui.is_enabled()
                 && button.contains_pointer()

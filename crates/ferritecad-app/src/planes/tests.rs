@@ -481,7 +481,7 @@ fn lost_edge_identifies_its_field_and_accepts_a_replacement() -> Result<()> {
     enter(&mut w, id(21), ModelEdit::EditPlane);
     let reason = inspect(&mut w, &ui).expect_err("lost");
     assert!(
-        reason.contains("Curve") && reason.contains("edge 000000 is missing"),
+        reason.contains("Curve") && reason.contains("Edge of Extrude – missing"),
         "{reason}"
     );
     assert!(

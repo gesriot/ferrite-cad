@@ -156,7 +156,10 @@ pub struct ModelRow<'a> {
 
 impl ModelRow<'_> {
     fn label(&self) -> String {
-        if self.name == self.kind {
+        if self.name == self.kind
+            || matches!((self.kind,self.name.trim_start_matches("⚠ ")), ("datum plane",s) if s.starts_with("Plane "))
+            || (self.kind == "sketch" && self.name.trim_start_matches("⚠ ").starts_with("Sketch "))
+        {
             self.name.to_owned()
         } else {
             format!("{} · {}", self.name, self.kind)

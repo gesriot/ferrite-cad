@@ -123,7 +123,20 @@ fn native_face_pixel_adds_its_stored_name_once_and_rejects_a_stale_scene() {
             .faces
             .is_empty()
     );
-    let label = format!("Extrude · face {:.6}", meaning.digest.to_string());
+    let label = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("source")
+        .model_tree
+        .labels
+        .geometry(
+            meaning.producer,
+            ferritecad_document::EntityKind::Face,
+            meaning.digest,
+        )
+        .expect("face label")
+        .to_owned();
     choose(&mut w, current);
     assert!(text(&ui.settle(&mut w)).contains(&label));
     choose(&mut w, current);
@@ -191,7 +204,14 @@ fn a_saved_shell_takes_another_face_of_its_body() {
         .expect("picker")
         .click(scene, current, Marked::Face(side));
     let after = text(&ui.settle(&mut w));
-    let label = format!("Extrude · face {:.6}", f.side.meaning.digest.to_string());
+    let label = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("source")
+        .model_tree
+        .labels
+        .reference(f.side);
     assert!(after.contains(&label), "{after:?}");
 }
 
@@ -360,4 +380,39 @@ fn failed_shell_can_still_pick_on_the_last_successful_solid() {
     ui.type_value(&mut w, "100", "1");
     let req = request(&mut w, &mut ui, "Apply");
     assert!(apply(&mut w, req));
+}
+
+#[test]
+fn native_reference_index_distinguishes_the_back_of_the_box_and_a_stale_picture() {
+    if !native() {
+        return;
+    }
+    let f = Fixture::new(Blank::Box);
+    let w = open(&f.path, Drawn::Native);
+    let scene = w.picture(&path(&w)).expect("box");
+    let snapshot = &scene.snapshot;
+    let index =
+        crate::references::Index::new(snapshot, &scene.faces, &scene.edges, &scene.vertices);
+    let other = w.picture(&path(&w)).expect("cold box");
+    let labels = &scene.edit_source.as_ref().expect("model").model_tree.labels;
+    let cold = &other
+        .edit_source
+        .as_ref()
+        .expect("cold model")
+        .model_tree
+        .labels;
+    for (face, prefix) in [
+        (f.top, "Top of"),
+        (f.bottom, "Bottom of"),
+        (f.side, "Side of"),
+    ] {
+        let label = labels.reference(face);
+        assert!(label.starts_with(prefix), "{label}");
+        assert_eq!(label, cold.reference(face));
+        assert_eq!(
+            index.get(snapshot, face.meaning),
+            Some(Marked::Face(face_in(&scene, face)))
+        );
+        assert_eq!(index.get(&other.snapshot, face.meaning), None);
+    }
 }

@@ -227,7 +227,7 @@ impl Editor {
                             .is_err()
                     {
                         return Err(CadError::input(format!(
-                            "{field} · {name} is missing or split. Pick a replacement."
+                            "{field} · {name}. Pick a replacement."
                         )));
                     }
                 }

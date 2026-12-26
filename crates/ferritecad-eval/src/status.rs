@@ -66,6 +66,7 @@ impl RebuildReport {
 #[derive(Debug)]
 pub struct RebuildRefusal {
     summary: Option<String>,
+    diagnostic: Option<String>,
     pub report: RebuildReport,
     pub errors: BTreeMap<ObjectId, CadError>,
 }

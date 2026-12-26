@@ -89,6 +89,7 @@ pub(crate) struct Scene<'a> {
     pub(crate) definitions: &'a [Selected<'a>],
     pub(crate) chosen_row: Option<usize>,
     pub(crate) offers: &'a [RowVisibility],
+    pub(crate) selection_names: &'a [ferritecad_scene::EntityMeaning],
     pub(crate) described: Option<Selected<'a>>,
     pub(crate) solves: &'a [SolvedSketch<'a>],
 }
@@ -466,6 +467,9 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 .unwrap_or_default()
         },
     );
+    if let Some(row) = navigation.hovered {
+        crate::references::tree(ui, row.0);
+    }
     view.sections
         .sketch
         .combine
@@ -489,7 +493,7 @@ pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>
                     depth: row.depth,
                     name: &row.name,
                     kind: &row.kind,
-                    note: &row.note,
+                    note: row.input_hint.as_deref().unwrap_or(&row.note),
                     solid_count: row.solid_count,
                 })
                 .collect()
@@ -627,6 +631,7 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
         ui.label(&row.name);
         ui.label(&row.note);
         if let Some(source) = scene.edit_source {
+            crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
         }
     }
@@ -650,6 +655,11 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             ui.label(readout);
         }
         if nav.is_none_or(|nav| nav.picture || nav.selected.is_none()) {
+            if let Some(source) = scene.edit_source {
+                for n in scene.selection_names {
+                    crate::references::selection(ui, source, n);
+                }
+            }
             ferritecad_ui::selection_inspector(ui, scene.described);
         }
         ui.separator();
@@ -714,6 +724,7 @@ pub(crate) fn quiet_layout(
             definitions: &[],
             chosen_row: None,
             offers: &[],
+            selection_names: &[],
             described: None,
             solves: &[],
         },

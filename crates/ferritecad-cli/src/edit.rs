@@ -138,7 +138,7 @@ fn resolved_changes(
                     .map(|(id, name, p)| (*id, name.as_deref(), p)),
             )
     };
-    let labels = ObjectLabels::from_rows(rows());
+    let labels = ObjectLabels::diagnostic_rows(rows());
     let object = |id| rows().find(|(key, _, _)| *key == id).map(|(_, _, p)| p);
     let built = ferritecad_eval::rebuild_cold(document, kernel, context)?;
     let result = (|| {

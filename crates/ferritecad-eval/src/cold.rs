@@ -181,8 +181,8 @@ impl RebuildResult {
                 | RebuildStatus::Skipped { .. } => None,
             })
             .collect();
+        let refusal = RebuildRefusal::new(document, report, &self.topology, errors);
         self.release_all(kernel);
-        let refusal = RebuildRefusal::new(document, report, errors);
         let message = format!("edit would leave features unbuilt:\n{refusal}");
         let kind = refusal
             .errors

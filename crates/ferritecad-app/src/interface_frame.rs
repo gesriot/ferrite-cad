@@ -57,6 +57,12 @@ pub(super) fn prepare<P, R>(
         definitions: &definitions,
         chosen_row,
         offers: &offers,
+        selection_names: match &scene.selection {
+            Selection::Face(s) => s.meanings(),
+            Selection::Edge(s) => s.meanings(),
+            Selection::Vertex(s) => s.meanings(),
+            _ => &[],
+        },
         described,
         solves: &solves,
     })
@@ -93,6 +99,7 @@ pub(super) fn layout(
         // request means to the camera is the reducer's, and having one
         // place for that is what stops a button and a keystroke drifting
         // apart.
+        references::clear(ui.ctx());
         let bounds = visibility.bounds(snapshot);
         answers = workspace::compose_view(
             ui,
@@ -105,6 +112,10 @@ pub(super) fn layout(
         placement = workspace::place_view(input, region, bounds, viewport_ready);
         if placement.is_ok() && !region.is_empty() && snapshot.bounds().is_none() {
             placement = view.sections.sketch.sweeps.fit_inputs(input);
+        }
+        if placement.is_ok() {
+            placement =
+                references::focus(ui.ctx(), &view.scene, input, region, snapshot, visibility);
         }
         if placement.is_ok() {
             if !view.sections.sketch.viewport.active()
