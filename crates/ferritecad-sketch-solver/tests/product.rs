@@ -709,3 +709,54 @@ fn a_semantic_summary_is_printed_for_cross_platform_comparison() {
     // prefix attached and be dropped by whatever reads them.
     eprintln!("\n{}", lines.join("\n"));
 }
+
+#[test]
+fn adding_free_points_preserves_diagnosis_including_redundancies_and_conflicts() {
+    solver_or_skip!();
+    // Compare against the same equations in the small, fully diagnosed
+    // system. Only the number of unrelated free coordinates should change.
+    let mut seed = 19_u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        f64::from(seed % 10000) / 100.
+    };
+    for trial in 0..120 {
+        let (x, y) = (next(), next());
+        let mut small = Sketch::new();
+        small
+            .add_point(P0, x, y)
+            .add_point(P1, x + 5., y)
+            .add_constraint(ConstraintId(5), Constraint::Fixed { point: P0, x, y })
+            .add_constraint(ConstraintId(7), Constraint::Horizontal { a: P0, b: P1 })
+            .add_constraint(
+                ConstraintId(9),
+                Constraint::Distance {
+                    a: P0,
+                    b: P1,
+                    distance: 5.,
+                },
+            );
+        if trial % 3 != 0 {
+            small.add_constraint(
+                ConstraintId(32),
+                Constraint::Fixed {
+                    point: P0,
+                    x: if trial % 3 == 1 { x } else { x + 1. },
+                    y,
+                },
+            );
+        }
+        let expected = solver::diagnose(&small).expect("reference");
+        let mut big = small.clone();
+        for i in 0..32 {
+            big.add_point(PointId(1000 + i), next(), next());
+        }
+        let result = solver::diagnose(&big).expect("padded");
+        assert_eq!(
+            result.degrees_of_freedom(),
+            expected.degrees_of_freedom() + 64
+        );
+        assert_eq!(result.redundant(), expected.redundant());
+        assert_eq!(result.conflicting(), expected.conflicting());
+    }
+}

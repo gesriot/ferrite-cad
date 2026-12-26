@@ -176,6 +176,8 @@ pub(super) struct State {
 
 #[derive(Debug)]
 pub(super) struct Draft {
+    pub(super) background: super::background::Background,
+    pub(super) worker_cancel: Option<ferritecad_kernel::CancelToken>,
     pub units: ferritecad_document::SketchUnits,
     pub sketch: ObjectId,
     pub name: String,
@@ -186,7 +188,7 @@ pub(super) struct Draft {
     pub preview_selected: Option<StableEntityId>,
     pub original: Option<Sketch>,
     /// Construction flags and geometry shown when this draft opened.
-    opened_curves: BTreeMap<StableEntityId, (bool, SketchGeometry)>,
+    pub(super) opened_curves: BTreeMap<StableEntityId, (bool, SketchGeometry)>,
     pub planes: Vec<Plane>,
     pub plane: usize,
     pub offset: super::support::Offset,
@@ -212,6 +214,8 @@ impl Draft {
             .and_then(|id| planes.iter().position(|p| p.id == id))
             .unwrap_or(0);
         Self {
+            background: Default::default(),
+            worker_cancel: None,
             units: Default::default(),
             sketch: ObjectId::new(),
             name,
@@ -241,6 +245,9 @@ impl Draft {
     }
 
     pub fn history(&mut self, undo: bool) {
+        if self.interrupt() {
+            return;
+        }
         if matches!(self.pending, Some(Pending::Spline(_))) {
             if undo {
                 self.back_point();
@@ -260,6 +267,9 @@ impl Draft {
     }
 
     pub fn escape(&mut self) {
+        if self.interrupt() {
+            return;
+        }
         if self.pending.take().is_none() {
             self.tool = Tool::Select;
         }
@@ -276,6 +286,15 @@ impl Draft {
     }
 
     pub fn click(&mut self, point: Point2) {
+        if self.defer(
+            self.state.curves.len() + 1,
+            self.state.constraints.len() + 2,
+        ) && self.tool == Tool::Line
+            && matches!(self.pending, Some(Pending::Line { .. }))
+        {
+            self.edit_later(move |draft| draft.click(point));
+            return;
+        }
         match self.tool {
             Tool::Select
             | Tool::Project
@@ -418,6 +437,10 @@ impl Draft {
     }
 
     pub fn add_rule(&mut self, rule: ferritecad_document::SketchConstraintRule, button: Button) {
+        if self.defer(self.state.curves.len(), self.state.constraints.len() + 1) {
+            self.edit_later(move |draft| draft.add_rule(rule, button));
+            return;
+        }
         let mut next = self.state.clone();
         let id = StableEntityId::new();
         // A tangent joint already enforces coincidence. Replace the snap in the
@@ -456,7 +479,7 @@ impl Draft {
                     constraints: next.constraints.clone(),
                 };
                 probe.constraints.push(pair.clone());
-                match solve_drawing(&probe, self.sketch, &self.name, self.units) {
+                match self.solve(&probe) {
                     Ok(Some((_, after)))
                         if after.degrees_of_freedom() < before.degrees_of_freedom() =>
                     {
@@ -481,6 +504,7 @@ impl Draft {
     }
 
     pub fn set_value(&mut self, id: StableEntityId, value: &str) {
+        self.interrupt();
         self.clear_message();
         let mut next = self.state.clone();
         let Some(c) = next.constraints.iter_mut().find(|c| c.id == id) else {
@@ -514,14 +538,39 @@ impl Draft {
         }
     }
 
+    pub(super) fn solve(
+        &self,
+        sketch: &Sketch,
+    ) -> Result<Option<(Sketch, ferritecad_eval::SketchSolveReport)>, ferritecad_types::CadError>
+    {
+        if let Some(token) = &self.worker_cancel {
+            ferritecad_eval::solve_sketch_cancellable(
+                sketch,
+                self.sketch,
+                Default::default(),
+                self.units,
+                token,
+            )
+            .map_err(|e| ferritecad_eval::SketchConflict::in_sketch(e, &self.name))
+        } else {
+            solve_drawing(sketch, self.sketch, &self.name, self.units)
+        }
+    }
+
     pub(super) fn accept(&mut self, mut next: State, solve: bool) -> bool {
+        if solve && self.defer(next.curves.len(), next.constraints.len()) {
+            self.edit_later(move |draft| {
+                draft.accept(next, true);
+            });
+            return true;
+        }
         if solve {
             let sketch = Sketch {
                 plane: self.planes[self.plane].id,
                 curves: std::mem::take(&mut next.curves),
                 constraints: std::mem::take(&mut next.constraints),
             };
-            match solve_drawing(&sketch, self.sketch, &self.name, self.units) {
+            match self.solve(&sketch) {
                 Ok(answer) => {
                     let (drawing, report) = match answer {
                         Some((solved, report)) => (solved, Some(report)),
@@ -588,7 +637,7 @@ impl Draft {
     /// Assemble the request only after verifying its rebuilt geometry.
     pub fn changes(&self) -> Result<Vec<EditChange>, String> {
         self.changes_with(|s| {
-            solve_drawing(s, self.sketch, &self.name, self.units)
+            self.solve(s)
                 .map(|r| r.map(|(solved, _)| solved))
                 .map_err(|e| e.to_string())
         })

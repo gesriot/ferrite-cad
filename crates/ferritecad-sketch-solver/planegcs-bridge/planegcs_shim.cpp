@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "GCS.h"
+#include "independent.h"
 
 // The Rust side declares these same structs and asserts the same numbers.
 // A header that still lists every field cannot detect a reorder or a different
@@ -232,6 +233,8 @@ struct Session {
   size_t drag_index = 0;
   GCS::System system;
   bool diagnosed = false;
+  int independent = -1;
+  bool stationary = false;
   bool prepared = false;
 };
 
@@ -521,6 +524,10 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       return nullptr;
     }
     session->system.declareUnknowns(session->parameters);
+    session->independent = independent_dofs(state.data(), point_count, circle_count,
+                                            arcs, arc_count, constraints, constraint_count);
+    session->stationary = session->independent >= 0 && !dragging &&
+        at_reference(session->system, state, unknowns, constraints, constraint_count, arc_count);
     // Count systems that were actually built, not failed attempts that
     // returned null before a caller could own them.
     ++native_sessions;
@@ -562,7 +569,17 @@ extern "C" int32_t fc_gcs_session_diagnose(
       // A diagnosis is unusable only when no unknowns were declared, and
       // fc_gcs_session_create always declares them before this can be called,
       // so there is no such case to distinguish here.
-      session->system.diagnose();
+      if (session->independent >= 0) {
+        // The independent rows have no redundant or conflicting tags.
+        // Exclude every parameter from rank analysis only. initSolution
+        // still partitions the original driving equations and solves them.
+        session->system.declareDrivenParams(session->parameters);
+        session->system.diagnose();
+        GCS::VEC_pD none;
+        session->system.declareDrivenParams(none);
+      } else {
+        session->system.diagnose();
+      }
       session->diagnosed = true;
     }
 
@@ -572,7 +589,7 @@ extern "C" int32_t fc_gcs_session_diagnose(
     session->system.getRedundant(redundant);
 
     if (out_dofs != nullptr) {
-      *out_dofs = static_cast<int32_t>(session->system.dofsNumber());
+      *out_dofs = session->independent >= 0 ? session->independent : session->system.dofsNumber();
     }
     if (out_conflicting_count != nullptr) {
       *out_conflicting_count = static_cast<int32_t>(conflicting.size());
@@ -615,7 +632,7 @@ extern "C" int32_t fc_gcs_session_prepare(FcGcsSession *handle) noexcept {
     }
     // diagnose() has already populated the rank information, so
     // initSolution() partitions the system without running it a second time.
-    session->system.initSolution();
+    if (!session->stationary) session->system.initSolution();
     session->prepared = true;
     return FC_GCS_SUCCESS;
   } catch (const std::exception &) {
@@ -649,6 +666,7 @@ extern "C" int32_t fc_gcs_session_solve(FcGcsSession *handle) noexcept {
     if (!session->prepared) {
       return FC_GCS_INVALID_INPUT;
     }
+    if (session->stationary) return FC_GCS_SUCCESS;
     ++native_solves;
     const int status = session->system.solve();
     if (status == GCS::Failed || status == GCS::SuccessfulSolutionInvalid) {

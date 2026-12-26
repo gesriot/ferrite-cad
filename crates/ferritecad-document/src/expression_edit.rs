@@ -1603,7 +1603,8 @@ impl Document {
         .map(|_| ())
     }
 
-    /// Solve before and after each trim or extension in request order.
+    /// Check each curve edit in request order. Within this request an
+    /// unchanged input can reuse the preceding solve, including its DOF.
     /// Return the labelled results only after the transaction succeeds.
     pub fn write_changes_with_solver(
         &mut self,
@@ -1615,6 +1616,10 @@ impl Document {
         self.write_reading(|document, writer| {
             let mut reports = Vec::new();
             let mut radii = std::collections::BTreeMap::new();
+            // Parameter evaluation or another edit can change the input
+            // between operations. Compare the complete ordered payload,
+            // including stored values, before reusing either half of a solve.
+            let mut last = None;
             let units = crate::SketchUnits::from(document.meta());
             let mut candidate = Candidate::read(document)?;
             for change in changes {
@@ -1756,7 +1761,20 @@ impl Document {
                                 units,
                                 tolerance.linear(),
                                 solver_available,
-                                |s| solve(id, s),
+                                |s| {
+                                    if !solver_available || changes.len() < 2 {
+                                        return solve(id, s);
+                                    }
+                                    let input = (id, crate::Envelope::encode("Sketch", s)?.payload);
+                                    if let Some((key, answer)) = &last
+                                        && key == &input
+                                    {
+                                        return Ok(Some(Clone::clone(answer)));
+                                    }
+                                    let answer = solve(id, s)?;
+                                    last = answer.clone().map(|result| (input, result));
+                                    Ok(answer)
+                                },
                             )
                             .map_err(|source| CadError::Context {
                                 kind: source.kind(),

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! A point or circle rim owns its press until release or cancellation.
+mod worker;
 use super::{
     Editor, Selection,
     draft::{Draft, State, Tool},
@@ -47,6 +48,7 @@ enum Motion {
     Free,
     LinkedRim(StableEntityId),
     Constrained(Box<SketchDrag>),
+    Worker(worker::Worker),
     Stationary,
 }
 
@@ -65,7 +67,11 @@ pub(super) struct Gesture {
 
 impl Gesture {
     pub(super) fn pending_frame(&self) -> bool {
-        self.sample.is_some() || self.released
+        self.sample.is_some() || self.released || self.waiting()
+    }
+
+    fn waiting(&self) -> bool {
+        matches!(&self.motion,Motion::Worker(w) if w.waiting())
     }
 
     fn start(&mut self, draft: &mut Draft) {
@@ -81,6 +87,20 @@ impl Gesture {
         {
             draft.message = "This projection follows the model. Detach it before dragging.".into();
             self.motion = Motion::Stationary;
+            return;
+        }
+        if draft.large()
+            && (matches!(self.handle, Handle::Point(_))
+                || matches!(self.handle, Handle::Rim(circle) if draft.state.constraints.iter().any(|c|
+                matches!(c.rule, Rule::RadiusDifference {source, copy,..} if source == circle || copy == circle))))
+        {
+            self.motion = match worker::Worker::start(draft, self.handle, self.anchor) {
+                Ok(w) => Motion::Worker(w),
+                Err(error) => {
+                    draft.message = error.to_string();
+                    Motion::Stationary
+                }
+            };
             return;
         }
         let point = match self.handle {
@@ -189,7 +209,7 @@ impl Gesture {
                         radius: Expression::constant(radius).expect("finite radius"),
                     },
                 });
-                match super::draft::solve_drawing(&sketch, draft.sketch, &draft.name, draft.units) {
+                match draft.solve(&sketch) {
                     Ok(Some((solved, _))) => {
                         if let Err(error) =
                             super::spline::check(&solved.curves, &draft.state.constraints)
@@ -223,6 +243,7 @@ impl Gesture {
                     }
                 }
             }
+            Motion::Worker(w) => w.request(target),
             Motion::Armed | Motion::Stationary => {}
         }
     }
@@ -235,7 +256,7 @@ impl Gesture {
             .zip(&self.before.curves)
             .any(|(a, b)| match &self.motion {
                 Motion::Free => a.geometry != b.geometry,
-                Motion::LinkedRim(_) | Motion::Constrained(_) => {
+                Motion::Worker(_) | Motion::LinkedRim(_) | Motion::Constrained(_) => {
                     !super::prediction::agrees(&a.geometry, &b.geometry)
                 }
                 Motion::Armed | Motion::Stationary => false,
@@ -273,6 +294,11 @@ impl Editor {
         editable: bool,
         shift: bool,
     ) {
+        if matches!(event, ViewportEvent::GestureCancelled) && self.gesture.is_some() {
+            self.deferred.clear();
+            self.deliver(input, event, claimed, editable, shift);
+            return;
+        }
         if !self.deferred.is_empty() || self.gesture.as_ref().is_some_and(|g| g.released) {
             self.deferred.push_back(Input {
                 event,
@@ -325,6 +351,7 @@ impl Editor {
             ViewportEvent::PointerPressed(PointerButton::Primary) => {
                 if claimed
                     || !editable
+                    || draft.busy()
                     || self.links.busy()
                     || draft.tool != Tool::Select
                     || input.is_dragging()
@@ -419,7 +446,7 @@ impl Editor {
                 if matches!(g.motion, Motion::Armed) && g.sample.is_none() {
                     draft.select(Some(g.handle.selection()), shift);
                     self.gesture = None;
-                } else if g.sample.is_none() {
+                } else if g.sample.is_none() && !g.waiting() {
                     self.gesture.take().expect("active gesture").finish(draft);
                 } else {
                     g.released = true;
@@ -465,7 +492,10 @@ impl Editor {
                 g.sample(draft, target);
             }
         }
-        if g.released {
+        if let Motion::Worker(worker) = &mut g.motion {
+            worker.poll(draft);
+        }
+        if g.released && !g.waiting() {
             self.gesture.take().expect("released gesture").finish(draft);
             self.snapping.held = None;
         }

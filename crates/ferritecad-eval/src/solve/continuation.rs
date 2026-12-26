@@ -68,6 +68,7 @@ impl Translation {
         &self,
         sketch: &Sketch,
         id: ObjectId,
+        cancel: &ferritecad_kernel::CancelToken,
     ) -> Option<(Sketch, SketchSolveReport)> {
         // Bound the cost of an impossible dimension, including a sequence
         // of accepted steps converging on a collapse just short of the goal.
@@ -92,6 +93,9 @@ impl Translation {
         let mut step: f64 = 0.5;
         let mut failures = 0;
         for _ in 0..ATTEMPTS {
+            if cancel.is_cancelled() {
+                return None;
+            }
             step = step.min(1. - t);
             let next = t + step;
             let ratio = if predict { step / stride } else { 0. };

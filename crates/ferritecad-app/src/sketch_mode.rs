@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! One saved-object form, painting its disposable drawing over the viewport.
+mod background;
 mod constraint_panel;
 mod corners;
 mod curve_tools;
@@ -113,6 +114,7 @@ impl Editor {
         let ObjectPayload::Sketch(stored) = &object.payload else {
             return false;
         };
+        let mut diagnose = false;
         let (frame, curves, report, error) = match start {
             SketchStart::Built => {
                 let Some(drawing) = accepted.presentation(source, id) else {
@@ -142,6 +144,9 @@ impl Editor {
                         "This sketch did not rebuild. Showing the last saved projection positions for recovery only.",
                     );
                     (frame, stored.curves.clone(), None, Some(error))
+                } else if background::expensive(stored.curves.len(), stored.constraints.len()) {
+                    diagnose = true;
+                    (frame, stored.curves.clone(), None, None)
                 } else {
                     let (report, error) = match draft::solve_drawing(
                         stored,
@@ -180,6 +185,10 @@ impl Editor {
         draft.state.constraints = stored.constraints.clone();
         draft.original = Some(stored.clone());
         draft.open_curves(curves);
+        if diagnose {
+            draft.units = source.sketch_units;
+            draft.diagnose_later(stored.clone());
+        }
         self.open(path, source, draft);
         true
     }
@@ -276,6 +285,9 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
+        if draft.busy() {
+            return;
+        }
         let Some(plane) = draft.frame() else {
             self.status = draft
                 .distance()
@@ -395,6 +407,11 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
+        let completed = draft.poll();
+        let solving = draft.busy();
+        if solving && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            draft.interrupt();
+        }
         let mut finish = false;
         let mut cancel = false;
         ui.separator();
@@ -405,7 +422,8 @@ impl Editor {
             self.snapping.held = None;
         }
         let waiting = self.links.busy();
-        let panel_enabled = !running && self.gesture.is_none() && !waiting;
+        let panel_enabled =
+            !running && self.gesture.is_none() && !waiting && !solving && completed.is_none();
         let previous_tool = draft.tool;
         // Keep two tool rows even with a redundant dimension shown at 768 pt.
         ui.horizontal(|ui| {
@@ -727,17 +745,28 @@ impl Editor {
         });
         ui.add_enabled_ui(!running && self.gesture.is_none(), |ui| {
             ui.horizontal(|ui| {
-                finish = ui
-                    .add_enabled(
-                        self.can_apply
-                            && !waiting
-                            && ready
-                            && (draft.original.is_some() || draft.distance().is_ok())
-                            && !matches!(draft.pending, Some(Pending::Arc { .. })),
-                        egui::Button::new("Finish"),
-                    )
-                    .clicked();
+                if draft.busy() {
+                    if ui.button("Stop").clicked() {
+                        draft.interrupt();
+                    }
+                } else {
+                    finish = ui
+                        .add_enabled(
+                            self.can_apply
+                                && !draft.busy()
+                                && !waiting
+                                && ready
+                                && (draft.original.is_some() || draft.distance().is_ok())
+                                && !matches!(draft.pending, Some(Pending::Arc { .. })),
+                            egui::Button::new("Finish"),
+                        )
+                        .clicked();
+                }
                 cancel = ui.button("Cancel").clicked();
+                if draft.busy() {
+                    ui.spinner();
+                    ui.label("Solving sketch…");
+                }
             });
         });
         if waiting {
@@ -765,8 +794,17 @@ impl Editor {
         if !linked || !outcome.text.is_empty() || outcome.details.is_some() {
             outcome.draw(ui, "");
         }
-        if finish {
-            let changes = match draft.changes() {
+        if draft.busy() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
+        }
+        if finish && draft.large() {
+            draft.finish_later();
+            ui.ctx().request_repaint();
+            return;
+        }
+        if !cancel && (finish || completed.is_some()) {
+            let changes = match completed.map_or_else(|| draft.changes(), Ok) {
                 Ok(changes) => changes,
                 Err(message) => {
                     draft.message = message;
