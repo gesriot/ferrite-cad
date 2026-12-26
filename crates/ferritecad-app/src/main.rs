@@ -53,6 +53,7 @@ mod numeric;
 mod operation;
 mod planes;
 mod sketch_conflicts;
+mod split;
 use numeric::{
     can_add_chamfer, can_add_cut, can_add_fillet, can_apply_chamfer_distance, can_apply_cut,
     can_apply_fillet_radius, can_keep_solids,
@@ -3292,6 +3293,10 @@ impl ApplicationHandler<AppEvent> for App {
                     .sketch
                     .planes
                     .inspect(&self.sessions, &live.egui);
+                self.creates
+                    .sketch
+                    .split
+                    .inspect(&self.sessions, &live.egui);
                 edge_selection::update(
                     &mut self.creates.sketch,
                     live.feature_input.scene(&live.scene),
@@ -5205,6 +5210,7 @@ impl App {
         }
         if live.preview.is_some()
             && !self.creates.sketch.combine.active()
+            && !self.creates.sketch.split.active()
             && !self.creates.sketch.planes.active()
             && self.creates.sketch.picker().is_none()
         {
@@ -5255,6 +5261,11 @@ impl App {
                 .planes
                 .hover(&live.scene, live.scene.prepared.snapshot(), answer);
         let model = live.feature_input.hover_scene(&mut live.scene);
+        let answer = self
+            .creates
+            .sketch
+            .split
+            .hover(model, model.prepared.snapshot(), answer);
         if hover(&mut model.hovered, model.prepared.snapshot(), answer) {
             self.input.request_redraw();
         }
@@ -5609,6 +5620,13 @@ impl Live {
             cut(None)?;
         }
         let model = feature_input.scene(scene);
+        if let Some((picture, _)) = preview.as_mut()
+            && let Err(error) = frame.set_ghost(picture, &model.prepared, answers.ghost)
+        {
+            journal::report(format_args!(
+                "ferritecad: split overlay unavailable: {error}"
+            ));
+        }
         let pictures = model.pictures(preview.as_ref().map(|(p, _)| p));
         let mut camera = *input.camera();
         if preview.is_some()

@@ -307,3 +307,107 @@ fn a_cap_covers_the_coplanar_face_of_an_overlapping_body() {
         assert_eq!(hit.face(), FacePickId::NOTHING);
     }
 }
+
+#[test]
+fn a_discarded_half_tints_only_the_window_and_never_owns_a_pick() {
+    let mut renderer = renderer_or_skip!();
+    let (input, camera) = setup(
+        &mut renderer,
+        &[solid(&[([0.; 3], 10.)], false)],
+        &[(0, Transform::IDENTITY)],
+    );
+    let (mut preview, _) = setup(
+        &mut renderer,
+        &[solid(&[([0.; 3], 4.)], false)],
+        &[(0, Transform::IDENTITY)],
+    );
+    let visible = Visibility::default();
+    let colour = |r: &mut Renderer, p: &ferritecad_viewport_gpu::PreparedSnapshot| {
+        let image = r
+            .draw_window_image(
+                p,
+                &camera,
+                Marked::Nothing,
+                Hovered::Nothing,
+                &visible,
+                (640, 640),
+                PixelRect::new(0, 0, 640, 640),
+            )
+            .expect("draw");
+        [200, 320, 440].map(|x| image.colour_at(x, 320).expect("inside"))
+    };
+    let original = colour(&mut renderer, &preview);
+    let hits = |r: &mut Renderer, p: &ferritecad_viewport_gpu::PreparedSnapshot| {
+        let frame = r.render_for_picking(p, &camera, &visible).expect("read");
+        [200, 320, 440].map(|x| frame.hit_at(x, 320).definition())
+    };
+    let picked = hits(&mut renderer, &preview);
+    assert_eq!(picked[0], PickId::NOTHING);
+    let left = SectionPlane {
+        normal: [1., 0., 0.],
+        offset: 0.,
+    };
+    for (plane, tint, clear) in [(left, 0, 2), (left.flipped(), 2, 0)] {
+        renderer
+            .set_ghost(&mut preview, &input, Some((0, plane)))
+            .expect("half");
+        let shown = colour(&mut renderer, &preview);
+        assert_ne!(shown[tint], original[tint]);
+        assert_eq!(shown[clear], original[clear]);
+        assert_eq!(hits(&mut renderer, &preview), picked);
+    }
+    renderer
+        .set_ghost(&mut preview, &input, None)
+        .expect("remove");
+    assert_eq!(colour(&mut renderer, &preview), original);
+}
+
+#[test]
+fn an_overlapping_copy_does_not_hide_triangles_of_a_discarded_side() {
+    let mut renderer = renderer_or_skip!();
+    let mut cube = || {
+        setup(
+            &mut renderer,
+            &[solid(&[([0.; 3], 10.)], false)],
+            &[(0, Transform::IDENTITY)],
+        )
+    };
+    let (input, mut camera) = cube();
+    let (mut preview, _) = cube();
+    camera.look_from(StandardView::Isometric);
+    camera.set_projection(Projection::Perspective);
+    let draw = |r: &mut Renderer, p: &ferritecad_viewport_gpu::PreparedSnapshot| {
+        r.draw_window_image(
+            p,
+            &camera,
+            Marked::Nothing,
+            Hovered::Nothing,
+            &Visibility::default(),
+            (640, 640),
+            PixelRect::new(0, 0, 640, 640),
+        )
+        .expect("draw")
+    };
+    let original = draw(&mut renderer, &preview);
+    renderer
+        .set_ghost(&mut preview, &input, Some((0, XY.flipped())))
+        .expect("upper half");
+    let shown = draw(&mut renderer, &preview);
+    for i in -8..=8 {
+        let along = f64::from(i);
+        for j in 1..=8 {
+            let z = f64::from(j);
+            for point in [[10., along, z], [along, -10., z]] {
+                let [x, y] = camera
+                    .project_point(point)
+                    .expect("visible")
+                    .map(|a| a as u32);
+                assert_ne!(
+                    shown.colour_at(x, y),
+                    original.colour_at(x, y),
+                    "untinted sample at {point:?}"
+                );
+            }
+        }
+    }
+}

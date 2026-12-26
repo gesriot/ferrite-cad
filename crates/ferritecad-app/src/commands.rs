@@ -110,6 +110,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
             }
         }),
         Some(ObjectPayload::Loft(_)) => out.push(ModelEdit::EditLoft),
+        Some(ObjectPayload::SplitBody(_)) => out.push(ModelEdit::EditSplit),
         Some(ObjectPayload::Combine(_)) => out.push(ModelEdit::EditCombine),
         Some(ObjectPayload::Sweep(_)) => out.push(ModelEdit::EditSweep),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
@@ -166,6 +167,7 @@ fn open_editor(
 ) -> bool {
     let id = asked.row.0;
     match asked.edit {
+        ModelEdit::EditSplit => creates.sketch.split.edit(path, source, id),
         ModelEdit::EditCombine => creates.sketch.combine.edit(path, source, id),
         ModelEdit::EditPlane => creates.sketch.planes.begin(path, source, Some(id)),
         ModelEdit::Sketch => creates
@@ -593,6 +595,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditExtrude
                     | ModelEdit::EditRevolve
                     | ModelEdit::EditLoft
+                    | ModelEdit::EditSplit
                     | ModelEdit::EditCombine
                     | ModelEdit::EditPlane
                     | ModelEdit::EditSweep
@@ -821,11 +824,12 @@ impl crate::App {
         let planes = self.creates.sketch.planes.active();
         let idle = !self.creates.sketch.active();
         let combining = self.creates.sketch.combine.active();
-        if (planes || combining) && (context || !can_pick) {
+        let splitting = self.creates.sketch.split.active();
+        if (planes || combining || splitting) && (context || !can_pick) {
             return;
         }
         // A plane form uses Shift to prefer sketch geometry over a model edge.
-        let picking = planes || combining || self.creates.sketch.picker().is_some();
+        let picking = planes || combining || splitting || self.creates.sketch.picker().is_some();
         let input = live.feature_input.active();
         let measuring = !context && !picking && !input;
         if (context && (live.preview.is_some() || input)) || (input && !picking) {
@@ -882,6 +886,21 @@ impl crate::App {
                 return;
             }
         };
+        if splitting {
+            let model = live.feature_input.scene(&live.scene);
+            let hit = crate::hovered_at(hit);
+            let extra = self.creates.sketch.planes.split_input(
+                egui::pos2(x as f32, y as f32),
+                hit,
+                self.tabs.model_navigation(self.sessions.tab()),
+            );
+            self.creates
+                .sketch
+                .split
+                .click(model, model.prepared.snapshot(), hit, extra);
+            self.input.request_redraw();
+            return;
+        }
         if !context
             && (planes || idle)
             && self.creates.sketch.planes.click(
