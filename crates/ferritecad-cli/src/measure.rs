@@ -103,14 +103,16 @@ fn measure(args: Args) -> Result<Report> {
     let length = document.meta().display_length_unit;
     let angle = document.meta().display_angle_unit;
     let convert = |p: [f64; 3]| p.map(|x| x / length.per_base_unit());
-    let primary = between.relation.map(|relation| {
+    let primary = between.relation.and_then(|relation| {
         let (kind, value, unit) = match relation {
             Relation::ParallelPlanes(x) => ("parallel_planes", x, length),
             Relation::ParallelLines(x) => ("parallel_lines", x, length),
+            // Keep the CLI report stable for the two window-only readings.
+            Relation::AxisPlane(_) | Relation::AxisLine(_) => return None,
             Relation::Axes(x) => ("axes", x, length),
             Relation::Angle { radians, .. } => ("angle", radians, angle),
         };
-        Primary {
+        Some(Primary {
             kind,
             value: if unit == ferritecad_types::Unit::Degree {
                 ferritecad_types::display_degrees(value)
@@ -118,7 +120,7 @@ fn measure(args: Args) -> Result<Report> {
                 value / unit.per_base_unit()
             },
             unit: unit.symbol(),
-        }
+        })
     });
     Ok(Report {
         length_unit: length.symbol(),
