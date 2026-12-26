@@ -81,6 +81,7 @@ impl Pipelines {
                 Compare::Always,
             ),
             model: super::ModelPipelines {
+                ghost: None,
                 surface: pipeline(
                     "vertex_main",
                     "pointer_model",

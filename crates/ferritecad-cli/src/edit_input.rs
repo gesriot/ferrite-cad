@@ -22,6 +22,20 @@ pub(super) enum Change {
         object: ObjectId,
         motion: MotionInput,
     },
+    AddStep {
+        object: ObjectId,
+        name: Option<String>,
+        file: std::path::PathBuf,
+        #[serde(default)]
+        as_bodies: bool,
+    },
+    MakeStepBodies {
+        object: ObjectId,
+    },
+    ReplaceStep {
+        object: ObjectId,
+        file: std::path::PathBuf,
+    },
     SetCopySource {
         object: ObjectId,
         source: ferritecad_document::CopySource,
@@ -317,6 +331,9 @@ impl Change {
                 object,
                 motion: motion.read()?,
             },
+            Self::AddStep { .. } | Self::MakeStepBodies { .. } | Self::ReplaceStep { .. } => {
+                return Err(CadError::input("STEP edit needs its source"));
+            }
             Self::SetCopySource { object, source } => EditChange::SetCopySource { object, source },
             Self::SetCombineTools { object, tools } => {
                 EditChange::SetCombineTools { object, tools }
@@ -1077,6 +1094,10 @@ pub(super) enum Feature {
     MoveBody {
         motion: MotionInput,
     },
+    StepBody {
+        import: ObjectId,
+        occurrence: ferritecad_types::OccurrenceId,
+    },
     CopyBody {
         source: ferritecad_document::CopySource,
         motion: MotionInput,
@@ -1183,6 +1204,7 @@ impl Feature {
             Self::MoveBody { motion } => F::MoveBody {
                 motion: motion.read()?,
             },
+            Self::StepBody { import, occurrence } => F::StepBody { import, occurrence },
             Self::CopyBody { source, motion } => F::CopyBody {
                 source,
                 motion: motion.read()?,

@@ -51,8 +51,11 @@ mod last_tabs;
 mod macos_quit;
 mod numeric;
 mod operation;
+mod placement;
 mod planes;
 mod sketch_conflicts;
+mod split;
+mod step_import;
 use numeric::{
     can_add_chamfer, can_add_cut, can_add_fillet, can_apply_chamfer_distance, can_apply_cut,
     can_apply_fillet_radius, can_keep_solids,
@@ -3284,14 +3287,7 @@ impl ApplicationHandler<AppEvent> for App {
                     .cuts
                     .set_session(session_idle, cut_apply);
                 self.creates.sketch.cuts.set_add(cut_add);
-                self.creates
-                    .sketch
-                    .viewport
-                    .check_links(&self.sessions, &live.egui);
-                self.creates
-                    .sketch
-                    .planes
-                    .inspect(&self.sessions, &live.egui);
+                self.creates.sketch.inspect(&self.sessions, &live.egui);
                 edge_selection::update(
                     &mut self.creates.sketch,
                     live.feature_input.scene(&live.scene),
@@ -3375,6 +3371,12 @@ impl ApplicationHandler<AppEvent> for App {
                 let (form, sketch) = self.creates.forms();
                 let (dialog_failure, path_entry) = self.dialogs.view();
                 let feedback = self.sessions.preview_feedback();
+                sketch.placement.bind(
+                    self.sessions
+                        .displayed_trial()
+                        .map(|s| s.catalogue.as_slice()),
+                    &feedback,
+                );
                 sketch.preview.feedback = feedback.clone();
                 match live.draw(
                     &mut self.input,
@@ -3560,6 +3562,7 @@ impl ApplicationHandler<AppEvent> for App {
                         // dialog runs its own event loop.
                         // Opening the form replaces nothing; the question about
                         // unsaved changes is asked when the document is made.
+                        self.step_frame();
                         if chosen.new_document {
                             self.begin_new();
                         }
@@ -3770,14 +3773,20 @@ impl ApplicationHandler<AppEvent> for App {
                     journal::report(format_args!("ferritecad: {error}"));
                 }
                 let editable = sketch_mode::input_editable(&self.creates, &self.sessions);
-                self.creates.sketch.viewport.window_event(
+                if !self.creates.sketch.placement.pointer(
                     &mut self.input,
                     &other,
-                    response.consumed,
-                    pointer_claimed,
-                    editable,
-                    self.modifiers.shift_key(),
-                );
+                    editable && !pointer_claimed && !response.consumed,
+                ) {
+                    self.creates.sketch.viewport.window_event(
+                        &mut self.input,
+                        &other,
+                        response.consumed,
+                        pointer_claimed,
+                        editable,
+                        self.modifiers.shift_key(),
+                    );
+                }
             }
         }
 
@@ -5205,6 +5214,8 @@ impl App {
         }
         if live.preview.is_some()
             && !self.creates.sketch.combine.active()
+            && !self.creates.sketch.placement.active()
+            && !self.creates.sketch.split.active()
             && !self.creates.sketch.planes.active()
             && self.creates.sketch.picker().is_none()
         {
@@ -5255,6 +5266,16 @@ impl App {
                 .planes
                 .hover(&live.scene, live.scene.prepared.snapshot(), answer);
         let model = live.feature_input.hover_scene(&mut live.scene);
+        let answer = self
+            .creates
+            .sketch
+            .placement
+            .hover(model, model.prepared.snapshot(), answer);
+        let answer = self
+            .creates
+            .sketch
+            .split
+            .hover(model, model.prepared.snapshot(), answer);
         if hover(&mut model.hovered, model.prepared.snapshot(), answer) {
             self.input.request_redraw();
         }
@@ -5609,6 +5630,13 @@ impl Live {
             cut(None)?;
         }
         let model = feature_input.scene(scene);
+        if let Some((picture, _)) = preview.as_mut()
+            && let Err(error) = frame.set_ghost(picture, &model.prepared, answers.ghost)
+        {
+            journal::report(format_args!(
+                "ferritecad: split overlay unavailable: {error}"
+            ));
+        }
         let pictures = model.pictures(preview.as_ref().map(|(p, _)| p));
         let mut camera = *input.camera();
         if preview.is_some()
@@ -5621,7 +5649,7 @@ impl Live {
             }
         }
         let overlay = picking || preview.is_some() || feature_input.active();
-        let frame = frame.draw_scene(
+        let frame = frame.with_translation(answers.translation).draw_scene(
             pictures.display,
             &camera,
             if overlay {

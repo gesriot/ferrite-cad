@@ -88,6 +88,7 @@ pub(crate) fn update(
     add: [bool; 2],
 ) {
     editor.keep_solids.update(scene, sessions, keep_ready);
+    editor.split.bind(&scene.catalogue);
     editor.combine.bind(
         &scene.catalogue,
         scene.hovered.definition(scene.prepared.snapshot()),

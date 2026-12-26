@@ -3,7 +3,7 @@
 
 use ferritecad_document::{Document, ObjectPayload};
 use ferritecad_eval::{RebuildReport, rebuild_cold};
-use ferritecad_kernel::{GeometryKernel, OperationContext, ProgressSink, StepModel};
+use ferritecad_kernel::{GeometryKernel, OperationContext, ProgressSink, StepModel, StepProduct};
 use ferritecad_types::{CadError, Dimension, ObjectId, Result, Unit};
 use std::path::{Path, PathBuf};
 
@@ -68,9 +68,11 @@ pub fn export_document_as_step<K: GeometryKernel>(
     let rebuild = built.report();
     let mut unit = doc.meta().display_length_unit;
     let mut omissions = Vec::new();
+    let mut additional = Vec::new();
     let encoded = (|| -> Result<_> {
         let objects = doc.objects()?;
         let consumed = ferritecad_document::consumed_bodies(&objects);
+        let usage = ferritecad_document::StepUse::of(&objects, |id| built.shape(id).is_some())?;
         // A standalone import has no native dimensions. Preserve the
         // source unit instead of inheriting the new document's default.
         if let [object] = objects.as_slice()
@@ -81,18 +83,19 @@ pub fn export_document_as_step<K: GeometryKernel>(
             unit = parsed;
         }
         let mut model = StepModel {
-            bodies: Vec::new(),
+            products: Vec::new(),
             sources: Vec::new(),
             unit,
             modified_at: &doc.meta().modified_at,
         };
-        for object in objects {
+        let (mut bodies, mut imports) = (0, 0);
+        for object in &objects {
             context.check_cancelled()?;
-            match object.payload {
+            match &object.payload {
                 // Its geometry belongs to the Body that used it.
                 ObjectPayload::Body(_) if consumed.contains(&object.id) => {}
                 ObjectPayload::Body(body) => {
-                    let name = object.name.unwrap_or_else(|| "Body".to_owned());
+                    let name = object.name.clone().unwrap_or_else(|| "Body".to_owned());
                     // The shape of a degraded Body is a repair preview. Only
                     // an explicit history rollback selects an earlier result.
                     let reason = if let Some(d) =
@@ -105,7 +108,15 @@ pub fn export_document_as_step<K: GeometryKernel>(
                             .map(|f| f.message.clone())
                             .unwrap_or_else(|| format!("depends on failed feature {}", d.cause))
                     } else if let Some(shape) = built.shape(object.id) {
-                        model.bodies.push((shape, name));
+                        bodies += 1;
+                        model.products.push(StepProduct {
+                            shape: Some(shape),
+                            name,
+                            instance: String::new(),
+                            parent: None,
+                            placement: [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.],
+                            colour: usage.colour(object.id),
+                        });
                         continue;
                     } else if body
                         .shown_feature()
@@ -121,19 +132,59 @@ pub fn export_document_as_step<K: GeometryKernel>(
                         reason,
                     });
                 }
-                ObjectPayload::ImportedStep(_) => {
+                ObjectPayload::ImportedStep(source) => {
                     let stored = doc
                         .step_import(object.id)?
                         .ok_or_else(|| CadError::input("missing STEP source"))?;
-                    model.sources.push(stored.source);
+                    if let Some(scene) = usage.remaining(object.id, source) {
+                        if scene.instances.is_empty() {
+                            continue;
+                        }
+                        let shapes = stored
+                            .imported
+                            .scene
+                            .read_parts(&mut kernel, &stored.source)?;
+                        additional.extend(shapes.values().copied());
+                        let base = model.products.len();
+                        let parents: std::collections::BTreeSet<_> =
+                            scene.instances.iter().filter_map(|n| n.parent).collect();
+                        for (i, node) in scene.instances.iter().enumerate() {
+                            let shape = if parents.contains(&(i as u32)) {
+                                None
+                            } else {
+                                Some(
+                                    *shapes
+                                        .get(&node.definition)
+                                        .ok_or_else(|| CadError::input("missing STEP part"))?,
+                                )
+                            };
+                            let colour = (node.colour_source
+                                != ferritecad_exchange::ColourSource::None)
+                                .then_some(node.colour);
+                            model.products.push(StepProduct {
+                                shape,
+                                name: source.part_name(node).into(),
+                                instance: node.name.clone(),
+                                parent: node.parent.map(|p| base + p as usize),
+                                placement: node.placement,
+                                colour,
+                            });
+                        }
+                    } else {
+                        model.sources.push(stored.source);
+                    }
+                    imports += 1;
                 }
                 _ => {}
             }
         }
         context.check_cancelled()?;
         let bytes = kernel.write_step(&model)?;
-        Ok((bytes, model.bodies.len(), model.sources.len()))
+        Ok((bytes, bodies, imports))
     })();
+    for shape in additional {
+        kernel.release(shape);
+    }
     built.release_all(&mut kernel);
     let (bytes, bodies, imports) = encoded?;
     doc.close()?;

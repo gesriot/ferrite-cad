@@ -13,6 +13,8 @@ use super::{Failure, Operation, Outcome, emit, emit_outcome, emit_with_exit};
 
 #[derive(Serialize)]
 struct ImportedStep {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    remaining_parts: Vec<serde_json::Value>,
     destination: PathBuf,
     document_id: DocumentId,
     object_id: ObjectId,
@@ -100,10 +102,21 @@ impl From<StepReadFacts> for ReadFacts {
     }
 }
 
+pub(super) fn remaining(rows: Vec<ferritecad_jobs::PartRefusal>) -> Vec<serde_json::Value> {
+    rows.into_iter()
+        .map(|r| {
+            serde_json::json!({
+                "name":r.name, "occurrence":r.occurrence, "reason":r.reason
+            })
+        })
+        .collect()
+}
+
 impl From<PublishedStepImport> for ImportedStep {
     fn from(published: PublishedStepImport) -> Self {
         Self {
             destination: published.destination,
+            remaining_parts: remaining(published.remaining),
             document_id: published.document_id,
             object_id: published.object_id,
             source_id: published.source,
@@ -121,7 +134,7 @@ impl From<PublishedStepImport> for ImportedStep {
 pub fn emit_import(result: Result<StepImportOutcome>) -> ExitCode {
     match result {
         Ok(StepImportOutcome::Published(published)) => {
-            let exit = if published.read.diagnostics.is_empty() {
+            let exit = if published.read.diagnostics.is_empty() && published.remaining.is_empty() {
                 0
             } else {
                 crate::EXIT_NOTICED
@@ -194,6 +207,7 @@ mod tests {
             .collect(),
         };
         let published = PublishedStepImport {
+            remaining: Vec::new(),
             destination: "output.fcad".into(),
             document_id: DocumentId::new(),
             object_id: ObjectId::new(),

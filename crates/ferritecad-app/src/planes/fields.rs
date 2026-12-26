@@ -69,29 +69,7 @@ impl Form {
     }
 
     pub(super) fn label(&self, r: Ref) -> String {
-        match r {
-            Ref::Plane { object } => self.names.get(object).into(),
-            Ref::Model { entity, .. } => format!(
-                "{} · {} {:.6}",
-                self.names.get(entity.meaning.producer),
-                entity.meaning.kind.as_str(),
-                entity.meaning.digest.to_string()
-            ),
-            Ref::Curve { sketch, curve } => format!(
-                "{} · {}",
-                self.names.get(sketch),
-                self.sketches
-                    .get(&sketch)
-                    .map_or("missing curve", |s| s.curve(curve))
-            ),
-            Ref::Point { sketch, point } => format!(
-                "{} · {}",
-                self.names.get(sketch),
-                self.sketches
-                    .get(&sketch)
-                    .map_or_else(|| "missing point".into(), |s| s.point(point))
-            ),
-        }
+        reference_label(&self.names, &self.sketches, r)
     }
 
     fn text(&self, expr: &Expression, method: Method) -> String {

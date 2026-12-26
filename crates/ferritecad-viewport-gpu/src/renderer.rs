@@ -1039,6 +1039,10 @@ impl Renderer {
             pass.set_pipeline(line_pipeline);
             Self::draw_lines(&mut pass, prepared, visibility, self.draw_stride);
 
+            if let (Some(ghost), Some(pipelines)) = (&prepared.ghost, &pipeline.ghost) {
+                ghost.draw(&mut pass, self.draw_stride, pipelines);
+            }
+
             // The document's drawings, over the model and under the marks,
             // exactly where the readback puts them and through the very same
             // call. A window's pass is colour-only already, so the drawings
@@ -1142,6 +1146,30 @@ impl Renderer {
             height,
             colour,
         })
+    }
+
+    /// Queue a display-only displacement. The matching restore follows the
+    /// frame submission, before the next frame or identity readback.
+    pub(crate) fn translate_draw(
+        &self,
+        prepared: &PreparedSnapshot,
+        definition: usize,
+        offset: [f32; 3],
+    ) -> Result<()> {
+        self.require_own(prepared)?;
+        for (index, draw) in prepared.snapshot.draws().iter().enumerate() {
+            if draw.mesh == definition {
+                let column: [f32; 3] = std::array::from_fn(|i| draw.transform[12 + i] + offset[i]);
+                let at = self.draw_stride * index as u64 + 12 * 4;
+                self.queue
+                    .write_buffer(&prepared.draws, at, bytemuck::bytes_of(&column));
+                if let Some(section) = &prepared.section {
+                    self.queue
+                        .write_buffer(&section.uniforms, at, bytemuck::bytes_of(&column));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Refuses buffers that live on another device.
@@ -1661,7 +1689,7 @@ impl Renderer {
             &wgpu::util::BufferInitDescriptor {
                 label: Some("ferritecad viewport draws"),
                 contents: &draw_bytes,
-                usage: wgpu::BufferUsages::UNIFORM,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         ));
 
@@ -1832,9 +1860,9 @@ impl Renderer {
             snapshot,
             meshes,
             section: None,
+            ghost: None,
             bindings,
-            #[cfg(fcad_memory_stress)]
-            _draws,
+            draws: _draws,
             // Not here. A picture and the drawings behind it arrive from two
             // halves of one load, and this half knows only the picture.
             sketch: None,
@@ -2526,13 +2554,10 @@ pub struct PreparedSnapshot {
     snapshot: Arc<RenderSnapshot>,
     meshes: Vec<Arc<GpuMesh>>,
     section: Option<section::Section>,
-    /// The per-draw uniforms are not held separately: a bind group keeps the
-    /// resources it names alive, so a second handle to that buffer would only
-    /// be a second thing to keep in step.
+    ghost: Option<section::Ghost>,
     bindings: wgpu::BindGroup,
-    // The bind group owns the draw uniforms until this picture is released.
-    #[cfg(fcad_memory_stress)]
-    _draws: Buffer,
+    // The same uniforms as in bindings. A drag writes only the placement column.
+    draws: Buffer,
     /// The drawings that go with this picture, once somebody has uploaded
     /// them. `None` until [`Renderer::prepare_sketches`] is called, and `None`
     /// afterwards too when the document had nothing to draw: a picture with no
@@ -3359,6 +3384,7 @@ const CAP_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
 struct ModelPipelines {
     surface: wgpu::RenderPipeline,
     cap: wgpu::RenderPipeline,
+    ghost: Option<[wgpu::RenderPipeline; 2]>,
 }
 
 fn build_pipeline(
@@ -3395,7 +3421,7 @@ fn build_pipeline(
         }));
     }
 
-    let build = |compare, bias| {
+    let build = |compare, bias, targets: &[Option<wgpu::ColorTargetState>]| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ferritecad viewport pipeline"),
             layout: Some(pipeline_layout),
@@ -3412,7 +3438,7 @@ fn build_pipeline(
                 // they record about each pixel.
                 entry_point: Some(identities_entry_point(with_identities)),
                 compilation_options: Default::default(),
-                targets: &targets,
+                targets,
             }),
             primitive: wgpu::PrimitiveState {
                 // No culling. An imported assembly is not obliged to have
@@ -3436,8 +3462,35 @@ fn build_pipeline(
     // Caps are coplanar. Tiny interpolation errors must not decide which
     // body wins at each sample. Write them in order before testing surfaces.
     ModelPipelines {
-        cap: build(wgpu::CompareFunction::Always, CAP_BIAS),
-        surface: build(wgpu::CompareFunction::Less, Default::default()),
+        cap: build(wgpu::CompareFunction::Always, CAP_BIAS, &targets),
+        surface: build(wgpu::CompareFunction::Less, Default::default(), &targets),
+        // Only the nearest skin contributes colour. Otherwise alpha would
+        // depend on triangle order, especially inside a hollow part.
+        ghost: (!with_identities).then(|| {
+            let mut colour = targets[0].clone().expect("window colour");
+            colour.write_mask = wgpu::ColorWrites::empty();
+            // Before either half is moved away, the copy can occupy exactly
+            // this surface. Apply the same bias to both passes so a different
+            // triangulation cannot punch holes in the tint.
+            let depth = build(
+                wgpu::CompareFunction::Less,
+                CAP_BIAS,
+                &[Some(colour.clone())],
+            );
+            colour.write_mask = wgpu::ColorWrites::ALL;
+            colour.blend = Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Constant,
+                    dst_factor: wgpu::BlendFactor::OneMinusConstant,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent::REPLACE,
+            });
+            [
+                depth,
+                build(wgpu::CompareFunction::Equal, CAP_BIAS, &[Some(colour)]),
+            ]
+        }),
     }
 }
 
@@ -4366,6 +4419,21 @@ mod tests {
             offscreen_all, offscreen_hiding,
             "the gate compared two identical pictures"
         );
+
+        // A drag moves just one definition for the submitted frame. The
+        // following identity read must still address the undisplaced model.
+        renderer
+            .translate_draw(&prepared, 0, [18., 0., 0.])
+            .expect("shift");
+        let displaced = window_colour(&mut renderer, &prepared, &camera, &everything);
+        assert_ne!(displaced, offscreen_all);
+        assert_eq!(
+            window_colour(&mut renderer, &prepared, &camera, &hiding),
+            offscreen_hiding
+        );
+        renderer
+            .translate_draw(&prepared, 0, [0.; 3])
+            .expect("restore");
 
         // The picture being compared contains linework, so the comparisons
         // below are comparisons of a picture with lines in it rather than of
