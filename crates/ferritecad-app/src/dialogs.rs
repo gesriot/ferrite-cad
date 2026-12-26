@@ -11,6 +11,7 @@ pub(crate) use paths::{Entry, Task};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Open,
+    Step,
     SaveAs,
     ExportFbx,
     ExportStep,
@@ -21,6 +22,7 @@ impl Action {
     fn title(self) -> &'static str {
         match self {
             Self::Open => "Open a document",
+            Self::Step => "Choose a STEP file",
             Self::SaveAs => "Save As",
             Self::ExportFbx => "Export FBX",
             Self::ExportStep => "Export STEP",
@@ -31,7 +33,7 @@ impl Action {
     #[cfg(target_os = "macos")]
     fn null_constructor(self) -> &'static str {
         match self {
-            Self::Open => "unexpected NULL returned from +[NSOpenPanel openPanel]",
+            Self::Open | Self::Step => "unexpected NULL returned from +[NSOpenPanel openPanel]",
             _ => "unexpected NULL returned from +[NSSavePanel savePanel]",
         }
     }
@@ -182,11 +184,11 @@ impl Dialogs {
         input: &mut ferritecad_ui::ViewportInput,
         private: Option<&std::path::Path>,
     ) -> Option<PathBuf> {
-        // Something written for the user to keep (everything but Open) must not be
+        // Something written for the user to keep (everything but Open and STEP input) must not be
         // placed in the working folder that goes away with the document.
         let answer = match answer {
             Outcome::Selected(path)
-                if action != Action::Open
+                if !matches!(action, Action::Open | Action::Step)
                     && private.is_some_and(|dir| ferritecad_jobs::is_inside(dir, &path)) =>
             {
                 self.failure = Some(format!(

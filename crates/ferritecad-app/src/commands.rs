@@ -946,6 +946,17 @@ impl crate::App {
             self.input.request_redraw();
             return;
         }
+        if idle
+            && !context
+            && let Some(source) = live.scene.edit_source.as_ref()
+        {
+            let occurrence = draw.and_then(|index| {
+                live.scene
+                    .faces
+                    .occurrence(index, live.scene.prepared.snapshot())
+            });
+            self.creates.sketch.step.tree.pick(source, occurrence);
+        }
         let picker = self.creates.sketch.picker();
         if combining {
             let scene = live.feature_input.scene(&live.scene);

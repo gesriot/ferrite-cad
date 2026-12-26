@@ -339,9 +339,10 @@ pub(crate) fn compose_view(
                 && sections.model_confirmation.is_none()
                 && sections.sketch.operation_open()
             {
-                let measuring = sections.model.as_ref().is_some_and(|(_, nav)| {
-                    nav.dimension.is_some() || nav.measurement_status.is_some()
-                });
+                let measuring = !sections.sketch.step.active()
+                    && sections.model.as_ref().is_some_and(|(_, nav)| {
+                        nav.dimension.is_some() || nav.measurement_status.is_some()
+                    });
                 ui.add_enabled_ui(!modal, |ui| {
                     // Reserve space below the form. Its fields already scroll.
                     if measuring {
@@ -403,6 +404,17 @@ pub(crate) fn compose_view(
 /// The Model panel's contents.
 fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     let available = view.sections.model_available;
+    let can_import = !view.sections.sketch.active()
+        && !view.sections.creating
+        && if view.scene.document.is_none() {
+            view.activity.can_create_document && view.sections.form.is_none()
+        } else {
+            available.is_ok() && view.scene.edit_source.is_some()
+        };
+    view.sections
+        .sketch
+        .step
+        .model(ui, view.scene.edit_source, can_import);
     let Some((tab, navigation)) = &mut view.sections.model else {
         ui.heading("Model");
         ui.label("No document is open.");
