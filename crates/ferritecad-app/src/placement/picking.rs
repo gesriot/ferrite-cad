@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MIT
+//! A placement uses the displayed result, not necessarily the producer of a face.
+use super::*;
+use crate::{Hovered, LiveScene};
+use ferritecad_viewport::RenderSnapshot;
+
+impl Form {
+    pub(super) fn label(&self, input: Ref) -> String {
+        crate::planes::reference_label(&self.names, &self.sketches, input)
+    }
+
+    fn independent(&self, id: ObjectId) -> std::result::Result<(), String> {
+        if self.history.blocked(id) || (self.link.is_some() && id == self.body) {
+            return Err(format!(
+                "{} depends on this {}. Choose an earlier input.",
+                self.names.get(id),
+                self.command()
+            ));
+        }
+        Ok(())
+    }
+
+    fn choose(&mut self, r: Ref) {
+        self.problem = None;
+        let edge = match r {
+            Ref::Curve { .. } => true,
+            Ref::Model { entity, .. } => {
+                entity.meaning.kind == ferritecad_document::EntityKind::Edge
+            }
+            _ => false,
+        };
+        if edge {
+            self.method = Method::Rotate;
+            self.axis = Some(r);
+            self.slot = 0;
+        } else {
+            self.method = Method::Align;
+            self.planes_pair[self.slot] = Some(r);
+            if self.planes_pair[1 - self.slot].is_none() {
+                self.slot = 1 - self.slot
+            }
+        }
+    }
+
+    fn target<'a, P>(
+        &self,
+        scene: &'a LiveScene<P>,
+        snapshot: &RenderSnapshot,
+        hit: Hovered,
+    ) -> std::result::Result<(Kind, &'a ferritecad_scene::EntityMeaning), String> {
+        if scene.edit_source.as_ref().map(|s| s.version) != Some(self.version) {
+            return Err("Wait for the current document.".into());
+        }
+        let (kind, names) = match hit {
+            Hovered::Face(id) if self.method != Method::Rotate => {
+                (Kind::Face, scene.faces.of(id, snapshot))
+            }
+            Hovered::Edge(id) if self.method != Method::Align => {
+                (Kind::Edge, scene.edges.of(id, snapshot))
+            }
+            _ => {
+                return Err(match self.method {
+                    Method::Rotate => "Pick a straight edge or a sketch line.",
+                    Method::Align => "Pick a plane or planar face.",
+                    Method::Translate => "Pick a face or straight edge, or drag an arrow.",
+                }
+                .into());
+            }
+        };
+        let name = kind.unique(names)?;
+        self.independent(name.feature)?;
+        self.independent(name.producer)?;
+        Ok((kind, name))
+    }
+}
+
+impl Editor {
+    pub(crate) fn row(&mut self, id: ObjectId) {
+        let Some(f) = self.form.as_mut() else { return };
+        if self.blocked.is_some() {
+            return;
+        }
+        if let Err(problem) = f.independent(id) {
+            f.problem = Some(problem);
+        } else if f.planes.contains(&id) {
+            f.choose(Ref::Plane { object: id });
+        } else if f.link.is_some()
+            && let Some(link) = f.sources.get(&id)
+        {
+            f.link = Some(*link);
+            f.problem = None;
+        } else {
+            f.problem = Some("Pick a plane in the tree or geometry in the view.".into())
+        }
+    }
+
+    pub(crate) fn hover<P>(
+        &self,
+        scene: &LiveScene<P>,
+        snapshot: &RenderSnapshot,
+        hit: Hovered,
+    ) -> Hovered {
+        if self
+            .form
+            .as_ref()
+            .is_some_and(|f| self.blocked.is_some() || f.target(scene, snapshot, hit).is_err())
+        {
+            Hovered::Nothing
+        } else {
+            hit
+        }
+    }
+
+    pub(crate) fn click<P>(
+        &mut self,
+        scene: &LiveScene<P>,
+        snapshot: &RenderSnapshot,
+        hit: Hovered,
+        overlay: Option<Ref>,
+    ) {
+        let Some(f) = self.form.as_mut() else { return };
+        if self.blocked.is_some() {
+            return;
+        }
+        if let Some(input) = overlay {
+            let id = match input {
+                Ref::Plane { object } => object,
+                Ref::Curve { sketch, .. } => sketch,
+                _ => return,
+            };
+            match f.independent(id) {
+                Err(problem) => f.problem = Some(problem),
+                Ok(()) => f.choose(input),
+            }
+        } else {
+            match f.target(scene, snapshot, hit) {
+                Ok((kind, name)) => f.choose(Ref::Model {
+                    result: name.feature,
+                    entity: kind.reference(name).reference,
+                }),
+                Err(problem) => f.problem = Some(problem),
+            }
+        }
+    }
+
+    pub(crate) fn sketch_input(&self) -> Option<(&History, Option<Ref>)> {
+        let f = self.form.as_deref()?;
+        (f.method == Method::Rotate).then_some((&f.history, f.axis))
+    }
+
+    pub(crate) fn blocked_plane(&self, id: ObjectId) -> bool {
+        self.form.as_ref().is_some_and(|f| f.history.blocked(id))
+    }
+}
+
+use std::sync::{Arc, OnceLock};
+
+#[derive(Debug)]
+pub(super) struct Check {
+    inputs: Vec<(&'static str, Ref)>,
+    pub(super) answer: Arc<OnceLock<Option<String>>>,
+}
+
+impl Form {
+    fn references(&self) -> Vec<(&'static str, Ref)> {
+        let mut refs = vec![];
+        match self.method {
+            Method::Align => {
+                for (name, r) in ["From", "To"].into_iter().zip(self.planes_pair) {
+                    if let Some(input) = r {
+                        refs.push((name, input))
+                    }
+                }
+            }
+            Method::Rotate => {
+                if let Some(axis) = self.axis {
+                    refs.push(("Axis", axis))
+                }
+            }
+            Method::Translate => {}
+        }
+        refs
+    }
+}
+
+impl Check {
+    pub(super) fn failure(&self, f: &Form) -> Option<&String> {
+        let failed = self.answer.get()?.as_ref()?;
+        (self.inputs == f.references()).then_some(failed)
+    }
+}
+
+impl Editor {
+    pub(crate) fn inspect(&mut self, sessions: &crate::sessions::Sessions, ctx: &egui::Context) {
+        let Some(f) = self.form.as_ref() else { return };
+        let inputs = f.references();
+        if inputs.is_empty() {
+            self.references = None;
+            return;
+        }
+        if self.references.as_ref().is_some_and(|c| c.inputs == inputs) {
+            return;
+        }
+        let Some((port, snapshot)) = sessions
+            .switch_picture()
+            .filter(|(_, p)| p.version() == f.version)
+        else {
+            return;
+        };
+        let object = f.object;
+        let names: Vec<_> = inputs.iter().map(|(_, r)| f.label(*r)).collect();
+        let answer = Arc::new(OnceLock::new());
+        let reply = Arc::downgrade(&answer);
+        self.references = Some(Check {
+            inputs: inputs.clone(),
+            answer,
+        });
+        let ctx = ctx.clone();
+        port.inspect(
+            snapshot.version(),
+            move |model, _| {
+                for ((field, input), name) in inputs.into_iter().zip(names) {
+                    if let Ref::Model { result, entity } = input
+                        && model
+                            .topology()
+                            .resolve(entity.meaning.kind, object, result, &[entity])
+                            .is_err()
+                    {
+                        return Err(CadError::input(format!(
+                            "{field} · {name} is missing or split. Pick a replacement."
+                        )));
+                    }
+                }
+                Ok(())
+            },
+            move |answer| {
+                if let Some(slot) = reply.upgrade() {
+                    let _ = slot.set(answer.err().map(|e| e.to_string()));
+                    ctx.request_repaint();
+                }
+            },
+        );
+    }
+}

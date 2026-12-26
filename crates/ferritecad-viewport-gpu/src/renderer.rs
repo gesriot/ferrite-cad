@@ -1144,6 +1144,30 @@ impl Renderer {
         })
     }
 
+    /// Queue a display-only displacement. The matching restore follows the
+    /// frame submission, before the next frame or identity readback.
+    pub(crate) fn translate_draw(
+        &self,
+        prepared: &PreparedSnapshot,
+        definition: usize,
+        offset: [f32; 3],
+    ) -> Result<()> {
+        self.require_own(prepared)?;
+        for (index, draw) in prepared.snapshot.draws().iter().enumerate() {
+            if draw.mesh == definition {
+                let column: [f32; 3] = std::array::from_fn(|i| draw.transform[12 + i] + offset[i]);
+                let at = self.draw_stride * index as u64 + 12 * 4;
+                self.queue
+                    .write_buffer(&prepared.draws, at, bytemuck::bytes_of(&column));
+                if let Some(section) = &prepared.section {
+                    self.queue
+                        .write_buffer(&section.uniforms, at, bytemuck::bytes_of(&column));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Refuses buffers that live on another device.
     ///
     /// One definition, used by the offscreen path and the window one alike. A
@@ -1661,7 +1685,7 @@ impl Renderer {
             &wgpu::util::BufferInitDescriptor {
                 label: Some("ferritecad viewport draws"),
                 contents: &draw_bytes,
-                usage: wgpu::BufferUsages::UNIFORM,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         ));
 
@@ -1833,8 +1857,7 @@ impl Renderer {
             meshes,
             section: None,
             bindings,
-            #[cfg(fcad_memory_stress)]
-            _draws,
+            draws: _draws,
             // Not here. A picture and the drawings behind it arrive from two
             // halves of one load, and this half knows only the picture.
             sketch: None,
@@ -2526,13 +2549,9 @@ pub struct PreparedSnapshot {
     snapshot: Arc<RenderSnapshot>,
     meshes: Vec<Arc<GpuMesh>>,
     section: Option<section::Section>,
-    /// The per-draw uniforms are not held separately: a bind group keeps the
-    /// resources it names alive, so a second handle to that buffer would only
-    /// be a second thing to keep in step.
     bindings: wgpu::BindGroup,
-    // The bind group owns the draw uniforms until this picture is released.
-    #[cfg(fcad_memory_stress)]
-    _draws: Buffer,
+    // The same uniforms as in bindings. A drag writes only the placement column.
+    draws: Buffer,
     /// The drawings that go with this picture, once somebody has uploaded
     /// them. `None` until [`Renderer::prepare_sketches`] is called, and `None`
     /// afterwards too when the document had nothing to draw: a picture with no
@@ -4366,6 +4385,21 @@ mod tests {
             offscreen_all, offscreen_hiding,
             "the gate compared two identical pictures"
         );
+
+        // A drag moves just one definition for the submitted frame. The
+        // following identity read must still address the undisplaced model.
+        renderer
+            .translate_draw(&prepared, 0, [18., 0., 0.])
+            .expect("shift");
+        let displaced = window_colour(&mut renderer, &prepared, &camera, &everything);
+        assert_ne!(displaced, offscreen_all);
+        assert_eq!(
+            window_colour(&mut renderer, &prepared, &camera, &hiding),
+            offscreen_hiding
+        );
+        renderer
+            .translate_draw(&prepared, 0, [0.; 3])
+            .expect("restore");
 
         // The picture being compared contains linework, so the comparisons
         // below are comparisons of a picture with lines in it rather than of

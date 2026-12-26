@@ -196,7 +196,11 @@ impl crate::sketch::Editor {
         let Some(source) = view.edit_source else {
             return;
         };
-        if region.is_empty() || (nav.shown_planes.is_empty() && !self.planes.active()) {
+        if region.is_empty()
+            || (nav.shown_planes.is_empty()
+                && !self.planes.active()
+                && self.placement.sketch_input().is_none())
+        {
             return;
         }
         let scale = ctx.pixels_per_point();
@@ -223,13 +227,14 @@ impl crate::sketch::Editor {
             }
             let active = !nav.picture
                 && nav.selected.is_some_and(|r| r.0 == id)
-                && !form.is_some_and(|f| f.history.blocked(id));
+                && !form.is_some_and(|f| f.history.blocked(id))
+                && !self.placement.blocked_plane(id);
             if let Some((line, label)) = canvas.plane(frame, source.object_name(id), active) {
                 self.planes.overlay.rims.push((id, line, label));
             }
         }
-        let Some(f) = form else { return };
-        if !self.preview.off
+        if let Some(f) = form
+            && !self.preview.off
             && let Ok(plane) = f.definition()
             && let Some(Ok(frame)) = f.frame(&plane)
         {
@@ -238,7 +243,14 @@ impl crate::sketch::Editor {
         let Some(drawings) = view.sketches else {
             return;
         };
-        if f.kind() == Kind::Face {
+        let (kind, history, selected) = if let Some(f) = form {
+            (f.kind(), &f.history, f.inputs)
+        } else if let Some((history, axis)) = self.placement.sketch_input() {
+            (Kind::Edge, history, [axis, None, None])
+        } else {
+            return;
+        };
+        if kind == Kind::Face {
             return;
         }
         for &sketch in &source.built_sketches {
@@ -247,7 +259,7 @@ impl crate::sketch::Editor {
             };
             let plane = drawing.plane();
             for c in drawing.curves() {
-                if f.kind() == Kind::Vertex {
+                if kind == Kind::Vertex {
                     let curve = SketchCurve {
                         id: c.id(),
                         geometry: c.geometry().clone(),
@@ -291,16 +303,16 @@ impl crate::sketch::Editor {
             .and_then(|p| {
                 self.planes
                     .overlay
-                    .sketch_at(((p - origin) * scale).to_pos2(), f.kind())
+                    .sketch_at(((p - origin) * scale).to_pos2(), kind)
             });
         for (r, line) in &self.planes.overlay.strokes {
             let (Ref::Curve { sketch, .. } | Ref::Point { sketch, .. }) = r else {
                 continue;
             };
-            if f.history.blocked(*sketch) {
+            if history.blocked(*sketch) {
                 continue;
             }
-            let selected = f.inputs.contains(&Some(*r));
+            let selected = selected.contains(&Some(*r));
             let highlighted = hot == Some(*r);
             let color = if highlighted { ACTIVE } else { BLUE };
             if let [at] = line.as_slice() {
