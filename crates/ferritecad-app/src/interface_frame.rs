@@ -141,6 +141,12 @@ pub(super) fn layout(
                 .sketch
                 .sweeps
                 .paint(ui.ctx(), input.camera(), region);
+            if !view.sections.sketch.viewport.active()
+                && let Some((_, nav)) = &view.sections.model
+                && let Some(m) = &nav.dimension
+            {
+                crate::dimension::paint(ui.ctx(), input.camera(), region, m);
+            }
             axes::paint(ui.ctx(), input.camera(), region);
             view.sections
                 .sketch

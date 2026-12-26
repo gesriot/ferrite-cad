@@ -278,6 +278,24 @@ impl ModelNaming {
                 }
                 ObjectPayload::Draft(_) => NamingOperation::Draft,
                 ObjectPayload::Shell(_) => NamingOperation::Shell,
+                ObjectPayload::SplitBody(s) => {
+                    let plane = match s.plane {
+                        ferritecad_document::DatumReference::Plane { object } => object,
+                        ferritecad_document::DatumReference::Model { result, .. } => result,
+                        _ => return Err(CadError::input("Split needs a plane or a face")),
+                    };
+                    self.planes.insert(object.id, plane);
+                    NamingOperation::Split
+                }
+                ObjectPayload::MoveBody(_) => NamingOperation::Move,
+                ObjectPayload::CopyBody(copy) => {
+                    if !object.suppressed
+                        && let Some(shown) = copy.source.result(objects)
+                    {
+                        self.tool_sources.insert(object.id, vec![shown]);
+                    }
+                    NamingOperation::Move
+                }
                 ObjectPayload::Combine(c) => {
                     if !object.suppressed {
                         self.tool_sources.insert(
@@ -576,7 +594,10 @@ impl ModelNaming {
                 Derivation::Instance(owner, index, _) => {
                     *owner == producer
                         && *index > 0
-                        && self.pattern_counts.get(owner).is_some_and(|n| index < n)
+                        && (self.pattern_counts.get(owner).is_some_and(|n| index < n)
+                            || (*index == 1
+                                && self.operations.get(owner) == Some(&NamingOperation::Move)
+                                && self.tool_sources.contains_key(owner)))
                 }
                 Derivation::Curve(owner, curve, plane) => {
                     self.in_lineage(producer, *owner)
@@ -597,7 +618,8 @@ impl ModelNaming {
                 }
                 Derivation::Cap(owner, end, plane) => {
                     self.in_lineage(producer, *owner)
-                        && self.roots.contains_key(owner)
+                        && (self.roots.contains_key(owner)
+                            || self.operations.get(owner) == Some(&NamingOperation::Split))
                         && self.cap_plane(*owner, *end) == *plane
                 }
                 Derivation::Expression {
@@ -772,8 +794,31 @@ fn derive(
         model.outer_curves.get(&owner),
         model.pattern_counts.get(&owner).copied(),
     )?;
-    if operation == NamingOperation::KeepSolids {
-        return retain_names(topology, &history, inputs);
+    if matches!(
+        operation,
+        NamingOperation::KeepSolids | NamingOperation::Move
+    ) {
+        let mut kept = retain_names(topology, &history, inputs)?;
+        if operation == NamingOperation::Move && model.tool_sources.contains_key(&owner) {
+            // A copy and its original can meet again in a Combine. Qualify each
+            // surviving meaning, including ancestors of already divided faces.
+            let mut qualify = |parent| {
+                derivation::intern(
+                    &mut kept.derivations,
+                    &model.derivations,
+                    Derivation::Instance(owner, 1, parent),
+                )
+            };
+            for name in kept.entities.values_mut() {
+                *name = qualify(*name)?;
+            }
+            for map in [&mut kept.bindings, &mut kept.ancestry] {
+                for (name, members) in std::mem::take(map) {
+                    map.insert(qualify(name)?, members);
+                }
+            }
+        }
+        return Ok(kept);
     }
     let mut derivations = Derivations::new();
     for source in inputs {
@@ -1140,7 +1185,11 @@ fn validate_history(
                 .flatten()
         })
         .collect();
-    if caps.len() > 2 || !history.cap_boundaries.is_empty() {
+    if history.operation == Some(NamingOperation::Split) {
+        if inputs.len() != 1 || caps.is_empty() || !history.cap_boundaries.is_empty() {
+            return Err(bad());
+        }
+    } else if caps.len() > 2 || !history.cap_boundaries.is_empty() {
         let outer = outer_curves.ok_or_else(bad)?;
         if !inputs.is_empty() {
             return Err(bad());
@@ -1208,6 +1257,13 @@ fn validate_history(
                     .or_default()
                     .entry(*relation)
                     .or_default() += 1;
+            }
+        } else if history.operation == Some(NamingOperation::Split) {
+            if !matches!(input, NamingInput::Cap { .. })
+                || *relation != NamingRelation::Generated
+                || !output.is_some_and(|o| o.kind() == SubShapeKind::Face)
+            {
+                return Err(bad());
             }
         } else if matches!(input, NamingInput::Hole { .. }) {
             if history.operation != Some(NamingOperation::Hole)

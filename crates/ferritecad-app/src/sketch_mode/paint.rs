@@ -72,6 +72,8 @@ impl Editor {
                 }
             }
             let rgb = if self.offset_tool.selected.contains(&curve.id)
+                || self.mirror.selected.contains(&curve.id)
+                || self.corners.first == Some(curve.id)
                 || draft
                     .state
                     .selected
@@ -107,6 +109,27 @@ impl Editor {
                 }
             }
             paint(points, colour(rgb), width);
+        }
+        if self.mirror.axis
+            && let Some(Selection::Curve(axis)) = self.hovered
+            && !self.mirror.selected.contains(&axis)
+            && let Some(line) = draft.state.curves.iter().find(|c| c.id == axis)
+            && let Some(reflect) = line
+                .geometry
+                .reflection(ferritecad_types::Tolerance::DEFAULT_LINEAR)
+        {
+            for c in draft
+                .state
+                .curves
+                .iter()
+                .filter(|c| self.mirror.selected.contains(&c.id))
+            {
+                let points = geometry::samples(&draft.state, c)
+                    .into_iter()
+                    .filter_map(|p| geometry::screen(camera, plane, reflect(p)))
+                    .collect();
+                paint(points, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
+            }
         }
         for curve in self.offset_tool.preview() {
             draw(curve, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
@@ -235,10 +258,7 @@ impl Editor {
         }
         // The form may already fill the available height. Keep the cut report
         // over the drawing, clear of the pointer and independent of scrolling.
-        if matches!(
-            draft.tool,
-            super::Tool::Trim | super::Tool::Extend | super::Tool::Offset
-        ) {
+        if draft.tool.curve_tool() {
             let label = if draft.message.is_empty() {
                 &self.status
             } else {

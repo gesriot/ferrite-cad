@@ -65,15 +65,18 @@ struct VertexOut {
     // that varies across it. Every vertex of a triangle carries the same
     // value, which the packer checks, so no interpolation could be right.
     @location(1) @interpolate(flat) face: u32,
+    @location(2) @interpolate(flat) placement: u32,
 };
 
 @vertex
 fn vertex_main(
+    @builtin(instance_index) placement: u32,
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) face: u32,
 ) -> VertexOut {
     var out: VertexOut;
+    out.placement = placement;
     out.face = select(0u, draw.face_base + face, face != 0u);
     let world = draw.transform * vec4<f32>(position, 1.0);
     out.clip = globals.view_projection * world;
@@ -472,7 +475,8 @@ fn fragment_reset() -> @location(0) vec4<u32> {
 // Channel masks keep all four answers even where primitives overlap.
 @fragment
 fn pointer_model(in: VertexOut) -> @location(0) vec4<u32> {
-    return vec4(draw.pick, in.face, 0u, 0u);
+    // The patch can recover both the draw and its definition from one word.
+    return vec4(in.placement + 1u, in.face, 0u, 0u);
 }
 
 @fragment

@@ -33,6 +33,9 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             EditChange::AddCurve { sketch, .. }
             | EditChange::TrimCurve { sketch, .. }
             | EditChange::ExtendCurve { sketch, .. }
+            | EditChange::FilletCorner { sketch, .. }
+            | EditChange::ChamferCorner { sketch, .. }
+            | EditChange::MirrorCurves { sketch, .. }
             | EditChange::OffsetCurves { sketch, .. }
             | EditChange::RemoveCurve { sketch, .. }
             | EditChange::SetConstruction { sketch, .. }
@@ -47,6 +50,9 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetSuppressed { .. }
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
+            | EditChange::SetSplit { .. }
+            | EditChange::SetMotion { .. }
+            | EditChange::SetCopySource { .. }
             | EditChange::SetCombineTools { .. }
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
@@ -206,6 +212,9 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetSuppressed { .. }
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
+            | EditChange::SetSplit { .. }
+            | EditChange::SetMotion { .. }
+            | EditChange::SetCopySource { .. }
             | EditChange::SetCombineTools { .. }
             | EditChange::SetKeepTools { .. }
             | EditChange::SetKeepSelection { .. }
@@ -244,6 +253,9 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::AddCurve { .. }
             | EditChange::TrimCurve { .. }
             | EditChange::ExtendCurve { .. }
+            | EditChange::FilletCorner { .. }
+            | EditChange::ChamferCorner { .. }
+            | EditChange::MirrorCurves { .. }
             | EditChange::OffsetCurves { .. }
             | EditChange::RemoveCurve { .. }
             | EditChange::SetConstruction { .. }
@@ -338,6 +350,9 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetSuppressed { .. }
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
+                    | EditChange::SetSplit { .. }
+                    | EditChange::SetMotion { .. }
+                    | EditChange::SetCopySource { .. }
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
@@ -376,6 +391,9 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::AddCurve { .. }
                     | EditChange::TrimCurve { .. }
                     | EditChange::ExtendCurve { .. }
+                    | EditChange::FilletCorner { .. }
+                    | EditChange::ChamferCorner { .. }
+                    | EditChange::MirrorCurves { .. }
                     | EditChange::OffsetCurves { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. }
@@ -438,6 +456,9 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetSuppressed { .. }
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
+                    | EditChange::SetSplit { .. }
+                    | EditChange::SetMotion { .. }
+                    | EditChange::SetCopySource { .. }
                     | EditChange::SetCombineTools { .. }
                     | EditChange::SetKeepTools { .. }
                     | EditChange::SetKeepSelection { .. }
@@ -476,6 +497,9 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::AddCurve { .. }
                     | EditChange::TrimCurve { .. }
                     | EditChange::ExtendCurve { .. }
+                    | EditChange::FilletCorner { .. }
+                    | EditChange::ChamferCorner { .. }
+                    | EditChange::MirrorCurves { .. }
                     | EditChange::OffsetCurves { .. }
                     | EditChange::RemoveCurve { .. }
                     | EditChange::SetConstruction { .. }

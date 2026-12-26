@@ -691,10 +691,18 @@ fn open_drawing() -> Result<()> {
 }
 
 #[test]
-fn nested_contour() -> Result<()> {
+fn sweep_a_tube_from_a_nested_contour() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let from = dir.path().join("sketch.fcad");
+    let to = dir.path().join("tube.fcad");
     let mut shape = section("one")?;
     shape.curves.extend(circle(id(11), [10., 1.], 0.5)?.curves);
-    bad_sketch(shape, "has an inner contour")
+    base(&from, Unit::Millimeter, "one", shape)?.close()?;
+    edit(&from, &to, &[sweep("one")?], 0);
+    volume(&to, SQUARE - 20. * PI * PI * 0.25)
 }
 
 #[test]

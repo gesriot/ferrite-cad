@@ -154,6 +154,25 @@ The JSON [measurements](cli-json-v1.md#measurements) include body dimensions
 and properties of named faces, edges and vertices in document units. The
 window rebuilds during open and edit. This cold report is CLI-only.
 
+### Measure between two elements
+
+`ferritecad measure SOURCE FIRST SECOND [--json]`
+
+Run `ferritecad rebuild SOURCE --cold --json` and take two `reference`
+strings from `result.measurements`. Use a body, a named face, edge or
+vertex in its `entities`, or a STEP placement in `occurrences`. To select
+a part of a STEP placement, append `:face:1`, `:edge:1` or `:vertex:1`
+for the first partition of that kind. These numbers start at one and
+apply only to the current reading of the source.
+
+The command reports the shortest distance, two closest points and the
+change in X, Y and Z from the first to the second, in document units.
+For two holes it also reports their axis spacing. For two planes it
+reports their separation or the smaller angle between them. See
+[reading rules](decisions/0045-measure-between.md) and
+[JSON fields](cli-json-v1.md#measurements). The command reads the
+document without saving or updating its cache.
+
 ### Print topology
 
 `ferritecad print-topology SOURCE`

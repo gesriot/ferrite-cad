@@ -37,7 +37,7 @@ mod handle;
 mod identity;
 mod kernel;
 mod measurement;
-pub use measurement::{AnalyticEdge, CircularSpan, Measurement};
+pub use measurement::{AnalyticEdge, Between, CircularSpan, LocatedElement, Measurement, Relation};
 mod naming;
 mod profile;
 mod refusal;
@@ -50,7 +50,7 @@ pub use context::{CancelToken, OperationContext, ProgressSink};
 pub use handle::{FaceSurface, SessionId, ShapeHandle, SubShapeHandle, SubShapeKind};
 pub use identity::KernelIdentity;
 pub use kernel::{
-    ARCHIVE_RELATIVE_TOLERANCE, GeometryKernel, StepModel, archive_error_fraction,
+    ARCHIVE_RELATIVE_TOLERANCE, GeometryKernel, SplitSide, StepModel, archive_error_fraction,
     boolean_cache_key, extrude_cache_key, revolve_cache_key, tessellation_cache_key,
 };
 pub use profile::{

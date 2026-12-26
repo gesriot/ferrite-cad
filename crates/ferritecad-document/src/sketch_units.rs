@@ -33,6 +33,10 @@ impl SketchUnits {
         self.length
     }
 
+    pub fn angle_unit(self) -> Unit {
+        self.angle
+    }
+
     pub fn length(self, mm: f64) -> String {
         format!(
             "{} {}",

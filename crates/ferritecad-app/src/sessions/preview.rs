@@ -96,6 +96,13 @@ impl Sessions {
         Some(address)
     }
 
+    pub(crate) fn displayed_trial(&self) -> Option<&LoadedScene> {
+        match &self.trial.as_ref()?.phase {
+            Phase::Ready(step) => step.scene(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn preview_feedback(&self) -> Feedback {
         let Some(trial) = &self.trial else {
             return Feedback::Idle;

@@ -10,6 +10,17 @@ use crate::request::{
 };
 use crate::result::{ArchiveSlot, BrepBlob, Mesh, OperationResult};
 
+/// Which material to retain relative to a directed cutting plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitSide {
+    /// Keep both results, each with its own cut faces.
+    Both,
+    /// Retain material in the direction of the normal.
+    Positive,
+    /// Retain material opposite the normal.
+    Negative,
+}
+
 /// Relative precision of measurements after a shape archive round trip. OCCT calls
 /// `gp_Trsf::SetValues` when reading locations and can change signed zero in plane axes.
 /// In a 220-degree revolve the restored volume differed by one `f64` step.
@@ -103,6 +114,21 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Split by an infinite plane. A touch alone leaves no cut to name.
+    fn split(
+        &mut self,
+        target: ShapeHandle,
+        plane: &crate::SketchPlane,
+        side: SplitSide,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let _ = (target, plane, side);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot split a body",
+        ))
+    }
+
     /// Keep the union selected by face families. Empty witnesses means All.
     /// Each family must belong to exactly one solid. Only Kept/Deleted history
     /// is permitted; solid ordinals never leave this call.
@@ -178,6 +204,17 @@ pub trait GeometryKernel {
         let _ = (shape, entity);
         Err(ferritecad_types::CadError::unsupported(
             "this kernel does not report geometric measurements",
+        ))
+    }
+
+    /// Shortest distance in millimetres on the placed, bounded geometry.
+    fn measure_between(
+        &mut self,
+        _elements: [crate::LocatedElement; 2],
+        _context: &OperationContext,
+    ) -> Result<crate::Between> {
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot measure between elements",
         ))
     }
 

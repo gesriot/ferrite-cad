@@ -824,9 +824,11 @@ impl crate::App {
         if (planes || combining) && (context || !can_pick) {
             return;
         }
-        if (live.preview.is_some() || live.feature_input.active())
-            && (context || (!combining && !planes && self.creates.sketch.picker().is_none()))
-        {
+        // A plane form uses Shift to prefer sketch geometry over a model edge.
+        let picking = planes || combining || self.creates.sketch.picker().is_some();
+        let input = live.feature_input.active();
+        let measuring = !context && !picking && !input;
+        if (context && (live.preview.is_some() || input)) || (input && !picking) {
             return;
         }
         // Rounded rather than truncated, and refused outside the picture: a
@@ -838,7 +840,39 @@ impl crate::App {
         ) else {
             return;
         };
-        let hit = match Self::hit_at(live, &self.input, x as f32, y as f32) {
+        let shift = self.modifiers.shift_key();
+        if measuring && let Some((picture, visibility)) = &live.preview {
+            // During calculation the previous image can still be on screen.
+            // Only an installed, matching candidate has geometry to ask.
+            let Some(scene) = self.sessions.displayed_trial() else {
+                return;
+            };
+            let Ok((hit, draw)) = live.renderer.placed_hit(
+                picture,
+                self.input.camera(),
+                visibility,
+                x,
+                y,
+                live.egui.pixels_per_point(),
+            ) else {
+                return;
+            };
+            let target = crate::dimension::target(
+                hit,
+                draw,
+                picture.snapshot(),
+                &scene.catalogue,
+                &scene.faces,
+                &scene.edges,
+                &scene.vertices,
+            );
+            let nav = self.tabs.model_navigation(self.sessions.tab());
+            self.sessions.measure_pick(target, shift, nav);
+            nav.picture = true;
+            self.input.request_redraw();
+            return;
+        }
+        let (hit, draw) = match Self::sample_at(live, &self.input, x as f32, y as f32) {
             Ok(hit) => hit,
             // A failed pick chooses nothing and changes nothing. The model is
             // still on screen and still correct; the click simply went
@@ -860,6 +894,9 @@ impl crate::App {
             )
         {
             if idle {
+                self.tabs
+                    .model_navigation(self.sessions.tab())
+                    .clear_measurement = true;
                 live.scene.selection = ferritecad_scene::Selection::Nothing;
             }
             self.input.request_redraw();
@@ -898,6 +935,21 @@ impl crate::App {
             return;
         }
         let snapshot = live.scene.prepared.snapshot();
+        let target = crate::dimension::target(
+            hit,
+            draw,
+            snapshot,
+            &live.scene.catalogue,
+            &live.scene.faces,
+            &live.scene.edges,
+            &live.scene.vertices,
+        );
+        let nav = self.tabs.model_navigation(self.sessions.tab());
+        if self.sessions.measure_pick(target, measuring && shift, nav) {
+            nav.picture = true;
+            self.input.request_redraw();
+            return;
+        }
         live.scene.selection = crate::selection_at(
             hit,
             snapshot,

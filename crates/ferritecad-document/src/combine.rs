@@ -69,7 +69,10 @@ pub fn consumed_bodies(objects: &[ObjectRecord]) -> BTreeSet<ObjectId> {
 pub(crate) fn check<'a>(
     rows: impl Iterator<Item = (ObjectId, Option<&'a str>, &'a P)> + Clone,
 ) -> Result<()> {
-    if !rows.clone().any(|(_, _, p)| matches!(p, P::Combine(_))) {
+    if !rows
+        .clone()
+        .any(|(_, _, p)| matches!(p, P::Combine(_) | P::CopyBody(_)))
+    {
         return Ok(());
     }
     let labels = crate::ObjectLabels::from_rows(rows.clone());
@@ -142,8 +145,16 @@ pub(crate) fn check<'a>(
                 if labels.is_empty() {
                     return "The feature graph contains a cycle".into();
                 }
+                let kind = if path[start..]
+                    .iter()
+                    .any(|id| matches!(rows[id], P::CopyBody(_)))
+                {
+                    "Copy"
+                } else {
+                    "Combine"
+                };
                 return format!(
-                    "Combine would create a dependency cycle through {}",
+                    "{kind} would create a dependency cycle through {}",
                     labels.join(" → ")
                 );
             }

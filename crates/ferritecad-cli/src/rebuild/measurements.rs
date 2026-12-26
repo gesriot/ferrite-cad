@@ -72,12 +72,31 @@ pub(super) fn bodies(
                     entity: Some((feature, name.kind, name.digest)),
                 };
                 entities.push(json!({
+                    "reference":format!("{}:{}:{}:{}",name.kind.as_str(),o.id,feature,name.digest),
                     "feature_id":feature, "kind":name.kind.as_str(),"digest":name.digest,
+                    "producer":built.topology().producer(&name.digest),
                     "properties":values(built,kernel,target,unit),
                 }));
             }
         }
-        bodies.push(json!({"body_id":o.id,"properties":properties,"entities":entities}));
+        bodies.push(json!({"reference":format!("body:{}",o.id),"body_id":o.id,"properties":properties,"entities":entities}));
     }
-    json!({"length_unit":unit.symbol(),"bodies":bodies})
+    let mut occurrences = Vec::new();
+    for o in objects {
+        if let ObjectPayload::ImportedStep(step) = &o.payload {
+            let parents: std::collections::BTreeSet<_> = step
+                .scene
+                .instances
+                .iter()
+                .filter_map(|i| i.parent)
+                .collect();
+            for (n, instance) in step.scene.instances.iter().enumerate() {
+                if !parents.contains(&(n as u32)) {
+                    occurrences.push(json!({"reference":format!("step:{}",instance.occurrence),
+                        "definition":instance.definition,"name":instance.name}));
+                }
+            }
+        }
+    }
+    json!({"length_unit":unit.symbol(),"bodies":bodies,"occurrences":occurrences})
 }

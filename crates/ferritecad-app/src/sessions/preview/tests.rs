@@ -381,3 +381,67 @@ fn preview_cut_cancel() -> ferritecad_types::Result<()> {
     cancel_using(&mut w, &mut ui, "Cancel");
     Ok(())
 }
+
+#[test]
+fn measurement_follows_the_displayed_preview_and_cancel() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("plate.fcad");
+    plate(&path, 10.);
+    let mut w = open(&path, Drawn::Native);
+    let picture = ready(&mut w, 16.);
+    let scene = w.sessions.displayed_trial().expect("trial");
+    let ferritecad_scene::SceneItem::Body(body) = scene.catalogue[0].item else {
+        panic!("body")
+    };
+    let next = height(&w, 17.);
+    let picks = (0..picture.face_count())
+        .filter_map(|n| {
+            let face = picture.face_of(0, n)?;
+            let (lo, hi) = picture.bounds_of_face(face)?;
+            if hi[2] - lo[2] > 1e-6 {
+                return None;
+            }
+            let name = scene.faces.of(face, &picture).first()?;
+            Some(ferritecad_scene::ElementRef::Native(
+                ferritecad_eval::MeasureTarget {
+                    body,
+                    entity: Some((name.feature, name.kind, name.digest)),
+                },
+            ))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(picks.len(), 2);
+    let nav = w.tabs.model_navigation(w.sessions.tab());
+    nav.picture = true;
+    w.sessions.measure_pick(Some(picks[0]), false, nav);
+    assert!(w.sessions.measure_pick(Some(picks[1]), true, nav));
+    let ctx = egui::Context::default();
+    for expected in ["16 mm", "10 mm"] {
+        for _ in 0..2000 {
+            w.sessions.measure_selection(&w.scene, &picture, nav, &ctx);
+            if nav.dimension.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(nav.dimension.as_ref().expect("height").minimum, expected);
+        if expected == "16 mm" {
+            w.sessions.preview(
+                Some(Request {
+                    expected: next.expected,
+                    changes: next.changes.clone(),
+                }),
+                Instant::now(),
+                |_, _| panic!("debounce"),
+            );
+            w.sessions.measure_selection(&w.scene, &picture, nav, &ctx);
+            assert!(nav.dimension.is_none());
+            assert_eq!(nav.measurement_status.as_deref(), Some("Measuring…"));
+        }
+        w.sessions.cancel_preview();
+    }
+    Ok(())
+}

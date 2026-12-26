@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 //! One saved-object form, painting its disposable drawing over the viewport.
 mod constraint_panel;
+mod corners;
 mod curve_tools;
 mod draft;
 mod drag;
 mod geometry;
 mod integration;
 mod issues;
+mod mirror;
 mod offset;
 mod paint;
 mod point_line;
@@ -50,6 +52,8 @@ pub(crate) struct Editor {
     cursor: Option<Point2>,
     snapped: Option<Point2>,
     hovered: Option<Selection>,
+    corners: corners::Corners,
+    mirror: mirror::Mirror,
     offset_tool: offset::Tool,
     highlight: Option<ferritecad_document::SketchGeometry>,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
@@ -230,6 +234,8 @@ impl Editor {
     pub(crate) fn history(&mut self, undo: bool) {
         self.links.interrupt();
         self.offset_tool.reset();
+        self.corners.first = None;
+        self.mirror = Default::default();
         self.status.clear();
         self.highlight = None;
         if let Some(draft) = &mut self.draft {
@@ -285,13 +291,25 @@ impl Editor {
             self.status = geometry::EDGE_ON.into();
             return;
         };
-        if matches!(draft.tool, Tool::Trim | Tool::Extend | Tool::Offset) {
+        if draft.tool.curve_tool() {
             self.cursor = Some(point);
             self.snapped = None;
             self.snapping.held = None;
             self.hovered = None;
             self.status.clear();
-            if draft.tool == Tool::Offset {
+            if draft.tool == Tool::Mirror {
+                let pick = geometry::pick(&draft.state, camera, plane, at);
+                self.hovered = pick.map(Selection::Curve);
+                if click && let Err(reason) = self.mirror.click(draft, pick) {
+                    draft.message = reason;
+                }
+            } else if draft.tool.corner() {
+                match self.corners.point(draft, camera, plane, at, click) {
+                    Ok(span) => self.highlight = span,
+                    Err(reason) if click => draft.message = reason,
+                    Err(reason) => self.status = reason,
+                }
+            } else if draft.tool == Tool::Offset {
                 let pick = if self.offset_tool.picking() {
                     geometry::pick(&draft.state, camera, plane, at)
                 } else {
@@ -357,7 +375,7 @@ impl Editor {
 
     pub(crate) fn clear_pointer(&mut self) {
         self.offset_tool.clear_preview();
-        if self.draft.as_ref().is_some_and(|d| d.tool == Tool::Offset) {
+        if self.draft.as_ref().is_some_and(|d| d.tool.curve_tool()) {
             self.status.clear();
         }
         self.highlight = None;
@@ -392,6 +410,9 @@ impl Editor {
         // Keep two tool rows even with a redundant dimension shown at 768 pt.
         ui.horizontal(|ui| {
             ui.heading("Sketch drawing");
+            ui.add_enabled_ui(panel_enabled, |ui| {
+                ui.selectable_value(&mut draft.tool, Tool::Select, Tool::Select.label());
+            });
             if ui
                 .add_enabled(
                     panel_enabled,
@@ -416,24 +437,25 @@ impl Editor {
             }
             ui.horizontal_wrapped(|ui| {
                 // Keep the tool rows and the selected rule's details visible at 768 pt.
-                ui.spacing_mut().item_spacing.x = 4.;
-                ui.spacing_mut().button_padding.x = 2.;
+                ui.style_mut().override_font_id = Some(egui::FontId::proportional(12.));
+                ui.spacing_mut().item_spacing.x = 2.;
+                ui.spacing_mut().button_padding.x = 1.;
                 for tool in [
-                    Tool::Select,
                     Tool::Line,
                     Tool::Circle,
-                    Tool::Point,
                     Tool::Rectangle,
                     Tool::Spline,
                     Tool::ThreePointArc,
                     Tool::CenterArc,
+                    Tool::Point,
                     Tool::Trim,
                     Tool::Extend,
                     Tool::Offset,
+                    Tool::Fillet,
+                    Tool::Chamfer,
+                    Tool::Mirror,
                 ] {
-                    if matches!(tool, Tool::Trim | Tool::Extend | Tool::Offset)
-                        && draft.selected_spline()
-                    {
+                    if tool != Tool::Mirror && tool.curve_tool() && draft.selected_spline() {
                         ui.add_enabled(false, egui::Button::selectable(false, tool.label()))
                             .on_disabled_hover_text(format!(
                                 "{} cannot use a spline. Clear the selection to edit other curves.",
@@ -456,8 +478,13 @@ impl Editor {
                 self.cursor = None;
                 self.highlight = None;
                 self.offset_tool.reset();
+                self.corners.first = None;
+                self.mirror = Default::default();
                 self.status.clear();
-                if matches!(draft.tool, Tool::Offset | Tool::Spline) {
+                if draft.tool == Tool::Mirror {
+                    self.mirror.start(draft);
+                }
+                if draft.tool.corner() || matches!(draft.tool, Tool::Offset | Tool::Spline) {
                     draft.state.selected.clear();
                 }
                 draft.pending = None;
@@ -491,6 +518,14 @@ impl Editor {
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);
                 draft.pending.is_some()
+            } else if draft.tool == Tool::Mirror {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                self.mirror.panel(ui)
+            } else if draft.tool.corner() {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                self.corners.panel(ui, draft)
             } else if draft.tool == Tool::Offset {
                 self.rectangle_fields = None;
                 self.value_field = None;
@@ -563,6 +598,8 @@ impl Editor {
                     .clicked()
                 {
                     self.offset_tool.reset();
+                    self.corners.first = None;
+                    self.mirror = Default::default();
                     self.links.interrupt();
                     draft.delete();
                 }
@@ -585,6 +622,8 @@ impl Editor {
                         .clicked()
                 {
                     self.offset_tool.reset();
+                    self.corners.first = None;
+                    self.mirror = Default::default();
                     draft.toggle();
                 }
                 if ui
@@ -595,6 +634,8 @@ impl Editor {
                     .clicked()
                 {
                     self.offset_tool.reset();
+                    self.corners.first = None;
+                    self.mirror = Default::default();
                     self.status.clear();
                     self.links.interrupt();
                     draft.history(true);
@@ -608,6 +649,8 @@ impl Editor {
                     .clicked()
                 {
                     self.offset_tool.reset();
+                    self.corners.first = None;
+                    self.mirror = Default::default();
                     self.status.clear();
                     self.links.interrupt();
                     draft.history(false);
@@ -617,8 +660,15 @@ impl Editor {
             if panel_enabled && !ui.ctx().egui_wants_keyboard_input() {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                     self.highlight = None;
-                    if draft.tool == Tool::Offset && !self.offset_tool.picking() {
+                    if draft.tool == Tool::Mirror && self.mirror.escape() {
+                        self.status.clear();
+                        draft.clear_message();
+                    } else if self.corners.first.is_some()
+                        || (draft.tool == Tool::Offset && !self.offset_tool.picking())
+                    {
                         self.offset_tool.reset();
+                        self.corners.first = None;
+                        self.mirror = Default::default();
                         self.status.clear();
                         draft.message.clear();
                     } else {
@@ -633,6 +683,8 @@ impl Editor {
                 {
                     self.highlight = None;
                     self.offset_tool.reset();
+                    self.corners.first = None;
+                    self.mirror = Default::default();
                     self.links.interrupt();
                     draft.delete();
                 }
@@ -700,7 +752,7 @@ impl Editor {
         if let Some(p) = self.cursor {
             ui.label(format!("{:.6}, {:.6} mm", p.x, p.y));
         }
-        if !matches!(draft.tool, Tool::Trim | Tool::Extend | Tool::Offset) {
+        if !draft.tool.curve_tool() {
             if let Some(message) = draft.other_message()
                 && (!linked || !message.is_empty())
             {

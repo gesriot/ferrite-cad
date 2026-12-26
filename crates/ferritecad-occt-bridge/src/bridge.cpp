@@ -13,6 +13,7 @@
 #include "step_identity.hpp"
 #include "step_document.hpp"
 #include "step_writer.hpp"
+#include "face_plane.hpp"
 #include "next_boundary.hpp"
 #include "spline_mesh.hpp"
 #include "mitres.hpp"
@@ -48,14 +49,17 @@
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <ElCLib.hxx>
 #include <gp_Lin.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Circ.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepAlgoAPI_Section.hxx>
 #include <GeomConvert_CurveToAnaCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
@@ -445,14 +449,17 @@ TopoDS_Shape split_for_measurement(ShapeUpgrade_ShapeDivide &divide, const TopoD
 TopoDS_Shape smooth_patches(const TopoDS_Shape &shape) {
   BRepBuilderAPI_Copy copy(shape, true, false);
   auto patches = copy.Shape();
-  // A closed meridian can share a seam with itself. Open it before
-  // splitting at knots or the divider can discard part of the revolution.
+  // Open shared seams before splitting at knots. Otherwise the divider
+  // can lose a patch on a revolution or mis-trim a doubly closed tube
+  // where the circular profile and periodic path both have a seam.
   for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
     TopLoc_Location location;
     auto surface = BRep_Tool::Surface(TopoDS::Face(it.Current()), location);
     if (auto trim = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface))
       surface = trim->BasisSurface();
-    if (!surface->IsKind(STANDARD_TYPE(Geom_SurfaceOfRevolution))) continue;
+    const bool tube = surface->IsKind(STANDARD_TYPE(Geom_BSplineSurface)) &&
+                      surface->IsUClosed() && surface->IsVClosed();
+    if (!tube && !surface->IsKind(STANDARD_TYPE(Geom_SurfaceOfRevolution))) continue;
     ShapeUpgrade_ShapeDivideClosed seams(patches);
     patches = split_for_measurement(seams, patches);
     break;
@@ -1179,6 +1186,8 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 
 }  // namespace
 
+#include "between.hpp"
+
 extern "C" {
 
 const char *fc_occt_version(void) noexcept { return OCC_VERSION_COMPLETE; }
@@ -1809,6 +1818,145 @@ FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t s
   });
 }
 
+FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,
+    const double *origin, const double *normal, int side, FcOcctCancelFn cancel,
+    void *cancel_context, uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !origin || !normal || side < -1 || side > 1 || !out_shape)
+      return FC_OCCT_INVALID_INPUT;
+    *out_shape = 0;
+    const auto found = session->shapes.find(target);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    auto &source = found->second;
+    const gp_Pnt point(origin[0], origin[1], origin[2]);
+    const gp_Dir axis(normal[0], normal[1], normal[2]);
+    const auto plane = BRepBuilderAPI_MakeFace(gp_Pln(point, axis)).Face();
+    TopTools_ListOfShape arguments, tools;
+    arguments.Append(source.shape);
+    tools.Append(plane);
+    BRepAlgoAPI_Splitter split;
+    split.SetArguments(arguments);
+    split.SetTools(tools);
+    split.SetNonDestructive(true);
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    split.Build(indicator->Start());
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!split.IsDone() || split.HasErrors()) {
+      write_error(error, "could not split the solid with the plane");
+      return FC_OCCT_KERNEL;
+    }
+
+    // The centre of mass of each resulting cell lies in its half-space,
+    // even for a hollow cell or a disconnected island off the cutting plane.
+    TopoDS_Compound halves[2];
+    BRep_Builder builder;
+    for (auto &half : halves) builder.MakeCompound(half);
+    for (TopExp_Explorer it(split.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+      GProp_GProps props;
+      BRepGProp::VolumeProperties(it.Current(), props);
+      const bool positive = gp_Vec(point, props.CentreOfMass()).Dot(gp_Vec(axis)) > 0.;
+      builder.Add(halves[positive], it.Current());
+    }
+    TopTools_IndexedMapOfShape members[2];
+    for (int i = 0; i < 2; ++i) TopExp::MapShapes(halves[i], members[i]);
+    // A coplanar touch also reports a modified tool face. Only a shared
+    // boundary of two cells separates material.
+    TopTools_IndexedMapOfShape caps;
+    for (const auto &face : split.Modified(plane)) {
+      if (face.ShapeType() == TopAbs_FACE && members[0].Contains(face) &&
+          members[1].Contains(face)) caps.Add(face);
+    }
+    if (caps.IsEmpty()) {
+      write_error(error, "the plane does not cut through the body");
+      return FC_OCCT_INVALID_INPUT;
+    }
+
+    // The splitter shares topology at the interface. Separate the positive
+    // side when keeping both so each part can own and name its own cut.
+    BRepBuilderAPI_Copy separate;
+    ShapeRecord result;
+    if (side == 0) {
+      separate.Perform(halves[1], false, false);
+      TopoDS_Compound both;
+      builder.MakeCompound(both);
+      builder.Add(both, halves[0]);
+      builder.Add(both, separate.Shape());
+      result.replace_shape(both);
+    } else {
+      result.replace_shape(halves[side > 0]);
+    }
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const auto status = checked_result(result, "Split", true, error);
+    if (status != FC_OCCT_OK) return status;
+    naming_inventory(source);
+    prepare_result(result, {source.shape}, [&] {
+      naming_inventory(result);
+      for (int cap = 1; cap <= caps.Extent(); ++cap) {
+        if (side <= 0) naming_link(result, 0, 0, 6, 2, caps(cap));
+        if (side >= 0) naming_link(result, 0, 1, 6, 2,
+            side == 0 ? separate.ModifiedShape(caps(cap)) : caps(cap));
+      }
+      for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+        const auto &sub = source.sub_shapes[i];
+        const auto kind = naming_kind(sub);
+        auto emit = [&](const TopoDS_Shape &piece, uint64_t relation) {
+          const bool lo = side <= 0 && members[0].Contains(piece);
+          const bool hi = side >= 0 && members[1].Contains(piece);
+          // An edge in the plane can survive on both copies of the cut.
+          if (lo && hi && relation == 0) relation = 1;
+          if (lo) naming_link(result, target, i, kind, relation, piece);
+          if (hi) naming_link(result, target, i, kind, relation,
+              side == 0 ? separate.ModifiedShape(piece) : piece);
+        };
+        const auto before = result.naming_history.size();
+        for (const auto &piece : split.Modified(sub)) emit(piece, 1);
+        if (before == result.naming_history.size()) emit(sub, 0);
+        if (before == result.naming_history.size()) naming_deleted(result, target, i, kind);
+        for (const auto &piece : split.Generated(sub)) emit(piece, 2);
+      }
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const uint64_t id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_transform(FcOcctSession *session, uint64_t target,
+    const double *m, uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !m || !out_shape) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(target);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    auto &source = found->second;
+    gp_Trsf motion;
+    motion.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                     m[8], m[9], m[10], m[11]);
+    // Always copy geometry, even for a pure translation. Later operations
+    // see ordinary model coordinates and cannot edit the source topology.
+    BRepBuilderAPI_Transform moved(source.shape, motion, true);
+    if (!moved.IsDone()) {
+      write_error(error, "could not transform the body");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord result;
+    result.replace_shape(moved.Shape());
+    prepare_result(result, {source.shape}, [&] {
+      naming_inventory(source);
+      naming_inventory(result);
+      for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+        const auto &sub = source.sub_shapes[i];
+        naming_link(result, target, i, naming_kind(sub), 0, moved.ModifiedShape(sub));
+      }
+    });
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_keep_solids(FcOcctSession *session, uint64_t target,
     const uint64_t *faces, const size_t *offsets, size_t family_count,
     size_t *owner_counts, uint64_t *out_shape, FcOcctError *error) noexcept {
@@ -1901,15 +2049,6 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
                        cancel, cancel_context, out_shape, out_error);
 }
 
-// A loft keeps its straight sides as splines. The curve stays inside the
-// hull of its poles, so poles on one line leave no other shape.
-static bool straight(const BRepAdaptor_Curve &curve) {
-  if (curve.GetType() == GeomAbs_Line) return true;
-  if (curve.GetType() != GeomAbs_BSplineCurve) return false;
-  double deviation;
-  return GeomConvert_CurveToAnaCurve::IsLinear(curve.BSpline()->Poles(), 1.e-9, deviation);
-}
-
 FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
     uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
@@ -1928,7 +2067,7 @@ FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
       circle.Axis().Direction().Coord(data[3], data[4], data[5]);
       data[6] = circle.Radius();
       data[7] = curve.LastParameter() - curve.FirstParameter();
-    } else if (straight(curve)) {
+    } else if (ferritecad::straight_line(curve)) {
       std::fill_n(data, 8, 0.);
     } else {
       write_error(error, "only straight and circular edges can be projected");
@@ -1990,7 +2129,7 @@ FcOcctStatus fc_occt_extrude_to_face(FcOcctSession *session, const FcOcctPlane *
         if (it.Current().IsSame(sub)) { face = TopoDS::Face(it.Current()); break; }
       if (face.IsNull()) return FC_OCCT_UNKNOWN_HANDLE;
       if (!i) first = face;
-      else if (BRepAdaptor_Surface(first).GetType() == GeomAbs_Plane) {
+      else if (ferritecad::face_plane(BRepAdaptor_Surface(first))) {
         double p[6];
         const auto status = fc_occt_support_plane(session, shape, ids, count,
                                                   linear, angular, p, error);
@@ -2010,6 +2149,11 @@ FcOcctStatus fc_occt_extrude_to_face(FcOcctSession *session, const FcOcctPlane *
     if (first.Orientation() != TopAbs_FORWARD && first.Orientation() != TopAbs_REVERSED)
       return FC_OCCT_INVALID_INPUT;
     Handle(Geom_Surface) surface = BRep_Tool::Surface(first);
+    // A planar spline has finite parameter bounds. Up to face uses the
+    // untrimmed support even beyond the original control net.
+    const BRepAdaptor_Surface basis(first);
+    if (basis.GetType() != GeomAbs_Plane)
+      if (const auto flat = ferritecad::face_plane(basis)) surface = new Geom_Plane(*flat);
     if (offset != 0.) {
       Handle(Geom_OffsetSurface) shifted = new Geom_OffsetSurface(surface,
           first.Orientation() == TopAbs_REVERSED ? -offset : offset);
@@ -2252,6 +2396,126 @@ FcOcctStatus fc_occt_loft(FcOcctSession *session, const FcOcctPlane *planes,
   });
 }
 
+// Keep the side faces and their boundary edges by identity. Each inner
+// wall has material on the other side. On an open path the two caps
+// share those same edges with all walls, including divided Loft rims.
+FcOcctStatus fc_occt_join_walls(FcOcctSession *session, const uint64_t *parts,
+    size_t count, int32_t closed, int32_t crossing, FcOcctCancelFn cancel, void *cancel_context,
+    uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !parts || count < 2 || !out_shape) return FC_OCCT_INVALID_INPUT;
+    BRep_Builder builder;
+    TopoDS_Solid solid;
+    builder.MakeSolid(solid);
+    TopoDS_Shell shell;
+    builder.MakeShell(shell);
+    TopoDS_Face caps[2];
+    std::vector<const ShapeRecord *> walls;
+    for (size_t i = 0; i < count; ++i) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+      const auto it = session->shapes.find(parts[2 * i]);
+      if (it == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+      const auto &part = it->second;
+      walls.push_back(&part);
+      TopoDS_Face ends[2];
+      for (size_t j = 0; j < part.naming_history.size(); j += 6) {
+        const auto *row = part.naming_history.data() + j;
+        if (row[2] == 6 && row[1] < 2 && row[3] == 2)
+          ends[row[1]] = TopoDS::Face(part.sub_shapes.at(row[4]));
+      }
+      TopoDS_Shell sides;
+      builder.MakeShell(sides);
+      for (TopExp_Explorer f(part.shape, TopAbs_FACE); f.More(); f.Next()) {
+        const auto face = TopoDS::Face(f.Current());
+        if (!closed && (face.IsSame(ends[0]) || face.IsSame(ends[1]))) {
+          // Use the outward occurrence, not the builder's history orientation.
+          const int end = face.IsSame(ends[1]);
+          if (!i) caps[end] = face;
+          else {
+            BRepBuilderAPI_MakeFace perforate(caps[end]);
+            auto wire = BRepTools::OuterWire(face);
+            wire.Reverse();
+            perforate.Add(wire);
+            if (!perforate.IsDone()) {
+              write_error(error, "could not add the inner wire to the end face");
+              return FC_OCCT_KERNEL;
+            }
+            caps[end] = perforate.Face();
+          }
+        } else {
+          builder.Add(sides, i ? face.Reversed() : f.Current());
+        }
+      }
+      if (!closed && (ends[0].IsNull() || ends[1].IsNull())) {
+        write_error(error, "a section wall is missing an end face");
+        return FC_OCCT_KERNEL;
+      }
+      if (closed) {
+        sides.Closed(true);
+        builder.Add(solid, sides);
+      } else {
+        // Disjoint end wires alone do not guarantee disjoint walls between
+        // sections. In particular two Loft holes can exchange places. Sweep
+        // and Helix carry one rigid section past a checked clearance, and on
+        // a long spring this search takes most of the time.
+        if (i && crossing) {
+          BRepAlgoAPI_Section common;
+          TopTools_ListOfShape arguments, tools;
+          arguments.Append(shell);
+          tools.Append(sides);
+          common.SetArguments(arguments);
+          common.SetTools(tools);
+          common.SetNonDestructive(true);
+          Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+          common.Build(indicator->Start());
+          if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+          if (!common.IsDone()) {
+            write_error(error, "could not check for intersections between section walls");
+            return FC_OCCT_KERNEL;
+          }
+          if (TopExp_Explorer(common.Shape(), TopAbs_VERTEX).More()) {
+            write_error(error, "the section walls intersect or touch, "
+                               "draw the holes in the same order in every sketch");
+            return FC_OCCT_KERNEL;
+          }
+        }
+        for (TopExp_Explorer f(sides, TopAbs_FACE); f.More(); f.Next())
+          builder.Add(shell, f.Current());
+      }
+    }
+    if (!closed) {
+      for (const auto &cap : caps) builder.Add(shell, cap);
+      shell.Closed(true);
+      builder.Add(solid, shell);
+    }
+
+    ShapeRecord result;
+    result.replace_shape(solid);
+    if (checked_result(result, "hollow section", true, error) != FC_OCCT_OK)
+      return FC_OCCT_KERNEL;
+    prepare_result(result, {}, [&] {
+      naming_inventory(result);
+      for (size_t i = 0; i < count; ++i) {
+        const auto &part = *walls[i];
+        for (size_t j = 0; j < part.naming_history.size(); j += 6) {
+          const auto *row = part.naming_history.data() + j;
+          if (row[2] == 6) continue;
+          const auto index = parts[2 * i + 1] + row[1];
+          if (row[3] == 3) naming_deleted(result, 0, index, row[2]);
+          else naming_link(result, 0, index, row[2], row[3], part.sub_shapes.at(row[4]));
+        }
+      }
+      if (!closed)
+        for (int end = 0; end < 2; ++end) naming_link(result, 0, end, 6, 2, caps[end]);
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,
     const FcOcctSegment *segments, size_t segment_count,
     const size_t *loop_segment_counts, size_t loop_count,
@@ -2280,7 +2544,7 @@ FcOcctStatus fc_occt_pattern_axis(FcOcctSession *session, uint64_t shape, uint64
     }
     BRepAdaptor_Curve curve(TopoDS::Edge(subs[edge]));
     gp_Ax1 line;
-    if (curve.GetType() == GeomAbs_Line) line = curve.Line().Position();
+    if (const auto straight = ferritecad::straight_line(curve)) line = *straight;
     else if (rotation && curve.GetType() == GeomAbs_Circle) line = curve.Circle().Axis();
     else {
       write_error(error, rotation ? "a pattern axis needs a straight or circular edge"
@@ -2642,6 +2906,86 @@ FcOcctStatus fc_occt_sub_shape_count(FcOcctSession *session, uint64_t shape,
   });
 }
 
+FcOcctStatus fc_occt_between(FcOcctSession *session, const FcOcctElement elements[2],
+                             FcOcctCancelFn cancel, void *context, FcOcctBetween *out,
+                             FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !elements || !out) return FC_OCCT_INVALID_INPUT;
+    *out = {};
+    std::vector<TopoDS_Shape> parts[2];
+    Support supports[2];
+    for (int i = 0; i < 2; ++i) {
+      if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+      const auto &e = elements[i];
+      const auto found = session->shapes.find(e.shape);
+      if (found == session->shapes.end()) {
+        write_error(error, "the measured shape is no longer available");
+        return FC_OCCT_UNKNOWN_HANDLE;
+      }
+      const auto &record = found->second;
+      TopoDS_Shape shape = record.shape;
+      if (e.kind != FC_OCCT_MEASURE_BODY) {
+        if (e.index >= record.sub_shapes.size() || (shape = record.sub_shapes[e.index]).IsNull() ||
+            !((e.kind == FC_OCCT_MEASURE_FACE && shape.ShapeType() == TopAbs_FACE) ||
+              (e.kind == FC_OCCT_MEASURE_EDGE && shape.ShapeType() == TopAbs_EDGE) ||
+              (e.kind == FC_OCCT_MEASURE_VERTEX && shape.ShapeType() == TopAbs_VERTEX))) {
+          write_error(error, "the measured part is missing or has the wrong kind");
+          return FC_OCCT_INVALID_INPUT;
+        }
+      }
+      const double *m = e.world;
+      gp_Trsf world;
+      world.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11]);
+      if (world.Form() != gp_Identity) shape = BRepBuilderAPI_Transform(shape, world).Shape();
+      if (e.kind != FC_OCCT_MEASURE_BODY) supports[i] = support_of(shape);
+      components(shape, parts[i]);
+      if (parts[i].empty()) {
+        write_error(error, "the measured element is empty");
+        return FC_OCCT_INVALID_INPUT;
+      }
+    }
+    if (supports[0].kind != Support::Other && supports[1].kind != Support::Other) {
+      Bnd_Box bounds;
+      for (const auto &side : parts)
+        for (const auto &part : side) BRepBndLib::Add(part, bounds, false);
+      relation_of(supports[0], supports[1], std::sqrt(bounds.SquareExtent()), *out);
+    }
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, context);
+    out->distance = std::numeric_limits<double>::infinity();
+    for (const auto &a : parts[0]) {
+      for (const auto &b : parts[1]) {
+        if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+        if (out->relation == FC_OCCT_PLANES) {
+          if (plane_witness(a, b, 0, indicator, *out) ||
+              plane_witness(b, a, 1, indicator, *out)) return FC_OCCT_OK;
+          if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+        }
+        BRepExtrema_DistShapeShape search;
+        search.SetDeflection(1.e-9);
+        search.LoadS1(a);
+        search.LoadS2(b);
+        const bool done = search.Perform(indicator->Start());
+        if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+        if (!done || search.NbSolution() == 0) {
+          write_error(error, "no closest points found on the selected geometry");
+          return FC_OCCT_KERNEL;
+        }
+        for (int n = 1; n <= search.NbSolution(); ++n) {
+          const auto &p = search.PointOnShape1(n);
+          const auto &q = search.PointOnShape2(n);
+          const double distance = p.Distance(q);
+          if (distance >= out->distance) continue;
+          out->distance = distance;
+          p.Coord(out->points[0][0], out->points[0][1], out->points[0][2]);
+          q.Coord(out->points[1][0], out->points[1][1], out->points[1][2]);
+          if (distance == 0) return FC_OCCT_OK;
+        }
+      }
+    }
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
                             int32_t kind, uint64_t index, FcOcctProperties *out,
                             FcOcctError *out_error) noexcept {
@@ -2718,8 +3062,8 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       out->area = props.Mass();
       const BRepAdaptor_Surface surface(TopoDS::Face(part));
       const char *label = "other";
-      switch (surface.GetType()) {
-      case GeomAbs_Plane: label = "plane"; break;
+      if (ferritecad::face_plane(surface)) label = "plane";
+      else switch (surface.GetType()) {
       case GeomAbs_Cylinder:
         label = "cylinder";
         out->radius = surface.Cylinder().Radius();
@@ -2800,10 +3144,8 @@ FcOcctStatus fc_occt_face_surface(FcOcctSession *session, uint64_t shape,
     // over, which is exactly the difference this call exists to report.
     const BRepAdaptor_Surface adaptor(TopoDS::Face(sub));
     *out_radius = 0.0;
-    switch (adaptor.GetType()) {
-    case GeomAbs_Plane:
-      *out_kind = FC_OCCT_SURFACE_PLANE;
-      break;
+    if (ferritecad::face_plane(adaptor)) *out_kind = FC_OCCT_SURFACE_PLANE;
+    else switch (adaptor.GetType()) {
     case GeomAbs_Cylinder:
       *out_kind = FC_OCCT_SURFACE_CYLINDER;
       *out_radius = adaptor.Cylinder().Radius();
@@ -2882,7 +3224,7 @@ FcOcctStatus fc_occt_face_plane(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_KERNEL;
     }
     const BRepAdaptor_Surface adaptor(planar);
-    const gp_Pln plane = adaptor.Plane();
+    const gp_Pln plane = ferritecad::face_plane(adaptor).value();
     GProp_GProps properties;
     BRepGProp::SurfaceProperties(planar, properties);
     // Face orientation is topological. Its centre of mass can lie in a hole
@@ -3816,6 +4158,31 @@ FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept
   });
 }
 
+// DraftAngle only accepts elementary supports. Its neighbouring faces
+// also take part in recomputing the intersections. Work on a topology copy
+// and keep the source indices for history, even on an unchanged edge.
+static const ShapeRecord &draft_input(const ShapeRecord &source, ShapeRecord &copy) {
+  std::vector<std::pair<TopoDS_Face, gp_Pln>> planes;
+  for (TopExp_Explorer it(source.shape, TopAbs_FACE); it.More(); it.Next()) {
+    const auto face = TopoDS::Face(it.Current());
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() == GeomAbs_Plane) continue;
+    if (const auto plane = ferritecad::face_plane(surface)) planes.emplace_back(face, *plane);
+  }
+  if (planes.empty()) return source;
+  BRepBuilderAPI_Copy duplicate(source.shape, false);
+  copy.replace_shape(duplicate.Shape());
+  for (const auto &sub : source.sub_shapes) copy.remember(duplicate.ModifiedShape(sub));
+  BRep_Builder builder;
+  for (const auto &[original, plane] : planes) {
+    const auto face = TopoDS::Face(duplicate.ModifiedShape(original));
+    builder.UpdateFace(face, new Geom_Plane(plane), TopLoc_Location(), BRep_Tool::Tolerance(face));
+    for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next())
+      BRepLib::BuildPCurveForEdgeOnPlane(TopoDS::Edge(e.Current()), face);
+  }
+  return copy;
+}
+
 FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
                            const uint64_t *faces, size_t count, const FcOcctPlane *plane,
                            int32_t reversed, double angle, FcOcctCancelFn cancel,
@@ -3840,11 +4207,13 @@ FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
     const gp_Dir normal(plane->normal[0], plane->normal[1], plane->normal[2]);
     const gp_Pln neutral(origin, normal);
     const gp_Dir pull = reversed ? normal.Reversed() : normal;
-    BRepOffsetAPI_DraftAngle maker(source.shape);
+    ShapeRecord copy;
+    const auto &input = draft_input(source, copy);
+    BRepOffsetAPI_DraftAngle maker(input.shape);
     auto failure = [&]() {
       const auto &problem = maker.ProblematicShape();
       if (!problem.IsNull() && problem.ShapeType() == TopAbs_FACE) {
-        const int index = source.sub_shape_ids.FindIndex(problem);
+        const int index = input.sub_shape_ids.FindIndex(problem);
         if (index > 0) *out_problem_face = static_cast<uint64_t>(index - 1);
       }
       const char *message = "the draft builder failed";
@@ -3860,11 +4229,11 @@ FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
     for (size_t i = 0; i < count; ++i) {
       if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
       const auto index = faces[i];
-      if (index >= source.sub_shapes.size() || source.sub_shapes[index].ShapeType() != TopAbs_FACE) {
+      if (index >= input.sub_shapes.size() || input.sub_shapes[index].ShapeType() != TopAbs_FACE) {
         write_error(out_error, "the selected handle is not a face of the input shape");
         return FC_OCCT_INVALID_INPUT;
       }
-      maker.Add(TopoDS::Face(source.sub_shapes[index]), pull, angle, neutral);
+      maker.Add(TopoDS::Face(input.sub_shapes[index]), pull, angle, neutral);
       if (!maker.AddDone()) return failure();
     }
     maker.Build();
@@ -3874,9 +4243,9 @@ FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
     result.replace_shape(maker.Shape());
     if (checked_result(result, "draft", true, out_error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
     const double removed = input_volume(source, session->input_integral) - result.properties->volume;
-    prepare_result(result, {source.shape}, [&] {
+    prepare_result(result, {input.shape}, [&] {
       naming_inventory(result);
-      naming_operation(result, maker, shape, source);
+      naming_operation(result, maker, shape, input);
     });
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
     const auto id = session->next_shape++;

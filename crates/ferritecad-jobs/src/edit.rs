@@ -145,6 +145,9 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
             EditChange::DetachProjection { .. }
                 | EditChange::TrimCurve { .. }
                 | EditChange::ExtendCurve { .. }
+                | EditChange::FilletCorner { .. }
+                | EditChange::ChamferCorner { .. }
+                | EditChange::MirrorCurves { .. }
                 | EditChange::OffsetCurves { .. }
         )
     }) {
@@ -164,14 +167,18 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
         }
     }
     let units = ferritecad_document::SketchUnits::from(document.meta());
-    let curve_edits =
-        document.write_changes_with_solver(changes, context.tolerance(), |id, sketch| {
+    let curve_edits = document.write_changes_with_solver(
+        changes,
+        context.tolerance(),
+        ferritecad_eval::solver_available(),
+        |id, sketch| {
             context.check_cancelled()?;
             Ok(
                 ferritecad_eval::solve_sketch_at(sketch, id, context.tolerance(), units)?
                     .map(|(drawing, report)| (drawing, report.degrees_of_freedom())),
             )
-        })?;
+        },
+    )?;
     let evaluating = phase(context, 0.4, 0.9);
     let mut checked = if let Some(evaluate) = run.evaluate.as_deref_mut() {
         let scene = evaluate(&document, kernel, &evaluating)?;

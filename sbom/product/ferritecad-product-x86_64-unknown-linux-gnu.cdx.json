@@ -304,14 +304,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "522c6b8919306feae668968f12a02d91efeb92a88520e43964bf1dfd508402f6"
+          "content": "0835780314f4a8fb83812977dac1b02f042a50fa90c9e3dae205e6bfb2baec5e"
         }
       ],
       "name": "shader.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "20651"
+          "value": "20864"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -8581,7 +8581,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:1d0cc0c1aa6908854bda42c107a233522fc0e313febbdbd18ea2c179cbc69a05"
+        "value": "sbom/native/native-assets-inventory.json@sha256:2840edbd167cfcffdb9e6495886ecadb87f5528b846ac81ef39559cfd39cb649"
       },
       {
         "name": "ferritecad:sbom:merged-from",

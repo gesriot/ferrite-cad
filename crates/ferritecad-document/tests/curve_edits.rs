@@ -248,6 +248,7 @@ fn trim_refusal_names_the_moving_curve_in_the_resulting_drawing() -> TestResult 
         .write_changes_with_solver(
             &[change],
             ferritecad_types::Tolerance::default(),
+            true,
             |_, sketch| {
                 if sketch.constraints.is_empty() {
                     return Ok(None);

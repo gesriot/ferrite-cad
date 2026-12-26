@@ -143,6 +143,48 @@ of the right side and set its rim at the top right corner. Trim the right
 side, then the left half of the circle. The three remaining sides and the
 outer semicircle now form a closed profile.
 
+## Fillet and Chamfer
+
+Choose **Fillet**, enter the **Radius** and move over a corner. Check the
+preview, then click. A new arc touches both shortened sides. Try a 60 × 40 mm
+rectangle and click all four corners at 5 mm. The dimensions still measure
+the full width and height. With PlaneGCS, the four arcs share **Fillet1**
+(or the next free name). Change it in **Parameters** after **Finish**.
+Different radii in this draft get separate parameters.
+
+Choose **Chamfer** for a straight cut. Enter **Distance** or enable **Two
+distances** and enter **Second** as well. Pick the first side, then the second
+to control which gets which distance. A single corner click uses drawing
+order. On an arc the distance is a straight chord from the old corner.
+
+Both tools accept lines and arcs meeting at their ends. At a branch, click
+the two sides away from the joint. **Esc** clears the first pick. A projected
+edge can locate the corner but must be detached before shortening it.
+Keep some length on both sides. A radius that consumes either side shows
+the limiting size. **Undo** restores one corner, including its rules.
+
+Without PlaneGCS the same picks change the coordinates of an unconstrained
+drawing. No rules or shared parameters are created.
+
+## Mirror
+
+Draw one side of the profile. Use a straight construction line for the axis
+if it should stay out of the solid. Choose **Mirror** and click curves to
+select or deselect them. Click **Choose axis** and move over a line to
+preview the other side in green. Click the line to make the copy. You can
+also select curves with **Select** and Shift before choosing **Mirror**.
+**Change selection** goes back to the curve picks.
+
+For example, draw half a flange with both open ends on the axis and two
+circles for holes. Select the three outer sides and the holes, leaving out
+the axis. Mirror them, then drag a hole centre with **Select**. With PlaneGCS
+the opposite hole follows. Fix the axis if it must stay still. Ends on the
+axis stay joined. Points already on it stay single. Construction geometry
+stays construction. **Undo** removes the entire copy in one step.
+
+Without PlaneGCS, Mirror reflects the coordinates once. Subsequent edits
+are independent. See [the CLI request](edit-transactions.md#mirror-sketch-curves).
+
 ## Offset
 
 Choose **Offset** and enter a positive **Distance** in millimetres. Click

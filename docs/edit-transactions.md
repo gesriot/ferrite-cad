@@ -22,7 +22,7 @@ has constraints. Use `rebuild --cold` to see what actually builds.
 ## Request and publication
 
 The envelope is `{"request_version":1,"changes":[...]}`. Every change has a `kind`.
-Explicit additions use caller-supplied UUIDv7 identities. Trim, extend and offset allocate
+Explicit additions use caller-supplied UUIDv7 identities. Curve tools allocate
 identities for their new pieces and constraints. A later
 change can use an object created earlier in the same request. All lengths and angles
 in a numeric request carry units; the model uses mm and rad internally.
@@ -131,6 +131,51 @@ before and after. Removed rules keep their original labels. Written curves
 use their labels after the operation. Both lists include IDs for subsequent
 edits. Undo restores the whole request in one step.
 
+### Round or bevel a corner
+
+Name two meeting ends on different lines or arcs. Both changes keep the
+side IDs. The first two entries below share one **new** length parameter.
+Omit `parameter` to give an arc its own numeric radius. For a chamfer,
+`distance` applies to `a` and `second` to `b`. Omit `second` to use
+the first distance on both sides. Use positive lengths with units.
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"fillet_corner","sketch":"<sketch>",
+   "a":{"curve":"<bottom>","at":"end"},"b":{"curve":"<right>","at":"start"},
+   "radius":{"value":5,"unit":"mm"},"parameter":"Fillet1"},
+  {"kind":"fillet_corner","sketch":"<sketch>",
+   "a":{"curve":"<right>","at":"end"},"b":{"curve":"<top>","at":"start"},
+   "radius":{"value":5,"unit":"mm"},"parameter":"Fillet1"},
+  {"kind":"chamfer_corner","sketch":"<sketch>",
+   "a":{"curve":"<top>","at":"end"},"b":{"curve":"<left>","at":"start"},
+   "distance":{"value":0.125,"unit":"in"},"second":{"value":2,"unit":"mm"}}
+]}
+```
+
+With PlaneGCS, dimensions follow the virtual vertex and the response lists
+any removed joint in `curve_edits`. Without it, only unconstrained drawings
+can be edited and the result has no rules or parameters.
+
+### Mirror sketch curves
+
+Supply one or more curve IDs from the drawing and a different straight
+line as the axis. The line can be a construction line or a projection.
+Copies follow drawing order and keep the source construction flags.
+Use `curve_edits` to find their new IDs, including construction guides.
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"mirror_curves","sketch":"<sketch>",
+   "curves":["<line>","<arc>","<circle>","<spline>"],"axis":"<axis line>"}
+]}
+```
+
+A point or line on the axis and a circle centred on it need no copy.
+At least one selected curve must produce a copy. PlaneGCS keeps the
+[reflected points linked](decisions/0047-sketch-corners-and-mirror.md).
+Without a solver, an unconstrained drawing gets coordinates only.
+
 ### Offset a chain
 
 Choose one connected set of lines and arcs, or one circle. Supply each
@@ -170,6 +215,8 @@ or change of shape during the solve rejects the request as a whole.
 | Edit | Inputs and result |
 | --- | --- |
 | [Extrude or Revolve](extrude-and-revolve.md#cli-edits) | `add_body` takes `object`, `feature_object`, optional names and a NewBody feature. `add_feature` adds to the Body's shown result. `set_regions` selects outer boundaries. Operation, direction, axis and end/extent changes retain the feature UUID. |
+| [Split bodies](split-bodies.md) | Append `split_body` to a Body. Change the cutting plane and side with `set_split`. |
+| [Move and copy](move-bodies.md) | Append `move_body` or begin a Body with `copy_body`. Replace placement with `set_motion` and relink a copy with `set_copy_source`. |
 | [Combine](combine-bodies.md) | Append a Boolean with Body IDs in `tools`. Use `set_combine_tools`, `set_operation` and `set_keep_tools` on its feature ID. |
 | [Sweep](sweep-path.md) | Move one `profile` along a `path`. Use `set_sweep_profile`, `set_sweep_path`, `set_reversed` and `set_operation`. |
 | [Helix](helix.md#edit-requests) | Sweep one `profile` about an `axis` with `pitch` and `turns`. Use `set_helix_axis`, `set_helix_handedness`, `set_reversed`, `set_operation` or `set_expression` on `helix_pitch` and `helix_turns`. |

@@ -29,6 +29,9 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetSuppressed { .. }
             | crate::EditChange::SetRollback { .. }
             | crate::EditChange::SetExpressionText { .. }
+            | crate::EditChange::SetSplit { .. }
+            | crate::EditChange::SetMotion { .. }
+            | crate::EditChange::SetCopySource { .. }
             | crate::EditChange::SetCombineTools { .. }
             | crate::EditChange::SetKeepTools { .. }
             | crate::EditChange::SetKeepSelection { .. }
@@ -67,6 +70,9 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::AddCurve { .. }
             | crate::EditChange::TrimCurve { .. }
             | crate::EditChange::ExtendCurve { .. }
+            | crate::EditChange::FilletCorner { .. }
+            | crate::EditChange::ChamferCorner { .. }
+            | crate::EditChange::MirrorCurves { .. }
             | crate::EditChange::OffsetCurves { .. }
             | crate::EditChange::RemoveCurve { .. }
             | crate::EditChange::SetConstruction { .. }

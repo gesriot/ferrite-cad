@@ -13,6 +13,19 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetSplit {
+        object: ObjectId,
+        plane: PlaneInput,
+        side: ferritecad_document::SplitSide,
+    },
+    SetMotion {
+        object: ObjectId,
+        motion: MotionInput,
+    },
+    SetCopySource {
+        object: ObjectId,
+        source: ferritecad_document::CopySource,
+    },
     SetCombineTools {
         object: ObjectId,
         tools: Vec<ObjectId>,
@@ -229,6 +242,25 @@ pub(super) enum Change {
         curve: StableEntityId,
         end: SketchPointSelector,
     },
+    FilletCorner {
+        sketch: ObjectId,
+        a: PointRef,
+        b: PointRef,
+        radius: Number,
+        parameter: Option<String>,
+    },
+    ChamferCorner {
+        sketch: ObjectId,
+        a: PointRef,
+        b: PointRef,
+        distance: Number,
+        second: Option<Number>,
+    },
+    MirrorCurves {
+        sketch: ObjectId,
+        curves: Vec<StableEntityId>,
+        axis: StableEntityId,
+    },
     OffsetCurves {
         sketch: ObjectId,
         curves: Vec<StableEntityId>,
@@ -272,6 +304,20 @@ impl Change {
         mut project: impl FnMut(ObjectId, ferritecad_document::Projection) -> Result<SketchGeometry>,
     ) -> Result<EditChange> {
         Ok(match self {
+            Self::SetSplit {
+                object,
+                plane,
+                side,
+            } => EditChange::SetSplit {
+                object,
+                plane: plane.read()?,
+                side,
+            },
+            Self::SetMotion { object, motion } => EditChange::SetMotion {
+                object,
+                motion: motion.read()?,
+            },
+            Self::SetCopySource { object, source } => EditChange::SetCopySource { object, source },
             Self::SetCombineTools { object, tools } => {
                 EditChange::SetCombineTools { object, tools }
             }
@@ -528,6 +574,41 @@ impl Change {
             Self::ExtendCurve { sketch, curve, end } => {
                 EditChange::ExtendCurve { sketch, curve, end }
             }
+            Self::FilletCorner {
+                sketch,
+                a,
+                b,
+                radius,
+                parameter,
+            } => EditChange::FilletCorner {
+                sketch,
+                a: a.into(),
+                b: b.into(),
+                radius: radius.base(Dimension::Length)?,
+                parameter,
+            },
+            Self::ChamferCorner {
+                sketch,
+                a,
+                b,
+                distance,
+                second,
+            } => EditChange::ChamferCorner {
+                sketch,
+                a: a.into(),
+                b: b.into(),
+                distance: distance.base(Dimension::Length)?,
+                second: second.map(|n| n.base(Dimension::Length)).transpose()?,
+            },
+            Self::MirrorCurves {
+                sketch,
+                curves,
+                axis,
+            } => EditChange::MirrorCurves {
+                sketch,
+                curves,
+                axis,
+            },
             Self::OffsetCurves {
                 sketch,
                 curves,
@@ -989,6 +1070,17 @@ impl End {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Feature {
+    SplitBody {
+        plane: PlaneInput,
+        side: ferritecad_document::SplitSide,
+    },
+    MoveBody {
+        motion: MotionInput,
+    },
+    CopyBody {
+        source: ferritecad_document::CopySource,
+        motion: MotionInput,
+    },
     Combine {
         tools: Vec<ObjectId>,
         operation: SolidOperation,
@@ -1084,6 +1176,17 @@ impl Feature {
     ) -> Result<ferritecad_document::FeatureAddition> {
         use ferritecad_document::FeatureAddition as F;
         Ok(match self {
+            Self::SplitBody { plane, side } => F::SplitBody {
+                plane: plane.read()?,
+                side,
+            },
+            Self::MoveBody { motion } => F::MoveBody {
+                motion: motion.read()?,
+            },
+            Self::CopyBody { source, motion } => F::CopyBody {
+                source,
+                motion: motion.read()?,
+            },
             Self::Combine {
                 tools,
                 operation,
@@ -1566,6 +1669,35 @@ impl PatternInput {
                 angle: angle.read(Dimension::Angle)?,
             },
             Self::Mirror { plane } => PatternTransform::Mirror { plane },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum MotionInput {
+    Translate { x: Measure, y: Measure, z: Measure },
+    Rotate { axis: PlaneInput, angle: Measure },
+    Align { from: PlaneInput, to: PlaneInput },
+}
+
+impl MotionInput {
+    fn read(self) -> Result<ferritecad_document::Motion> {
+        use ferritecad_document::Motion;
+        Ok(match self {
+            Self::Translate { x, y, z } => Motion::Translate {
+                x: x.read(Dimension::Length)?,
+                y: y.read(Dimension::Length)?,
+                z: z.read(Dimension::Length)?,
+            },
+            Self::Rotate { axis, angle } => Motion::Rotate {
+                axis: axis.read()?,
+                angle: angle.read(Dimension::Angle)?,
+            },
+            Self::Align { from, to } => Motion::Align {
+                from: from.read()?,
+                to: to.read()?,
+            },
         })
     }
 }

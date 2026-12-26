@@ -83,6 +83,19 @@ impl Document {
                         reference(edge);
                     }
                 }
+                ObjectPayload::MoveBody(crate::MoveBody { motion, .. })
+                | ObjectPayload::CopyBody(crate::CopyBody { motion, .. }) => {
+                    for (input, _) in motion.inputs() {
+                        if let crate::DatumReference::Model { entity, .. } = input {
+                            reference(&entity);
+                        }
+                    }
+                }
+                ObjectPayload::SplitBody(s) => {
+                    if let crate::DatumReference::Model { entity, .. } = &s.plane {
+                        reference(entity);
+                    }
+                }
                 ObjectPayload::Draft(d) => d.faces.iter().for_each(reference),
                 ObjectPayload::Shell(feature) => feature.faces.iter().for_each(reference),
                 ObjectPayload::KeepSolids(feature) => match &feature.selection {
@@ -102,6 +115,21 @@ impl Document {
                             CadError::input(format!("missing history feature {id}"))
                         })?;
                         next = feature.payload.previous_feature();
+                        if next.is_none() {
+                            // Removing the root empties the Body even if its row survives.
+                            let copies: Vec<_> = users
+                                .get(&row.id)
+                                .into_iter()
+                                .flatten()
+                                .copied()
+                                .filter(|d| {
+                                    let payload = &objects[d].payload;
+                                    matches!(payload, ObjectPayload::CopyBody(c)
+                                        if c.source == crate::CopySource::Body(row.id))
+                                })
+                                .collect();
+                            users.entry(id).or_default().extend(copies);
+                        }
                     }
                     users.entry(row.id).or_default().extend(chain);
                 }

@@ -48,7 +48,11 @@ impl Section {
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_vertex_buffer(1, mesh.faces.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(mesh.index_count..mesh.index_count + count, 0, 0..1);
+            pass.draw_indexed(
+                mesh.index_count..mesh.index_count + count,
+                0,
+                index as u32..index as u32 + 1,
+            );
         }
     }
 }

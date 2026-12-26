@@ -145,10 +145,10 @@
     },
     {
       "asset": {
-        "bytes": 20651,
+        "bytes": 20864,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/shader.wgsl",
-        "sha256": "522c6b8919306feae668968f12a02d91efeb92a88520e43964bf1dfd508402f6"
+        "sha256": "0835780314f4a8fb83812977dac1b02f042a50fa90c9e3dae205e6bfb2baec5e"
       },
       "containedBy": "path+crates/ferritecad-viewport-gpu#ferritecad-viewport-gpu@0.0.1",
       "embeddedIn": [

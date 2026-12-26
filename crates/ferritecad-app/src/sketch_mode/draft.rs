@@ -78,9 +78,23 @@ pub(super) enum Tool {
     Trim,
     Extend,
     Offset,
+    Fillet,
+    Chamfer,
+    Mirror,
 }
 
 impl Tool {
+    pub fn corner(self) -> bool {
+        matches!(self, Self::Fillet | Self::Chamfer)
+    }
+    pub fn curve_tool(self) -> bool {
+        self.corner()
+            || matches!(
+                self,
+                Self::Trim | Self::Extend | Self::Offset | Self::Mirror
+            )
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Select => "Select",
@@ -95,6 +109,9 @@ impl Tool {
             Self::Trim => "Trim",
             Self::Extend => "Extend",
             Self::Offset => "Offset",
+            Self::Fillet => "Fillet",
+            Self::Chamfer => "Chamfer",
+            Self::Mirror => "Mirror",
         }
     }
 }
@@ -145,7 +162,7 @@ pub(super) enum Pending {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct State {
-    pub offsets: BTreeMap<String, (ObjectId, f64)>,
+    pub lengths: BTreeMap<String, (ObjectId, f64)>,
     pub curves: Vec<SketchCurve>,
     pub constraints: Vec<SketchConstraint>,
     pub selected: Vec<Selection>,
@@ -260,7 +277,14 @@ impl Draft {
 
     pub fn click(&mut self, point: Point2) {
         match self.tool {
-            Tool::Select | Tool::Project | Tool::Trim | Tool::Extend | Tool::Offset => {}
+            Tool::Select
+            | Tool::Project
+            | Tool::Trim
+            | Tool::Extend
+            | Tool::Offset
+            | Tool::Mirror
+            | Tool::Fillet
+            | Tool::Chamfer => {}
             Tool::Spline => self.spline_click(point),
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
             Tool::Line => match self.pending {
@@ -576,7 +600,7 @@ impl Draft {
     ) -> Result<Vec<EditChange>, String> {
         let sketch = self.sketch;
         let mut changes = Vec::new();
-        for (name, &(object, distance)) in &self.state.offsets {
+        for (name, &(object, distance)) in &self.state.lengths {
             if self
                 .state
                 .constraints

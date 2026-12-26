@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Trim and extend operate on the solved drawing. A curve released from
 //! a removed rule starts from its last visible geometry.
+mod corners;
 mod cuts;
 mod geometry;
+mod mirror;
 mod offset;
 mod transfer;
 pub(crate) use offset::OffsetTargets;
@@ -11,6 +13,27 @@ pub use offset::{OffsetChain, OffsetSide};
 use crate::{EditChange, Sketch, SketchGeometry as Geometry, SketchLabels, SketchUnits};
 use ferritecad_types::{CadError, Result, StableEntityId};
 use geometry::{Path, distance};
+
+/// Endpoint identities already tied together, including through third
+/// curves. Equal coordinates alone do not imply a persistent joint.
+#[derive(Default)]
+struct Joints(std::collections::BTreeMap<crate::SketchPointRef, crate::SketchPointRef>);
+impl Joints {
+    fn group(&self, mut p: crate::SketchPointRef) -> crate::SketchPointRef {
+        while let Some(&parent) = self.0.get(&p) {
+            p = parent;
+        }
+        p
+    }
+    fn join(&mut self, a: crate::SketchPointRef, b: crate::SketchPointRef) -> bool {
+        let (u, v) = (self.group(a), self.group(b));
+        if u == v {
+            return false;
+        }
+        self.0.insert(u, v);
+        true
+    }
+}
 
 /// Identity for follow-up edits and the label shown at the time of the edit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +101,8 @@ impl Geometry {
 impl EditChange {
     fn subject(&self) -> Result<(StableEntityId, &'static str)> {
         match self {
+            Self::FilletCorner { a, .. } => Ok((a.curve, "fillet")),
+            Self::ChamferCorner { a, .. } => Ok((a.curve, "chamfer")),
             Self::TrimCurve { curve, .. } => Ok((*curve, "trim")),
             Self::ExtendCurve { curve, .. } => Ok((*curve, "extend")),
             _ => Err(CadError::input("choose Trim or Extend")),
@@ -156,9 +181,16 @@ impl EditChange {
         sketch_name: &str,
         units: SketchUnits,
         eps: f64,
+        solver_available: bool,
         mut solve: impl FnMut(&Sketch) -> Result<Option<(Sketch, usize)>>,
     ) -> Result<(Sketch, CurveEditReport)> {
         let (id, action) = match self {
+            Self::MirrorCurves { curves, .. } => (
+                *curves
+                    .first()
+                    .ok_or_else(|| CadError::input("select curves to mirror"))?,
+                "mirror",
+            ),
             Self::OffsetCurves { curves, .. } => (
                 *curves
                     .first()
@@ -178,7 +210,31 @@ impl EditChange {
         let (mut drawing, degrees_of_freedom_before) = solved_drawing(sketch, solve(sketch)?)?;
         let mut edited = sketch.clone();
         let mut written = Vec::new();
-        let removed_constraints = if let Self::OffsetCurves {
+        let removed_constraints = if let Self::MirrorCurves { curves, axis, .. } = self {
+            let start = edited.curves.len();
+            mirror::append(
+                &mut edited,
+                &drawing,
+                curves,
+                *axis,
+                eps,
+                solver_available.then_some(degrees_of_freedom_before),
+                &mut solve,
+            )?;
+            written.extend(edited.curves[start..].iter().map(|c| c.id));
+            drawing.curves.extend_from_slice(&edited.curves[start..]);
+            Vec::new()
+        } else if matches!(self, Self::FilletCorner { .. } | Self::ChamferCorner { .. }) {
+            corners::apply(
+                self,
+                &mut edited,
+                &mut drawing,
+                &mut written,
+                eps,
+                units,
+                solver_available,
+            )?
+        } else if let Self::OffsetCurves {
             curves,
             distance,
             side,

@@ -18,8 +18,10 @@ Revolve each supply only one of these motions.
    identity, document tolerance, evaluated profile and axis, pitch and
    turn values, handedness and direction. Use the shared boolean key for
    operation and predecessor. Leave existing key algorithms unchanged.
-2. Require one region without holes. Use the common profile wire and
-   start it at the first spine vertex without correcting its orientation.
+2. Require one region. Carry every contour on the same helix starting
+   at the first spine vertex without correcting its orientation. Use
+   the [common wall assembly](0040-sweep-path.md#hollow-sections).
+   Check the span of the complete section against the pitch.
    Sweep with a fixed binormal along the axis. Use a line in cylindrical
    parameters and split it into the fewest equal 3D edges of at most
    one turn. A count one ULP above a whole number, as from `0.9 / 0.3`,

@@ -821,23 +821,7 @@ fn read_imported<S: LoadSink>(
         *holds = true;
     }
 
-    // Parents come before children, so one pass composes the whole tree.
-    let mut world: Vec<Transform> = Vec::with_capacity(scene.instances.len());
-    for (index, instance) in scene.instances.iter().enumerate() {
-        let local = placement_of(&instance.placement)?;
-        let placed = match instance.parent {
-            None => local,
-            Some(parent) => {
-                let outer = world.get(parent as usize).ok_or_else(|| {
-                    CadError::input(format!(
-                        "instance {index} sits inside {parent}, which the scene lists after it"
-                    ))
-                })?;
-                local.then(outer)?
-            }
-        };
-        world.push(placed);
-    }
+    let world = world_placements(scene)?;
 
     // Which definitions of this scene anything asks for geometry from. A
     // definition every one of whose instances holds other instances is an
@@ -1079,3 +1063,27 @@ where
         self.kernel.release(shape);
     }
 }
+
+fn world_placements(scene: &PersistedScene) -> Result<Vec<Transform>> {
+    // Parents come before children, so one pass composes the whole tree.
+    let mut world: Vec<Transform> = Vec::with_capacity(scene.instances.len());
+    for (index, instance) in scene.instances.iter().enumerate() {
+        let local = placement_of(&instance.placement)?;
+        let placed = match instance.parent {
+            None => local,
+            Some(parent) => {
+                let outer = world.get(parent as usize).ok_or_else(|| {
+                    CadError::input(format!(
+                        "instance {index} sits inside {parent}, which the scene lists after it"
+                    ))
+                })?;
+                local.then(outer)?
+            }
+        };
+        world.push(placed);
+    }
+
+    Ok(world)
+}
+
+pub(crate) mod between;

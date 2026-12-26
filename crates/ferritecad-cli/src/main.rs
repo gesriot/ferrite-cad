@@ -18,6 +18,7 @@ mod export_fbx;
 mod export_step;
 mod import;
 mod json;
+mod measure;
 mod rebuild;
 mod recovery;
 mod render;
@@ -141,6 +142,8 @@ enum Command {
     ExportStep(ModelExportArgs),
     /// Rebuild a document from scratch and report what it produced.
     Rebuild(RebuildArgs),
+    /// Measure two elements using references from rebuild --cold --json.
+    Measure(measure::Args),
     /// Rebuild a document and report each feature's derived names and their cardinalities.
     PrintTopology(DocumentArgs),
     /// Read a STEP file into a new document, source bytes and all.
@@ -400,6 +403,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         )),
         Command::ExportFbx(args) => export_fbx::export_fbx(args),
         Command::ExportStep(args) => export_step::run(args),
+        Command::Measure(args) => measure::run(args),
         Command::Rebuild(args) if args.json => {
             Ok(json::emit(json::Operation::Rebuild, rebuild::json(args)))
         }

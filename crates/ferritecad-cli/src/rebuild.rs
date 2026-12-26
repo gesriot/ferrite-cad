@@ -22,7 +22,7 @@ use ferritecad_types::{CadError, ObjectId, Result};
 
 use crate::RebuildArgs;
 
-fn evaluate(args: &RebuildArgs) -> Result<(Document, OcctKernel, RebuildResult)> {
+pub(crate) fn evaluate(args: &RebuildArgs) -> Result<(Document, OcctKernel, RebuildResult)> {
     if !args.cold {
         return Err(CadError::input(
             "rebuild needs --cold; a rebuild that consults the cache is not implemented yet, and \
@@ -71,6 +71,8 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
             "measurements":measurements::bodies(&document,&objects,&built,&mut kernel),
             "fillets":crate::json::fillet_rows(&document,&objects),
             "holes":crate::json::hole_rows(&document,&objects),
+            "splits":crate::json::split_rows(&objects),
+            "motions":crate::json::motion_rows(&objects),
             "combines":crate::json::combine_rows(&objects),
             "sweeps":crate::json::sweep_rows(&objects),
             "helices":crate::json::helix_rows(&document,&objects),
@@ -285,6 +287,13 @@ fn report(
                     )
                     .expect("writing to a String cannot fail");
                 }
+            }
+            ObjectPayload::SplitBody(s) => line.push_str(crate::json::split_label(s.side)),
+            ObjectPayload::MoveBody(m) => {
+                line.push_str(&format!("move result of {}", named(m.previous)))
+            }
+            ObjectPayload::CopyBody(c) => {
+                line.push_str(&format!("copy of {}", named(c.source.id())))
             }
             ObjectPayload::Combine(c) => line.push_str(&crate::render::combine_detail(c)),
             ObjectPayload::Sweep(s) => line.push_str(&crate::render::sweep_detail(s)),
