@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferritecad_types::ObjectId;
+use crate::{EntityKind, EntityReference};
+use ferritecad_types::{ContentHash, ObjectId, StableEntityId};
+use std::sync::Arc;
 
 use crate::{Dependency, DependencyRole, ObjectPayload, ObjectRecord, SolidOperation};
 
@@ -19,7 +21,17 @@ impl ObjectPayload {
 
 /// Short labels in document order. History and profile references share their object's rank.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ObjectLabels(BTreeMap<ObjectId, String>);
+pub struct ObjectLabels(BTreeMap<ObjectId, String>, Arc<ReferenceLabels>);
+
+/// Presentation only. A name may still be known even after losing its last
+/// descendant at one particular consumption.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReferenceLabels {
+    pub names: BTreeMap<(ObjectId, EntityKind, ContentHash), String>,
+    pub missing: BTreeSet<StableEntityId>,
+    pub failures: BTreeMap<ObjectId, String>,
+    pub problems: BTreeMap<ObjectId, (ObjectId, Vec<StableEntityId>)>,
+}
 
 impl ObjectLabels {
     /// Count stored objects once, before adding any references or status annotations.
@@ -35,8 +47,47 @@ impl ObjectLabels {
     pub fn from_rows<'a>(
         rows: impl Iterator<Item = (ObjectId, Option<&'a str>, &'a ObjectPayload)>,
     ) -> Self {
-        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        Self::assemble(rows, true)
+    }
+
+    /// Preserve the original spellings of unnamed objects on the JSON wire.
+    pub fn diagnostic_rows<'a>(
+        rows: impl Iterator<Item = (ObjectId, Option<&'a str>, &'a ObjectPayload)>,
+    ) -> Self {
+        Self::assemble(rows, false)
+    }
+
+    fn assemble<'a>(
+        rows: impl Iterator<Item = (ObjectId, Option<&'a str>, &'a ObjectPayload)>,
+        number: bool,
+    ) -> Self {
+        let mut groups = BTreeMap::<String, Vec<_>>::new();
+        let rows: Vec<_> = rows.collect();
+        let mut taken: BTreeSet<_> = rows
+            .iter()
+            .filter_map(|(_, name, _)| name.map(str::to_owned))
+            .collect();
+        let mut counters = BTreeMap::new();
         for (id, name, payload) in rows {
+            if number
+                && name.is_none_or(|s| s.trim().is_empty())
+                && let Some(prefix) = match payload {
+                    ObjectPayload::DatumPlane(_) => Some("Plane"),
+                    ObjectPayload::Sketch(_) => Some("Sketch"),
+                    _ => None,
+                }
+            {
+                let n = counters.entry(prefix).or_insert(0);
+                loop {
+                    *n += 1;
+                    let label = format!("{prefix} {n}");
+                    if taken.insert(label.clone()) {
+                        groups.entry(label).or_default().push(id);
+                        break;
+                    }
+                }
+                continue;
+            }
             let label = name
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| payload.display_kind())
@@ -53,7 +104,74 @@ impl ObjectLabels {
                 }
             }
         }
-        Self(names)
+        Self(names, Arc::default())
+    }
+
+    pub fn bind(&mut self, labels: ReferenceLabels) {
+        self.1 = Arc::new(labels);
+    }
+
+    pub fn profile_problem(&self, object: ObjectId) -> Option<(ObjectId, &[StableEntityId])> {
+        self.1
+            .problems
+            .get(&object)
+            .map(|(sketch, curves)| (*sketch, curves.as_slice()))
+    }
+
+    pub fn mark_failure(&mut self, id: ObjectId, message: String) {
+        Arc::make_mut(&mut self.1).failures.insert(id, message);
+    }
+    pub fn failure(&self, id: ObjectId) -> Option<&str> {
+        self.1.failures.get(&id).map(String::as_str)
+    }
+
+    pub fn mark_profile(
+        &mut self,
+        object: ObjectId,
+        sketch: ObjectId,
+        curves: Vec<StableEntityId>,
+    ) {
+        Arc::make_mut(&mut self.1)
+            .problems
+            .insert(object, (sketch, curves));
+    }
+
+    pub fn geometry(
+        &self,
+        producer: ObjectId,
+        kind: EntityKind,
+        digest: ContentHash,
+    ) -> Option<&str> {
+        self.1
+            .names
+            .get(&(producer, kind, digest))
+            .map(String::as_str)
+    }
+
+    pub fn missing_inputs(&self, payload: &ObjectPayload) -> Vec<String> {
+        payload
+            .model_inputs()
+            .into_iter()
+            .filter(|(_, r)| self.missing(*r))
+            .map(|(_, r)| self.reference(r))
+            .collect()
+    }
+
+    pub fn missing(&self, r: EntityReference) -> bool {
+        self.1.missing.contains(&r.id)
+    }
+
+    pub fn reference(&self, r: EntityReference) -> String {
+        let m = r.meaning;
+        let known = self.geometry(m.producer, m.kind, m.digest);
+        let mut label = known.map_or_else(
+            || format!("{:?} of {}", m.kind, self.get(m.producer)),
+            str::to_owned,
+        );
+        if known.is_none() || self.1.missing.contains(&r.id) {
+            label.push_str(" – missing");
+        }
+        label
     }
 
     /// A name without status marks, suitable for forms and rebuild messages.
@@ -75,6 +193,7 @@ pub struct ModelTreeRow {
     pub name: String,
     pub kind: String,
     pub note: String,
+    pub input_hint: Option<String>,
     /// Evaluated scene fact; the stored-only projection has no solid count.
     pub solid_count: Option<u32>,
 }
@@ -233,6 +352,7 @@ impl ObjectLabels {
             name: self.get(object.id).to_owned(),
             kind: object.payload.display_kind().to_owned(),
             note: note.into(),
+            input_hint: None,
             solid_count: None,
         }
     }

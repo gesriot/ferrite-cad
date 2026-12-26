@@ -3,6 +3,7 @@
 mod fields;
 mod picking;
 mod picture;
+pub(crate) use picture::focus;
 #[cfg(test)]
 mod tests;
 
@@ -182,7 +183,7 @@ impl Editor {
                             .is_err()
                     {
                         return Err(CadError::input(format!(
-                            "{} · {} is missing or split. Pick a replacement.",
+                            "{} · {}. Pick a replacement.",
                             fields[i].0, names[i]
                         )));
                     }
@@ -275,5 +276,30 @@ impl Form {
                 plane,
             }],
         }
+    }
+}
+
+pub(crate) fn reference_label(
+    names: &ObjectLabels,
+    sketches: &HashMap<ObjectId, SketchLabels>,
+    r: Ref,
+) -> String {
+    match r {
+        Ref::Plane { object } => names.get(object).into(),
+        Ref::Model { entity, .. } => names.reference(entity),
+        Ref::Curve { sketch, curve } => format!(
+            "{} · {}",
+            names.get(sketch),
+            sketches
+                .get(&sketch)
+                .map_or("missing curve", |s| s.curve(curve))
+        ),
+        Ref::Point { sketch, point } => format!(
+            "{} · {}",
+            names.get(sketch),
+            sketches
+                .get(&sketch)
+                .map_or_else(|| "missing point".into(), |s| s.point(point))
+        ),
     }
 }

@@ -15,7 +15,7 @@ mod point_line;
 mod prediction;
 mod projections;
 mod rules;
-pub(crate) use geometry::{curve_distance, projected, screen};
+pub(crate) use geometry::{curve_distance, projected, screen, trace};
 pub(crate) use rules::handles;
 mod shapes;
 mod snapping;
@@ -83,7 +83,9 @@ impl Editor {
             Selection::Constraint(id) => (labels.constraint(id).to_owned(), id),
         };
         ui.label(label);
-        ui.monospace(id.to_string());
+        ui.collapsing("Identifiers", |ui| {
+            ui.monospace(id.to_string());
+        });
     }
 
     pub(crate) fn active(&self) -> bool {

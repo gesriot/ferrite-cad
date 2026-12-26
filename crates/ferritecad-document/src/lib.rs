@@ -106,13 +106,15 @@ pub use sketch_constraints::{
 
 pub use height_edit::validate_extrude_distance;
 
-pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels};
+pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels, ReferenceLabels};
 
 #[cfg(test)]
 mod test_changes;
 
 mod split;
+mod step_body;
 pub use split::{SplitBody, SplitSide};
+pub use step_body::{StepBody, StepReplacement, StepUse};
 mod motion;
 pub use motion::{CopyBody, CopySource, Motion, MoveBody};
 mod combine;

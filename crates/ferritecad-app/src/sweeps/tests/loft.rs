@@ -33,7 +33,7 @@ fn squares(root: &Path) -> Result<(Window, Ui, Vec<ObjectId>)> {
         ids.push(*object);
         parity(&mut w, change);
     }
-    ui.press(&mut w, "Sketch 1 · sketch", false);
+    ui.press(&mut w, "Sketch 1", false);
     ui.press(&mut w, "Profiles", false);
     assert_eq!(ui.press(&mut w, "Loft…", false).tool_refusal, None);
     Ok((w, ui, ids))
@@ -80,7 +80,7 @@ fn native_loft_tree_and_list_preserve_order_and_edit_only_changed_fields() -> Re
     let one = request(&mut w, &mut ui);
     new_loft(&one, &ids[..1], false);
     refused(&mut w, &mut ui, one);
-    ui.press(&mut w, "Sketch 2 · sketch", false);
+    ui.press(&mut w, "Sketch 2", false);
     let pair = request(&mut w, &mut ui);
     new_loft(&pair, &ids[..2], false);
     let id = feature_id(&pair);
@@ -127,8 +127,8 @@ fn native_turn_back_refusal_and_saved_failure_are_repaired_by_up_and_down() -> R
     }
     let dir = tempfile::tempdir()?;
     let (mut w, mut ui, ids) = squares(dir.path())?;
-    ui.press(&mut w, "Sketch 3 · sketch", false);
-    ui.press(&mut w, "Sketch 2 · sketch", false);
+    ui.press(&mut w, "Sketch 3", false);
+    ui.press(&mut w, "Sketch 2", false);
     let bad = request(&mut w, &mut ui);
     new_loft(&bad, &[ids[0], ids[2], ids[1]], false);
     let broken = dir.path().join("broken.fcad");
@@ -172,7 +172,7 @@ fn preview_loft_cancel() -> ferritecad_types::Result<()> {
     if native() {
         let dir = tempfile::tempdir()?;
         let (mut w, mut ui, _) = squares(dir.path())?;
-        ui.press(&mut w, "Sketch 2 · sketch", false);
+        ui.press(&mut w, "Sketch 2", false);
         ui.press(&mut w, "Ruled", true);
         crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     }

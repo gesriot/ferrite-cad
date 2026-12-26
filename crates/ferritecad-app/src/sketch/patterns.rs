@@ -331,7 +331,7 @@ impl Editor {
                 features = pattern.features().to_vec();
                 edge = pattern.edge().map(|r| PickedEntity {
                     reference: *r,
-                    description: format!("{} · {}", r.meaning.producer, r.meaning.digest),
+                    description: source.model_tree.labels.reference(*r),
                 });
                 let geometry = match &pattern.transform {
                     PatternTransform::Linear {

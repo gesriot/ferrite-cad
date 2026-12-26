@@ -198,6 +198,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
             definitions: &definitions,
             chosen_row: None,
             offers: &[],
+            selection_names: &[],
             described: None,
             solves: &[],
         },

@@ -60,25 +60,19 @@ impl Form {
     }
 
     fn mirror(&mut self, ui: &mut egui::Ui, source: &Source) {
-        let name = |id| {
-            source
-                .model_tree
-                .rows
-                .iter()
-                .find(|r| r.id.0 == id)
-                .map_or_else(|| id.to_string(), |row| row.name.clone())
-        };
+        let name = |id| source.object_name(id);
         egui::ComboBox::from_label("Plane")
-            .selected_text(
-                self.plane
-                    .map(name)
-                    .unwrap_or_else(|| "Select plane".into()),
-            )
+            .selected_text(self.plane.map(name).unwrap_or("Select plane"))
             .show_ui(ui, |ui| {
                 for object in &source.objects {
                     if matches!(object.payload, ObjectPayload::DatumPlane(_)) {
                         ui.push_id(object.id, |ui| {
-                            ui.selectable_value(&mut self.plane, Some(object.id), name(object.id));
+                            crate::references::plane_choice(
+                                ui,
+                                &mut self.plane,
+                                object.id,
+                                name(object.id),
+                            );
                         });
                     }
                 }

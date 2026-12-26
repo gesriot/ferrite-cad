@@ -1073,8 +1073,32 @@ impl prepare::LoadSink for Picture<'_> {
             }
         }
         let mut source = ferritecad_document::ExtrudeEditSource::read(document)?;
-        source.unbuilt_statuses =
-            project_rebuild_status(&mut source.model_tree, objects, &self.rebuild);
+        source.model_tree.labels = built.reference_labels(objects, document.meta().into());
+        source.unbuilt_statuses = project_rebuild_status(
+            &mut source.model_tree,
+            objects,
+            &self.rebuild,
+            document.meta().into(),
+        );
+        let inputs: BTreeMap<_, _> = objects
+            .iter()
+            .filter_map(|o| {
+                let names: Vec<_> = o
+                    .payload
+                    .model_inputs()
+                    .into_iter()
+                    .map(|(_, r)| source.model_tree.labels.reference(r))
+                    .collect();
+                (!names.is_empty()).then(|| (o.id, names.join("\n")))
+            })
+            .collect();
+        for row in &mut source.model_tree.rows {
+            if let Some(text) = inputs.get(&row.id.0)
+                && !row.note.contains(text)
+            {
+                row.input_hint = Some(format!("{}\n{text}", row.note));
+            }
+        }
         self.edit_source = Some(source);
         // The shapes `prepare` tessellates: each Body's shown result.
         let drawn = objects
@@ -1107,7 +1131,20 @@ impl prepare::LoadSink for Picture<'_> {
         // the only thing that knows where a solve left the curves.
         for object in objects {
             if let Some(reason) = built.profile_failure(object.id) {
-                self.profile_failures.push((object.id, reason.to_string()));
+                let mut message = reason.to_string();
+                if let Some(issue) = ferritecad_eval::ProfileIssue::of(reason)
+                    && let ObjectPayload::Sketch(sketch) = &object.payload
+                {
+                    message = issue.message(sketch, document.meta().into());
+                    if let Some(source) = &mut self.edit_source {
+                        source.model_tree.labels.mark_profile(
+                            object.id,
+                            object.id,
+                            issue.curves.clone(),
+                        );
+                    }
+                }
+                self.profile_failures.push((object.id, message));
             }
             if let Some(plane) = built.plane(object.id) {
                 self.datum_planes.push((object.id, plane));
@@ -1490,6 +1527,7 @@ pub fn project_rebuild_status(
     tree: &mut ferritecad_document::ModelTree,
     objects: &[ObjectRecord],
     report: &ferritecad_eval::RebuildReport,
+    units: ferritecad_document::SketchUnits,
 ) -> Vec<(ObjectId, String)> {
     tree.unbuilt_features = report
         .unbuilt()
@@ -1506,7 +1544,7 @@ pub fn project_rebuild_status(
             row.name = format!("{} · suppressed", row.name);
             row.note = "Suppressed; passes through the predecessor result".into();
         }
-        if let Some(note) = rebuild_status_sentence(id, objects, report) {
+        if let Some(note) = rebuild_status_sentence(id, objects, report, &tree.labels, units) {
             row.name = format!("⚠ {}", row.name);
             row.note = note;
         }
@@ -1516,7 +1554,9 @@ pub fn project_rebuild_status(
         .iter()
         .map(|failed| failed.id)
         .chain(report.skipped.iter().map(|skipped| skipped.id))
-        .filter_map(|id| rebuild_status_sentence(id, objects, report).map(|note| (id, note)))
+        .filter_map(|id| {
+            rebuild_status_sentence(id, objects, report, &tree.labels, units).map(|note| (id, note))
+        })
         .collect()
 }
 
@@ -1524,14 +1564,10 @@ fn rebuild_status_sentence(
     id: ObjectId,
     objects: &[ObjectRecord],
     report: &ferritecad_eval::RebuildReport,
+    labels: &ferritecad_document::ObjectLabels,
+    units: ferritecad_document::SketchUnits,
 ) -> Option<String> {
-    let name = |id: ObjectId| {
-        objects
-            .iter()
-            .find(|object| object.id == id)
-            .and_then(|object| object.name.clone())
-            .unwrap_or_else(|| id.to_string())
-    };
+    let name = |id| labels.get(id).to_owned();
     if let Some(body) = report.degraded_bodies.iter().find(|body| body.id == id) {
         Some(format!(
             "Rolled back to {} because of {}",
@@ -1541,7 +1577,10 @@ fn rebuild_status_sentence(
             name(body.cause)
         ))
     } else if let Some(failed) = report.failed.iter().find(|failed| failed.id == id) {
-        Some(format!("Failed: {}", failed.message))
+        Some(format!(
+            "Failed: {}",
+            failed.display_reason(objects, labels, units)
+        ))
     } else {
         report
             .skipped

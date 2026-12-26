@@ -93,13 +93,15 @@ impl From<&CadError> for Failure {
         let mut causes = Vec::new();
         let mut source = std::error::Error::source(error);
         while let Some(cause) = source {
-            causes.push(cause.to_string());
+            if !cause.is::<ferritecad_eval::ProfileIssue>() {
+                causes.push(cause.to_string());
+            }
             source = cause.source();
         }
         Self {
             rebuild: ferritecad_eval::RebuildRefusal::from_error(error).map(|r| r.report.clone()),
             kind: error.kind().as_str(),
-            message: ferritecad_eval::RebuildRefusal::message(error),
+            message: ferritecad_eval::RebuildRefusal::diagnostic(error),
             details: ferritecad_eval::RebuildRefusal::details(error),
             causes,
             rejection: None,
@@ -134,6 +136,8 @@ pub struct Inspection {
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    step_parts: Vec<serde_json::Value>,
     splits: Vec<serde_json::Value>,
     motions: Vec<serde_json::Value>,
     combines: Vec<serde_json::Value>,
@@ -831,6 +835,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         fillets: fillet_rows(&document, &source.objects),
         chamfers,
         drafts: draft_rows(&document, &source.objects),
+        step_parts: step_parts(&source.objects),
         splits: split_rows(&source.objects),
         motions: motion_rows(&source.objects),
         combines: combine_rows(&source.objects),
@@ -1123,6 +1128,35 @@ pub(super) fn hole_rows(
             )
         })
         .collect()
+}
+
+fn step_parts(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
+    use ferritecad_document::ObjectPayload;
+    let roots: std::collections::BTreeMap<_, _> = objects
+        .iter()
+        .filter_map(|object| {
+            if let ObjectPayload::StepBody(part) = &object.payload {
+                Some(((part.import, part.occurrence), object.id))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let mut rows = Vec::new();
+    for object in objects {
+        if let ObjectPayload::ImportedStep(step) = &object.payload {
+            for leaf in step.leaves() {
+                rows.push(serde_json::json!({
+                    "import": object.id,
+                    "occurrence": leaf.occurrence,
+                    "name": step.part_name(leaf),
+                    "definition": leaf.definition,
+                    "feature_id": roots.get(&(object.id,leaf.occurrence))
+                }));
+            }
+        }
+    }
+    rows
 }
 
 pub(super) fn split_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {

@@ -19,6 +19,41 @@ fn names(document: &Document) -> ModelNaming {
     let built = rebuild_cold(document, &mut kernel, &OperationContext::default()).expect("rebuild");
     assert!(built.all_built(), "{:?}", built.report());
     let names = built.topology().clone();
+    let objects = document.objects().expect("stored inputs");
+    let labels = names.labels(&objects);
+    for (id, feature) in &names.features {
+        let operation = objects
+            .iter()
+            .find(|o| o.id == *id)
+            .expect("operation")
+            .payload
+            .display_kind();
+        for (kind, entity) in [
+            (SubShapeKind::Face, ferritecad_document::EntityKind::Face),
+            (SubShapeKind::Edge, ferritecad_document::EntityKind::Edge),
+        ] {
+            let mut words = BTreeSet::new();
+            let mut unique = 0;
+            let mut count = 0;
+            for (name, handles) in feature
+                .bindings
+                .iter()
+                .filter(|(name, _)| name.kind == kind)
+            {
+                let owner = names.producer(&name.digest).expect("owner");
+                let label = labels.geometry(owner, entity, name.digest).expect("label");
+                assert!(
+                    !label.contains(&owner.to_string())
+                        && !label.contains(&name.digest.to_string())
+                );
+                assert!(words.insert(label), "two different names read as {label}");
+                count += handles.len();
+                unique += usize::from(handles.len() == 1);
+            }
+            assert_eq!(count, feature.topology.entities(kind).count());
+            eprintln!("labels {operation} {kind} {unique}/{count}");
+        }
+    }
     assert_scene_names(document, &built, &mut kernel);
     for object in document.objects().expect("objects") {
         let (previous, edges) = match object.payload {
@@ -111,6 +146,7 @@ fn names(document: &Document) -> ModelNaming {
             .all(|e| e.outcome == ferritecad_eval::CacheOutcome::Hit)
     );
     assert_same_names(&names, restored.topology());
+    assert_eq!(labels, restored.topology().labels(&objects));
     for named in restored.topology().features.values() {
         assert!(
             reader
@@ -490,6 +526,34 @@ fn retain_tool_cap_derivations_when_the_same_cut_deletes_their_descendants() {
                 cap_root(cut.feature, end, Some(sketch.plane)),
                 SubShapeKind::Face,
             );
+            // The saved name survives even when no result ever exposed this cap.
+            use ferritecad_document::{
+                EntityKind, EntityReference, ReferenceMeaning, Shell, ShellDirection,
+            };
+            let face = EntityReference::new(ReferenceMeaning {
+                producer: cut.feature,
+                kind: EntityKind::Face,
+                digest: cap.digest,
+                selection: Selection::One,
+            });
+            let mut objects = document.objects().expect("history");
+            let mut consumer = objects.last().expect("object").clone();
+            consumer.id = ferritecad_types::ObjectId::new();
+            consumer.name = Some("Opening".into());
+            consumer.payload = ObjectPayload::Shell(Shell {
+                previous: cut.feature,
+                faces: vec![face],
+                direction: ShellDirection::Inward,
+                thickness_mm: Expression::constant(1.).expect("wall"),
+            });
+            objects.push(consumer);
+            let labels = model.labels(&objects);
+            let label = labels.reference(face);
+            assert!(
+                label.starts_with(if end { "Top of " } else { "Bottom of " }),
+                "{label}"
+            );
+            assert_eq!(label.ends_with(" – missing"), through || !end, "{label}");
             assert!(!predecessor.derivations.contains_key(&cap.digest));
             assert!(named.derivations.contains_key(&cap.digest));
             let descendants = named.ancestry.get(&cap).expect("own output row").len();
@@ -1080,4 +1144,42 @@ fn angle_actions_select_partial_revolutions_and_skip_full_turns() {
             ));
         }
     }
+}
+
+#[test]
+fn labels_use_incidence_and_caps_even_when_traversal_is_reversed() {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("dir");
+    let doc = ferritecad_fixtures::open_plate(dir.path()).expect("plate");
+    let mut kernel = OcctKernel::new().expect("kernel");
+    let built = rebuild_cold(&doc, &mut kernel, &OperationContext::default()).expect("rebuild");
+    let objects = doc.objects().expect("objects");
+    let mut graph = built.topology().clone();
+    let expected = graph.labels(&objects);
+    let mut top = false;
+    for result in graph.features.values_mut() {
+        for name in result
+            .bindings
+            .keys()
+            .filter(|n| n.kind == SubShapeKind::Edge)
+        {
+            let owner = built.topology().producer(&name.digest).expect("producer");
+            let text = expected
+                .geometry(owner, ferritecad_document::EntityKind::Edge, name.digest)
+                .expect("edge");
+            top |= text.starts_with("Top edge of ") && text.contains("Line ");
+        }
+        // Replace the handle assignment while retaining the same derivation graph.
+        let reversed: Vec<_> = result.entities.values().copied().rev().collect();
+        result.bindings.clear();
+        for ((handle, name), new) in result.entities.iter_mut().zip(reversed) {
+            *name = new;
+            result.bindings.entry(new).or_default().insert(*handle);
+        }
+    }
+    assert!(top);
+    assert_eq!(graph.labels(&objects), expected);
+    built.release_all(&mut kernel);
 }

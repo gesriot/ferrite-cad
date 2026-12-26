@@ -291,7 +291,7 @@ fn native_whole_mirror_in_a_face_datum_matches_cli_and_reopens_for_edit() -> Res
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.take_model_request().is_none());
     ui.press(&mut w, "Centre plane", true);
-    ui.press(&mut w, "datum plane", true);
+    ui.press(&mut w, "Plane 1", true);
     let edit = request(&mut w, &mut ui, "Apply");
     assert_eq!(
         edit.changes,

@@ -89,6 +89,7 @@ pub(crate) struct Scene<'a> {
     pub(crate) definitions: &'a [Selected<'a>],
     pub(crate) chosen_row: Option<usize>,
     pub(crate) offers: &'a [RowVisibility],
+    pub(crate) selection_names: &'a [ferritecad_scene::EntityMeaning],
     pub(crate) described: Option<Selected<'a>>,
     pub(crate) solves: &'a [SolvedSketch<'a>],
 }
@@ -103,6 +104,8 @@ pub(crate) struct View<'a> {
 /// What the person asked for in this frame, and where the picture is.
 #[derive(Debug)]
 pub(crate) struct Answers {
+    pub(crate) translation: Option<(usize, [f32; 3])>,
+    pub(crate) ghost: Option<(usize, ferritecad_viewport::SectionPlane)>,
     pub(crate) editing_input: bool,
     pub(crate) preview: Option<crate::sessions::preview::Request>,
     pub(crate) chosen: commands::Chosen,
@@ -119,6 +122,8 @@ impl Default for Answers {
             chosen: commands::Chosen::default(),
             replace: ReplaceChoice::default(),
             asked: NewChoice::default(),
+            translation: None,
+            ghost: None,
             editing_input: false,
             preview: None,
             pointed_row: None,
@@ -451,6 +456,8 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             if !view.sections.creating {
                 view.sections.sketch.sweeps.choose_sketch(row.0);
                 view.sections.sketch.combine.choose(row.0);
+                view.sections.sketch.placement.row(row.0);
+                view.sections.sketch.split.row(row.0);
                 view.sections.sketch.planes.row(row.0);
             }
         },
@@ -460,6 +467,9 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 .unwrap_or_default()
         },
     );
+    if let Some(row) = navigation.hovered {
+        crate::references::tree(ui, row.0);
+    }
     view.sections
         .sketch
         .combine
@@ -483,7 +493,7 @@ pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>
                     depth: row.depth,
                     name: &row.name,
                     kind: &row.kind,
-                    note: &row.note,
+                    note: row.input_hint.as_deref().unwrap_or(&row.note),
                     solid_count: row.solid_count,
                 })
                 .collect()
@@ -619,8 +629,11 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             .and_then(|s| s.model_tree.rows.iter().find(|r| r.id == key))
     {
         ui.label(&row.name);
-        ui.label(&row.note);
+        if ui.label(&row.note).hovered() {
+            crate::references::tree(ui, key.0);
+        }
         if let Some(source) = scene.edit_source {
+            crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
         }
     }
@@ -644,6 +657,11 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             ui.label(readout);
         }
         if nav.is_none_or(|nav| nav.picture || nav.selected.is_none()) {
+            if let Some(source) = scene.edit_source {
+                for n in scene.selection_names {
+                    crate::references::selection(ui, source, n);
+                }
+            }
             ferritecad_ui::selection_inspector(ui, scene.described);
         }
         ui.separator();
@@ -708,6 +726,7 @@ pub(crate) fn quiet_layout(
             definitions: &[],
             chosen_row: None,
             offers: &[],
+            selection_names: &[],
             described: None,
             solves: &[],
         },

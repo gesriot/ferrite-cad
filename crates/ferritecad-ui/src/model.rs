@@ -55,6 +55,9 @@ pub enum ModelEdit {
     EditHelix,
     /// Show why a saved Combine is read-only.
     EditCombine,
+    EditMove,
+    EditCopy,
+    EditSplit,
     EditPlane,
     /// Edit a saved Sweep, including one that failed to build.
     EditSweep,
@@ -102,6 +105,9 @@ impl ModelEdit {
             Self::Loft => "Loft…",
             Self::EditLoft => "Edit Loft…",
             Self::Helix => "Helix…",
+            Self::EditMove => "Edit Move…",
+            Self::EditCopy => "Edit Copy…",
+            Self::EditSplit => "Edit Split…",
             Self::EditCombine => "Edit Combine…",
             Self::EditPlane => "Edit plane…",
             Self::EditSweep => "Edit Sweep…",
@@ -149,8 +155,12 @@ pub struct ModelRow<'a> {
 }
 
 impl ModelRow<'_> {
-    fn label(&self) -> String {
-        if self.name == self.kind {
+    pub fn label(&self) -> String {
+        let name = self.name.trim_start_matches("⚠ ");
+        if name == self.kind
+            || (self.kind == "datum plane" && name.starts_with("Plane "))
+            || (self.kind == "sketch" && name.starts_with("Sketch "))
+        {
             self.name.to_owned()
         } else {
             format!("{} · {}", self.name, self.kind)

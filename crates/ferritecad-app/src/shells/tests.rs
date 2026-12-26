@@ -222,44 +222,15 @@ fn measure(path: &Path, feature: ObjectId) -> (f64, f64, BTreeSet<Name>) {
     (volume, area, names)
 }
 
-// The inner shell can be traversed in a different order on cold rebuild.
-// In a rectangular box each face, edge and vertex has unique bounds. Compare
-// the pick meanings at those bounds, independently of packed mesh ordinals.
 fn check_box(scene: &crate::LoadedScene, cold: &crate::LoadedScene) {
-    assert_eq!(scene.rebuild_facts, cold.rebuild_facts);
-    assert_eq!(scene.rebuild, cold.rebuild);
-    assert_eq!(scene.edit_source, cold.edit_source);
-    assert_eq!(scene.catalogue, cold.catalogue);
-    assert_eq!(scene.mesh_keys, cold.mesh_keys);
-    let picks = |s: &crate::LoadedScene| {
-        let p = &s.snapshot;
+    for p in [&scene.snapshot, &cold.snapshot] {
         assert_eq!(p.meshes().len(), 1);
         assert_eq!(
             (p.face_count(), p.edge_count(), p.vertex_count()),
             (12, 24, 16)
         );
-        let mut by_bounds = std::collections::BTreeMap::new();
-        let mut record = |bounds: Option<([f32; 3], [f32; 3])>,
-                          names: &[ferritecad_scene::EntityMeaning]| {
-            let (min, max) = bounds.expect("visible geometry");
-            let key = (min.map(f32::to_bits), max.map(f32::to_bits));
-            assert!(by_bounds.insert(key, names.to_vec()).is_none());
-        };
-        for i in 0..p.face_count() {
-            let face = p.face_of(0, i).expect("face");
-            record(p.bounds_of_face(face), s.faces.of(face, p));
-        }
-        for i in 0..p.edge_count() {
-            let edge = p.edge_of(0, i).expect("edge");
-            record(p.bounds_of_edge(edge), s.edges.of(edge, p));
-        }
-        for i in 0..p.vertex_count() {
-            let vertex = p.vertex_of(0, i).expect("vertex");
-            record(p.bounds_of_vertex(vertex), s.vertices.of(vertex, p));
-        }
-        by_bounds
-    };
-    assert_eq!(picks(scene), picks(cold));
+    }
+    crate::feature_parity::check_boxes(scene, cold);
 }
 
 fn apply_shell(w: &mut Window, request: EditRequest, closed: bool) -> bool {
@@ -580,10 +551,7 @@ fn native_edit_shell_repairs_an_unknown_saved_face() {
     unknown.meaning.digest = ferritecad_types::ContentHash::of_bytes(b"unknown opening");
     let mut w = f.saved(unknown, constant(2.));
     let mut ui = Ui::new(&mut w);
-    assert!(text(&ui.settle(&mut w)).contains(&format!(
-        "Extrude · face {:.6}",
-        unknown.meaning.digest.to_string()
-    )));
+    assert!(text(&ui.settle(&mut w)).contains(&"Face of Extrude – missing".to_owned()));
     ui.press(&mut w, "Remove face", false);
     pick(&mut w, &mut ui, f.top);
     let req = request(&mut w, &mut ui, "Apply");

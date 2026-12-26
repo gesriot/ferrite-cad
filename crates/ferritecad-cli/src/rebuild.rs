@@ -122,7 +122,11 @@ fn report(
 
     let mut out = String::new();
     if !built.all_built() {
-        let summary = built.report().summary(&objects, document.meta().into());
+        let summary = built.report().summary_with_labels(
+            &objects,
+            document.meta().into(),
+            built.reference_labels(&objects, document.meta().into()),
+        );
         writeln!(out, "{summary}\nDetails:").expect("String write");
     }
     writeln!(
@@ -150,7 +154,17 @@ fn report(
     // report that mentioned only what it built would read as if that were
     // everything the file contains.
     let imports = built.imports().len();
-    if imports > 0 {
+    if objects
+        .iter()
+        .any(|o| matches!(o.payload, ObjectPayload::StepBody(_)))
+    {
+        writeln!(
+            out,
+            "  {imports} imported source{} with stored geometry for STEP parts",
+            if imports == 1 { "" } else { "s" }
+        )
+        .expect("String write");
+    } else if imports > 0 {
         writeln!(
             out,
             "  {imports} imported object{} carrying stored geometry, which a rebuild does not \
@@ -171,6 +185,9 @@ fn report(
             object.payload.type_name()
         );
 
+        if matches!(object.payload, ObjectPayload::StepBody(_)) {
+            line.push(' ');
+        }
         match built.status(*id) {
             Some(ferritecad_eval::RebuildStatus::Built) => line.push_str("Built; "),
             Some(ferritecad_eval::RebuildStatus::Suppressed) => line.push_str("Suppressed; "),
@@ -193,7 +210,7 @@ fn report(
                     write!(line, "; normal X {} Y {} Z {}", n.x, n.y, n.z).expect("String write");
                 }
             }
-            ObjectPayload::Sketch(_) => {
+            ObjectPayload::Sketch(sketch) => {
                 if let Some(profile) = built.profile(*id) {
                     // Every loop of every region. A profile with a hole has
                     // segments its boundary does not, and reporting only the
@@ -210,6 +227,10 @@ fn report(
                         write!(line, ", {holes} hole(s)").expect("writing to a String cannot fail");
                     }
                 } else if let Some(reason) = built.profile_failure(*id) {
+                    let reason = ferritecad_eval::ProfileIssue::of(reason).map_or_else(
+                        || reason.to_string(),
+                        |issue| issue.message(sketch, document.meta().into()),
+                    );
                     write!(line, "no profile: {reason}").expect("String write");
                 }
             }
@@ -288,6 +309,10 @@ fn report(
                     .expect("writing to a String cannot fail");
                 }
             }
+            ObjectPayload::StepBody(s) => line.push_str(&format!(
+                "STEP import {}, occurrence {}",
+                s.import, s.occurrence
+            )),
             ObjectPayload::SplitBody(s) => line.push_str(crate::json::split_label(s.side)),
             ObjectPayload::MoveBody(m) => {
                 line.push_str(&format!("move result of {}", named(m.previous)))
@@ -368,6 +393,6 @@ fn report(
         writeln!(out, "{}", line.trim_end()).expect("writing to a String cannot fail");
     }
 
-    out.push_str(&crate::topology::report(built, kernel, false)?);
+    out.push_str(&crate::topology::report(built, kernel, false, &objects)?);
     Ok(out)
 }

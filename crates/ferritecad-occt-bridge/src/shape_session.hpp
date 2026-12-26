@@ -76,6 +76,8 @@ struct ShapeRecord {
   ShapeLifetime lifetime;
 #endif
   std::vector<uint64_t> naming_history;
+  // File entity numbers indexed by local face handle, only for Body inputs.
+  std::vector<uint32_t> step_faces;
   TopTools_IndexedMapOfShape sub_shape_ids;
   std::vector<uint64_t> naming_topology;
   bool inventory_complete = false;

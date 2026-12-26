@@ -32,6 +32,8 @@
 mod cache;
 mod cold;
 mod convert;
+mod profile_issue;
+pub use profile_issue::ProfileIssue;
 mod datum;
 mod projection;
 mod regions;

@@ -262,6 +262,76 @@ fn many_holes() -> Result<()> {
 }
 
 #[test]
+fn hole_centres_and_clearances_to_a_parallel_wall_or_edge() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let ctx = OperationContext::default();
+    let shape = perforated(&mut k, 1)?;
+    let t = k.shape_topology(shape)?;
+    let hole = part(
+        t.entities(Kind::Face)
+            .find(|&f| k.cylinder_axis(f).is_ok())
+            .expect("cylindrical wall"),
+    );
+    let wall = part(
+        t.entities(Kind::Face)
+            .find(|&f| {
+                k.face_plane(f)
+                    .is_ok_and(|(p, n, _)| n[0].abs() > 0.99 && p[0].abs() < 1e-9)
+            })
+            .expect("flat side"),
+    );
+    let rim = part(
+        t.entities(Kind::Edge)
+            .find(|&e| k.analytic_edge(e).is_ok_and(|a| a.circle.is_some()))
+            .expect("circular rim"),
+    );
+    let edge = part(
+        t.entities(Kind::Edge)
+            .find(|&e| {
+                k.analytic_edge(e).is_ok_and(|a| {
+                    a.ends
+                        .into_iter()
+                        .all(|v| k.vertex_point(v).is_ok_and(|p| p.x == 0. && p.y == 0.))
+                })
+            })
+            .expect("vertical corner"),
+    );
+    let world = Transform::from_rotation(Vec3::X, -170_f64.to_radians())?
+        .then(&Transform::from_rotation(Vec3::Z, 0.76)?)?
+        .then(&shift(900., 0., 0.)?)?;
+    for round in [hole, rim] {
+        for tilt in [0., 1e-11, 1e-5] {
+            let a = placed(
+                round,
+                Transform::from_rotation(Vec3::Y, tilt)?.then(&world)?,
+            );
+            for (target, expected, plane) in [(wall, 5., true), (edge, 5_f64.hypot(5.), false)] {
+                let b = placed(target, world);
+                for pair in [[a, b], [b, a]] {
+                    let m = k.measure_between(pair, &ctx)?;
+                    if tilt > 1e-6 {
+                        assert!(m.relation.is_none(), "{m:?}");
+                        continue;
+                    }
+                    let distance = match (plane, m.relation) {
+                        (true, Some(Relation::AxisPlane(x)))
+                        | (false, Some(Relation::AxisLine(x))) => x,
+                        _ => panic!("{m:?}"),
+                    };
+                    close(distance, expected);
+                    close(m.distance, expected - 1.);
+                }
+            }
+        }
+    }
+    k.release(shape);
+    Ok(())
+}
+
+#[test]
 fn a_rounding_residue_keeps_walls_and_axes_parallel() -> Result<()> {
     if !ferritecad_fixtures::native_dependencies(&[(is_available(), "OCCT")]) {
         return Ok(());

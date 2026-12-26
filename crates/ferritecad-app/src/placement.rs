@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: MIT
+//! One form for a rigid history step or a link at a chosen branch point.
+mod handles;
+mod picking;
+
+use crate::{
+    edge_selection::{History, Kind},
+    feature_input::Target,
+    operation::{Action, Panel, message},
+    sessions::Outcome,
+    sketch::Preview,
+    sketch_facts::Source,
+};
+use ferritecad_document::{
+    CopySource, DatumReference as Ref, DocumentVersion, EditChange, Expression, FeatureAddition,
+    Motion, ObjectLabels, ObjectPayload, SketchLabels, SketchUnits,
+};
+use ferritecad_jobs::EditRequest;
+use ferritecad_types::{CadError, ObjectId, Result, Unit};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Default)]
+pub(crate) struct Editor {
+    form: Option<Box<Form>>,
+    pub(crate) pending: Option<EditRequest>,
+    pub(crate) blocked: Option<String>,
+    pub(crate) can_apply: bool,
+    references: Option<picking::Check>,
+    handles: handles::Handles,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Method {
+    Translate,
+    Rotate,
+    Align,
+}
+
+#[derive(Debug)]
+struct Form {
+    path: PathBuf,
+    version: DocumentVersion,
+    body: ObjectId,
+    object: ObjectId,
+    name: String,
+    body_name: String,
+    link: Option<CopySource>,
+    saved: Option<(Option<CopySource>, Motion)>,
+    target: Option<Target>,
+    names: ObjectLabels,
+    history: History,
+    sources: HashMap<ObjectId, CopySource>,
+    planes: Vec<ObjectId>,
+    sketches: HashMap<ObjectId, SketchLabels>,
+    units: SketchUnits,
+    method: Method,
+    xyz: [String; 3],
+    angle: String,
+    axis: Option<Ref>,
+    planes_pair: [Option<Ref>; 2],
+    slot: usize,
+    problem: Option<String>,
+}
+
+impl Editor {
+    pub(crate) fn active(&self) -> bool {
+        self.form.is_some()
+    }
+    pub(crate) fn target(&self) -> Option<Target> {
+        self.form.as_ref()?.target
+    }
+
+    pub(crate) fn begin(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        body: ObjectId,
+        link: Option<CopySource>,
+    ) -> bool {
+        if self.active() {
+            return false;
+        }
+        let copy = link.is_some();
+        let object = ObjectId::new();
+        let mut f = Form {
+            path: path.into(),
+            version: source.version,
+            object,
+            body: if copy { ObjectId::new() } else { body },
+            name: crate::object_names::next(&source.objects, if copy { "Copy" } else { "Move" }),
+            body_name: if copy {
+                crate::object_names::next(&source.objects, "Body")
+            } else {
+                source.object_name(body).into()
+            },
+            link,
+            saved: None,
+            target: None,
+            names: source.model_tree.labels.clone(),
+            history: History::before(source, object),
+            sources: HashMap::new(),
+            planes: vec![],
+            sketches: HashMap::new(),
+            units: source.sketch_units,
+            method: Method::Translate,
+            xyz: std::array::from_fn(|_| "0".into()),
+            angle: "90".into(),
+            axis: None,
+            planes_pair: [None; 2],
+            slot: 0,
+            problem: None,
+        };
+        for o in &source.objects {
+            match &o.payload {
+                ObjectPayload::DatumPlane(_) => f.planes.push(o.id),
+                ObjectPayload::Sketch(s) => {
+                    f.sketches.insert(o.id, SketchLabels::new(s, f.units));
+                }
+                ObjectPayload::Body(b) if b.shown_feature().is_some() => {
+                    f.sources.insert(o.id, CopySource::Body(o.id));
+                }
+                p if p.kind().is_some_and(|k| k.is_feature()) => {
+                    f.sources.insert(o.id, CopySource::Feature(o.id));
+                }
+                _ => {}
+            }
+        }
+        self.form = Some(Box::new(f));
+        true
+    }
+
+    pub(crate) fn edit(&mut self, path: &Path, source: &Source, id: ObjectId) -> bool {
+        let (link, motion) = match source
+            .objects
+            .iter()
+            .find(|o| o.id == id)
+            .map(|o| &o.payload)
+        {
+            Some(ObjectPayload::MoveBody(m)) => (None, &m.motion),
+            Some(ObjectPayload::CopyBody(m)) => (Some(m.source), &m.motion),
+            _ => return false,
+        };
+        let Some(body) = source.body_of(id) else {
+            return false;
+        };
+        if !self.begin(path, source, body, link) {
+            return false;
+        }
+        let f = self.form.as_mut().expect("just opened");
+        f.object = id;
+        f.body = body;
+        f.body_name = source.object_name(body).into();
+        f.name = source.object_name(id).into();
+        f.history = History::before(source, id);
+        f.target = link.is_none().then(|| Target::new(source, body, id));
+        f.saved = Some((link, motion.clone()));
+        match motion {
+            Motion::Translate { x, y, z } => {
+                f.xyz = [x, y, z].map(|e| text(e, f.units.length_unit()))
+            }
+            Motion::Rotate { axis, angle } => {
+                f.method = Method::Rotate;
+                f.axis = Some(*axis);
+                f.angle = text(angle, f.units.angle_unit());
+            }
+            Motion::Align { from, to } => {
+                f.method = Method::Align;
+                f.planes_pair = [Some(*from), Some(*to)];
+            }
+        }
+        true
+    }
+
+    pub(crate) fn draw(
+        &mut self,
+        ui: &mut egui::Ui,
+        running: bool,
+        outcome: Outcome<&str>,
+        preview: &mut Preview,
+    ) {
+        let Some(f) = self.form.as_mut() else { return };
+        let title = if f.saved.is_some() {
+            format!("Edit {} · {}", f.command(), f.name)
+        } else {
+            f.command().into()
+        };
+        let panel = Panel::fields(ui, &title, running, |ui| {
+            ui.add_enabled_ui(self.blocked.is_none(), |ui| f.fields(ui));
+        });
+        let changes = if let Some(reason) = self
+            .blocked
+            .as_ref()
+            .or_else(|| self.references.as_ref()?.failure(f))
+        {
+            Err(CadError::input(reason.clone()))
+        } else {
+            f.changes()
+        };
+        let enabled = self.can_apply
+            && self.handles.frozen().is_none()
+            && matches!(&changes,Ok(c) if !c.is_empty());
+        // Editing Move borrows its input scene. Show the saved displacement
+        // even before a field changes, without allowing a no-op Apply.
+        let unchanged;
+        let picture = if matches!(&changes,Ok(c) if c.is_empty())
+            && let Some((_, motion)) = &f.saved
+            && f.method == Method::Translate
+        {
+            unchanged = Ok(vec![EditChange::SetMotion {
+                object: f.object,
+                motion: motion.clone(),
+            }]);
+            &unchanged
+        } else {
+            &changes
+        };
+        let action = panel.finish(ui, preview, f.version, picture, enabled, |ui| {
+            if f.problem.is_none() {
+                match &changes {
+                    Err(_)
+                        if self.blocked.is_none()
+                            && match f.method {
+                                Method::Translate => false,
+                                Method::Rotate => f.axis.is_none(),
+                                Method::Align => f.planes_pair.contains(&None),
+                            } => {}
+                    Err(e) => {
+                        ui.label(e.to_string());
+                    }
+                    Ok(c) if c.is_empty() => {
+                        ui.small("No changes.");
+                    }
+                    _ => {}
+                }
+            }
+            message(ui, f.problem.as_deref(), Some(&outcome));
+        });
+        match action {
+            Action::Cancel => *self = Self::default(),
+            Action::Apply => {
+                self.pending = Some(EditRequest {
+                    source: f.path.clone(),
+                    destination: PathBuf::new(),
+                    expected: f.version,
+                    changes: changes.expect("enabled"),
+                })
+            }
+            Action::None => {}
+        }
+    }
+}
+
+fn text(expr: &Expression, unit: Unit) -> String {
+    if expr.numeric_form_refusal().is_some() {
+        return expr.source.clone();
+    }
+    if unit == Unit::Degree {
+        ferritecad_types::display_degrees(expr.value()).to_string()
+    } else {
+        (expr.value() / unit.per_base_unit()).to_string()
+    }
+}
+
+// Keep untouched expressions byte for byte. The document evaluates formulas in
+// the same transaction as the operation, including parameter dependencies.
+fn value(input: &str, unit: Unit, saved: Option<&Expression>) -> Result<Expression> {
+    let s = input.trim();
+    if let Some(e) = saved
+        && text(e, unit) == s
+    {
+        return Ok(e.clone());
+    }
+    if s.is_empty() {
+        return Err(CadError::input("Enter a number, parameter or formula."));
+    }
+    match s.parse::<f64>() {
+        Ok(n) => Expression::constant(n * unit.per_base_unit()),
+        Err(_) => Expression::new(s, 0.),
+    }
+}
+
+impl Form {
+    fn command(&self) -> &'static str {
+        if self.link.is_some() { "Copy" } else { "Move" }
+    }
+
+    fn motion(&self) -> Result<Motion> {
+        let saved = self.saved.as_ref().map(|s| &s.1);
+        Ok(match self.method {
+            Method::Translate => {
+                let old = match saved {
+                    Some(Motion::Translate { x, y, z }) => [Some(x), Some(y), Some(z)],
+                    _ => [None; 3],
+                };
+                let field = |i: usize| value(&self.xyz[i], self.units.length_unit(), old[i]);
+                Motion::Translate {
+                    x: field(0)?,
+                    y: field(1)?,
+                    z: field(2)?,
+                }
+            }
+            Method::Rotate => {
+                let old = match saved {
+                    Some(Motion::Rotate { angle, .. }) => Some(angle),
+                    _ => None,
+                };
+                Motion::Rotate {
+                    axis: self
+                        .axis
+                        .ok_or_else(|| CadError::input("Pick a straight edge or a sketch line."))?,
+                    angle: value(&self.angle, self.units.angle_unit(), old)?,
+                }
+            }
+            Method::Align => {
+                let [Some(from), Some(to)] = self.planes_pair else {
+                    return Err(CadError::input("Pick the two planes or planar faces."));
+                };
+                Motion::Align { from, to }
+            }
+        })
+    }
+
+    fn changes(&self) -> Result<Vec<EditChange>> {
+        let object = self.object;
+        let motion = self.motion()?;
+        let mut changes = vec![];
+        if let Some((link, old)) = &self.saved {
+            if let Some(source) = self.link
+                && self.link != *link
+            {
+                changes.push(EditChange::SetCopySource { object, source });
+            }
+            if *old != motion {
+                changes.push(EditChange::SetMotion { object, motion });
+            }
+        } else if let Some(source) = self.link {
+            changes.push(EditChange::AddBody {
+                object: self.body,
+                name: Some(self.body_name.clone()),
+                feature_object: object,
+                feature_name: Some(self.name.clone()),
+                feature: FeatureAddition::CopyBody { source, motion },
+            });
+        } else {
+            changes.push(EditChange::AddFeature {
+                object,
+                body: self.body,
+                name: Some(self.name.clone()),
+                feature: FeatureAddition::MoveBody { motion },
+            });
+        }
+        Ok(changes)
+    }
+
+    fn fields(&mut self, ui: &mut egui::Ui) {
+        if let Some(link) = self.link {
+            ui.label(format!("Source · {}", self.names.get(link.id())));
+            ui.small(match link {
+                CopySource::Body(_) => "Follows the Body, including later operations and rollback.",
+                CopySource::Feature(_) => "Follows edits through this operation only.",
+            });
+            ui.small("Choose a Body or operation in the tree to change the source.");
+        } else {
+            ui.label(format!("Body · {}", self.body_name));
+        }
+        ui.horizontal(|ui| {
+            for (method, label) in [
+                (Method::Translate, "Translate"),
+                (Method::Rotate, "Rotate"),
+                (Method::Align, "Align"),
+            ] {
+                if ui.selectable_label(self.method == method, label).clicked() {
+                    self.method = method;
+                    self.slot = 0;
+                    self.problem = None;
+                }
+            }
+        });
+        let field = |ui: &mut egui::Ui, label: &str, s: &mut String, unit: Unit| {
+            ui.horizontal(|ui| {
+                ui.label(label);
+                ui.push_id(label, |ui| ui.text_edit_singleline(s));
+                ui.label(unit.symbol());
+            });
+        };
+        match self.method {
+            Method::Translate => {
+                for (label, s) in ["X", "Y", "Z"].into_iter().zip(&mut self.xyz) {
+                    field(ui, label, s, self.units.length_unit());
+                }
+                ui.small("Drag an arrow, or enter a number or formula. Pick a face to align or a straight edge to rotate.");
+            }
+            Method::Rotate => {
+                self.reference(ui, "Axis", 0, self.axis);
+                field(ui, "Angle", &mut self.angle, self.units.angle_unit());
+                ui.small(
+                    "Pick a straight edge or a sketch line. Hold Shift to prefer sketch lines.",
+                );
+            }
+            Method::Align => {
+                self.reference(ui, "From", 0, self.planes_pair[0]);
+                self.reference(ui, "To", 1, self.planes_pair[1]);
+                ui.small("Align both origins, normals and X directions.");
+            }
+        }
+    }
+    fn reference(&mut self, ui: &mut egui::Ui, title: &str, i: usize, input: Option<Ref>) {
+        let label = input.map_or_else(|| "Pick…".into(), |r| self.label(r));
+        let clicked = if let Some(r) = input {
+            crate::references::link(ui, &format!("{title} · {label}"), r, self.slot == i).clicked()
+        } else {
+            ui.selectable_label(self.slot == i, format!("{title} · {label}"))
+                .clicked()
+        };
+        if clicked {
+            self.slot = i;
+        }
+    }
+}
+#[cfg(test)]
+mod tests;

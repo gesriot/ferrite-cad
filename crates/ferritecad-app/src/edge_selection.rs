@@ -9,7 +9,7 @@ use ferritecad_types::ObjectId;
 use ferritecad_viewport::{Hovered, Marked, PickId, RenderSnapshot};
 use std::collections::BTreeMap;
 mod history;
-mod paint;
+pub(crate) mod paint;
 pub(crate) use history::History;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +68,7 @@ impl Kind {
             description: meaning.description.clone(),
         }
     }
-    fn meaning(self, meaning: &EntityMeaning) -> ReferenceMeaning {
+    pub(crate) fn meaning(self, meaning: &EntityMeaning) -> ReferenceMeaning {
         ReferenceMeaning {
             producer: meaning.producer,
             kind: self.entity(),
@@ -88,6 +88,7 @@ pub(crate) fn update(
     add: [bool; 2],
 ) {
     editor.keep_solids.update(scene, sessions, keep_ready);
+    editor.split.bind(&scene.catalogue);
     editor.combine.bind(
         &scene.catalogue,
         scene.hovered.definition(scene.prepared.snapshot()),
@@ -112,9 +113,7 @@ impl Labels {
         Self(source.model_tree.labels.clone())
     }
     pub(crate) fn describe(&self, entry: &PickedEntity) -> String {
-        let m = entry.reference.meaning;
-        let name = self.0.get(m.producer);
-        format!("{name} · {} {:.6}", m.kind.as_str(), m.digest.to_string())
+        self.0.reference(entry.reference)
     }
 }
 
@@ -402,11 +401,7 @@ impl Picker {
             .then(|| {
                 Ok(PickedEntity {
                     reference: EntityReference::new(meaning),
-                    description: format!(
-                        "{} {:.6}",
-                        kind.entity().as_str(),
-                        meaning.digest.to_string()
-                    ),
+                    description: kind.entity().as_str().to_owned(),
                 })
             })
             .into_iter()
@@ -422,17 +417,13 @@ impl Picker {
             _ => None,
         };
         let active = mark.is_some() && (mark == pointer || mark == self.hot);
-        let label = if active {
-            egui::RichText::new(&text)
-                .strong()
-                .color(ui.visuals().selection.stroke.color)
-                .background_color(ui.visuals().selection.bg_fill)
-        } else {
-            egui::RichText::new(&text)
-        };
-        let response = ui
-            .add(egui::Label::new(label).truncate())
-            .on_hover_text(text);
+        let response = crate::references::row(ui, &text, active);
+        if response.clicked()
+            && !self.stale
+            && let Some(mark) = mark
+        {
+            crate::references::zoom(ui, mark);
+        }
         if let Some(mark) = mark {
             self.marks.push(mark);
             if response.hovered() || active {

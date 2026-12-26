@@ -25,14 +25,14 @@ with or without smoothing.
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
 the parameter table from the top row. Open **Profiles** for Loft, Sweep
-and Helix.
+and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md), and [Split](split-bodies.md).
 Hover over a disabled button to see what it needs. Press it to read the same
 reason in the status strip.
 
 Choose a Body or one of its features in Model, or pick a face, edge or vertex
-in the viewport. Each command uses the current result of that Body, including
-at a rollback position. A later tree click takes precedence over the picture
-pick. With several bodies, select the one to change. Hover over an available
+in the viewport. Commands use the current result of that Body, including
+at a rollback position. **Copy…** can also follow a specific tree operation.
+A later tree click takes precedence over the picture pick. With several bodies, select the one to change. Hover over an available
 **Fillet…**, **Chamfer…** or **Cut…** button to see the target Body. The form
 shows the same name, including the number for Bodies with matching names.
 
@@ -51,7 +51,7 @@ in the tree or the form, then check their order before applying.
 For [**Sweep…**](sweep-path.md), select the section sketch, then pick a
 different sketch for the path in the tree, the list or the view.
 
-Use [**Combine…**](combine-bodies.md) to add, cut or intersect existing
+Use **Bodies** → [**Combine…**](combine-bodies.md) to add, cut or intersect existing
 bodies. Pick the blue target and orange tools in the viewport, Model or the
 form. Click a tool again to remove it. Model lists the operations
 that consumed each tool. Select the tool and follow **Consumed by** to find
@@ -68,6 +68,26 @@ switch documents. **Parameters…** opens a separate table.
 
 To keep a copy, choose **Apply** and then [**Save As…**](document-session.md).
 You can also use [CLI edit](edit-transactions.md) on a saved file.
+
+## Find a saved reference
+
+Point to a face, edge or vertex in the form to light it up through the
+solid. Click the name to frame the element without turning the camera.
+If a long name has an ellipsis in the middle, pause over it for the full
+name. Select a feature in Model to review its inputs in Details. Expand
+**Identifiers** on a selected element to copy its technical name.
+
+**Top** and **Bottom** refer to the end and start of the original operation.
+Turning or moving the part keeps these names. A side names its sketch curve.
+An edge can name the two faces that meet there. Instance and part numbers
+separate repeated geometry. **Plane 1** and **Sketch 1** are display names
+for unnamed inputs. They do not rename stored objects.
+
+**Missing** means that the saved choice no longer resolves at the step
+that needs it. Remove the missing entry and pick its replacement before
+choosing **Apply**. If the source is gone, only the kind and its original
+operation may still be known. For a rejected Sweep section, point to the
+unavailable command to see the curves that prevent the profile from closing.
 
 ## Preview an operation
 
@@ -100,7 +120,7 @@ Only the original body supplies names. To see it without the preview, clear
 **Preview**. Apply a change first if you want to pick a newly created edge.
 
 An invalid value or a failed operation also brings back the original model.
-Correct the value in the form to try again. If **Details** is available,
+Correct the value in the form to try again. If **Identifiers** is available,
 expand it to see the underlying errors.
 
 **Cancel** discards the preview. Only **Apply** changes the document and
@@ -233,7 +253,13 @@ Clicking the filled cut selects the whole Body.
 **Details** shows the minimum distance and the X, Y and Z changes from the
 first point to the second. A line joins these points in the view. For two
 holes, pick their cylindrical walls or circular rims. **Axes** gives the
-centre spacing and **Minimum** gives the clearance. Parallel planes and
+centre spacing and **Minimum** gives the clearance. To measure from a hole
+centre to a wall, pick the rim or cylinder and a flat face parallel to the
+axis. **Axis to plane** measures to the plane of the wall. Pick a straight
+edge parallel to the axis for **Axis to line**. For a 6 mm hole centred
+10 mm from a broad wall, the minimum is 7 mm.
+
+Parallel planes and
 straight lines give their separation. For inclined planes or straight lines
 the arc shows the smaller angle, up to 90°. Click a value to copy the number
 without its unit.

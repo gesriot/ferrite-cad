@@ -584,7 +584,26 @@ pub(super) fn details(ui: &mut Ui, w: &mut Window, id: StableEntityId) -> String
         .iter()
         .position(|word| word == "Details")
         .expect("Details");
-    assert_eq!(words[row + 2], id.to_string(), "{words:?}");
+    assert_eq!(words[row + 2], "Identifiers", "{words:?}");
+    assert!(!words.contains(&id.to_string()));
+    // Isolate this disclosure from the identically named ones in Model
+    // and the selection inspector, and from the scroll position of the form.
+    let ctx = egui::Context::default();
+    let frame = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| w.creates.sketch.viewport.draw_details(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let at = super::widgets::rect(&frame(vec![]), "Identifiers", false).center();
+    frame(vec![egui::Event::PointerMoved(at)]);
+    frame(super::widgets::clicks(at));
+    assert!(text(&frame(vec![])).contains(&id.to_string()));
     words[row + 1].clone()
 }
 

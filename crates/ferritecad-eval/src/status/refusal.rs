@@ -11,18 +11,36 @@ impl RebuildRefusal {
     pub(crate) fn new(
         document: &Document,
         report: RebuildReport,
+        presentation: Option<(Vec<ObjectRecord>, ObjectLabels)>,
         errors: std::collections::BTreeMap<ObjectId, CadError>,
     ) -> Self {
         // A rejected candidate never reaches the reader. Capture its names and units
         // here, before the copy is discarded. A read failure cannot replace the error.
-        let summary = document
-            .objects()
-            .ok()
-            .map(|objects| report.summary(&objects, SketchUnits::from(document.meta())));
+        let diagnostic = presentation.as_ref().map(|(objects, _)| {
+            Candidate {
+                labels: ObjectLabels::diagnostic_rows(
+                    objects
+                        .iter()
+                        .map(|o| (o.id, o.name.as_deref(), &o.payload)),
+                ),
+                objects,
+                units: document.meta().into(),
+            }
+            .message(&report)
+        });
+        let summary = presentation.map(|(objects, labels)| {
+            Candidate {
+                labels,
+                units: document.meta().into(),
+                objects: &objects,
+            }
+            .message(&report)
+        });
         Self {
             report,
             errors,
             summary,
+            diagnostic,
         }
     }
 
@@ -30,6 +48,13 @@ impl RebuildRefusal {
     pub fn message(error: &CadError) -> String {
         Self::from_error(error)
             .and_then(|r| r.summary.clone())
+            .unwrap_or_else(|| error.to_string())
+    }
+
+    /// Stable response for clients that compare the JSON error envelope.
+    pub fn diagnostic(error: &CadError) -> String {
+        Self::from_error(error)
+            .and_then(|r| r.diagnostic.clone())
             .unwrap_or_else(|| error.to_string())
     }
 
@@ -52,12 +77,55 @@ impl RebuildReport {
     /// Describe a failed rebuild using the candidate's names and display units.
     /// The text report and the edit clients use this same projection.
     pub fn summary(&self, objects: &[ObjectRecord], units: SketchUnits) -> String {
+        self.summary_with_labels(objects, units, ObjectLabels::new(objects))
+    }
+
+    pub fn summary_with_labels(
+        &self,
+        objects: &[ObjectRecord],
+        units: SketchUnits,
+        labels: ObjectLabels,
+    ) -> String {
         Candidate {
             objects,
             units,
-            labels: ObjectLabels::new(objects),
+            labels,
         }
         .message(self)
+    }
+}
+
+pub(crate) fn contains_identifier(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_hexdigit() && c != '-')
+        .any(|word| word.parse::<ObjectId>().is_ok() || word.len() == 64)
+}
+
+impl FailedFeature {
+    /// Keep concise diagnostics verbatim unless a reference needs translating.
+    pub fn display_reason(
+        &self,
+        objects: &[ObjectRecord],
+        labels: &ObjectLabels,
+        units: SketchUnits,
+    ) -> String {
+        if let Some(o) = objects.iter().find(|o| o.id == self.id) {
+            let missing = labels.missing_inputs(&o.payload);
+            if !missing.is_empty() {
+                return missing.join(", ");
+            }
+        }
+        if let Some(note) = labels.failure(self.id) {
+            return note.to_owned();
+        }
+        if contains_identifier(&self.message) {
+            return Candidate {
+                objects,
+                units,
+                labels: labels.clone(),
+            }
+            .failure(self);
+        }
+        self.message.clone()
     }
 }
 
@@ -85,7 +153,10 @@ impl Candidate<'_> {
                 o.id == failure.id
                     && matches!(
                         o.payload,
-                        Payload::MoveBody(_) | Payload::CopyBody(_) | Payload::SplitBody(_)
+                        Payload::StepBody(_)
+                            | Payload::MoveBody(_)
+                            | Payload::CopyBody(_)
+                            | Payload::SplitBody(_)
                     )
             })
             && report.skipped.iter().all(|s| {
@@ -121,6 +192,9 @@ impl Candidate<'_> {
         let Some(o) = self.objects.iter().find(|o| o.id == f.id) else {
             return "An operation could not be built. See Details.".into();
         };
+        if matches!(o.payload, Payload::StepBody(_)) && f.message.starts_with("STEP part ‘") {
+            return f.message.clone();
+        }
         if matches!(o.payload, Payload::Sketch(_)) && f.kind == "constraint" {
             return f.message.clone();
         }
@@ -134,7 +208,14 @@ impl Candidate<'_> {
         } else {
             self.settings(&o.payload)
         };
-        let why = self.reason(o, &f.message);
+        let missing = self.labels.missing_inputs(&o.payload);
+        let why = if let Some(note) = self.labels.failure(o.id) {
+            note.trim_end_matches('.').to_owned()
+        } else if missing.is_empty() {
+            self.reason(o, &f.message)
+        } else {
+            format!("{} – pick a replacement", missing.join(", "))
+        };
         format!("{name}{value}: {why}.")
     }
 
@@ -352,9 +433,7 @@ impl Candidate<'_> {
         if reason.contains("Open CASCADE")
             || reason.contains("kernel")
             || reason.contains('\n')
-            || reason
-                .split(|c: char| !c.is_ascii_hexdigit() && c != '-')
-                .any(|word| word.parse::<ObjectId>().is_ok() || word.len() == 64)
+            || contains_identifier(reason)
         {
             return "the requested geometry could not be built".into();
         }
