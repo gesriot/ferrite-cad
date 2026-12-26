@@ -22,6 +22,10 @@ pub(super) enum Change {
         object: ObjectId,
         motion: MotionInput,
     },
+    ReplaceStep {
+        object: ObjectId,
+        file: std::path::PathBuf,
+    },
     SetCopySource {
         object: ObjectId,
         source: ferritecad_document::CopySource,
@@ -228,6 +232,19 @@ pub(super) enum Change {
         sketch: ObjectId,
         curve: StableEntityId,
     },
+    AddSlot {
+        sketch: ObjectId,
+        first: Point,
+        second: Point,
+        width: Number,
+    },
+    AddPolygon {
+        sketch: ObjectId,
+        center: Point,
+        point: Point,
+        sides: u8,
+        circumscribed: bool,
+    },
     AddCurve {
         sketch: ObjectId,
         curve: Curve,
@@ -299,11 +316,61 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 impl Change {
-    pub(super) fn into_edit(
+    pub(super) fn into_edits(
         self,
         mut project: impl FnMut(ObjectId, ferritecad_document::Projection) -> Result<SketchGeometry>,
-    ) -> Result<EditChange> {
-        Ok(match self {
+    ) -> Result<Vec<EditChange>> {
+        use ferritecad_document::SketchProfile;
+        let insert = |sketch, profile: SketchProfile| {
+            let mut edits: Vec<_> = profile
+                .curves
+                .into_iter()
+                .filter(|c| !c.construction || ferritecad_eval::solver_available())
+                .map(|curve| EditChange::AddCurve { sketch, curve })
+                .collect();
+            if ferritecad_eval::solver_available() {
+                edits.extend(
+                    profile
+                        .constraints
+                        .into_iter()
+                        .map(|constraint| EditChange::AddConstraint { sketch, constraint }),
+                );
+            }
+            Ok(edits)
+        };
+        Ok(vec![match self {
+            Self::AddSlot {
+                sketch,
+                first,
+                second,
+                width,
+            } => {
+                return insert(
+                    sketch,
+                    SketchProfile::slot(
+                        first.into_point()?,
+                        second.into_point()?,
+                        width.base(Dimension::Length)?,
+                    )?,
+                );
+            }
+            Self::AddPolygon {
+                sketch,
+                center,
+                point,
+                sides,
+                circumscribed,
+            } => {
+                return insert(
+                    sketch,
+                    SketchProfile::polygon(
+                        center.into_point()?,
+                        point.into_point()?,
+                        sides,
+                        circumscribed,
+                    )?,
+                );
+            }
             Self::SetSplit {
                 object,
                 plane,
@@ -317,6 +384,9 @@ impl Change {
                 object,
                 motion: motion.read()?,
             },
+            Self::ReplaceStep { .. } => {
+                return Err(CadError::input("STEP replacement needs its source"));
+            }
             Self::SetCopySource { object, source } => EditChange::SetCopySource { object, source },
             Self::SetCombineTools { object, tools } => {
                 EditChange::SetCombineTools { object, tools }
@@ -648,7 +718,7 @@ impl Change {
             Self::RemoveConstraint { sketch, constraint } => {
                 EditChange::RemoveConstraint { sketch, constraint }
             }
-        })
+        }])
     }
 }
 
@@ -1077,6 +1147,10 @@ pub(super) enum Feature {
     MoveBody {
         motion: MotionInput,
     },
+    StepBody {
+        import: ObjectId,
+        occurrence: ferritecad_types::OccurrenceId,
+    },
     CopyBody {
         source: ferritecad_document::CopySource,
         motion: MotionInput,
@@ -1183,6 +1257,7 @@ impl Feature {
             Self::MoveBody { motion } => F::MoveBody {
                 motion: motion.read()?,
             },
+            Self::StepBody { import, occurrence } => F::StepBody { import, occurrence },
             Self::CopyBody { source, motion } => F::CopyBody {
                 source,
                 motion: motion.read()?,

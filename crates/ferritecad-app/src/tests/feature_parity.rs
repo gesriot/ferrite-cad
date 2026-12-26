@@ -100,3 +100,41 @@ pub(crate) fn compare_shapes(
     );
     Ok(())
 }
+
+// The inner shell can be traversed in a different order on cold rebuild.
+// In a rectangular box each face, edge and vertex has unique bounds. Compare
+// the pick meanings at those bounds, independently of packed mesh ordinals.
+pub(crate) fn check_boxes(scene: &crate::LoadedScene, cold: &crate::LoadedScene) {
+    assert_eq!(scene.rebuild_facts, cold.rebuild_facts);
+    assert_eq!(scene.rebuild, cold.rebuild);
+    assert_eq!(scene.edit_source, cold.edit_source);
+    assert_eq!(scene.catalogue, cold.catalogue);
+    assert_eq!(scene.mesh_keys, cold.mesh_keys);
+    let picks = |s: &crate::LoadedScene| {
+        let p = &s.snapshot;
+        let mut by_bounds = std::collections::BTreeMap::new();
+        for (definition, mesh) in p.meshes().iter().enumerate() {
+            let mut record =
+                |bounds: Option<([f32; 3], [f32; 3])>,
+                 names: &[ferritecad_scene::EntityMeaning]| {
+                    let (min, max) = bounds.expect("visible geometry");
+                    let key = (definition, min.map(f32::to_bits), max.map(f32::to_bits));
+                    assert!(by_bounds.insert(key, names.to_vec()).is_none());
+                };
+            for i in 0..mesh.face_count() {
+                let face = p.face_of(definition, i).expect("face");
+                record(p.bounds_of_face(face), s.faces.of(face, p));
+            }
+            for i in 0..mesh.edge_count().expect("edges") {
+                let edge = p.edge_of(definition, i).expect("edge");
+                record(p.bounds_of_edge(edge), s.edges.of(edge, p));
+            }
+            for i in 0..mesh.corner_count().expect("vertices") {
+                let vertex = p.vertex_of(definition, i).expect("vertex");
+                record(p.bounds_of_vertex(vertex), s.vertices.of(vertex, p));
+            }
+        }
+        by_bounds
+    };
+    assert_eq!(picks(scene), picks(cold));
+}

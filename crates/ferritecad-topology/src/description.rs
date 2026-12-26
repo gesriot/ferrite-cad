@@ -21,7 +21,11 @@ impl ModelNaming {
             .operations
             .get(&at)
             .ok_or_else(|| CadError::topology("description has no feature operation"))?;
-        let mut text = format!("feature {at}, operation {operation:?}");
+        let mut text = if self.parts.contains_key(&at) {
+            format!("feature {at}, STEP part")
+        } else {
+            format!("feature {at}, operation {operation:?}")
+        };
         let mut pending = vec![name];
         let mut seen = BTreeSet::new();
         while let Some(input) = pending.pop() {
@@ -34,6 +38,10 @@ impl ModelNaming {
                 .ok_or_else(|| CadError::topology("description has a missing derivation"))?;
             write!(text, "; {} = ", input.digest).expect("writing to a String cannot fail");
             match &**node {
+                Derivation::Step(owner, hash, number) => {
+                    write!(text, "STEP face #{number} in {hash}, producer {owner}")
+                        .expect("writing to a String cannot fail");
+                }
                 Derivation::Hole(owner, point, section) => {
                     write!(
                         text,

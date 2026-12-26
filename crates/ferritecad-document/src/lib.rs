@@ -41,6 +41,8 @@ mod document;
 mod edit;
 mod expression_edit;
 mod sketch_labels;
+mod sketch_profile;
+pub use sketch_profile::SketchProfile;
 mod sketch_units;
 pub use expression_edit::{EditChange, ExpressionSlot, ExpressionSlotValue, FeatureAddition};
 mod height_edit;
@@ -112,7 +114,9 @@ pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels};
 mod test_changes;
 
 mod split;
+mod step_body;
 pub use split::{SplitBody, SplitSide};
+pub use step_body::{StepBody, StepReplacement, StepUse};
 mod motion;
 pub use motion::{CopyBody, CopySource, Motion, MoveBody};
 mod combine;

@@ -198,6 +198,12 @@ the tool directly. The common boolean key adds the operation, predecessor
 ID and predecessor key. Names also depend on the feature and section
 plane IDs. The envelope and all earlier payloads are unchanged.
 
+[`feature.step_body`](step-bodies.md) starts a Body with an import object ID
+and a leaf occurrence ID. The occurrence selects its definition and placement
+in the stored scene. After a supplier revision, `retained` maps matching STEP
+face numbers to their original source hashes and numbers. Source bytes stay
+with the import. Documents without this feature keep their existing encoding.
+
 [`feature.move_body`](move-bodies.md) stores `previous` and a rigid `motion`.
 `feature.copy_body` stores a `source` Body or feature and the same motion.
 The three definitions hold model-axis lengths, a line and angle, or two

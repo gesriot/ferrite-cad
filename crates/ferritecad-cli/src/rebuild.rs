@@ -150,7 +150,17 @@ fn report(
     // report that mentioned only what it built would read as if that were
     // everything the file contains.
     let imports = built.imports().len();
-    if imports > 0 {
+    if objects
+        .iter()
+        .any(|o| matches!(o.payload, ObjectPayload::StepBody(_)))
+    {
+        writeln!(
+            out,
+            "  {imports} imported source{} with stored geometry for STEP parts",
+            if imports == 1 { "" } else { "s" }
+        )
+        .expect("String write");
+    } else if imports > 0 {
         writeln!(
             out,
             "  {imports} imported object{} carrying stored geometry, which a rebuild does not \
@@ -171,6 +181,9 @@ fn report(
             object.payload.type_name()
         );
 
+        if matches!(object.payload, ObjectPayload::StepBody(_)) {
+            line.push(' ');
+        }
         match built.status(*id) {
             Some(ferritecad_eval::RebuildStatus::Built) => line.push_str("Built; "),
             Some(ferritecad_eval::RebuildStatus::Suppressed) => line.push_str("Suppressed; "),
@@ -288,6 +301,10 @@ fn report(
                     .expect("writing to a String cannot fail");
                 }
             }
+            ObjectPayload::StepBody(s) => line.push_str(&format!(
+                "STEP import {}, occurrence {}",
+                s.import, s.occurrence
+            )),
             ObjectPayload::SplitBody(s) => line.push_str(crate::json::split_label(s.side)),
             ObjectPayload::MoveBody(m) => {
                 line.push_str(&format!("move result of {}", named(m.previous)))
