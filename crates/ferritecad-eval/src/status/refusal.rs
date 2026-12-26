@@ -11,13 +11,12 @@ impl RebuildRefusal {
     pub(crate) fn new(
         document: &Document,
         report: RebuildReport,
-        topology: &ferritecad_topology::ModelNaming,
+        presentation: Option<(Vec<ObjectRecord>, ObjectLabels)>,
         errors: std::collections::BTreeMap<ObjectId, CadError>,
     ) -> Self {
         // A rejected candidate never reaches the reader. Capture its names and units
         // here, before the copy is discarded. A read failure cannot replace the error.
-        let objects = document.objects().ok();
-        let diagnostic = objects.as_ref().map(|objects| {
+        let diagnostic = presentation.as_ref().map(|(objects, _)| {
             Candidate {
                 labels: ObjectLabels::diagnostic_rows(
                     objects
@@ -29,9 +28,9 @@ impl RebuildRefusal {
             }
             .message(&report)
         });
-        let summary = objects.map(|objects| {
+        let summary = presentation.map(|(objects, labels)| {
             Candidate {
-                labels: topology.labels(&objects),
+                labels,
                 units: document.meta().into(),
                 objects: &objects,
             }
@@ -96,7 +95,7 @@ impl RebuildReport {
     }
 }
 
-fn contains_identifier(text: &str) -> bool {
+pub(crate) fn contains_identifier(text: &str) -> bool {
     text.split(|c: char| !c.is_ascii_hexdigit() && c != '-')
         .any(|word| word.parse::<ObjectId>().is_ok() || word.len() == 64)
 }
@@ -114,6 +113,9 @@ impl FailedFeature {
             if !missing.is_empty() {
                 return missing.join(", ");
             }
+        }
+        if let Some(note) = labels.failure(self.id) {
+            return note.to_owned();
         }
         if contains_identifier(&self.message) {
             return Candidate {
@@ -207,7 +209,9 @@ impl Candidate<'_> {
             self.settings(&o.payload)
         };
         let missing = self.labels.missing_inputs(&o.payload);
-        let why = if missing.is_empty() {
+        let why = if let Some(note) = self.labels.failure(o.id) {
+            note.trim_end_matches('.').to_owned()
+        } else if missing.is_empty() {
             self.reason(o, &f.message)
         } else {
             format!("{} – pick a replacement", missing.join(", "))

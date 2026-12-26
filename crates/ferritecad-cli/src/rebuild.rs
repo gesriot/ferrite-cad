@@ -125,7 +125,7 @@ fn report(
         let summary = built.report().summary_with_labels(
             &objects,
             document.meta().into(),
-            built.topology().labels(&objects),
+            built.reference_labels(&objects, document.meta().into()),
         );
         writeln!(out, "{summary}\nDetails:").expect("String write");
     }

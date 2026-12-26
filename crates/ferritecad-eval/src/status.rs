@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+pub(crate) use refusal::contains_identifier;
 mod refusal;
 use ferritecad_types::{CadError, ObjectId};
 use serde::Serialize;

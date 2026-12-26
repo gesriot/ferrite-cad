@@ -29,7 +29,8 @@ pub struct ObjectLabels(BTreeMap<ObjectId, String>, Arc<ReferenceLabels>);
 pub struct ReferenceLabels {
     pub names: BTreeMap<(ObjectId, EntityKind, ContentHash), String>,
     pub missing: BTreeSet<StableEntityId>,
-    pub problems: BTreeMap<ObjectId, Vec<StableEntityId>>,
+    pub failures: BTreeMap<ObjectId, String>,
+    pub problems: BTreeMap<ObjectId, (ObjectId, Vec<StableEntityId>)>,
 }
 
 impl ObjectLabels {
@@ -110,12 +111,29 @@ impl ObjectLabels {
         self.1 = Arc::new(labels);
     }
 
-    pub fn profile_problem(&self, sketch: ObjectId) -> &[StableEntityId] {
-        self.1.problems.get(&sketch).map_or(&[], Vec::as_slice)
+    pub fn profile_problem(&self, object: ObjectId) -> Option<(ObjectId, &[StableEntityId])> {
+        self.1
+            .problems
+            .get(&object)
+            .map(|(sketch, curves)| (*sketch, curves.as_slice()))
     }
 
-    pub fn mark_profile(&mut self, sketch: ObjectId, curves: Vec<StableEntityId>) {
-        Arc::make_mut(&mut self.1).problems.insert(sketch, curves);
+    pub fn mark_failure(&mut self, id: ObjectId, message: String) {
+        Arc::make_mut(&mut self.1).failures.insert(id, message);
+    }
+    pub fn failure(&self, id: ObjectId) -> Option<&str> {
+        self.1.failures.get(&id).map(String::as_str)
+    }
+
+    pub fn mark_profile(
+        &mut self,
+        object: ObjectId,
+        sketch: ObjectId,
+        curves: Vec<StableEntityId>,
+    ) {
+        Arc::make_mut(&mut self.1)
+            .problems
+            .insert(object, (sketch, curves));
     }
 
     pub fn geometry(

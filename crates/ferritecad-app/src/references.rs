@@ -126,7 +126,6 @@ pub(crate) fn row(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Response
 
 #[derive(Clone, Copy)]
 enum Focus {
-    Problem(ferritecad_types::ObjectId),
     Drawing(ferritecad_types::ObjectId, bool),
     Inputs(ferritecad_types::ObjectId),
     Reference(Ref, bool),
@@ -201,6 +200,22 @@ pub(crate) fn focus(
     let (mark, click) = match focus {
         Focus::Inputs(id) => {
             if let Some(source) = view.edit_source
+                && let Some((sketch, curves)) = source.model_tree.labels.profile_problem(id)
+            {
+                for &curve in curves {
+                    crate::planes::focus(
+                        ctx,
+                        view,
+                        input,
+                        region,
+                        snapshot,
+                        Ref::Curve { sketch, curve },
+                        false,
+                    )?;
+                }
+                return Ok(());
+            }
+            if let Some(source) = view.edit_source
                 && let Some(o) = source.objects.iter().find(|o| o.id == id)
             {
                 let marks: Vec<_> = o
@@ -257,22 +272,6 @@ pub(crate) fn focus(
                         points,
                         egui::Stroke::new(3., egui::Color32::from_rgb(255, 185, 52)),
                     ));
-                }
-            }
-            return Ok(());
-        }
-        Focus::Problem(sketch) => {
-            if let Some(source) = view.edit_source {
-                for &curve in source.model_tree.labels.profile_problem(sketch) {
-                    crate::planes::focus(
-                        ctx,
-                        view,
-                        input,
-                        region,
-                        snapshot,
-                        Ref::Curve { sketch, curve },
-                        false,
-                    )?;
                 }
             }
             return Ok(());
@@ -346,7 +345,7 @@ pub(crate) fn tree(ui: &egui::Ui, id: ferritecad_types::ObjectId) {
 }
 
 pub(crate) fn problem(ui: &egui::Ui, sketch: ferritecad_types::ObjectId) {
-    send(ui, Focus::Problem(sketch));
+    tree(ui, sketch);
 }
 
 #[cfg(test)]

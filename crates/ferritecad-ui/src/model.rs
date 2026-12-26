@@ -155,7 +155,7 @@ pub struct ModelRow<'a> {
 }
 
 impl ModelRow<'_> {
-    fn label(&self) -> String {
+    pub fn label(&self) -> String {
         let name = self.name.trim_start_matches("⚠ ");
         if name == self.kind
             || (self.kind == "datum plane" && name.starts_with("Plane "))

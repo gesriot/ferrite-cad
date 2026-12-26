@@ -1073,7 +1073,7 @@ impl prepare::LoadSink for Picture<'_> {
             }
         }
         let mut source = ferritecad_document::ExtrudeEditSource::read(document)?;
-        source.model_tree.labels = built.topology().labels(objects);
+        source.model_tree.labels = built.reference_labels(objects, document.meta().into());
         source.unbuilt_statuses = project_rebuild_status(
             &mut source.model_tree,
             objects,
@@ -1137,10 +1137,11 @@ impl prepare::LoadSink for Picture<'_> {
                 {
                     message = issue.message(sketch, document.meta().into());
                     if let Some(source) = &mut self.edit_source {
-                        source
-                            .model_tree
-                            .labels
-                            .mark_profile(object.id, issue.curves.clone());
+                        source.model_tree.labels.mark_profile(
+                            object.id,
+                            object.id,
+                            issue.curves.clone(),
+                        );
                     }
                 }
                 self.profile_failures.push((object.id, message));

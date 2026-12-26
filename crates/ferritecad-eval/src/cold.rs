@@ -124,6 +124,47 @@ pub struct RebuildResult {
 }
 
 impl RebuildResult {
+    /// Translate typed input errors while their source chain is still present.
+    /// Leave the stored report available for diagnostics and JSON.
+    pub fn reference_labels(
+        &self,
+        objects: &[ObjectRecord],
+        units: ferritecad_document::SketchUnits,
+    ) -> ferritecad_document::ObjectLabels {
+        use std::error::Error;
+        let mut labels = self.topology.labels(objects);
+        for object in objects {
+            let Some(RebuildStatus::Failed { error }) = self.status(object.id) else {
+                continue;
+            };
+            let Some(cause) = error.source() else {
+                continue;
+            };
+            if matches!(object.payload, ObjectPayload::Parameter(_))
+                && let Some(CadError::Input { message, .. }) = cause.downcast_ref::<CadError>()
+                && !crate::status::contains_identifier(message)
+            {
+                labels.mark_failure(object.id, message.clone());
+            }
+            if let Some(reason) = cause.downcast_ref::<std::sync::Arc<CadError>>()
+                && let Some(issue) = crate::ProfileIssue::of(reason)
+                && let Some((&id, _)) = self
+                    .profile_failures
+                    .iter()
+                    .find(|(_, saved)| std::sync::Arc::ptr_eq(reason, saved))
+                && let Some(ObjectPayload::Sketch(sketch)) =
+                    objects.iter().find(|o| o.id == id).map(|o| &o.payload)
+            {
+                labels.mark_failure(
+                    object.id,
+                    format!("{}: {}", labels.get(id), issue.message(sketch, units)),
+                );
+                labels.mark_profile(object.id, id, issue.curves.clone());
+            }
+        }
+        labels
+    }
+
     pub fn status(&self, id: ObjectId) -> Option<&RebuildStatus> {
         self.statuses.get(&id)
     }
@@ -172,6 +213,10 @@ impl RebuildResult {
         if report.all_built() {
             return Ok(self);
         }
+        let presentation = document.objects().ok().map(|objects| {
+            let labels = self.reference_labels(&objects, document.meta().into());
+            (objects, labels)
+        });
         let errors = std::mem::take(&mut self.statuses)
             .into_iter()
             .filter_map(|(id, status)| match status {
@@ -181,7 +226,7 @@ impl RebuildResult {
                 | RebuildStatus::Skipped { .. } => None,
             })
             .collect();
-        let refusal = RebuildRefusal::new(document, report, &self.topology, errors);
+        let refusal = RebuildRefusal::new(document, report, presentation, errors);
         self.release_all(kernel);
         let message = format!("edit would leave features unbuilt:\n{refusal}");
         let kind = refusal

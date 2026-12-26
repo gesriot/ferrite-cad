@@ -338,9 +338,11 @@ fn open_polyline_keeps_sweep_commands_disabled_with_the_accepted_complete_reason
         .find(|r| r.id.0 == f.sketch)
         .expect("fixture operation")
         .id;
-    let reason = format!(
-        "sketch 'Drawing' gives no profile: invalid input: the profile does not close: \
-         curve {curve_id} has a free end at (10, 0)"
+    let reason =
+        "sketch 'Drawing' gives no profile: Line 1 end is free. Close the profile.".to_owned();
+    assert_eq!(
+        source.model_tree.labels.profile_problem(f.sketch),
+        Some((f.sketch, &[curve_id][..]))
     );
     assert_eq!(
         commands::actions(source, row),

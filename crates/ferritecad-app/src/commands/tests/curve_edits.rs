@@ -107,10 +107,6 @@ fn scrambled_drawing_opens_in_the_viewport_with_its_exact_curves_and_keeps_delet
 #[test]
 fn repair_document_attributes_missing_profile_to_the_consumer_and_body() {
     let curves = vec![line([0., 0.], [10., 0.])];
-    let reason = format!(
-        "invalid input: the profile does not close: curve {} has a free end at (10, 0)",
-        curves[0].id
-    );
     let f = Drawing::new(curves, true);
     let loaded = opened(&f);
     let source = loaded.edit_source.expect("source");
@@ -132,10 +128,7 @@ fn repair_document_attributes_missing_profile_to_the_consumer_and_body() {
         (
             f.feature,
             "⚠ Extrude",
-            format!(
-                "Failed: invalid input: sketch {} gives no profile: {reason}",
-                f.sketch
-            ),
+            "Failed: Drawing: Line 1 end is free. Close the profile.".to_owned(),
         ),
         (
             f.body,

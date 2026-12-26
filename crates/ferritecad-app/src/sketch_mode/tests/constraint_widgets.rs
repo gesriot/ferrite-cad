@@ -586,6 +586,24 @@ pub(super) fn details(ui: &mut Ui, w: &mut Window, id: StableEntityId) -> String
         .expect("Details");
     assert_eq!(words[row + 2], "Identifiers", "{words:?}");
     assert!(!words.contains(&id.to_string()));
+    // Isolate this disclosure from the identically named ones in Model
+    // and the selection inspector, and from the scroll position of the form.
+    let ctx = egui::Context::default();
+    let frame = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| w.creates.sketch.viewport.draw_details(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let at = super::widgets::rect(&frame(vec![]), "Identifiers", false).center();
+    frame(vec![egui::Event::PointerMoved(at)]);
+    frame(super::widgets::clicks(at));
+    assert!(text(&frame(vec![])).contains(&id.to_string()));
     words[row + 1].clone()
 }
 
@@ -1090,9 +1108,6 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     click_label(&mut w, &mut ui, before.constraints[1].id);
     let label = details(&mut ui, &mut w, before.constraints[1].id);
     assert_eq!(label, repeated);
-    ui.press(&mut w, "Identifiers", true);
-    assert!(text(&ui.settle(&mut w)).contains(&before.constraints[1].id.to_string()));
-    ui.press(&mut w, "Identifiers", true);
     // Read the exact diagnostic and typed blame from the evaluator for these rule UUIDs.
     let mut candidate = f.saved();
     candidate.constraints = before.constraints.clone();

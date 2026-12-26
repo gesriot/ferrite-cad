@@ -629,7 +629,9 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             .and_then(|s| s.model_tree.rows.iter().find(|r| r.id == key))
     {
         ui.label(&row.name);
-        ui.label(&row.note);
+        if ui.label(&row.note).hovered() {
+            crate::references::tree(ui, key.0);
+        }
         if let Some(source) = scene.edit_source {
             crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
