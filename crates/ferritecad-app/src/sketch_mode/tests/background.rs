@@ -3,7 +3,7 @@ use super::*;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-fn drain(draft: &mut Draft) {
+pub(super) fn drain(draft: &mut Draft) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while draft.busy() {
         assert!(Instant::now() < deadline, "no reply");

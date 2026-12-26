@@ -135,6 +135,24 @@ impl Ui {
         output
     }
 
+    pub(super) fn wait_for_solve(&mut self, w: &mut Window) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while w
+            .creates
+            .sketch
+            .viewport
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.busy())
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "sketch solve timed out"
+            );
+            self.frame(w, vec![]);
+        }
+    }
+
     pub(crate) fn settle(&mut self, w: &mut Window) -> egui::FullOutput {
         for _ in 0..3 {
             self.frame(w, vec![]);
