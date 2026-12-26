@@ -92,6 +92,11 @@ both ends. **Tangent** replaces a Coincident rule on that pair in one step.
 Undo restores the original rule. To constrain the supporting curves instead,
 pick each curve away from its handles.
 
+A joint between two ends keeps the way the curves meet. A smooth join
+stays smooth and a cusp stays a cusp. For a large change in size the
+solver can [try intermediate dimensions](decisions/0049-large-sketch-dimensions.md).
+If the joint would still have to flip, the refusal names the two ends.
+
 For an open spline, pick its first or last point and the end of a line
 or arc in either order. **Tangent** keeps the ends together and uses
 the solved direction of the line or arc. Each end can have one such

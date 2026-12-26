@@ -16,7 +16,7 @@ fn fillets(sketch: ObjectId, r: f64) -> Vec<EditChange> {
 }
 
 #[test]
-fn native_plate_dimensions_and_side_names_survive_four_fillets_and_two_edits() -> TestResult {
+fn native_plate_dimensions_and_side_names_survive_four_fillets_and_large_edits() -> TestResult {
     if !native() {
         return Ok(());
     }
@@ -98,13 +98,36 @@ fn native_plate_dimensions_and_side_names_survive_four_fillets_and_two_edits() -
     );
     let mut k = OcctKernel::new()?;
     let mut original = Vec::new();
-    for (path, width, r) in [
-        (&f.path, 60., 0.),
-        (&rounded, 60., 5.),
-        (&wider, 72.5, 5.),
-        (&larger, 72.5, 7.25),
+    let mut cases = vec![
+        (f.path.clone(), 60., 40., 0.),
+        (rounded.clone(), 60., 40., 5.),
+        (wider, 72.5, 40., 5.),
+        (larger, 72.5, 40., 7.25),
+    ];
+    for (width, height, radius) in [
+        (600., 40., 5.),
+        (387.55, 234.7, 54.229),
+        (0.6, 0.4, 0.05),
+        (6000., 4000., 500.),
     ] {
-        let doc = Document::open_read_only(path)?;
+        // Each jump starts from the saved 60 by 40 plate, independently.
+        let path = f.root.path().join(format!("jump-{}.fcad", cases.len()));
+        accepted(
+            &rounded,
+            &path,
+            &[
+                set(&f, ExpressionSlot::Distance { constraint: id(19) }, width),
+                set(&f, ExpressionSlot::Distance { constraint: id(20) }, height),
+                EditChange::SetParameter {
+                    object: obj.id,
+                    expression: format!("{radius} mm"),
+                },
+            ],
+        );
+        cases.push((path, width, height, radius));
+    }
+    for (path, width, height, r) in cases {
+        let doc = Document::open_read_only(&path)?;
         let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
         assert!(b.all_built(), "{:?}", b.report());
         let report = b.solve_report(f.sketch).expect("solved");
@@ -127,7 +150,7 @@ fn native_plate_dimensions_and_side_names_survive_four_fillets_and_two_edits() -
             "{faces:?} vs {original:?}"
         );
         let volume = k.shape_stats(b.shape(f.feature).expect("plate"))?.1;
-        let expected = 3. * (width * 40. - (4. - PI) * r * r);
+        let expected = 3. * (width * height - (4. - PI) * r * r);
         assert!(
             (volume / expected - 1.).abs() < 1e-7,
             "{volume} vs {expected}"
