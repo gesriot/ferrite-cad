@@ -345,3 +345,159 @@ fn distant_instance_keeps_its_ancestor_offset_and_local_dimensions() -> Result<(
     b.release_all(&mut k);
     volume(&p("b.fcad"), 8000.)
 }
+
+#[test]
+fn imports_share_bytes_but_own_their_instances_and_history() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let t = tempfile::tempdir()?;
+    let p = |n: &str| t.path().join(n);
+    let mut doc = Document::create(p("start.fcad"))?;
+    ferritecad_fixtures::result_sets::plate(&mut doc)?;
+    doc.close()?;
+    let cube = source("07-bare-geometry.step");
+    let other = source("05-inch-units.step");
+    let request = json!({"request_version":1,"changes":[
+        {"kind":"add_step","object":id(1),"file":cube,"name":"Supplier"},
+        {"kind":"add_step","object":id(2),"file":other,"as_bodies":true},
+        {"kind":"add_step","object":id(3),"file":cube}
+    ]});
+    edit_json(&p("start.fcad"), &p("added.fcad"), &request, 0);
+    let doc = Document::open_read_only(p("added.fcad"))?;
+    let step = |n| {
+        doc.step_import(id(n))
+            .expect("read")
+            .expect("part")
+            .imported
+    };
+    assert_eq!(step(1).source, step(3).source);
+    assert_ne!(step(1).source, step(2).source);
+    assert_ne!(step(1).scene.occurrences(), step(3).scene.occurrences());
+    assert!(doc.validate()?.is_ok());
+    doc.close()?;
+    let next = json!({"request_version":1,"changes":[{"kind":"make_step_bodies","object":id(1)}]});
+    edit_json(&p("added.fcad"), &p("b.fcad"), &next, 0);
+    let info = inspect(&p("b.fcad"));
+    assert_eq!(info["bodies"].as_array().expect("bodies").len(), 3);
+    for part in info["step_parts"].as_array().expect("parts") {
+        assert_eq!(
+            part["feature_id"].is_null(),
+            part["import"] == id(3).to_string()
+        );
+    }
+    let bad = json!({"request_version":1,"changes":[
+        {"kind":"add_step","object":id(4),"file":cube},
+        {"kind":"add_step","object":id(1),"file":cube}]});
+    edit_json(&p("added.fcad"), &p("duplicate.fcad"), &bad, 2);
+    Ok(())
+}
+
+#[test]
+fn a_rotated_supplier_part_makes_a_five_mm_pocket_at_900_mm() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let t = tempfile::tempdir()?;
+    let p = |n: &str| t.path().join(n);
+    let mut doc = Document::create(p("start.fcad"))?;
+    let housing = ferritecad_fixtures::result_sets::plate(&mut doc)?.body;
+    doc.close()?;
+    let req = json!({"request_version":1,"changes":[{"kind":"add_step","object":id(1),
+        "file":source("07-bare-geometry.step"),"as_bodies":true}]});
+    edit_json(&p("start.fcad"), &p("stock.fcad"), &req, 0);
+    let info = inspect(&p("stock.fcad"));
+    let tool = &info["bodies"][1]["body_id"];
+    let mm = |x: i32| json!({"value":x,"unit":"mm"});
+    let req = json!({"request_version":1,"changes":[
+        {"kind":"add_datum_plane","object":id(2),"plane":{"kind":"fixed",
+            "placement":{"rows":[[1,0,0,0],[0,1,0,0],[0,0,1,0]]}}},
+        {"kind":"add_datum_plane","object":id(3),"plane":{"kind":"fixed",
+            "placement":{"rows":[[0,-1,0,900],[1,0,0,0],[0,0,1,5]]}}},
+        {"kind":"add_feature","object":id(4),"body":tool,"feature":{
+            "kind":"move_body","motion":{"kind":"align","from":{"kind":"plane","object":id(2)},
+            "to":{"kind":"plane","object":id(3)}}}},
+        {"kind":"add_feature","object":id(5),"body":housing,"feature":{
+            "kind":"move_body","motion":{"kind":"translate","x":mm(870),"y":mm(-5),"z":mm(0)}}},
+        {"kind":"add_feature","object":id(6),"body":housing,"feature":{
+            "kind":"combine","operation":"cut","tools":[tool],"keep_tools":false}}
+    ]});
+    edit_json(&p("stock.fcad"), &p("pocket.fcad"), &req, 0);
+    let doc = Document::open_read_only(p("pocket.fcad"))?;
+    let mut k = OcctKernel::new()?;
+    let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+    let shape = b.shape(housing).expect("housing");
+    assert!((k.shape_stats(shape)?.1 - (24000. - 15. * 15. * 5.)).abs() < 1e-8);
+    assert_eq!(k.projected_bounds(shape, Vec3::X)?, [870., 930.]);
+    b.release_all(&mut k);
+    Ok(())
+}
+
+#[test]
+fn every_unusable_placement_is_named_and_stays_in_the_scene() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let mut kernel = OcctKernel::new()?;
+    let file = source("../interoperability/c3d-ap203-complex-assembly.stp");
+    let plan = ferritecad_jobs::add_step(
+        id(1),
+        None,
+        &file,
+        true,
+        &mut kernel,
+        &OperationContext::default(),
+    )?;
+    assert_eq!(kernel.live_shape_count(), 0);
+    assert_eq!(plan.changes.len(), 105);
+    assert_eq!(plan.remaining.len(), 8);
+    let mut seen = std::collections::BTreeSet::new();
+    for part in &plan.remaining {
+        assert!(seen.insert(part.occurrence));
+        assert_eq!(
+            part.reason,
+            "invalid input: the part has an invalid or non-positive solid"
+        );
+    }
+    for name in ["Устройство иницирования", "Шплинт чеки"] {
+        assert_eq!(plan.remaining.iter().filter(|r| r.name == name).count(), 4);
+    }
+    let EditChange::AddStep { reading, .. } = &plan.changes[0] else {
+        unreachable!()
+    };
+    for item in &plan.changes[1..] {
+        let EditChange::AddBody {
+            feature: FeatureAddition::StepBody { occurrence, .. },
+            ..
+        } = item
+        else {
+            unreachable!()
+        };
+        assert!(seen.insert(*occurrence));
+    }
+    assert_eq!(
+        seen,
+        reading.imported.leaves().map(|l| l.occurrence).collect()
+    );
+    Ok(())
+}
+
+#[test]
+fn cancelling_after_transfer_releases_every_shape_and_returns_no_edit() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let mut kernel = OcctKernel::new()?;
+    let ctx = OperationContext::default();
+    let cancel = ctx.cancel().clone();
+    let ctx = ctx.with_progress(ferritecad_kernel::ProgressSink::new(move |fraction| {
+        if fraction >= 0.7 {
+            cancel.cancel();
+        }
+    }));
+    let file = source("03-nested-assembly.step");
+    let result = ferritecad_jobs::add_step(id(1), None, &file, true, &mut kernel, &ctx);
+    assert!(matches!(result, Err(ferritecad_types::CadError::Cancelled)));
+    assert_eq!(kernel.live_shape_count(), 0);
+    Ok(())
+}

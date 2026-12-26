@@ -13,21 +13,14 @@ pub fn replace_step(
     document: &Document,
     object: ObjectId,
     file: &Path,
-    kernel: &mut impl GeometryKernel,
+    kernel: &mut (impl GeometryKernel + ?Sized),
     context: &OperationContext,
 ) -> Result<EditChange> {
     context.check_cancelled()?;
     let old = document
         .step_import(object)?
         .ok_or_else(|| CadError::input("missing STEP import"))?;
-    let bytes =
-        std::fs::read(file).map_err(|e| CadError::io(format!("reading {}", file.display()), e))?;
-    let (wire, session) = kernel.transfer_step(&bytes)?;
-    let ferritecad_exchange::Import::Imported { scene, diagnostics } =
-        ferritecad_exchange::decode(&wire, session)?
-    else {
-        return Err(CadError::input("the STEP reader refused the replacement"));
-    };
+    let (bytes, scene, diagnostics) = crate::parts::read(file, kernel, context)?;
     let mut owned: Vec<_> = scene.shapes().collect();
     let result = (|| {
         let reading = ImportedStep {
@@ -165,7 +158,7 @@ impl Face {
 }
 
 fn faces(
-    kernel: &mut impl GeometryKernel,
+    kernel: &mut (impl GeometryKernel + ?Sized),
     shape: ShapeHandle,
     context: &OperationContext,
 ) -> Result<Vec<Face>> {

@@ -38,6 +38,8 @@ pub struct StepReadFacts {
 /// call to `Scene::persist`. No geometry handles escape the job.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PublishedStepImport {
+    /// Unconverted occurrences, one reason per placement.
+    pub remaining: Vec<crate::PartRefusal>,
     pub destination: PathBuf,
     pub document_id: DocumentId,
     pub object_id: ObjectId,
@@ -149,37 +151,26 @@ pub fn import_step_parts<K: GeometryKernel>(
         importer: owned.kernel.identity(),
     })?;
     boundary(context, 0.8)?;
+    let mut remaining = Vec::new();
     if as_bodies {
-        use ferritecad_document::{EditChange, FeatureAddition};
-        let changes: Vec<_> = stored
-            .leaves()
-            .map(|leaf| EditChange::AddBody {
-                object: ObjectId::new(),
-                name: None,
-                feature_object: ObjectId::new(),
-                feature_name: Some("STEP part".into()),
-                feature: FeatureAddition::StepBody {
-                    import: object_id,
-                    occurrence: leaf.occurrence,
-                },
-            })
-            .collect();
-        if changes.is_empty() {
-            return Err(CadError::input("the import has no STEP parts"));
-        }
-        document.write_changes(&changes)?;
-        let built = ferritecad_eval::rebuild_cold(&document, owned.kernel, context)?;
-        let report = built.report();
-        built.release_all(owned.kernel);
-        if let Some(failure) = report.failed.first() {
-            return Err(CadError::input(&failure.message));
-        }
-        if !report.skipped.is_empty() {
-            return Err(CadError::input("a STEP part was not built"));
+        let batch = crate::make_step_bodies(&document, object_id, owned.kernel, context)?;
+        remaining = batch.remaining;
+        if !batch.changes.is_empty() {
+            document.write_changes(&batch.changes)?;
+            let built = ferritecad_eval::rebuild_cold(&document, owned.kernel, context)?;
+            let report = built.report();
+            built.release_all(owned.kernel);
+            if let Some(failure) = report.failed.first() {
+                return Err(CadError::input(&failure.message));
+            }
+            if !report.skipped.is_empty() {
+                return Err(CadError::input("a STEP part was not built"));
+            }
         }
     }
     let scene = stored.scene;
     let published = Box::new(PublishedStepImport {
+        remaining,
         destination: request.destination.to_owned(),
         document_id: document.meta().document_id,
         object_id,

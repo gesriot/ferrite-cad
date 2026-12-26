@@ -1247,6 +1247,7 @@ fn requested_circles(
                     | ferritecad_document::EditChange::SetExpressionText { .. }
                     | ferritecad_document::EditChange::SetSplit { .. }
                     | ferritecad_document::EditChange::SetMotion { .. }
+                    | ferritecad_document::EditChange::AddStep { .. }
                     | ferritecad_document::EditChange::ReplaceStep { .. }
                     | ferritecad_document::EditChange::SetCopySource { .. }
                     | ferritecad_document::EditChange::SetCombineTools { .. }

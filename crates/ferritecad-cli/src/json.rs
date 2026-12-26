@@ -432,15 +432,21 @@ impl From<ferritecad_document::CurveEditReport> for CurveEdit {
 #[derive(Serialize)]
 pub struct Edited {
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    remaining_parts: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    step_diagnostics: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     curve_edits: Vec<CurveEdit>,
     rebuild: ferritecad_eval::RebuildReport,
     destination: PathBuf,
     document_id: DocumentId,
     content_version: ContentHash,
 }
-impl From<ferritecad_jobs::EditedDocument> for Edited {
-    fn from(edited: ferritecad_jobs::EditedDocument) -> Self {
+impl From<crate::edit::Completed> for Edited {
+    fn from((edited, issues): crate::edit::Completed) -> Self {
         Self {
+            remaining_parts: import::remaining(issues.remaining),
+            step_diagnostics: issues.readings,
             curve_edits: edited
                 .curve_edits
                 .into_iter()

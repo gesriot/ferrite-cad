@@ -67,6 +67,11 @@ a partial export. A document operation that did not rebuild can report null.
 | `create-annular-extrude` | The same fields plus `sketch_id`, `extrude_id`, `body_id`, `outer_curve_id` and `inner_curve_id` for the newly created objects and circles. |
 | `edit` | `destination`, preserved `document_id`, the copy's complete `content_version`, and `rebuild`. [Trim and extend](edit-transactions.md#trim-and-extend) and [offset](edit-transactions.md#offset-a-chain) include `curve_edits` in request order. |
 
+When present, `step_diagnostics` lists reader messages for new and
+replacement files. Both `edit` and `import-step` include `remaining_parts`
+when bulk conversion leaves parts in the scene. Each entry gives the
+`occurrence`, `name` and `reason`.
+
 Each `curve_edits` entry includes `sketch_id`, `sketch_name`, the original
 `curve_id` and its `curve_label`. The two lists pair stable IDs with labels
 from the same drawing state as the corresponding inspection.

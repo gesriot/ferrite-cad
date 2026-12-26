@@ -175,6 +175,13 @@ fn change_json(change: &EditChange) -> Value {
             "plane":datum_input(*plane),"side":side}),
         EditChange::SetMotion { object, motion } => json!({"kind":"set_motion",
             "object":object,"motion":motion_json(motion)}),
+        EditChange::AddStep {
+            object,
+            name,
+            reading,
+        } => json!({
+            "kind":"add_step","object":object,"name":name,"file":reading.imported.source_name
+        }),
         EditChange::ReplaceStep {
             object,
             replacement,
