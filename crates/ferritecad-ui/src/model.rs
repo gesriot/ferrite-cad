@@ -57,6 +57,7 @@ pub enum ModelEdit {
     EditCombine,
     EditMove,
     EditCopy,
+    EditSplit,
     EditPlane,
     /// Edit a saved Sweep, including one that failed to build.
     EditSweep,
@@ -106,6 +107,7 @@ impl ModelEdit {
             Self::Helix => "Helix…",
             Self::EditMove => "Edit Move…",
             Self::EditCopy => "Edit Copy…",
+            Self::EditSplit => "Edit Split…",
             Self::EditCombine => "Edit Combine…",
             Self::EditPlane => "Edit plane…",
             Self::EditSweep => "Edit Sweep…",

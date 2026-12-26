@@ -168,4 +168,17 @@ impl Editor {
         }
         None
     }
+
+    pub(crate) fn split_input(
+        &self,
+        at: egui::Pos2,
+        hit: Hovered,
+        nav: &ModelNavigation,
+    ) -> Option<ObjectId> {
+        if hit == Hovered::Nothing {
+            self.overlay.plane_at(at, nav)
+        } else {
+            None
+        }
+    }
 }

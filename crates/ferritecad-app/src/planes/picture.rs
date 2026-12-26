@@ -228,7 +228,8 @@ impl crate::sketch::Editor {
             let active = !nav.picture
                 && nav.selected.is_some_and(|r| r.0 == id)
                 && !form.is_some_and(|f| f.history.blocked(id))
-                && !self.placement.blocked_plane(id);
+                && !self.placement.blocked_plane(id)
+                && !self.split.blocked_plane(id);
             if let Some((line, label)) = canvas.plane(frame, source.object_name(id), active) {
                 self.planes.overlay.rims.push((id, line, label));
             }

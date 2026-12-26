@@ -25,7 +25,7 @@ with or without smoothing.
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
 the parameter table from the top row. Open **Profiles** for Loft, Sweep
-and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md).
+and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md), and [Split](split-bodies.md).
 Hover over a disabled button to see what it needs. Press it to read the same
 reason in the status strip.
 
