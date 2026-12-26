@@ -124,6 +124,9 @@ pub(crate) fn validate(document: &Document) -> Result<ValidationReport> {
     if let Err(error) = document.require_imported_source_reachability() {
         report.error("imported-source.unreachable", None, error.to_string());
     }
+    if let Err(error) = crate::step_body::check(objects.iter().map(|o| (o.id, &o.payload))) {
+        report.error("step.part", None, error.to_string());
+    }
     if let Err(error) = crate::combine::check(
         objects
             .iter()
@@ -490,6 +493,13 @@ fn check_semantic_references(
                 report,
             );
         }
+        ObjectPayload::StepBody(part) => require(
+            part.import,
+            DependencyRole::Support,
+            ObjectKind::ImportedStep,
+            "STEP part",
+            report,
+        ),
         ObjectPayload::MoveBody(crate::MoveBody { motion, .. })
         | ObjectPayload::CopyBody(crate::CopyBody { motion, .. }) => {
             if let ObjectPayload::CopyBody(c) = &object.payload {
@@ -766,6 +776,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::MoveBody(_)
+            | ObjectPayload::StepBody(_)
             | ObjectPayload::CopyBody(_)
             | ObjectPayload::Combine(_)
             | ObjectPayload::Pattern(_)
@@ -837,6 +848,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::MoveBody(_)
+            | ObjectPayload::StepBody(_)
             | ObjectPayload::CopyBody(_)
             | ObjectPayload::Combine(_)
             | ObjectPayload::Pattern(_)
