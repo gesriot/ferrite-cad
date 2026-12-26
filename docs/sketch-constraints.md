@@ -92,6 +92,11 @@ both ends. **Tangent** replaces a Coincident rule on that pair in one step.
 Undo restores the original rule. To constrain the supporting curves instead,
 pick each curve away from its handles.
 
+A joint between two ends keeps the way the curves meet. A smooth join
+stays smooth and a cusp stays a cusp. For a large change in size the
+solver can [try intermediate dimensions](decisions/0049-large-sketch-dimensions.md).
+If the joint would still have to flip, the refusal names the two ends.
+
 For an open spline, pick its first or last point and the end of a line
 or arc in either order. **Tangent** keeps the ends together and uses
 the solved direction of the line or arc. Each end can have one such
@@ -143,6 +148,11 @@ starts with the measured draft value. Submit the field before changing selection
 radius is displayed and entered. Reopening reads the stored radius in **Radius (R)**.
 A parameter expression is read-only here. Edit its source in [Parameters](expressions.md#in-the-window).
 
+For a large sketch the panel shows **Solving sketch…** while a worker
+checks the change. The last accepted drawing stays visible. **Stop** or
+Escape discards the pending answer and keeps the draft open. **Cancel**
+discards the draft. Closing a tab also retires its pending answer.
+
 A successful change adds one draft history step. Undo and Redo restore the drawing and
 solver report. The panel shows remaining degrees of freedom and redundant rules. Two side
 lengths and horizontal/vertical sides can leave a rectangle free to translate; fixing
@@ -177,6 +187,11 @@ Drag a circle rim to resize about the original centre, including in a build with
 PlaneGCS. A point handle takes priority over a rim. A zero target radius keeps the last
 radius. A Radius rule on that circle holds its rim; a constraint on the centre alone
 does not. Dragging a line body or empty space moves the view.
+
+On a large constrained sketch one worker owns the drag session. If more
+pointer positions arrive during a solve, the worker takes the latest target
+next. The editor discards outdated answers. Release waits for that last
+target without blocking the window.
 
 Nearby geometry has first priority for snapping. During a point drag, its own handle and
 the group that moves with it are excluded. Next come **Guides** (Orthogonal or Polar 45°),

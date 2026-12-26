@@ -306,6 +306,9 @@ fn describe(
                 openings
             )
         }
+        ObjectPayload::StepBody(s) => {
+            format!("STEP import {}, occurrence {}", s.import, s.occurrence)
+        }
         ObjectPayload::SplitBody(s) => crate::json::split_label(s.side).into(),
         ObjectPayload::MoveBody(m) => format!("move result of {}", m.previous),
         ObjectPayload::CopyBody(c) => format!("copy of {}", c.source.id()),

@@ -98,6 +98,7 @@ pub(super) fn draft(w: &Window) -> &Draft {
 }
 pub(crate) fn finish(w: &mut Window, ui: &mut Ui) -> EditRequest {
     ui.press(w, "Finish", false);
+    ui.wait_for_solve(w);
     w.creates
         .sketch
         .viewport

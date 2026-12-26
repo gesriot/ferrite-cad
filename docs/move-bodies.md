@@ -9,6 +9,37 @@ or supporting a new sketch on a moved face.
 Move and Copy accept the result of any native Body operation. An imported
 STEP scene has no Body history and cannot be moved or copied.
 
+## In the window
+
+Select a Body or some geometry on it and open **Bodies** → **Move…**.
+For a second part, choose **Bodies** → **Copy…** instead. A Body link
+follows later edits, new operations and rollback. To stop at a particular
+operation, select that operation in the tree before starting Copy or
+while its form is open. Check the source and the explanation below it.
+
+- **Translate** uses the model X, Y and Z axes. With Preview on, drag a
+  letter at an arrow tip. The field and the mesh follow the pointer.
+  Release to rebuild. Orbit to reach an axis pointing straight at you.
+  A field with a formula keeps its link and has no drag handle.
+- **Rotate** takes a straight edge or a sketch line. Hold Shift to pick
+  a line under an edge. Positive angles follow the right-hand rule.
+- **Align** takes two planes or flat faces. Pick **From**, then **To**.
+  Click visible faces, plane outlines or plane names in the tree.
+  Both origins, normals and X directions coincide. A face with a different
+  origin may also move the part along the plane.
+
+For example, to stand one block on another, start with a block extruded
+up from the XY plane. Use its sketch plane as **From** and the upper
+face of the other block as **To**. Both normals point up. Picking the
+downward-facing bottom face instead would turn the block over.
+
+A face or straight edge picked in Translate also starts Align or Rotate.
+Type numbers in the units beside each field, parameter names or formulas
+such as `pitch * 2`. **Apply** adds one Undo step. **Cancel** or Escape
+discards the draft. To change a saved operation, select it in the tree
+and choose **Edit Move…** or **Edit Copy…**. Click the field of a missing
+reference, then pick a replacement independent of the edited operation.
+
 ## Choose the source
 
 For an existing Body, use `add_feature` with a `move_body` feature.

@@ -17,6 +17,7 @@ fn four_corners_keep_dimensions_and_solve_without_redundancy() {
             parameter: Some("Round1".into()),
         })
         .expect("fillet");
+        super::super::background::drain(&mut d);
         let after = d.state.clone();
         assert_eq!(
             &after.curves[..4].iter().map(|c| c.id).collect::<Vec<_>>(),
@@ -51,6 +52,7 @@ fn four_corners_keep_dimensions_and_solve_without_redundancy() {
             .expect("width")
             .id;
         d.set_value(width, "72.5");
+        super::super::background::drain(&mut d);
         let actual = &d.state.curves;
         let G::Line { start, end } = actual[0].geometry else {
             panic!()
@@ -63,6 +65,8 @@ fn four_corners_keep_dimensions_and_solve_without_redundancy() {
             }
         }
         assert!(d.accept(larger, true), "{}", d.message);
+        super::super::background::drain(&mut d);
+        assert!(d.message.is_empty(), "{}", d.message);
         let G::Line { start, end } = d.state.curves[0].geometry else {
             panic!()
         };
@@ -275,6 +279,7 @@ fn two_rows_preview_and_clicks_survive_finish() {
             editor.status
         );
         click(&mut w, p, false);
+        ui.wait_for_solve(&mut w);
         let d = draft(&w);
         assert_eq!(
             d.state
