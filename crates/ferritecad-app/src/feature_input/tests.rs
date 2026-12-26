@@ -37,6 +37,8 @@ fn blocked(w: &mut Window) -> Option<&str> {
     let editor = &mut w.creates.sketch;
     if editor.placement.active() {
         editor.placement.blocked.as_deref()
+    } else if editor.split.active() {
+        editor.split.blocked.as_deref()
     } else if editor.combine.active() {
         editor.combine.blocked.as_deref()
     } else {

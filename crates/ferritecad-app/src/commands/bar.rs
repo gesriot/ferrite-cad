@@ -36,6 +36,7 @@ enum Tool {
     Combine,
     Move,
     Copy,
+    Split,
     Pattern,
     Mirror,
     Parameters,
@@ -44,7 +45,7 @@ enum Tool {
 use Tool::*;
 
 const PROFILES: &[Tool] = &[Loft, Sweep, Helix];
-const BODIES: &[Tool] = &[Combine, Move, Copy];
+const BODIES: &[Tool] = &[Combine, Move, Copy, Split];
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch, Plane],
     &[Extrude, Revolve],
@@ -75,6 +76,7 @@ impl Tool {
             Combine => "Combine…",
             Move => "Move…",
             Copy => "Copy…",
+            Split => "Split…",
             Pattern => ModelEdit::Pattern.label(),
             Mirror => ModelEdit::Mirror.label(),
             Parameters => "Parameters…",
@@ -138,6 +140,7 @@ enum Start<'a> {
     Cut(ObjectId),
     Combine(Option<ObjectId>),
     Place(ObjectId, Option<ferritecad_document::CopySource>),
+    Split(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
 }
@@ -216,7 +219,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             }
             Parameters => Ok(Start::Table),
             Plane => Ok(Start::Plane),
-            Move | Copy => {
+            Move | Copy | Split => {
                 let id = self.body(source)?;
                 let link = (tool == Copy).then_some(match self.row {
                     Some((feature, Some(_), None)) => {
@@ -228,7 +231,11 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     && !source.objects.iter().any(|o| o.id == id && matches!(&o.payload, ObjectPayload::Body(b) if b.shown_feature().is_some())) {
                     return Err("Select a Body with a solid.".into());
                 }
-                Ok(Start::Place(id, link))
+                if tool == Split {
+                    Ok(Start::Split(id))
+                } else {
+                    Ok(Start::Place(id, link))
+                }
             }
             Combine => Ok(Start::Combine(self.body(source).ok())),
             Sketch | Extrude | Revolve | Loft | Sweep | Helix | Hole => {
@@ -351,7 +358,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     let (label, hint) = if *group == PROFILES {
                         ("Profiles", "Loft, Sweep or Helix")
                     } else {
-                        ("Bodies", "Combine, Move or Copy")
+                        ("Bodies", "Combine, Move, Copy or Split")
                     };
                     let menu = ui.menu_button(label, |ui| {
                         self.buttons(ui, group, &mut pressed);
@@ -478,6 +485,7 @@ impl Press<'_> {
             Start::Table => editor.parameters.begin(source),
             Start::Plane => editor.planes.begin(path, source, None),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),
+            Start::Split(body) => editor.split.begin(path, source, body),
             Start::Combine(body) => editor.combine.begin(path, source, body),
         };
         opened
