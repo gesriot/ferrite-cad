@@ -393,6 +393,8 @@ fn native_reference_index_distinguishes_the_back_of_the_box_and_a_stale_picture(
     let snapshot = &scene.snapshot;
     let index =
         crate::references::Index::new(snapshot, &scene.faces, &scene.edges, &scene.vertices);
+    let cylinder = Fixture::new(Blank::Cylinder);
+    let changed = w.picture(&cylinder.path).expect("different picture");
     let other = w.picture(&path(&w)).expect("cold box");
     let labels = &scene.edit_source.as_ref().expect("model").model_tree.labels;
     let cold = &other
@@ -413,6 +415,10 @@ fn native_reference_index_distinguishes_the_back_of_the_box_and_a_stale_picture(
             index.get(snapshot, face.meaning),
             Some(Marked::Face(face_in(&scene, face)))
         );
-        assert_eq!(index.get(&other.snapshot, face.meaning), None);
+        assert_eq!(
+            index.get(&other.snapshot, face.meaning),
+            index.get(snapshot, face.meaning)
+        );
+        assert_eq!(index.get(&changed.snapshot, face.meaning), None);
     }
 }

@@ -182,11 +182,7 @@ fn native_add_blind_widgets_use_the_selected_existing_body() {
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Add", true);
     let labels = text(&ui.settle(&mut w));
-    assert!(
-        labels
-            .iter()
-            .any(|s| s == "Inserted after Extrude 'Extrude'")
-    );
+    assert!(labels.iter().any(|s| s == "Inserted after Extrude"));
     let asked = request(&mut w, &mut ui);
     let id = feature_id(&asked);
     assert!(
@@ -447,8 +443,7 @@ fn native_axis_crossing_refusal_preserves_the_form_version_and_file_until_cancel
     let words = text(&ui.settle(&mut w));
     assert!(words.contains(&expected));
     assert!(!words.contains(&details));
-    // The form disclosure precedes the permanent Details panel heading.
-    ui.press(&mut w, "Details", false);
+    ui.press(&mut w, "Identifiers", true);
     assert!(text(&ui.settle(&mut w)).contains(&details));
     assert_eq!(version(&w), before);
     assert_eq!(
@@ -500,7 +495,7 @@ fn native_add_at_rollback_names_and_uses_the_shown_predecessor() {
     assert!(
         text(&ui.settle(&mut w))
             .iter()
-            .any(|s| s == "Inserted after Extrude 'Extrude'")
+            .any(|s| s == "Inserted after Extrude")
     );
     let asked = request(&mut w, &mut ui);
     let inserted = feature_id(&asked);

@@ -77,10 +77,25 @@ impl ModelNaming {
                 if self.resolve(m.kind, o.id, result, &[r]).is_err() {
                     refs.missing.insert(r.id);
                 }
-                // A compact reference alone cannot reconstruct a discarded derivation.
+                // A cut can delete its own cap. It has no binding in any
+                // result, but the operation may still have its derivation.
                 outputs
                     .entry((m.producer, m.kind, m.digest))
-                    .or_insert_with(|| format!("{:?} of {}", m.kind, labels.get(m.producer)));
+                    .or_insert_with(|| {
+                        if self.producer(&m.digest) == Some(m.producer)
+                            && let Some(node) = self.derivations().get(&m.digest)
+                            && kind(node.kind()) == Some(m.kind)
+                        {
+                            return words.describe(
+                                Name {
+                                    kind: node.kind(),
+                                    digest: m.digest,
+                                },
+                                4,
+                            );
+                        }
+                        format!("{:?} of {}", m.kind, labels.get(m.producer))
+                    });
             }
         }
         // Qualify repeated boundaries by the operation that minted them.

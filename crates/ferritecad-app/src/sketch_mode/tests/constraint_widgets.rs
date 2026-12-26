@@ -584,7 +584,8 @@ pub(super) fn details(ui: &mut Ui, w: &mut Window, id: StableEntityId) -> String
         .iter()
         .position(|word| word == "Details")
         .expect("Details");
-    assert_eq!(words[row + 2], id.to_string(), "{words:?}");
+    assert_eq!(words[row + 2], "Identifiers", "{words:?}");
+    assert!(!words.contains(&id.to_string()));
     words[row + 1].clone()
 }
 
@@ -1089,6 +1090,9 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     click_label(&mut w, &mut ui, before.constraints[1].id);
     let label = details(&mut ui, &mut w, before.constraints[1].id);
     assert_eq!(label, repeated);
+    ui.press(&mut w, "Identifiers", true);
+    assert!(text(&ui.settle(&mut w)).contains(&before.constraints[1].id.to_string()));
+    ui.press(&mut w, "Identifiers", true);
     // Read the exact diagnostic and typed blame from the evaluator for these rule UUIDs.
     let mut candidate = f.saved();
     candidate.constraints = before.constraints.clone();

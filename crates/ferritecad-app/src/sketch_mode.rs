@@ -83,7 +83,9 @@ impl Editor {
             Selection::Constraint(id) => (labels.constraint(id).to_owned(), id),
         };
         ui.label(label);
-        ui.monospace(id.to_string());
+        ui.collapsing("Identifiers", |ui| {
+            ui.monospace(id.to_string());
+        });
     }
 
     pub(crate) fn active(&self) -> bool {

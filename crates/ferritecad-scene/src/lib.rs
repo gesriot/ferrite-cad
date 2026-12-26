@@ -1093,7 +1093,9 @@ impl prepare::LoadSink for Picture<'_> {
             })
             .collect();
         for row in &mut source.model_tree.rows {
-            if let Some(text) = inputs.get(&row.id.0) {
+            if let Some(text) = inputs.get(&row.id.0)
+                && !row.note.contains(text)
+            {
                 row.input_hint = Some(format!("{}\n{text}", row.note));
             }
         }

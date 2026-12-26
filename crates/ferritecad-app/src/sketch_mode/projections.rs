@@ -404,13 +404,12 @@ impl Links {
                             labels.curve(c.id),
                             self.labels.reference(link.entity)
                         );
-                        if ui
-                            .selectable_label(
-                                draft.state.selected.contains(&Selection::Curve(c.id)),
-                                label,
-                            )
-                            .on_hover_text(&self.missing[&link.entity.id])
-                            .clicked()
+                        if crate::references::row(
+                            ui,
+                            &label,
+                            draft.state.selected.contains(&Selection::Curve(c.id)),
+                        )
+                        .clicked()
                         {
                             picked = Some(c.id);
                         }
@@ -480,6 +479,11 @@ impl Links {
                 },
                 false,
             );
+            if let Some(reason) = self.missing.get(&link.entity.id) {
+                ui.collapsing("Identifiers", |ui| {
+                    ui.label(reason);
+                });
+            }
             if !self.replacing() && matches!(draft.tool, Tool::Select | Tool::Project) {
                 ui.horizontal(|ui| self.actions(ui, draft, id));
                 if let Some(position) = self.menu {

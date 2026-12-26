@@ -526,6 +526,34 @@ fn retain_tool_cap_derivations_when_the_same_cut_deletes_their_descendants() {
                 cap_root(cut.feature, end, Some(sketch.plane)),
                 SubShapeKind::Face,
             );
+            // The saved name survives even when no result ever exposed this cap.
+            use ferritecad_document::{
+                EntityKind, EntityReference, ReferenceMeaning, Shell, ShellDirection,
+            };
+            let face = EntityReference::new(ReferenceMeaning {
+                producer: cut.feature,
+                kind: EntityKind::Face,
+                digest: cap.digest,
+                selection: Selection::One,
+            });
+            let mut objects = document.objects().expect("history");
+            let mut consumer = objects.last().expect("object").clone();
+            consumer.id = ferritecad_types::ObjectId::new();
+            consumer.name = Some("Opening".into());
+            consumer.payload = ObjectPayload::Shell(Shell {
+                previous: cut.feature,
+                faces: vec![face],
+                direction: ShellDirection::Inward,
+                thickness_mm: Expression::constant(1.).expect("wall"),
+            });
+            objects.push(consumer);
+            let labels = model.labels(&objects);
+            let label = labels.reference(face);
+            assert!(
+                label.starts_with(if end { "Top of " } else { "Bottom of " }),
+                "{label}"
+            );
+            assert_eq!(label.ends_with(" – missing"), through || !end, "{label}");
             assert!(!predecessor.derivations.contains_key(&cap.digest));
             assert!(named.derivations.contains_key(&cap.digest));
             let descendants = named.ancestry.get(&cap).expect("own output row").len();
