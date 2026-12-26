@@ -232,6 +232,19 @@ pub(super) enum Change {
         sketch: ObjectId,
         curve: StableEntityId,
     },
+    AddSlot {
+        sketch: ObjectId,
+        first: Point,
+        second: Point,
+        width: Number,
+    },
+    AddPolygon {
+        sketch: ObjectId,
+        center: Point,
+        point: Point,
+        sides: u8,
+        circumscribed: bool,
+    },
     AddCurve {
         sketch: ObjectId,
         curve: Curve,
@@ -303,11 +316,61 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 impl Change {
-    pub(super) fn into_edit(
+    pub(super) fn into_edits(
         self,
         mut project: impl FnMut(ObjectId, ferritecad_document::Projection) -> Result<SketchGeometry>,
-    ) -> Result<EditChange> {
-        Ok(match self {
+    ) -> Result<Vec<EditChange>> {
+        use ferritecad_document::SketchProfile;
+        let insert = |sketch, profile: SketchProfile| {
+            let mut edits: Vec<_> = profile
+                .curves
+                .into_iter()
+                .filter(|c| !c.construction || ferritecad_eval::solver_available())
+                .map(|curve| EditChange::AddCurve { sketch, curve })
+                .collect();
+            if ferritecad_eval::solver_available() {
+                edits.extend(
+                    profile
+                        .constraints
+                        .into_iter()
+                        .map(|constraint| EditChange::AddConstraint { sketch, constraint }),
+                );
+            }
+            Ok(edits)
+        };
+        Ok(vec![match self {
+            Self::AddSlot {
+                sketch,
+                first,
+                second,
+                width,
+            } => {
+                return insert(
+                    sketch,
+                    SketchProfile::slot(
+                        first.into_point()?,
+                        second.into_point()?,
+                        width.base(Dimension::Length)?,
+                    )?,
+                );
+            }
+            Self::AddPolygon {
+                sketch,
+                center,
+                point,
+                sides,
+                circumscribed,
+            } => {
+                return insert(
+                    sketch,
+                    SketchProfile::polygon(
+                        center.into_point()?,
+                        point.into_point()?,
+                        sides,
+                        circumscribed,
+                    )?,
+                );
+            }
             Self::SetSplit {
                 object,
                 plane,
@@ -655,7 +718,7 @@ impl Change {
             Self::RemoveConstraint { sketch, constraint } => {
                 EditChange::RemoveConstraint { sketch, constraint }
             }
-        })
+        }])
     }
 }
 

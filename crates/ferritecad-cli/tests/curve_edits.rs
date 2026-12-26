@@ -4,6 +4,8 @@
 mod arcs;
 #[path = "../../ferritecad-occt/tests/support/measurement.rs"]
 mod measurement;
+#[path = "curve_edits/profiles.rs"]
+mod profiles;
 #[path = "../../ferritecad-fixtures/tests/support/curve_edits.rs"]
 mod support;
 use ferritecad_document::*;

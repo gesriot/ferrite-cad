@@ -17,6 +17,7 @@ mod projections;
 mod rules;
 pub(crate) use geometry::{curve_distance, projected, screen};
 pub(crate) use rules::handles;
+mod profiles;
 mod shapes;
 mod snapping;
 mod spline;
@@ -57,6 +58,7 @@ pub(crate) struct Editor {
     offset_tool: offset::Tool,
     highlight: Option<ferritecad_document::SketchGeometry>,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
+    profiles: profiles::Fields,
     rectangle_fields: Option<[String; 2]>,
     value_field: Option<(StableEntityId, f64, String)>,
     status: String,
@@ -347,7 +349,9 @@ impl Editor {
         let pending = match draft.pending {
             Some(Pending::Spline(ref points)) => points.clone(),
             Some(Pending::Line { first, last, .. }) => vec![first, last],
-            Some(Pending::Circle(center) | Pending::Rectangle(center)) => vec![center],
+            Some(
+                Pending::Circle(center) | Pending::Rectangle(center) | Pending::Profile(center),
+            ) => vec![center],
             Some(Pending::Arc { first, second }) => std::iter::once(first).chain(second).collect(),
             None => Vec::new(),
         };
@@ -368,6 +372,7 @@ impl Editor {
         if click {
             match draft.tool {
                 Tool::Select => draft.select(self.hovered, shift),
+                Tool::Slot | Tool::Polygon => self.profiles.click(draft, point),
                 _ => draft.click(point),
             }
         }
@@ -444,6 +449,8 @@ impl Editor {
                     Tool::Line,
                     Tool::Circle,
                     Tool::Rectangle,
+                    Tool::Slot,
+                    Tool::Polygon,
                     Tool::Spline,
                     Tool::ThreePointArc,
                     Tool::CenterArc,
@@ -484,7 +491,12 @@ impl Editor {
                 if draft.tool == Tool::Mirror {
                     self.mirror.start(draft);
                 }
-                if draft.tool.corner() || matches!(draft.tool, Tool::Offset | Tool::Spline) {
+                if draft.tool.corner()
+                    || matches!(
+                        draft.tool,
+                        Tool::Offset | Tool::Spline | Tool::Slot | Tool::Polygon
+                    )
+                {
                     draft.state.selected.clear();
                 }
                 draft.pending = None;
@@ -513,6 +525,11 @@ impl Editor {
                 self.value_field = None;
                 self.rectangle_fields = None;
                 false
+            } else if matches!(draft.tool, Tool::Slot | Tool::Polygon) {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                self.profiles.panel(ui, draft);
+                draft.pending.is_some()
             } else if draft.tool == Tool::Spline {
                 self.rectangle_fields = None;
                 self.value_field = None;

@@ -39,6 +39,19 @@ place a point. Other bodies and drawings remain visible while you edit.
   the first point or choose **Close spline** to make a smooth closed contour.
   **Back**, Backspace or Undo removes the last pick. Escape cancels the stroke.
   If the curve crosses itself, back up and choose a different point.
+- **Slot** takes two end centres and a width in millimetres. Set **Width** before
+  the second pick. The straight length is the distance between centres. The
+  overall length is that distance plus the width. Select either dimension to edit it.
+- **Polygon** takes a centre and a second point. Enter 3 to 255 sides.
+  **Inscribed** places a vertex at the second point and sets the vertex radius.
+  **Circumscribed** places the midpoint of a side there and sets the perpendicular
+  distance from the centre to that side. The construction circle runs through the
+  vertices in both cases. Select the dimension to change size. To change the
+  number of sides, undo and place a new polygon.
+- Both tools preview the outline after the first pick. Escape cancels it.
+  Each finished outline is one undo step. With the solver, the automatic rules
+  leave translation and rotation free. Without it, only the outline is added.
+  See [CLI examples](edit-transactions.md#slots-and-regular-polygons).
 - **Circle** takes a centre and a point on the rim. Escape cancels the pending circle.
   A zero radius adds nothing. For a ring, draw an outer and an inner circle. To keep them
   concentric when edited, select both centres and choose **Coincident**.

@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+use super::draft::{Draft, Pending, Tool};
+use ferritecad_document::{Point2, SketchProfile};
+
+#[derive(Debug)]
+pub(super) struct Fields {
+    width: String,
+    sides: String,
+    circumscribed: bool,
+}
+
+impl Default for Fields {
+    fn default() -> Self {
+        Self {
+            width: "5".into(),
+            sides: "6".into(),
+            circumscribed: false,
+        }
+    }
+}
+
+impl Fields {
+    pub(super) fn panel(&mut self, ui: &mut egui::Ui, draft: &Draft) {
+        let placing = draft.pending.is_some();
+        if draft.tool == Tool::Slot {
+            ui.horizontal(|ui| {
+                ui.label("Width (mm)");
+                ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(76.));
+            });
+            ui.label(if placing {
+                "Pick the second end center."
+            } else {
+                "Pick the first end center."
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.label("Sides");
+                ui.add(egui::TextEdit::singleline(&mut self.sides).desired_width(48.));
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.circumscribed, false, "Inscribed");
+                ui.selectable_value(&mut self.circumscribed, true, "Circumscribed");
+            });
+            ui.label(if !placing {
+                "Pick the center."
+            } else if self.circumscribed {
+                "Pick a side midpoint."
+            } else {
+                "Pick a vertex."
+            });
+        }
+        if !ferritecad_eval::solver_available() {
+            ui.label("Geometry only. Automatic rules need the sketch solver.");
+        }
+    }
+
+    pub(super) fn profile(
+        &self,
+        tool: Tool,
+        first: Point2,
+        point: Point2,
+    ) -> Result<SketchProfile, String> {
+        if tool == Tool::Slot {
+            let width = self
+                .width
+                .trim()
+                .parse::<f64>()
+                .map_err(|_| "Enter a positive slot width in mm.")?;
+            SketchProfile::slot(first, point, width)
+        } else {
+            let sides = self
+                .sides
+                .trim()
+                .parse::<u8>()
+                .map_err(|_| "Enter a whole number of sides from 3 to 255.")?;
+            SketchProfile::polygon(first, point, sides, self.circumscribed)
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    pub(super) fn click(&self, draft: &mut Draft, point: Point2) {
+        let Some(Pending::Profile(first)) = draft.pending else {
+            draft.pending = Some(Pending::Profile(point));
+            draft.clear_message();
+            return;
+        };
+        let profile = match self.profile(draft.tool, first, point) {
+            Ok(profile) => profile,
+            Err(message) => {
+                draft.message = message;
+                return;
+            }
+        };
+        let solve = ferritecad_eval::solver_available();
+        let mut next = draft.state.clone();
+        for mut curve in profile.curves {
+            if curve.construction && !solve {
+                continue;
+            }
+            curve.construction |= draft.construction;
+            next.curves.push(curve);
+        }
+        if solve {
+            next.constraints.extend(profile.constraints);
+        }
+        next.selected.clear();
+        draft.accept(next, solve);
+    }
+}

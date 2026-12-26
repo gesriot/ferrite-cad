@@ -76,13 +76,13 @@ fn result(args: &EditArgs) -> Result<EditedDocument> {
             kernel,
         )
     } else {
-        let changes = input
-            .changes
-            .into_iter()
-            .map(|change| {
-                change.into_edit(|_, _| Err(CadError::input("Projection requires a built model")))
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let mut changes = Vec::new();
+        for change in input.changes {
+            changes
+                .extend(change.into_edits(|_, _| {
+                    Err(CadError::input("Projection requires a built model"))
+                })?);
+        }
         (changes, ferritecad_occt::OcctKernel::new()?)
     };
     document.close()?;
@@ -150,7 +150,7 @@ fn resolved_changes(
                 )?);
                 continue;
             }
-            let edit = change.into_edit(|sketch, source| {
+            let edits = change.into_edits(|sketch, source| {
                 let Some(P::Sketch(target)) = object(sketch) else {
                     return Err(CadError::input("Choose a sketch for the projection"));
                 };
@@ -178,7 +178,7 @@ fn resolved_changes(
                 };
                 built.project_curve(kernel, sketch, plane, source, &labels, context.tolerance())
             })?;
-            out.push(edit);
+            out.extend(edits);
         }
         Ok(out)
     })();
