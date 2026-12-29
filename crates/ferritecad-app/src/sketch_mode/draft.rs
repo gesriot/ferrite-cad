@@ -180,6 +180,7 @@ pub(super) struct State {
 #[derive(Debug)]
 pub(super) struct Draft {
     pub(super) background: super::background::Background,
+    pub(super) exact_drag: bool,
     pub(super) worker_cancel: Option<ferritecad_kernel::CancelToken>,
     pub units: ferritecad_document::SketchUnits,
     pub sketch: ObjectId,
@@ -218,6 +219,7 @@ impl Draft {
             .unwrap_or(0);
         Self {
             background: Default::default(),
+            exact_drag: false,
             worker_cancel: None,
             units: Default::default(),
             sketch: ObjectId::new(),

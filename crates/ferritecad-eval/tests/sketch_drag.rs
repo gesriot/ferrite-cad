@@ -170,3 +170,120 @@ fn dragging_a_fixed_document_point_keeps_its_coordinates() {
     let shown = drag.move_to(point(14., 3.)).expect("solved fixed corner");
     near(ends(&shown.curves[0])[0], point(0., 0.), 1e-6);
 }
+
+fn rounded_loop(n: usize) -> Sketch {
+    use SketchPointSelector::{End, Start};
+    use ferritecad_document::{Expression, SketchTangency};
+    let mut sketch = rectangles(0);
+    let at = |angle: f64, r: f64| point(r * angle.cos(), r * angle.sin());
+    let contact = |a: Point2, theta: f64| point(a.x + theta.cos(), a.y + theta.sin());
+    let step = std::f64::consts::TAU / n as f64;
+    let sides: Vec<_> = (0..n).map(|_| StableEntityId::new()).collect();
+    for (i, &id) in sides.iter().enumerate() {
+        let angle = i as f64 * step;
+        let center = at(angle, 300.);
+        let prev = at(angle - step, 300.);
+        let start_angle = angle - step / 2.;
+        let end_angle = angle + step / 2.;
+        let curve = StableEntityId::new();
+        for (id, geometry) in [
+            (
+                id,
+                SketchGeometry::Line {
+                    start: contact(prev, start_angle),
+                    end: contact(center, start_angle),
+                },
+            ),
+            (
+                curve,
+                SketchGeometry::Arc {
+                    center,
+                    radius: 1.,
+                    start_angle,
+                    end_angle,
+                },
+            ),
+        ] {
+            sketch.curves.push(SketchCurve {
+                id,
+                geometry,
+                construction: false,
+                projection: None,
+            });
+        }
+        let joint = |a, b| {
+            Rule::Tangent(SketchTangency::Ends {
+                a: SketchPointRef::new(a, End),
+                b: SketchPointRef::new(b, Start),
+            })
+        };
+        for rule in [
+            joint(id, curve),
+            joint(curve, sides[(i + 1) % n]),
+            Rule::Radius {
+                curve,
+                radius: Expression::constant(1.).expect("radius"),
+            },
+        ] {
+            sketch.constraints.push(SketchConstraint {
+                id: StableEntityId::new(),
+                rule,
+            });
+        }
+    }
+    sketch
+}
+
+#[test]
+fn a_round_trip_on_a_dense_contour_reaches_the_handle_then_calls_the_native_solver() {
+    if !native() {
+        return;
+    }
+    for count in [43, 83] {
+        let sketch = rounded_loop(count);
+        let id = sketch.plane;
+        let handle = SketchPointRef::new(sketch.curves[0].id, SketchPointSelector::Start);
+        let origin = ends(&sketch.curves[0])[0];
+        let drag = SketchDrag::begin(sketch, id, handle).expect("start");
+        for i in 0..=17 {
+            let theta = f64::from(i) * std::f64::consts::TAU / 16.;
+            let shift = if i == 17 { 500. } else { 1. };
+            let target = point(
+                origin.x + shift * theta.cos(),
+                origin.y + shift * theta.sin(),
+            );
+            let shown = drag.preview(target).expect("reachable preview");
+            near(ends(&shown.curves[0])[0], target, 1e-6);
+            if i % 8 == 0 || i == 17 {
+                let before = ferritecad_sketch_solver::native_solves();
+                let confirmed = drag
+                    .confirm(&shown.curves, target, Default::default())
+                    .expect("release");
+                assert!(ferritecad_sketch_solver::native_solves() > before);
+                for (a, b) in shown.curves.iter().zip(&confirmed.curves) {
+                    if let (
+                        SketchGeometry::Arc {
+                            center: p,
+                            radius: r,
+                            start_angle: s,
+                            end_angle: t,
+                        },
+                        SketchGeometry::Arc {
+                            center: q,
+                            radius: z,
+                            start_angle: u,
+                            end_angle: v,
+                        },
+                    ) = (&a.geometry, &b.geometry)
+                    {
+                        near(*p, *q, 1e-6);
+                        assert!((r - z).abs() + (s - u).abs() + (t - v).abs() < 1e-6);
+                    } else {
+                        near(ends(a)[0], ends(b)[0], 1e-6);
+                        near(ends(a)[1], ends(b)[1], 1e-6);
+                    }
+                }
+            }
+        }
+    }
+}

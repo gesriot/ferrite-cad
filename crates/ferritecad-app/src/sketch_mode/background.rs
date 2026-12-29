@@ -57,6 +57,7 @@ impl Draft {
     // Deliberately omit both history stacks and the owning channels.
     pub(super) fn snapshot(&self, cancel: CancelToken) -> Self {
         Self {
+            exact_drag: self.exact_drag,
             worker_cancel: Some(cancel),
             background: Background::default(),
             state: self.state.clone(),

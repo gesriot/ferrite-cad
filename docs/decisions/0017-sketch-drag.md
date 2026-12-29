@@ -59,6 +59,40 @@ Only their residuals determine whether the result is a solution. The pin
 contributes neither a degree of freedom nor a conflict or redundancy to the
 sketch diagnosis.
 
+## Large drawing preview
+
+On a large drawing the background worker can also return a disposable
+drawing while the button is down. Keep it separate from the draft, its
+history and its diagnostics. Use it for painting and snapping only.
+
+Start each projection at the press reference. Include both target
+coordinates with the driving equations. Solve the linearized system by
+sparse Cholesky on the row Gram matrix. Recompute the Jacobian on each
+iteration. Weight the angular steps by the arc sweep so short arcs prefer
+to move their centres over reversing. For a large move of a floating
+tangent chain, translate the connected points together first. This limits
+the local deformation while preserving the original pointer target.
+Never translate through a fixed point.
+
+Check every candidate against the ordinary residual limit (1e-6 for
+lengths in mm), joint orientation and arc checks. Small systems below
+64 scalar unknowns, unsupported rules, projections, splines, singular
+steps and unreachable targets use the existing soft drag. The preview
+does not update the native reference, so skipping events cannot alter
+the seed.
+
+On release, wait for the newest sample. When it reached the target,
+start a fresh PlaneGCS solve of the actual rules at those displayed
+coordinates. Always run the native solver even if the residuals are
+already small. Verify that the grabbed point is still at the target.
+Otherwise retry the ordinary soft drag from the displayed drawing.
+Check the returned handles and circular outlines with the current
+camera in physical pixels. Only a confirmed native answer within half
+a pixel can replace the preview. If confirmation fails or exceeds that
+limit, keep the last exact state and use exact dragging for the rest
+of this editing session. Escape and closing the form discard all
+pending samples, including an outstanding confirmation.
+
 ## History and Finish
 
 Keep the pre-press drawing for cancellation. Escape or loss of focus restores

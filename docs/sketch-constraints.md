@@ -191,7 +191,11 @@ does not. Dragging a line body or empty space moves the view.
 On a large constrained sketch one worker owns the drag session. If more
 pointer positions arrive during a solve, the worker takes the latest target
 next. The editor discards outdated answers. Release waits for that last
-target without blocking the window.
+target without blocking the window. For reachable points on large drawings
+the worker can show a fast preview while the button is down. Release
+confirms the displayed position in PlaneGCS. If confirmation would move
+it by more than half a pixel, the editor keeps the last exact drawing
+and switches to exact dragging until the sketch is closed.
 
 Nearby geometry has first priority for snapping. During a point drag, its own handle and
 the group that moves with it are excluded. Next come **Guides** (Orthogonal or Polar 45°),

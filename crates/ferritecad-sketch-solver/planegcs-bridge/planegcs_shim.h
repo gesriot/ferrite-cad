@@ -154,13 +154,15 @@ typedef struct FcGcsSession FcGcsSession;
  * unreadable without a rule about which slots meant what.
  *
  * The declared unknowns are the coordinates, circle radii and three
- * scalars per arc. Four intrinsic equations leave five freedoms per arc. */
+ * scalars per arc. Four intrinsic equations leave five freedoms per arc.
+ * Mode 0 solves the document, 1 holds the soft drag pin and 2 confirms an
+ * already reached target with a mandatory native solve of all real rules. */
 FcGcsSession *fc_gcs_session_create(const double *start, size_t point_count,
                                     const FcGcsCircle *circles,
                                     size_t circle_count,
                                     const FcGcsArc *arcs, size_t arc_count,
                                     const FcGcsConstraint *constraints,
-                                    size_t constraint_count, int32_t dragging) FC_GCS_NOEXCEPT;
+                                    size_t constraint_count, int32_t mode) FC_GCS_NOEXCEPT;
 
 void fc_gcs_session_destroy(FcGcsSession *session) FC_GCS_NOEXCEPT;
 
@@ -190,6 +192,11 @@ int32_t fc_gcs_session_prepare(FcGcsSession *session) FC_GCS_NOEXCEPT;
 /* Moves the temporary drag target. Caller constraints cannot be moved here. */
 int32_t fc_gcs_session_move(FcGcsSession *session, size_t constraint_index,
                             double x, double y) FC_GCS_NOEXCEPT;
+
+/* Disposable drag sample in point, circle radius and arc parameter order.
+ * Never writes a guess to the PlaneGCS session. */
+int32_t fc_gcs_session_preview(const FcGcsSession *session, double x, double y,
+                              double *out, size_t count) FC_GCS_NOEXCEPT;
 
 /* Solves with the current targets. planegcs starts each solve from the
  * gesture-start reference captured by prepare, while reusing the constraint

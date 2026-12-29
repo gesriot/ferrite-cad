@@ -176,6 +176,55 @@ impl SketchDrag {
         })
     }
 
+    /// Transient drawing for the viewport only. A preview must be confirmed
+    /// with a fresh PlaneGCS drag from the displayed coordinates on release.
+    pub fn preview(&self, target: Point2) -> Option<Sketch> {
+        if self.sketch.curves.iter().any(|c| {
+            c.projection.is_some()
+                || matches!(
+                    c.geometry,
+                    ferritecad_document::SketchGeometry::Spline { .. }
+                )
+        }) {
+            return None;
+        }
+        let outcome = self.drag.preview(target.x, target.y)?;
+        self.translation
+            .interpret(&self.sketch, self.id, outcome)
+            .ok()
+            .map(|(sketch, _)| sketch)
+    }
+
+    /// Confirm only a drawing from this gesture, preserving its original
+    /// branch checks and the point identities used by the translation.
+    pub fn confirm(
+        &self,
+        curves: &[ferritecad_document::SketchCurve],
+        target: Point2,
+        units: SketchUnits,
+    ) -> Option<Sketch> {
+        if !self
+            .sketch
+            .curves
+            .iter()
+            .map(|c| c.id)
+            .eq(curves.iter().map(|c| c.id))
+        {
+            return None;
+        }
+        let mut shown = self.sketch.clone();
+        shown.curves.clone_from_slice(curves);
+        let seed = Translation::read_at(&shown, self.translation.tolerance, units).ok()?;
+        if seed.point_of != self.translation.point_of {
+            return None;
+        }
+        let result = self.drag.confirm(seed.stated(), target.x, target.y)?;
+        self.translation
+            .interpret(&self.sketch, self.id, result)
+            .ok()
+            .map(|(sketch, _)| sketch)
+    }
+
     /// Solve for the reachable position nearest the target and return the complete drawing.
     pub fn move_to(&mut self, target: Point2) -> Result<Sketch> {
         let outcome = self

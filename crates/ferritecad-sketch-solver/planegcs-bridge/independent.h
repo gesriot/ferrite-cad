@@ -11,12 +11,15 @@
 
 namespace {
 
-// Test independence only. A missing row, a dependent equation, or an
-// uncertain pivot must go through the full diagnosis, including tag selection.
-// Columns here are the driving equations in native order, rows the parameters.
-int independent_dofs(const double *state, size_t point_count, size_t circle_count,
+using Matrix = Eigen::SparseMatrix<double>;
+
+// Columns are driving equations in native order, rows the parameters.
+// Only a preview asks for the right hand side and pins the grabbed point.
+// Extra gesture rows do not widen the document diagnosis shortcut.
+int linearize(const double *state, size_t point_count, size_t circle_count,
                      const FcGcsArc *arcs, size_t arc_count,
-                     const FcGcsConstraint *rules, size_t count) {
+                     const FcGcsConstraint *rules, size_t count,
+                     Matrix &jt, bool gesture, std::vector<double> *errors = nullptr) {
   const size_t first_radius = 2 * point_count;
   const size_t first_arc = first_radius + circle_count;
   const size_t n = first_arc + 3 * arc_count;
@@ -30,14 +33,18 @@ int independent_dofs(const double *state, size_t point_count, size_t circle_coun
   const auto add = [&](int index, double value) {
     if (value != 0.) entries.emplace_back(index, cols, value);
   };
+  const auto row = [&](double error) {
+    if (errors) errors->push_back(error);
+    ++cols;
+  };
   const auto equal = [&](int a, int b) {
     add(a, 1.);
     add(b, -1.);
-    ++cols;
+    row(state[a] - state[b]);
   };
-  const auto fixed = [&](int a) {
+  const auto fixed = [&](int a, double target) {
     add(a, 1.);
-    ++cols;
+    row(state[a] - target);
   };
 
   for (size_t i = 0; i < arc_count; ++i) {
@@ -53,23 +60,23 @@ int independent_dofs(const double *state, size_t point_count, size_t circle_coun
       add(centre, -1.);
       add(r, -c);
       add(r + end, state[r] * s);
-      ++cols;
+      row(state[at] - state[centre] - state[r] * c);
       add(at + 1, 1.);
       add(centre + 1, -1.);
       add(r, -s);
       add(r + end, -state[r] * c);
-      ++cols;
+      row(state[at + 1] - state[centre + 1] - state[r] * s);
     }
   }
   for (size_t i = 0; i < count; ++i) {
     const auto &rule = rules[i];
-    if (rule.temporary) continue;
+    if (rule.temporary && !errors) continue;
     const auto *p = rule.points;
     const auto coord = [&](int slot) { return p[slot] * 2; };
     switch (rule.kind) {
       case FC_GCS_FIXED:
-        fixed(coord(0));
-        fixed(coord(0) + 1);
+        fixed(coord(0), rule.value);
+        fixed(coord(0) + 1, rule.value2);
         break;
       case FC_GCS_COINCIDENT:
         equal(coord(0), coord(1));
@@ -82,11 +89,14 @@ int independent_dofs(const double *state, size_t point_count, size_t circle_coun
         equal(coord(0), coord(1));
         break;
       case FC_GCS_CIRCLE_RADIUS:
-        fixed(static_cast<int>(first_radius) + rule.circles[0]);
+        fixed(static_cast<int>(first_radius) + rule.circles[0], rule.value);
         break;
       case FC_GCS_ARC_RADIUS:
-        fixed(static_cast<int>(first_arc) + 3 * rule.circles[0]);
+        fixed(static_cast<int>(first_arc) + 3 * rule.circles[0], rule.value);
         break;
+      case FC_GCS_POINT_LINE_DISTANCE:
+        if (!gesture) return -1;
+        [[fallthrough]];
       case FC_GCS_POINT_ON_LINE: {
         const int q = coord(0), a = coord(1), b = coord(2);
         const double dx = state[b] - state[a], dy = state[b + 1] - state[a + 1];
@@ -102,7 +112,7 @@ int independent_dofs(const double *state, size_t point_count, size_t circle_coun
         add(a + 1, ((state[q] - state[b]) * length + ty) / l2);
         add(b, ((state[q + 1] - state[a + 1]) * length - tx) / l2);
         add(b + 1, ((state[a] - state[q]) * length - ty) / l2);
-        ++cols;
+        row(area / length - (rule.kind == FC_GCS_POINT_LINE_DISTANCE ? rule.value : 0.));
         break;
       }
       case FC_GCS_DISTANCE: {
@@ -114,14 +124,19 @@ int independent_dofs(const double *state, size_t point_count, size_t circle_coun
         add(b, -x / d);
         add(a + 1, y / d);
         add(b + 1, -y / d);
-        ++cols;
+        row(d - rule.value);
         break;
       }
+      case FC_GCS_PARALLEL:
+        if (!gesture) return -1;
+        [[fallthrough]];
       case FC_GCS_JOINT_PERPENDICULAR:
       case FC_GCS_JOINT_PARALLEL: {
         const int a = coord(0), b = coord(1), c = coord(2), d = coord(3);
-        equal(a, c);
-        equal(a + 1, c + 1);
+        if (rule.kind != FC_GCS_PARALLEL) {
+          equal(a, c);
+          equal(a + 1, c + 1);
+        }
         const double u = state[a] - state[b], v = state[a + 1] - state[b + 1];
         const double x = state[c] - state[d], y = state[c + 1] - state[d + 1];
         const double scale = 1. / std::sqrt((u * u + v * v) * (x * x + y * y));
@@ -134,11 +149,12 @@ int independent_dofs(const double *state, size_t point_count, size_t circle_coun
         if (rule.kind == FC_GCS_JOINT_PERPENDICULAR) {
           vector(a, b, x, y);
           vector(c, d, u, v);
+          row(scale * (u * x + v * y));
         } else {
           vector(a, b, y, -x);
           vector(c, d, -v, u);
+          row(scale * (u * y - v * x));
         }
-        ++cols;
         break;
       }
       default: return -1;
@@ -146,10 +162,19 @@ int independent_dofs(const double *state, size_t point_count, size_t circle_coun
   }
   if (cols == 0 || static_cast<size_t>(cols) > n) return -1;
   for (const auto &entry : entries) if (!std::isfinite(entry.value())) return -1;
-  using Matrix = Eigen::SparseMatrix<double>;
-  Matrix jt(n, cols);
+  jt.resize(n, cols);
   jt.setFromTriplets(entries.begin(), entries.end());
   jt.prune(0.);
+  return cols;
+}
+
+int independent_dofs(const double *state, size_t point_count, size_t circle_count,
+                     const FcGcsArc *arcs, size_t arc_count,
+                     const FcGcsConstraint *rules, size_t count, bool gesture) {
+  Matrix jt;
+  const int cols = linearize(state, point_count, circle_count, arcs, arc_count, rules, count, jt, gesture);
+  if (cols < 0) return -1;
+  const int n = static_cast<int>(jt.rows());
   // A successful Cholesky factorization of J J^T - margin I certifies
   // independence. The square root of the shift is deliberately much
   // larger than the native QR pivot threshold. Avoid inferring any
