@@ -957,7 +957,7 @@ fn deleting_a_constrained_line_solves_the_remaining_drawing_once() {
 }
 
 #[test]
-fn a_saved_parameter_dimension_is_read_only_and_keeps_its_source() {
+fn a_saved_parameter_dimension_accepts_a_formula_or_literal() {
     if !native() {
         return;
     }
@@ -1006,34 +1006,18 @@ fn check_parameter_dimension(curve: SketchCurve, rule: SketchConstraintRule) {
     click_label(&mut w, &mut ui, constraint);
     let labels = text(&ui.settle(&mut w));
     assert!(labels.iter().any(|s| s == "width"));
+    assert!(labels.iter().any(|s| s == "Set"));
+    let d = w.creates.sketch.viewport.draft.as_mut().expect("draft");
+    d.set_value(constraint, "width");
+    assert!(d.changes().expect("untouched").is_empty());
+    d.set_value(constraint, "width + 2 mm");
     assert!(
-        labels
-            .iter()
-            .any(|s| s == "This value is an expression; edit it in Parameters.")
+        matches!(d.changes().expect("formula").as_slice(),[EditChange::SetExpressionText{source,..}] if source=="width + 2 mm")
     );
-    for hidden in ["Set", "Radius (R)", "Diameter (Ø)"] {
-        assert!(!labels.iter().any(|s| s == hidden));
-    }
-    let d = w
-        .creates
-        .sketch
-        .viewport
-        .draft
-        .as_mut()
-        .expect("open draft");
     d.set_value(constraint, "12");
-    assert_eq!(
-        d.message,
-        "This value is an expression; edit it in Parameters."
+    assert!(
+        matches!(d.changes().expect("literal").as_slice(),[EditChange::SetExpressionText{source,..}] if source=="12")
     );
-    assert_eq!(
-        draft::dimension(&d.state.constraints[0])
-            .expect("fixture operation")
-            .1
-            .source,
-        "width"
-    );
-    assert!(d.changes().expect("Finish prediction").is_empty());
 }
 
 #[test]

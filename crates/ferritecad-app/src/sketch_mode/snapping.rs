@@ -8,6 +8,7 @@ use ferritecad_viewport::Camera;
 #[derive(Debug, Default)]
 pub(super) struct Snapping {
     pub grid: Snap,
+    pub units: ferritecad_document::SketchUnits,
     pub guides: guide::Mode,
     pub held: Option<(Point2, usize)>,
     pub pixels_per_point: Option<f32>,
@@ -45,8 +46,12 @@ impl Snapping {
                 );
             }
         }
-        let x = self.grid.round(raw.x);
-        let y = self.grid.round(raw.y);
+        let scale = self.units.length_unit().per_base_unit();
+        if self.grid == Snap::Off {
+            return (raw, false);
+        }
+        let x = self.grid.round(raw.x / scale) * scale;
+        let y = self.grid.round(raw.y / scale) * scale;
         (Point2 { x, y }, self.grid != Snap::Off)
     }
 }

@@ -11,9 +11,9 @@ or **Mirror…** in the top bar. Select a feature in Model and choose
 **Remove feature** beside a source to remove it, or choose **Whole body**
 to copy the preceding result instead.
 
-For **Linear**, choose **X**, **Y** or **Z** and enter the spacing in mm.
-For **Circular**, choose an axis through a point in mm and enter the angle
-in degrees. To use an edge instead, choose **Selected edge** and click the
+For **Linear**, choose **X**, **Y** or **Z** and enter the spacing in the displayed unit.
+For **Circular**, choose an axis through a point and enter the angle
+in the displayed units. To use an edge instead, choose **Selected edge** and click the
 edge in the viewport. Set **Count**, including
 the original, and choose **Apply**. For a mirror, choose a datum plane
 from the list and select **Apply**. With Rollback set, the new feature
@@ -21,7 +21,7 @@ follows the shown result.
 
 Choose **Edit Pattern…** or **Edit Mirror…** to change a saved feature or
 repair a failed one. **Saved: …** shows a custom direction from the file.
-It stays in use until you choose another. Change formulas in **Parameters**.
+It stays in use until you choose another. Change formulas here or in **Parameters**.
 Choose **Apply** to submit all edits in one Undo step. To change the kind
 of transform, delete the feature and create a new one. **Save** writes the file.
 

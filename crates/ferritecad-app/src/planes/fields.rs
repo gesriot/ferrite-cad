@@ -73,16 +73,15 @@ impl Form {
     }
 
     fn text(&self, expr: &Expression, method: Method) -> String {
-        if expr.numeric_form_refusal().is_some() {
-            return expr.source.clone();
-        }
-        if method == Angle {
-            ferritecad_types::display_degrees(expr.value()).to_string()
-        } else {
-            (expr.value() / self.units.length_unit().per_base_unit()).to_string()
-        }
+        crate::quantity::text(
+            expr,
+            if method == Angle {
+                self.values.angle()
+            } else {
+                self.values.length()
+            },
+        )
     }
-
     fn value(&self) -> Result<Expression> {
         let text = self.number.trim();
         let saved = match (&self.saved, self.method) {
@@ -91,33 +90,17 @@ impl Form {
             (Some(Plane::Offset { distance_mm, .. }), Offset) => Some(distance_mm),
             _ => None,
         };
-        if let Some(expr) = saved
-            && text == self.text(expr, self.method)
-        {
-            return Ok(expr.clone());
-        }
-        if self.method == Offset {
-            return Expression::constant(
-                crate::sketch::number(text)? * self.units.length_unit().per_base_unit(),
-            );
-        }
-        let expr = if let Some((name, _, value)) = self
-            .parameters
-            .iter()
-            .find(|(name, dim, _)| *dim == Dimension::Angle && name == text)
-        {
-            Expression::new(name, *value)?
+        let unit = if self.method == Angle {
+            self.values.angle()
         } else {
-            let (number, unit) = text
-                .strip_suffix("rad")
-                .map_or((text, Unit::Degree), |v| (v.trim(), Unit::Radian));
-            let value = number.parse::<f64>().map_err(|_| {
-                CadError::input("Enter degrees, radians with rad, or an angle parameter.")
-            })?;
-            Expression::constant(value * unit.per_base_unit())?
+            self.values.length()
         };
-        if expr.value().abs() > std::f64::consts::PI {
-            return Err(CadError::input("Use an angle from −180° to 180°."));
+        let expr = self.values.value(text, unit, saved)?;
+        if self.method == Angle && expr.value().abs() > std::f64::consts::PI {
+            let limit = crate::quantity::shown(std::f64::consts::PI, unit);
+            return Err(CadError::input(format!(
+                "Use an angle from −{limit} to {limit} {unit}."
+            )));
         }
         Ok(expr)
     }
@@ -175,7 +158,11 @@ impl Form {
                     self.inputs = [None; 3];
                     self.active = 0;
                     self.problem = None;
-                    self.number = if kind == Angle { "30" } else { "0" }.into();
+                    self.number = if kind == Angle {
+                        crate::quantity::shown(30f64.to_radians(), self.values.angle())
+                    } else {
+                        "0".into()
+                    };
                 }
             }
         });
@@ -210,7 +197,7 @@ impl Form {
             Angle | Offset => {
                 ui.horizontal(|ui| {
                     ui.label(if self.method == Angle {
-                        "Angle (°)".into()
+                        format!("Angle ({})", self.values.angle())
                     } else {
                         format!("Offset ({})", self.units.length_unit().symbol())
                     });
@@ -223,7 +210,7 @@ impl Form {
                         .value()
                         .map(|e| self.units.angle(e.value()))
                         .unwrap_or_default();
-                    ui.small(format!("Degrees, rad or parameter   {value}"));
+                    ui.small(format!("Number or formula   {value}"));
                 }
             }
             _ => {}

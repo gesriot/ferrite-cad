@@ -24,7 +24,10 @@ impl Fields {
         let placing = draft.pending.is_some();
         if draft.tool == Tool::Slot {
             ui.horizontal(|ui| {
-                ui.label("Width (mm)");
+                ui.label(format!(
+                    "Width ({}) · number only",
+                    draft.units.length_unit()
+                ));
                 ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(76.));
             });
             ui.label(if placing {
@@ -56,16 +59,13 @@ impl Fields {
 
     pub(super) fn profile(
         &self,
+        unit: ferritecad_types::Unit,
         tool: Tool,
         first: Point2,
         point: Point2,
     ) -> Result<SketchProfile, String> {
         if tool == Tool::Slot {
-            let width = self
-                .width
-                .trim()
-                .parse::<f64>()
-                .map_err(|_| "Enter a positive slot width in mm.")?;
+            let width = crate::quantity::number(&self.width, unit).map_err(|e| e.to_string())?;
             SketchProfile::slot(first, point, width)
         } else {
             let sides = self
@@ -84,7 +84,7 @@ impl Fields {
             draft.clear_message();
             return;
         };
-        let profile = match self.profile(draft.tool, first, point) {
+        let profile = match self.profile(draft.units.length_unit(), draft.tool, first, point) {
             Ok(profile) => profile,
             Err(message) => {
                 draft.message = message;

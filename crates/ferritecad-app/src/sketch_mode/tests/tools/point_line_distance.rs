@@ -16,12 +16,19 @@ fn only_zero_suggests_a_geometric_relation() {
     };
     let mut rule = original.clone();
     for text in ["", "abc", "  ", "-2", "NaN", "inf"] {
-        let error = rules::parse_length(text).expect_err("invalid length");
-        assert_eq!(rules::set_number(&mut rule, text, false), Err(error));
+        let error = crate::quantity::Inputs::default()
+            .value(text, ferritecad_types::Unit::Millimeter, None)
+            .and_then(|e| ferritecad_document::LineLengthMm::new(e.value()))
+            .expect_err("invalid length")
+            .to_string();
+        assert_eq!(
+            rules::set_in(&mut rule, text, false, &Default::default()),
+            Err(error)
+        );
     }
     for text in ["0", " -0.0 ", "0e2"] {
         assert_eq!(
-            rules::set_number(&mut rule, text, false),
+            rules::set_in(&mut rule, text, false, &Default::default()),
             Err(point_line::ZERO.into())
         );
     }

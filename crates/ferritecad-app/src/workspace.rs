@@ -527,6 +527,16 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         } else {
             sections.document_outcome
         };
+        let units = scene
+            .edit_source
+            .map(|s| s.sketch_units)
+            .unwrap_or_default();
+        sections.sketch.preview.units = units;
+        let shown = crate::quantity::refusal(outcome.text, units);
+        let outcome = crate::sessions::Outcome {
+            text: &*shown,
+            ..outcome
+        };
         if let Some(source) = scene.edit_source
             && let Some((tab, navigation)) = &mut sections.model
         {

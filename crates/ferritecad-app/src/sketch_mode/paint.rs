@@ -329,7 +329,10 @@ impl Editor {
                     radius: (center.x - cursor.x).hypot(center.y - cursor.y),
                 }),
                 Pending::Profile(first) => {
-                    if let Ok(profile) = self.profiles.profile(draft.tool, first, cursor) {
+                    if let Ok(profile) =
+                        self.profiles
+                            .profile(draft.units.length_unit(), draft.tool, first, cursor)
+                    {
                         for curve in profile
                             .curves
                             .into_iter()

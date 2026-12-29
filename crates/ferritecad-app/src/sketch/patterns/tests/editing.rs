@@ -35,7 +35,7 @@ fn native_edit_count_only_rebuilds_three_holes() -> Result<()> {
 }
 
 #[test]
-fn native_spacing_formula_is_read_only_and_survives_editing_count() -> Result<()> {
+fn native_spacing_formula_is_shown_and_survives_editing_count() -> Result<()> {
     if !native() {
         return Ok(());
     }
@@ -60,8 +60,8 @@ fn native_spacing_formula_is_read_only_and_survives_editing_count() -> Result<()
     ];
     let (mut w, mut ui) = saved(&root.path().join("formula.fcad"), &changes)?;
     let labels = text(&ui.settle(&mut w));
-    assert!(labels.contains(&"Spacing is the expression 'pitch'; change it in Parameters.".into()));
-    assert!(!labels.contains(&"Spacing (mm)".into()));
+    assert!(labels.contains(&"pitch".into()));
+    assert!(labels.contains(&"Spacing (mm)".into()));
     edit_count(&mut w, &mut ui, "5", "3")?;
     let PatternTransform::Linear { spacing_mm, .. } = payload(&current(&w), id(8))?.transform
     else {
@@ -94,8 +94,8 @@ fn native_reverse_only_keeps_the_direction_and_the_count_formula() -> Result<()>
     );
     let (mut w, mut ui) = saved(&root.path().join("reverse.fcad"), &[change])?;
     let labels = text(&ui.settle(&mut w));
-    assert!(labels.contains(&"Count is the expression '1 + 1'; change it in Parameters.".into()));
-    assert!(!labels.contains(&"Count".into()));
+    assert!(labels.contains(&"1 + 1".into()));
+    assert!(labels.contains(&"Count".into()));
     ui.press(&mut w, "Reversed", true);
     let req = request(&mut w, &mut ui, "Apply");
     assert_eq!(
@@ -333,12 +333,8 @@ fn saved_angle_formula_and_unchanged_axis_stay_out_of_the_count_request() -> Res
     enter(&mut w, id(8), ModelEdit::EditPattern);
     let mut ui = Ui::new(&mut w);
     let labels = text(&ui.settle(&mut w));
-    assert!(
-        labels.contains(
-            &"Angle is the expression '45 deg + 45 deg'; change it in Parameters.".into()
-        )
-    );
-    assert!(!labels.contains(&"Angle (deg)".into()));
+    assert!(labels.contains(&"45 deg + 45 deg".into()));
+    assert!(labels.contains(&"Angle (deg)".into()));
     ui.type_value(&mut w, "2", "3");
     let edit = request(&mut w, &mut ui, "Apply");
     assert_eq!(

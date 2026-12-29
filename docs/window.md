@@ -21,6 +21,19 @@ On supported graphics adapters the viewport smooths outlines and sketch
 strokes with four samples per pixel. Picking uses the same pixel thresholds
 with or without smoothing.
 
+## Enter a size or angle
+
+The unit beside a field follows the active document. In an inch document,
+`0.25`, `0,25` and `1/4` all mean a quarter inch. Type `25 mm` or `1/4 in` to
+choose a different unit for a single entry. You can also enter `90 deg` or
+`1.5 rad` in an angle field. Reopening an operation shows its value in the
+current units and keeps the original precision until you change the field.
+
+For a dimension that stores an expression, enter a parameter name or a
+formula such as `wall / 2`. Use explicit units on lengths inside formulas,
+as in `wall + 1 mm`. A number used as a multiplier has no unit.
+See [expressions and parameters](expressions.md).
+
 ## Import a STEP part
 
 Choose **Import STEP…** above Model. With a document open, choose **Current model**

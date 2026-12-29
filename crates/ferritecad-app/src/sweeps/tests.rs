@@ -268,7 +268,10 @@ fn line_axes_include_construction_in_document_order_with_exact_accepted_coordina
     );
     let scene = crate::sessions::tests::tabs::mock_scene(&f.path).expect("fixture operation");
     assert_eq!(
-        request::axes(&scene.sketch_presentations[0]),
+        request::axes_in(
+            &scene.sketch_presentations[0],
+            ferritecad_types::Unit::Millimeter
+        ),
         vec![
             (RevolveAxis::SketchX, "Sketch X".into()),
             (RevolveAxis::SketchY, "Sketch Y".into()),

@@ -275,7 +275,7 @@ fn revolve_widgets(partial: bool, line_axis: bool) {
     ));
     let mut ui = Ui::new(&mut w);
     if partial {
-        ui.press(&mut w, "Angle (°)", true);
+        ui.press(&mut w, "Angle (deg)", true);
     }
     if line_axis {
         choose(&mut ui, &mut w, "Sketch Y", "Line 5: (0, -5) → (0, 10) mm");
@@ -741,10 +741,7 @@ fn native_line_axis_labels_use_the_solved_drawing_without_rewriting_stored_coord
             RevolveAxis::Line(id),
             format!(
                 "Line 1: ({}, {}) → ({}, {}) mm",
-                crate::numeric::mm(start.x),
-                crate::numeric::mm(start.y),
-                crate::numeric::mm(end.x),
-                crate::numeric::mm(end.y)
+                start.x, start.y, end.x, end.y
             )
         )
     );
@@ -937,7 +934,7 @@ fn preview_extrude_and_revolve_cancel() -> ferritecad_types::Result<()> {
             enter(&mut w, f.sketch, edit);
             let mut ui = Ui::new(&mut w);
             if edit == ModelEdit::Revolve {
-                ui.press(&mut w, "Angle (°)", true);
+                ui.press(&mut w, "Angle (deg)", true);
             }
             ui.type_value(&mut w, old, new);
             crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);

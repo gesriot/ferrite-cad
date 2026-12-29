@@ -20,7 +20,9 @@ use ferritecad_document::{
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_kernel::{OperationContext, SketchPlane};
-use ferritecad_types::{CadError, Dimension, ObjectId, Result, Unit};
+use ferritecad_types::{CadError, ObjectId, Result};
+#[cfg(test)]
+use ferritecad_types::{Dimension, Unit};
 use ferritecad_ui::ModelNavigation;
 use std::{
     collections::HashMap,
@@ -57,7 +59,7 @@ struct Form {
     sketches: HashMap<ObjectId, SketchLabels>,
     planes: Vec<ObjectId>,
     units: SketchUnits,
-    parameters: Vec<(String, Dimension, f64)>,
+    values: crate::quantity::Inputs,
     method: Method,
     inputs: [Option<Ref>; 3],
     active: usize,
@@ -94,11 +96,11 @@ impl Editor {
             sketches: HashMap::new(),
             planes: vec![],
             units: source.sketch_units,
-            parameters: vec![],
+            values: source.inputs(),
             method: Method::Angle,
             inputs: [None; 3],
             active: 0,
-            number: "30".into(),
+            number: crate::quantity::shown(30f64.to_radians(), source.sketch_units.angle_unit()),
             end: DatumEnd::Start,
             problem: None,
             read: None,
@@ -118,12 +120,6 @@ impl Editor {
                 ObjectPayload::Sketch(sketch) => {
                     form.sketches
                         .insert(o.id, SketchLabels::new(sketch, form.units));
-                }
-                ObjectPayload::Parameter(p)
-                    if !source.unbuilt_statuses.iter().any(|(id, _)| *id == o.id) =>
-                {
-                    form.parameters
-                        .push((p.name.clone(), p.dimension, p.expression.value()))
                 }
                 _ => {}
             }

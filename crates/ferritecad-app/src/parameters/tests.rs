@@ -424,7 +424,10 @@ fn accepted_parameter_steps_keep_the_form_and_only_reset_the_submitted_field() {
         let draft = w.creates.sketch.parameters.draft.as_ref().expect("form");
         assert!(draft.add_name.is_empty() && draft.add_text.is_empty());
     }
-    assert_eq!(words::value(30_f64.to_radians(), Dimension::Angle), "30°");
+    assert_eq!(
+        words::value(Default::default(), 30_f64.to_radians(), Dimension::Angle),
+        "30°"
+    );
 }
 
 #[test]

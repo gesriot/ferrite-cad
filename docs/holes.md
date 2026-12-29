@@ -8,9 +8,9 @@ screw heads. Use separate features for different sizes.
 
 Select the centre sketch in Model and choose **Hole…** in the top row.
 Check the hole count. If more than one Body has a built solid, choose the
-target from the list. Set the diameter in millimetres. Choose **Through all**
+target from the list. Set the diameter in the displayed unit. Choose **Through all**
 or **Blind**. For a blind hole, set the depth and choose **Flat** or **Drill**
-with the included angle in degrees.
+with the included angle in the displayed angular unit.
 
 Choose **Simple**, **Counterbore** (diameter and depth) or **Countersink**
 (diameter and included angle). Only visible dimensions apply. For a plate
@@ -19,7 +19,7 @@ Choose **Apply**.
 
 Select a saved Hole in Model and choose **Edit Hole…**, even if the feature
 failed to build. Change the profile or direction and choose **Apply**.
-Edit formulas in **Parameters…**. To move the centres, edit the sketch.
+Edit formulas here or in **Parameters…**. To move the centres, edit the sketch.
 
 ## Centres and direction
 

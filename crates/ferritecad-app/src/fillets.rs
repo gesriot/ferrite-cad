@@ -4,15 +4,15 @@ mod variable;
 use crate::feature_facts::{EdgeChoice as FilletChoice, PickedEdge};
 use crate::operation::{Action, Panel, message};
 use crate::sketch_facts::Source as ExtrudeEditSource;
-use crate::sweeps::SavedNumber;
+
 use ferritecad_document::{DocumentVersion, ExpressionSlotValue};
 use ferritecad_document::{
-    EditChange, Expression, ExpressionSlot, FeatureAddition, ObjectPayload, VariableFillet,
+    EditChange, ExpressionSlot, FeatureAddition, ObjectPayload, VariableFillet,
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::{CadError, ObjectId, Result};
 use std::path::{Path, PathBuf};
-use variable::{Variable, number};
+use variable::Variable;
 
 /// Selected viewport meanings and the typed amount, before transaction validation.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -25,6 +25,7 @@ struct Typed {
 #[derive(Debug, Clone)]
 struct Draft {
     picker: crate::edge_selection::Picker,
+    inputs: crate::quantity::Inputs,
     new_feature: ObjectId,
     body_label: String,
     labels: crate::edge_selection::Labels,
@@ -38,16 +39,14 @@ struct Draft {
 
 impl Draft {
     fn fillet(&self, typed: &Typed) -> Result<Vec<EditChange>> {
-        let radius = typed
-            .radius
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| CadError::input("enter a finite fillet radius in mm"))?;
+        let radius = self
+            .inputs
+            .value(&typed.radius, self.inputs.length(), None)?;
         let target = self.choice.target.as_ref().expect("form has target");
         let feature = FeatureAddition::Fillet {
             edges: typed.edges.iter().map(|edge| edge.reference).collect(),
-            radius_mm: Expression::constant(radius)?,
-            variable: typed.variable.value(None)?,
+            radius_mm: radius,
+            variable: typed.variable.value(&self.inputs, None)?,
         };
         if typed.variable.enabled && !typed.edges.is_empty() {
             // The owner reports invalid edge counts and endpoint relationships
@@ -68,6 +67,7 @@ struct RadiusDraft {
     label: String,
     source: PathBuf,
     version: DocumentVersion,
+    inputs: crate::quantity::Inputs,
     choice: ExpressionSlotValue,
     saved: Option<VariableFillet>,
     labels: crate::edge_selection::Labels,
@@ -94,29 +94,32 @@ impl RadiusDraft {
                 edges: self.edges.iter().map(|e| e.reference).collect(),
             });
         }
-        if !number(&self.choice.expression).matches(&self.typed, |mm| mm) {
-            let radius = self
-                .typed
-                .trim()
-                .parse::<f64>()
-                .map_err(|_| CadError::input("enter a finite fillet radius in mm"))?;
-            self.choice.validate(radius)?;
-            changes.push(EditChange::constant(
+        let old = &self.choice.expression;
+        let radius = self
+            .inputs
+            .value(&self.typed, self.inputs.length(), Some(old))?;
+        if &radius != old {
+            if self.choice.refusal.is_none() {
+                self.choice.validate(radius.value())?;
+            }
+            changes.push(crate::quantity::change(
                 object,
                 ExpressionSlot::FilletRadius,
+                old,
                 radius,
-            )?);
+            ));
         }
-        let variable = self.variable.value(self.saved.as_ref())?;
+        let variable = self.variable.value(&self.inputs, self.saved.as_ref())?;
         if let (Some(old), Some(new)) = (&self.saved, &variable)
             && old.start == new.start
         {
             if old.end_radius_mm != new.end_radius_mm {
-                changes.push(EditChange::SetExpression {
+                changes.push(crate::quantity::change(
                     object,
-                    slot: ExpressionSlot::FilletEndRadius,
-                    expression: new.end_radius_mm.clone(),
-                });
+                    ExpressionSlot::FilletEndRadius,
+                    &old.end_radius_mm,
+                    new.end_radius_mm.clone(),
+                ));
             }
         } else if variable != self.saved {
             changes.push(EditChange::SetFilletVariable { object, variable });
@@ -248,12 +251,16 @@ impl Editor {
                 })
                 .collect(),
             label: source.object_name(feature).to_owned(),
-            variable: Variable::from_saved(fillet.variable.as_ref()),
+            variable: Variable::from_saved(
+                fillet.variable.as_ref(),
+                source.sketch_units.length_unit(),
+            ),
             saved: fillet.variable.clone(),
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
-            typed: choice.expression.value().to_string(),
+            typed: crate::quantity::text(&choice.expression, source.sketch_units.length_unit()),
+            inputs: source.inputs(),
             choice: choice.clone(),
             refusal: None,
         });
@@ -302,6 +309,7 @@ impl Editor {
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
+            inputs: source.inputs(),
             choice: choice.clone(),
             typed,
             refusal: None,
@@ -333,21 +341,16 @@ impl Editor {
                 self.dismissed = true;
             }
             ui.small(format!(
-                "Saved value {} mm",
-                draft.choice.expression.value()
+                "Saved value {}",
+                draft.inputs.units.length(draft.choice.expression.value())
             ));
-            if let Some(formula) = number(&draft.choice.expression).formula() {
-                ui.label(format!(
-                    "Radius is the expression '{formula}'; change it in Parameters."
-                ));
-            } else {
+            {
                 ui.horizontal(|ui| {
-                    ui.label("New radius (mm):");
+                    ui.label(format!("New radius ({}):", draft.inputs.length()));
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut draft.typed)
                                 .id_salt("fillet-new-radius")
-                                .char_limit(32)
                                 .desired_width(110.),
                         )
                         .changed()
@@ -359,9 +362,9 @@ impl Editor {
             }
             if draft.variable.draw(
                 ui,
+                draft.inputs.length(),
                 &mut draft.picker,
                 &draft.labels,
-                draft.saved.as_ref(),
                 &mut draft.refusal,
             ) {
                 self.dismissed = true;
@@ -378,7 +381,10 @@ impl Editor {
             |ui| {
                 if let Err(error) = &valid {
                     if draft.variable.complete() && !draft.typed.trim().is_empty() {
-                        ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            crate::quantity::refusal(&error.to_string(), draft.inputs.units),
+                        );
                     }
                 } else if !differs {
                     ui.small("This is the stored radius: there is nothing to apply.");
@@ -427,12 +433,11 @@ impl Editor {
                 self.dismissed = true;
             }
             ui.horizontal(|ui| {
-                ui.label("Radius (mm):");
+                ui.label(format!("Radius ({}):", draft.inputs.length()));
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut draft.typed.radius)
                             .id_salt("fillet-radius")
-                            .char_limit(32)
                             .desired_width(110.),
                     )
                     .changed()
@@ -443,9 +448,9 @@ impl Editor {
             });
             if draft.typed.variable.draw(
                 ui,
+                draft.inputs.length(),
                 &mut draft.picker,
                 &draft.labels,
-                None,
                 &mut draft.refusal,
             ) {
                 self.dismissed = true;
@@ -463,7 +468,10 @@ impl Editor {
                     && draft.typed.variable.complete()
                     && let Err(error) = &valid
                 {
-                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        crate::quantity::refusal(&error.to_string(), draft.inputs.units),
+                    );
                 }
                 message(
                     ui,

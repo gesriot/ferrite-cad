@@ -366,11 +366,7 @@ fn native_tip_switch_keeps_formula_and_cancel_discards_profile() -> Result<()> {
     let old = version(&w);
     enter(&mut w, id(7), ModelEdit::EditHole);
     let mut ui = Ui::new(&mut w);
-    assert!(
-        text(&ui.settle(&mut w))
-            .iter()
-            .any(|s| s.contains("4 mm + 4 mm") && s.contains("Parameters"))
-    );
+    assert!(text(&ui.settle(&mut w)).iter().any(|s| s == "4 mm + 4 mm"));
     ui.press(&mut w, "Through all", false);
     ui.press(&mut w, "Cancel", true);
     assert!(!w.creates.sketch.active());
@@ -411,4 +407,36 @@ fn preview_hole_cancel() -> ferritecad_types::Result<()> {
     ui.type_value(&mut w, "6", "8");
     crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     Ok(())
+}
+
+#[test]
+fn inch_drill_reopens_in_inches_and_matches_an_explicit_cli_edit() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("inch.fcad");
+    let mut doc = plate(&path, Unit::Inch, 10., vec![centre(0, 10., 20.)?])?;
+    doc.write_changes(&[add(hole("drill"))])?;
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    enter(&mut w, id(7), ModelEdit::EditHole);
+    let form = w.creates.sketch.holes.form.as_mut().expect("drill");
+    assert_eq!(form.diameter.text, (6f64 / 25.4).to_string());
+    assert_eq!(form.depth.text, (8f64 / 25.4).to_string());
+    assert_eq!(form.tip_angle.text, "118");
+    assert!(form.changes()?.is_empty());
+    form.diameter.text = "1/4 in".into();
+    form.depth.text = "0,25".into();
+    let mut ui = Ui::new(&mut w);
+    let req = request(&mut w, &mut ui, "Apply");
+    let expected = [
+        EditChange::constant(id(7), ExpressionSlot::HoleDiameter, 6.35)?,
+        EditChange::constant(id(7), ExpressionSlot::HoleDepth, 6.35)?,
+    ];
+    assert_eq!(req.changes, expected);
+    assert!(apply(&mut w, req));
+    crate::feature_parity::compare_shapes(&mut w, &path, &expected, id(7), 8, |v| {
+        assert!(v < 24000.)
+    })
 }

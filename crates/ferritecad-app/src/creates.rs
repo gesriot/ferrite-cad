@@ -634,9 +634,7 @@ fn content_of(form: &NewDocumentForm) -> std::result::Result<NewDocument, String
 }
 
 fn number(field: &str, typed: &str) -> std::result::Result<f64, String> {
-    typed
-        .trim()
-        .parse::<f64>()
+    crate::quantity::number(typed, ferritecad_types::Unit::Millimeter)
         .map_err(|_| not_a_number(field, typed))
 }
 

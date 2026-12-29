@@ -226,10 +226,7 @@ fn native_helix_formula_dimensions_stay_intact_on_a_handedness_edit() -> Result<
     enter(&mut w, id(7), ModelEdit::EditHelix);
     let mut ui = Ui::new(&mut w);
     let labels = text(&ui.settle(&mut w));
-    for message in [
-        "Pitch (mm) is the expression '2 mm + 3 mm'; change it in Parameters.",
-        "Turns is the expression '3 - 2'; change it in Parameters.",
-    ] {
+    for message in ["2 mm + 3 mm", "3 - 2"] {
         assert!(labels.iter().any(|l| l == message));
     }
     untouched(&mut w, &mut ui);

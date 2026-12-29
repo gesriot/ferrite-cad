@@ -64,7 +64,13 @@ fn native_four_picks_match_cli_at_both_neutral_sections() -> Result<()> {
             text(&frame).iter().filter(|s| *s == "Remove face").count(),
             4
         );
-        for label in ["Neutral plane", "Reversed", "Angle (°)", "Apply", "Cancel"] {
+        for label in [
+            "Neutral plane",
+            "Reversed",
+            "Angle (deg)",
+            "Apply",
+            "Cancel",
+        ] {
             let r = rect(&frame, label, true);
             assert!(r.bottom() < 768. && r.right() < 988., "{label}: {r:?}");
         }

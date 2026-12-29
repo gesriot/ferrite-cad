@@ -143,10 +143,10 @@ endpoint choose **Coincident** on the two handles instead.
 ## Values and solver feedback
 
 Dimension labels use the document’s display units. Select a label, enter **Value**
-in millimetres or degrees as marked and press **Set** or Enter. A new dimension
+in the displayed unit and press **Set** or Enter. A new dimension
 starts with the measured draft value. Submit the field before changing selection. **Diameter (Ø)** changes how a
 radius is displayed and entered. Reopening reads the stored radius in **Radius (R)**.
-A parameter expression is read-only here. Edit its source in [Parameters](expressions.md#in-the-window).
+Enter a formula here or change it in [Parameters](expressions.md#in-the-window).
 
 For a large sketch the panel shows **Solving sketch…** while a worker
 checks the change. The last accepted drawing stays visible. **Stop** or

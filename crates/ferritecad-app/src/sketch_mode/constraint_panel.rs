@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use super::{
     draft::{Draft, dimension},
-    rules::{Button, READ_ONLY, Selection},
+    rules::{Button, Selection},
 };
 use ferritecad_document::ExpressionSlot;
 use ferritecad_types::StableEntityId;
@@ -48,15 +48,7 @@ pub(super) fn controls(
         *field = None;
         return;
     };
-    if expr.numeric_form_refusal().is_some() {
-        ui.horizontal(|ui| {
-            ui.label("Value");
-            ui.monospace(&expr.source);
-        });
-        ui.label(READ_ONLY);
-        *field = None;
-        return;
-    }
+    let expr = expr.clone();
     let value = expr.value();
     let mut diameter = draft.state.diameters.contains(&id);
     if matches!(slot, ExpressionSlot::Radius { .. }) {
@@ -76,30 +68,33 @@ pub(super) fn controls(
             }
         }
     }
-    let (shown, unit) = match slot {
-        // The degrees that read back as exactly the stored radians: 30 stays 30, not 29.999….
-        ExpressionSlot::DirectedAngle { .. } => (
-            ferritecad_document::DirectedAngle::from_radians(value)
-                .map_or(f64::NAN, crate::sketch::dimension::editable_degrees),
-            "°",
-        ),
-        ExpressionSlot::Radius { .. } if diameter => (value * 2., "mm"),
-        _ => (value, "mm"),
-    };
+    let unit = crate::quantity::unit(draft.units, slot.dimension());
+    let shown = if diameter { value * 2. } else { value };
     if field.as_ref().map(|(key, old, _)| (*key, *old)) != Some((id, shown)) {
-        *field = Some((id, shown, shown.to_string()));
+        let rule = &draft
+            .state
+            .constraints
+            .iter()
+            .find(|c| c.id == id)
+            .expect("selected")
+            .rule;
+        *field = Some((
+            id,
+            shown,
+            super::rules::text(&expr, draft.units, diameter, rule),
+        ));
     }
     let (_, _, text) = field.as_mut().expect("selected dimension");
     let submit = ui
         .horizontal(|ui| {
-            ui.label("Value");
+            ui.label(format!("Value ({unit})"));
             let can_set = ui.is_enabled() && available;
             let response = ui.add(
                 egui::TextEdit::singleline(text)
                     .desired_width(80.)
                     .interactive(can_set),
             );
-            ui.label(unit);
+
             ui.add_enabled(can_set, egui::Button::new("Set")).clicked()
                 || (can_set
                     && response.lost_focus()
@@ -121,12 +116,18 @@ pub(super) fn rectangle(
     fields: &mut Option<[String; 2]>,
 ) {
     ui.label("Pick the opposite corner or enter sizes.");
+    if !ferritecad_eval::solver_available() {
+        ui.small("Numbers only");
+    }
     let focus = fields.is_none();
     let sizes = fields.get_or_insert_with(Default::default);
     let mut enter = false;
     for (i, label) in ["Width", "Height"].iter().enumerate() {
         ui.horizontal(|ui| {
-            ui.add_sized([45., 18.], egui::Label::new(*label));
+            ui.add_sized(
+                [85., 18.],
+                egui::Label::new(format!("{label} ({})", draft.units.length_unit())),
+            );
             let input = ui.add(
                 egui::TextEdit::singleline(&mut sizes[i])
                     .desired_width(80.)
@@ -136,7 +137,6 @@ pub(super) fn rectangle(
                 input.request_focus();
             }
             enter |= input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.label("mm");
         });
     }
     if (ui.button("Place rectangle").clicked() || enter) && ui.is_enabled() {

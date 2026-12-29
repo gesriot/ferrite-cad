@@ -10,6 +10,7 @@ use ferritecad_kernel::{GeometryKernel, OperationContext, SubShapeKind};
 
 #[derive(Default, Debug)]
 pub(super) struct Review {
+    units: ferritecad_document::SketchUnits,
     pub(super) lost: Vec<Lost>,
     pub(super) other: Vec<String>,
 }
@@ -52,7 +53,10 @@ impl Review {
         if !self.lost.is_empty() {
             ui.separator();
             ui.strong("Lost references");
-            ui.label("Choose a new edge on the revised input. Endpoints are in mm.");
+            ui.label(format!(
+                "Choose a new edge on the revised input. Endpoints are in {}.",
+                self.units.length_unit()
+            ));
         }
         for lost in &mut self.lost {
             ui.add(
@@ -118,7 +122,10 @@ fn losses(
     kernel: &mut dyn GeometryKernel,
     context: &OperationContext,
 ) -> Result<Review> {
-    let mut review = Review::default();
+    let mut review = Review {
+        units: doc.meta().into(),
+        ..Default::default()
+    };
     let objects = doc.objects()?;
     let topology = built.topology();
     for failure in built.report().failed {
@@ -171,7 +178,7 @@ fn losses(
                     let point = |p: ferritecad_types::Point3| {
                         [p.x, p.y, p.z]
                             .map(|v| {
-                                format!("{:.3}", v)
+                                format!("{:.3}", v / review.units.length_unit().per_base_unit())
                                     .trim_end_matches('0')
                                     .trim_end_matches('.')
                                     .to_owned()

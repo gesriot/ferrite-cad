@@ -59,7 +59,17 @@ impl Draft {
     }
 
     pub(super) fn sized_rectangle(&mut self, first: Point2, fields: &[String; 2]) {
-        let parse = |i: usize| rules::parse_length(&fields[i]).map(|v| v.get());
+        let parse = |i: usize| {
+            let unit = self.units.length_unit();
+            let entry = if ferritecad_eval::solver_available() {
+                self.inputs.value(&fields[i], unit, None)
+            } else {
+                crate::quantity::number(&fields[i], unit).and_then(Expression::constant)
+            };
+            entry
+                .and_then(|e| ferritecad_document::LineLengthMm::new(e.value()).map(|_| e))
+                .map_err(|e| e.to_string())
+        };
         let sizes = match (parse(0), parse(1)) {
             (Ok(w), Ok(h)) => [w, h],
             (Err(reason), _) | (_, Err(reason)) => {
@@ -68,13 +78,18 @@ impl Draft {
             }
         };
         let opposite = Point2 {
-            x: first.x + sizes[0],
-            y: first.y + sizes[1],
+            x: first.x + sizes[0].value(),
+            y: first.y + sizes[1].value(),
         };
         self.rectangle(first, opposite, Some(sizes));
     }
 
-    pub(super) fn rectangle(&mut self, first: Point2, opposite: Point2, sizes: Option<[f64; 2]>) {
+    pub(super) fn rectangle(
+        &mut self,
+        first: Point2,
+        opposite: Point2,
+        sizes: Option<[Expression; 2]>,
+    ) {
         if first.x == opposite.x
             || first.y == opposite.y
             || !opposite.x.is_finite()
@@ -112,7 +127,7 @@ impl Draft {
                     next.constraints.push(constraint(Rule::Distance {
                         a: P::new(id, Start),
                         b: P::new(id, End),
-                        distance: Expression::constant(length).expect("validated length"),
+                        distance: length,
                     }));
                 }
             }
