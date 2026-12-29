@@ -1,11 +1,24 @@
 # Machine a STEP part
 
 Use `ferritecad import-step supplier.step --as-bodies -o parts.fcad` to start a
-Body for each placed part. Each Body starts with the part in model coordinates.
-It inherits the part name and colour. The source bytes are stored once. If a
-part cannot supply a valid solid or its faces cannot be identified, this command
-publishes nothing. Import without `--as-bodies` to inspect the scene and work on
-just the usable parts.
+Body for each usable placement. Each Body starts with the part in model coordinates
+and inherits its name and colour. A part that cannot supply a valid solid or
+identifiable faces stays in the imported scene. The command names each such
+placement, gives the reason and exits 4 with the document saved.
+
+## Add a file to an existing model
+
+Use this change in an [edit request](edit-transactions.md) with a fresh object ID.
+
+```json
+{"kind":"add_step","object":"<import UUID>","file":"supplier.step","as_bodies":true}
+```
+
+An optional `name` overrides the filename stem. Omit `as_bodies` to keep the
+whole assembly in the scene. To convert all remaining usable placements later,
+send `{"kind":"make_step_bodies","object":"<import UUID>"}`. A suppressed Body
+still owns its placement. Each request is one edit. Two imports of the same file
+have independent placements and share the stored bytes.
 
 ## Choose one occurrence
 

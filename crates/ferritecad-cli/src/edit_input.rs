@@ -22,6 +22,16 @@ pub(super) enum Change {
         object: ObjectId,
         motion: MotionInput,
     },
+    AddStep {
+        object: ObjectId,
+        name: Option<String>,
+        file: std::path::PathBuf,
+        #[serde(default)]
+        as_bodies: bool,
+    },
+    MakeStepBodies {
+        object: ObjectId,
+    },
     ReplaceStep {
         object: ObjectId,
         file: std::path::PathBuf,
@@ -321,8 +331,8 @@ impl Change {
                 object,
                 motion: motion.read()?,
             },
-            Self::ReplaceStep { .. } => {
-                return Err(CadError::input("STEP replacement needs its source"));
+            Self::AddStep { .. } | Self::MakeStepBodies { .. } | Self::ReplaceStep { .. } => {
+                return Err(CadError::input("STEP edit needs its source"));
             }
             Self::SetCopySource { object, source } => EditChange::SetCopySource { object, source },
             Self::SetCombineTools { object, tools } => {

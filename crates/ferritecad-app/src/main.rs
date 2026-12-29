@@ -55,6 +55,7 @@ mod placement;
 mod planes;
 mod sketch_conflicts;
 mod split;
+mod step_import;
 use numeric::{
     can_add_chamfer, can_add_cut, can_add_fillet, can_apply_chamfer_distance, can_apply_cut,
     can_apply_fillet_radius, can_keep_solids,
@@ -3286,22 +3287,7 @@ impl ApplicationHandler<AppEvent> for App {
                     .cuts
                     .set_session(session_idle, cut_apply);
                 self.creates.sketch.cuts.set_add(cut_add);
-                self.creates
-                    .sketch
-                    .viewport
-                    .check_links(&self.sessions, &live.egui);
-                self.creates
-                    .sketch
-                    .planes
-                    .inspect(&self.sessions, &live.egui);
-                self.creates
-                    .sketch
-                    .placement
-                    .inspect(&self.sessions, &live.egui);
-                self.creates
-                    .sketch
-                    .split
-                    .inspect(&self.sessions, &live.egui);
+                self.creates.sketch.inspect(&self.sessions, &live.egui);
                 edge_selection::update(
                     &mut self.creates.sketch,
                     live.feature_input.scene(&live.scene),
@@ -3576,6 +3562,7 @@ impl ApplicationHandler<AppEvent> for App {
                         // dialog runs its own event loop.
                         // Opening the form replaces nothing; the question about
                         // unsaved changes is asked when the document is made.
+                        self.step_frame();
                         if chosen.new_document {
                             self.begin_new();
                         }

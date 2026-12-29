@@ -202,11 +202,13 @@ Read a STEP file with OCCT and publish a new document containing the bytes
 and the projected scene. No solver is needed. Reader rejection leaves no
 output. A published document with reader diagnostics exits 4. An existing
 destination requires explicit replacement. The window can open the resulting
-document and its embedded STEP scene. There is no external STEP import dialog.
+document and its embedded STEP scene or [read a STEP file](window.md#import-a-step-part)
+directly.
 
-Use `--as-bodies` to start a separate Body at every part placement. The
-conversion must succeed for all parts. To work on selected occurrences
-instead, [add them later with edit](step-bodies.md#choose-one-occurrence).
+Use `--as-bodies` to start a separate Body at each usable placement. Other
+parts stay in the scene. The command lists them with reasons and exits 4.
+Use [edit](step-bodies.md) to add a STEP file to an existing model or
+convert selected occurrences later.
 
 ### Export STL
 
