@@ -454,10 +454,7 @@ fn every_unusable_placement_is_named_and_stays_in_the_scene() -> Result<()> {
     let mut seen = std::collections::BTreeSet::new();
     for part in &plan.remaining {
         assert!(seen.insert(part.occurrence));
-        assert_eq!(
-            part.reason,
-            "invalid input: the part has an invalid or non-positive solid"
-        );
+        assert_eq!(part.reason, "the part has an invalid or non-positive solid");
     }
     for name in ["Устройство иницирования", "Шплинт чеки"] {
         assert_eq!(plan.remaining.iter().filter(|r| r.name == name).count(), 4);

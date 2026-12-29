@@ -583,8 +583,17 @@ fn native_large_assembly_reveals_distant_rows_filters_and_drills_one_plate() -> 
         .part_name(step.leaves().last().expect("last"))
         .to_owned();
     w.creates.sketch.step.tree.pick(source, Some(leaves[111]));
-    let labels = text(&ui.settle(&mut w));
+    let frame = ui.settle(&mut w);
+    let labels = text(&frame);
     let label = format!("112. {name}");
+    // The row and the line below the list start at the same button margin.
+    let left = |last| crate::sketch_mode::tests::widgets::rect(&frame, &label, last).left();
+    assert!(
+        (0. ..12.).contains(&(left(false) - left(true))),
+        "{} against {}",
+        left(false),
+        left(true)
+    );
     assert_eq!(
         labels.iter().filter(|s| **s == label).count(),
         2,

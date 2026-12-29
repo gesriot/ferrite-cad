@@ -182,7 +182,12 @@ fn plan(
         if let std::collections::btree_map::Entry::Vacant(slot) = checks.entry(*shape) {
             slot.insert(match kernel.step_faces(*shape) {
                 Ok(_) => None,
-                Err(e) if e.kind() == ErrorKind::Input => Some(e.to_string()),
+                Err(e) if e.kind() == ErrorKind::Input => {
+                    // The reason follows the name of a part, not a request.
+                    let text = e.to_string();
+                    let reason = text.strip_prefix("invalid input: ").unwrap_or(&text);
+                    Some(reason.to_owned())
+                }
                 Err(e) => return Err(e),
             });
         }

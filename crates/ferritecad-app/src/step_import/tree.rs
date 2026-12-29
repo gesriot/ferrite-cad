@@ -135,7 +135,14 @@ impl Tree {
                 let label = format!("{}. {state}{}", i + 1, part.name);
                 let selected = self.selected == Some(part.occurrence);
                 let button = egui::Button::selectable(selected, &label).truncate();
-                let response = ui.add_sized([ui.available_width(), height], button);
+                // Justified in a left layout, so that long and short names line up.
+                let response = ui
+                    .allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), height),
+                        egui::Layout::top_down_justified(egui::Align::LEFT),
+                        |ui| ui.add(button.min_size(egui::vec2(0., height))),
+                    )
+                    .inner;
                 if response.on_hover_text(&label).clicked() {
                     self.selected = Some(part.occurrence);
                 }
