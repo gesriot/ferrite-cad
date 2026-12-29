@@ -482,6 +482,9 @@ jobs:
             hollow-sections-*-${{ matrix.name }}.tsv
             move-body-*-${{ matrix.name }}.tsv
             split-body-*-${{ matrix.name }}.tsv
+            delete-faces-*-${{ matrix.name }}.tsv
+            move-faces-*-${{ matrix.name }}.tsv
+            move-blended-faces-*-${{ matrix.name }}.tsv
             import-body-*-${{ matrix.name }}.tsv
             normal-sections-*-${{ matrix.name }}.tsv
             datum-planes-*-${{ matrix.name }}.tsv
