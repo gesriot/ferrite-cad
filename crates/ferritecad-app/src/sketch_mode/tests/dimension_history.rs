@@ -252,7 +252,7 @@ fn check_refused(
     sketch: ObjectId,
     id: StableEntityId,
     inputs: &[&str],
-    good: &str,
+    good: (&str, f64),
 ) {
     let mut w = open(path, Drawn::Native);
     enter(&mut w, sketch, ModelEdit::Sketch);
@@ -281,9 +281,17 @@ fn check_refused(
         assert!(d.changes().expect("no pending edit").is_empty());
         assert!(w.creates.sketch.viewport.take_request().is_none());
     }
-    ui.replace_dimension_text(&mut w, good);
+    ui.replace_dimension_text(&mut w, good.0);
     ui.press(&mut w, "Set", false);
     assert!(draft(&w).message.is_empty());
+    let rule = draft(&w)
+        .state
+        .constraints
+        .iter()
+        .find(|c| c.id == id)
+        .expect("dimension");
+    let (_, value) = draft::dimension(rule).expect("updated value");
+    assert!((value.value() - good.1).abs() < 1e-12, "{value:?}");
     assert_eq!(draft(&w).undo.len(), 1);
     ui.press(&mut w, "Undo", true);
     assert_eq!(draft(&w).state, before);
@@ -300,9 +308,9 @@ fn a_refused_viewport_distance_keeps_its_text_selection_and_history() {
             sketch,
             id,
             &[
-                "", " ", "-", "abc", "NaN", "inf", "-inf", "0", "-0", "-1", "1e309", "7,5", "6 0",
+                "", " ", "-", "abc", "NaN", "inf", "-inf", "0", "-0", "-1", "1e309", "7,,5", "6 0",
             ],
-            "70",
+            ("7,5", 7.5),
         );
     }
 }
@@ -357,14 +365,14 @@ fn a_refused_viewport_angle_keeps_its_text_selection_and_history() {
             "-180.000001",
             "270",
             "360",
-            "30,5",
+            "30,,5",
             "−30",
             "3 0",
             "5e-324",
             "0x10",
             "--5",
         ],
-        "110",
+        ("30,5", 30.5_f64.to_radians()),
     );
 }
 
