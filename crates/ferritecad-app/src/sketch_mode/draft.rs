@@ -72,6 +72,8 @@ pub(super) enum Tool {
     Circle,
     Point,
     Rectangle,
+    Slot,
+    Polygon,
     ThreePointArc,
     CenterArc,
     Spline,
@@ -103,6 +105,8 @@ impl Tool {
             Self::Circle => "Circle",
             Self::Point => "Point",
             Self::Rectangle => "Rectangle",
+            Self::Slot => "Slot",
+            Self::Polygon => "Polygon",
             Self::ThreePointArc => "3-point arc",
             Self::CenterArc => "Center arc",
             Self::Spline => "Spline",
@@ -154,6 +158,7 @@ pub(super) enum Pending {
     },
     Circle(Point2),
     Rectangle(Point2),
+    Profile(Point2),
     Arc {
         first: Point2,
         second: Option<Point2>,
@@ -284,6 +289,8 @@ impl Draft {
             | Tool::Offset
             | Tool::Mirror
             | Tool::Fillet
+            | Tool::Slot
+            | Tool::Polygon
             | Tool::Chamfer => {}
             Tool::Spline => self.spline_click(point),
             Tool::Point => self.add(SketchGeometry::Point { at: point }),

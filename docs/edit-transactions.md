@@ -210,6 +210,33 @@ stay unchanged. The [new rules](sketch-constraints.md#offset-copies)
 require a sketch solver. A branch, gap, collapsed curve, self-intersection
 or change of shape during the solve rejects the request as a whole.
 
+## Slots and regular polygons
+
+Each change expands to ordinary curves and constraints in the same transaction.
+Use the sketch ID from inspect. Lengths carry units. The following changes create
+a slot of width 4 mm and a hexagon with 10 mm between opposite sides.
+
+```json
+{"request_version":1,"changes":[
+  {"kind":"add_slot","sketch":"<sketch>",
+   "first":{"x":{"value":0,"unit":"mm"},"y":{"value":0,"unit":"mm"}},
+   "second":{"x":{"value":6,"unit":"mm"},"y":{"value":8,"unit":"mm"}},
+   "width":{"value":4,"unit":"mm"}},
+  {"kind":"add_polygon","sketch":"<sketch>","sides":6,"circumscribed":true,
+   "center":{"x":{"value":25,"unit":"mm"},"y":{"value":0,"unit":"mm"}},
+   "point":{"x":{"value":30,"unit":"mm"},"y":{"value":0,"unit":"mm"}}}
+]}
+```
+
+The slot has four tangent joints and parallel sides. Its dimensions are the
+centre distance and full width. A polygon needs 3 to 255 sides.
+With `circumscribed: true`, `point` locates a side midpoint. With
+`circumscribed: false`, it locates a vertex. Equal chords on one construction
+circle keep the sides regular. Inspect the result for the new rule IDs.
+Use the distance slot for either slot dimension or the centre-to-side
+distance, and the radius slot for the inscribed polygon.
+A build without the solver adds only the outline, as in the sketch window.
+
 ## Features and named inputs
 
 | Edit | Inputs and result |
