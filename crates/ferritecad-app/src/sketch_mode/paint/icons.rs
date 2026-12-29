@@ -11,23 +11,24 @@ pub(super) fn paint(p: &Painter, rect: Rect, rule: &R, (border, ink): (Stroke, C
         border,
         StrokeKind::Inside,
     );
-    let at = |x, y| rect.center() + vec2(x, y);
-    let pen = Stroke::new(1.35, ink);
+    let scale = (rect.width() / 12.).min(1.);
+    let at = |x, y| rect.center() + vec2(x, y) * scale;
+    let pen = Stroke::new(1.35 * scale, ink);
     let line = |x, y, u, v| {
         p.line_segment([at(x, y), at(u, v)], pen);
     };
     let dot = |x, y| {
-        p.circle_filled(at(x, y), 1.65, ink);
+        p.circle_filled(at(x, y), 1.65 * scale, ink);
     };
     match rule {
         R::Horizontal { .. } => line(-4., 0., 4., 0.),
         R::Vertical { .. } => line(0., -4., 0., 4.),
         R::Coincident { .. } => {
-            p.circle_stroke(rect.center(), 4., pen);
+            p.circle_stroke(rect.center(), 4. * scale, pen);
             dot(0., 0.);
         }
         R::Tangent(_) => {
-            p.circle_stroke(at(0., -1.), 3., pen);
+            p.circle_stroke(at(0., -1.), 3. * scale, pen);
             line(-4., 2., 4., 2.);
         }
         R::PointOnCurve { .. } => {
@@ -41,7 +42,7 @@ pub(super) fn paint(p: &Painter, rect: Rect, rule: &R, (border, ink): (Stroke, C
         }
         R::Fixed { .. } => {
             p.rect_stroke(
-                Rect::from_center_size(at(0., 1.5), vec2(7., 5.)),
+                Rect::from_center_size(at(0., 1.5), vec2(7., 5.) * scale),
                 1.,
                 pen,
                 StrokeKind::Middle,

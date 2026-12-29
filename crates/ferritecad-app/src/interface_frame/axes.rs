@@ -34,20 +34,30 @@ fn arms(directions: [Vec2; 3]) -> [Vec2; 3] {
     arms
 }
 
+/// Keep the same clearance for sketch labels as for the world axes.
+pub(crate) fn indicator_bounds(clip: Rect) -> Option<Rect> {
+    (clip.width().min(clip.height()) >= 2. * MARGIN).then(|| {
+        Rect::from_center_size(
+            clip.left_bottom() + vec2(MARGIN, -MARGIN),
+            Vec2::splat(2. * (MARGIN - 7.)),
+        )
+    })
+}
+
 pub(super) fn paint(ctx: &egui::Context, camera: &Camera, region: PixelRect) {
     let scale = ctx.pixels_per_point();
     let clip = Rect::from_min_size(
         pos2(region.x() as f32, region.y() as f32) / scale,
         vec2(region.width() as f32, region.height() as f32) / scale,
     );
-    if clip.width().min(clip.height()) < 2. * MARGIN {
+    let Some(bounds) = indicator_bounds(clip) else {
         return;
-    }
+    };
     // Paint only. No area or widget may claim input from the model underneath.
     let painter = ctx
         .layer_painter(egui::LayerId::background())
         .with_clip_rect(clip);
-    let centre = clip.left_bottom() + vec2(MARGIN, -MARGIN);
+    let centre = bounds.center();
     let ink = Color32::from_rgb(18, 22, 28);
     painter.circle_filled(centre, MARGIN - 7., Color32::from_black_alpha(145));
     painter.circle_stroke(

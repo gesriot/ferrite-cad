@@ -218,6 +218,13 @@ impl Editor {
                 marks.rule(c.id).is_none(),
             )
         });
+        // Preserve the usual click target until the icons alone would
+        // occupy more than a quarter of the viewport.
+        let markers = ordered
+            .iter()
+            .filter(|c| super::draft::dimension(c).is_none())
+            .count();
+        let compact = markers as f32 * 16. * 16. > clip.area() / 4.;
         let mut dimensions = Vec::new();
         for c in ordered {
             use crate::sketch::{dimension, ink};
@@ -249,7 +256,7 @@ impl Editor {
                 let anchor = joint_center(&c.rule, &draft.state.curves)
                     .and_then(project)
                     .map_or(pos, |center| pos + (pos - center).normalized() * 14.);
-                let Some(rect) = layout.icon(anchor) else {
+                let Some(rect) = layout.icon(anchor, compact) else {
                     continue;
                 };
                 if !hot && !selected && marks.rule(c.id).is_none() {

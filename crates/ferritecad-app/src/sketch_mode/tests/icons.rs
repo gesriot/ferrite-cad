@@ -152,3 +152,29 @@ fn hiding_icons_keeps_a_redundant_marker_selectable() {
     assert_eq!(editor.labels.len(), 1);
     assert_eq!(editor.labels[0].0, id);
 }
+
+#[test]
+fn a_dense_field_of_rules_leaves_the_world_axes_visible() {
+    let mut editor = profiles();
+    let draft = editor.draft.as_mut().expect("draft");
+    let tangent = draft.state.constraints[0].rule.clone();
+    for _ in 0..330 {
+        draft.state.constraints.push(SketchConstraint {
+            id: ferritecad_types::StableEntityId::new(),
+            rule: tangent.clone(),
+        });
+    }
+    let count = draft.state.constraints.len();
+    let size = egui::vec2(450., 570.);
+    let bounds =
+        crate::interface_frame::indicator_bounds(egui::Rect::from_min_size(egui::Pos2::ZERO, size))
+            .expect("visible");
+    for scale in [1., 2.] {
+        painted(&mut editor, &view(scale, 50.), scale);
+        assert_eq!(editor.labels.len(), count);
+        for (_, [a, b]) in &editor.labels {
+            let at = |p: &[f64; 2]| egui::pos2(p[0] as f32, p[1] as f32) / scale;
+            assert!(!bounds.intersects(egui::Rect::from_min_max(at(a), at(b))));
+        }
+    }
+}

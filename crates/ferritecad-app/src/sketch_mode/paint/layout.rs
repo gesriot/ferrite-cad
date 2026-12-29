@@ -14,11 +14,15 @@ pub(super) struct Layout {
 impl Layout {
     pub fn new(clip: Rect) -> Self {
         let stride = ((clip.width() / STEP) as usize + 1).div_ceil(64);
-        Self {
+        let mut layout = Self {
             clip,
             stride,
             rows: vec![0; stride * ((clip.height() / STEP) as usize + 1)],
+        };
+        if let Some(bounds) = crate::interface_frame::indicator_bounds(clip) {
+            layout.reserve(bounds);
         }
+        layout
     }
 
     fn cells(&self, rect: Rect) -> (usize, usize, usize, usize) {
@@ -92,11 +96,11 @@ impl Layout {
 
     // Give equal-sized icons a common pitch. A crowded corner then takes
     // one candidate per free slot, without wasting gaps between icons.
-    pub fn icon(&mut self, anchor: Pos2) -> Option<Rect> {
-        let pitch = 16.;
+    pub fn icon(&mut self, anchor: Pos2, compact: bool) -> Option<Rect> {
+        let pitch = if compact { 12. } else { 16. };
         let first = self.clip.min + Vec2::splat(pitch * 0.5);
         let cell = ((self.clip.clamp(anchor) - first) / pitch).round();
-        self.nearest(first + cell * pitch, Vec2::splat(14.), pitch)
+        self.nearest(first + cell * pitch, Vec2::splat(pitch - STEP), pitch)
     }
 
     pub fn place(&mut self, anchor: Pos2, size: Vec2, preferred: Vec2) -> Option<Rect> {
