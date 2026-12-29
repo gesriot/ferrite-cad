@@ -666,11 +666,19 @@ fn rejected_joint_highlights_both_lines_without_saving_the_proposal() {
         .as_mut()
         .expect("open draft")
         .add_rule(Rule::Coincident { a, b }, rules::Button::Coincident);
+    editor.hide_icons = true;
     let shapes = ui.paint(editor, w.input.camera(), w.input.region());
     let highlighted=shapes.shapes.iter().filter(|shape| {
         matches!(&shape.shape,egui::Shape::Path(path) if path.stroke.color == egui::epaint::ColorMode::Solid(issues::CONFLICT))
     }).count();
     assert_eq!(highlighted, 2);
+    for c in before
+        .constraints
+        .iter()
+        .chain(&editor.draft.as_ref().expect("draft").proposals)
+    {
+        assert!(editor.labels.iter().any(|(id, _)| *id == c.id));
+    }
     let draft = d(&w);
     assert_eq!(draft.state, before);
     assert_eq!(draft.proposals.len(), 1);

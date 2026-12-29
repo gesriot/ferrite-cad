@@ -58,6 +58,7 @@ pub(crate) struct Editor {
     mirror: mirror::Mirror,
     offset_tool: offset::Tool,
     highlight: Option<ferritecad_document::SketchGeometry>,
+    hide_icons: bool,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
     profiles: profiles::Fields,
     rectangle_fields: Option<[String; 2]>,
@@ -454,6 +455,15 @@ impl Editor {
             ui.add_enabled_ui(panel_enabled, |ui| {
                 for tool in [Tool::Slot, Tool::Polygon] {
                     ui.selectable_value(&mut draft.tool, tool, tool.label());
+                }
+                if ui
+                    .selectable_label(!self.hide_icons, "Icons")
+                    .on_hover_text("Show rule icons. Conflicts and redundant rules stay visible.")
+                    .clicked()
+                {
+                    self.hide_icons = !self.hide_icons;
+                    self.labels.clear();
+                    self.hovered = None;
                 }
             });
         });

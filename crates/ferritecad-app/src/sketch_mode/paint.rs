@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+mod icons;
+mod layout;
 use super::{Editor, Pending, Selection, geometry, rules};
 use ferritecad_document::SketchGeometry;
 use ferritecad_viewport::{Camera, PixelRect};
@@ -55,8 +57,48 @@ impl Editor {
             paint(geometry::projected(camera, plane, geometry), colour, width)
         };
         let marks = draft.marks();
+        let mut layout = layout::Layout::new(clip);
+        let mut neighbours = std::collections::BTreeSet::new();
+        let mut active = std::collections::BTreeSet::new();
+        let mut names = Vec::new();
+        let constraints = || draft.state.constraints.iter().chain(&draft.proposals);
+        if let Some(hover) = self.hovered
+            && draft.tool == super::Tool::Select
+        {
+            for c in constraints() {
+                let owners = || {
+                    c.rule
+                        .curves()
+                        .into_iter()
+                        .chain(c.rule.points().into_iter().map(|p| p.curve))
+                };
+                let matches = match hover {
+                    Selection::Constraint(id) => id == c.id,
+                    Selection::Curve(id) => owners().any(|k| k == id),
+                    Selection::Point(p) => owners().any(|k| k == p.curve),
+                };
+                if matches {
+                    neighbours.extend(owners());
+                    active.insert(c.id);
+                    if let Some((_, name, true)) =
+                        caption(c, &draft.state.curves, false, draft.units)
+                        && !names.contains(&name)
+                    {
+                        names.push(name);
+                    }
+                }
+            }
+        }
         for curve in &draft.state.curves {
             let points = geometry::projected_curve(camera, plane, &draft.state, curve);
+            for pair in points.windows(2) {
+                layout.stroke(at(pair[0]), at(pair[1]));
+            }
+            for (_, p) in rules::handles(curve) {
+                if let Some(pos) = geometry::screen(camera, plane, p) {
+                    layout.handle(at(pos));
+                }
+            }
             if let Some(ink) = marks.curve(curve.id) {
                 if let [point] = points.as_slice() {
                     painter.circle_stroke(
@@ -81,7 +123,9 @@ impl Editor {
                     .any(|s| s.whole() == Some(curve.id))
             {
                 SKETCH_SELECTED_COLOUR
-            } else if self.hovered == Some(Selection::Curve(curve.id)) {
+            } else if self.hovered == Some(Selection::Curve(curve.id))
+                || neighbours.contains(&curve.id)
+            {
                 SKETCH_HOVER_COLOUR
             } else if curve.projection.is_some() {
                 [0.73, 0.42, 1.0]
@@ -167,8 +211,15 @@ impl Editor {
                 painter.line_segment([a - span, a + span], (1.0, colour(SKETCH_HOVER_COLOUR)));
             }
         }
-        let mut occupied: Vec<egui::Rect> = Vec::new();
-        for c in draft.state.constraints.iter().chain(&draft.proposals) {
+        let mut ordered: Vec<_> = constraints().collect();
+        ordered.sort_by_key(|c| {
+            (
+                super::draft::dimension(c).is_none(),
+                marks.rule(c.id).is_none(),
+            )
+        });
+        let mut dimensions = Vec::new();
+        for c in ordered {
             use crate::sketch::{dimension, ink};
             let Some((pos, words, marker)) = caption(
                 c,
@@ -183,7 +234,10 @@ impl Editor {
             };
             let selected = draft.state.selected.contains(&Selection::Constraint(c.id))
                 || draft.preview_selected == Some(c.id);
-            let hot = self.hovered == Some(Selection::Constraint(c.id));
+            if marker && (self.hide_icons || !clip.contains(pos)) && marks.rule(c.id).is_none() {
+                continue;
+            }
+            let hot = active.contains(&c.id);
             let mut style = ink::label_style(selected, hot, marker);
             if let Some(tint) = marks.rule(c.id) {
                 style = (egui::Stroke::new(2., tint), tint);
@@ -191,61 +245,58 @@ impl Editor {
             if selected {
                 style.0.color = colour(SKETCH_SELECTED_COLOUR);
             }
-            let size = painter
-                .layout_no_wrap(
-                    words.clone(),
-                    egui::FontId::proportional(ink::LABEL_FONT),
-                    style.1,
-                )
-                .size();
-            let size = size + dimension::PAD * 2.;
-            let mut offset = egui::vec2(8., 4.);
-            if let Some(span) = super::point_line::span(&draft.state.curves, &c.rule)
-                && let (Some(p), Some(q)) = (project(span.point), project(span.foot))
-            {
-                if let Some(end) = span.extension.and_then(project) {
-                    painter.line_segment([end, q], (1., style.1.gamma_multiply(0.65)));
+            let rect = if marker {
+                let anchor = joint_center(&c.rule, &draft.state.curves)
+                    .and_then(project)
+                    .map_or(pos, |center| pos + (pos - center).normalized() * 14.);
+                let Some(rect) = layout.icon(anchor) else {
+                    continue;
+                };
+                if !hot && !selected && marks.rule(c.id).is_none() {
+                    style.0 = egui::Stroke::NONE;
                 }
-                paint_normal(&painter, p, q, style.1);
-                pos = p.lerp(q, 0.5);
-                let normal = (p - q).normalized();
-                let tangent = egui::vec2(normal.y, -normal.x);
-                let reach = 7. + 0.5 * tangent.abs().dot(size);
-                let placement = |side: f32| tangent * (side * reach) - size * 0.5;
-                offset = placement(1.);
-                let candidate = egui::Rect::from_min_size(pos + offset, size);
-                if !clip.contains_rect(candidate)
-                    || occupied.iter().any(|r| r.intersects(candidate))
-                {
-                    offset = placement(-1.);
-                }
-            }
-            // Place an arc joint's marker outside the bend so the curve stays visible.
-            if let Some(center) = joint_center(&c.rule, &draft.state.curves).and_then(project) {
-                if pos.x < center.x - 0.5 && pos.x - size.x - 8. >= clip.left() {
-                    offset.x = -size.x - 8.;
-                }
-                if pos.y < center.y - 0.5 && pos.y - size.y - 4. >= clip.top() {
-                    offset.y = -size.y - 4.;
-                }
-            }
-            // At the right edge a copied joint can fit its label on the left.
-            if marker
-                && pos.x + offset.x + size.x > clip.right()
-                && pos.x - size.x - 8. >= clip.left()
-            {
-                offset.x = -size.x - 8.;
-            }
-            let mut rect = egui::Rect::from_min_size(pos + offset, size);
-            while occupied.iter().any(|r| r.intersects(rect)) {
-                rect = rect.translate(egui::vec2(0., offset.y.signum() * (rect.height() + 2.)));
-            }
-            occupied.push(rect);
-            if marker {
-                ink::paint_marker_box(&painter, rect, &words, style);
+                icons::paint(&painter, rect, &c.rule, style);
+                rect
             } else {
-                ink::paint_label_box(&painter, rect, &words, style);
-            }
+                let size = painter
+                    .layout_no_wrap(
+                        words.clone(),
+                        egui::FontId::proportional(ink::LABEL_FONT),
+                        style.1,
+                    )
+                    .size()
+                    + dimension::PAD * 2.;
+                let mut preferred = egui::vec2(8., 4.) + size * 0.5;
+                if let Some(span) = super::point_line::span(&draft.state.curves, &c.rule)
+                    && let (Some(p), Some(q)) = (project(span.point), project(span.foot))
+                {
+                    if let Some(end) = span.extension.and_then(project) {
+                        painter.line_segment([end, q], (1., style.1.gamma_multiply(0.65)));
+                    }
+                    paint_normal(&painter, p, q, style.1);
+                    pos = p.lerp(q, 0.5);
+                    let normal = (p - q).normalized();
+                    let tangent = egui::vec2(normal.y, -normal.x);
+                    preferred = tangent * (7. + 0.5 * tangent.abs().dot(size));
+                }
+                let Some(rect) = layout.place(pos, size, preferred) else {
+                    continue;
+                };
+                let end = rect.clamp(pos);
+                if (pos - end).length() > 10. {
+                    painter.line_segment(
+                        [pos, end],
+                        (
+                            1.,
+                            style
+                                .1
+                                .gamma_multiply(if hot || selected { 0.95 } else { 0.45 }),
+                        ),
+                    );
+                }
+                dimensions.push((rect, words, style));
+                rect
+            };
             let pixel = |pos: egui::Pos2| {
                 let delta = (pos - at([0., 0.])) * scale;
                 [f64::from(delta.x), f64::from(delta.y)]
@@ -254,6 +305,34 @@ impl Editor {
             if visible.is_positive() {
                 self.labels
                     .push((c.id, [pixel(visible.min), pixel(visible.max)]));
+            }
+        }
+        // Keep extension lines and leaders behind all dimension text.
+        for (rect, words, style) in dimensions {
+            crate::sketch::ink::paint_label_box(&painter, rect, &words, style);
+        }
+        if !names.is_empty()
+            && let Some(anchor) = self.cursor.and_then(project)
+        {
+            let text = painter.layout(
+                names.join(" · "),
+                egui::FontId::proportional(12.),
+                egui::Color32::LIGHT_YELLOW,
+                (clip.width() - 12.).clamp(1., 220.),
+            );
+            let size = text.size() + egui::vec2(10., 6.);
+            if size.x <= clip.width() && size.y <= clip.height() {
+                let offset = size * 0.5 + egui::vec2(14., 14.);
+                let rect = layout.place(anchor, size, offset).unwrap_or_else(|| {
+                    let center = clip.shrink2(size / 2.).clamp(anchor + offset);
+                    egui::Rect::from_center_size(center, size)
+                });
+                painter.rect_filled(rect, 3., egui::Color32::from_black_alpha(235));
+                painter.galley(
+                    rect.min + egui::vec2(5., 3.),
+                    text,
+                    egui::Color32::LIGHT_YELLOW,
+                );
             }
         }
         // The form may already fill the available height. Keep the cut report
@@ -467,12 +546,12 @@ fn caption(
         R::Midpoint { .. } => "Midpoint",
         R::PointOnCurve { .. } => "Point on curve",
         R::Fixed { .. } => "Fix",
-        R::Horizontal { .. } => "H",
-        R::Vertical { .. } => "V",
-        R::Parallel { .. } => "Par",
-        R::Perpendicular { .. } => "Perp",
-        R::Collinear { .. } => "Col",
-        R::EqualLength { .. } => "Eq",
+        R::Horizontal { .. } => "Horizontal",
+        R::Vertical { .. } => "Vertical",
+        R::Parallel { .. } => "Parallel",
+        R::Perpendicular { .. } => "Perpendicular",
+        R::Collinear { .. } => "Collinear",
+        R::EqualLength { .. } => "Equal length",
         R::Coincident { .. } => return Some((anchor, "Coincident".into(), true)),
         R::RadiusDifference { distance, .. } => {
             return Some((
