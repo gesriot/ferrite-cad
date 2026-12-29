@@ -749,6 +749,12 @@ FcOcctStatus fc_occt_shell(FcOcctSession *session, uint64_t shape,
                            void *cancel_context, uint64_t *out_shape,
                            double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Remove all selected faces in one operation or publish nothing. */
+FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
+                                  const uint64_t *faces, size_t count, FcOcctCancelFn cancel,
+                                  void *cancel_context, uint64_t *out_shape,
+                                  double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
 /* Taper faces together. On failure out_problem_face is the source sub-shape
  * handle for a reported face or UINT64_MAX if the builder supplied none. */
 FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,

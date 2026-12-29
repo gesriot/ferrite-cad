@@ -1224,33 +1224,36 @@ fn run<K: GeometryKernel + ?Sized>(
                 ObjectPayload::Fillet(_)
                 | ObjectPayload::Chamfer(_)
                 | ObjectPayload::Shell(_)
+                | ObjectPayload::DeleteFaces(_)
                 | ObjectPayload::Draft(_) => {
-                    let (previous, references, amount, kind, payload_key) = match &object.payload {
+                    let (previous, references, kind, payload_key) = match &object.payload {
                         ObjectPayload::Fillet(f) => (
                             f.previous,
                             &f.edges,
-                            f.radius_mm.value(),
                             ferritecad_document::EntityKind::Edge,
                             f.cache_key(scoped.tolerance()),
                         ),
                         ObjectPayload::Chamfer(c) => (
                             c.previous,
                             &c.edges,
-                            c.distance_mm.value(),
                             ferritecad_document::EntityKind::Edge,
                             c.cache_key(scoped.tolerance()),
+                        ),
+                        ObjectPayload::DeleteFaces(d) => (
+                            d.previous,
+                            &d.faces,
+                            ferritecad_document::EntityKind::Face,
+                            d.cache_key(scoped.tolerance()),
                         ),
                         ObjectPayload::Draft(d) => (
                             d.previous,
                             &d.faces,
-                            d.angle.value(),
                             ferritecad_document::EntityKind::Face,
                             d.cache_key(scoped.tolerance(), &state.planes[&d.plane]),
                         ),
                         ObjectPayload::Shell(s) => (
                             s.previous,
                             &s.faces,
-                            s.thickness_mm.value(),
                             ferritecad_document::EntityKind::Face,
                             s.cache_key(scoped.tolerance()),
                         ),
@@ -1290,16 +1293,20 @@ fn run<K: GeometryKernel + ?Sized>(
                             CadError::topology(format!("feature {previous} has no shape"))
                         })?;
                         let result = match &object.payload {
-                            ObjectPayload::Chamfer(_) => kernel.chamfer_edges(
-                                &ChamferRequest::new(target, &selected, amount)?,
+                            ObjectPayload::Chamfer(c) => kernel.chamfer_edges(
+                                &ChamferRequest::new(target, &selected, c.distance_mm.value())?,
                                 &scoped,
                             )?,
-                            ObjectPayload::Fillet(_) => {
-                                let mut request = FilletRequest::new(target, &selected, amount)?;
+                            ObjectPayload::Fillet(f) => {
+                                let mut request =
+                                    FilletRequest::new(target, &selected, f.radius_mm.value())?;
                                 if let Some((start, end_radius)) = variable {
                                     request = request.with_end_radius(start, end_radius)?;
                                 }
                                 kernel.fillet_edges(&request, &scoped)?
+                            }
+                            ObjectPayload::DeleteFaces(_) => {
+                                kernel.delete_faces(target, &selected, &scoped)?
                             }
                             ObjectPayload::Draft(d) => kernel
                                 .draft_faces(
@@ -1308,7 +1315,7 @@ fn run<K: GeometryKernel + ?Sized>(
                                         faces: &selected,
                                         plane: state.planes[&d.plane],
                                         reversed: d.reversed,
-                                        angle: amount,
+                                        angle: d.angle.value(),
                                         face_name: &|face| {
                                             previous_names.entities.get(&face).map(|n| n.digest)
                                         },
@@ -1327,8 +1334,12 @@ fn run<K: GeometryKernel + ?Sized>(
                                 })?,
                             ObjectPayload::Shell(shell) => kernel
                                 .shell_faces(
-                                    &ShellRequest::new(target, &selected, amount)?
-                                        .with_outward(shell.direction == ShellDirection::Outward),
+                                    &ShellRequest::new(
+                                        target,
+                                        &selected,
+                                        shell.thickness_mm.value(),
+                                    )?
+                                    .with_outward(shell.direction == ShellDirection::Outward),
                                     &scoped,
                                 )
                                 .map_err(|error| {
@@ -1336,6 +1347,7 @@ fn run<K: GeometryKernel + ?Sized>(
                                         return error;
                                     }
                                     let unit = document.meta().display_length_unit;
+                                    let amount = shell.thickness_mm.value();
                                     let thickness = amount / unit.per_base_unit();
                                     CadError::kernel_because(
                                         format!(

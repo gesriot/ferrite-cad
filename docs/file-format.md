@@ -182,6 +182,13 @@ evaluated thickness. Only an outward wall adds the direction field. The
 rebuild combines this key with the predecessor's result key and the kernel
 identity.
 
+A [`feature.delete_faces`](edit-transactions.md#delete-faces) payload stores
+`previous` and 1 to 1000 distinct named face references in `faces`. The
+`feature.delete_faces` key (algorithm version 1) includes the document
+tolerance and sorted reference meanings. The rebuild adds the preceding
+result key, naming context and kernel identity. Existing payloads and
+the document format version stay unchanged.
+
 A [`feature.draft`](draft.md) payload stores `previous`, 1 to 1000 distinct
 `faces` references, the neutral datum `plane`, the pull flag `reversed`
 and an `angle` expression. The `feature.draft` key (algorithm version 1)

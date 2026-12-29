@@ -714,6 +714,17 @@ unsafe extern "C" {
         error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_delete_faces(
+        session: *mut RawSession,
+        shape: u64,
+        faces: *const u64,
+        count: usize,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_removed_volume: *mut f64,
+        out_error: *mut RawError,
+    ) -> i32;
     fn fc_occt_draft(
         session: *mut RawSession,
         shape: u64,
@@ -2193,6 +2204,33 @@ impl Session {
         };
         interpret(status, &error, "rounding every edge")?;
         Ok(out)
+    }
+
+    pub(crate) fn delete_faces(
+        &mut self,
+        shape: u64,
+        faces: &[u64],
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut out = 0;
+        let mut removed = 0.;
+        let mut error = RawError::empty();
+        // SAFETY: the face indices, cancellation token and outputs live through the call.
+        let status = unsafe {
+            fc_occt_delete_faces(
+                self.raw,
+                shape,
+                faces.as_ptr(),
+                faces.len(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "deleting faces")?;
+        Ok((out, removed))
     }
 
     pub(crate) fn draft(

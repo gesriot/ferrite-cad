@@ -437,7 +437,7 @@ jobs:
           from pathlib import Path
           for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix", "sweep-path", "combine", "projected-edges",
                          "datum-planes", "normal-sections", "hollow-sections", "move-body", "split-body", "import-body",
-                         "variable-fillet", "shell-offset", "sketch-splines"):
+                         "variable-fillet", "shell-offset", "delete-faces", "sketch-splines"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-0-${{ matrix.name }}.tsv")
           PY
@@ -460,7 +460,7 @@ jobs:
           from pathlib import Path
           for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix", "sweep-path", "combine", "projected-edges",
                          "datum-planes", "normal-sections", "hollow-sections", "move-body", "split-body", "import-body",
-                         "variable-fillet", "shell-offset", "sketch-splines", "sketch-arcs"):
+                         "variable-fillet", "shell-offset", "delete-faces", "sketch-splines", "sketch-arcs"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-1-${{ matrix.name }}.tsv")
           PY

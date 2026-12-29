@@ -16,13 +16,20 @@ impl RebuildRefusal {
     ) -> Self {
         // A rejected candidate never reaches the reader. Capture its names and units
         // here, before the copy is discarded. A read failure cannot replace the error.
-        let diagnostic = presentation.as_ref().map(|(objects, _)| {
-            Candidate {
-                labels: ObjectLabels::diagnostic_rows(
+        let diagnostic = presentation.as_ref().map(|(objects, labels)| {
+            // The original JSON spellings carry no topology. A direct edit
+            // needs the actual face labels, including any lost references.
+            let labels = if report.failed.iter().any(|f| direct_edit(objects, f.id)) {
+                labels.clone()
+            } else {
+                ObjectLabels::diagnostic_rows(
                     objects
                         .iter()
                         .map(|o| (o.id, o.name.as_deref(), &o.payload)),
-                ),
+                )
+            };
+            Candidate {
+                labels,
                 objects,
                 units: document.meta().into(),
             }
@@ -100,6 +107,12 @@ pub(crate) fn contains_identifier(text: &str) -> bool {
         .any(|word| word.parse::<ObjectId>().is_ok() || word.len() == 64)
 }
 
+fn direct_edit(objects: &[ObjectRecord], id: ObjectId) -> bool {
+    objects
+        .iter()
+        .any(|o| o.id == id && matches!(o.payload, Payload::DeleteFaces(_)))
+}
+
 impl FailedFeature {
     /// Keep concise diagnostics verbatim unless a reference needs translating.
     pub fn display_reason(
@@ -117,7 +130,7 @@ impl FailedFeature {
         if let Some(note) = labels.failure(self.id) {
             return note.to_owned();
         }
-        if contains_identifier(&self.message) {
+        if contains_identifier(&self.message) || direct_edit(objects, self.id) {
             return Candidate {
                 objects,
                 units,
@@ -154,6 +167,7 @@ impl Candidate<'_> {
                     && matches!(
                         o.payload,
                         Payload::StepBody(_)
+                            | Payload::DeleteFaces(_)
                             | Payload::MoveBody(_)
                             | Payload::CopyBody(_)
                             | Payload::SplitBody(_)
@@ -277,6 +291,17 @@ impl Candidate<'_> {
     }
 
     fn reason(&self, o: &ObjectRecord, m: &str) -> String {
+        if let Payload::DeleteFaces(edit) = &o.payload
+            && m.starts_with("geometry kernel failure: ")
+        {
+            let names = edit
+                .faces
+                .iter()
+                .map(|r| self.labels.reference(*r))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return format!("cannot close the gap left by {names}");
+        }
         if m.ends_with("result is empty and contains no solid") {
             return "the result would contain no solid".into();
         }
