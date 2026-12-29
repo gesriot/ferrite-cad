@@ -85,7 +85,10 @@ impl Candidate<'_> {
                 o.id == failure.id
                     && matches!(
                         o.payload,
-                        Payload::MoveBody(_) | Payload::CopyBody(_) | Payload::SplitBody(_)
+                        Payload::StepBody(_)
+                            | Payload::MoveBody(_)
+                            | Payload::CopyBody(_)
+                            | Payload::SplitBody(_)
                     )
             })
             && report.skipped.iter().all(|s| {
@@ -121,6 +124,9 @@ impl Candidate<'_> {
         let Some(o) = self.objects.iter().find(|o| o.id == f.id) else {
             return "An operation could not be built. See Details.".into();
         };
+        if matches!(o.payload, Payload::StepBody(_)) && f.message.starts_with("STEP part ‘") {
+            return f.message.clone();
+        }
         if matches!(o.payload, Payload::Sketch(_)) && f.kind == "constraint" {
             return f.message.clone();
         }

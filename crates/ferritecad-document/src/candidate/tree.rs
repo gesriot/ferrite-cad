@@ -289,6 +289,7 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::Combine(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::SplitBody(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::MoveBody(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::StepBody(_) => unreachable!("a STEP part is a history root"),
         ObjectPayload::CopyBody(_) => unreachable!("a copy is a history root"),
         ObjectPayload::KeepSolids(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Body(_)

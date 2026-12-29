@@ -196,13 +196,17 @@ window command.
 
 ### Import STEP
 
-`ferritecad import-step SOURCE -o PATH [--name NAME] [--force] [--json]`
+`ferritecad import-step SOURCE -o PATH [--name NAME] [--as-bodies] [--force] [--json]`
 
 Read a STEP file with OCCT and publish a new document containing the bytes
 and the projected scene. No solver is needed. Reader rejection leaves no
 output. A published document with reader diagnostics exits 4. An existing
 destination requires explicit replacement. The window can open the resulting
 document and its embedded STEP scene. There is no external STEP import dialog.
+
+Use `--as-bodies` to start a separate Body at every part placement. The
+conversion must succeed for all parts. To work on selected occurrences
+instead, [add them later with edit](step-bodies.md#choose-one-occurrence).
 
 ### Export STL
 

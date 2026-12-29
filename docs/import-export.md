@@ -16,6 +16,10 @@ window to see its assembly and select imported definitions. The window has no
 external STEP file chooser. Moving or removing the original STEP file does
 not break reopening or export.
 
+To drill or round a part, [start a Body from its occurrence](step-bodies.md).
+Use `--as-bodies` for the whole assembly. Each converted occurrence appears
+once in the scene and STEP export, with the changes made to its Body.
+
 The import job reads the source once. The Open CASCADE XDE reader consumes the
 same bytes whose length and BLAKE3 hash are recorded. A successful import
 stores those bytes, its importer identity, source basename, STEP schema, unit,

@@ -107,6 +107,8 @@ fn measure(args: Args) -> Result<Report> {
         let (kind, value, unit) = match relation {
             Relation::ParallelPlanes(x) => ("parallel_planes", x, length),
             Relation::ParallelLines(x) => ("parallel_lines", x, length),
+            Relation::AxisPlane(x) => ("axis_plane", x, length),
+            Relation::AxisLine(x) => ("axis_line", x, length),
             Relation::Axes(x) => ("axes", x, length),
             Relation::Angle { radians, .. } => ("angle", radians, angle),
         };

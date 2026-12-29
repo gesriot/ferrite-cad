@@ -277,3 +277,33 @@ impl Form {
         }
     }
 }
+
+pub(crate) fn reference_label(
+    names: &ObjectLabels,
+    sketches: &HashMap<ObjectId, SketchLabels>,
+    r: Ref,
+) -> String {
+    match r {
+        Ref::Plane { object } => names.get(object).into(),
+        Ref::Model { entity, .. } => format!(
+            "{} · {} {:.6}",
+            names.get(entity.meaning.producer),
+            entity.meaning.kind.as_str(),
+            entity.meaning.digest.to_string()
+        ),
+        Ref::Curve { sketch, curve } => format!(
+            "{} · {}",
+            names.get(sketch),
+            sketches
+                .get(&sketch)
+                .map_or("missing curve", |s| s.curve(curve))
+        ),
+        Ref::Point { sketch, point } => format!(
+            "{} · {}",
+            names.get(sketch),
+            sketches
+                .get(&sketch)
+                .map_or_else(|| "missing point".into(), |s| s.point(point))
+        ),
+    }
+}

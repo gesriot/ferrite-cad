@@ -49,6 +49,18 @@ void relation_of(const Support &a, const Support &b, double extent, FcOcctBetwee
     if (a.kind == b.kind) {
       out.relation = FC_OCCT_AXES;
       out.value = parallel ? first.Distance(second.Location()) : first.Distance(second);
+    } else {
+      const auto &axis = a.kind == Support::Axis ? a.axis : b.axis;
+      const auto &other = a.kind == Support::Axis ? b : a;
+      if (other.kind == Support::Line && parallel) {
+        out.relation = FC_OCCT_AXIS_LINE;
+        out.value = gp_Lin(other.axis).Distance(axis.Location());
+      } else if (other.kind == Support::Plane &&
+                 std::abs(u.Dot(v)) * extent <= ferritecad::FLAT) {
+        // The dot product with the plane normal is the drift per unit length.
+        out.relation = FC_OCCT_AXIS_PLANE;
+        out.value = gp_Pln(other.axis.Location(), other.axis.Direction()).Distance(axis.Location());
+      }
     }
     return;
   }

@@ -140,6 +140,18 @@ impl Candidate {
         }
     }
 
+    pub(crate) fn part_name(&self, feature: &crate::FeatureAddition) -> Result<Option<String>> {
+        if let crate::FeatureAddition::StepBody { import, occurrence } = feature
+            && let Some(ObjectPayload::ImportedStep(source)) =
+                self.objects.get(import).map(|r| &r.payload)
+        {
+            return Ok(Some(
+                source.part_name(source.part(*occurrence)?.0).to_owned(),
+            ));
+        }
+        Ok(None)
+    }
+
     pub(crate) fn add(
         &mut self,
         id: ObjectId,
@@ -303,6 +315,14 @@ impl Candidate {
             DependencyRole::Plane => matches!(target.payload, ObjectPayload::DatumPlane(_)),
             DependencyRole::ToolBody => matches!(target.payload, ObjectPayload::Body(_)),
             DependencyRole::Profile => matches!(target.payload, ObjectPayload::Sketch(_)),
+            DependencyRole::Support
+                if matches!(
+                    self.objects[&edge.dependent].payload,
+                    ObjectPayload::StepBody(_)
+                ) =>
+            {
+                matches!(target.payload, ObjectPayload::ImportedStep(_))
+            }
             DependencyRole::Predecessor | DependencyRole::BodyTip | DependencyRole::Support => {
                 target
                     .payload
@@ -462,6 +482,7 @@ impl Candidate {
         eps: f64,
     ) -> Result<()> {
         self.finish_removals(document)?;
+        crate::step_body::check(self.objects.iter().map(|(id, row)| (*id, &row.payload)))?;
         for o in self.objects.values() {
             if let ObjectPayload::Pattern(p) = &o.payload {
                 p.check_sources(|id| self.objects.get(&id).map(|o| &o.payload))?;
@@ -522,7 +543,10 @@ impl Candidate {
                 new.insert(edge);
             }
             old.extend(original);
-            if self.added.contains(&o.id) || matches!(o.payload, ObjectPayload::Parameter(_)) {
+            if let ObjectPayload::ImportedStep(step) = &o.payload {
+                writer.put_imported_step(o.id, o.parent, o.ordinal, o.name.as_deref(), step)?;
+            } else if self.added.contains(&o.id) || matches!(o.payload, ObjectPayload::Parameter(_))
+            {
                 writer.put_object_state(
                     o.id,
                     o.parent,

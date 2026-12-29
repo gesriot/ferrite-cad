@@ -107,6 +107,33 @@ pub struct PersistedScene {
 }
 
 impl PersistedScene {
+    /// Read a Body source by its file keys, checking the whole saved reading
+    /// before accepting its placements. The caller owns the returned shapes.
+    pub fn read_parts(
+        &self,
+        kernel: &mut (impl ferritecad_kernel::GeometryKernel + ?Sized),
+        bytes: &[u8],
+    ) -> Result<BTreeMap<String, ferritecad_kernel::ShapeHandle>> {
+        let (wire, session) = kernel.transfer_step(bytes)?;
+        let crate::Import::Imported { scene, .. } = crate::decode(&wire, session)? else {
+            return Err(CadError::input("the STEP reader refused this source"));
+        };
+        let owned = scene.shapes().collect::<Vec<_>>();
+        match self.bind(scene) {
+            Ok(scene) => Ok(scene
+                .definitions
+                .into_iter()
+                .map(|d| (d.key, d.shape))
+                .collect()),
+            Err(error) => {
+                for shape in owned {
+                    kernel.release(shape);
+                }
+                Err(error)
+            }
+        }
+    }
+
     pub fn occurrences(&self) -> Vec<OccurrenceId> {
         self.instances
             .iter()

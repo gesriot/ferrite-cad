@@ -53,6 +53,8 @@ use ferritecad_document::{
 use ferritecad_sketch_solver as solver;
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId, Tolerance, normalize_f64};
 
+mod continuation;
+
 /// Solves `sketch` if it has anything to solve.
 ///
 /// `Ok(None)` means there were no constraints, and is the one answer that asks
@@ -65,9 +67,9 @@ use ferritecad_types::{CadError, ObjectId, Result, StableEntityId, Tolerance, no
 /// it exists to be turned into a profile. The report outlives it, because what
 /// a solve found out about a drawing is a fact about the drawing.
 ///
-/// One solve answers both. Asking again for the report would be asking a
-/// second question of a solver that has already been asked, and two answers to
-/// one question is one answer too many.
+/// The same accepted solution supplies both geometry and diagnostics.
+/// A dimension change can need intermediate steps. No report or geometry
+/// from an intermediate step escapes this module.
 ///
 /// `Err` is every other outcome, and one of them carries more than a sentence:
 /// a solve whose constraints cannot all hold refuses with a [`SketchConflict`]
@@ -92,7 +94,20 @@ pub fn solved_at(
     let translation = Translation::read_at(sketch, tolerance, units)?;
     let outcome =
         solver::solve(translation.stated()).map_err(|error| translation.refusal(&error))?;
-    translation.interpret(sketch, id, outcome).map(Some)
+    // A diagnosed conflict must keep its list of named rules. Only a
+    // geometric failure or a rejected solution can benefit from a new seed.
+    let retry = matches!(
+        outcome,
+        solver::Outcome::Solved(_) | solver::Outcome::DidNotConverge { .. }
+    );
+    let direct = translation.interpret(sketch, id, outcome);
+    if retry
+        && direct.is_err()
+        && let Some(answer) = translation.follow_dimensions(sketch, id)
+    {
+        return Ok(Some(answer));
+    }
+    direct.map(Some)
 }
 
 /// A gesture on a document point, using a single translated sketch and native solver session.
@@ -996,6 +1011,7 @@ impl Translation {
 
     /// The solved sketch: a clone of the stored one with new coordinates.
     fn apply(&self, sketch: &Sketch, solution: &solver::Solution) -> Result<Sketch> {
+        self.check_joints(solution)?;
         let mut solved = sketch.clone();
         for curve in &mut solved.curves {
             // Preserve exact model coordinates, including the arc parameterisation.

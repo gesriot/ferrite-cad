@@ -25,14 +25,14 @@ with or without smoothing.
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
 the parameter table from the top row. Open **Profiles** for Loft, Sweep
-and Helix.
+and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md), and [Split](split-bodies.md).
 Hover over a disabled button to see what it needs. Press it to read the same
 reason in the status strip.
 
 Choose a Body or one of its features in Model, or pick a face, edge or vertex
-in the viewport. Each command uses the current result of that Body, including
-at a rollback position. A later tree click takes precedence over the picture
-pick. With several bodies, select the one to change. Hover over an available
+in the viewport. Commands use the current result of that Body, including
+at a rollback position. **Copy…** can also follow a specific tree operation.
+A later tree click takes precedence over the picture pick. With several bodies, select the one to change. Hover over an available
 **Fillet…**, **Chamfer…** or **Cut…** button to see the target Body. The form
 shows the same name, including the number for Bodies with matching names.
 
@@ -51,7 +51,7 @@ in the tree or the form, then check their order before applying.
 For [**Sweep…**](sweep-path.md), select the section sketch, then pick a
 different sketch for the path in the tree, the list or the view.
 
-Use [**Combine…**](combine-bodies.md) to add, cut or intersect existing
+Use **Bodies** → [**Combine…**](combine-bodies.md) to add, cut or intersect existing
 bodies. Pick the blue target and orange tools in the viewport, Model or the
 form. Click a tool again to remove it. Model lists the operations
 that consumed each tool. Select the tool and follow **Consumed by** to find
@@ -233,7 +233,13 @@ Clicking the filled cut selects the whole Body.
 **Details** shows the minimum distance and the X, Y and Z changes from the
 first point to the second. A line joins these points in the view. For two
 holes, pick their cylindrical walls or circular rims. **Axes** gives the
-centre spacing and **Minimum** gives the clearance. Parallel planes and
+centre spacing and **Minimum** gives the clearance. To measure from a hole
+centre to a wall, pick the rim or cylinder and a flat face parallel to the
+axis. **Axis to plane** measures to the plane of the wall. Pick a straight
+edge parallel to the axis for **Axis to line**. For a 6 mm hole centred
+10 mm from a broad wall, the minimum is 7 mm.
+
+Parallel planes and
 straight lines give their separation. For inclined planes or straight lines
 the arc shows the smaller angle, up to 90°. Click a value to copy the number
 without its unit.

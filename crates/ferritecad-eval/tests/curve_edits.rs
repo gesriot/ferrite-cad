@@ -272,3 +272,6 @@ fn all_six_rectangle_records_build_on_the_mock_kernel() -> TestResult {
     }
     Ok(())
 }
+
+#[path = "curve_edits/dimension_jumps.rs"]
+mod dimension_jumps;

@@ -20,7 +20,7 @@ use std::process::ExitCode;
 
 use ferritecad_exchange::{Diagnostic, Severity};
 use ferritecad_jobs::{
-    ImportStepRequest, PublishedStepImport, StepImportOutcome, StepReadFacts, import_step_document,
+    ImportStepRequest, PublishedStepImport, StepImportOutcome, StepReadFacts, import_step_parts,
 };
 use ferritecad_kernel::OperationContext;
 use ferritecad_occt::OcctKernel;
@@ -33,7 +33,7 @@ pub fn import_step_result(args: &ImportStepArgs) -> Result<StepImportOutcome> {
         crate::json::require_utf8_path(&args.path)?;
         crate::json::require_utf8_path(&args.output)?;
     }
-    import_step_document(
+    import_step_parts(
         &ImportStepRequest {
             source: &args.path,
             destination: &args.output,
@@ -43,6 +43,7 @@ pub fn import_step_result(args: &ImportStepArgs) -> Result<StepImportOutcome> {
         OcctKernel::new,
         OcctKernel::import_step,
         &OperationContext::default(),
+        args.as_bodies,
     )
 }
 

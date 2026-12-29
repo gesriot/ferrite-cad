@@ -68,6 +68,26 @@ fn cylinder_spacing_and_clearance_in_inches() -> ferritecad_types::Result<()> {
     assert_eq!(m["length_unit"], "in");
     close(&m["primary"]["value"], 1.);
     close(&m["minimum"], 19.4 / 25.4);
+    // From the centre of the first hole to the walls and corner edges.
+    for (kind, relation, distance) in [
+        ("face", "axis_plane", 10.),
+        ("edge", "axis_line", 10_f64.hypot(20.)),
+    ] {
+        assert!(
+            entities
+                .iter()
+                .filter(|e| e["kind"] == kind)
+                .map(|e| {
+                    let part = e["reference"].as_str().expect("reference");
+                    run(&path, &["measure", part, cylinders[0]])["primary"].clone()
+                })
+                .any(|p| {
+                    p["kind"] == relation
+                        && (p["value"].as_f64().expect("number") - distance / 25.4).abs() < 1e-7
+                }),
+            "{relation}"
+        );
+    }
     let output = cli().arg("measure").arg(&path).args(&cylinders).output()?;
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("Delta (X, Y, Z)"));

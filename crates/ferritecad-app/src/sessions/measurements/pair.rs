@@ -195,6 +195,8 @@ fn dimension(m: &ferritecad_kernel::Between, units: SketchUnits) -> Dimension {
     let primary = m.relation.map(|relation| match relation {
         Relation::ParallelPlanes(x) => ("Planes", distance(x)),
         Relation::ParallelLines(x) => ("Lines", distance(x)),
+        Relation::AxisPlane(x) => ("Axis to plane", distance(x)),
+        Relation::AxisLine(x) => ("Axis to line", distance(x)),
         Relation::Axes(x) => ("Axes", distance(x)),
         Relation::Angle { radians, rays } => {
             angle = Some((rays, radians));
@@ -240,6 +242,24 @@ impl Sessions {
 mod tests {
     use super::*;
     use ferritecad_kernel::Between;
+
+    #[test]
+    fn a_hole_centre_reading_keeps_the_wall_clearance() {
+        for (relation, label) in [
+            (Relation::AxisPlane(10.), "Axis to plane"),
+            (Relation::AxisLine(10.), "Axis to line"),
+        ] {
+            let m = Between {
+                distance: 7.,
+                points: [[0.; 3], [7., 0., 0.]],
+                relation: Some(relation),
+            };
+            let result = dimension(&m, SketchUnits::default());
+            assert_eq!(result.primary, Some((label, "10 mm".into())));
+            assert_eq!(result.minimum, "7 mm");
+            assert!(result.angle.is_none());
+        }
+    }
 
     #[test]
     fn measured_angles_are_numbers_even_when_the_supports_round_differently() {

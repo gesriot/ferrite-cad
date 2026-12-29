@@ -62,6 +62,7 @@ fn ordered_tools_and_target_match_cli_and_undo_in_one_step() -> Result<()> {
         let mut w = open(&path, Drawn::Native);
         let before = version(&w);
         let mut ui = Ui::new(&mut w);
+        ui.press(&mut w, "Bodies", false);
         ui.press(&mut w, "Combine…", false);
         ui.press(&mut w, "Part 10 · body", false);
         ui.press(&mut w, "Part 30", true);
@@ -510,6 +511,7 @@ fn cycle_miss_and_empty_result_keep_the_draft_and_cli_details() -> Result<()> {
         let mut ui = Ui::new(&mut w);
         let before = version(&w);
         let initial = fs::read(&path)?;
+        ui.press(&mut w, "Bodies", false);
         ui.press(&mut w, "Combine…", false);
         ui.press(&mut w, "Part 20", true);
         ui.press(&mut w, &format!("Part {tool}"), true);
@@ -572,6 +574,7 @@ fn an_import_and_the_target_explain_the_cli_refusal_before_apply() -> Result<()>
     doc.close()?;
     let mut w = open(&path, Drawn::Native);
     let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Bodies", false);
     ui.press(&mut w, "Combine…", false);
     let editor = &mut w.creates.sketch.combine;
     editor.choose(id(10));

@@ -100,13 +100,19 @@ pub(crate) struct Input(Option<Job>);
 
 impl crate::sketch::Editor {
     pub(crate) fn input_target(&mut self) -> Option<Target> {
-        self.combine
+        self.split
             .target()
+            .or_else(|| self.placement.target())
+            .or_else(|| self.combine.target())
             .or_else(|| self.input_picker()?.target)
     }
 
     fn input_status(&mut self, reason: Option<String>) {
-        if self.combine.active() {
+        if self.placement.active() {
+            self.placement.blocked = reason;
+        } else if self.split.active() {
+            self.split.blocked = reason;
+        } else if self.combine.active() {
             self.combine.blocked = reason;
         } else if let Some(picker) = self.input_picker() {
             if let Some(reason) = reason {

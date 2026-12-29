@@ -9,6 +9,8 @@ use std::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Derivation {
+    /// Original source and ADVANCED_FACE label, scoped to one placed part.
+    Step(ObjectId, ContentHash, u32),
     Curve(ObjectId, StableEntityId, Option<ObjectId>),
     Cap(ObjectId, bool, Option<ObjectId>),
     /// Source face of one hole tool, independent of placement order.
@@ -27,7 +29,7 @@ pub type Derivations = BTreeMap<ContentHash, Arc<Derivation>>;
 
 impl Derivation {
     pub(crate) fn is_output(&self) -> bool {
-        matches!(self, Self::Instance(..))
+        matches!(self, Self::Instance(..) | Self::Step(..))
             || matches!(self, Self::Expression { tag, .. } if *tag != "curve-end")
     }
     pub(crate) fn requires_ancestry(&self) -> bool {
@@ -41,6 +43,16 @@ impl Derivation {
     }
     pub fn name(&self) -> Name {
         match self {
+            Self::Step(owner, hash, number) => {
+                let mut h = ferritecad_types::CanonicalHasher::new("naming.step.face");
+                h.bytes(&owner.to_bytes())
+                    .hash(hash)
+                    .u64(u64::from(*number));
+                Name {
+                    kind: SubShapeKind::Face,
+                    digest: h.finish(),
+                }
+            }
             Self::Hole(owner, point, section) => {
                 let mut h = ferritecad_types::CanonicalHasher::new("naming.hole");
                 h.bytes(&owner.to_bytes())
@@ -77,7 +89,7 @@ impl Derivation {
         match self {
             Self::Instance(_, _, name) => name.kind,
             Self::Curve(..) => SubShapeKind::Edge,
-            Self::Cap(..) | Self::Hole(..) => SubShapeKind::Face,
+            Self::Step(..) | Self::Cap(..) | Self::Hole(..) => SubShapeKind::Face,
             Self::Expression { kind, .. } => *kind,
         }
     }
@@ -157,6 +169,7 @@ pub(crate) fn validate_node(
     graph: &Derivations,
 ) -> Result<()> {
     let valid = match node {
+        Derivation::Step(_, _, number) => *number != 0,
         Derivation::Instance(_, index, _) => (1..=999).contains(index),
         Derivation::Curve(..) | Derivation::Cap(..) | Derivation::Hole(..) => true,
         Derivation::Expression {

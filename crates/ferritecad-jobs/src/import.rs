@@ -76,6 +76,17 @@ pub fn import_step_document<K: GeometryKernel>(
     read_step: impl FnOnce(&mut K, &[u8]) -> Result<Import>,
     context: &OperationContext,
 ) -> Result<StepImportOutcome> {
+    import_step_parts(request, open_kernel, read_step, context, false)
+}
+
+/// Optionally make all part occurrences Bodies before publishing the document.
+pub fn import_step_parts<K: GeometryKernel>(
+    request: &ImportStepRequest<'_>,
+    open_kernel: impl FnOnce() -> Result<K>,
+    read_step: impl FnOnce(&mut K, &[u8]) -> Result<Import>,
+    context: &OperationContext,
+    as_bodies: bool,
+) -> Result<StepImportOutcome> {
     boundary(context, 0.0)?;
     refuse_source_as_destination(
         request.source,
@@ -138,6 +149,35 @@ pub fn import_step_document<K: GeometryKernel>(
         importer: owned.kernel.identity(),
     })?;
     boundary(context, 0.8)?;
+    if as_bodies {
+        use ferritecad_document::{EditChange, FeatureAddition};
+        let changes: Vec<_> = stored
+            .leaves()
+            .map(|leaf| EditChange::AddBody {
+                object: ObjectId::new(),
+                name: None,
+                feature_object: ObjectId::new(),
+                feature_name: Some("STEP part".into()),
+                feature: FeatureAddition::StepBody {
+                    import: object_id,
+                    occurrence: leaf.occurrence,
+                },
+            })
+            .collect();
+        if changes.is_empty() {
+            return Err(CadError::input("the import has no STEP parts"));
+        }
+        document.write_changes(&changes)?;
+        let built = ferritecad_eval::rebuild_cold(&document, owned.kernel, context)?;
+        let report = built.report();
+        built.release_all(owned.kernel);
+        if let Some(failure) = report.failed.first() {
+            return Err(CadError::input(&failure.message));
+        }
+        if !report.skipped.is_empty() {
+            return Err(CadError::input("a STEP part was not built"));
+        }
+    }
     let scene = stored.scene;
     let published = Box::new(PublishedStepImport {
         destination: request.destination.to_owned(),

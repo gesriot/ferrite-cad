@@ -222,6 +222,17 @@ impl RebuildResult {
         crate::datum::evaluate(object, plane, self, kernel, context)
     }
 
+    /// Resolve the directed half-spaces used by Split for its window preview.
+    pub fn cutting_plane(
+        &self,
+        object: ObjectId,
+        plane: ferritecad_document::DatumReference,
+        kernel: &mut (impl GeometryKernel + ?Sized),
+        context: &OperationContext,
+    ) -> Result<SketchPlane> {
+        crate::datum::cutting_plane(self, object, plane, kernel, context)
+    }
+
     /// The profile a sketch converted to.
     pub fn profile(&self, object: ObjectId) -> Option<&Profile> {
         self.profiles.get(&object)
@@ -402,6 +413,7 @@ fn run<K: GeometryKernel + ?Sized>(
         .flatten()
         .copied()
         .collect();
+    let mut definitions = BTreeMap::new();
     let mut tools = BTreeMap::new();
     state.topology.prepare(&objects)?;
     let mut parameters = ferritecad_document::ParameterValues::default();
@@ -560,7 +572,7 @@ fn run<K: GeometryKernel + ?Sized>(
             }
             continue;
         }
-        let owned_before = state.owned.len();
+        let mut owned_before = state.owned.len();
         let outcome = (|| -> Result<()> {
             if object.suppressed {
                 let mut h = ferritecad_types::CanonicalHasher::new("eval.suppressed");
@@ -885,11 +897,71 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.keys.insert(*id, key);
                 }
 
+                ObjectPayload::StepBody(part) => {
+                    let ObjectPayload::ImportedStep(import) = &objects[&part.import].payload else {
+                        return Err(CadError::input("missing STEP import"));
+                    };
+                    let (leaf, placement) = import.part(part.occurrence)?;
+                    let mut h = ferritecad_types::CanonicalHasher::new("eval.step.named");
+                    h.algorithm_version(1)
+                        .hash(&import.source_hash)
+                        .str(&leaf.definition);
+                    placement.feed(&mut h);
+                    source.identity(kernel).feed(&mut h);
+                    scoped.tolerance().feed(&mut h);
+                    for (no, (hash, original)) in &part.retained {
+                        h.u64(u64::from(*no)).hash(hash).u64(u64::from(*original));
+                    }
+                    let key = state.topology.cache_key(*id, h.finish());
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let entry = definitions.entry(part.import);
+                        let parts = match entry {
+                            std::collections::btree_map::Entry::Occupied(v) => v.into_mut(),
+                            std::collections::btree_map::Entry::Vacant(v) => {
+                                let stored = document
+                                    .step_import(part.import)?
+                                    .ok_or_else(|| CadError::input("missing STEP source"))?;
+                                let shapes =
+                                    stored.imported.scene.read_parts(kernel, &stored.source)?;
+                                // Other occurrences may need this transfer even when this
+                                // particular part fails validation below.
+                                state.owned.extend(shapes.values().copied());
+                                owned_before = state.owned.len();
+                                v.insert(shapes)
+                            }
+                        };
+                        let local = *parts
+                            .get(&leaf.definition)
+                            .ok_or_else(|| CadError::input("missing STEP definition"))?;
+                        let labels = kernel.step_faces(local).map_err(|e| {
+                            let reason = e.to_string();
+                            let reason = reason.strip_prefix("invalid input: ").unwrap_or(&reason);
+                            CadError::Context {
+                                kind: e.kind(),
+                                message: format!(
+                                    "STEP part ‘{}’: {reason}.",
+                                    import.part_name(leaf)
+                                ),
+                                source: Box::new(e),
+                            }
+                        })?;
+                        let placed = kernel.transform(local, &placement, &scoped)?.shape;
+                        state.owned.push(placed);
+                        let names = state
+                            .topology
+                            .name_part(*id, local, placed, &labels, kernel)?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, placed);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::SplitBody(split) => {
                     use ferritecad_document::SplitSide;
                     use ferritecad_kernel::SplitSide as Side;
-                    let plane =
-                        crate::datum::cutting_plane(state, *id, split.plane, kernel, &scoped)?;
+                    let plane = state.cutting_plane(*id, split.plane, kernel, &scoped)?;
                     let (side, tag) = match split.side {
                         SplitSide::Both => (Side::Both, 0),
                         SplitSide::Positive => (Side::Positive, 1),
@@ -1076,16 +1148,7 @@ fn run<K: GeometryKernel + ?Sized>(
                 // stage; evaluating one here would be inventing a semantics.
                 ObjectPayload::Parameter(p) => parameters.bind(p)?,
 
-                // An imported STEP object holds geometry that was never built from
-                // features. It comes from bytes the document stores, and reading
-                // them again needs an importer rather than a geometry kernel –
-                // which is why this stops here rather than being wired through:
-                // nothing in the shipped graph points from a kernel adapter back
-                // at the document, and rebuilding through this crate would.
-                //
-                // Named rather than skipped. A document that holds imported
-                // geometry and rebuilds "completely" would be telling a caller
-                // that this result covers everything in it, and it does not.
+                // Unclaimed occurrences still belong to the imported scene.
                 ObjectPayload::ImportedStep(_) => {
                     state.imports.push(*id);
                 }
@@ -1319,6 +1382,16 @@ fn run<K: GeometryKernel + ?Sized>(
                 };
                 state.statuses.insert(*id, RebuildStatus::Failed { error });
             }
+        }
+    }
+    if !definitions.is_empty() {
+        let local: std::collections::BTreeSet<_> = definitions
+            .into_values()
+            .flat_map(|m| m.into_values())
+            .collect();
+        state.owned.retain(|s| !local.contains(s));
+        for shape in local {
+            kernel.release(shape);
         }
     }
     for (_, _, tool) in tools.into_values() {

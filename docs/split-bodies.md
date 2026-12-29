@@ -18,6 +18,38 @@ reference. Its normal determines which side is positive.
 Use `set_split` with the Split feature in `object` and replacements for
 both `plane` and `side`. Check `splits` in `inspect --json`.
 
+## In the window
+
+Select the Body and open **Bodies** → **Split…**. Select a datum plane
+in Model, click its visible outline or pick a flat face. The face can
+belong to another Body. Its supporting plane extends beyond its edges.
+
+Choose **Both** to keep all pieces in the same history, **Positive** to
+keep material along the normal or **Negative** to keep the opposite
+side. With Preview on, the material to remove appears in translucent
+orange. It has no selectable faces or edges of its own. Check the cut
+before choosing **Apply**. **Cancel** or Escape leaves the Body intact.
+To move the cut or change sides, use **Edit Split…** on the saved step.
+
+## Box and lid in the window
+
+1. Sketch a 20 × 10 mm rectangle on XY and extrude it 10 mm upward.
+   Select the Body. Choose **Shell…**, leave the openings empty and apply
+   a 1 mm inward wall.
+2. Use **Plane…** → **Offset** to make a plane 7 mm above XY. Select
+   the Shell operation in Model. Choose **Bodies** → **Copy…** and
+   leave the three translations at zero. Check that the link follows
+   the Shell operation. A link to the whole Body would follow the cut too.
+3. Select the original Body in Model, choose **Bodies** → **Split…**,
+   select the offset plane and keep **Negative**. Apply. The two bodies
+   overlap, so hide the copy to inspect the open box.
+4. Show the copy and hide the base. Split the copy with the same plane,
+   keeping **Positive**. Apply. Choose **Bodies** → **Move…** on the
+   copy and translate it 30 mm along Z. Show both and frame all.
+5. The base spans Z = 0 to 7 mm and contains 536 mm³. The lid spans
+   Z = 37 to 40 mm and contains 312 mm³. Their volumes add up to the
+   original shell, 848 mm³.
+
 ## Make a box with a separate lid
 
 Set `FERRITECAD` to the CLI executable. Hollow a 20 × 10 × 10 mm block

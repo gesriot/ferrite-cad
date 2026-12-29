@@ -119,6 +119,19 @@ pub(super) fn layout(
                     nav,
                 );
             }
+            let (shown, visible) = preview.unwrap_or((snapshot, visibility));
+            answers.translation = view.sections.sketch.placement.paint(
+                ui.ctx(),
+                input.camera(),
+                region,
+                shown,
+                visible,
+                answers.preview.as_ref(),
+            );
+            let sketch = &view.sections.sketch;
+            answers.ghost = sketch
+                .split
+                .ghost(&sketch.preview.feedback, answers.preview.as_ref());
             view.sections.sketch.combine.paint(
                 ui.ctx(),
                 input.camera(),

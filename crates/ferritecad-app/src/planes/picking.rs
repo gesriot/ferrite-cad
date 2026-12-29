@@ -146,3 +146,39 @@ impl Editor {
         true
     }
 }
+
+impl Editor {
+    pub(crate) fn placement_input(
+        &self,
+        at: egui::Pos2,
+        hit: Hovered,
+        prefer_sketch: bool,
+        nav: &ModelNavigation,
+    ) -> Option<Ref> {
+        if (prefer_sketch || !matches!(hit, Hovered::Edge(_)))
+            && let Some(line) = self.overlay.sketch_at(at, Kind::Edge)
+        {
+            return Some(line);
+        }
+        if hit == Hovered::Nothing {
+            return self
+                .overlay
+                .plane_at(at, nav)
+                .map(|object| Ref::Plane { object });
+        }
+        None
+    }
+
+    pub(crate) fn split_input(
+        &self,
+        at: egui::Pos2,
+        hit: Hovered,
+        nav: &ModelNavigation,
+    ) -> Option<ObjectId> {
+        if hit == Hovered::Nothing {
+            self.overlay.plane_at(at, nav)
+        } else {
+            None
+        }
+    }
+}

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 const DELAY: Duration = Duration::from_millis(200);
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Request {
     pub expected: DocumentVersion,
     pub changes: Vec<EditChange>,

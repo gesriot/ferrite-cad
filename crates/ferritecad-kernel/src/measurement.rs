@@ -74,6 +74,8 @@ pub enum Relation {
     ParallelPlanes(f64),
     ParallelLines(f64),
     Axes(f64),
+    AxisPlane(f64),
+    AxisLine(f64),
     Angle { radians: f64, rays: [[f64; 3]; 2] },
 }
 

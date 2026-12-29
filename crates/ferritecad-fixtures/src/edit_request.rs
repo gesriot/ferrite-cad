@@ -175,6 +175,11 @@ fn change_json(change: &EditChange) -> Value {
             "plane":datum_input(*plane),"side":side}),
         EditChange::SetMotion { object, motion } => json!({"kind":"set_motion",
             "object":object,"motion":motion_json(motion)}),
+        EditChange::ReplaceStep {
+            object,
+            replacement,
+        } => json!({"kind":"replace_step","object":object,
+                "file":replacement.reading.source_name}),
         EditChange::SetCopySource { object, source } => json!({"kind":"set_copy_source",
             "object":object,"source":source}),
         EditChange::SetCombineTools { object, tools } => {
@@ -414,6 +419,9 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             json!({"kind":"split_body","plane":datum_input(*plane),"side":side})
         }
         F::MoveBody { motion } => json!({"kind":"move_body","motion":motion_json(motion)}),
+        F::StepBody { import, occurrence } => {
+            json!({"kind":"step_body","import":import,"occurrence":occurrence})
+        }
         F::CopyBody { source, motion } => json!({"kind":"copy_body","source":source,
             "motion":motion_json(motion)}),
         F::Combine {

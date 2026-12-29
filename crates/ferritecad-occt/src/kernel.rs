@@ -551,6 +551,38 @@ impl GeometryKernel for OcctKernel {
         )
     }
 
+    fn transfer_step(&mut self, bytes: &[u8]) -> Result<(Vec<u8>, ferritecad_kernel::SessionId)> {
+        Ok((self.session.read_step(bytes, true)?, self.session_id))
+    }
+
+    fn step_faces(&mut self, shape: ShapeHandle) -> Result<Vec<u32>> {
+        let (count, volume, valid, free, null) = self.session.solid_properties(self.raw(shape)?)?;
+        if null || count == 0 || free {
+            return Err(CadError::input(
+                "the part must consist entirely of closed solids",
+            ));
+        }
+        if !valid || !volume.is_finite() || volume <= 0. {
+            return Err(CadError::input(
+                "the part has an invalid or non-positive solid",
+            ));
+        }
+        let count = self
+            .shape_topology(shape)?
+            .adjacent_faces
+            .keys()
+            .filter(|e| e.kind() == SubShapeKind::Face)
+            .count();
+        let ids = self.session.part_faces(self.raw(shape)?, count)?;
+        if ids.contains(&0) || ids.iter().collect::<std::collections::BTreeSet<_>>().len() != count
+        {
+            return Err(CadError::input(
+                "the faces have no unique STEP entity numbers",
+            ));
+        }
+        Ok(ids)
+    }
+
     fn shape_topology(&mut self, shape: ShapeHandle) -> Result<ferritecad_kernel::ShapeTopology> {
         let raw = self.raw(shape)?;
         let words = self.session.naming_data(raw, false)?;
@@ -1030,9 +1062,9 @@ impl GeometryKernel for OcctKernel {
 
     fn write_step(&mut self, model: &ferritecad_kernel::StepModel<'_>) -> Result<Vec<u8>> {
         let products = model
-            .bodies
+            .products
             .iter()
-            .map(|(shape, name)| Ok((self.raw(*shape)?, name.as_str())))
+            .map(|p| p.shape.map(|s| self.raw(s)).transpose())
             .collect::<Result<Vec<_>>>()?;
         self.session.write_step(&products, model)
     }

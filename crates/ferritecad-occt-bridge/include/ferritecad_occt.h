@@ -524,7 +524,10 @@ typedef struct {
   int32_t kind;
 } FcOcctElement;
 
-enum { FC_OCCT_PLANES = 1, FC_OCCT_LINES = 2, FC_OCCT_AXES = 3, FC_OCCT_ANGLE = 4 };
+enum {
+  FC_OCCT_PLANES = 1, FC_OCCT_LINES = 2, FC_OCCT_AXES = 3, FC_OCCT_ANGLE = 4,
+  FC_OCCT_AXIS_PLANE = 5, FC_OCCT_AXIS_LINE = 6
+};
 typedef struct {
   double distance, points[2][3], value, rays[2][3];
   int32_t relation;
@@ -638,9 +641,25 @@ FcOcctStatus fc_occt_import_step(FcOcctSession *session, const uint8_t *bytes,
                                  size_t length, FcOcctBytes **out_buffer,
                                  FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Same import, retaining file labels on part definitions until release.
+ * Supply exactly one slot per face in the session inventory. */
+FcOcctStatus fc_occt_import_parts(FcOcctSession *session, const uint8_t *bytes,
+                                  size_t length, FcOcctBytes **out_buffer,
+                                  FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_part_faces(FcOcctSession *session, uint64_t shape, uint32_t *out,
+                                size_t count, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* The session retains the shapes. The caller borrows the UTF-8 strings
  * and source arrays to this call and owns the returned byte buffer. */
-typedef struct { uint64_t shape; const char *name; } FcOcctStepProduct;
+/* A zero shape is an assembly. SIZE_MAX marks a root, negative red means no colour. */
+typedef struct {
+  uint64_t shape;
+  const char *name;
+  const char *instance;
+  size_t parent;
+  double placement[12];
+  double colour[3];
+} FcOcctStepProduct;
 typedef struct { const uint8_t *bytes; size_t length; } FcOcctStepSource;
 
 FcOcctStatus fc_occt_write_step(FcOcctSession *session,

@@ -21,6 +21,8 @@ pub(crate) struct Editor {
     pub(crate) preview: Preview,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
+    pub(crate) placement: crate::placement::Editor,
+    pub(crate) split: crate::split::Editor,
     pub(crate) combine: crate::combine::Editor,
     pub(crate) planes: crate::planes::Editor,
     pub(crate) holes: crate::holes::Editor,
@@ -52,6 +54,8 @@ impl Editor {
         self.holes.set_apply(available);
         self.sweeps.set_apply(available);
         self.shells.set_apply(available);
+        self.placement.can_apply = available;
+        self.split.can_apply = available;
         self.combine.can_apply = available;
         self.planes.can_apply = available;
         self.patterns.set_apply(available);
@@ -64,6 +68,8 @@ impl Editor {
             .or_else(|| self.holes.take_request())
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
+            .or_else(|| self.placement.pending.take())
+            .or_else(|| self.split.pending.take())
             .or_else(|| self.combine.pending.take())
             .or_else(|| self.planes.pending.take())
             .or_else(|| self.patterns.take_request())
@@ -145,6 +151,8 @@ impl Editor {
             || self.holes.active()
             || self.sweeps.active()
             || self.shells.active()
+            || self.placement.active()
+            || self.split.active()
             || self.combine.active()
             || self.planes.active()
             || self.patterns.active()
@@ -152,7 +160,7 @@ impl Editor {
     /// A captured sketch-mode handle holds window transitions
     /// until the pointer is released or the gesture is cancelled.
     pub(crate) fn gesturing(&self) -> bool {
-        self.viewport.gesturing()
+        self.viewport.gesturing() || self.placement.dragging()
     }
     pub(crate) fn draw_choices(
         &mut self,
@@ -175,7 +183,8 @@ impl Editor {
             self.preview = Preview::default();
             return None;
         }
-        self.preview.input.take().filter(|_| idle)
+        let input = self.preview.input.take().filter(|_| idle)?;
+        Some(self.placement.frozen().cloned().unwrap_or(input))
     }
     pub(crate) fn draw(
         &mut self,
@@ -191,6 +200,15 @@ impl Editor {
         }
         if self.planes.active() {
             self.planes.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
+        self.preview.dragging = self.placement.dragging();
+        if self.placement.active() {
+            self.placement.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
+        if self.split.active() {
+            self.split.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.combine.active() {
@@ -236,6 +254,7 @@ pub(crate) struct Preview {
     pub(crate) limit: Vec<ferritecad_document::EditChange>,
     pub(crate) off: bool,
     initial_status: Option<String>,
+    dragging: bool,
     pub(crate) feedback: crate::sessions::preview::Feedback,
     input: Option<crate::sessions::preview::Request>,
 }
@@ -278,7 +297,11 @@ impl Preview {
                 expected,
                 changes: changes.iter().chain(self.limit.iter()).cloned().collect(),
             };
-            self.feedback.draw(ui, &input);
+            if self.dragging {
+                ui.label("Release to rebuild.");
+            } else {
+                self.feedback.draw(ui, &input);
+            }
             self.input = Some(input);
         }
     }
