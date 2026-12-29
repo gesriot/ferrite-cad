@@ -173,10 +173,14 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
         ferritecad_eval::solver_available(),
         |id, sketch| {
             context.check_cancelled()?;
-            Ok(
-                ferritecad_eval::solve_sketch_at(sketch, id, context.tolerance(), units)?
-                    .map(|(drawing, report)| (drawing, report.degrees_of_freedom())),
-            )
+            Ok(ferritecad_eval::solve_sketch_cancellable(
+                sketch,
+                id,
+                context.tolerance(),
+                units,
+                context.cancel(),
+            )?
+            .map(|(drawing, report)| (drawing, report.degrees_of_freedom())))
         },
     )?;
     let evaluating = phase(context, 0.4, 0.9);

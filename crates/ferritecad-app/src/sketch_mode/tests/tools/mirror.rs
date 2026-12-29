@@ -331,6 +331,11 @@ fn half_flange_in_the_window_matches_the_cli_and_drag_moves_the_other_hole() {
         let target = dragging::movement(&mut w, point(10., 3.));
         dragging::frame(&mut w);
         dragging::release(&mut w);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while w.creates.sketch.viewport.gesture.is_some() {
+            assert!(std::time::Instant::now() < deadline, "drag timed out");
+            dragging::frame(&mut w);
+        }
         let d = draft(&w);
         let G::Circle { center, .. } = d.state.curves[8].geometry else {
             panic!()

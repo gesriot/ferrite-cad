@@ -87,6 +87,19 @@ pub fn solved_at(
     tolerance: Tolerance,
     units: SketchUnits,
 ) -> Result<Option<(Sketch, SketchSolveReport)>> {
+    solve_cancellable(sketch, id, tolerance, units, &Default::default())
+}
+
+/// Check for cancellation between native calls. Each individual call owns
+/// its inputs until it returns, including when the editor has gone away.
+pub fn solve_cancellable(
+    sketch: &Sketch,
+    id: ObjectId,
+    tolerance: Tolerance,
+    units: SketchUnits,
+    cancel: &ferritecad_kernel::CancelToken,
+) -> Result<Option<(Sketch, SketchSolveReport)>> {
+    cancel.check()?;
     if sketch.constraints.is_empty() {
         return Ok(None);
     }
@@ -100,13 +113,16 @@ pub fn solved_at(
         outcome,
         solver::Outcome::Solved(_) | solver::Outcome::DidNotConverge { .. }
     );
+    cancel.check()?;
     let direct = translation.interpret(sketch, id, outcome);
     if retry
         && direct.is_err()
-        && let Some(answer) = translation.follow_dimensions(sketch, id)
+        && let Some(answer) = translation.follow_dimensions(sketch, id, cancel)
     {
+        cancel.check()?;
         return Ok(Some(answer));
     }
+    cancel.check()?;
     direct.map(Some)
 }
 

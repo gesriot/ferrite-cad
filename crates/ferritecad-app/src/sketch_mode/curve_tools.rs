@@ -62,6 +62,14 @@ impl Draft {
     }
 
     pub(super) fn apply_curve(&mut self, edit: EditChange) -> Result<(), String> {
+        if self.defer(self.state.curves.len(), self.state.constraints.len() + 1) {
+            self.edit_later(move |copy| {
+                if let Err(message) = copy.apply_curve(edit) {
+                    copy.message = message;
+                }
+            });
+            return Ok(());
+        }
         let sketch = self.sketch;
         let eps = Tolerance::default().linear();
         let drawing = Sketch {
@@ -74,7 +82,7 @@ impl Draft {
         // Keep the solver diagnosis for an interactive refusal.
         let mut refusal = None;
         let seed = self.stored_drawing(&drawing, |s| {
-            super::draft::solve_drawing(s, sketch, &self.name, units)
+            self.solve(s)
                 .map(|result| result.map(|(answer, _)| answer))
                 .map_err(|error| {
                     let message = error.to_string();
@@ -97,7 +105,17 @@ impl Draft {
                 eps,
                 ferritecad_eval::solver_available(),
                 |s| {
-                    last = ferritecad_eval::solve_sketch_with_units(s, sketch, units)?;
+                    last = if let Some(cancel) = &self.worker_cancel {
+                        ferritecad_eval::solve_sketch_cancellable(
+                            s,
+                            sketch,
+                            Default::default(),
+                            units,
+                            cancel,
+                        )?
+                    } else {
+                        ferritecad_eval::solve_sketch_with_units(s, sketch, units)?
+                    };
                     Ok(last
                         .as_ref()
                         .map(|(solved, report)| (solved.clone(), report.degrees_of_freedom())))
