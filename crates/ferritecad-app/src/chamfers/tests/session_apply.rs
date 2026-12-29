@@ -337,7 +337,11 @@ fn distance_dirty_discovery_refusal_retains_text_and_acceptance_closes_form() {
     for _ in 0..3 {
         frame(&ctx, e, false);
     }
-    for (text, why) in [("banana", "finite"), ("0", "positive"), ("inf", "finite")] {
+    for (text, why) in [
+        ("banana", "unknown parameter 'banana'"),
+        ("0", "positive"),
+        ("inf", "finite"),
+    ] {
         new_distance(&ctx, e, text);
         click(&ctx, e, "Apply");
         assert!(e.take_apply_request().is_none(), "{text}");

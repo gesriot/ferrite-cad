@@ -307,7 +307,7 @@ fn add_fillet_dirty_discovery_refusals_keep_draft_status_dismissal_and_full_plat
     frame(&ctx, e, false);
     assert!(!painted(&frame(&ctx, e, false), "finite fillet radius"));
     {
-        let (text, why) = ("banana", "finite");
+        let (text, why) = ("banana", "unknown parameter 'banana'");
         radius(&ctx, e, text);
         let out = frame(&ctx, e, false);
         click(&ctx, e, "Apply");
