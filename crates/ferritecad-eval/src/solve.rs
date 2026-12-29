@@ -54,6 +54,7 @@ use ferritecad_sketch_solver as solver;
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId, Tolerance, normalize_f64};
 
 mod continuation;
+mod polygon;
 
 /// Solves `sketch` if it has anything to solve.
 ///
@@ -115,6 +116,19 @@ pub fn solve_cancellable(
     );
     cancel.check()?;
     let direct = translation.interpret(sketch, id, outcome);
+    // Retain every regular direct answer. Only a folded or failed polygon
+    // needs a different seed. Keep the same solver and the same constraints.
+    if retry && let Some(seed) = polygon::retry(sketch, direct.as_ref().ok().map(|(s, _)| s)) {
+        cancel.check()?;
+        let seeded = Translation::read_at(&seed, tolerance, units)?;
+        let outcome = solver::solve(seeded.stated()).map_err(|error| seeded.refusal(&error))?;
+        cancel.check()?;
+        let (solved, report) = translation.interpret(sketch, id, outcome)?;
+        if polygon::retry(sketch, Some(&solved)).is_some() {
+            return Err(CadError::constraint("The size would fold the polygon."));
+        }
+        return Ok(Some((solved, report)));
+    }
     if retry
         && direct.is_err()
         && let Some(answer) = translation.follow_dimensions(sketch, id, cancel)

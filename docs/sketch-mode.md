@@ -48,6 +48,10 @@ place a point. Other bodies and drawings remain visible while you edit.
   distance from the centre to that side. The construction circle runs through the
   vertices in both cases. Select the dimension to change size. To change the
   number of sides, undo and place a new polygon.
+  When changing the centre-to-side distance, a regular polygon keeps
+  its winding. If the first solve folds a side back, the solver retries
+  from the same polygon scaled about its centre. No extra dimensions
+  are stored.
 - Both tools preview the outline after the first pick. Escape cancels it.
   Each finished outline is one undo step. With the solver, the automatic rules
   leave translation and rotation free. Without it, only the outline is added.
