@@ -362,11 +362,11 @@ fn double_click(w: &mut Window, id: ObjectId, edit: ModelEdit) -> ModelAction {
         .iter()
         .find(|r| r.id.0 == id)
         .expect("row");
-    let label = if row.name == row.kind {
-        row.name.clone()
-    } else {
-        format!("{} · {}", row.name, row.kind)
-    };
+    let label = crate::workspace::model_rows(Some(source(w)))
+        .into_iter()
+        .find(|r| r.key == row.id)
+        .expect("display row")
+        .label();
     let at = text_rect(&out, &label).center();
     let expected = ModelAction {
         row: row.id,

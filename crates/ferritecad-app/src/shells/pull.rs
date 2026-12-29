@@ -17,18 +17,11 @@ impl Pull {
             .objects
             .iter()
             .filter(|o| matches!(o.payload, ObjectPayload::DatumPlane(_)))
-            .enumerate()
-            .filter(|(_, o)| {
+            .filter(|o| {
                 source.datum_planes.iter().any(|(id, _)| *id == o.id)
                     || draft.is_some_and(|d| d.plane == o.id)
             })
-            .map(|(i, o)| {
-                let label = match &o.name {
-                    Some(name) => format!("{} · {name}", i + 1),
-                    None => format!("Datum plane {}", i + 1),
-                };
-                (o.id, label)
-            })
+            .map(|o| (o.id, source.object_name(o.id).to_owned()))
             .collect();
         Self {
             plane: saved.map(|s| s.0).or_else(|| planes.first().map(|p| p.0)),
@@ -77,7 +70,7 @@ impl Pull {
             .selected_text(current)
             .show_ui(ui, |ui| {
                 for (id, name) in &self.planes {
-                    ui.selectable_value(&mut self.plane, Some(*id), name);
+                    crate::references::plane_choice(ui, &mut self.plane, *id, name);
                 }
             });
         ui.checkbox(&mut self.reversed, "Reversed");

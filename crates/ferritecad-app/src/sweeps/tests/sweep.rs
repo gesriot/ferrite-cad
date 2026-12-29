@@ -42,7 +42,7 @@ fn sweep_rail_and_seal_send_the_cli_inputs_and_undo_once() -> Result<()> {
         let before = version(&w);
         enter(&mut w, id(10), ModelEdit::Sweep);
         let mut ui = Ui::new(&mut w);
-        ui.press(&mut w, "Sketch 10 · sketch", false);
+        ui.press(&mut w, "Sketch 10", false);
         let frame = ui.settle(&mut w);
         assert!(
             text(&frame)
@@ -60,7 +60,7 @@ fn sweep_rail_and_seal_send_the_cli_inputs_and_undo_once() -> Result<()> {
                 .path
                 .is_none()
         );
-        ui.press(&mut w, "Sketch 20 · sketch", false);
+        ui.press(&mut w, "Sketch 20", false);
         let req = request(&mut w, &mut ui);
         let [
             EditChange::AddBody {
@@ -122,7 +122,7 @@ fn sweep_cli_edit_has_no_initial_changes_and_replaces_both_sketches_and_directio
     assert!(w.creates.sketch.sweeps.take_request().is_none());
     choose(&mut ui, &mut w, "Sketch 20", "Sketch 40");
     ui.press(&mut w, "Section", true);
-    ui.press(&mut w, "Sketch 30 · sketch", false);
+    ui.press(&mut w, "Sketch 30", false);
     ui.press(&mut w, "Reverse", false);
     let req = request(&mut w, &mut ui);
     let expected = [
@@ -305,7 +305,7 @@ fn preview_mitred_frame_then_cancel() -> Result<()> {
         let mut w = open(&file, Drawn::Native);
         enter(&mut w, id(10), ModelEdit::Sweep);
         let mut ui = Ui::new(&mut w);
-        ui.press(&mut w, "Sketch 20 · sketch", false);
+        ui.press(&mut w, "Sketch 20", false);
         crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     }
     Ok(())
@@ -329,7 +329,7 @@ fn preview_shows_the_inner_wall_and_both_annular_caps() -> Result<()> {
     let original = version(&w);
     enter(&mut w, id(10), ModelEdit::Sweep);
     let mut ui = Ui::new(&mut w);
-    ui.press(&mut w, "Sketch 20 · sketch", false);
+    ui.press(&mut w, "Sketch 20", false);
     // The pick identities include the proposed body and feature IDs.
     ui.settle(&mut w);
     let change = ui.preview.as_ref().expect("preview request");

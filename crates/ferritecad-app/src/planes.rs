@@ -3,6 +3,7 @@
 mod fields;
 mod picking;
 mod picture;
+pub(crate) use picture::focus;
 #[cfg(test)]
 mod tests;
 
@@ -182,7 +183,7 @@ impl Editor {
                             .is_err()
                     {
                         return Err(CadError::input(format!(
-                            "{} · {} is missing or split. Pick a replacement.",
+                            "{} · {}. Pick a replacement.",
                             fields[i].0, names[i]
                         )));
                     }
@@ -285,12 +286,7 @@ pub(crate) fn reference_label(
 ) -> String {
     match r {
         Ref::Plane { object } => names.get(object).into(),
-        Ref::Model { entity, .. } => format!(
-            "{} · {} {:.6}",
-            names.get(entity.meaning.producer),
-            entity.meaning.kind.as_str(),
-            entity.meaning.digest.to_string()
-        ),
+        Ref::Model { entity, .. } => names.reference(entity),
         Ref::Curve { sketch, curve } => format!(
             "{} · {}",
             names.get(sketch),

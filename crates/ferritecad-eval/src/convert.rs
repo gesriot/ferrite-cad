@@ -386,15 +386,19 @@ fn chain_loops(mut remaining: Vec<ProfileSegment>) -> Result<Vec<ProfileLoop>> {
             let mut curves: Vec<_> = neighbours.iter().map(|(id, _)| *id).collect();
             curves.sort();
             curves.dedup();
-            let curves = curves
+            let ids = curves
                 .iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
-            return Err(CadError::input(format!(
-                "profile curves {curves} have more than two ends at ({}, {})",
-                point.x, point.y
-            )));
+            return Err(crate::ProfileIssue::error(
+                format!(
+                    "profile curves {ids} have more than two ends at ({}, {})",
+                    point.x, point.y
+                ),
+                curves,
+                "meet at a branch. Leave only two ends at this point.",
+            ));
         }
     }
     let mut loops = Vec::new();
@@ -428,10 +432,14 @@ fn chain_loops(mut remaining: Vec<ProfileSegment>) -> Result<Vec<ProfileLoop>> {
                 } else {
                     "start"
                 };
-                return Err(CadError::input(format!(
-                    "the profile does not close: curve {} has a free {end} at ({}, {})",
-                    last.label, tail.x, tail.y
-                )));
+                return Err(crate::ProfileIssue::error(
+                    format!(
+                        "the profile does not close: curve {} has a free {end} at ({}, {})",
+                        last.label, tail.x, tail.y
+                    ),
+                    vec![last.label],
+                    format!("{end} is free. Close the profile."),
+                ));
             };
             let mut segment = remaining.remove(index);
             if reverse {
@@ -858,14 +866,18 @@ mod tests {
     #[test]
     fn a_lone_line_is_still_an_open_profile_rather_than_a_loop() {
         // The circle exception must not become "one curve is always a loop".
-        let err = profile_from_sketch(
-            &sketch(vec![line((0.0, 0.0), (10.0, 0.0))]),
-            ObjectId::new(),
-            SketchPlane::world_xy(),
-        )
-        .expect("drawing")
-        .profile
-        .expect_err("one line closes nothing");
+        let drawing = sketch(vec![line((0.0, 0.0), (10.0, 0.0))]);
+        let err = profile_from_sketch(&drawing, ObjectId::new(), SketchPlane::world_xy())
+            .expect("drawing")
+            .profile
+            .expect_err("one line closes nothing");
+        let issue = crate::ProfileIssue::of(&err).expect("offending curve");
+        assert_eq!(issue.curves, [drawing.curves[0].id]);
+        assert_eq!(
+            issue.message(&drawing, Default::default()),
+            "Line 1 end is free. Close the profile."
+        );
+        assert!(err.to_string().contains(&drawing.curves[0].id.to_string()));
         assert_eq!(err.kind(), ErrorKind::Input);
     }
 

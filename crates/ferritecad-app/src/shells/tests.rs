@@ -551,10 +551,7 @@ fn native_edit_shell_repairs_an_unknown_saved_face() {
     unknown.meaning.digest = ferritecad_types::ContentHash::of_bytes(b"unknown opening");
     let mut w = f.saved(unknown, constant(2.));
     let mut ui = Ui::new(&mut w);
-    assert!(text(&ui.settle(&mut w)).contains(&format!(
-        "Extrude · face {:.6}",
-        unknown.meaning.digest.to_string()
-    )));
+    assert!(text(&ui.settle(&mut w)).contains(&"Face of Extrude – missing".to_owned()));
     ui.press(&mut w, "Remove face", false);
     pick(&mut w, &mut ui, f.top);
     let req = request(&mut w, &mut ui, "Apply");

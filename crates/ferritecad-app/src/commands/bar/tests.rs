@@ -13,6 +13,7 @@ fn scene<'a>(path: &'a Path, source: &'a Source) -> Scene<'a> {
         definitions: &[],
         chosen_row: None,
         offers: &[],
+        selection_names: &[],
         described: None,
         solves: &[],
     }

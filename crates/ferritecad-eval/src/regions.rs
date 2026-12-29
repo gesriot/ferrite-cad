@@ -6,7 +6,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use ferritecad_kernel::{
     PlanarPoint as P, Profile, ProfileLoop, ProfileRegion, SegmentGeometry as G, SketchPlane,
 };
-use ferritecad_types::{CadError, Result};
+use ferritecad_types::Result;
 
 use crate::convert::JOIN_TOLERANCE;
 
@@ -39,11 +39,15 @@ pub(crate) fn profile(plane: SketchPlane, loops: Vec<ProfileLoop>) -> Result<Pro
                         }
                     };
                     if intersects {
-                        return Err(CadError::input(format!(
-                            "profile curves {} and {} intersect or touch; \
+                        return Err(crate::ProfileIssue::error(
+                            format!(
+                                "profile curves {} and {} intersect or touch; \
                              check for self-intersections",
-                            first.label, second.label
-                        )));
+                                first.label, second.label
+                            ),
+                            vec![first.label, second.label],
+                            "intersect or touch. Separate the contours.",
+                        ));
                     }
                 }
             }

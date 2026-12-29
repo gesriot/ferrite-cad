@@ -331,3 +331,112 @@ impl crate::sketch::Editor {
         }
     }
 }
+
+/// Form rows can also point at a hidden datum or at just one sketch handle.
+/// Use the accepted presentation, including the solved spline when present.
+pub(crate) fn focus(
+    ctx: &egui::Context,
+    view: &crate::workspace::Scene<'_>,
+    input: &mut crate::ViewportInput,
+    region: PixelRect,
+    snapshot: &ferritecad_viewport::RenderSnapshot,
+    r: Ref,
+    click: bool,
+) -> Result<()> {
+    let Some(source) = view.edit_source else {
+        return Ok(());
+    };
+    let scale = ctx.pixels_per_point();
+    let origin = pos2(region.x() as f32, region.y() as f32) / scale;
+    let clip = Rect::from_min_size(
+        origin,
+        vec2(region.width() as f32, region.height() as f32) / scale,
+    );
+    let painter = ctx
+        .layer_painter(egui::LayerId::background())
+        .with_clip_rect(clip);
+    let sketch = match r {
+        Ref::Plane { object } => {
+            if let Some((_, frame)) = source.datum_planes.iter().find(|(id, _)| *id == object) {
+                let bounds = snapshot.bounds();
+                if click {
+                    let p = frame.origin();
+                    let n = frame.normal();
+                    let mut center = [p.x, p.y, p.z];
+                    let mut radius = 5.;
+                    if let Some((lo, hi)) = bounds {
+                        let mid: [f64; 3] = std::array::from_fn(|i| f64::from(lo[i] + hi[i]) * 0.5);
+                        let d = (p.x - mid[0]) * n.x + (p.y - mid[1]) * n.y + (p.z - mid[2]) * n.z;
+                        center = [mid[0] + n.x * d, mid[1] + n.y * d, mid[2] + n.z * d];
+                        radius = (0..3).map(|i| hi[i] - lo[i]).fold(0., f32::max) * 0.3;
+                    }
+                    input.frame((
+                        center.map(|v| v as f32 - radius),
+                        center.map(|v| v as f32 + radius),
+                    ))?;
+                }
+                Canvas {
+                    camera: input.camera(),
+                    origin,
+                    scale,
+                    painter,
+                    bounds,
+                }
+                .plane(*frame, source.object_name(object), true);
+            }
+            return Ok(());
+        }
+        Ref::Curve { sketch, .. } | Ref::Point { sketch, .. } => sketch,
+        Ref::Model { .. } => return Ok(()),
+    };
+    let Some(drawing) = view.sketches.and_then(|s| s.presentation(source, sketch)) else {
+        return Ok(());
+    };
+    let plane = drawing.plane();
+    for c in drawing.curves() {
+        let points = match r {
+            Ref::Point { point, .. } if point.curve == c.id() => handles(&SketchCurve {
+                id: c.id(),
+                geometry: c.geometry().clone(),
+                construction: c.is_construction(),
+                projection: None,
+            })
+            .into_iter()
+            .filter_map(|(id, p)| (point == id).then_some(p))
+            .collect(),
+            Ref::Curve { curve, .. } if curve == c.id() => c
+                .spline()
+                .map_or_else(|| crate::sketch_mode::trace(c.geometry()), |s| s.polyline()),
+            _ => continue,
+        };
+        if click && !points.is_empty() {
+            let (o, x, y) = (plane.origin(), plane.x_axis(), plane.y_axis());
+            let mut lo = [f32::INFINITY; 3];
+            let mut hi = [f32::NEG_INFINITY; 3];
+            for p in &points {
+                let xyz = [
+                    o.x + x.x * p.x + y.x * p.y,
+                    o.y + x.y * p.x + y.y * p.y,
+                    o.z + x.z * p.x + y.z * p.y,
+                ];
+                for i in 0..3 {
+                    lo[i] = lo[i].min(xyz[i] as f32);
+                    hi[i] = hi[i].max(xyz[i] as f32);
+                }
+            }
+            input.frame((lo, hi))?;
+        }
+        let line: Vec<_> = points
+            .into_iter()
+            .filter_map(|p| screen(input.camera(), plane, p))
+            .map(|[x, y]| origin + vec2(x as f32, y as f32) / scale)
+            .collect();
+        if let [point] = line.as_slice() {
+            painter.circle_filled(*point, 5., ACTIVE);
+        } else {
+            painter.add(Shape::line(line, Stroke::new(3., ACTIVE)));
+        }
+        break;
+    }
+    Ok(())
+}

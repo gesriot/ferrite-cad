@@ -18,15 +18,13 @@ pub(super) struct Plane {
 }
 
 pub(super) fn planes(objects: &[ObjectRecord], built: &[(ObjectId, SketchPlane)]) -> Vec<Plane> {
+    let labels = ferritecad_document::ObjectLabels::new(objects);
     let mut choices: Vec<_> = objects
         .iter()
         .filter(|o| matches!(o.payload, ObjectPayload::DatumPlane(_)))
         .map(|o| Plane {
             id: o.id,
-            name: o
-                .name
-                .clone()
-                .unwrap_or_else(|| format!("Datum plane {}", o.id)),
+            name: labels.get(o.id).to_owned(),
             frame: built.iter().find(|(id, _)| *id == o.id).map(|(_, p)| *p),
             addition: None,
         })

@@ -104,6 +104,7 @@ impl Ui {
                 definitions: &[],
                 chosen_row: None,
                 offers: &[],
+                selection_names: &[],
                 described: None,
                 solves: &[],
             },

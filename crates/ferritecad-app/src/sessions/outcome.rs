@@ -72,7 +72,7 @@ impl<T: AsRef<str>> Outcome<T> {
 
     pub(crate) fn disclosure(&self, ui: &mut egui::Ui) {
         if let Some(details) = &self.details {
-            egui::CollapsingHeader::new("Details")
+            egui::CollapsingHeader::new("Identifiers")
                 .id_salt(("edit refusal", details.as_ref()))
                 .show(ui, |ui| {
                     ui.add(egui::Label::new(details.as_ref()).wrap().selectable(true));

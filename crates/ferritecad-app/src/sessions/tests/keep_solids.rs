@@ -407,9 +407,15 @@ fn native_face_piece_commands_match_cli_repair_history_and_save() {
         );
         let mut scene = picture(&sessions, &mut renderer);
         let source = scene.edit_source.as_ref().expect("source").clone();
-        assert!(source.model_tree.rows.iter().any(|row| row.id.0 == keep
-            && row.note.contains(&missing.id.to_string())
-            && row.note.starts_with("Failed:")));
+        assert!(source.model_tree.rows.iter().any(|row| {
+            row.id.0 == keep
+                && !row.note.contains(&missing.id.to_string())
+                && row.note.contains("– missing")
+                && row
+                    .note
+                    .contains(&source.model_tree.labels.reference(missing))
+                && row.note.starts_with("Failed:")
+        }));
         pick(&mut scene, &mut renderer, slot.other_side);
         commands.update(&scene, &sessions, true);
         let current = sessions.export_path().expect("broken current");
