@@ -231,6 +231,7 @@ fn write(
                     order + 2,
                     Some("Plate"),
                     &ObjectPayload::Body(Body {
+                        material: None,
                         tip_feature: Some(extrude),
                         rollback: None,
                     }),

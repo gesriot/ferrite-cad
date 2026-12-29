@@ -498,3 +498,65 @@ fn cancelling_after_transfer_releases_every_shape_and_returns_no_edit() -> Resul
     assert_eq!(kernel.live_shape_count(), 0);
     Ok(())
 }
+
+#[test]
+fn assigned_material_survives_step_export_import_and_conversion() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    for unit in [
+        ferritecad_types::Unit::Millimeter,
+        ferritecad_types::Unit::Inch,
+    ] {
+        let dir = tempfile::tempdir()?;
+        let p = |s: &str| dir.path().join(s);
+        let mut d = Document::create_with(p("plate.fcad"), unit, ferritecad_types::Unit::Degree)?;
+        let plate = ferritecad_fixtures::result_sets::plate(&mut d)?;
+        d.close()?;
+        let change = EditChange::SetMaterial {
+            object: plate.body,
+            material: Some(Material::new("Steel", 7850.)?),
+        };
+        edit(&p("plate.fcad"), &p("metal.fcad"), &[change], 0);
+        run("export-step", &p("metal.fcad"), &p("out.step"));
+        let step = fs::read_to_string(p("out.step"))?;
+        let powers: Vec<_> = step
+            .lines()
+            .filter(|line| line.contains("DERIVED_UNIT_ELEMENT("))
+            .map(|line| line.split_once(',').expect("unit power").1)
+            .collect();
+        assert_eq!(powers, ["1.);", "-3.);"]);
+        run("import-step", &p("out.step"), &p("import.fcad"));
+        promote(&p("import.fcad"), &p("part.fcad"), 0);
+        for file in ["metal.fcad", "part.fcad"] {
+            let path = p(file);
+            let material = &inspect(&path)["bodies"][0]["material"];
+            assert_eq!(material["name"], "Steel", "{file} {material}");
+            assert!((material["density_kg_m3"].as_f64().expect("density") - 7850.).abs() < 7850e-9);
+            let output = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+                .arg("rebuild")
+                .arg(&path)
+                .args(["--cold", "--json"])
+                .output()?;
+            assert!(output.status.success(), "{output:?}");
+            let json: Value = serde_json::from_slice(&output.stdout).expect("rebuild");
+            let total = &json["result"]["mass"]["total"];
+            let mass = 60. * 40. * 10. * 7850e-9;
+            let near = |actual: &Value, expected: f64| {
+                assert!(
+                    (actual.as_f64().expect("number") - expected).abs() <= 1e-9 * expected,
+                    "{total} vs {expected}"
+                )
+            };
+            near(&total["mass_kg"], mass);
+            for (i, (c, s)) in [(30., 1700.), (20., 3700.), (5., 5200.)]
+                .into_iter()
+                .enumerate()
+            {
+                near(&total["centre_mm"][i], c);
+                near(&total["moments_kg_mm2"][i], mass * s / 12.);
+            }
+        }
+    }
+    Ok(())
+}

@@ -258,6 +258,7 @@ fn empty_sketch_addition_builds_and_its_new_extrusion_refuses() -> TestResult {
         f.body,
         "Part",
         ObjectPayload::Body(Body {
+            material: None,
             tip_feature: None,
             rollback: None,
         }),

@@ -282,6 +282,7 @@ fn write(path: &Path, placement: Transform, sketches: &[Spec<'_>]) {
                         order + 1,
                         Some("Plate"),
                         &ObjectPayload::Body(Body {
+                            material: None,
                             tip_feature: Some(extrude),
                             rollback: None,
                         }),

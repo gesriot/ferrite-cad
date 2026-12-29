@@ -15,6 +15,8 @@
 mod error;
 mod hash;
 mod ids;
+mod material;
+pub use material::Material;
 mod tolerance;
 mod transform;
 mod units;

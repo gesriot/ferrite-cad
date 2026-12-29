@@ -1197,6 +1197,9 @@ pub struct Body {
         deserialize_with = "rollback_id"
     )]
     pub rollback: Option<ObjectId>,
+    /// Uniform density, independent of geometry and the displayed history step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<ferritecad_types::Material>,
 }
 
 fn rollback_id<'de, D: serde::Deserializer<'de>>(
@@ -2913,6 +2916,7 @@ mod tests {
                 constraints: Vec::new(),
             }),
             ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: None,
                 rollback: None,
             }),

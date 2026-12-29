@@ -143,6 +143,11 @@ pub enum EditChange {
         replacement: Box<crate::StepReplacement>,
     },
 
+    /// Assign a uniform material or clear the assignment.
+    SetMaterial {
+        object: ObjectId,
+        material: Option<crate::Material>,
+    },
     /// Change the cutting reference and retained material together.
     SetSplit {
         object: ObjectId,
@@ -743,6 +748,7 @@ impl EditChange {
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
             | Self::SetSplit { .. }
+            | Self::SetMaterial { .. }
             | Self::SetMotion { .. }
             | Self::SetCopySource { .. }
             | Self::SetCombineTools { .. }
@@ -814,6 +820,7 @@ impl EditChange {
             | Self::SetRollback { object, .. }
             | Self::SetExpressionText { object, .. }
             | Self::SetSplit { object, .. }
+            | Self::SetMaterial { object, .. }
             | Self::SetMotion { object, .. }
             | Self::SetCopySource { object, .. }
             | Self::SetCombineTools { object, .. }
@@ -919,6 +926,13 @@ impl EditChange {
                 };
                 saved.plane = *plane;
                 saved.side = *side;
+                return Ok(());
+            }
+            Self::SetMaterial { material, .. } => {
+                let ObjectPayload::Body(body) = payload else {
+                    return Err(CadError::input("Material requires a Body."));
+                };
+                body.material = material.clone();
                 return Ok(());
             }
             Self::SetMotion { motion, .. } => {
@@ -1327,6 +1341,7 @@ impl EditChange {
                 ));
             }
             Self::SetSplit { .. }
+            | Self::SetMaterial { .. }
             | Self::SetMotion { .. }
             | Self::SetCopySource { .. }
             | Self::SetCombineTools { .. }
@@ -1710,6 +1725,7 @@ impl Document {
                             id,
                             &body_name,
                             ObjectPayload::Body(crate::Body {
+                                material: candidate.initial_material(feature)?,
                                 tip_feature: Some(*feature_object),
                                 rollback: None,
                             }),
@@ -1817,6 +1833,7 @@ impl Document {
                         change.apply(&mut object.payload).map_err(cannot_edit)?;
                     }
                     EditChange::SetSplit { .. }
+                    | EditChange::SetMaterial { .. }
                     | EditChange::SetMotion { .. }
                     | EditChange::SetCopySource { .. } => {
                         let object = candidate.edit(id)?;

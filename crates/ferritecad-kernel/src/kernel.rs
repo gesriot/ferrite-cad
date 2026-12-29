@@ -45,6 +45,7 @@ pub fn archive_error_fraction(fresh: f64, restored: f64, scale: f64) -> f64 {
 /// A STEP export node. Assemblies have no shape of their own.
 #[derive(Debug)]
 pub struct StepProduct {
+    pub material: Option<ferritecad_types::Material>,
     /// Native output or a local definition of the remaining assembly.
     pub shape: Option<ShapeHandle>,
     /// Definition name.

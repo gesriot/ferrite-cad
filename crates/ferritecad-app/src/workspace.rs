@@ -645,6 +645,15 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             crate::references::tree(ui, key.0);
         }
         if let Some(source) = scene.edit_source {
+            if let Some(path) = scene.document {
+                sections.sketch.material.draw(
+                    ui,
+                    source,
+                    path,
+                    key.0,
+                    matches!(sections.model_available, Ok(commands::Access::Idle)),
+                );
+            }
             crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
         }

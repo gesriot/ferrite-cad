@@ -193,6 +193,7 @@ fn lines(measured: &Measured) -> String {
             solids,
             cavities,
             cavity_volume,
+            ..
         } => {
             let [x, y, z] = dimensions.map(number);
             format!(

@@ -128,6 +128,7 @@ fn populate(document: &mut Document) -> Result<Plate> {
             3,
             Some("Plate"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(plate.extrude),
                 rollback: None,
             }),
@@ -303,6 +304,7 @@ fn a_failed_edit_leaves_the_document_exactly_as_it_was() {
                 7,
                 Some("Doomed"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: None,
                     rollback: None,
                 }),
@@ -445,6 +447,7 @@ fn a_kind_column_cannot_disagree_with_its_cbor_envelope() {
                 0,
                 None,
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: None,
                     rollback: None,
                 }),
@@ -619,6 +622,7 @@ fn modification_time_advances_only_on_a_successful_edit() {
                 0,
                 None,
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: None,
                     rollback: None,
                 }),
@@ -643,6 +647,7 @@ fn unknown_types_and_corrupt_payloads_refuse_open_without_changing_the_file() {
                     0,
                     None,
                     &ObjectPayload::Body(Body {
+                        material: None,
                         tip_feature: None,
                         rollback: None,
                     }),

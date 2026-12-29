@@ -285,6 +285,7 @@ fn actions_on_a_document_with_both_sweeps_offer_no_separate_numeric_editor() {
         ObjectId::new(),
         "Turned body",
         ObjectPayload::Body(Body {
+            material: None,
             tip_feature: Some(turn),
             rollback: None,
         }),

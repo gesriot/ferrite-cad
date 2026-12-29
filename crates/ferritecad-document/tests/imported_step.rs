@@ -51,12 +51,14 @@ fn scene(session: SessionId) -> Scene {
         schema: "AP242".to_owned(),
         definitions: vec![
             Definition {
+                material: None,
                 shape: ShapeHandle::new(session, 1),
                 name: "Plate".to_owned(),
                 solids: 1,
                 key: "step.product_definition#5".to_owned(),
             },
             Definition {
+                material: None,
                 shape: ShapeHandle::new(session, 2),
                 name: "Bolt".to_owned(),
                 solids: 1,
@@ -1148,6 +1150,7 @@ fn replacing_an_import_with_an_ordinary_object_releases_its_source() {
                 0,
                 Some("Native body"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: None,
                     rollback: None,
                 }),
@@ -1280,6 +1283,7 @@ fn a_missing_reachability_row_blocks_edits_before_gc_can_destroy_the_source() {
                 0,
                 None,
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: None,
                     rollback: None,
                 }),

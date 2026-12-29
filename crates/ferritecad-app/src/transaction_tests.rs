@@ -51,6 +51,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
             | EditChange::SetSplit { .. }
+            | EditChange::SetMaterial { .. }
             | EditChange::SetMotion { .. }
             | EditChange::AddStep { .. }
             | EditChange::ReplaceStep { .. }
@@ -215,6 +216,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetRollback { .. }
             | EditChange::SetExpressionText { .. }
             | EditChange::SetSplit { .. }
+            | EditChange::SetMaterial { .. }
             | EditChange::SetMotion { .. }
             | EditChange::AddStep { .. }
             | EditChange::ReplaceStep { .. }
@@ -355,6 +357,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
                     | EditChange::SetSplit { .. }
+                    | EditChange::SetMaterial { .. }
                     | EditChange::SetMotion { .. }
                     | EditChange::AddStep { .. }
                     | EditChange::ReplaceStep { .. }
@@ -463,6 +466,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetRollback { .. }
                     | EditChange::SetExpressionText { .. }
                     | EditChange::SetSplit { .. }
+                    | EditChange::SetMaterial { .. }
                     | EditChange::SetMotion { .. }
                     | EditChange::AddStep { .. }
                     | EditChange::ReplaceStep { .. }

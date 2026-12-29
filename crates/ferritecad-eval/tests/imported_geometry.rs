@@ -60,6 +60,7 @@ fn one_part(kernel: &mut MockKernel) -> Scene {
         source_unit: "MILLIMETRE".to_owned(),
         schema: "AP214".to_owned(),
         definitions: vec![Definition {
+            material: None,
             shape: solid(kernel),
             name: "Plate".to_owned(),
             solids: 1,

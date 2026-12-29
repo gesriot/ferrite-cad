@@ -371,6 +371,7 @@ fn curve_end_derivations_separate_the_two_corners_of_a_lens() {
                 3,
                 Some("Lens"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(extrude),
                     rollback: None,
                 }),

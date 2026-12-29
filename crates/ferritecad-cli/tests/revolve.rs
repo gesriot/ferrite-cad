@@ -347,6 +347,7 @@ fn write_revolve_document(path: &Path, points: &[[f64; 2]]) -> (ObjectId, Vec<St
             3,
             Some("Body"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(revolve),
                 rollback: None,
             }),

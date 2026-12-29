@@ -1202,6 +1202,7 @@ fn write_annular_fixture(path: &Path) {
             3,
             Some("Body"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),

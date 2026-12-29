@@ -85,6 +85,7 @@ pub use document::{
 };
 pub use edit::{DocumentVersion, ExtrudeEditSource, ParameterConsumer};
 pub use envelope::Envelope;
+pub use ferritecad_types::Material;
 pub use graph::{Dependency, DependencyRole, evaluation_order};
 pub use model::{
     Body, Chamfer, DatumPlane, Draft, EndCondition, Expression, Extrude, Fillet, Helix,

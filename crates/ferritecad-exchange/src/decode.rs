@@ -19,7 +19,7 @@ use ferritecad_types::{CadError, Result};
 use crate::{ColourSource, Definition, Diagnostic, Import, Instance, Scene, Severity, Stage};
 
 const MAGIC: &[u8; 4] = b"FCSI";
-const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 3;
 const NO_PARENT: u32 = u32::MAX;
 
 /// Reads an import result, attaching shapes to `session`.
@@ -90,7 +90,16 @@ pub fn decode(bytes: &[u8], session: SessionId) -> Result<Import> {
                 key = key
             )));
         }
+        let material = match reader.u8("material flag")? {
+            0 => None,
+            1 => Some(ferritecad_types::Material::new(
+                &reader.text("material name")?,
+                reader.finite_f64("material density")?,
+            )?),
+            _ => return Err(malformed("invalid material flag")),
+        };
         definitions.push(Definition {
+            material,
             shape: ShapeHandle::new(session, shape),
             name,
             solids,
@@ -325,6 +334,7 @@ mod tests {
             put_text(&mut bytes, name);
             bytes.extend_from_slice(&1u32.to_le_bytes());
             put_text(&mut bytes, key);
+            bytes.push(0);
         }
 
         bytes.extend_from_slice(&0u32.to_le_bytes());
@@ -351,6 +361,7 @@ mod tests {
         put_text(&mut bytes, "Plate");
         bytes.extend_from_slice(&1u32.to_le_bytes());
         put_text(&mut bytes, "step.product_definition#5");
+        bytes.push(0);
 
         bytes.extend_from_slice(&1u32.to_le_bytes());
         let definition = bytes.len();

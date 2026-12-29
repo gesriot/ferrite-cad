@@ -119,6 +119,7 @@ fn populate(document: &mut Document, height: f64, order: &[usize]) -> Result<Pla
             3,
             Some("Plate"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),
@@ -158,6 +159,7 @@ fn populate(document: &mut Document, height: f64, order: &[usize]) -> Result<Pla
             5,
             Some("Plate2"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(second),
                 rollback: None,
             }),
@@ -488,6 +490,7 @@ fn a_later_failure_keeps_what_the_cache_restored() {
                 3,
                 Some("Plate"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: None,
                     rollback: None,
                 }),

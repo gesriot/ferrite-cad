@@ -1119,6 +1119,8 @@ impl GeometryKernel for OcctKernel {
                 area: props.area,
                 solids: props.solids,
                 cavities: props.cavities,
+                centre: props.centre,
+                moments: props.moments,
                 cavity_volume: props.cavity_volume,
             },
             Some(part) if part.kind() == SubShapeKind::Face => Measurement::Face {

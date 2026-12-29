@@ -322,6 +322,7 @@ pub fn write_plate(path: &Path) -> Result<()> {
             3,
             Some("Plate"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),
@@ -534,6 +535,7 @@ pub fn write_fillet_chain(path: &Path, radius: f64) -> Result<FilletChain> {
             3,
             Some("Plate"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(second),
                 rollback: None,
             }),
@@ -685,6 +687,7 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetRollback { .. }
             | ferritecad_document::EditChange::SetExpressionText { .. }
             | ferritecad_document::EditChange::SetSplit { .. }
+            | ferritecad_document::EditChange::SetMaterial { .. }
             | ferritecad_document::EditChange::SetMotion { .. }
             | ferritecad_document::EditChange::AddStep { .. }
             | ferritecad_document::EditChange::ReplaceStep { .. }
