@@ -646,12 +646,12 @@ fn no_body_disables_existing_body_operations_and_invalid_number_keeps_draft() {
     assert!(w.creates.sketch.sweeps.take_request().is_none());
     assert_eq!(
         w.creates.sketch.sweeps.form.as_ref().expect("form").problem,
-        "invalid input: enter a finite distance in mm"
+        "invalid input: expression at byte 1: unknown parameter 'bad'"
     );
     assert!(
         text(&ui.settle(&mut w))
             .iter()
-            .any(|t| t == "invalid input: enter a finite distance in mm")
+            .any(|t| t == "invalid input: expression at byte 1: unknown parameter 'bad'")
     );
 }
 

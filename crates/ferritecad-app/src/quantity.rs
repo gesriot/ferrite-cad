@@ -61,10 +61,8 @@ fn split_unit(input: &str) -> (&str, &str) {
 // "1/4 in" would otherwise divide a scalar by a length.
 fn literal(input: &str, default: Unit) -> Result<Option<f64>> {
     let (digits, suffix) = split_unit(input);
-    if input.parse::<f64>().is_ok_and(|n| !n.is_finite()) {
-        return Err(CadError::input(format!(
-            "A number must be finite, found {input}."
-        )));
+    if let Ok(n) = input.parse::<f64>() {
+        return Ok(Some(Quantity::new(n, default)?.base_value()));
     }
     let parse = |s: &str| s.trim().parse::<f64>().ok();
     let number = if let Some((a, b)) = digits.split_once('/') {
@@ -126,11 +124,7 @@ impl Inputs {
             }
             return Expression::constant(x);
         }
-        self.parameters
-            .expression(&s, unit.dimension())
-            .map_err(|e| {
-                CadError::input(format!("Enter a finite number, parameter or formula. {e}"))
-            })
+        self.parameters.expression(&s, unit.dimension())
     }
 }
 

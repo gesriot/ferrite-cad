@@ -212,7 +212,10 @@ fn partial_angle_uses_saved_angle_bounds_and_complete_errors() {
     let mut draft = Draft::new(Kind::Revolve, ObjectId::new(), None);
     draft.full_turn = false;
     for (text, error) in [
-        ("bad", "invalid input: Not a number: \"bad\""),
+        (
+            "bad",
+            "invalid input: expression at byte 1: unknown parameter 'bad'",
+        ),
         (
             "0",
             "invalid input: the revolve angle is not positive: a partial revolve turns \
@@ -293,7 +296,7 @@ fn invalid_distance_and_absent_body_refuse_without_creating_a_request() {
     draft.distance = "twelve".into();
     assert_eq!(
         draft.changes(&[]).expect_err("number").to_string(),
-        "invalid input: enter a finite distance in mm"
+        "invalid input: expression at byte 1: unknown parameter 'twelve'"
     );
     draft.distance = "NaN".into();
     assert_eq!(
