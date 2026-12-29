@@ -517,6 +517,7 @@ impl Candidate {
                 if matches!(
                     o.payload,
                     ObjectPayload::Hole(_)
+                        | ObjectPayload::MoveFaces(_)
                         | ObjectPayload::DeleteFaces(_)
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)

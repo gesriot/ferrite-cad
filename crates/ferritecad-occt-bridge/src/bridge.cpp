@@ -123,6 +123,7 @@
 #include <Geom2d_TrimmedCurve.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt2d.hxx>
+#include <BRepOffset_MakeOffset.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
@@ -4416,10 +4417,10 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
   });
 }
 
-// DraftAngle only accepts elementary supports. Its neighbouring faces
+// Draft and face offsets need elementary supports. Their neighbouring faces
 // also take part in recomputing the intersections. Work on a topology copy
 // and keep the source indices for history, even on an unchanged edge.
-static const ShapeRecord &draft_input(const ShapeRecord &source, ShapeRecord &copy) {
+static const ShapeRecord &elementary_input(const ShapeRecord &source, ShapeRecord &copy) {
   std::vector<std::pair<TopoDS_Face, gp_Pln>> planes;
   for (TopExp_Explorer it(source.shape, TopAbs_FACE); it.More(); it.Next()) {
     const auto face = TopoDS::Face(it.Current());
@@ -4439,6 +4440,183 @@ static const ShapeRecord &draft_input(const ShapeRecord &source, ShapeRecord &co
       BRepLib::BuildPCurveForEdgeOnPlane(TopoDS::Edge(e.Current()), face);
   }
   return copy;
+}
+
+// OCCT reports an offset face as Generated. It is still the same support
+// in the history of the part. Keep the one-to-one link for each such face.
+using MovedFaces = std::vector<std::pair<size_t, TopoDS_Face>>;
+
+static bool offset_matches(const TopoDS_Face &face, const TopoDS_Face &next, double distance) {
+  if (distance == 0.) return stationary_face(face, next);
+  const BRepAdaptor_Surface a(face), b(next);
+  if (a.GetType() != b.GetType()) return false;
+  const bool reversed = face.Orientation() == TopAbs_REVERSED;
+  if (a.GetType() == GeomAbs_Plane) {
+    auto plane = a.Plane();
+    const auto normal = plane.Axis().Direction();
+    if (reversed == plane.Direct()) distance = -distance;
+    plane.Translate(gp_Vec(normal) * distance);
+    return plane.Axis().IsParallel(b.Plane().Axis(), 1.e-12) &&
+           plane.Distance(b.Plane().Location()) <= 1.e-7;
+  }
+  if (a.GetType() == GeomAbs_Cylinder) {
+    const auto p = a.Cylinder(), q = b.Cylinder();
+    if (reversed == p.Direct()) distance = -distance;
+    return p.Axis().IsParallel(q.Axis(), 1.e-12) &&
+           gp_Lin(p.Axis()).Distance(q.Location()) +
+               std::abs(p.Radius() + distance - q.Radius()) <= 1.e-7;
+  }
+  return false;
+}
+
+static bool move_supports(const ShapeRecord &input, const TopTools_IndexedMapOfShape &selected,
+                          double distance, ShapeRecord &result, MovedFaces &links,
+                          uint64_t &problem, const Handle(CancelIndicator) &indicator) {
+  // Passing a compound from a cut directly to MakeOffset can produce
+  // a shell even for one solid. Offset each member as a solid instead.
+  TopTools_IndexedMapOfShape solids;
+  TopExp::MapShapes(input.shape, TopAbs_SOLID, solids);
+  if (solids.IsEmpty()) return false;
+  BRep_Builder assemble;
+  TopoDS_Compound members;
+  assemble.MakeCompound(members);
+  std::vector<TopoDS_Shape> images = input.sub_shapes;
+  for (const auto &solid : solids) {
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(solid, TopAbs_FACE, faces);
+    TopoDS_Shape member = solid;
+    if (std::any_of(faces.begin(), faces.end(),
+                    [&](const auto &face) { return selected.Contains(face); })) {
+      BRepOffset_MakeOffset offset;
+      offset.Initialize(solid, 0., 1.e-7, BRepOffset_Skin, false, false, GeomAbs_Intersection);
+      for (const auto &face : faces)
+        if (selected.Contains(face)) offset.SetOffsetOnFace(TopoDS::Face(face), distance);
+      offset.MakeOffsetShape(indicator->Start());
+      if (!offset.IsDone() || offset.Shape().IsNull()) return false;
+      member = offset.Shape();
+      for (const auto &face : faces) {
+        const int index = input.sub_shape_ids.FindIndex(face);
+        if (!index) return false;
+        const auto &generated = offset.Generated(face);
+        if (generated.Size() == 1) images[index - 1] = generated.First();
+      }
+    }
+    if (solids.Extent() == 1) result.replace_shape(member);
+    else assemble.Add(members, member);
+  }
+  if (result.shape.IsNull()) result.replace_shape(members);
+  naming_inventory(result);
+  TopTools_IndexedMapOfShape output, seen;
+  TopExp::MapShapes(result.shape, TopAbs_FACE, output);
+  for (size_t i = 0; i < input.sub_shapes.size(); ++i) {
+    const auto &sub = input.sub_shapes[i];
+    if (sub.ShapeType() != TopAbs_FACE) continue;
+    const auto &face = TopoDS::Face(sub);
+    const auto &next = images[i];
+    const int index = output.FindIndex(next);
+    if (!index || seen.Contains(next) ||
+        !offset_matches(face, TopoDS::Face(output(index)), selected.Contains(face) ? distance : 0.)) {
+      problem = i;
+      return false;
+    }
+    seen.Add(next);
+    links.emplace_back(i, TopoDS::Face(output(index)));
+  }
+  return seen.Extent() == output.Extent();
+}
+
+FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,
+                                const uint64_t *faces, size_t count, double distance,
+                                FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape,
+                                double *out_removed_volume, uint64_t *out_problem_face,
+                                FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !faces || !count || !out_shape || !out_removed_volume || !out_problem_face ||
+        !std::isfinite(distance) || distance == 0.) {
+      write_error(out_error, "invalid face offset input");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    *out_problem_face = UINT64_MAX;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) {
+      write_error(out_error, "the input shape was released or never existed");
+      return FC_OCCT_UNKNOWN_HANDLE;
+    }
+    ShapeRecord &source = found->second;
+    naming_inventory(source);
+    ShapeRecord copy;
+    const auto &input = elementary_input(source, copy);
+    TopTools_IndexedMapOfShape selected;
+    for (size_t i = 0; i < count; ++i) {
+      const auto index = faces[i];
+      if (index >= input.sub_shapes.size() || input.sub_shapes[index].ShapeType() != TopAbs_FACE) {
+        write_error(out_error, "select faces of the input shape");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      const auto &face = TopoDS::Face(input.sub_shapes[index]);
+      const auto type = BRepAdaptor_Surface(face).GetType();
+      if (type != GeomAbs_Plane && type != GeomAbs_Cylinder) {
+        *out_problem_face = index;
+        write_error(out_error, "select a plane or a cylinder");
+        return FC_OCCT_KERNEL;
+      }
+      selected.Add(face);
+    }
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    ShapeRecord result;
+    MovedFaces links;
+    FaceNeighbours adjacent;
+    TopExp::MapShapesAndUniqueAncestors(input.shape, TopAbs_EDGE, TopAbs_FACE, adjacent);
+    const auto tangent = tangent_neighbours(adjacent, selected);
+    if (!tangent.IsEmpty()) {
+      *out_problem_face = input.sub_shape_ids.FindIndex(tangent(1)) - 1;
+      write_error(out_error, "the adjoining face is tangent");
+      return FC_OCCT_KERNEL;
+    }
+    // MakeOffset intersects the entire shell, including unchanged trims.
+    // Rebuilding a spline intersection on a STEP part can fault in OCCT
+    // while reconstructing its 3D curve. Reject it before entering the builder.
+    for (int i = 1; i <= adjacent.Extent(); ++i) {
+      const auto &edge = TopoDS::Edge(adjacent.FindKey(i));
+      const auto &uses = adjacent.FindFromIndex(i);
+      // A periodic seam can be stored as a spline but joins no two faces.
+      if (uses.Size() < 2 || BRep_Tool::Degenerated(edge)) continue;
+      const auto type = BRepAdaptor_Curve(edge).GetType();
+      if (type != GeomAbs_BSplineCurve && type != GeomAbs_BezierCurve) continue;
+      *out_problem_face = input.sub_shape_ids.FindIndex(uses.First()) - 1;
+      write_error(out_error, "cannot safely rebuild a spline intersection");
+      return FC_OCCT_KERNEL;
+    }
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    if (!move_supports(input, selected, distance, result, links, *out_problem_face, indicator)) {
+      write_error(out_error, "the offset cannot keep the neighbouring surfaces in place");
+      return FC_OCCT_KERNEL;
+    }
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!direct_body(source.shape, result.shape)) {
+      write_error(out_error, "the offset would cross another wall or change the solid structure");
+      return FC_OCCT_KERNEL;
+    }
+    if (checked_result(result, "face offset", true, out_error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
+    const double removed = input_volume(source, session->input_integral) - result.properties->volume;
+    if (!(removed * distance < 0.)) {
+      write_error(out_error, "the volume changed in the wrong direction");
+      return FC_OCCT_KERNEL;
+    }
+    prepare_result(result, {input.shape}, [&] {
+      for (const auto &[index, face] : links) naming_link(result, shape, index, 0, 1, face);
+      for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+        const auto &sub = source.sub_shapes[i];
+        if (sub.ShapeType() != TopAbs_FACE) naming_deleted(result, shape, i, naming_kind(sub));
+      }
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    *out_removed_volume = removed;
+    return FC_OCCT_OK;
+  });
 }
 
 FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
@@ -4466,7 +4644,7 @@ FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,
     const gp_Pln neutral(origin, normal);
     const gp_Dir pull = reversed ? normal.Reversed() : normal;
     ShapeRecord copy;
-    const auto &input = draft_input(source, copy);
+    const auto &input = elementary_input(source, copy);
     BRepOffsetAPI_DraftAngle maker(input.shape);
     auto failure = [&]() {
       const auto &problem = maker.ProblematicShape();

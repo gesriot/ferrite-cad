@@ -725,6 +725,20 @@ unsafe extern "C" {
         out_removed_volume: *mut f64,
         out_error: *mut RawError,
     ) -> i32;
+    fn fc_occt_move_faces(
+        session: *mut RawSession,
+        shape: u64,
+        faces: *const u64,
+        count: usize,
+        distance: f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_removed_volume: *mut f64,
+        out_problem_face: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
     fn fc_occt_draft(
         session: *mut RawSession,
         shape: u64,
@@ -2233,6 +2247,57 @@ impl Session {
         Ok((out, removed))
     }
 
+    pub(crate) fn move_faces(
+        &mut self,
+        shape: u64,
+        request: &ferritecad_kernel::MoveFacesRequest<'_>,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        use ferritecad_kernel::{SubShapeHandle, SubShapeKind};
+        let mut faces = Vec::with_capacity(request.faces.len());
+        for face in request.faces {
+            if face.shape() != request.target || face.kind() != SubShapeKind::Face {
+                return Err(CadError::input("select faces of the same result"));
+            }
+            faces.push(face.index());
+        }
+        let mut out = 0;
+        let mut removed = 0.;
+        let mut problem = u64::MAX;
+        let mut error = RawError::empty();
+        // SAFETY: the face slice, cancellation token and outputs
+        // live for the whole synchronous call.
+        let status = unsafe {
+            fc_occt_move_faces(
+                self.raw,
+                shape,
+                faces.as_ptr(),
+                faces.len(),
+                request.distance_mm,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut problem,
+                &mut error,
+            )
+        };
+        let action = if status == STATUS_OK || problem == u64::MAX {
+            None
+        } else {
+            let face = SubShapeHandle::new(request.target, SubShapeKind::Face, problem);
+            (request.face_name)(face).map(|name| format!("cannot move past {name}"))
+        };
+        interpret(
+            status,
+            &error,
+            action
+                .as_deref()
+                .unwrap_or("cannot move the selected faces"),
+        )?;
+        Ok((out, removed))
+    }
+
     pub(crate) fn draft(
         &mut self,
         shape: u64,
@@ -2271,7 +2336,7 @@ impl Session {
                 &mut error,
             )
         };
-        let action = if problem == u64::MAX {
+        let action = if status == STATUS_OK || problem == u64::MAX {
             None
         } else {
             let face = SubShapeHandle::new(request.target, SubShapeKind::Face, problem);

@@ -643,6 +643,14 @@ fn check_semantic_references(
             edges,
             report,
         ),
+        ObjectPayload::MoveFaces(edit) => check_sweep_predecessor(
+            object,
+            crate::SolidOperation::Cut,
+            Some(edit.previous),
+            by_id,
+            edges,
+            report,
+        ),
         ObjectPayload::Shell(shell) => check_sweep_predecessor(
             object,
             crate::SolidOperation::Cut,
@@ -788,6 +796,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::CopyBody(_)
             | ObjectPayload::Combine(_)
             | ObjectPayload::Pattern(_)
+            | ObjectPayload::MoveFaces(_)
             | ObjectPayload::DeleteFaces(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)
@@ -861,6 +870,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::CopyBody(_)
             | ObjectPayload::Combine(_)
             | ObjectPayload::Pattern(_)
+            | ObjectPayload::MoveFaces(_)
             | ObjectPayload::DeleteFaces(_)
             | ObjectPayload::Draft(_)
             | ObjectPayload::Shell(_)

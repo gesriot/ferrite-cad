@@ -119,6 +119,8 @@ pub enum NamingOperation {
     Hole,
     /// Removal of named faces by extending their neighbours.
     DeleteFaces,
+    /// An offset along the material normal of each selected face.
+    MoveFaces,
     /// Tapered faces about a neutral plane.
     Draft,
     /// A solid through ordered sketch sections.
@@ -154,6 +156,7 @@ impl NamingOperation {
             Self::Move => 15,
             Self::Split => 16,
             Self::DeleteFaces => 17,
+            Self::MoveFaces => 18,
         }
     }
 
@@ -178,6 +181,7 @@ impl NamingOperation {
             Self::Move,
             Self::Split,
             Self::DeleteFaces,
+            Self::MoveFaces,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

@@ -78,6 +78,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
             "helices":crate::json::helix_rows(&document,&objects),
             "lofts":crate::json::loft_rows(&objects),
             "shells":crate::json::shell_rows(&document,&objects),
+            "move_faces":crate::json::offset_face_rows(&objects),
             "delete_faces":crate::json::deletion_rows(&objects),
             "drafts":crate::json::draft_rows(&document,&objects),
         }))
@@ -329,6 +330,9 @@ fn report(
             ObjectPayload::Loft(loft) => line.push_str(&crate::render::loft_detail(loft)),
             ObjectPayload::DeleteFaces(d) => {
                 line.push_str(&crate::render::face_count(d.faces.len()))
+            }
+            ObjectPayload::MoveFaces(d) => {
+                line.push_str(&crate::render::motion_detail(d, document.meta()))
             }
             ObjectPayload::Draft(d) => {
                 line.push_str(&crate::render::draft_detail(d, document.meta()));

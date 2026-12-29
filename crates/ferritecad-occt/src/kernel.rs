@@ -1246,6 +1246,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Sweep) => "Sweep",
             Some(NamingOperation::Helix) => "Helix",
             Some(NamingOperation::DeleteFaces) => "Delete faces",
+            Some(NamingOperation::MoveFaces) => "Move faces",
             Some(NamingOperation::Draft) => "Draft",
             None => "restored operation",
         };
@@ -1375,6 +1376,29 @@ impl GeometryKernel for OcctKernel {
         }
         self.naming_operations
             .insert(shape, ferritecad_kernel::NamingOperation::DeleteFaces);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
+    fn move_faces(
+        &mut self,
+        request: &ferritecad_kernel::MoveFacesRequest<'_>,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target)?;
+        context.progress().report(0.0);
+        let (raw, removed_volume) = self.session.move_faces(target, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.0);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::MoveFaces);
         Ok(OperationResult {
             shape,
             removed_volume,

@@ -265,6 +265,7 @@ fn describe(
         ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
         ObjectPayload::DeleteFaces(d) => face_count(d.faces.len()),
+        ObjectPayload::MoveFaces(d) => motion_detail(d, meta),
         ObjectPayload::Draft(d) => draft_detail(d, meta),
         ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
         ObjectPayload::Pattern(p) => {
@@ -447,6 +448,20 @@ pub(super) fn loft_detail(loft: &ferritecad_document::Loft) -> String {
 pub(super) fn face_count(count: usize) -> String {
     let suffix = if count == 1 { "" } else { "s" };
     format!("{count} face reference{suffix}")
+}
+
+pub(super) fn motion_detail(
+    m: &ferritecad_document::MoveFaces,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let unit = meta.display_length_unit;
+    format!(
+        "{}, offset {} {} ({})",
+        face_count(m.faces.len()),
+        crate::json::display_value(m.distance_mm.value(), unit),
+        unit.symbol(),
+        m.distance_mm.source
+    )
 }
 
 pub(super) fn draft_detail(
