@@ -4247,6 +4247,77 @@ static bool direct_body(const TopoDS_Shape &input, const TopoDS_Shape &output) {
   return BRepAlgoAPI_Check(output, false, true).IsValid();
 }
 
+// Some STEP imports have no continuity flags. Test the two surface
+// normals along the shared trim instead of relying on those flags.
+static gp_Vec face_normal_at(const TopoDS_Face &face, const TopoDS_Edge &edge, double fraction) {
+  double first, last;
+  const auto curve = BRep_Tool::CurveOnSurface(edge, face, first, last);
+  if (curve.IsNull()) return {};
+  const auto uv = curve->Value(first + (last - first) * fraction);
+  gp_Pnt point;
+  gp_Vec u, v;
+  BRepAdaptor_Surface(face).D1(uv.X(), uv.Y(), point, u, v);
+  return u.Crossed(v);
+}
+
+static bool tangent_edge(const TopoDS_Face &left, const TopoDS_Face &right,
+                         const TopoDS_Edge &edge) {
+  if (BRep_Tool::Degenerated(edge)) return false;
+  for (double t : {0.25, 0.5, 0.75}) {
+    const auto a = face_normal_at(left, edge, t);
+    const auto b = face_normal_at(right, edge, t);
+    if (a.SquareMagnitude() == 0. || b.SquareMagnitude() == 0. || !a.IsParallel(b, 1.e-7))
+      return false;
+  }
+  return true;
+}
+
+using FaceNeighbours = TopTools_IndexedDataMapOfShapeListOfShape;
+
+static TopTools_IndexedMapOfShape tangent_neighbours(const FaceNeighbours &adjacent,
+                                                     const TopTools_IndexedMapOfShape &faces) {
+  TopTools_IndexedMapOfShape neighbours;
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    const auto &face = TopoDS::Face(faces(i));
+    for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+      const auto &edge = TopoDS::Edge(it.Current());
+      for (const auto &other : adjacent.FindFromKey(edge)) {
+        if (!faces.Contains(other) && tangent_edge(face, TopoDS::Face(other), edge))
+          neighbours.Add(other);
+      }
+    }
+  }
+  return neighbours;
+}
+
+// Extending a closed band of mutually tangent spline patches across
+// its end cap can strand FillGap in an edge/surface intersection. The
+// band has no sharp continuation to witness a repair. Keep the cap.
+static bool spline_band_end(const TopoDS_Face &face, const FaceNeighbours &adjacent,
+                            const TopTools_IndexedMapOfShape &selected) {
+  if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) return false;
+  TopTools_IndexedMapOfShape band;
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    for (const auto &other : adjacent.FindFromKey(it.Current())) {
+      if (other.IsSame(face)) continue;
+      if (selected.Contains(other) ||
+          BRepAdaptor_Surface(TopoDS::Face(other)).GetType() != GeomAbs_BSplineSurface)
+        return false;
+      band.Add(other);
+    }
+  }
+  if (band.IsEmpty()) return false;
+  for (const auto &patch : band) {
+    TopTools_IndexedMapOfShape one;
+    one.Add(patch);
+    int joined = 0;
+    for (const auto &other : tangent_neighbours(adjacent, one))
+      if (band.Contains(other)) ++joined;
+    if (joined < 2) return false;
+  }
+  return true;
+}
+
 FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
                                   const uint64_t *faces, size_t count, FcOcctCancelFn cancel,
                                   void *cancel_context, uint64_t *out_shape,
@@ -4277,6 +4348,14 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
       maker.AddFaceToRemove(face);
     }
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    FaceNeighbours adjacent;
+    TopExp::MapShapesAndUniqueAncestors(source.shape, TopAbs_EDGE, TopAbs_FACE, adjacent);
+    for (const auto &face : selected) {
+      if (spline_band_end(TopoDS::Face(face), adjacent, selected)) {
+        write_error(out_error, "cannot close a smooth band of spline surfaces");
+        return FC_OCCT_KERNEL;
+      }
+    }
     Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
     maker.Build(indicator->Start());
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;

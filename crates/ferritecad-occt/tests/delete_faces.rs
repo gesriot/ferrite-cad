@@ -151,3 +151,57 @@ fn the_archive_restores_the_original_names_after_filling_a_countersink() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn the_end_of_a_smooth_spline_band_refuses_before_extending_the_sides() -> Result<()> {
+    use ferritecad_kernel::{GeometryKernel, OperationContext};
+    if !native() {
+        return Ok(());
+    }
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/step/interoperability/c3d-ap203-complex-assembly.stp");
+    let mut kernel = OcctKernel::new()?;
+    let imported = kernel.import_step(&std::fs::read(file)?)?;
+    let scene = imported.scene().expect("assembly");
+    let mut ends = 0;
+    for shape in scene.shapes() {
+        let topology = kernel.shape_topology(shape)?;
+        if topology.entities(Kind::Face).count() != 6 {
+            continue;
+        }
+        let planes: Vec<_> = topology
+            .entities(Kind::Face)
+            .filter_map(|face| {
+                kernel
+                    .face_plane(face)
+                    .ok()
+                    .map(|(_, _, area)| (face, area))
+            })
+            .collect();
+        if planes.len() != 2
+            || planes
+                .iter()
+                .any(|(_, a)| (a - std::f64::consts::PI).abs() > 0.001)
+        {
+            continue;
+        }
+        for (face, _) in planes {
+            let error = kernel
+                .delete_faces(shape, &[face], &OperationContext::default())
+                .expect_err("no continuation to an intersection");
+            assert_eq!(
+                error.to_string(),
+                concat!(
+                    "geometry kernel failure: deleting faces: ",
+                    "cannot close a smooth band of spline surfaces"
+                )
+            );
+            ends += 1;
+        }
+    }
+    for shape in scene.shapes() {
+        kernel.release(shape);
+    }
+    assert_eq!(ends, 2);
+    Ok(())
+}
