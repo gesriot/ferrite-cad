@@ -124,9 +124,9 @@ fn a_tangent_neighbour_cannot_silently_change_radius() -> Result<()> {
     }
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("round.fcad");
-    let out = dir.path().join("refused.fcad");
+    let out = dir.path().join("moved.fcad");
     let wall = plate(&path, "round")?;
-    let error = &edit(
+    edit(
         &path,
         &out,
         &[append(
@@ -136,13 +136,24 @@ fn a_tangent_neighbour_cannot_silently_change_radius() -> Result<()> {
                 distance_mm: number(2.),
             },
         )],
+        0,
+    );
+    check(&out, 24800. - (4. - std::f64::consts::PI) * 10.)?;
+    let error = edit(
+        &out,
+        &dir.path().join("bad.fcad"),
+        &[EditChange::constant(
+            id(20),
+            ExpressionSlot::MoveFacesDistance,
+            -59.,
+        )?],
         2,
-    )["error"];
+    );
     assert_eq!(
-        error["message"],
+        error["error"]["message"],
         concat!(
-            "Move faces (offset 2 mm): cannot move past Face of Fillet from Edge of ",
-            "Extrude · Line 1 and Line 2: the adjoining face is tangent."
+            "Move faces (offset -59 mm): cannot move past Face of Fillet from Edge of ",
+            "Extrude · Line 1 and Line 2: cannot keep the radius and both tangencies."
         )
     );
     Ok(())
@@ -150,6 +161,15 @@ fn a_tangent_neighbour_cannot_silently_change_radius() -> Result<()> {
 
 #[test]
 fn positive_material_offset_shrinks_a_step_bore() -> Result<()> {
+    step_offset("through", 1., 24000. - 40. * std::f64::consts::PI)
+}
+
+#[test]
+fn the_same_round_rolls_after_step_has_discarded_the_fillet_operation() -> Result<()> {
+    step_offset("round", 2., 24800. - (4. - std::f64::consts::PI) * 10.)
+}
+
+fn step_offset(case: &str, distance: f64, expected: f64) -> Result<()> {
     use ferritecad_kernel::FaceSurface;
     if !native() {
         return Ok(());
@@ -159,7 +179,7 @@ fn positive_material_offset_shrinks_a_step_bore() -> Result<()> {
     let step = path.with_extension("step");
     let target = dir.path().join("supplier.fcad");
     let output = dir.path().join("offset.fcad");
-    plate(&path, "through")?;
+    plate(&path, case)?;
     assert!(
         std::process::Command::new(env!("CARGO_BIN_EXE_ferritecad"))
             .arg("export-step")
@@ -193,8 +213,14 @@ fn positive_material_offset_shrinks_a_step_bore() -> Result<()> {
     let h = b.topology().features[&at]
         .topology
         .entities(Kind::Face)
-        .find(|f| matches!(k.face_surface(*f), Ok(FaceSurface::Cylinder { .. })))
-        .expect("STEP bore");
+        .find(|f| {
+            if case == "through" {
+                matches!(k.face_surface(*f), Ok(FaceSurface::Cylinder { .. }))
+            } else {
+                k.face_plane(*f).is_ok_and(|(_, n, _)| n[0] > 0.99)
+            }
+        })
+        .expect("STEP wall");
     let wall = reference(&b, at, h);
     b.release_all(&mut k);
     d.close()?;
@@ -207,13 +233,13 @@ fn positive_material_offset_shrinks_a_step_bore() -> Result<()> {
             name: None,
             feature: FeatureAddition::MoveFaces {
                 faces: vec![wall],
-                distance_mm: number(1.),
+                distance_mm: number(distance),
             },
         }],
         0,
     );
 
-    check(&output, 24000. - 40. * std::f64::consts::PI)
+    check(&output, expected)
 }
 
 #[test]
@@ -255,4 +281,66 @@ fn a_zero_move_cannot_replace_the_saved_distance() -> Result<()> {
         )
     );
     check(&out, 24800.)
+}
+
+#[test]
+fn a_semicircular_slot_end_is_not_a_round_between_intersecting_planes() -> Result<()> {
+    use ferritecad_types::StableEntityId;
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("slot.fcad");
+    let mut k = OcctKernel::new()?;
+    let (mut doc, at) = part(&path, &mut k, "plate")?;
+    let arc = StableEntityId::from_bytes(id(51).to_bytes())?;
+    doc.write_changes(&[
+        EditChange::RemoveCurve {
+            sketch: id(4),
+            curve: arc,
+        },
+        EditChange::AddCurve {
+            sketch: id(4),
+            curve: SketchCurve {
+                projection: None,
+                id: arc,
+                construction: false,
+                geometry: SketchGeometry::Arc {
+                    center: Point2::new(60., 20.)?,
+                    radius: 20.,
+                    start_angle: -std::f64::consts::FRAC_PI_2,
+                    end_angle: std::f64::consts::FRAC_PI_2,
+                },
+            },
+        },
+    ])?;
+    let b = build(&doc, &mut k)?;
+    let h = b.topology().features[&at]
+        .topology
+        .entities(Kind::Face)
+        .find(|f| k.face_plane(*f).is_ok_and(|(_, n, _)| n[1] > 0.99))
+        .expect("side");
+    let wall = reference(&b, at, h);
+    b.release_all(&mut k);
+    doc.close()?;
+    let err = edit(
+        &path,
+        &dir.path().join("bad.fcad"),
+        &[append(
+            20,
+            FeatureAddition::MoveFaces {
+                faces: vec![wall],
+                distance_mm: number(2.),
+            },
+        )],
+        2,
+    );
+    assert_eq!(
+        err["error"]["message"],
+        concat!(
+            "Move faces (offset 2 mm): cannot move past Side of Extrude from Arc 1: ",
+            "the parallel walls cannot meet at an edge."
+        )
+    );
+    Ok(())
 }

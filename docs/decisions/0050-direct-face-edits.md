@@ -37,8 +37,19 @@ the selection. Its supports must meet along an edge when the round is
 removed. A slot end between parallel walls fails this test. Roll the round
 along the stationary support, keeping its name, both tangencies and its
 radius within 1e-7 mm. Refuse variable radii, loss of a support or lack of
-room. Until rolling is available, refuse these tangent moves. Implementing
-rolling needs no change to the stored request.
+room. The stored request is the same with or without a round.
+
+For two planar supports, remove the round, offset the sharp solid and
+rebuild the round at their common edge. Include connected mitres and
+the spherical corner between three rounds. Each pair of supports must
+recover a unique edge. That edge identifies the replacement cylinder.
+The three incident rounds identify a corner. Verify all supports again
+after rounding, including the radius and both contacts of every round.
+
+On the plate above, moving the side 2 mm in either direction with
+the 2 mm corner radius preserved changes the volume by 800 mm³.
+The perpendicular support stays in place. The same construction works
+after a STEP round trip without any record of a fillet operation.
 
 Keep the identity of surviving faces through the modification history.
 Check solid and cavity counts, orientation and validity before publishing

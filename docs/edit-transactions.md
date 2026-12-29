@@ -295,13 +295,19 @@ deepen a pocket or widen a bore. A formula such as `{"expression":"2 * allowance
 can refer to a length parameter.
 
 Each face moves along its own outward normal. Sloping neighbours keep
-their slope. A wall must stop short of the opposite wall. The edit also
-fails if it would move an unselected surface, including a tangent round.
+their slope. A wall must stop short of the opposite wall. Replace the
+full selection with `set_faces` or change the distance with `set_expression`
+on the `move_faces_distance` slot.
+
+A constant-radius round between two planes can follow the moving face
+while staying tangent to both planes. The other plane stays in place.
+For example, move the side of a rounded plate out by 2 mm to widen it
+and keep the same corner radius. The edit fails if the round runs out
+of room, has a changing radius or ends a slot between parallel walls.
+
 The builder recomputes intersections throughout the part. A spline edge
 between two faces makes that step unsafe, even away from the selection.
 A periodic seam on one face is allowed.
-Replace the full selection with `set_faces` or change the distance with
-`set_expression` on the `move_faces_distance` slot.
 
 ## Rename an object
 
