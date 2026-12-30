@@ -120,6 +120,8 @@ impl Inference {
                     | Tool::ThreePointArc
                     | Tool::CenterArc
                     | Tool::Rectangle
+                    | Tool::CenterRectangle
+                    | Tool::ThreePointRectangle
             )
         {
             self.cue.disabled = true;
@@ -140,15 +142,17 @@ impl Inference {
             _ => None,
         };
         let mut p = point;
-        if matches!(d.pending, Some(Pending::Circle(_) | Pending::Rectangle(_)))
-            || (d.tool == Tool::ThreePointArc
-                && matches!(
-                    d.pending,
-                    Some(Pending::Arc {
-                        second: Some(_),
-                        ..
-                    })
-                ))
+        if matches!(
+            d.pending,
+            Some(Pending::Circle(_) | Pending::Rectangle(_) | Pending::RectangleEdge { .. })
+        ) || (d.tool == Tool::ThreePointArc
+            && matches!(
+                d.pending,
+                Some(Pending::Arc {
+                    second: Some(_),
+                    ..
+                })
+            ))
         {
             return p;
         }
@@ -306,6 +310,8 @@ impl Inference {
                 | Tool::ThreePointArc
                 | Tool::CenterArc
                 | Tool::Rectangle
+                | Tool::CenterRectangle
+                | Tool::ThreePointRectangle
         ) || !ferritecad_eval::solver_available()
         {
             d.click(p);
@@ -319,7 +325,10 @@ impl Inference {
         }
         let (first, second, cue) = (self.first, self.second, self.cue);
         if d.tool != Tool::Point
-            && (d.pending.is_none() || matches!(d.pending, Some(Pending::Arc { second: None, .. })))
+            && ((d.tool == Tool::ThreePointRectangle
+                && matches!(d.pending, Some(Pending::Rectangle(_))))
+                || d.pending.is_none()
+                || matches!(d.pending, Some(Pending::Arc { second: None, .. })))
         {
             d.click(p);
         } else if d.defer(d.state.curves.len() + 4, d.state.constraints.len() + 5) {
@@ -354,7 +363,12 @@ fn place(d: &mut Draft, p: Point2, first: Option<Hit>, second: Option<Hit>, cue:
             Tool::Point => S::At,
             _ => S::Start,
         };
-        propose(d, hit.rule(P::new(id, selector)));
+        let at = if d.tool == Tool::CenterRectangle {
+            P::new(d.state.curves.last().expect("center").id, S::At)
+        } else {
+            P::new(id, selector)
+        };
+        propose(d, hit.rule(at));
     }
     if d.tool == Tool::CenterArc
         && let Some(hit) = second
