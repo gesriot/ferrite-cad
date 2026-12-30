@@ -311,6 +311,10 @@ enum AppEvent {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::FbxExport>>,
     },
+    DxfExported {
+        generation: exports::ExportGeneration,
+        result: Result<ferritecad_jobs::DxfExport>,
+    },
     StepExported {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::StepExport>>,
@@ -539,6 +543,16 @@ fn spawner(
                             replace,
                             &context,
                         )),
+                    },
+                    exports::ModelFormat::Dxf(source) => AppEvent::DxfExported {
+                        generation,
+                        result: exports::run_dxf_export(
+                            &document,
+                            &destination,
+                            replace,
+                            source,
+                            &context,
+                        ),
                     },
                     exports::ModelFormat::Step => AppEvent::StepExported {
                         generation,
@@ -3000,6 +3014,12 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
+            AppEvent::DxfExported { generation, result } => {
+                exports::finish_dxf_export(&mut self.exports, &mut self.input, generation, result);
+                if self.input.take_redraw() {
+                    self.request_frame_now(event_loop);
+                }
+            }
             AppEvent::StepExported { generation, result } => {
                 exports::finish_step_export(
                     &mut self.exports,
@@ -3247,6 +3267,35 @@ impl ApplicationHandler<AppEvent> for App {
                     &self.sessions,
                     &self.input,
                 );
+                let mut contours = Vec::new();
+                if let Some(source) = &live.scene.edit_source
+                    && self
+                        .sessions
+                        .export_source()
+                        .is_some_and(|s| s.version() == source.version)
+                {
+                    if let Selection::Face(face) = &live.scene.selection
+                        && let [name] = face.meanings()
+                    {
+                        contours.push((
+                            "Selected face".to_owned(),
+                            ferritecad_jobs::DxfSource::Face {
+                                feature: name.feature,
+                                digest: name.digest,
+                            },
+                        ));
+                    }
+                    for &id in &source.built_sketches {
+                        contours.push((
+                            source.object_name(id).to_owned(),
+                            ferritecad_jobs::DxfSource::Sketch(id),
+                        ));
+                    }
+                }
+                let dxf_sources = contours
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>();
                 let activity = Activity {
                     line: &line,
                     progress: self.loads.status().fraction(),
@@ -3257,6 +3306,7 @@ impl ApplicationHandler<AppEvent> for App {
                         && !self.creates.busy()
                         && !self.sessions.busy()
                         && !self.exports.configuring_stl(),
+                    dxf_sources: &dxf_sources,
                     can_export_stl: can_export_stl(&live.scene)
                         && !self.creates.busy()
                         && !self.sessions.busy()
@@ -3797,6 +3847,10 @@ impl ApplicationHandler<AppEvent> for App {
                             self.ask_where_to_export(exports::ModelFormat::Fbx);
                         } else if chosen.export_step {
                             self.ask_where_to_export(exports::ModelFormat::Step);
+                        } else if let Some(index) = chosen.export_dxf
+                            && let Some((_, source)) = contours.get(index)
+                        {
+                            self.ask_where_to_export(exports::ModelFormat::Dxf(*source));
                         }
                         match chosen.stl {
                             ferritecad_ui::StlChoice::Begin => self.begin_stl(),

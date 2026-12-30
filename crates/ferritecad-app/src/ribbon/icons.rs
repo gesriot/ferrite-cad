@@ -13,6 +13,7 @@ pub(crate) enum Icon {
     Step,
     Fbx,
     Stl,
+    Dxf,
     Sketch,
     Edit,
     Plane,
@@ -219,13 +220,14 @@ impl Icon {
                 }
             }
             Undo | Redo => arrow(self == Redo),
-            Step | Fbx | Stl => {
+            Step | Fbx | Stl | Dxf => {
                 line(&[(3, 6), (3, 18), (17, 18), (17, 12)]);
                 mark(&[(10, 9), (17, 2)]);
                 mark(&[(11, 2), (17, 2), (17, 8)]);
                 match self {
                     Step => line(&[(5, 14), (5, 11), (8, 11), (8, 8)]),
                     Fbx => line(&[(5, 8), (5, 14), (11, 14)]),
+                    Dxf => line(&[(5, 15), (5, 11), (9, 11), (9, 15), (5, 15)]),
                     _ => line(&[(5, 15), (8, 10), (11, 15), (5, 15)]),
                 }
             }

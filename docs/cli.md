@@ -252,6 +252,36 @@ A single Body can be selected implicitly. For multiple selections, choose
 `--separate` with an existing folder or `--combined` with a file path.
 See [STL export](import-export.md#export-stl) for examples and file names.
 
+### Export DXF
+
+`ferritecad export-dxf SOURCE --sketch UUID -o CONTOUR.dxf [--force] [--json]`
+
+`ferritecad export-dxf SOURCE --feature UUID --face DIGEST -o FACE.dxf [--force] [--json]`
+
+Use a sketch ID from `inspect --json`. For a face, run
+`ferritecad print-topology SOURCE`. Take the UUID from the feature heading
+and the digest of a `kind=face` entry with `entities=1` under that heading.
+The entry's producer may be an earlier feature that created the face.
+In the window, open **Export DXF…** and choose a
+sketch or the selected face. Pick the face in the viewport first.
+
+The DXF uses the document length unit. Coordinates are local to the solved
+sketch or the outward-facing plane of the selected face. The face frame
+uses the projection of the world origin onto that plane and the projected
+world X direction (Y when X is normal to the plane). Holes are included.
+Construction geometry and isolated points are skipped.
+
+Each chain is one lightweight polyline with a shared vertex at each join,
+including the closing segment. Circular arcs keep their signed bulge.
+Full circles use circle entities. Open sketch paths stay open. At a branch
+each arm ends at the joint. Face boundaries must close.
+
+Splines use chords within 0.01 mm for cutters that accept lines and arcs.
+Sketch subdivision bounds each cubic by its control hull. Trimmed face
+edges use deflection-controlled sampling on each smooth interval. Both
+reserve half the tolerance for joining endpoints. The output is independent
+of display zoom and mesh quality.
+
 ### Export STEP
 
 `ferritecad export-step SOURCE -o MODEL [--force] [--json]`

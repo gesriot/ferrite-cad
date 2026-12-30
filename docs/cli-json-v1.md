@@ -279,6 +279,12 @@ mesh has an empty omission list. For an omitted Body the result names it by
 `body_id` and nullable `body_name` in `omissions`, reports zero triangles and
 bytes, and retains the requested destination even though no file was published.
 
+## Export DXF
+
+`export-dxf` reports `destination`, `bytes`, `unit` (document length symbol)
+and `paths` (number of lightweight polylines and full circles). A missing or
+ambiguous selection and a non-planar face fail before publication.
+
 ## Export STEP
 
 The result has `destination`, `bytes`, `unit` (the declared length unit),

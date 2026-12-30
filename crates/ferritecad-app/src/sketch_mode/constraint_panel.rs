@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use super::{
     draft::{Draft, dimension},
-    rules::Selection,
+    rules::{Button, Selection},
 };
 use ferritecad_document::ExpressionSlot;
 use ferritecad_types::StableEntityId;

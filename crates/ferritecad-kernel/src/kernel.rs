@@ -297,6 +297,17 @@ pub trait GeometryKernel {
         ))
     }
 
+    /// Sample the trimmed edge in model coordinates, including its vertices.
+    fn edge_polyline(
+        &mut self,
+        _edge: SubShapeHandle,
+        _deflection_mm: f64,
+    ) -> Result<Vec<ferritecad_types::Point3>> {
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot sample contour edges",
+        ))
+    }
+
     /// Analytic edge geometry and the vertices at increasing curve parameters.
     fn analytic_edge(&mut self, _edge: SubShapeHandle) -> Result<crate::AnalyticEdge> {
         Err(ferritecad_types::CadError::unsupported(

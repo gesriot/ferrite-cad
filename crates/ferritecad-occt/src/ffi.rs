@@ -464,6 +464,16 @@ unsafe extern "C" {
         data: *mut f64,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_edge_polyline(
+        session: *mut RawSession,
+        shape: u64,
+        edge: u64,
+        deflection: f64,
+        points: *mut f64,
+        capacity: usize,
+        count: *mut usize,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_vertex_point(
         session: *mut RawSession,
         shape: u64,
@@ -1433,6 +1443,45 @@ impl Session {
         };
         interpret(status, &error, "reading an analytic edge")?;
         Ok((ends, data))
+    }
+
+    pub(crate) fn edge_polyline(
+        &mut self,
+        shape: u64,
+        edge: u64,
+        deflection: f64,
+    ) -> Result<Vec<[f64; 3]>> {
+        let read = |points: &mut [[f64; 3]]| -> Result<usize> {
+            let mut count = 0;
+            let mut error = RawError::empty();
+            let data = if points.is_empty() {
+                std::ptr::null_mut()
+            } else {
+                points.as_mut_ptr().cast()
+            };
+            // SAFETY: null counts only. The bridge checks capacity in triples
+            // before each write and never retains these stack or slice pointers.
+            let status = unsafe {
+                fc_occt_edge_polyline(
+                    self.raw,
+                    shape,
+                    edge,
+                    deflection,
+                    data,
+                    points.len(),
+                    &mut count,
+                    &mut error,
+                )
+            };
+            interpret(status, &error, "sampling a contour edge")?;
+            Ok(count)
+        };
+        let count = read(&mut [])?;
+        let mut points = vec![[0.; 3]; count];
+        if read(&mut points)? != count {
+            return Err(CadError::kernel("contour edge changed while reading it"));
+        }
+        Ok(points)
     }
 
     pub(crate) fn vertex_point(&mut self, shape: u64, vertex: u64) -> Result<[f64; 3]> {
