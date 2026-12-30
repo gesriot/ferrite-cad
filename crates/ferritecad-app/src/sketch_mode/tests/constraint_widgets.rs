@@ -1070,9 +1070,12 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     click(&mut w, point(0., 0.), false);
     assert_eq!(details(&mut ui, &mut w, a.curve), "Line 1");
     press_rule(&mut ui, &mut w, "Distance");
-    assert!(text(&ui.settle(&mut w)).contains("Make reference"));
     let repeated = "Distance 10 mm between Line 1 start and Line 1 end";
     let words = text(&ui.settle(&mut w));
+    assert!(
+        words.iter().any(|word| word == "Make reference"),
+        "{words:?}"
+    );
     assert!(
         words.contains(&format!("Redundant: {repeated}")),
         "{words:?}"
