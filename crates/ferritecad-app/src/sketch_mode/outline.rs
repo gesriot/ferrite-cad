@@ -2,10 +2,12 @@
 //! A file is a disposable preview until a single draft step accepts it.
 use super::{Editor, Point2 as P, SketchCurve, Tool};
 use ferritecad_document::SketchGeometry as G;
-use ferritecad_jobs::outline::{Outline, Placement};
+use ferritecad_eval::ProfileMark;
+use ferritecad_jobs::outline::{JOIN_MM, Outline, Placement, Report};
 use ferritecad_kernel::CancelToken;
 use ferritecad_types::{CadError, Result};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 #[derive(Debug)]
@@ -42,36 +44,156 @@ impl<T: Send + 'static> Work<T> {
 }
 
 #[derive(Debug)]
-struct Preview {
-    drawing: Outline,
+struct Checked {
+    scale: f64,
     strokes: Vec<Vec<P>>,
-    summary: String,
+    report: Report,
+}
+impl Checked {
+    fn build(drawing: &Outline, scale: f64, gap: f64, cancel: &CancelToken) -> Result<Self> {
+        let pose = Placement {
+            scale,
+            ..Default::default()
+        };
+        let (curves, mut report) = drawing.place_with_join(pose, gap, cancel)?;
+        // Cache in drawing coordinates. Moving or rotating the pointer
+        // does not change any distances or require another join search.
+        let unscale = |q: &mut P| {
+            q.x /= scale;
+            q.y /= scale;
+        };
+        report.open_ends.iter_mut().for_each(unscale);
+        let mut strokes = Vec::with_capacity(curves.len());
+        let steps = (300_000 / curves.len()).clamp(12, 128);
+        for c in &curves {
+            cancel.check()?;
+            let mut path = stroke(&c.geometry, steps);
+            path.iter_mut().for_each(unscale);
+            strokes.push(path);
+        }
+        Ok(Self {
+            scale,
+            strokes,
+            report,
+        })
+    }
+}
+
+#[derive(Debug)]
+struct Preview {
+    drawing: Arc<Outline>,
+    checked: Checked,
+    checking: Option<Work<Checked>>,
+    gap: Option<f64>,
+    inspect: Option<usize>,
     pose: Placement,
     centre: bool,
     rotate: bool,
 }
 impl Preview {
     fn read(path: PathBuf, cancel: &CancelToken) -> Result<Self> {
-        let drawing = Outline::read(&path, None, cancel)?;
-        let (curves, report) = drawing.place(Default::default(), cancel)?;
-        // Cache bounded display strokes once. A pointer move only applies a
-        // similarity in sketch space and projects it into the current camera.
-        let mut strokes = Vec::with_capacity(curves.len());
-        let steps = (300_000 / curves.len()).clamp(12, 128);
-        for c in &curves {
-            cancel.check()?;
-            strokes.push(stroke(&c.geometry, steps));
-        }
+        let drawing = Arc::new(Outline::read(&path, None, cancel)?);
+        let checked = Checked::build(&drawing, 1., drawing.default_join_mm(1.), cancel)?;
         let mut preview = Self {
             drawing,
-            strokes,
-            summary: report.summary(curves.len()),
+            checked,
+            checking: None,
+            gap: None,
+            inspect: None,
             pose: Default::default(),
             centre: true,
             rotate: false,
         };
         preview.anchor();
         Ok(preview)
+    }
+    fn join_mm(&self) -> f64 {
+        self.gap
+            .unwrap_or_else(|| self.drawing.default_join_mm(self.pose.scale))
+    }
+    fn current(&self) -> bool {
+        self.checked.scale == self.pose.scale && self.checked.report.join_mm == self.join_mm()
+    }
+    fn refresh(&mut self) -> Result<()> {
+        if let Some(work) = &self.checking {
+            let Some(result) = work.poll() else {
+                return Ok(());
+            };
+            self.checking = None;
+            self.checked = result?;
+        }
+        if !self.current() {
+            let drawing = Arc::clone(&self.drawing);
+            let scale = self.pose.scale;
+            let gap = self.join_mm();
+            self.checking = Some(Work::start(move |cancel| {
+                Checked::build(&drawing, scale, gap, cancel)
+            })?);
+        }
+        Ok(())
+    }
+    fn report(&mut self, ui: &mut egui::Ui, zoom: &mut Option<ProfileMark>) {
+        ui.horizontal(|ui| {
+            ui.label("Join gaps up to");
+            let mut gap = self.join_mm();
+            if ui
+                .add(
+                    egui::DragValue::new(&mut gap)
+                        .range(JOIN_MM..=f64::MAX)
+                        .speed(0.001)
+                        .suffix(" mm")
+                        .max_decimals(7),
+                )
+                .on_hover_text("Distance after scaling. Set to zero for numerical snap only.")
+                .changed()
+            {
+                self.gap = Some(gap);
+            }
+            if ui
+                .selectable_label(self.gap.is_none(), "Auto")
+                .on_hover_text("0.1% of the larger dimension, up to 0.02 mm")
+                .clicked()
+            {
+                self.gap = None;
+            }
+        });
+        if self.current() {
+            let report = &self.checked.report;
+            ui.label(report.contents(self.checked.strokes.len()));
+            ui.label(report.join_summary());
+            let ends = &report.open_ends;
+            if ends.is_empty() {
+                ui.label("0 open ends");
+            } else if ui
+                .link(format!("{} open ends · Zoom", ends.len()))
+                .on_hover_text("Zoom to the next open end")
+                .clicked()
+            {
+                let i = self.inspect.map_or(0, |i| (i + 1) % ends.len());
+                self.inspect = Some(i);
+                let a = ends[i];
+                let nearest = ends
+                    .iter()
+                    .copied()
+                    .filter(|&b| b != a)
+                    .min_by(|b, c| {
+                        let distance = |q: P| (q.x - a.x).hypot(q.y - a.y);
+                        distance(*b).total_cmp(&distance(*c))
+                    })
+                    .unwrap_or(a);
+                *zoom = Some(ProfileMark::Gap(
+                    self.pose.transform(a),
+                    self.pose.transform(nearest),
+                ));
+                ui.ctx().request_repaint();
+            }
+        } else {
+            ui.label("Checking gaps…");
+        }
+        if self.inspect.is_some() && ui.button("Resume placement").clicked() {
+            self.inspect = None;
+            ui.ctx().request_repaint();
+        }
     }
     fn anchor(&mut self) {
         let [a, b] = self.drawing.bounds;
@@ -94,8 +216,8 @@ impl Preview {
             self.pose.at = p;
         }
     }
-    fn controls(&mut self, ui: &mut egui::Ui) -> bool {
-        ui.label(&self.summary);
+    fn controls(&mut self, ui: &mut egui::Ui, zoom: &mut Option<ProfileMark>) -> bool {
+        self.report(ui, zoom);
         ui.separator();
         ui.label("Anchor");
         ui.horizontal(|ui| {
@@ -141,13 +263,20 @@ impl Preview {
                     ui.end_row();
                 }
             });
-        ui.checkbox(&mut self.rotate, "Rotate with mouse");
-        ui.label(if self.rotate {
-            "Move around the anchor and click to insert."
-        } else {
-            "Click to place, or enter X and Y and choose Insert."
-        });
-        ui.button("Insert").clicked()
+        if self.inspect.is_none() {
+            ui.checkbox(&mut self.rotate, "Rotate with mouse");
+            ui.label(if self.rotate {
+                "Move around the anchor and click to insert."
+            } else {
+                "Click to place, or enter X and Y and choose Insert."
+            });
+        }
+        if !self.current() || self.checking.is_some() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
+        }
+        ui.add_enabled(self.current(), egui::Button::new("Insert"))
+            .clicked()
     }
     fn paint(&self, painter: &egui::Painter, project: impl Fn(P) -> Option<egui::Pos2>) {
         let (s, c) = self.pose.radians.sin_cos();
@@ -166,7 +295,7 @@ impl Preview {
             egui::Color32::from_rgb(76, 207, 240)
         };
         let line = egui::Stroke::new(1.7, ink);
-        painter.extend(self.strokes.iter().map(|points| {
+        painter.extend(self.checked.strokes.iter().map(|points| {
             if let [a, b] = points.as_slice()
                 && let (Some(a), Some(b)) = (position(a), position(b))
             {
@@ -174,6 +303,14 @@ impl Preview {
             }
             egui::Shape::line(points.iter().filter_map(position).collect(), line)
         }));
+        if self.current() {
+            for q in self.checked.report.open_ends.iter().filter_map(position) {
+                if painter.clip_rect().expand(7.).contains(q) {
+                    painter.circle_stroke(q, 6., (3.5, egui::Color32::from_gray(38)));
+                    painter.circle_stroke(q, 6., (2., egui::Color32::from_rgb(255, 176, 68)));
+                }
+            }
+        }
         if let Some(q) = project(t) {
             painter.circle_stroke(q, 5., line);
             for d in [egui::vec2(9., 0.), egui::vec2(0., 9.)] {
@@ -235,8 +372,16 @@ enum Stage {
 pub(super) struct Import {
     pub browse: bool,
     stage: Option<Stage>,
+    before_zoom: Option<super::Camera>,
 }
 impl Import {
+    pub fn track_zoom(&mut self, input: &mut ferritecad_ui::ViewportInput) {
+        if matches!(&self.stage,Some(Stage::Move(view)) if view.inspect.is_some()) {
+            self.before_zoom.get_or_insert(*input.camera());
+        } else if let Some(camera) = self.before_zoom.take() {
+            input.restore_camera(camera);
+        }
+    }
     pub fn active(&self) -> bool {
         self.stage.is_some()
     }
@@ -277,7 +422,10 @@ impl Import {
             && let Some(Stage::Move(preview)) = self.stage.take()
         {
             self.stage = Some(Stage::Insert(Work::start(move |cancel| {
-                let (curves, report) = preview.drawing.place(preview.pose, cancel)?;
+                let (curves, report) =
+                    preview
+                        .drawing
+                        .place_with_join(preview.pose, preview.join_mm(), cancel)?;
                 let summary = report.summary(curves.len());
                 Ok((curves, summary))
             })?));
@@ -317,6 +465,9 @@ impl Editor {
     }
     pub(super) fn outline_pointer(&mut self, p: P, click: bool) {
         if let Some(Stage::Move(preview)) = &mut self.outline.stage {
+            if preview.inspect.is_some() || !preview.current() && preview.checking.is_some() {
+                return;
+            }
             preview.pointer(p);
             if click && let Err(e) = self.outline.place() {
                 self.status = e.to_string();
@@ -324,7 +475,8 @@ impl Editor {
         }
     }
     fn poll_outline(&mut self) -> Result<()> {
-        match &self.outline.stage {
+        match &mut self.outline.stage {
+            Some(Stage::Move(preview)) => preview.refresh()?,
             Some(Stage::Read(work)) => {
                 if let Some(result) = work.poll() {
                     self.outline.stage = Some(Stage::Move(Box::new(result?)));
@@ -366,7 +518,9 @@ impl Editor {
         let mut insert = false;
         match &mut self.outline.stage {
             Some(Stage::Move(preview)) => {
-                insert = ui.add_enabled_ui(!running, |ui| preview.controls(ui)).inner;
+                insert = ui
+                    .add_enabled_ui(!running, |ui| preview.controls(ui, &mut self.zoom_repair))
+                    .inner;
             }
             Some(stage) => {
                 ui.spinner();
@@ -446,7 +600,7 @@ mod tests {
         let Some(Stage::Move(view)) = &mut e.outline.stage else {
             unreachable!()
         };
-        assert_eq!(view.strokes.len(), 4);
+        assert_eq!(view.checked.strokes.len(), 4);
         view.centre = false;
         view.anchor();
         view.pose.scale = 3.;

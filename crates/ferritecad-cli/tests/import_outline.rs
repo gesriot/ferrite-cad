@@ -128,3 +128,40 @@ fn exported_slot_round_trips_area_and_length_to_one_nanometre_per_metre() -> Tes
     assert!((length - (80. + 20. * PI)).abs() < 1e-9, "{length}");
     Ok(())
 }
+
+#[test]
+fn gap_override_counts_only_repaired_ends_and_reports_the_original_distance() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let svg = dir.path().join("open.svg");
+    std::fs::write(
+        &svg,
+        r#"<svg width="40mm" height="20mm" viewBox="0 0 40 20"><path d="M0 0H40 M40 .006V20H0V.015"/></svg>"#,
+    )?;
+    for (name, args, joined, open, limit, max) in [
+        ("auto", &["--scale", "2"][..], 2, 2, 0.02, 0.012),
+        (
+            "manual",
+            &["--scale", "2", "--join-mm", "0.031"][..],
+            4,
+            0,
+            0.031,
+            0.030,
+        ),
+        ("exact", &["--join-mm", "0"][..], 0, 4, 1e-7, 0.),
+    ] {
+        let report = import(&svg, &dir.path().join(format!("{name}.fcad")), args);
+        assert_eq!(report["joined_ends"], joined);
+        assert_eq!(report["open_ends"], open);
+        assert_eq!(report["join_mm"], limit);
+        assert!((report["largest_gap_mm"].as_f64().expect("gap") - max).abs() < 1e-10);
+    }
+    let file = dir.path().join("rejected.fcad");
+    let output = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+        .arg("import-outline")
+        .arg(&svg)
+        .args(["--join-mm", "NaN", "-o"])
+        .arg(&file)
+        .output()?;
+    assert!(!output.status.success() && !file.exists());
+    Ok(())
+}

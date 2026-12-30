@@ -357,6 +357,7 @@ impl Editor {
     }
 
     pub(crate) fn look(&mut self, input: &mut ferritecad_ui::ViewportInput) {
+        self.outline.track_zoom(input);
         if let Some(mark) = self.zoom_repair.take()
             && let Some(plane) = self.draft.as_ref().and_then(Draft::frame)
         {
