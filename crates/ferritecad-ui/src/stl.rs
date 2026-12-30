@@ -51,8 +51,11 @@ pub fn stl_export_form(ui: &mut egui::Ui, form: Option<&mut StlExportForm>) -> S
                         form.hovered = Some(body.id);
                     }
                     if response.changed() {
-                        if checked { form.selected.push(body.id); }
-                        else { form.selected.retain(|id| *id != body.id); }
+                        if checked {
+                            form.selected.push(body.id);
+                        } else {
+                            form.selected.retain(|id| *id != body.id);
+                        }
                         form.error = None;
                     }
                 }
@@ -78,7 +81,14 @@ pub fn stl_export_form(ui: &mut egui::Ui, form: Option<&mut StlExportForm>) -> S
         }
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!form.selected.is_empty(), egui::Button::new(if form.selected.len() > 1 && form.separate { "Choose folder…" } else { "Save STL…" }))
+                .add_enabled(
+                    !form.selected.is_empty(),
+                    egui::Button::new(if form.selected.len() > 1 && form.separate {
+                        "Choose folder…"
+                    } else {
+                        "Save STL…"
+                    }),
+                )
                 .clicked()
             {
                 choice = StlChoice::Save;

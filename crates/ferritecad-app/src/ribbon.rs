@@ -7,6 +7,23 @@ pub(crate) use window::top;
 
 use egui::{Align2, FontId, Response, Sense, Ui, WidgetInfo, WidgetType, vec2};
 
+/// Font sizes of a caption under an icon and of a name beside one.
+const CAPTION: f32 = 11.5;
+const NAME: f32 = 12.;
+
+fn text_width(ui: &Ui, text: &str, size: f32) -> f32 {
+    ui.fonts_mut(|f| {
+        f.layout_no_wrap(
+            text.into(),
+            FontId::proportional(size),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
+    })
+    .ceil()
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Command {
     pub name: &'static str,
@@ -39,13 +56,7 @@ impl Command {
     }
 
     fn width(self, ui: &Ui) -> f32 {
-        let font = FontId::proportional(11.5);
-        let width = ui.fonts_mut(|f| {
-            f.layout_no_wrap(self.caption().into(), font, egui::Color32::WHITE)
-                .size()
-                .x
-        });
-        (width.ceil() + 6.).max(33.)
+        (text_width(ui, self.caption(), CAPTION) + 6.).max(33.)
     }
 
     pub fn button(
@@ -59,7 +70,7 @@ impl Command {
         let response = ui.add_enabled(reason.is_none(), |ui: &mut Ui| {
             let (size, label) = match layout {
                 Tile::Menu => (vec2(ui.available_width().max(166.), 23.), true),
-                Tile::Quick => (vec2(self.width(ui) + 22., 20.), true),
+                Tile::Quick => (vec2(text_width(ui, self.name, NAME) + 29., 20.), true),
                 Tile::Strip(width, caption) => (vec2(width, 36.), caption),
             };
             let (rect, r) = ui.allocate_exact_size(size, Sense::click());
@@ -91,13 +102,13 @@ impl Command {
                     Tile::Strip(..) => (
                         rect.center_bottom(),
                         Align2::CENTER_BOTTOM,
-                        11.5,
+                        CAPTION,
                         self.caption(),
                     ),
                     _ => (
                         rect.left_center() + vec2(23., 0.),
                         Align2::LEFT_CENTER,
-                        12.,
+                        NAME,
                         self.name,
                     ),
                 };

@@ -168,7 +168,12 @@ fn documents(ui: &mut Ui, strip: TabStrip<'_>) -> TabChoice {
             })
             .inner;
         if response
-            .on_hover_text(&name)
+            .on_hover_ui(|ui| {
+                ui.label(&name);
+                if !label.description.is_empty() {
+                    ui.weak(label.description);
+                }
+            })
             .on_disabled_hover_text(reason)
             .clicked()
             && !label.active

@@ -253,10 +253,12 @@ impl Tree {
 
 impl Editor {
     pub(crate) fn model(&mut self, ui: &mut egui::Ui, source: Option<&Source>, enabled: bool) {
-        if ui
-            .add_enabled(enabled, egui::Button::new("Import STEP…"))
-            .clicked()
-        {
+        let mut button = egui::Button::new("Import STEP…");
+        if source.is_none() {
+            // The start page lists this under New and Open.
+            button = button.min_size(egui::vec2(ui.available_width(), 32.));
+        }
+        if ui.add_enabled(enabled, button).clicked() {
             self.form = Some(Box::new(Form::new(
                 Operation::Import,
                 source.map(|s| s.version),
