@@ -8,8 +8,8 @@ locally on Windows, Linux and Apple silicon Macs without an account.
 ![A threaded shaft with a drive slot in FerriteCAD](docs/images/shaft.png)
 
 Sketch with dimensions and constraints, build solids and edit their history.
-Import and export STEP, cut holes and threads, export STL for printing or FBX
-for a scene, and save profiles as DXF or drawing sheets as SVG. The native
+Import and export STEP, cut holes and threads, export 3MF or STL for printing
+or FBX for a scene, and save profiles as DXF or drawing sheets as SVG. The native
 `.fcad` format is still changing. Keep the build that created your files.
 
 ## Build for use

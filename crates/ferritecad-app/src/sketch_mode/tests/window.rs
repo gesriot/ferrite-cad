@@ -1176,6 +1176,9 @@ fn command_keys_choose_drawing_tools_even_from_the_view_tab() {
 
 #[test]
 fn sketch_pattern_widgets_pick_a_center_independently_of_the_seed() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
     let circle = curve(SketchGeometry::Circle {
         center: point(-8., 3.),
         radius: 2.,

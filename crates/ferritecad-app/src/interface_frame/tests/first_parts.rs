@@ -155,7 +155,7 @@ impl Lesson {
                     lease.path(),
                     &alias,
                     Some(lease.clone()),
-                    stl_bodies(&w.scene),
+                    (stl_bodies(&w.scene), None),
                     w.scene.edit_source.as_ref().expect("model").sketch_units,
                     &mut w.input
                 ));
