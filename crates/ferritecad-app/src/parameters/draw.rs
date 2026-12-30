@@ -22,11 +22,17 @@ impl Editor {
         let mut close = false;
         let height = ui.ctx().content_rect().height() * 0.75;
         crate::form_window(ui, "Parameters")
-            .default_width(440.)
+            .default_width(if source.sizes.is_some() { 690. } else { 440. })
             .max_height(height)
             .show(ui.ctx(), |ui| {
+                if source.sizes.is_some() {
+                    ui.set_min_width((ui.ctx().content_rect().width() - 48.).clamp(0., 660.));
+                }
                 if ui
-                    .add_enabled(draft.pending.is_none(), egui::Button::new("Close"))
+                    .add_enabled(
+                        draft.pending.is_none() && !self.sizes.dirty(source),
+                        egui::Button::new("Close"),
+                    )
                     .clicked()
                 {
                     close = true;
@@ -35,6 +41,13 @@ impl Editor {
                     .id_salt("parameter fields")
                     .max_height((height - 48.).max(0.))
                     .show(ui, |ui| {
+                        ui.add_enabled_ui(can_apply, |ui| {
+                            if let Some(action) = self.sizes.draw(ui, source, tab) {
+                                chosen.parameter = Some(action);
+                            }
+                        });
+                        draft.error(ui, Field::Sizes);
+                        ui.separator();
                         draft.table(ui, source, navigation);
                         // A table click is a tree selection, visible to the fields in this frame.
                         draft.select(navigation.selected, source);
@@ -59,8 +72,10 @@ impl Editor {
                                 });
                             }
                         }
-                        ui.add_enabled_ui(can_apply, |ui| {
-                            chosen.parameter = draft.fields(ui, source);
+                        ui.add_enabled_ui(can_apply && !self.sizes.dirty(source), |ui| {
+                            if let Some(request) = draft.fields(ui, source) {
+                                chosen.parameter = Some(request);
+                            }
                         });
                     });
             });
@@ -150,6 +165,16 @@ impl Draft {
             if let Some(saved) = parameter(source, id) {
                 ui.separator();
                 self.consumers(ui, source, id);
+                if let Some(table) = &source.sizes {
+                    if table.column(id).is_some() {
+                        ui.strong(format!(
+                            "Editing the expression changes size {} only.",
+                            table.active
+                        ));
+                    } else {
+                        ui.label("This parameter is shared by all sizes.");
+                    }
+                }
                 ui.label("Parameter name");
                 ui.text_edit_singleline(&mut self.name);
                 if ui

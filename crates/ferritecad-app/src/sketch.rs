@@ -66,6 +66,7 @@ impl Editor {
     /// Queue any reads of the accepted model before composing the form.
     pub(crate) fn inspect(&mut self, sessions: &crate::sessions::Sessions, ctx: &egui::Context) {
         self.sheet.inspect(sessions, ctx);
+        self.parameters.inspect(sessions, ctx);
         self.viewport.check_links(sessions, ctx);
         self.planes.inspect(sessions, ctx);
         self.placement.inspect(sessions, ctx);

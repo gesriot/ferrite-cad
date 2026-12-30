@@ -895,3 +895,77 @@ fn forty_parameter_rows_scroll_in_name_order_within_the_form_height_budget() {
         "form remains bounded"
     );
 }
+
+#[test]
+fn part_sizes_copy_paste_navigate_and_apply_together() {
+    let f = fixture();
+    let mut w = open(&f, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    let create = ui
+        .press(&mut w, "Create sizes from parameters", true)
+        .parameter
+        .expect("create sizes");
+    assert!(apply(&mut w, create));
+    let table = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("source")
+        .sizes
+        .clone()
+        .expect("created");
+    assert_eq!(table.rows.len(), 1);
+    assert_eq!(table.columns.len(), 2);
+    ui.press(&mut w, "Copy", true);
+    let out = ui.settle(&mut w);
+    rect(&out, "Size 2", true);
+    let tab = w.sessions.tab().key();
+    let cell = |r: usize, c: usize| egui::Id::new(("size cell", tab, table.id, r, c));
+    let name = ui.ctx.read_response(cell(0, 0)).expect("first name");
+    assert!(name.rect.contains(rect(&out, "Size 1", true).center()));
+    ui.frame(&mut w, clicks(name.rect.center()));
+    assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(0, 0)), "click");
+    ui.frame(
+        &mut w,
+        vec![egui::Event::Paste(
+            "Small\t3,2 mm\tstock + 3 mm\r\nLarge\t6 mm\t2 * stock".into(),
+        )],
+    );
+    assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(0, 0)), "paste");
+    for (k, r, c) in [
+        (egui::Key::Tab, 0usize, 1usize),
+        (egui::Key::Enter, 1, 1),
+        (egui::Key::ArrowRight, 1, 2),
+        (egui::Key::ArrowUp, 0, 2),
+        (egui::Key::ArrowLeft, 0, 1),
+        (egui::Key::ArrowDown, 1, 1),
+    ] {
+        ui.frame(&mut w, vec![key(k, egui::Modifiers::NONE)]);
+        assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(r, c)), "{k:?}");
+    }
+    let edit = ui
+        .press(&mut w, "Apply sizes", true)
+        .parameter
+        .expect("paste");
+    assert!(apply(&mut w, edit));
+    let source = w.scene.edit_source.as_ref().expect("accepted");
+    let saved = source.sizes.as_ref().expect("sizes");
+    assert_eq!(saved.active, "Small");
+    assert_eq!(saved.rows[1].name, "Large");
+    assert_eq!(saved.rows[0].cells[0], "3.2 mm");
+    assert_eq!(
+        parameter(source, f.stock)
+            .expect("stock")
+            .expression
+            .value(),
+        3.2
+    );
+    assert!(
+        form_text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("size Small only"))
+    );
+    ui.press(&mut w, "Check all", true);
+    ui.press(&mut w, "Cancel check", true);
+    rect(&ui.settle(&mut w), "Check cancelled.", true);
+}

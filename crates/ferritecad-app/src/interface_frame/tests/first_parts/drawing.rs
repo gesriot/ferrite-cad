@@ -5,7 +5,7 @@ use ferritecad_document::{DimensionKind, DrawingSheet};
 use ferritecad_jobs::drawing::{Options, View};
 
 impl Lesson {
-    fn sheet_ready(&mut self) {
+    pub(super) fn sheet_ready(&mut self) {
         let start = Instant::now();
         loop {
             self.send(vec![]);
