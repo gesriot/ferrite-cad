@@ -42,18 +42,31 @@ pub enum SketchPattern {
     Circular {
         sources: Vec<Id>,
         center: Point2,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center_point: Option<crate::SketchPointRef>,
         count: Expression,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         step: Option<Expression>,
     },
     BoltCircle {
         center: Point2,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        center_point: Option<crate::SketchPointRef>,
         diameter: Expression,
         count: Expression,
     },
 }
 
 impl SketchPattern {
+    pub fn center_point(&self) -> Option<crate::SketchPointRef> {
+        match self {
+            Self::Circular { center_point, .. } | Self::BoltCircle { center_point, .. } => {
+                *center_point
+            }
+            Self::Rectangular { .. } => None,
+        }
+    }
+
     pub fn sources(&self) -> &[Id] {
         match self {
             Self::Circular { sources, .. } | Self::Rectangular { sources, .. } => sources,
@@ -137,6 +150,7 @@ impl SketchPattern {
                 count: n,
                 diameter,
                 center,
+                ..
             } => {
                 Point2::new(center.x, center.y)?;
                 if !diameter.value().is_finite() || diameter.value() <= 0. {
@@ -162,6 +176,26 @@ impl SketchPattern {
         remaining: &mut usize,
     ) -> Result<()> {
         let n = self.placements()?;
+        // Resolve against the supplied drawing on each expansion, including
+        // a solved drag preview. Never substitute stale numeric coordinates.
+        let linked = if let Some(point) = self.center_point() {
+            use crate::SketchPointSelector as S;
+            Some(
+                match (curves.get(&point.curve).map(|c| &c.geometry), point.at) {
+                    (Some(G::Point { at }), S::At) => *at,
+                    (Some(G::Circle { center, .. }), S::Center) => *center,
+                    (Some(G::Line { start, .. }), S::Start) => *start,
+                    (Some(G::Line { end, .. }), S::End) => *end,
+                    _ => {
+                        return Err(CadError::input(
+                            "Choose a sketch point, line end or circle center for the pattern.",
+                        ));
+                    }
+                },
+            )
+        } else {
+            None
+        };
         let seeds = self
             .sources()
             .iter()
@@ -271,14 +305,16 @@ impl SketchPattern {
             } => {
                 let angle = step.as_ref().map_or(TAU / count.value(), Expression::value);
                 for i in 1..count.value() as usize {
-                    place(i, 0, i as f64 * angle, zero, *center)?;
+                    place(i, 0, i as f64 * angle, zero, linked.unwrap_or(*center))?;
                 }
             }
             Self::BoltCircle {
                 center,
                 diameter,
                 count,
+                ..
             } => {
+                let center = linked.unwrap_or(*center);
                 let r = diameter.value() * 0.5;
                 for i in 0..count.value() as usize {
                     let (sin, cos) = (TAU * i as f64 / count.value()).sin_cos();
@@ -475,6 +511,7 @@ mod tests {
             end_angle: 1.,
         });
         let pattern = |step| SketchPattern::Circular {
+            center_point: None,
             sources: vec![line.id, arc.id],
             center,
             count: n(4.),
@@ -556,6 +593,7 @@ mod tests {
                 id: Id::new(),
                 rule: Rule::Pattern {
                     pattern: SketchPattern::Circular {
+                        center_point: None,
                         sources: vec![spline.id],
                         center: Point2::ORIGIN,
                         count: n(2.),
@@ -569,5 +607,91 @@ mod tests {
         assert!(fit.spans[0][1].x.abs() < 1e-10);
         assert!(fit.spans[0][1].y > 0.);
         Ok(())
+    }
+
+    #[test]
+    fn pattern_center_tracks_solved_geometry_without_changing_instance_ids() -> Result<()> {
+        use crate::{SketchPointRef as P, SketchPointSelector as S};
+        let seed = curve(G::Point {
+            at: Point2::new(4., 0.)?,
+        });
+        let mut pivot = curve(G::Point { at: Point2::ORIGIN });
+        let id = Id::new();
+        let bolts = SketchPattern::BoltCircle {
+            center: Point2::ORIGIN,
+            center_point: Some(P::new(pivot.id, S::At)),
+            count: n(4.),
+            diameter: n(8.),
+        };
+        let original = copies(&[pivot.clone()], id, bolts.clone())?;
+        pivot.geometry = G::Point {
+            at: Point2::new(5., 7.)?,
+        };
+        let moved = copies(&[pivot.clone()], id, bolts.clone())?;
+        assert_eq!(original[0].id, moved[0].id);
+        assert_eq!(
+            moved[0].geometry,
+            G::Point {
+                at: Point2::new(9., 7.)?
+            }
+        );
+        assert!(copies(&[], id, bolts).is_err());
+        pivot.geometry = G::Circle {
+            center: Point2::new(5., 7.)?,
+            radius: 1.,
+        };
+        let array = SketchPattern::Circular {
+            center: Point2::ORIGIN,
+            center_point: Some(P::new(pivot.id, S::Center)),
+            sources: vec![seed.id],
+            count: n(2.),
+            step: None,
+        };
+        let instances = copies(&[pivot, seed], id, array)?;
+        assert!(
+            matches!(instances[0].geometry,G::Point{at} if (at.x-6.).abs()<1e-10 && (at.y-14.).abs()<1e-10)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn numeric_pattern_centers_round_trip_the_original_cbor_bytes() {
+        #[derive(Serialize)]
+        #[serde(tag = "layout", rename_all = "snake_case")]
+        enum Legacy {
+            Circular {
+                sources: Vec<Id>,
+                center: Point2,
+                count: Expression,
+                step: Expression,
+            },
+            BoltCircle {
+                center: Point2,
+                diameter: Expression,
+                count: Expression,
+            },
+        }
+        let center = Point2::new(4., 8.).expect("center");
+        for old in [
+            Legacy::BoltCircle {
+                center,
+                diameter: n(8.),
+                count: n(6.),
+            },
+            Legacy::Circular {
+                sources: vec![Id::new()],
+                center,
+                count: n(2.),
+                step: n(1.),
+            },
+        ] {
+            let mut original = vec![];
+            ciborium::into_writer(&old, &mut original).expect("old");
+            let rule: SketchPattern = ciborium::from_reader(original.as_slice()).expect("read");
+            assert!(rule.center_point().is_none());
+            let mut written = vec![];
+            ciborium::into_writer(&rule, &mut written).expect("new");
+            assert_eq!(original, written);
+        }
     }
 }

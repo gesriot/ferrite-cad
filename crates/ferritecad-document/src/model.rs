@@ -822,8 +822,8 @@ impl SketchConstraintRule {
             },
             Self::RadiusDifference { .. }
             | Self::Radius { .. }
-            | Self::Pattern { .. }
             | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
+            Self::Pattern { ref pattern } => pattern.center_point().into_iter().collect(),
             Self::Tangent(
                 SketchTangency::Ends { a, b }
                 | SketchTangency::SplineEnd {

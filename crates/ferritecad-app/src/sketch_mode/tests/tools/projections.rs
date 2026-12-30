@@ -794,3 +794,145 @@ fn a_later_feature_does_not_make_a_projected_edge_new() -> Result<()> {
     assert_eq!(draft(&w).state.selected, [Selection::Curve(cid(300))]);
     Ok(())
 }
+
+#[test]
+fn shell_rim_projects_trimmed_arcs_as_a_closed_lid_in_one_step() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("lid.fcad");
+    let mut doc = base(&file)?;
+    doc.write_changes(&crate::projection_model::body(
+        10,
+        ferritecad_fixtures::result_sets::rectangle(id(1), [0., 0.], [60., 40.])?,
+        extrusion(id(11), SolidOperation::NewBody, 20.)?,
+    ))?;
+    let mut kernel = OcctKernel::new()?;
+    let built = ferritecad_eval::rebuild_cold(&doc, &mut kernel, &Default::default())?;
+    let edges = built.topology().features[&id(12)]
+        .topology
+        .entities(SubShapeKind::Edge)
+        .filter_map(|edge| {
+            let [a, b] = kernel.analytic_edge(edge).ok()?.ends;
+            let (a, b) = (kernel.vertex_point(a).ok()?, kernel.vertex_point(b).ok()?);
+            (a.z != b.z && (a.x != 0. || a.y != 0.)).then(|| link(&built, 12, edge).entity)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(edges.len(), 3);
+    built.release_all(&mut kernel);
+    doc.write_changes(&[EditChange::AddFeature {
+        object: id(13),
+        body: id(10),
+        name: None,
+        feature: FeatureAddition::Fillet {
+            edges,
+            radius_mm: size(5.),
+            variable: None,
+        },
+    }])?;
+    for result in [13, 14] {
+        let built = ferritecad_eval::rebuild_cold(&doc, &mut kernel, &Default::default())?;
+        assert!(built.all_built(), "{:?}", built.report());
+        let top = built.topology().features[&id(result)]
+            .topology
+            .entities(SubShapeKind::Face)
+            .find(|f| {
+                kernel
+                    .support_plane(&[*f], &Default::default())
+                    .is_ok_and(|p| p.normal().z > 0.999 && (p.point().z - 20.).abs() < 1e-7)
+            })
+            .expect("top");
+        let face = link(&built, result, top).entity;
+        built.release_all(&mut kernel);
+        if result == 13 {
+            doc.write_changes(&[EditChange::AddFeature {
+                object: id(14),
+                body: id(10),
+                name: None,
+                feature: FeatureAddition::Shell {
+                    faces: vec![face],
+                    direction: ferritecad_document::ShellDirection::Inward,
+                    thickness_mm: size(2.),
+                },
+            }])?;
+        } else {
+            doc.write_changes(&[
+                EditChange::AddDatumPlane {
+                    object: id(2),
+                    name: None,
+                    plane: DatumPlane::Face {
+                        result: id(14),
+                        face,
+                        offset_mm: size(0.),
+                    },
+                },
+                sketch(31, 2),
+            ])?;
+        }
+    }
+    doc.close()?;
+    let (mut w, mut ui, picture) = shown(&file);
+    let rim = (0..picture.face_count())
+        .filter_map(|i| picture.face_of(0, i))
+        .find(|&f| {
+            picture
+                .bounds_of_face(f)
+                .is_some_and(|(lo, hi)| (lo[2] - 20.).abs() < 1e-5 && (hi[2] - 20.).abs() < 1e-5)
+        })
+        .expect("rim");
+    ui.press(&mut w, "Project", false);
+    for (choice, n) in [("All loops", 14), ("Holes", 7), ("Outer rim", 7)] {
+        ui.press(&mut w, choice, false);
+        send(&mut w, &ui, &picture, Hovered::Face(rim));
+        settle(&mut w, &ui);
+        let d = draft(&w);
+        assert_eq!(d.state.curves.len(), n, "{choice} {}", d.message);
+        assert_eq!(d.undo.len(), 1);
+        assert!(
+            d.state
+                .curves
+                .iter()
+                .all(|c| !c.construction
+                    && c.projection.as_ref().is_some_and(|p| p.result == id(14)))
+        );
+        assert_eq!(
+            d.state
+                .curves
+                .iter()
+                .filter(|c| matches!(c.geometry, G::Arc { .. }))
+                .count(),
+            3 * n / 7
+        );
+        if choice != "Outer rim" {
+            ui.press(&mut w, "Undo", true);
+        }
+    }
+    let request = finish(&mut w, &mut ui);
+    parity(&mut w, request);
+    let body = EditChange::AddBody {
+        object: id(40),
+        feature_object: id(42),
+        name: None,
+        feature_name: None,
+        feature: extrusion(id(31), SolidOperation::NewBody, 3.)?,
+    };
+    let request = EditRequest {
+        source: w.sessions.export_path().expect("profile"),
+        destination: Default::default(),
+        expected: super::super::window::version(&w),
+        changes: vec![body],
+    };
+    parity(&mut w, request);
+    let doc = Document::open_read_only(&w.sessions.export_path().expect("lid"))?;
+    let built = ferritecad_eval::rebuild_cold(&doc, &mut kernel, &Default::default())?;
+    assert!(built.all_built(), "{:?}", built.report());
+    let volume = kernel.shape_stats(built.shape(id(40)).expect("lid"))?.1;
+    built.release_all(&mut kernel);
+    let expected = (60. * 40. - 3. * 5. * 5. * (1. - PI / 4.)) * 3.;
+    assert!(
+        (volume - expected).abs() <= 1e-7 * expected,
+        "{volume} vs {expected}"
+    );
+    Ok(())
+}

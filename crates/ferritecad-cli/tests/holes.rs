@@ -763,6 +763,7 @@ fn bolt_circle_rule_drives_one_hole_and_keeps_copy_ids_on_resize() -> Result<()>
     plate(&from, Unit::Millimeter, 10., vec![])?.close()?;
     let constraint = ferritecad_types::StableEntityId::new();
     let pattern = SketchPattern::BoltCircle {
+        center_point: None,
         center: Point2::new(30., 20.)?,
         diameter: number(26.),
         count: number(6.),
@@ -879,6 +880,7 @@ fn circular_sketch_pattern_repeats_the_solved_point_and_edits_angle() -> Result<
     let seed = centre(1, 90., 80.)?;
     let constraint = ferritecad_types::StableEntityId::new();
     let pattern = SketchPattern::Circular {
+        center_point: None,
         sources: vec![seed.id],
         center: Point2::new(30., 20.)?,
         count: number(4.),

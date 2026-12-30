@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! A read belongs to one disposable sketch, including while the tab is inactive.
+mod outline;
 use super::{Draft, Editor, Selection, Source, Tool, geometry};
 use crate::{Hovered, LiveScene, edge_selection::Kind, sessions::Sessions};
 use ferritecad_document::{EditChange, ObjectLabels, Projection, SketchCurve, SketchGeometry};
 use ferritecad_scene::EntityMeaning;
 use ferritecad_types::{ObjectId, StableEntityId as Id};
 use ferritecad_viewport::RenderSnapshot;
+use outline::Boundary;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
@@ -22,6 +24,8 @@ pub(super) struct Links {
     pub(super) recovering: bool,
     missing: HashMap<Id, String>,
     replacing: Option<Id>,
+    boundary: Boundary,
+    reading_boundary: Option<Boundary>,
     pub(super) pending: Option<Read>,
     preview: Option<(Hovered, Read)>,
     menu: Option<egui::Pos2>,
@@ -69,6 +73,7 @@ impl Links {
         if !self.recovering {
             self.pending = None;
         }
+        self.reading_boundary = None;
         self.replacing = None;
         self.menu = None;
         self.preview = None;
@@ -201,6 +206,9 @@ impl Editor {
             return hit;
         }
         self.links.preview = None;
+        if matches!(hit, Hovered::Face(_)) && !self.links.replacing() {
+            return hit;
+        }
         let Ok((kind, name, result)) = self.links.target(scene, snapshot, hit) else {
             return Hovered::Nothing;
         };
@@ -228,6 +236,20 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
+        if let Ok(Hovered::Face(face)) = &hit
+            && !self.links.replacing()
+        {
+            self.links.preview = None;
+            let sources = self.links.boundary(scene, snapshot, *face);
+            match sources.and_then(|sources| self.read_links(sessions, ctx, sources)) {
+                Ok(read) => {
+                    self.links.pending = Some(read);
+                    self.links.reading_boundary = Some(self.links.boundary);
+                }
+                Err(message) => self.draft.as_mut().expect("active").message = message,
+            }
+            return;
+        }
         let preview = self
             .links
             .preview
@@ -342,6 +364,7 @@ impl Editor {
             return;
         };
         self.links.pending = None;
+        let boundary = self.links.reading_boundary.take();
         match answer {
             Err(message) => {
                 self.links.recovering = false;
@@ -349,6 +372,12 @@ impl Editor {
             }
             Ok(results) if self.links.recovering => self.links.recover(draft, results),
             Ok(results) => {
+                if let Some(boundary) = boundary {
+                    if let Err(message) = boundary.apply(draft, results) {
+                        draft.message = message;
+                    }
+                    return;
+                }
                 for (source, result) in results {
                     match result {
                         Ok(g) => self.links.apply(draft, source, g),
@@ -422,6 +451,18 @@ impl Links {
             }
         }
         if draft.tool == Tool::Project {
+            if !self.replacing() {
+                ui.label("Click a face for a profile");
+                ui.horizontal_wrapped(|ui| {
+                    for (mode, label) in [
+                        (Boundary::Outer, "Outer rim"),
+                        (Boundary::Holes, "Holes"),
+                        (Boundary::All, "All loops"),
+                    ] {
+                        ui.selectable_value(&mut self.boundary, mode, label);
+                    }
+                });
+            }
             if let Some((_, read)) = &self.preview
                 && let Some(Ok(results)) = read.get()
                 && let [(source, result)] = results.as_slice()

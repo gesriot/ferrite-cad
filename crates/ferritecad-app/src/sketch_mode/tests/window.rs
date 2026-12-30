@@ -1157,3 +1157,33 @@ fn command_keys_choose_drawing_tools_even_from_the_view_tab() {
     ui.key(&mut w, egui::Key::Enter);
     assert_eq!(draft(&w).tool, Tool::Rectangle);
 }
+
+#[test]
+fn sketch_pattern_widgets_pick_a_center_independently_of_the_seed() {
+    let circle = curve(SketchGeometry::Circle {
+        center: point(-8., 3.),
+        radius: 2.,
+    });
+    let seed = line([3., 0.], [8., 0.]);
+    let f = fixtures::Drawing::new(vec![circle.clone(), seed.clone()], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    click(&mut w, point(5., 0.), false);
+    ui.press(&mut w, "Patterns", false);
+    ui.press(&mut w, "Circular", true);
+    ui.press(&mut w, "Coordinates", false);
+    let pivot = SketchPointRef::new(circle.id, SketchPointSelector::Center);
+    let label = draft(&w).labels().point(pivot);
+    ui.press(&mut w, &label, false);
+    ui.press(&mut w, "Add pattern", false);
+    let request = finish(&mut w, &mut ui);
+    publish(&mut w, request);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    let rule = &draft(&w).state.constraints[0].rule;
+    assert_eq!(rule.points(), vec![pivot]);
+    assert_eq!(rule.curves(), vec![seed.id]);
+    click(&mut w, point(-8., 5.), false);
+    ui.press(&mut w, "Delete", true);
+    assert!(draft(&w).state.constraints.is_empty());
+}

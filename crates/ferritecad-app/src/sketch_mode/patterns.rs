@@ -18,6 +18,7 @@ enum Layout {
 pub(super) struct Fields {
     pub open: bool,
     kind: Layout,
+    center_point: Option<ferritecad_document::SketchPointRef>,
     x: String,
     y: String,
     diameter: String,
@@ -34,6 +35,7 @@ impl Default for Fields {
         Self {
             open: false,
             kind: Layout::Bolts,
+            center_point: None,
             x: "0".into(),
             y: "0".into(),
             diameter: "44 mm".into(),
@@ -67,6 +69,11 @@ impl Fields {
         let length = |s: &str| draft.inputs.value(s, draft.inputs.length(), None);
         let count = |s: &str| draft.inputs.value(s, Unit::Unitless, None);
         let center = || {
+            if let Some(point) = self.center_point {
+                return super::rules::position(&draft.state.curves, point).ok_or_else(|| {
+                    ferritecad_types::CadError::input("Choose a center in this sketch.")
+                });
+            }
             Point2::new(
                 crate::quantity::number(&self.x, draft.inputs.length())?,
                 crate::quantity::number(&self.y, draft.inputs.length())?,
@@ -83,6 +90,7 @@ impl Fields {
             Layout::Circular => SketchPattern::Circular {
                 sources: sources(draft),
                 center: center()?,
+                center_point: self.center_point,
                 count: count(&self.count)?,
                 step: if self.step.trim().is_empty() {
                     None
@@ -92,6 +100,7 @@ impl Fields {
             },
             Layout::Bolts => SketchPattern::BoltCircle {
                 center: center()?,
+                center_point: self.center_point,
                 diameter: length(&self.diameter)?,
                 count: count(&self.count)?,
             },
@@ -129,13 +138,41 @@ impl Fields {
                 &mut self.dy,
             );
         } else {
-            pair(
-                ui,
-                &format!("Center X ({unit})"),
-                &mut self.x,
-                "Y",
-                &mut self.y,
-            );
+            let labels = draft.labels();
+            let numeric = "Coordinates";
+            let current = self
+                .center_point
+                .map(|p| labels.point(p))
+                .unwrap_or_else(|| numeric.into());
+            egui::ComboBox::from_label("Center")
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.center_point, None, numeric);
+                    for c in &draft.state.curves {
+                        use ferritecad_document::SketchGeometry as G;
+                        if matches!(
+                            c.geometry,
+                            G::Point { .. } | G::Circle { .. } | G::Line { .. }
+                        ) {
+                            for (p, _) in super::rules::handles(c) {
+                                ui.selectable_value(
+                                    &mut self.center_point,
+                                    Some(p),
+                                    labels.point(p),
+                                );
+                            }
+                        }
+                    }
+                });
+            if self.center_point.is_none() {
+                pair(
+                    ui,
+                    &format!("Center X ({unit})"),
+                    &mut self.x,
+                    "Y",
+                    &mut self.y,
+                );
+            }
             if self.kind == Layout::Bolts {
                 pair(
                     ui,

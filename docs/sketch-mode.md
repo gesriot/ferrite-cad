@@ -92,10 +92,15 @@ without adding constraints or dimensions.
    the plate, enter the depth and choose **Apply**. Change the plate size
    and reopen the sketch to check the dimension.
 
-Projected geometry is violet when unselected. It starts as construction
-geometry. For a pocket, project each edge of a closed boundary and clear
-**Construction** for each selected edge to include it
-in the profile. Points always stay out of the profile. You can snap to a
+For a lid, choose **Project** and click the planar rim of the open box.
+**Outer rim** adds the complete outside loop as profile geometry, including
+the trimmed lines and arcs at rounded corners. Choose **Holes** for only
+the inside loops or **All loops** to include both. The whole selection
+is one Undo step. A missing or unsupported edge leaves the sketch unchanged.
+
+Projected geometry is violet when unselected. Individual edge picks start
+as construction geometry. Clear **Construction** for a selected edge to
+include it in the profile. Points always stay out of the profile. You can snap to a
 projection, use it as a boundary for **Trim** or **Extend**, or make a separate
 copy with **Offset**. Detach a link before changing the linked geometry itself.
 
@@ -201,6 +206,11 @@ Choose **Patterns**, then choose one of the following layouts.
   blank to divide a full turn evenly. For a partial turn use a signed angle
   that keeps the last copy within one turn of the original.
 
+In **Bolt circle** or **Circular**, use **Center** to choose a sketch
+point, line end or circle centre. The copies follow it after an edit.
+Choose **Coordinates** to enter a fixed position instead. Use a construction
+point if the centre should not itself supply a drill position to Hole.
+
 Counts include the original. Each pattern has 2 to 1000 placements. A sketch
 can generate up to 100000 curves and spline points. The originals stay
 editable. The copies follow their solved positions and construction flags.
@@ -215,6 +225,11 @@ In an edit request, use `add_constraint` with a rule like this one.
  "center":{"x":{"value":0,"unit":"mm"},"y":{"value":0,"unit":"mm"}},
  "diameter":{"value":44,"unit":"mm"},"count":6}}
 ```
+
+A bolt circle or circular pattern can also carry `center_point`, for example
+`{"curve":"01980000-0000-7000-8000-000000000022","at":"center"}`.
+Keep the numeric `center` in the request. When linked, the point in the
+solved drawing supplies the position.
 
 For `circular`, supply `sources` (an array of curve UUIDs), `center`, `count`
 and an optional angle `step`. For `rectangular`, use `sources`, `columns`,
