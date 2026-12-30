@@ -72,6 +72,7 @@ tools! {
         Move("Move…", Move, "Translate or rotate a body.", "M"),
         Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
         Split("Split…", Split, "Divide a body with a plane.", ""),
+        Keep("Keep solid pieces", Keep, "Keep all solids or the piece containing a selected face.", ""),
     ],
     "Faces" => [
         MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
@@ -158,6 +159,7 @@ enum Start<'a> {
     Split(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
+    Keep,
     Choose(Tool),
 }
 
@@ -220,6 +222,16 @@ impl<'frame, 'a> Context<'frame, 'a> {
         }
         super::editing_available(source, self.idle)?;
         match tool {
+            Keep => {
+                if source.objects.iter().any(|o| {
+                    matches!(&o.payload, ObjectPayload::Body(b) if b.shown_feature().is_some())
+                        || matches!(o.payload, ObjectPayload::KeepSolids(_))
+                }) {
+                    Ok(Start::Keep)
+                } else {
+                    Err("Create a solid body first.".into())
+                }
+            }
             Block | Cylinder | Sphere | Cone | Torus => {
                 if !ferritecad_eval::solver_available() {
                     return Err("Driving dimensions need a sketch solver.".into());
@@ -489,7 +501,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere | Cone | Torus => {
+            Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere | Cone
+            | Torus => {
                 return None;
             }
         })
@@ -621,6 +634,7 @@ impl Press<'_> {
                 editor.target = Some(Target::new(tool));
                 true
             }
+            Start::Keep => editor.keep_solids.choose(),
             Start::Table => editor.parameters.begin(source),
             Start::Plane => editor.planes.begin(path, source, None),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),

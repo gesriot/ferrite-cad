@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: MIT
 use super::*;
 
+pub(crate) fn tree_menu() -> Vec<egui::Event> {
+    vec![egui::Event::Key {
+        key: egui::Key::F10,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::SHIFT,
+    }]
+}
+
 pub(super) fn clicks(at: egui::Pos2, button: egui::PointerButton) -> Vec<egui::Event> {
     vec![
         egui::Event::PointerMoved(at),
@@ -131,10 +141,9 @@ fn real_tree_buttons_context_menus_and_shortcuts_share_the_command_catalogue() {
             .0;
         }
         if !entity {
-            let at = rect(&output, "Commands", false).center();
             frame(
                 &ctx,
-                clicks(at, egui::PointerButton::Primary),
+                tree_menu(),
                 &source,
                 row,
                 &mut navigation,

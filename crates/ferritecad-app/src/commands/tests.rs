@@ -394,8 +394,7 @@ pub(crate) fn press_edit(source: &ExtrudeEditSource, id: ObjectId, edit: ModelEd
         (output, answer)
     };
     frame(vec![]);
-    let at = widgets::rect(&frame(vec![]).0, "Commands", false).center();
-    frame(widgets::clicks(at, Primary));
+    frame(widgets::tree_menu());
     let at = widgets::rect(&frame(vec![]).0, edit.label(), false).center();
     let action = frame(widgets::clicks(at, Primary)).1.expect("tree edit");
     assert_eq!(action.row, key);

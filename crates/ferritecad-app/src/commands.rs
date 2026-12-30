@@ -402,6 +402,11 @@ pub(crate) fn select_row(
     navigation: &mut ferritecad_ui::ModelNavigation,
     row: ModelKey,
 ) {
+    let row = if row.1.is_none() {
+        source.profiles.get(&row.0).copied().unwrap_or(row)
+    } else {
+        row
+    };
     navigation.selected = Some(row);
     navigation.collapsed.remove(&row);
     let mut parent = source

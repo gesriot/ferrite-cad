@@ -1357,13 +1357,12 @@ pub fn activity_lines(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
             }
         });
     }
-    ui.add(egui::Label::new(activity.line).wrap());
-    if activity.dirty {
-        ui.add(
-            egui::Label::new("Unsaved changes: the file on disk is unchanged until you Save.")
-                .wrap(),
-        );
-    }
+    ui.horizontal_wrapped(|ui| {
+        ui.add(egui::Label::new(activity.line).wrap());
+        if activity.dirty {
+            ui.label("Unsaved changes: the file on disk is unchanged until you Save.");
+        }
+    });
     if !activity.document_line.is_empty() {
         ui.add(egui::Label::new(activity.document_line).wrap());
     }
