@@ -33,6 +33,7 @@ mod checkpoints;
 mod creates;
 mod cuts;
 mod dates;
+mod desktop;
 mod dialogs;
 mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
@@ -267,6 +268,8 @@ fn document_argument(arguments: impl Iterator<Item = OsString>) -> Result<Option
 enum AppEvent {
     #[cfg(target_os = "macos")]
     QuitRequested,
+    #[cfg(target_os = "macos")]
+    OpenFiles(Vec<PathBuf>),
     RepaintAt(Instant),
     /// A document has finished loading, or has finished failing to.
     ///
@@ -2661,6 +2664,7 @@ fn identity_of(entry: &CatalogueEntry) -> String {
 
 struct App {
     drawing: Option<exports::drawing::Form>,
+    desktop: std::collections::VecDeque<desktop::File>,
     dialogs: dialogs::Dialogs,
     live: Option<Live>,
     input: ViewportInput,
@@ -2746,7 +2750,13 @@ impl ApplicationHandler<AppEvent> for App {
     /// Reads the bounds once the events have settled. Windows reports the move
     /// before it marks the window maximized, and macOS sends every step of the
     /// zoom animation, so an event alone can pass a growing window off as normal.
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.desktop.is_empty() && !event_loop.exiting() {
+            self.next_desktop_file();
+            if self.input.take_redraw() {
+                self.request_frame_now(event_loop);
+            }
+        }
         if let Some(live) = &mut self.live
             && std::mem::take(&mut live.bounds_changed)
         {
@@ -2782,6 +2792,15 @@ impl ApplicationHandler<AppEvent> for App {
         match event {
             #[cfg(target_os = "macos")]
             AppEvent::QuitRequested => self.request_quit(event_loop),
+            #[cfg(target_os = "macos")]
+            AppEvent::OpenFiles(paths) => {
+                self.desktop
+                    .extend(paths.into_iter().filter_map(desktop::File::from_path));
+                if let Some(live) = &self.live {
+                    live.window.set_minimized(false);
+                    live.window.focus_window();
+                }
+            }
             AppEvent::RepaintAt(deadline) => self.request_frame_at(event_loop, deadline),
             AppEvent::Progress { generation } => {
                 advance_load(&mut self.loads, &mut self.input, generation);
@@ -3143,6 +3162,9 @@ impl ApplicationHandler<AppEvent> for App {
         }
 
         match event {
+            WindowEvent::DroppedFile(path) => {
+                self.desktop.extend(desktop::File::from_path(path));
+            }
             WindowEvent::CloseRequested => {
                 self.request_quit(event_loop);
                 return;
@@ -4041,6 +4063,7 @@ impl App {
         let restores = restores::Restores::new(last_tabs::Folder::default_place());
         Self {
             drawing: None,
+            desktop: Default::default(),
             dialogs: dialogs::Dialogs::default(),
             live: None,
             input: ViewportInput::new(),

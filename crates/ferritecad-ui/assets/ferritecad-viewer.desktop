@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+[Desktop Entry]
+Type=Application
+Name=FerriteCAD
+Exec=ferritecad-viewer %f
+Icon=ferritecad-viewer
+Terminal=false
+Categories=Graphics;Engineering;
+MimeType=application/x-ferritecad;

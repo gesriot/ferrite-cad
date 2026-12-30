@@ -252,6 +252,10 @@ impl Tree {
 }
 
 impl Editor {
+    pub(crate) fn import(&mut self, version: Option<DocumentVersion>) {
+        self.form = Some(Box::new(Form::new(Operation::Import, version)));
+    }
+
     pub(crate) fn model(&mut self, ui: &mut egui::Ui, source: Option<&Source>, enabled: bool) {
         let mut button = egui::Button::new("Import STEP…");
         if source.is_none() {
@@ -259,10 +263,7 @@ impl Editor {
             button = button.min_size(egui::vec2(ui.available_width(), 32.));
         }
         if ui.add_enabled(enabled, button).clicked() {
-            self.form = Some(Box::new(Form::new(
-                Operation::Import,
-                source.map(|s| s.version),
-            )));
+            self.import(source.map(|s| s.version));
         }
         if let Some(source) = source
             && let Some(form) = self.tree.draw(ui, source, enabled)

@@ -16,6 +16,9 @@
 //! event to them. What is added here is only the translation: which gesture
 //! calls which operation, and with what.
 
+/// The 64 × 64 window icon in unpremultiplied RGBA, from FerriteCAD.svg.
+pub static WINDOW_ICON: &[u8; 64 * 64 * 4] = include_bytes!("../assets/FerriteCAD.rgba");
+
 mod input;
 mod section;
 pub use section::{SectionSource, SectionView};
