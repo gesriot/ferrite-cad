@@ -1353,6 +1353,9 @@ pub fn toolbar(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
 pub fn toolbar_actions(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
     let mut chosen = Chosen::default();
     ui.horizontal_wrapped(|ui| {
+        // Keep the exports and view commands on two rows at 988 points.
+        // Another row would push the sketch inspector below the window.
+        ui.spacing_mut().item_spacing.x = ui.spacing().item_spacing.x.min(4.0);
         // First, and separated: opening replaces everything else on screen,
         // where the buttons after it only change where it is seen from.
         chosen.open = ui
@@ -1767,6 +1770,29 @@ mod tests {
             }
         }
         (height, lines)
+    }
+
+    #[test]
+    fn drawing_and_section_fit_in_two_rows_at_988_points() {
+        let spacing = egui::Style::default().spacing;
+        let two_rows = 2.0 * spacing.interact_size.y + spacing.item_spacing.y;
+        for orthographic in [false, true] {
+            let (height, words) = action_row_and_lines(
+                Activity {
+                    orthographic,
+                    can_export: true,
+                    ..Default::default()
+                },
+                988.0 - 16.0,
+            );
+            assert!(
+                height <= two_rows,
+                "toolbar height {height}, limit {two_rows}"
+            );
+            for label in ["Drawing…", "Section"] {
+                assert!(words.iter().any(|word| word == label));
+            }
+        }
     }
 
     #[test]
