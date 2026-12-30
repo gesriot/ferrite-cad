@@ -96,10 +96,11 @@ impl ReferenceDimension {
         };
         let point = |p: P| -> Result<Point2> {
             match (curve(p.curve)?, p.at) {
+                (g @ G::Ellipse { .. }, s) => g.ellipse_point(s).ok_or_else(missing),
                 (G::Line { start, .. }, At::Start) => Ok(*start),
                 (G::Line { end, .. }, At::End) => Ok(*end),
                 (G::Circle { center, .. } | G::Arc { center, .. }, At::Center) => Ok(*center),
-                (G::Point { at }, At::At) => Ok(*at),
+                (G::Point { at } | G::Text { at, .. }, At::At) => Ok(*at),
                 (G::Spline { points, .. }, At::SplinePoint(id)) => points
                     .iter()
                     .find(|s| s.id == id)

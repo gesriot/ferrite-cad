@@ -235,7 +235,13 @@ pub(crate) fn compose_view(
             .path_entry
             .as_deref()
             .is_some_and(crate::dialogs::Entry::active);
-    let activity = view.activity;
+    let mut activity = view.activity;
+    // The form already shows the actionable refusal and clears it on a flip.
+    if view.sections.sketch.directional()
+        && crate::operation::direction_refusal(activity.document_line).is_some()
+    {
+        activity.document_line = "";
+    }
     let start = view.start_page();
     let window = ui.available_width();
     let mut pressed = None;
@@ -306,6 +312,24 @@ pub(crate) fn compose_view(
                     });
             });
         });
+
+    if view.sections.sketch.sheet.active
+        && view.sections.form.is_none()
+        && !modal
+        && view.sections.replacing.is_none()
+        && view.sections.open_over_new.is_none()
+        && let Some(source) = view.scene.edit_source
+    {
+        egui::CentralPanel::default().show(ui, |ui| {
+            view.sections.sketch.sheet.show(
+                ui,
+                source,
+                activity.can_export,
+                view.sections.creating,
+            );
+        });
+        return answers;
+    }
 
     egui::Panel::left(MODEL_ID)
         .default_size(MODEL_WIDTH.1)
@@ -594,6 +618,10 @@ fn editors(
         } else {
             sections.document_outcome
         };
+        if let Some(tool) = sections.sketch.opened_command.take() {
+            crate::ribbon::keys::remember(ui.ctx(), forms_scope, tool);
+        }
+        crate::operation::focus_first(ui, std::mem::take(&mut sections.sketch.focus_number));
         if let Some(source) = scene.edit_source
             && let Some((tab, navigation)) = &mut sections.model
         {

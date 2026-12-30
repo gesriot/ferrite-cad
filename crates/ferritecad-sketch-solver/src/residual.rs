@@ -118,6 +118,32 @@ pub(crate) fn worst(prepared: &Prepared, state: &[f64], radii: &[f64], arcs: &[c
                 }
                 note(actual - signed_distance);
             }
+            Constraint::PointOnEllipse {
+                axes: [o, u, v],
+                point,
+            } => {
+                let (x, y) = delta(state, slot(point), slot(o));
+                let coord = |p| {
+                    let (a, b) = delta(state, slot(p), slot(o));
+                    (x * a + y * b) / (a * a + b * b)
+                };
+                note(coord(u).hypot(coord(v)) - 1.);
+            }
+            Constraint::TangentEllipse {
+                axes: [o, u, v],
+                line,
+            } => {
+                let Some((x, y)) = unit(line) else {
+                    return f64::INFINITY;
+                };
+                let normal = |p| {
+                    let (a, b) = delta(state, slot(p), slot(o));
+                    x * b - y * a
+                };
+                let (dx, dy) = delta(&prepared.state, slot(line.1), slot(line.0));
+                let (px, py) = delta(&prepared.state, slot(line.0), slot(o));
+                note(normal(line.0) - normal(u).hypot(normal(v)).copysign(dx * py - dy * px));
+            }
             Constraint::TangentCircles { a, b } => {
                 let (i, ra0, ra) = circular(a);
                 let (j, rb0, rb) = circular(b);

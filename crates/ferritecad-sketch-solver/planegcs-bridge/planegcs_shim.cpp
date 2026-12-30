@@ -78,6 +78,36 @@ class SignedDistance final : public GCS::Constraint {
   }
 };
 
+class EllipseRule final : public GCS::Constraint {
+ public:
+  EllipseRule(const std::vector<GCS::Point> &points, const FcGcsConstraint &c, int id) {
+    const auto append = [&](int i) {
+      origpvec.push_back(points[i].x);
+      origpvec.push_back(points[i].y);
+    };
+    for (int i : c.points) append(i);
+    if (c.circles[0] >= 0) append(c.circles[0]);
+    pvec = origpvec;
+    if (c.circles[0] >= 0)
+      side = std::copysign(1., normal(point(4) - point(3)).dot(point(3) - point(0)));
+    setTag(id);
+    setDriving(true);
+  }
+  double error() override {
+    return scale * ellipse_row([&](int i) { return point(i); }, [](int, const XY &) {}, side);
+  }
+  double grad(double *param) override {
+    double sum = 0.;
+    ellipse_row([&](int i) { return point(i); }, [&](int i, const XY &v) {
+      for (int j : {0, 1}) if (pvec[2*i+j] == param) sum += v[j];
+    }, side);
+    return scale * sum;
+  }
+ private:
+  double side = 0.;
+  XY point(int i) const { return {*pvec[2*i], *pvec[2*i+1]}; }
+};
+
 // Both radii remain unknowns, including the radius parameters of arcs.
 class RadiusDifference final : public GCS::Constraint {
  public:
@@ -135,6 +165,14 @@ bool has_valid_references(const FcGcsConstraint &constraint, size_t point_count,
   int circles_used = 0;
   size_t curve_count = circle_count;
   switch (constraint.kind) {
+    case FC_GCS_TANGENT_ELLIPSE:
+      points_used = 4;
+      circles_used = 1;
+      curve_count = point_count;
+      break;
+    case FC_GCS_POINT_ON_ELLIPSE:
+      points_used = 4;
+      break;
     case FC_GCS_FIXED:
       points_used = 1;
       break;
@@ -357,6 +395,14 @@ extern "C" FcGcsSession *fc_gcs_session_create(
       };
       auto &points = session->points;
       switch (c.kind) {
+        case FC_GCS_POINT_ON_ELLIPSE:
+        case FC_GCS_TANGENT_ELLIPSE:
+          if (!(length(c.points[0], c.points[1]) > 0.) ||
+              !(length(c.points[0], c.points[2]) > 0.) ||
+              (c.kind == FC_GCS_TANGENT_ELLIPSE && !(length(c.points[3], c.circles[0]) > 0.)))
+            return nullptr;
+          session->system.addConstraint(new EllipseRule(points, c, tag));
+          break;
         case FC_GCS_RADIUS_DIFFERENCE:
           if (c.circles[0] == c.circles[1] || !std::isfinite(c.value) || c.value == 0.) {
             return nullptr;

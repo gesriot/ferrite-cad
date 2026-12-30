@@ -140,7 +140,9 @@ fn accuracy(ui: &mut egui::Ui, form: &mut StlExportForm, any: bool) {
         ] {
             ui.label(format!("{label} ({unit})"));
             if ui
-                .add(egui::TextEdit::singleline(value).desired_width(120.))
+                .add(crate::number(
+                    egui::TextEdit::singleline(value).desired_width(120.),
+                ))
                 .changed()
             {
                 form.count.clear();

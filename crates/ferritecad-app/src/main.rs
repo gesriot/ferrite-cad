@@ -1627,6 +1627,8 @@ fn present<P>(
         forms.accept_picture(
             scene.edit_source.as_ref(),
             tabs.model_navigation(sessions.tab()),
+            document,
+            &scene.sketches,
         );
     }
     Ok(())
@@ -3939,6 +3941,7 @@ impl ApplicationHandler<AppEvent> for App {
                         // pressing Export is how a person replaces the
                         // question that is on screen with one about the file
                         // they have just chosen.
+                        self.export_sheet();
                         if chosen.drawing {
                             self.begin_drawing();
                         } else if chosen.export {

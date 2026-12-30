@@ -102,7 +102,17 @@ impl Sessions {
         {
             return;
         }
-        let target = if !nav.picture
+        let target = if nav.selected.is_none()
+            && matches!(scene.selection, Selection::Nothing)
+            && let [only] = source.mass.bodies.as_slice()
+        {
+            // Read the lone body's dimensions in Part without manufacturing
+            // a selection for a later modelling or measurement command.
+            MeasureTarget {
+                body: only.body,
+                entity: None,
+            }
+        } else if !nav.picture
             && let Some((id, _, _)) = nav.selected
         {
             let Some(row) = source.model_tree.rows.iter().find(|r| r.id.0 == id) else {

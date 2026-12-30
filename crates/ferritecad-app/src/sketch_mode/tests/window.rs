@@ -204,6 +204,7 @@ fn each_draft_command_has_its_own_hit_area_at_both_scales() {
                 "Circle",
                 "3-point arc",
                 "Spline",
+                "Text",
                 "Slot",
                 "Polygon",
                 "Trim",
@@ -1214,4 +1215,61 @@ pub(crate) fn solving(w: &Window) -> bool {
         .draft
         .as_ref()
         .is_some_and(|d| d.busy())
+}
+
+#[test]
+fn automatic_grid_and_separate_guides_remember_a_fixed_step_on_reopen() {
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    let out = ui.settle(&mut w);
+    for (label, selected) in [("Grid", "Auto"), ("Guides", "Off")] {
+        let heading = widgets::rect(&out, label, true);
+        let value = widgets::rect(&out, selected, true);
+        assert!(heading.right() < value.left());
+        assert!((heading.center().y - value.center().y).abs() < 4.);
+    }
+    ui.press(&mut w, "Auto", false);
+    ui.press(&mut w, "5 mm", true);
+    ui.press(&mut w, "Cancel", true);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    assert!(text(&ui.settle(&mut w)).contains(&"5 mm".to_owned()));
+}
+
+#[test]
+fn clicking_polygon_sides_replaces_the_number_in_a_sketch() {
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    start_new(&mut w, &mut ui);
+    ui.press(&mut w, "Polygon", false);
+    ui.press(&mut w, "6", true);
+    ui.frame(&mut w, vec![egui::Event::Text("8".into())]);
+    assert!(text(&ui.settle(&mut w)).contains(&"8".to_owned()));
+}
+
+#[test]
+fn automatic_grid_refines_the_placement_when_zooming_in() {
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    ui.press(&mut w, "Point", false);
+    let mut hover = |span: f32| {
+        w.input.frame(([-span; 3], [span; 3])).expect("zoom");
+        let p = point(2.37, 3.43);
+        let camera = w.input.camera();
+        let plane = draft(&w).frame().expect("plane");
+        let at = geometry::screen(camera, plane, p).expect("on plane");
+        let editor = &mut w.creates.sketch.viewport;
+        editor.pointer(camera, at, false, false);
+        editor.snapped.expect("snapped").x
+    };
+    let coarse = hover(30_f32);
+    let fine = hover(5.);
+    assert!(
+        (fine - 2.37).abs() < (coarse - 2.37).abs(),
+        "{coarse}, {fine}"
+    );
 }

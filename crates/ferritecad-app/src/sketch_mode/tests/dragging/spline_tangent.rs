@@ -81,6 +81,7 @@ fn check_joint(arc_first: bool) {
         curves.reverse();
     }
     let (_f, mut w, mut ui) = fixture(curves, rules, Drawn::Native);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     // A plain snap to the arc is dragged by the spline point as well.
     press(&mut w, point(5., 0.));
     let moved = movement(&mut w, point(6., 1.));

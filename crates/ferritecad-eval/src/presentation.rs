@@ -95,6 +95,34 @@ impl SketchPresentation {
         })
     }
 
+    /// Chords for the viewport only. Picking and rebuilding keep the analytic curve.
+    pub fn display_strokes(&self) -> std::borrow::Cow<'_, Self> {
+        if self.curves.iter().all(|c| c.geometry.ellipse().is_none()) {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut view = self.clone();
+        view.curves.clear();
+        for curve in &self.curves {
+            if let Some(e) = curve.geometry.ellipse() {
+                let [a, b] = e.span();
+                let point = |i| {
+                    let p = e.point(a + (b - a) * f64::from(i) / 256.);
+                    ferritecad_document::Point2 { x: p.x, y: p.y }
+                };
+                view.curves.extend((0..256).map(|i| PresentedCurve {
+                    geometry: SketchGeometry::Line {
+                        start: point(i),
+                        end: point(i + 1),
+                    },
+                    ..curve.clone()
+                }));
+            } else {
+                view.curves.push(curve.clone())
+            }
+        }
+        std::borrow::Cow::Owned(view)
+    }
+
     /// A repair marker in the same solved coordinates as the strokes.
     pub fn repair(&self) -> Option<crate::ProfileMark> {
         self.repair

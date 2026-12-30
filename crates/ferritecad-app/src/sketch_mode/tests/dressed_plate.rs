@@ -68,7 +68,7 @@ fn constrain_plate(path: &Path, root: &Path, removed_area: f64) {
         .frame(([-15., -10., -1.], [50., 30., 1.]))
         .expect("fit plate");
     let mut ui = Ui::new(&mut w);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "0.1 mm", false);
     let corner = point(36.5, 1.3);
     let old = ends(&saved, 1).0;

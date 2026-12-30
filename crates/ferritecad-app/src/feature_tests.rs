@@ -52,6 +52,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
@@ -151,6 +152,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
@@ -236,6 +238,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
@@ -321,6 +324,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
@@ -395,6 +399,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetDrawing(_)
                 | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }

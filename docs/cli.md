@@ -280,9 +280,11 @@ uses the projection of the world origin onto that plane and the projected
 world X direction (Y when X is normal to the plane). Holes are included.
 Construction geometry and isolated points are skipped.
 
-Each chain is one lightweight polyline with a shared vertex at each join,
+Each chain of lines and circular arcs is a lightweight polyline with a shared vertex at each join,
 including the closing segment. Circular arcs keep their signed bulge.
-Full circles use circle entities. Open sketch paths stay open. At a branch
+Full circles use circle entities. Each ellipse or elliptical arc uses
+an ELLIPSE entity with an axis vector, radius ratio and parameter range.
+Open sketch paths stay open. At a branch
 each arm ends at the joint. Face boundaries must close.
 
 Splines use chords within 0.01 mm for cutters that accept lines and arcs.
@@ -290,6 +292,52 @@ Sketch subdivision bounds each cubic by its control hull. Trimmed face
 edges use deflection-controlled sampling on each smooth interval. Both
 reserve half the tolerance for joining endpoints. The output is independent
 of display zoom and mesh quality.
+
+### Save and dimension a drawing
+
+Run `ferritecad drawing create part.fcad -o sheet.fcad --auto --title Plate`
+to add a sheet to a new copy. Options include `--sheet A4`, `--scale 1:1`,
+`--view front,top,right,isometric` and repeated `--body ID`. Auto adds
+overall sizes, walls, steps, bore locations, depths and thread lengths.
+It groups matching holes. Omit it for an empty set of dimensions.
+Read any warnings beside the title block before releasing the drawing.
+
+New metric sheets use first angle. Use `--projection A` for third angle
+(the inch default) or `--projection E` for first angle. The paper and
+scale default to `auto`. Fix either one independently or set it back to
+`auto` with `drawing revise`.
+
+`ferritecad drawing revise sheet.fcad -o cut.fcad --section top:v:15 --conditions "ISO 2768-m  Ra 3,2"`
+
+The section line runs vertically through x = 15 mm in Top. Use
+`front:h:8` for a horizontal line at z = 8 mm in Front, or `none` to
+remove the cut. The coordinate is in model millimetres. Choose a
+transverse plane for ribs and fasteners. All cut material is hatched.
+Use `--add-view right` to add an absent view.
+
+Export lists the dimension numbers. For example, use
+`ferritecad drawing revise cut.fcad -o fitted.fcad --dimension 1 --tolerance H7 --text REF`.
+Other tolerance forms include `±0.05` and `+0.02/-0.01` in display units.
+Use `--note "Deburr" --leader 80 60 105 45` for a free note with the
+tip at (80, 60) and text at (105, 45) in paper millimetres.
+
+Take edge or cylindrical face references from the measurements in
+`ferritecad rebuild sheet.fcad --cold --json`. Use the complete reference,
+including its body, displayed feature and name digest.
+
+`ferritecad drawing add sheet.fcad -o dimensioned.fcad --view top --kind diameter --at 80 20 REFERENCE`
+
+Use one edge for `length`, a circular edge or cylindrical wall for
+`diameter` or `radius`, and one or more matching bore walls for `hole`.
+For `distance` or `angle`, give two references separated by a space.
+Use a view showing the angle, parallel lines or the two centres.
+Coordinates are in sheet millimetres from the upper left.
+
+`ferritecad drawing export dimensioned.fcad -o print.pdf` rebuilds the
+part and writes the sheet. Use an SVG destination for the same lines.
+Use `--force` to replace an existing export. A lost reference prints
+**? MISSING** and returns exit code 6. Check the marks before printing
+at actual size.
 
 ### Export a drawing
 

@@ -42,6 +42,37 @@ impl Editor {
             let painter = ctx
                 .layer_painter(egui::LayerId::background())
                 .with_clip_rect(clip);
+            // Blind distances already have an axial handle. Through cuts
+            // and face limits need an arrow without a draggable dimension.
+            if let Some(axis) = self
+                .holes
+                .direction_only()
+                .or_else(|| self.boss.direction_only())
+                .or_else(|| self.sweeps.direction_only())
+                && let Some((base, rate)) = axis.line(
+                    view.camera,
+                    view.input.0,
+                    view.input.1,
+                    view.scene,
+                    &mut h.face,
+                )
+                && let Some([x, y]) = view.camera.project_point(base)
+                && let Some([u, v]) = view.camera.project_point(shifted(base, rate, 1.))
+            {
+                let start = (origin + vec2(x as f32, y as f32)) / scale;
+                let mut dir = vec2((u - x) as f32, (v - y) as f32);
+                if dir.length() * view.camera.world_per_pixel() < 0.08 {
+                    let eye = view.camera.eye();
+                    let target = view.camera.target();
+                    let dot = (0..3)
+                        .map(|j| rate[j] * f64::from(eye[j] - target[j]))
+                        .sum::<f64>();
+                    dir = vec2(0., -dot.signum() as f32);
+                }
+                for stroke in [Stroke::new(5., INK), Stroke::new(2.5, GOLD)] {
+                    painter.arrow(start, dir.normalized() * 48., stroke);
+                }
+            }
             let mut labels = Vec::new();
             for slot in 0..3 {
                 let Some(f) = self.field(slot) else { continue };

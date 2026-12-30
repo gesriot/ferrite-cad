@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 pub(super) const CENTER: [f64; 2] = [-3.5, 4.3];
 
 pub(super) fn move_centers(w: &mut Window, ui: &mut Ui, count: usize) {
-    ui.press(w, "Off", false);
+    ui.press(w, "Auto", false);
     ui.press(w, "0.1 mm", false);
     let old = point(12., -7.);
     let center = point(CENTER[0], CENTER[1]);

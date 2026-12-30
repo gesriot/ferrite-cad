@@ -86,7 +86,7 @@ impl Translation {
             .stated
             .constraints()
             .iter()
-            .any(|(_, c)| matches!(c, C::TangentCircles { .. }));
+            .any(|(_, c)| matches!(c, C::TangentCircles { .. } | C::TangentEllipse { .. }));
         let mut seed = None;
         let mut prior: Option<Solution> = None;
         let mut stride = 1.;

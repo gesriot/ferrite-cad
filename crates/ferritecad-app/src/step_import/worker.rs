@@ -14,6 +14,7 @@ use std::sync::{
 pub(super) struct Job<T> {
     pub(super) cancel: CancelToken,
     progress: Arc<AtomicU8>,
+    pub(super) started: std::time::Instant,
     receive: Receiver<Result<T>>,
 }
 
@@ -34,6 +35,7 @@ impl<T> Job<T> {
         let job = Self {
             cancel: context.cancel().clone(),
             progress,
+            started: std::time::Instant::now(),
             receive,
         };
         (job, context, send)
@@ -110,25 +112,33 @@ pub(super) fn read(sessions: &Sessions, form: &Form) -> Result<Job<Reading>> {
     let convert = form.convert;
     let op = form.operation;
     let (job, context, send) = Job::channel();
-    if form.new_tab {
-        std::thread::spawn(move || {
-            let result = ferritecad_occt::OcctKernel::new()
-                .and_then(|mut kernel| prepare(op, None, file, convert, &mut kernel, &context));
-            let _ = send.send(result);
-        });
+    let snapshot = if form.new_tab {
+        None
     } else {
-        let (port, snapshot) = sessions
-            .switch_picture()
-            .filter(|(_, s)| Some(s.version()) == form.version)
-            .ok_or_else(|| CadError::input("The model changed. Open the STEP command again."))?;
-        port.inspect(
-            snapshot.version(),
-            move |_, kernel| prepare(op, Some(&snapshot), file, convert, kernel, &context),
-            move |result| {
-                let _ = send.send(result);
-            },
-        );
-    }
+        Some(
+            sessions
+                .export_source()
+                .filter(|s| Some(s.version()) == form.version)
+                .ok_or_else(|| {
+                    CadError::input("The model changed. Open the STEP command again.")
+                })?,
+        )
+    };
+    // A system permission prompt can block read() even after Cancel.
+    // Keep that wait off the document owner so it can still edit or close.
+    std::thread::spawn(move || {
+        let result = ferritecad_occt::OcctKernel::new().and_then(|mut kernel| {
+            prepare(
+                op,
+                snapshot.as_deref(),
+                file,
+                convert,
+                &mut kernel,
+                &context,
+            )
+        });
+        let _ = send.send(result);
+    });
     Ok(job)
 }
 
@@ -211,4 +221,32 @@ pub(super) fn new_tab(
         Ok((session, kernel))
     })?;
     Ok(crate::creates::Candidate { scene, session })
+}
+
+#[cfg(test)]
+impl Editor {
+    /// Hold a pending file reply without relying on a slow file system.
+    pub(crate) fn hold_file_read(
+        &mut self,
+        version: DocumentVersion,
+    ) -> (CancelToken, impl FnOnce() -> bool + use<>) {
+        self.import(Some(version));
+        let f = self.form.as_mut().expect("import");
+        f.file = "parts/flange.step".into();
+        let (job, context, send) = Job::channel();
+        f.job = Some(job);
+        (context.cancel().clone(), move || {
+            send.send(Ok(Reading::default())).is_ok()
+        })
+    }
+
+    pub(crate) fn advance_read(&mut self, elapsed: std::time::Duration) {
+        self.form
+            .as_mut()
+            .expect("import")
+            .job
+            .as_mut()
+            .expect("read")
+            .started -= elapsed;
+    }
 }

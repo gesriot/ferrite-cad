@@ -13,6 +13,7 @@ mod geometry;
 mod inference;
 mod integration;
 mod issues;
+mod lettering;
 mod mirror;
 mod offset;
 mod paint;
@@ -31,6 +32,8 @@ mod shapes;
 mod snapping;
 mod spline;
 mod support;
+mod tangent_circle;
+mod ways;
 #[cfg(test)]
 pub(crate) use integration::apply_viewport_input;
 pub(crate) use integration::{input_editable, sync};
@@ -50,9 +53,12 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
+    lettering: Option<lettering::Form>,
     links: projections::Links,
     draft: Option<Draft>,
     pub(crate) resume: Option<crate::step_import::Resume>,
+    follow: Option<crate::commands::bar::Tool>,
+    has_solid: bool,
     source: PathBuf,
     version: Option<DocumentVersion>,
     pending: Option<EditRequest>,
@@ -93,6 +99,12 @@ impl Editor {
             body,
             sketch: draft.sketch,
         });
+    }
+
+    /// Only a new sketch has an identity absent from the previous scene.
+    pub(crate) fn follow(&self) -> Option<(ObjectId, crate::commands::bar::Tool)> {
+        let draft = self.draft.as_ref()?;
+        Some((draft.sketch, self.follow?))
     }
 
     pub(crate) fn projection_panel(&self) -> bool {
@@ -301,7 +313,9 @@ impl Editor {
                 units: draft.units,
                 ..Default::default()
             },
+            repair: repairs::Cache::new(source.open_path(draft.sketch)),
             links: projections::Links::new(source, &draft),
+            has_solid: crate::feature_field::targets(source).next().is_some(),
             draft: Some(draft),
             source: path.to_path_buf(),
             version: Some(version),
@@ -311,6 +325,9 @@ impl Editor {
     }
 
     pub(crate) fn history(&mut self, undo: bool) {
+        if self.lettering.is_some() {
+            return;
+        }
         self.links.interrupt();
         self.offset_tool.reset();
         self.corners.first = None;
@@ -373,6 +390,9 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
+        if self.lettering.is_some() {
+            return;
+        }
         if draft.busy() {
             if click {
                 draft.keep_click(background::Click {
@@ -399,6 +419,19 @@ impl Editor {
             self.status = geometry::EDGE_ON.into();
             return;
         };
+        if draft.tool.tangent_circle() {
+            self.cursor = Some(point);
+            self.snapped = None;
+            self.status.clear();
+            let pick = geometry::pick(&draft.state, camera, plane, at);
+            self.hovered = pick.map(Selection::Curve);
+            if click {
+                draft.contact(pick, point);
+            } else {
+                self.highlight = draft.contact_preview(pick, point);
+            }
+            return;
+        }
         if draft.tool.curve_tool() {
             self.cursor = Some(point);
             self.snapped = None;
@@ -453,7 +486,8 @@ impl Editor {
             &self.labels,
         );
         let pending = match draft.pending {
-            Some(Pending::Spline(ref points)) => points.clone(),
+            Some(Pending::Picks(ref points) | Pending::Spline(ref points)) => points.clone(),
+            Some(Pending::Contacts(_)) => Vec::new(),
             Some(
                 Pending::Line { first, last, .. } | Pending::RectangleEdge { first, end: last },
             ) => vec![first, last],
@@ -505,6 +539,7 @@ impl Editor {
                     && !self.inference.disabled;
             }
             match draft.tool {
+                Tool::Text => self.lettering = Some(lettering::Form::new(point, draft, None)),
                 Tool::Select => draft.select(self.hovered, shift),
                 Tool::Slot | Tool::Polygon => self.profiles.click(draft, point),
                 _ => self.inference.click(draft, point),
@@ -545,10 +580,18 @@ impl Editor {
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
+        if self.lettering.is_some() {
+            self.text_form(ui, strip, running, outcome);
+            return;
+        }
         let linked = self.projection_panel();
         let Some(draft) = &mut self.draft else {
             return;
         };
+        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if escape {
+            self.follow = None;
+        }
         let completed = draft.poll();
         self.replay_clicks();
         let draft = self.draft.as_mut().expect("polled above");
@@ -581,6 +624,23 @@ impl Editor {
             None
         });
         let panel_enabled = paused.is_none();
+        if panel_enabled
+            && matches!(draft.tool, Tool::Line | Tool::TangentArc)
+            && matches!(draft.pending, Some(Pending::Line { sides: Some(_), .. }))
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+        {
+            draft.toggle_arc();
+            self.sizes = entry::Fields::default();
+        }
+        let next = if strip.is_some() && self.resume.is_none() && draft.original.is_none() {
+            match crate::ribbon::keys::pending(ui.ctx()) {
+                Some('e') => Some(crate::commands::bar::Tool::Extrude),
+                Some('h') => Some(crate::commands::bar::Tool::Hole),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let previous_tool = draft.tool;
         use strip::Action;
         let action = strip.as_deref_mut().and_then(|row| {
@@ -638,18 +698,44 @@ impl Editor {
                 }
                 draft.pending = None;
                 draft.clear_message();
+                if draft.tool == Tool::TangentArc {
+                    draft.begin_tangent();
+                }
             }
+            use crate::sketch::grid::Snap;
+            if !self.snapping.initialized {
+                if self.snapping.grid == Snap::Auto {
+                    self.snapping.grid = Snap::preference(ui.ctx());
+                }
+                self.snapping.initialized = true;
+            }
+            let unit = draft.units.length_unit();
             ui.horizontal(|ui| {
-                egui::ComboBox::from_label("Grid")
+                ui.label("Grid");
+                egui::ComboBox::from_id_salt("grid")
                     .width(75.)
-                    .selected_text(self.snapping.grid.name(draft.units.length_unit()))
+                    .selected_text(self.snapping.grid.name(unit))
                     .show_ui(ui, |ui| {
-                        for (value, _) in crate::sketch::grid::Snap::CHOICES {
-                            let label = value.name(draft.units.length_unit());
-                            ui.selectable_value(&mut self.snapping.grid, value, label);
+                        for value in
+                            std::iter::once(Snap::Auto).chain(Snap::CHOICES.map(|(v, _)| v))
+                        {
+                            if ui
+                                .selectable_value(&mut self.snapping.grid, value, value.name(unit))
+                                .clicked()
+                            {
+                                value.remember(ui.ctx());
+                            }
                         }
                     });
-                egui::ComboBox::from_label("Guides")
+                if self.snapping.grid == Snap::Auto
+                    && let Some(step) = self.snapping.automatic
+                {
+                    ui.small(format!("Step {step} {unit}"));
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Guides");
+                egui::ComboBox::from_id_salt("guides")
                     .width(100.)
                     .selected_text(self.snapping.guides.label())
                     .show_ui(ui, |ui| {
@@ -669,6 +755,9 @@ impl Editor {
                 self.value_field = None;
                 self.profiles.panel(ui, draft);
                 draft.pending.is_some()
+            } else if draft.tool == Tool::Text {
+                ui.label("Click a baseline point, then type on the sketch.");
+                false
             } else if draft.tool == Tool::Spline {
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);
@@ -678,7 +767,7 @@ impl Editor {
                 self.patterns.panel(ui, draft)
             } else if draft.tool == Tool::Mirror {
                 self.value_field = None;
-                self.mirror.panel(ui)
+                self.mirror.panel(ui, draft)
             } else if draft.tool.corner() {
                 self.value_field = None;
                 self.corners.panel(ui, draft)
@@ -854,6 +943,23 @@ impl Editor {
                 finish = submit;
             }
             cancel = discard;
+            if submit {
+                self.follow = None;
+            } else if !cancel
+                && !escape
+                && panel_enabled
+                && incomplete.is_none()
+                && ui.is_enabled()
+                && let Some(tool) = next
+            {
+                match draft.check_next(tool, self.has_solid) {
+                    Ok(()) => {
+                        finish = true;
+                        self.follow = Some(tool);
+                    }
+                    Err(reason) => draft.message = reason,
+                }
+            }
         }
         if draft.busy() {
             ui.horizontal(|ui| {
@@ -904,6 +1010,7 @@ impl Editor {
             let changes = match completed.map_or_else(|| draft.changes(), Ok) {
                 Ok(changes) => changes,
                 Err(message) => {
+                    self.follow = None;
                     draft.message = message;
                     return;
                 }
@@ -921,6 +1028,33 @@ impl Editor {
         }
         if cancel {
             *self = Self::default();
+        }
+    }
+}
+
+impl Draft {
+    fn check_next(&self, tool: crate::commands::bar::Tool, has_solid: bool) -> Result<(), String> {
+        use crate::commands::bar::Tool as Feature;
+        use ferritecad_document::{Sketch, SketchGeometry};
+        // A bolt circle can consist entirely of generated points.
+        let copies = Sketch::pattern_copies(&self.state.curves, &self.state.constraints)
+            .map_err(|error| error.to_string())?;
+        let mut geometry = self
+            .state
+            .curves
+            .iter()
+            .chain(&copies)
+            .filter(|curve| !curve.construction);
+        let point = |curve: &SketchCurve| matches!(curve.geometry, SketchGeometry::Point { .. });
+        match tool {
+            Feature::Hole if !has_solid => Err("Hole needs a body with a built solid.".into()),
+            Feature::Hole if !geometry.any(point) => {
+                Err("Place a point before opening Hole.".into())
+            }
+            Feature::Extrude if !geometry.any(|curve| !point(curve)) => {
+                Err("Draw a profile before opening Extrude.".into())
+            }
+            _ => Ok(()),
         }
     }
 }

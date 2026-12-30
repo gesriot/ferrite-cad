@@ -123,7 +123,9 @@ impl Fields {
             ui.horizontal_wrapped(|ui| {
                 for (name, text) in [(a, x), (b, y)] {
                     ui.label(name);
-                    ui.add(egui::TextEdit::singleline(text).desired_width(65.));
+                    ui.add(ferritecad_ui::number(
+                        egui::TextEdit::singleline(text).desired_width(65.),
+                    ));
                 }
             });
         };
@@ -152,7 +154,7 @@ impl Fields {
                         use ferritecad_document::SketchGeometry as G;
                         if matches!(
                             c.geometry,
-                            G::Point { .. } | G::Circle { .. } | G::Line { .. }
+                            G::Point { .. } | G::Ellipse { .. } | G::Circle { .. } | G::Line { .. }
                         ) {
                             for (p, _) in super::rules::handles(c) {
                                 ui.selectable_value(

@@ -66,6 +66,23 @@ pub(super) fn interior(
                     )?;
                 }
             }
+            G::Ellipse(ellipse) => {
+                let [a, b] = ellipse.span();
+                let t = dot(along, ellipse.vector(std::f64::consts::FRAC_PI_2))
+                    .atan2(dot(along, ellipse.vector(0.)))
+                    + std::f64::consts::FRAC_PI_2;
+                for u in [t, t + std::f64::consts::PI] {
+                    let p = ellipse.point(u);
+                    if ellipse.includes(p, 0.) && distance(p)?.abs() <= tol.linear() {
+                        add(
+                            p,
+                            unit(
+                                ellipse.vector(u + (b - a).signum() * std::f64::consts::FRAC_PI_2),
+                            ),
+                        )?;
+                    }
+                }
+            }
             G::Arc {
                 center,
                 radius,

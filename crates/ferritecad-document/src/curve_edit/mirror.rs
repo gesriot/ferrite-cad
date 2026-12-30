@@ -100,6 +100,7 @@ impl Reflection {
     fn copy(&mut self, source: &SketchCurve, id: Id, clamps: &BTreeMap<P, P>) -> Result<G> {
         let pair = |at| (P::new(source.id, at), P::new(id, at));
         Ok(match &source.geometry {
+            G::Text { .. } => return Err(CadError::input("Mirror does not accept sketch text.")),
             G::Point { at } => {
                 let (a, b) = pair(At::At);
                 self.link(a, b);
@@ -115,6 +116,39 @@ impl Reflection {
                 G::Line {
                     start: self.reflect(start),
                     end: self.reflect(end),
+                }
+            }
+            &G::Ellipse {
+                center,
+                semi_a,
+                semi_b,
+                angle,
+                trim,
+            } => {
+                for (from, to) in [
+                    (At::Center, At::Center),
+                    (At::AxisA, At::AxisA),
+                    (At::AxisB, At::OppositeB),
+                ] {
+                    self.end(
+                        P::new(source.id, from),
+                        P::new(id, to),
+                        source.geometry.ellipse_point(from).expect("axis point"),
+                    );
+                }
+                if trim.is_some() {
+                    for at in [At::Start, At::End] {
+                        let (a, b) = pair(at);
+                        self.end(a, b, source.geometry.ellipse_point(at).expect("arc end"));
+                    }
+                }
+                let d = self.line.tangent(0.);
+                G::Ellipse {
+                    center: self.reflect(center),
+                    semi_a,
+                    semi_b,
+                    angle: 2. * d.y.atan2(d.x) - angle,
+                    trim: trim.map(|[a, b]| [-a, -b]),
                 }
             }
             &G::Circle { center, radius } => {

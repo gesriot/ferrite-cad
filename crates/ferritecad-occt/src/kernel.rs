@@ -1266,9 +1266,9 @@ impl GeometryKernel for OcctKernel {
             return Err(CadError::input("select an edge to project"));
         }
         let raw = self.raw(edge.shape())?;
-        let (ends, [x, y, z, i, j, k, radius, sweep]) =
+        let (ends, [x, y, z, i, j, k, radius, sweep, minor, u, v, w]) =
             self.session.analytic_edge(raw, edge.index())?;
-        let circle = if radius == 0. {
+        let circle = if radius == 0. || minor > 0. {
             None
         } else {
             Some(ferritecad_kernel::CircularSpan {
@@ -1281,6 +1281,18 @@ impl GeometryKernel for OcctKernel {
         Ok(ferritecad_kernel::AnalyticEdge {
             ends: ends.map(|v| SubShapeHandle::new(edge.shape(), SubShapeKind::Vertex, v)),
             circle,
+            ellipse: if minor > 0. {
+                Some(ferritecad_kernel::EllipticalSpan {
+                    center: ferritecad_types::Point3::new(x, y, z)?,
+                    normal: ferritecad_types::Vec3::new(i, j, k)?,
+                    major_axis: ferritecad_types::Vec3::new(u, v, w)?,
+                    major: radius,
+                    minor,
+                    sweep,
+                })
+            } else {
+                None
+            },
         })
     }
 
@@ -1421,6 +1433,22 @@ impl GeometryKernel for OcctKernel {
             shape,
             removed_volume: 0.,
         })
+    }
+
+    fn drawing_section(
+        &mut self,
+        part: &ferritecad_kernel::DrawingPart,
+        axis: usize,
+        offset: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingSection> {
+        context.check_cancelled()?;
+        let source = crate::ffi::DrawingPart {
+            shape: self.raw(part.shape)?,
+            rows: *part.placement.rows(),
+        };
+        self.session
+            .section(&source, axis, offset, context.cancel())
     }
 
     fn drawing(
@@ -2124,7 +2152,16 @@ fn sweep_segments(profile: &ferritecad_kernel::Profile) -> Vec<ffi::Segment> {
 }
 
 fn wire_segments(curves: &[&ferritecad_kernel::ProfileSegment]) -> Vec<ffi::Segment> {
-    let mut segments: Vec<_> = curves.iter().map(|s| segment_of(&s.geometry)).collect();
+    let mut segments: Vec<_> = curves
+        .iter()
+        .map(|s| {
+            let mut raw = segment_of(&s.geometry);
+            if raw.kind == ffi::ELLIPSE && s.stored_end(false) {
+                raw.end_angle = raw.start_angle - std::f64::consts::TAU;
+            }
+            raw
+        })
+        .collect();
     for s in curves {
         if let SegmentGeometry::Spline(curve) = &s.geometry {
             for (i, p) in curve.poles.iter().enumerate() {
@@ -2167,6 +2204,26 @@ fn segment_of(geometry: &SegmentGeometry) -> ffi::Segment {
             segment.radius = *radius;
             segment.start_angle = *start_angle;
             segment.end_angle = *end_angle;
+        }
+        SegmentGeometry::Ellipse(e) => {
+            segment.kind = if e.trim.is_none() {
+                ffi::ELLIPSE
+            } else {
+                ffi::ELLIPTICAL_ARC
+            };
+            segment.center_x = e.center.x;
+            segment.center_y = e.center.y;
+            let turn = if e.a < e.b {
+                std::f64::consts::FRAC_PI_2
+            } else {
+                0.
+            };
+            segment.radius = e.a.max(e.b);
+            segment.start_x = e.a.min(e.b);
+            segment.start_y = e.angle + turn;
+            let [a, b] = e.span();
+            segment.start_angle = a - turn;
+            segment.end_angle = b - turn;
         }
         SegmentGeometry::Circle { center, radius } => {
             segment.kind = ffi::SEGMENT_CIRCLE;

@@ -28,6 +28,35 @@ struct Supports {
 using XY = Eigen::Vector2d;
 XY normal(const XY &v) { return {-v.y(), v.x()}; }
 
+// Shared residual and partials for the native solve and gesture projection.
+// For a tangent the signed support is |(n.u,n.v)| on the original side.
+template<class Point, class Grad>
+double ellipse_row(Point point, Grad grad, double side) {
+  const XY u = point(1) - point(0), v = point(2) - point(0);
+  const XY p = point(3) - point(0);
+  if (!side) {
+    const double x = p.dot(u) / u.squaredNorm(), y = p.dot(v) / v.squaredNorm();
+    const XY a = (x / u.squaredNorm()) * (p - 2. * x * u);
+    const XY b = (y / v.squaredNorm()) * (p - 2. * y * v);
+    const XY d = x * u / u.squaredNorm() + y * v / v.squaredNorm();
+    grad(0, -a - b - d);
+    grad(1, a);
+    grad(2, b);
+    grad(3, d);
+    return .5 * (x * x + y * y - 1.);
+  }
+  const XY line = point(4) - point(3), n = normal(line) / line.norm();
+  const double a = u.dot(n), b = v.dot(n), h = side * std::hypot(a, b);
+  const XY contact = (a * u + b * v) / h;
+  const double t = (contact - p).dot(line) / line.squaredNorm();
+  grad(0, ((a + b) / h - 1.) * n);
+  grad(1, (-a / h) * n);
+  grad(2, (-b / h) * n);
+  grad(3, (1. - t) * n);
+  grad(4, t * n);
+  return p.dot(n) - h;
+}
+
 // Add a gradient for every occurrence, even if several operands name the
 // same point. setFromTriplets sums the contributions to each coordinate.
 template<class Add, class Row>
@@ -58,6 +87,15 @@ bool gesture_rows(const FcGcsConstraint &rule, const double *state,
     return offset.dot(n);
   };
   switch (rule.kind) {
+    case FC_GCS_POINT_ON_ELLIPSE:
+    case FC_GCS_TANGENT_ELLIPSE: {
+      const auto index = [&](int k) { return k == 4 ? i : p[k]; };
+      const double side = i < 0 ? 0. : std::copysign(1.,
+          normal(initial(i) - initial(d)).dot(initial(d) - initial(a)));
+      row(ellipse_row([&](int k) { return point(index(k)); },
+                      [&](int k, const XY &v) { grad(index(k), v); }, side));
+      break;
+    }
     case FC_GCS_EQUAL_LENGTH: {
       const XY x = point(b) - point(a), y = point(d) - point(c);
       delta(a, b, x / x.norm());

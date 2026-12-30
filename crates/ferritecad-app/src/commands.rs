@@ -253,6 +253,15 @@ fn open_editor(
         ModelEdit::Fillet => creates.sketch.fillets.begin_radius(path, source, id),
         ModelEdit::Chamfer => creates.sketch.chamfers.begin_distance(path, source, id),
     };
+    if opened {
+        creates.sketch.focus_number = matches!(
+            asked.edit,
+            ModelEdit::EditExtrude
+                | ModelEdit::EditRib
+                | ModelEdit::EditShell
+                | ModelEdit::EditHole
+        );
+    }
     if opened
         && !matches!(
             asked.edit,

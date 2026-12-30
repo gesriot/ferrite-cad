@@ -147,6 +147,9 @@
 #include <BRepTools_History.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <GC_MakeArcOfCircle.hxx>
+#include <gp_Elips.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <Geom_Ellipse.hxx>
 #include <GProp_GProps.hxx>
 #include <Message_ProgressIndicator.hxx>
 #include <Message_ProgressScope.hxx>
@@ -333,7 +336,7 @@ void name_sections(ShapeRecord &record, Builder &builder,
       if (record.naming_history.size() == before) naming_deleted(record, 0, i, kind);
     };
     link(edges[i], 3);
-    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE ||
+    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE || segments[i].kind == FC_OCCT_ELLIPSE ||
         segments[i].kind == FC_OCCT_CLOSED_SPLINE) continue;
     link(TopExp::FirstVertex(edges[i], true), 4);
     link(TopExp::LastVertex(edges[i], true), 5);
@@ -356,7 +359,7 @@ void naming_sweep(ShapeRecord &record, Sweep &sweep,
     else naming_deleted(record, 0, i, 3);
     naming_link(record, 0, i, 3, 2, sweep.FirstShape(edges[i]));
     naming_link(record, 0, i, 3, 2, sweep.LastShape(edges[i]));
-    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE ||
+    if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE || segments[i].kind == FC_OCCT_ELLIPSE ||
         segments[i].kind == FC_OCCT_CLOSED_SPLINE) continue;
     for (int end = 0; end < 2; ++end) {
       const auto vertex = end ? TopExp::LastVertex(edges[i], true)
@@ -552,6 +555,31 @@ Bnd_Box measurement_bounds(const TopoDS_Shape &body) {
     }
   }
   return bounds;
+}
+
+// Fixed-order quadrature can miss the varying speed of an elliptical edge.
+double measured_area(const TopoDS_Shape &shape) {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(shape, props);
+  double area = props.Mass();
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    const auto &face = TopoDS::Face(it.Current());
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() != GeomAbs_SurfaceOfExtrusion || !covers_parameter_rectangle(face))
+      continue;
+    for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+      const BRepAdaptor_Curve curve(TopoDS::Edge(edges.Current()));
+      if (curve.GetType() != GeomAbs_Ellipse ||
+          !curve.Ellipse().Axis().Direction().IsParallel(surface.Direction(), Precision::Angular()))
+        continue;
+      GProp_GProps side;
+      BRepGProp::SurfaceProperties(face, side);
+      area += GCPnts_AbscissaPoint::Length(curve, 1.e-11) *
+              (surface.LastVParameter() - surface.FirstVParameter()) - side.Mass();
+      break;
+    }
+  }
+  return area;
 }
 
 double volume_integral(const TopoDS_Shape &shape) {
@@ -1332,7 +1360,7 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
   for (size_t l = 0, at = 0; l < loop_count; at += loop_segment_counts[l], ++l) {
     const size_t length = loop_segment_counts[l];
     closed_curve[l] =
-        length == 1 && (segments[at].kind == FC_OCCT_SEGMENT_CIRCLE ||
+        length == 1 && (segments[at].kind == FC_OCCT_SEGMENT_CIRCLE || segments[at].kind == FC_OCCT_ELLIPSE ||
                         segments[at].kind == FC_OCCT_CLOSED_SPLINE);
     if (length < (open ? 1u : 2u) && !closed_curve[l]) {
       write_error(out_error, "loop " + std::to_string(l) +
@@ -1343,7 +1371,7 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     }
     if (!closed_curve[l]) {
       for (size_t i = at; i < at + length; ++i) {
-        if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE ||
+        if (segments[i].kind == FC_OCCT_SEGMENT_CIRCLE || segments[i].kind == FC_OCCT_ELLIPSE ||
             segments[i].kind == FC_OCCT_CLOSED_SPLINE) {
           write_error(out_error,
                       "segment " + std::to_string(i) +
@@ -1391,6 +1419,24 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
     return origin.Translated(along_x + along_y + along_n);
   };
 
+  const auto ellipse_curve = [&](const FcOcctSegment &s) {
+    const gp_Vec u = gp_Vec(frame.XDirection()) * std::cos(s.start_y) +
+                     gp_Vec(frame.YDirection()) * std::sin(s.start_y);
+    const gp_Ax2 axes(to_model(s.center_x, s.center_y, base_offset), normal, gp_Dir(u));
+    return Handle(Geom_Ellipse)(new Geom_Ellipse(axes, s.radius, s.start_x));
+  };
+  for (size_t i = 0; i < partitioned; ++i) {
+    const auto &s = segments[i];
+    if (s.kind != FC_OCCT_ELLIPSE && s.kind != FC_OCCT_ELLIPTICAL_ARC) continue;
+    if (!(s.radius >= s.start_x && s.start_x > 0.) || !std::isfinite(s.radius) ||
+        !std::isfinite(s.center_x) || !std::isfinite(s.center_y) ||
+        !std::isfinite(s.start_y) || !std::isfinite(s.start_angle) ||
+        !std::isfinite(s.end_angle) || s.start_angle == s.end_angle) {
+      write_error(out_error, "invalid ellipse axes or parameters");
+      return FC_OCCT_INVALID_INPUT;
+    }
+  }
+
   const auto spline_curve = [&](size_t index) {
     const auto &run = runs.at(index);
     const int n = static_cast<int>(run.second);
@@ -1436,6 +1482,10 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
       const FcOcctSegment &segment = segments[at + i];
       double x = 0.0;
       double y = 0.0;
+      if (segment.kind == FC_OCCT_ELLIPTICAL_ARC) {
+        corners.push_back(BRepBuilderAPI_MakeVertex(ellipse_curve(segment)->Value(segment.start_angle)));
+        continue;
+      }
       if (segment.kind == FC_OCCT_SEGMENT_LINE || segment.kind == FC_OCCT_SEGMENT_SPLINE) {
         x = segment.start_x;
         y = segment.start_y;
@@ -1470,12 +1520,23 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
         x = pole.start_x;
         y = pole.start_y;
       }
-      if (!std::isfinite(x) || !std::isfinite(y)) return FC_OCCT_INVALID_INPUT;
-      corners.push_back(BRepBuilderAPI_MakeVertex(to_model(x, y, base_offset)));
+      if (last.kind == FC_OCCT_ELLIPTICAL_ARC) {
+        corners.push_back(BRepBuilderAPI_MakeVertex(ellipse_curve(last)->Value(last.end_angle)));
+      } else {
+        if (!std::isfinite(x) || !std::isfinite(y)) return FC_OCCT_INVALID_INPUT;
+        corners.push_back(BRepBuilderAPI_MakeVertex(to_model(x, y, base_offset)));
+      }
     }
 
     BRepBuilderAPI_MakeWire wire;
-    if (closed_curve[l] && segments[at].kind == FC_OCCT_CLOSED_SPLINE) {
+    if (closed_curve[l] && segments[at].kind == FC_OCCT_ELLIPSE) {
+      const auto &s = segments[at];
+      const double t = s.start_angle;
+      auto edge = BRepBuilderAPI_MakeEdge(ellipse_curve(s), t, t + 2. * std::acos(-1.)).Edge();
+      if (s.end_angle < t) edge.Reverse();
+      edges.push_back(edge);
+      wire.Add(edges.back());
+    } else if (closed_curve[l] && segments[at].kind == FC_OCCT_CLOSED_SPLINE) {
       const auto curve = spline_curve(at);
       if (!curve->IsClosed()) {
         write_error(out_error, "the spline does not close");
@@ -1510,6 +1571,11 @@ static FcOcctStatus profile_wires(const FcOcctPlane *plane, const FcOcctSegment 
         edge = BRepBuilderAPI_MakeEdge(from, to);
       } else if (segment.kind == FC_OCCT_SEGMENT_SPLINE) {
         edge = BRepBuilderAPI_MakeEdge(spline_curve(at + i), from, to);
+      } else if (segment.kind == FC_OCCT_ELLIPTICAL_ARC) {
+        const double a = segment.start_angle, b = segment.end_angle;
+        edge = BRepBuilderAPI_MakeEdge(ellipse_curve(segment), a < b ? from : to,
+                                       a < b ? to : from, std::min(a,b), std::max(a,b));
+        if (b < a) edge.Reverse();
       } else {
         // Three points define the arc unambiguously, which avoids having to
         // agree with OCCT about parameterisation and sweep direction.
@@ -2483,7 +2549,7 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
                        cancel, cancel_context, out_shape, out_error);
 }
 
-FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
+FcOcctStatus fc_occt_analytic_edge_v2(FcOcctSession *session, uint64_t shape,
     uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
     if (!session || !vertices || !data) return FC_OCCT_INVALID_INPUT;
@@ -2495,7 +2561,16 @@ FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_INVALID_INPUT;
     const auto &e = TopoDS::Edge(subs[edge]);
     const BRepAdaptor_Curve curve(e);
-    if (curve.GetType() == GeomAbs_Circle) {
+    std::fill_n(data, 12, 0.);
+    if (curve.GetType() == GeomAbs_Ellipse) {
+      const auto ellipse = curve.Ellipse();
+      ellipse.Location().Coord(data[0], data[1], data[2]);
+      ellipse.Axis().Direction().Coord(data[3], data[4], data[5]);
+      data[6] = ellipse.MajorRadius();
+      data[7] = curve.LastParameter() - curve.FirstParameter();
+      data[8] = ellipse.MinorRadius();
+      ellipse.XAxis().Direction().Coord(data[9], data[10], data[11]);
+    } else if (curve.GetType() == GeomAbs_Circle) {
       const auto circle = curve.Circle();
       circle.Location().Coord(data[0], data[1], data[2]);
       circle.Axis().Direction().Coord(data[3], data[4], data[5]);
@@ -2504,7 +2579,7 @@ FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
     } else if (ferritecad::straight_line(curve)) {
       std::fill_n(data, 8, 0.);
     } else {
-      write_error(error, "only straight and circular edges can be projected");
+      write_error(error, "only straight, circular and elliptical edges can be projected");
       return FC_OCCT_INVALID_INPUT;
     }
     TopoDS_Vertex ends[2];
@@ -3350,6 +3425,62 @@ FcOcctStatus fc_occt_support_plane(FcOcctSession *session, uint64_t shape,
   });
 }
 
+FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *part,
+    size_t axis, double offset, double *area, FcOcctLineFn emit, void *output,
+    FcOcctCancelFn cancel, void *token, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !part || !area || !emit || !output || axis > 2 || !std::isfinite(offset))
+      return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(part->shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    const double *m = part->rows;
+    gp_Trsf location;
+    location.SetValues(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                       m[8], m[9], m[10], m[11]);
+    const auto solid = found->second.shape.Moved(TopLoc_Location(location));
+    const gp_Dir normal(axis == 0, axis == 1, axis == 2);
+    const gp_Pnt origin(normal.XYZ() * offset);
+    const auto plane = BRepBuilderAPI_MakeFace(gp_Pln(origin, normal)).Face();
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, token);
+    BRepAlgoAPI_Common section;
+    NCollection_List<TopoDS_Shape> bodies, tools;
+    bodies.Append(solid);
+    tools.Append(plane);
+    section.SetArguments(bodies);
+    section.SetTools(tools);
+    section.SetNonDestructive(true);
+    section.Build(indicator->Start());
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    if (!section.IsDone() || section.HasErrors()) return FC_OCCT_KERNEL;
+    GProp_GProps properties;
+    BRepGProp::SurfaceProperties(section.Shape(), properties);
+    *area = properties.Mass();
+    // Emit each face boundary, including inner wires. Paired internal
+    // edges cancel in the even-odd fill. Ignore isolated tangent edges.
+    for (TopExp_Explorer f(section.Shape(), TopAbs_FACE); f.More(); f.Next()) {
+      for (TopExp_Explorer it(f.Current(), TopAbs_EDGE); it.More(); it.Next()) {
+        if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+        const auto edge = TopoDS::Edge(it.Current());
+        if (BRep_Tool::Degenerated(edge)) continue;
+        const BRepAdaptor_Curve curve(edge);
+        const int n = curve.NbIntervals(GeomAbs_C2);
+        NCollection_Array1<double> knots(1, n + 1);
+        curve.Intervals(knots, GeomAbs_C2);
+        for (int i = 1; i <= n; ++i) {
+          GCPnts_UniformDeflection span(curve, 0.0005, knots(i), knots(i+1), true);
+          if (!span.IsDone() || span.NbPoints() < 2) return FC_OCCT_KERNEL;
+          const int u = axis == 0 ? 2 : 1, v = axis == 2 ? 2 : 3;
+          for (int j = 2; j <= span.NbPoints(); ++j) {
+            const auto a = span.Value(j-1), b = span.Value(j);
+            emit(output, 0, 0, a.Coord(u), a.Coord(v), b.Coord(u), b.Coord(v));
+          }
+        }
+      }
+    }
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
     size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) noexcept {
@@ -3560,15 +3691,14 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       out->dimensions[0] = a - x;
       out->dimensions[1] = b - y;
       out->dimensions[2] = c - z;
-      GProp_GProps material, area;
+      GProp_GProps material;
       const auto patches = smooth_patches(body);
       BRepGProp::VolumeProperties(patches, material);
       material.CentreOfMass().Coord(out->centre[0], out->centre[1], out->centre[2]);
       const auto inertia = material.MatrixOfInertia();
       for (int i = 0; i < 3; ++i) out->moments[i] = inertia.Value(i + 1, i + 1);
-      BRepGProp::SurfaceProperties(patches, area);
       out->volume = material.Mass();
-      out->area = area.Mass();
+      out->area = measured_area(patches);
       // A through hole shares the outer shell. Only separate inner shells
       // bound sealed voids, and their orientation reverses the signed volume.
       for (TopExp_Explorer it(body, TopAbs_SOLID); it.More(); it.Next()) {
@@ -3604,12 +3734,12 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       BRepGProp::LinearProperties(edge, props);
       out->length = props.Mass();
       const BRepAdaptor_Curve curve(edge);
+      if (curve.GetType() == GeomAbs_Ellipse) out->length = GCPnts_AbscissaPoint::Length(curve, 1.e-11);
       if (curve.GetType() == GeomAbs_Circle) out->radius = curve.Circle().Radius();
       return FC_OCCT_OK;
     }
     if (kind == FC_OCCT_MEASURE_FACE && part.ShapeType() == TopAbs_FACE) {
-      BRepGProp::SurfaceProperties(smooth_patches(part), props);
-      out->area = props.Mass();
+      out->area = measured_area(smooth_patches(part));
       const BRepAdaptor_Surface surface(TopoDS::Face(part));
       const char *label = "other";
       if (ferritecad::face_plane(surface)) label = "plane";
@@ -5437,6 +5567,20 @@ FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uin
     geometry[6] = wall.radius * 2.;
     geometry[7] = wall.length;
     geometry[8] = wall.inside ? 1. : 0.;
+    // An opening is an inner boundary on the adjoining end face. A
+    // bottom or a reducing shoulder has the rim on its outer wire.
+    int openings = 0;
+    if (wall.inside) {
+      for (const auto &rim : wall.rims) {
+        for (TopExp_Explorer it(found->second.shape, TopAbs_FACE); it.More(); it.Next()) {
+          const auto &adjacent = TopoDS::Face(it.Current());
+          if (adjacent.IsSame(subs[face]) || !thread_wall::owns(adjacent, rim)) continue;
+          const auto outer = BRepTools::OuterWire(adjacent);
+          if (!outer.IsNull() && !thread_wall::owns(outer, rim)) ++openings;
+        }
+      }
+    }
+    geometry[9] = openings == 2 ? 1. : 0.;
     return FC_OCCT_OK;
   });
 }

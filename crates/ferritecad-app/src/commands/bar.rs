@@ -42,7 +42,7 @@ macro_rules! tools {
 
 tools! {
     "Sketches" => [
-        NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", ""),
+        NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", "K"),
         Sketch(ModelEdit::Sketch.label(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
         Plane("Plane…", Plane, "Create a reference plane for a sketch or feature.", ""),
     ],
@@ -51,6 +51,7 @@ tools! {
         Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", "R"),
         Rib("Rib…", Rib, "Make a reinforcing web from an open sketch between walls.", ""),
         Boss("Boss…", Boss, "Build solid or hollow posts at sketch points.", ""),
+        Text("Text…", Text, "Emboss or engrave text on the selected planar face.", ""),
         Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
@@ -59,7 +60,7 @@ tools! {
     "Modify" => [
         Fillet("Fillet…", Fillet, "Round edges on a body.", "F"),
         Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
-        Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", ""),
+        Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", "W"),
         Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
         Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
     ],
@@ -105,7 +106,12 @@ pub(crate) enum Pick<'a> {
     None,
     Other,
     Body(ObjectId),
-    Face(ObjectId, &'a [EntityMeaning], Option<SketchPlane>),
+    Face(
+        ObjectId,
+        &'a [EntityMeaning],
+        Option<SketchPlane>,
+        Option<([f32; 3], [f32; 3])>,
+    ),
     Edge(ObjectId, &'a [EntityMeaning]),
 }
 
@@ -125,7 +131,12 @@ impl<'a> Pick<'a> {
             return Self::Other;
         };
         match selection {
-            Selection::Face(face) => Self::Face(*body, face.meanings(), face.sketch_plane()),
+            Selection::Face(face) => Self::Face(
+                *body,
+                face.meanings(),
+                face.sketch_plane(),
+                selection.bounds(snapshot),
+            ),
             Selection::Edge(edge) => Self::Edge(*body, edge.meanings()),
             Selection::Vertex(_) | Selection::Definition(_) => Self::Body(*body),
             Selection::Nothing => Self::None,
@@ -146,6 +157,7 @@ enum Start<'a> {
     Drawing(Option<ObjectId>),
     Plane,
     Face(&'a EntityMeaning, SketchPlane),
+    Lettering(ObjectId, &'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
     Rib(ObjectId),
@@ -244,7 +256,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     Cone => Shape::Cone,
                     _ => Shape::Torus,
                 };
-                if let Pick::Face(body, names, Some(frame)) = self.pick {
+                if let Pick::Face(body, names, Some(frame), _) = self.pick {
                     let name = Kind::Face.unique(names)?;
                     let face = Kind::Face.reference(name).reference;
                     return Ok(Start::Basic(
@@ -273,8 +285,17 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Basic(shape, Support::XY, SketchPlane::world_xy()))
             }
+            Text => {
+                let Pick::Face(body, names, Some(frame), _) = self.pick else {
+                    return Err("Select a planar face for text.".into());
+                };
+                if self.scene.hidden(body) {
+                    return Err("Show this body or click a visible face.".into());
+                }
+                Ok(Start::Lettering(body, Kind::Face.unique(names)?, frame))
+            }
             NewSketch => {
-                if let Pick::Face(id, names, frame) = self.pick {
+                if let Pick::Face(id, names, frame, _) = self.pick {
                     if self.scene.hidden(id) {
                         return Err("Show this body or click a visible face.".into());
                     }
@@ -411,7 +432,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     }
                     Shell | Draft | DeleteFaces | MoveFaces | Thread => {
                         let face = match self.pick {
-                            Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
+                            Pick::Face(_, names, ..) => Some(Kind::Face.unique(names)?),
                             _ => None,
                         };
                         Ok(Start::Faces(
@@ -452,7 +473,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             next.choose(ui, tool.command().name);
             return None;
         }
-        Some(Press(self.resolve(tool)))
+        Some(Press(self.resolve(tool), tool))
     }
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
@@ -467,7 +488,15 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces, Thread],
+            Pick::Face(..) => &[
+                NewSketch,
+                Text,
+                Shell,
+                Draft,
+                DeleteFaces,
+                MoveFaces,
+                Thread,
+            ],
             _ => return None,
         };
         let mut pressed = None;
@@ -509,8 +538,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere | Cone
-            | Torus => {
+            Text | Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere
+            | Cone | Torus => {
                 return None;
             }
         })
@@ -565,7 +594,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             button.show_tooltip_text(reason);
         }
         if button.clicked() || refused {
-            *pressed = Some(Press(answer));
+            *pressed = Some(Press(answer, tool));
             if matches!(tile, Tile::Menu) && button.clicked() {
                 ui.close_kind(egui::UiKind::Menu);
             }
@@ -574,7 +603,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
 }
 
 /// A response belongs to this frame only. Both surfaces consume the same resolved input.
-pub(crate) struct Press<'a>(Result<Start<'a>, String>);
+pub(crate) struct Press<'a>(Result<Start<'a>, String>, Tool);
 
 impl Press<'_> {
     pub(crate) fn open(self, scene: &Scene<'_>, editor: &mut Editor) -> Result<(), String> {
@@ -583,9 +612,30 @@ impl Press<'_> {
         let source = scene.edit_source.expect("resolved document");
         let opened = match start {
             Start::Basic(shape, support, frame) => {
-                editor.shapes.begin(path, source, shape, support, frame)
+                let bounds = match scene.pick {
+                    Pick::Face(_, _, _, bounds) if matches!(support, Support::Face { .. }) => {
+                        bounds
+                    }
+                    _ => None,
+                };
+                editor
+                    .shapes
+                    .begin(path, source, shape, support, frame, bounds)
             }
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
+            Start::Lettering(body, name, frame) => {
+                let opened = editor.viewport.begin_face(
+                    path,
+                    source,
+                    name.feature,
+                    Kind::Face.reference(name).reference,
+                    frame,
+                );
+                if opened {
+                    editor.viewport.face_text(body);
+                }
+                opened
+            }
             Start::Face(name, frame) => editor.viewport.begin_face(
                 path,
                 source,
@@ -649,6 +699,11 @@ impl Press<'_> {
             Start::Split(body) => editor.split.begin(path, source, body),
             Start::Combine(body) => editor.combine.begin(path, source, body),
         };
+        if opened {
+            editor.opened_command = Some(self.1);
+            editor.focus_number =
+                editor.target.is_none() && matches!(self.1, Shell | Extrude | Rib | Helix | Hole);
+        }
         opened
             .then_some(())
             .ok_or_else(|| "Close the open form before starting another command.".into())

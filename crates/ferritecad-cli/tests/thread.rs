@@ -70,6 +70,44 @@ fn area(inner: f64, outer: f64, pitch: f64) -> f64 {
 }
 
 #[test]
+fn a_threaded_shaft_is_drawn_without_the_seam_of_its_wall() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    use ferritecad_jobs::drawing::{LineKind, Options, View, prepare};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("shaft.fcad");
+    let mut doc = shaft(&path, 20., 30., Transform::IDENTITY)?;
+    let mut kernel = OcctKernel::new()?;
+    let half = ThreadSpec {
+        length_mm: Some(15.),
+        reversed: true,
+        ..spec(20.)
+    };
+    doc.write_changes(&[change(&doc, &mut kernel, 3, half)?])?;
+    doc.close()?;
+    let sheet = prepare(
+        &path,
+        &Options::default(),
+        OcctKernel::new,
+        &OperationContext::default(),
+    )?;
+    // The seam faces the viewer in the middle of the right view.
+    let view = (sheet.views.iter())
+        .find(|v| v.view == View::Right)
+        .expect("right view");
+    let middle = view.caption[0];
+    let seam = (view.strokes.iter())
+        .filter(|s| s.kind == LineKind::Visible)
+        .flat_map(|s| s.points.windows(2))
+        .filter(|p| p.iter().all(|p| (p[0] - middle).abs() < 0.01))
+        .map(|p| (p[0][1] - p[1][1]).abs())
+        .sum::<f64>();
+    assert!(seam < 0.01, "{seam} mm of a seam");
+    Ok(())
+}
+
+#[test]
 fn external_thread_volume_and_limits() -> Result<()> {
     if !native() {
         return Ok(());

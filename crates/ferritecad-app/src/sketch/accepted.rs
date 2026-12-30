@@ -16,6 +16,7 @@ pub(crate) struct Accepted {
     pub(crate) bounds: Option<([f32; 3], [f32; 3])>,
     version: Option<DocumentVersion>,
     presentations: Vec<SketchPresentation>,
+    outlines: std::cell::OnceCell<profiles::Outlines>,
     projected: std::cell::RefCell<Option<profiles::Profiles>>,
     /// The last drawing filter uploaded for this scene, not a per-frame upload.
     pub(crate) mode_filter: Option<Option<ferritecad_types::ObjectId>>,
@@ -30,6 +31,7 @@ impl Accepted {
             bounds: None,
             version,
             presentations,
+            outlines: Default::default(),
             projected: Default::default(),
             mode_filter: None,
         }

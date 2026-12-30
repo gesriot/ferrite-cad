@@ -128,8 +128,12 @@ pub(crate) fn self_intersects(s: &SplineGeometry) -> bool {
 }
 
 fn round_hit(p: Span, g: &G, allowed: &impl Fn(P) -> bool, depth: u8) -> bool {
-    let (c, r) = super::circle(g);
-    let q = p.map(|v| sub(v, c));
+    let (q, r) = if let G::Ellipse(e) = g {
+        (p.map(|v| e.local(v)), 1.)
+    } else {
+        let (c, r) = super::circle(g);
+        (p.map(|v| sub(v, c)), r)
+    };
     if q.iter().all(|&v| dot(v, v) < r * r) {
         return false;
     }
@@ -154,7 +158,7 @@ pub(super) fn hits(s: &SplineGeometry, other: &G, allowed: &impl Fn(P) -> bool) 
     s.spans.iter().any(|&a| match *other {
         G::Spline(ref b) => b.spans.iter().any(|&p| meet(a, p, allowed, 96)),
         G::Line { start, end } => meet(a, [start, start, end, end], allowed, 96),
-        G::Circle { .. } | G::Arc { .. } => round_hit(a, other, allowed, 48),
+        G::Circle { .. } | G::Arc { .. } | G::Ellipse(_) => round_hit(a, other, allowed, 48),
         _ => true,
     })
 }

@@ -221,6 +221,7 @@ impl Prepared {
                 | Constraint::Joint { a, b, .. } => [Some(a), Some(b)],
                 Constraint::PointOnLine { line, .. }
                 | Constraint::PointLineDistance { line, .. }
+                | Constraint::TangentEllipse { line, .. }
                 | Constraint::TangentLine { line, .. }
                 | Constraint::Symmetric { axis: line, .. }
                 | Constraint::Midpoint { segment: line, .. } => [Some(line), None],

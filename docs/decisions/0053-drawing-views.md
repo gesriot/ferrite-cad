@@ -36,7 +36,9 @@ Previous display settings and tessellations cannot affect the sheet. Curves are 
 scaled printing, not for recovering exact cutting paths.
 
 The kernel returns visible and hidden intervals in model millimetres,
-distinguishing tangent edges from outlines. It checks cancellation during
+distinguishing tangent edges from outlines. The wall left beside a
+modeled thread states no continuity at its seam. Establish it on the private
+copy, or the seam prints as a sharp edge. It checks cancellation during
 meshing and between segments of the visibility calculation. Outline setup
 inside OCCT has no progress callback. Take axes from cylindrical surfaces,
 independently of the visibility of their seams.

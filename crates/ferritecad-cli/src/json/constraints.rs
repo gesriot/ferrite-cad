@@ -365,6 +365,17 @@ struct InterpolationPoint {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Geometry {
+    Text {
+        string: String,
+        at_mm: [f64; 2],
+        height_mm: f64,
+        angle_deg: f64,
+        height: String,
+        angle: String,
+        align: ferritecad_document::TextAlign,
+        spacing_mm: f64,
+        font: ferritecad_document::TextFont,
+    },
     Spline {
         closed: bool,
         points: Vec<InterpolationPoint>,
@@ -375,6 +386,13 @@ enum Geometry {
     Line {
         start_mm: [f64; 2],
         end_mm: [f64; 2],
+    },
+    Ellipse {
+        center_mm: [f64; 2],
+        semi_a_mm: f64,
+        semi_b_mm: f64,
+        angle_deg: f64,
+        trim_deg: Option<[f64; 2]>,
     },
     Circle {
         center_mm: [f64; 2],
@@ -402,6 +420,17 @@ impl Curve {
                 })
             }),
             geometry: match c.geometry {
+                SketchGeometry::Text { at, ref text } => Geometry::Text {
+                    string: text.string().into(),
+                    at_mm: [at.x, at.y],
+                    height_mm: text.height.value(),
+                    angle_deg: display_degrees(text.angle.value()),
+                    height: text.height.source.clone(),
+                    angle: text.angle.source.clone(),
+                    align: text.align,
+                    spacing_mm: text.spacing_mm,
+                    font: text.font().clone(),
+                },
                 SketchGeometry::Spline {
                     ref points, closed, ..
                 } => Geometry::Spline {
@@ -420,6 +449,19 @@ impl Curve {
                 SketchGeometry::Line { start, end } => Geometry::Line {
                     start_mm: [start.x, start.y],
                     end_mm: [end.x, end.y],
+                },
+                SketchGeometry::Ellipse {
+                    center,
+                    semi_a,
+                    semi_b,
+                    angle,
+                    trim,
+                } => Geometry::Ellipse {
+                    center_mm: [center.x, center.y],
+                    semi_a_mm: semi_a,
+                    semi_b_mm: semi_b,
+                    angle_deg: display_degrees(angle),
+                    trim_deg: trim.map(|t| t.map(display_degrees)),
                 },
                 SketchGeometry::Circle { center, radius } => Geometry::Circle {
                     center_mm: [center.x, center.y],

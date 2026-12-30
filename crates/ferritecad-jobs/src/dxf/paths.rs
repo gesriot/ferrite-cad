@@ -15,6 +15,7 @@ struct Edge {
 struct Node {
     p: P,
     incident: Vec<usize>,
+    elliptic_ends: usize,
 }
 
 pub(super) struct Paths {
@@ -22,6 +23,7 @@ pub(super) struct Paths {
     nodes: Vec<Node>,
     cells: BTreeMap<(i64, i64), Vec<usize>>,
     edges: Vec<Edge>,
+    ellipses: Vec<ferritecad_kernel::Ellipse>,
     circles: Vec<(P, f64)>,
 }
 
@@ -32,6 +34,7 @@ impl Paths {
             nodes: Vec::new(),
             cells: BTreeMap::new(),
             edges: Vec::new(),
+            ellipses: Vec::new(),
             circles: Vec::new(),
         }
     }
@@ -60,8 +63,21 @@ impl Paths {
         self.nodes.push(Node {
             p,
             incident: Vec::new(),
+            elliptic_ends: 0,
         });
         Ok(id)
+    }
+
+    pub fn ellipse(&mut self, e: ferritecad_kernel::Ellipse) -> Result<()> {
+        e.validate()?;
+        if let Some(span) = e.trim {
+            for p in span.map(|t| e.point(t)) {
+                let index = self.node(P { x: p.x, y: p.y })?;
+                self.nodes[index].elliptic_ends += 1;
+            }
+        }
+        self.ellipses.push(e);
+        Ok(())
     }
 
     pub fn circle(&mut self, center: P, radius: f64) {
@@ -102,7 +118,7 @@ impl Paths {
                 return (path, true);
             }
             let next = &self.nodes[at].incident;
-            if next.len() != 2 {
+            if next.len() != 2 || self.nodes[at].elliptic_ends != 0 {
                 path.push((self.nodes[at].p, 0.));
                 return (path, false);
             }
@@ -123,14 +139,37 @@ impl Paths {
         let mut out = format!(
             "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$INSUNITS\n70\n{code}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
         );
+        if require_closed
+            && self
+                .nodes
+                .iter()
+                .any(|n| !(n.incident.len() + n.elliptic_ends).is_multiple_of(2))
+        {
+            return Err(CadError::input("a planar face boundary is open"));
+        }
         let mut count = 0;
         for &(center, radius) in &self.circles {
             count += 1;
             writeln!(out,"0\nCIRCLE\n5\n{:X}\n100\nAcDbEntity\n8\n0\n100\nAcDbCircle\n10\n{}\n20\n{}\n30\n0\n40\n{}",256+count,center.x/scale,center.y/scale,radius/scale).expect("String");
         }
+        for e in &self.ellipses {
+            use std::f64::consts::{FRAC_PI_2, TAU};
+            count += 1;
+            let turn = if e.a < e.b { FRAC_PI_2 } else { 0. };
+            let u = e.vector(turn);
+            let (start, end) = if let Some([a, b]) = e.trim {
+                let first = (a.min(b) - turn).rem_euclid(TAU);
+                (first, (first + (b - a).abs()).rem_euclid(TAU))
+            } else {
+                (0., TAU)
+            };
+            writeln!(out,"0\nELLIPSE\n5\n{:X}\n100\nAcDbEntity\n8\n0\n100\nAcDbEllipse\n10\n{}\n20\n{}\n30\n0\n11\n{}\n21\n{}\n31\n0\n40\n{}\n41\n{start}\n42\n{end}",256+count,e.center.x/scale,e.center.y/scale,u.x/scale,u.y/scale,e.a.min(e.b)/e.a.max(e.b)).expect("String");
+        }
         for loops in [false, true] {
             for start in 0..self.nodes.len() {
-                if (self.nodes[start].incident.len() == 2) != loops {
+                if (self.nodes[start].incident.len() == 2 && self.nodes[start].elliptic_ends == 0)
+                    != loops
+                {
                     continue;
                 }
                 for i in 0..self.nodes[start].incident.len() {
@@ -139,9 +178,6 @@ impl Paths {
                         continue;
                     }
                     let (path, closed) = self.walk(start, first);
-                    if !closed && require_closed {
-                        return Err(CadError::input("a planar face boundary is open"));
-                    }
                     count += 1;
                     writeln!(out,"0\nLWPOLYLINE\n5\n{:X}\n100\nAcDbEntity\n8\n0\n100\nAcDbPolyline\n90\n{}\n70\n{}",256+count,path.len(),u8::from(closed)).expect("String");
                     for (p, bulge) in path {

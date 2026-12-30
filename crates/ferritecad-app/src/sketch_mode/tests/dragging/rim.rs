@@ -44,7 +44,7 @@ fn a_saved_circle_resized_on_the_grid_matches_cli_and_cold_rebuild() {
             assert!(d(&w).undo.is_empty());
         }
     }
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     let camera = *w.input.camera();
     press(&mut w, point(10., 0.));
@@ -306,6 +306,7 @@ fn a_rim_uses_circle_snaps_and_cancellation_restores_the_press() {
 #[test]
 fn a_new_construction_circle_keeps_its_role_and_uses_the_unsnapped_pointer() {
     let (f, mut w, mut ui) = fixture(vec![], vec![], Drawn::Mock);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     ui.press(&mut w, "Circle", false);
     window::click(&mut w, point(2., 3.), false);
     window::click(&mut w, point(12., 3.), false);

@@ -21,6 +21,20 @@ pub(super) fn value(
 /// The same slot words in Values and in the list of parameter consumers.
 pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> String {
     let (label, constraint) = match slot {
+        ExpressionSlot::TextHeight { curve } | ExpressionSlot::TextAngle { curve } => {
+            let field = if matches!(slot, ExpressionSlot::TextHeight { .. }) {
+                "height"
+            } else {
+                "angle"
+            };
+            if let Some(row) = source.objects.iter().find(|r| r.id == object)
+                && let ObjectPayload::Sketch(sketch) = &row.payload
+            {
+                let labels = ferritecad_document::SketchLabels::new(sketch, source.sketch_units);
+                return format!("{} {field}", labels.curve(curve));
+            }
+            return format!("Text {field}");
+        }
         ExpressionSlot::ExtrudeDistance => ("Extrude distance", None),
         ExpressionSlot::ExtrudeEndOffset => ("Extrude end offset", None),
         ExpressionSlot::DatumAngle => ("Datum plane angle", None),

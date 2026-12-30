@@ -8,8 +8,10 @@ Changing the stock or chamfer moves the line and the hole together.
 
 A projected vertex gives a point. A straight edge gives a line segment,
 including when it slopes towards the plane. A parallel circle or circular
-arc keeps its radius. A perpendicular edge collapses to a point – select
-one of its vertices. Tilted circles and arcs would need ellipses. Spline
+arc keeps its radius. An elliptical edge, such as the rim of a cylinder
+cut at an angle, gives an ellipse or elliptical arc. Choose a plane that
+does not see it edge-on. A perpendicular straight edge collapses to a
+point – select one of its vertices. Tilted circular edges and spline
 edges are unsupported.
 
 ## Edit a link

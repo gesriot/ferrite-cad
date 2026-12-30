@@ -11,6 +11,16 @@ enum Popup {
     Choice(Id),
 }
 
+/// Only the command travels between invocations. The context resolves
+/// every input again on the current accepted version of this tab.
+pub(crate) fn remember(ctx: &Context, tab: u64, tool: crate::commands::bar::Tool) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(("last model command", tab)), tool));
+}
+
+pub(super) fn last(ctx: &Context, tab: u64) -> Option<crate::commands::bar::Tool> {
+    ctx.data(|d| d.get_temp(Id::new(("last model command", tab))))
+}
+
 fn popup() -> Id {
     Id::new("command lookup")
 }
@@ -26,6 +36,10 @@ pub(crate) fn send(ctx: &Context, c: char) {
         _ => d.insert_temp(popup().with("letter"), c),
     });
     ctx.request_repaint();
+}
+
+pub(crate) fn pending(ctx: &Context) -> Option<char> {
+    ctx.data(|d| d.get_temp::<char>(popup().with("letter")))
 }
 
 pub(crate) fn take(ctx: &Context) -> Option<char> {

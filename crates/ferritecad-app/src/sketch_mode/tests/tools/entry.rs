@@ -397,3 +397,154 @@ fn rectangle_methods_accept_typed_sizes_finish_and_extrude() {
         volume(&w, 2000.);
     }
 }
+
+#[test]
+fn ellipse_takes_both_sizes_at_the_center_pick_and_finishes_as_one_profile() {
+    if !native() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("directory");
+    let (mut w, mut ui) = new_sketch(&dir);
+    ui.press(&mut w, "Ellipse", false);
+    click(&mut w, point(0., 0.), false);
+    entry(&mut w, &mut ui, &["1 in", "1/2 in"]);
+    let d = draft(&w);
+    assert_eq!(d.undo.len(), 1, "{}", d.message);
+    assert!(
+        matches!(d.state.curves[0].geometry,G::Ellipse{semi_a,semi_b,..} if (semi_a-25.4).abs()<1e-7 && (semi_b-12.7).abs()<1e-7)
+    );
+    let request = finish(&mut w, &mut ui);
+    parity(&mut w, request);
+    extrude(&mut w, &mut ui, "3");
+    volume(&w, 3. * std::f64::consts::PI * 25.4 * 12.7);
+}
+
+fn press_enter(w: &mut Window, ui: &mut Ui) {
+    ui.frame(
+        w,
+        [false, true, false]
+            .map(|pressed| egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            })
+            .into(),
+    );
+}
+
+fn two_profiles() -> (Window, Ui, ObjectId, ObjectId, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("folder");
+    let (mut w, mut ui) = new_sketch(&dir);
+    let first = draft(&w).sketch;
+    ui.press(&mut w, "Rectangle", false);
+    click(&mut w, point(0., 0.), false);
+    entry(&mut w, &mut ui, &["20", "12"]);
+    let request = finish(&mut w, &mut ui);
+    assert!(apply(&mut w, request));
+    assert!(!w.creates.sketch.active());
+    start_new(&mut w, &mut ui);
+    let second = draft(&w).sketch;
+    ui.press(&mut w, "Rectangle", false);
+    click(&mut w, point(0., 0.), false);
+    entry(&mut w, &mut ui, &["10", "8"]);
+    ui.settle(&mut w);
+    (w, ui, first, second, dir)
+}
+
+#[test]
+fn fewer_clicks_finish_uses_the_new_profile_and_enter_checks_the_live_text() {
+    if !solver() {
+        return;
+    }
+    let (mut w, mut ui, first, second, _dir) = two_profiles();
+    w.tabs.model_navigation(w.sessions.tab()).selected = Some((first, None, None));
+    crate::ribbon::keys::send(&ui.ctx, 'e');
+    ui.frame(&mut w, vec![]);
+    let finish = w.creates.sketch.take_model_request().expect("finish only");
+    assert!(apply(&mut w, finish));
+    let finished = super::super::window::version(&w);
+    ui.settle(&mut w);
+    assert!(ui.ctx.text_edit_focused());
+    assert!(w.creates.sketch.take_model_request().is_none());
+    let field = w.creates.sketch.sweeps.size().expect("distance");
+    assert!(
+        matches!(field.anchor, crate::size_handles::Anchor::Extrude(id, None, _) if id == second)
+    );
+    ui.frame(&mut w, vec![egui::Event::Text("4.".into())]);
+    press_enter(&mut w, &mut ui);
+    assert!(w.creates.sketch.take_model_request().is_none());
+    assert_eq!(super::super::window::version(&w), finished);
+    ui.type_value(&mut w, "4.", "2+");
+    press_enter(&mut w, &mut ui);
+    assert!(w.creates.sketch.take_model_request().is_none());
+    ui.type_value(&mut w, "2+", "3");
+    press_enter(&mut w, &mut ui);
+    let request = w.creates.sketch.take_model_request().expect("one Enter");
+    assert!(w.creates.sketch.take_model_request().is_none());
+    assert!(apply(&mut w, request));
+    volume(&w, 240.);
+    w.step(true);
+    assert_eq!(super::super::window::version(&w), finished);
+}
+
+#[test]
+fn fewer_clicks_escape_between_finish_and_publication_drops_the_follow_up() {
+    if !solver() {
+        return;
+    }
+    let (mut w, mut ui, _, second, _dir) = two_profiles();
+    crate::ribbon::keys::send(&ui.ctx, 'e');
+    ui.frame(&mut w, vec![]);
+    let finish = w.creates.sketch.take_model_request().expect("finish");
+    ui.key(&mut w, egui::Key::Escape);
+    assert!(apply(&mut w, finish));
+    ui.settle(&mut w);
+    assert!(!w.creates.sketch.active());
+    assert!(
+        w.scene
+            .edit_source
+            .as_ref()
+            .expect("source")
+            .built_sketches
+            .contains(&second)
+    );
+}
+
+#[test]
+fn fewer_clicks_repeat_rechecks_the_current_row_and_escape_beats_a_queued_pick() {
+    if !solver() {
+        return;
+    }
+    let (mut w, mut ui, first, second, _dir) = two_profiles();
+    let request = finish(&mut w, &mut ui);
+    assert!(apply(&mut w, request));
+    let select = |w: &mut Window, id| {
+        let nav = w.tabs.model_navigation(w.sessions.tab());
+        nav.selected = Some((id, None, None));
+        nav.picture = false;
+    };
+    select(&mut w, first);
+    ui.press(&mut w, "Extrude…", false);
+    ui.settle(&mut w);
+    ui.key(&mut w, egui::Key::Escape);
+    ui.settle(&mut w);
+    select(&mut w, second);
+    ui.key(&mut w, egui::Key::Space);
+    let number = w.creates.sketch.sweeps.size().expect("repeated extrusion");
+    assert!(
+        matches!(number.anchor, crate::size_handles::Anchor::Extrude(id, None, _) if id == second)
+    );
+    ui.settle(&mut w);
+    ui.key(&mut w, egui::Key::Escape);
+    w.tabs.model_navigation(w.sessions.tab()).selected = None;
+    ui.settle(&mut w);
+    ui.key(&mut w, egui::Key::Space);
+    let target = w.creates.sketch.target.as_mut().expect("ask for input");
+    target.drawing(Some(first));
+    target.drawing(Some(second));
+    ui.key(&mut w, egui::Key::Escape);
+    assert!(!w.creates.sketch.active());
+    assert!(w.creates.sketch.take_model_request().is_none());
+}

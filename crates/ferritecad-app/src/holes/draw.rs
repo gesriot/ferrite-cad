@@ -185,7 +185,12 @@ impl Form {
                 changed = true;
             }
         }
-        ui.checkbox(&mut p.reversed, "Reversed");
+        crate::operation::direction(
+            ui,
+            &mut p.reversed,
+            self.support.is_some() && self.support == self.body,
+            true,
+        );
         changed || previous != (self.body, self.profile)
     }
 }

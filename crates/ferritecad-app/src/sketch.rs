@@ -20,12 +20,15 @@ mod rename;
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     rename: Option<rename::Form>,
+    pub(crate) focus_number: bool,
+    pub(crate) opened_command: Option<crate::commands::bar::Tool>,
     pub(crate) region: Option<(ferritecad_types::ObjectId, ferritecad_types::StableEntityId)>,
     pub(crate) target: Option<crate::commands::bar::Target>,
     pub(crate) handles: crate::size_handles::Handles,
     pub(crate) preview: Preview,
     pub(crate) other: crate::select_other::Other,
     pub(crate) material: crate::material::Editor,
+    pub(crate) sheet: crate::exports::drawing::Editor,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) placement: crate::placement::Editor,
@@ -62,6 +65,7 @@ pub(crate) struct Editor {
 impl Editor {
     /// Queue any reads of the accepted model before composing the form.
     pub(crate) fn inspect(&mut self, sessions: &crate::sessions::Sessions, ctx: &egui::Context) {
+        self.sheet.inspect(sessions, ctx);
         self.viewport.check_links(sessions, ctx);
         self.planes.inspect(sessions, ctx);
         self.placement.inspect(sessions, ctx);
@@ -71,6 +75,7 @@ impl Editor {
 
     /// Availability shared by forms which submit one change list to their owning session.
     pub(crate) fn set_model_apply(&mut self, available: bool) {
+        self.sheet.can_edit = available;
         self.viewport.set_apply(available);
         self.rib.set_apply(available);
         self.boss.set_apply(available);
@@ -90,6 +95,7 @@ impl Editor {
     pub(crate) fn take_model_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
         self.viewport
             .take_request()
+            .or_else(|| self.sheet.pending.take())
             .or_else(|| self.material.pending.take())
             .or_else(|| self.rib.take_request())
             .or_else(|| self.boss.take_request())
@@ -140,7 +146,9 @@ impl Editor {
         let fillets_add = self.fillets.add_session();
         let chamfers = self.chamfers.session();
         let chamfers_add = self.chamfers.add_session();
+        let sheet = std::mem::take(&mut self.sheet);
         *self = Self::default();
+        self.sheet = sheet;
         self.cuts.set_session(cuts.0, cuts.1);
         self.cuts.set_add(cuts_add);
         self.fillets.set_session(fillets.0, fillets.1);
@@ -152,7 +160,10 @@ impl Editor {
         &mut self,
         source: Option<&ExtrudeEditSource>,
         navigation: &mut ferritecad_ui::ModelNavigation,
+        document: &Path,
+        drawings: &accepted::Accepted,
     ) {
+        let follow = self.viewport.follow();
         self.region = None;
         if let Some(source) = source {
             self.viewport.select_created(source, navigation);
@@ -163,6 +174,30 @@ impl Editor {
         self.parameters.document_arrived(source);
         self.other = Default::default();
         self.finish_session_change();
+        // Follow the submitted identity, never the first or selected sketch.
+        // A failed solve, unrelated publication or stale drawing cannot resume it.
+        if let Some((id, tool)) = follow
+            && let Some(source) = source
+            && source.built_sketches.contains(&id)
+            && drawings.matches_version(source.version)
+            && let Some(object) = source.objects.iter().find(|o| o.id == id)
+        {
+            use crate::commands::bar::Tool;
+            self.focus_number = match tool {
+                Tool::Extrude => self.sweeps.begin_with(
+                    document,
+                    source,
+                    drawings,
+                    id,
+                    crate::sweeps::Kind::Extrude,
+                ),
+                Tool::Hole if crate::holes::available(source, object).is_ok() => {
+                    self.holes.begin(document, source, id)
+                }
+                _ => false,
+            };
+            self.opened_command = self.focus_number.then_some(tool);
+        }
     }
 
     /// Saved-object forms describe the picture that was replaced and end here.
@@ -214,6 +249,10 @@ impl Editor {
             self.keep_solids.draw(ui, path, source);
         }
     }
+    pub(crate) fn directional(&self) -> bool {
+        self.holes.active() || self.boss.active() || self.sweeps.extruding()
+    }
+
     pub(crate) fn operation_open(&self) -> bool {
         self.active() && !self.viewport.active() && !self.parameters.active()
     }
@@ -261,6 +300,13 @@ impl Editor {
                 self.cancel_handle();
             }
             ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        }
+        self.preview.directional = self.directional();
+        let mut outcome = outcome;
+        if self.preview.directional
+            && let Some(message) = crate::operation::direction_refusal(outcome.text)
+        {
+            outcome.text = message;
         }
         self.preview.dragging = self.handles.dragging();
         self.preview.translating = self.handles.translating();
@@ -333,6 +379,7 @@ pub(crate) struct Preview {
     pub(crate) whole: bool,
     pub(crate) off: bool,
     initial_status: Option<String>,
+    directional: bool,
     pub(crate) dragging: bool,
     translating: bool,
     pub(crate) feedback: crate::sessions::preview::Feedback,
@@ -412,7 +459,7 @@ impl Preview {
             if self.translating {
                 ui.label("Release to rebuild.");
             } else {
-                self.feedback.draw(ui, &input);
+                self.feedback.draw(ui, &input, self.directional);
             }
             self.input = Some(input);
         }
@@ -697,7 +744,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    pub(super) fn frame(
+    pub(crate) fn frame(
         ctx: &egui::Context,
         e: &mut Editor,
         events: Vec<egui::Event>,

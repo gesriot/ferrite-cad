@@ -22,6 +22,9 @@ pub(super) enum Change {
         extent: BossEnd,
         reversed: bool,
     },
+    SetDrawing {
+        sheet: Box<ferritecad_document::DrawingSheet>,
+    },
     SetMaterial {
         object: ObjectId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -361,6 +364,7 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 impl Change {
     pub(super) fn into_edits(
         self,
+        document: &ferritecad_document::Document,
         mut project: impl FnMut(ObjectId, ferritecad_document::Projection) -> Result<SketchGeometry>,
     ) -> Result<Vec<EditChange>> {
         use ferritecad_document::SketchProfile;
@@ -414,6 +418,7 @@ impl Change {
                     )?,
                 );
             }
+            Self::SetDrawing { sheet } => EditChange::SetDrawing(sheet),
             Self::SetMaterial { object, material } => EditChange::SetMaterial { object, material },
             Self::SetSplit {
                 object,
@@ -773,6 +778,31 @@ impl Change {
             Self::SetCurveGeometry {
                 sketch,
                 curve,
+                geometry: Geometry::Text(input),
+            } => {
+                let row = document
+                    .object(sketch)?
+                    .ok_or_else(|| CadError::input("Choose a sketch."))?;
+                let ferritecad_document::ObjectPayload::Sketch(drawing) = row.payload else {
+                    return Err(CadError::input("Choose a sketch."));
+                };
+                let old = drawing
+                    .curves
+                    .iter()
+                    .find_map(|c| match &c.geometry {
+                        SketchGeometry::Text { text, .. } if c.id == curve => Some(text.as_ref()),
+                        _ => None,
+                    })
+                    .ok_or_else(|| CadError::input("Choose an existing text element."))?;
+                EditChange::SetCurveGeometry {
+                    sketch,
+                    curve,
+                    geometry: input.geometry(Some(old))?,
+                }
+            }
+            Self::SetCurveGeometry {
+                sketch,
+                curve,
                 geometry,
             } => EditChange::SetCurveGeometry {
                 sketch,
@@ -846,6 +876,7 @@ pub(super) struct InterpolationPoint {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Geometry {
+    Text(Box<TextInput>),
     Spline {
         points: Vec<InterpolationPoint>,
         closed: bool,
@@ -856,6 +887,13 @@ pub(super) enum Geometry {
     Line {
         start: Point,
         end: Point,
+    },
+    Ellipse {
+        center: Point,
+        semi_a: Number,
+        semi_b: Number,
+        angle: Number,
+        trim: Option<[Number; 2]>,
     },
     Circle {
         center: Point,
@@ -871,6 +909,7 @@ pub(super) enum Geometry {
 impl Geometry {
     fn into_geometry(self) -> Result<SketchGeometry> {
         Ok(match self {
+            Self::Text(input) => input.geometry(None)?,
             Self::Spline { points, closed } => SketchGeometry::Spline {
                 points: points
                     .into_iter()
@@ -889,6 +928,22 @@ impl Geometry {
             Self::Line { start, end } => SketchGeometry::Line {
                 start: start.into_point()?,
                 end: end.into_point()?,
+            },
+            Self::Ellipse {
+                center,
+                semi_a,
+                semi_b,
+                angle,
+                trim,
+            } => SketchGeometry::Ellipse {
+                center: center.into_point()?,
+                semi_a: semi_a.base(Dimension::Length)?,
+                semi_b: semi_b.base(Dimension::Length)?,
+                angle: angle.base(Dimension::Angle)?,
+                trim: match trim {
+                    Some([a, b]) => Some([a.base(Dimension::Angle)?, b.base(Dimension::Angle)?]),
+                    None => None,
+                },
             },
             Self::Circle { center, radius } => SketchGeometry::Circle {
                 center: center.into_point()?,
@@ -2088,6 +2143,65 @@ impl BossEnd {
                 result,
                 face: face.into_reference()?,
             },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TextInput {
+    at: Point,
+    string: String,
+    height: String,
+    angle: String,
+    #[serde(default)]
+    align: ferritecad_document::TextAlign,
+    spacing: Option<Number>,
+    font: Option<std::path::PathBuf>,
+    #[serde(default)]
+    index: u32,
+    #[serde(default)]
+    change_font: bool,
+}
+impl TextInput {
+    fn geometry(self, old: Option<&ferritecad_document::SketchText>) -> Result<SketchGeometry> {
+        use ferritecad_document::{FontData, SketchText};
+        let font = match self.font {
+            Some(path) => Some(FontData::open(&path, self.index)?),
+            None if self.index != 0 => {
+                return Err(CadError::input("A face index requires a font file."));
+            }
+            None if old.is_some()
+                && !self.change_font
+                && old.is_some_and(|t| t.font() != &FontData::ubuntu().face) =>
+            {
+                None
+            }
+            None => Some(FontData::ubuntu()),
+        };
+        // The ordered transaction evaluates both expressions with its own
+        // parameter graph, including parameters added in the same request.
+        let mut text = if let Some(old) = old {
+            old.edited(&self.string, font.as_ref(), self.change_font)?
+        } else {
+            SketchText::new(
+                &self.string,
+                font.as_ref().expect("new text always has a font"),
+                Expression::constant(1.)?,
+                Expression::constant(0.)?,
+            )?
+        };
+        text.height = Expression::new(self.height, 1.)?;
+        text.angle = Expression::new(self.angle, 0.)?;
+        text.align = self.align;
+        text.spacing_mm = self
+            .spacing
+            .map(|n| n.base(Dimension::Length))
+            .transpose()?
+            .unwrap_or(0.);
+        Ok(SketchGeometry::Text {
+            at: self.at.into_point()?,
+            text: Box::new(text),
         })
     }
 }

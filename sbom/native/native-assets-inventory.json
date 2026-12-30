@@ -59,6 +59,7 @@
       },
       "containedBy": "registry+https://github.com/rust-lang/crates.io-index#epaint_default_fonts@0.36.1",
       "embeddedIn": [
+        "ferritecad",
         "ferritecad-viewer"
       ],
       "id": "asset+crate+epaint_default_fonts@0.36.1#fonts/Ubuntu-Light.ttf",
@@ -96,6 +97,30 @@
         "x86_64-unknown-linux-gnu"
       ],
       "version": "0.36.1"
+    },
+    {
+      "asset": {
+        "bytes": 361676,
+        "location": "repository",
+        "path": "crates/ferritecad-document/fonts/Ubuntu-Light.ttf",
+        "sha256": "80307b8da7649aa4ee4d484b232140e3ce1ec0ca093073d3c53c8f5a5ced7a70"
+      },
+      "containedBy": "path+crates/ferritecad-document#ferritecad-document@0.0.1",
+      "embeddedIn": [
+        "ferritecad",
+        "ferritecad-viewer"
+      ],
+      "id": "asset+path+crates/ferritecad-document/fonts/Ubuntu-Light.ttf",
+      "name": "Ubuntu-Light.ttf",
+      "notAStagedRuntimeFile": "compiled into a product executable. There is no separate file to stage and none is staged.",
+      "role": "embedded-asset",
+      "stagedRuntimeFile": false,
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "version": "0.0.1"
     },
     {
       "asset": {
@@ -406,19 +431,19 @@
     {
       "path": "sbom/rust/rust-fragment-aarch64-apple-darwin.cdx.json",
       "ref": "ferritecad:rust-fragment:aarch64-apple-darwin",
-      "sha256": "6ecaf8f37e7c37453f6e144627d977b5226e05a7be5b2a2082b19c9519bfd36f",
+      "sha256": "63f418618f1508e43b5181a0be42cd4ca654bec245d949ce904a0dafa0e62395",
       "target": "aarch64-apple-darwin"
     },
     {
       "path": "sbom/rust/rust-fragment-x86_64-pc-windows-msvc.cdx.json",
       "ref": "ferritecad:rust-fragment:x86_64-pc-windows-msvc",
-      "sha256": "6279215da7d8b8a5cb99bc9010d41722b6bafebacc4246aa1509e8bdd77b54e7",
+      "sha256": "a3d77cc5ba51513c1adcf359d0297998fb31db6ec47cb77da9bb30ad9c5f5baa",
       "target": "x86_64-pc-windows-msvc"
     },
     {
       "path": "sbom/rust/rust-fragment-x86_64-unknown-linux-gnu.cdx.json",
       "ref": "ferritecad:rust-fragment:x86_64-unknown-linux-gnu",
-      "sha256": "1a1a69830a59f175facfd9f20841c81759b15bba116cb90f59a2a79ef0d48b3c",
+      "sha256": "43995c7c00731119cf4daf1bfc528430e94f82b8cc7852b4a148cba78da20f86",
       "target": "x86_64-unknown-linux-gnu"
     }
   ],

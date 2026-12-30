@@ -14,7 +14,8 @@ pub(super) struct Fields {
 
 fn labels(d: &Draft) -> &'static [&'static str] {
     match d.pending {
-        Some(Pending::Line { .. }) => &["Length"],
+        Some(Pending::Picks(_)) if d.tool == Tool::Ellipse => &["Semi-a", "Semi-b"],
+        Some(Pending::Line { .. }) if d.tool == Tool::Line => &["Length"],
         Some(Pending::Rectangle(_)) if d.tool == Tool::ThreePointRectangle => &[],
         Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. }) => &["Width", "Height"],
         Some(
@@ -58,11 +59,11 @@ impl Fields {
                     [85., 18.],
                     egui::Label::new(format!("{label} ({})", draft.units.length_unit())),
                 );
-                let input = ui.add(
+                let input = ui.add(ferritecad_ui::number(
                     egui::TextEdit::singleline(&mut self.text[i])
                         .desired_width(80.)
                         .interactive(ui.is_enabled()),
-                );
+                ));
                 if focus && i == 0 && ui.is_enabled() {
                     input.request_focus();
                 }
@@ -85,7 +86,16 @@ impl Fields {
     pub fn caption(&self, d: &Draft, cursor: Point2) -> Option<String> {
         let a = anchor(d)?;
         let mut values = [(cursor.x - a.x).hypot(cursor.y - a.y), 0.];
-        if let Some(Pending::RectangleEdge { first, end }) = d.pending {
+        if let Some(Pending::Picks(points)) = &d.pending
+            && d.tool == Tool::Ellipse
+        {
+            if let Some(&b) = points.get(1) {
+                values = [
+                    (b.x - a.x).hypot(b.y - a.y),
+                    super::ways::second_axis(a, b, cursor),
+                ];
+            }
+        } else if let Some(Pending::RectangleEdge { first, end }) = d.pending {
             values = [
                 (end.x - first.x).hypot(end.y - first.y),
                 SketchRectangle::height(first, end, cursor).ok()?,
@@ -126,7 +136,7 @@ impl Fields {
                 .map(|(i, label)| {
                     let value = if self.pending == d.pending && !self.text[i].is_empty() {
                         self.text[i].clone()
-                    } else if d.tool == Tool::Slot && i == 1 {
+                    } else if i == 1 && (d.tool == Tool::Slot || (d.tool == Tool::Ellipse && matches!(d.pending, Some(Pending::Picks(ref picks)) if picks.len()==1))) {
                         "…".into()
                     } else {
                         format!("{:.3} {unit}", values[i] / unit.per_base_unit())
@@ -141,6 +151,7 @@ impl Fields {
 
 fn anchor(d: &Draft) -> Option<Point2> {
     match d.pending {
+        Some(Pending::Picks(ref p)) => p.first().copied(),
         Some(Pending::Line { last, .. }) => Some(last),
         Some(
             Pending::Circle(p)
@@ -182,6 +193,36 @@ impl Draft {
             ferritecad_document::LineLengthMm::new(n).map_err(|e| e.to_string())?;
             Ok((size, sign * n))
         };
+        if let Some(Pending::Picks(points)) = &self.pending
+            && self.tool == Tool::Ellipse
+        {
+            let end = points.get(1).copied().unwrap_or(cursor);
+            let dir = (end.y - a.y).atan2(end.x - a.x);
+            let first = if points.len() == 2 && text[0].trim().is_empty() {
+                Expression::constant((end.y - a.y).hypot(end.x - a.x)).map_err(|e| e.to_string())?
+            } else {
+                let (size, n) = read(0, false)?;
+                if n <= 0. {
+                    return Err("Enter positive semi-axes.".into());
+                }
+                size
+            };
+            let (second, n) = read(1, false)?;
+            if n <= 0. {
+                return Err("Enter positive semi-axes.".into());
+            }
+            self.method_place(
+                G::Ellipse {
+                    center: a,
+                    semi_a: first.value(),
+                    semi_b: n,
+                    angle: dir,
+                    trim: None,
+                },
+                Some([first, second]),
+            );
+            return Ok(());
+        }
         let (size, n) = if let Some(Pending::RectangleEdge { first, end }) = self.pending
             && text[0].trim().is_empty()
         {

@@ -321,14 +321,34 @@ fn views() -> &'static [Group<Command>] {
                     "Iso",
                     Iso,
                     "Look along the isometric direction.",
-                    "7 / Home",
+                    "7 / Home / Primary+7",
                 ),
-                Command::new("Front", Front, "Look at the front of the model.", "1"),
-                Command::new("Back", Back, "Look at the back of the model.", "2"),
-                Command::new("Left", Left, "Look at the model from the left.", "3"),
-                Command::new("Right", Right, "Look at the model from the right.", "4"),
-                Command::new("Top", Top, "Look down on the model.", "5"),
-                Command::new("Bottom", Bottom, "Look up at the model.", "6"),
+                Command::new(
+                    "Front",
+                    Front,
+                    "Look at the front of the model.",
+                    "1 / Primary+1",
+                ),
+                Command::new(
+                    "Back",
+                    Back,
+                    "Look at the back of the model.",
+                    "2 / Primary+2",
+                ),
+                Command::new(
+                    "Left",
+                    Left,
+                    "Look at the model from the left.",
+                    "3 / Primary+3",
+                ),
+                Command::new(
+                    "Right",
+                    Right,
+                    "Look at the model from the right.",
+                    "4 / Primary+4",
+                ),
+                Command::new("Top", Top, "Look down on the model.", "5 / Primary+5"),
+                Command::new("Bottom", Bottom, "Look up at the model.", "6 / Primary+6"),
             ],
         ),
         Group(
@@ -451,7 +471,7 @@ fn inspections() -> &'static [Group<Command>] {
                     "Section",
                     Section,
                     "Toggle a section through the model.",
-                    "",
+                    "X",
                 ),
             ],
         ),
@@ -539,7 +559,7 @@ fn inspect(
                 name.as_deref(),
             );
             if c.icon == Section {
-                chosen.section = activate || r.clicked();
+                chosen.section |= activate || r.clicked();
                 return;
             }
             if !r.enabled() {
@@ -633,6 +653,20 @@ pub(crate) fn top<'a>(
         keys::dismiss(ui.ctx());
     }
     choose_dxf(ui.ctx(), a, chosen);
+    let model_form = view.sections.sketch.active();
+    if model_form {
+        view.sections.sketch.sheet.active = false;
+    }
+    if view.sections.form.is_none()
+        && view.sections.sketch.sheet.tabs(
+            ui,
+            view.scene.edit_source,
+            !model_form && !view.sections.creating,
+        )
+    {
+        keys::dismiss(ui.ctx());
+        return None;
+    }
     let editing = view.sections.sketch.viewport.active();
     if keys::open(ui.ctx()) && !keys::searching(ui.ctx()) {
         let binding = |c: Command| (c.key, c.name);
@@ -643,7 +677,11 @@ pub(crate) fn top<'a>(
             &[
                 (
                     "Commands",
-                    vec![("S", "Find a command"), ("?", "Keyboard shortcuts")],
+                    vec![
+                        ("S", "Find a command"),
+                        ("?", "Keyboard shortcuts"),
+                        ("Space", "Repeat model command on current selection"),
+                    ],
                 ),
                 (
                     "Model",
@@ -651,12 +689,17 @@ pub(crate) fn top<'a>(
                 ),
                 ("Sketch", crate::sketch_mode::shortcuts().collect()),
                 (
+                    "Operations",
+                    vec![("Enter", "Apply operation"), ("Esc", "Cancel operation")],
+                ),
+                (
                     "View",
                     views()
                         .iter()
                         .flat_map(|g| g.1)
                         .copied()
                         .map(binding)
+                        .chain([("X", "Toggle section")])
                         .collect(),
                 ),
                 ("File", file),
@@ -672,9 +715,23 @@ pub(crate) fn top<'a>(
             view.sections.model_available,
         );
         if let Some(c) = keys::take(ui.ctx()) {
-            if let Some(tool) = bar::tools().find(|t| t.command().matches_key(c)) {
+            if c == 'x' && inspection_reason(Icon::Section, view).is_none() {
+                chosen.section = true;
+            } else if let Some(tool) = bar::tools().find(|t| t.command().matches_key(c)) {
                 requested = context.launch(ui, tool);
             }
+        } else if !keys::open(ui.ctx())
+            && ui.is_enabled()
+            && !ui.ctx().egui_wants_keyboard_input()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && matches!(
+                view.sections.model_available,
+                Ok(crate::commands::Access::Idle)
+            )
+            && let Some(tool) = keys::last(ui.ctx(), view.sections.forms_scope)
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+        {
+            requested = context.launch(ui, tool);
         } else if keys::searching(ui.ctx()) {
             #[derive(Clone, Copy)]
             enum Target {

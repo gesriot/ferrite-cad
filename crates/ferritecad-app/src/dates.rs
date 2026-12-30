@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Calendar words for the window. Keep the clock and the stored instant in
-//! the same time zone, including when a file crosses a year boundary.
+//! Calendar words for the window, in the time zone of the computer. Keep the
+//! clock and the stored instant in it, also when a file crosses a year boundary.
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DAY: u64 = 86_400_000;
@@ -36,16 +36,24 @@ pub(crate) struct Date {
 
 impl Date {
     pub fn new(when: u64, now: u64) -> Self {
+        let offset = ferritecad_document::local_offset_ms;
+        Self::at(when, now, offset(when), offset(now))
+    }
+
+    fn at(when: u64, now: u64, when_offset: i64, now_offset: i64) -> Self {
+        let minutes = now.saturating_sub(when) / 60_000;
+        // From here on a day starts at local midnight.
+        let when = when.saturating_add_signed(when_offset);
+        let now = now.saturating_add_signed(now_offset);
         let stamp = ferritecad_jobs::format_utc(when);
         let mut parts = stamp.split_whitespace();
         let mut date = parts.next().expect("formatted date").split('-');
         let year = date.next().expect("year");
         let month: usize = date.next().expect("month").parse().expect("numeric month");
         let day = date.next().expect("day").trim_start_matches('0');
-        let clock = parts.next().expect("formatted time");
+        let clock = &parts.next().expect("formatted time")[..5];
         let calendar = format!("{day} {}", MONTHS[month - 1]);
-        let exact = format!("{calendar} {year} at {clock} (+00:00)");
-        let minutes = now.saturating_sub(when) / 60_000;
+        let exact = format!("{calendar} {year} at {clock}");
         let days = (now / DAY).saturating_sub(when / DAY);
         let short = match (minutes, days) {
             (0, _) => "just now".into(),
@@ -118,20 +126,35 @@ mod tests {
             (9 * DAY, "21 December"),
             (374 * DAY, "21 December 2025"),
         ] {
-            let d = Date::new(now - elapsed, now);
+            let d = Date::at(now - elapsed, now, 0, 0);
             assert_eq!(d.short, expected);
             assert!(!d.exact.contains("UTC") && !d.exact.contains("2026-"));
         }
-        assert_eq!(Date::new(now + 1, now).short, "just now");
-        assert_eq!(Date::new(u64::MAX, now).short, "just now");
-        assert_eq!(Date::new(0, now).short, "1 January 1970");
+        assert_eq!(Date::at(now + 1, now, 0, 0).short, "just now");
+        assert_eq!(Date::at(u64::MAX, now, 0, 0).short, "just now");
+        assert_eq!(Date::at(0, now, 0, 0).short, "1 January 1970");
+    }
+    #[test]
+    fn a_day_starts_at_local_midnight() {
+        let hour = 3_600_000;
+        // 1:00 UTC on 31 December is still the afternoon of the 30th.
+        let when = checkpoint_ms("2026-12-31T01:00:00Z").expect("December");
+        let west = Date::at(when, when + 3 * hour, -8 * hour as i64, -8 * hour as i64);
+        assert_eq!(west.exact, "30 December 2026 at 17:00");
+        assert_eq!(west.short, "3 hours ago");
+        let later = Date::at(when, when + 8 * hour, -8 * hour as i64, -8 * hour as i64);
+        assert_eq!(later.short, "yesterday");
+        // Clocks moved between the two instants. Elapsed time ignores it.
+        let moved = Date::at(when, when + hour / 2, hour as i64, 2 * hour as i64);
+        assert_eq!(moved.short, "30 minutes ago");
     }
     #[test]
     fn checkpoints_and_recent_files_share_the_clock() {
         let when = 1_709_164_800_000;
         let leap = Date::checkpoint("2024-02-29T00:00:00.900Z", when + DAY);
         assert_eq!(leap, Date::new(when, when + DAY));
-        assert_eq!(leap.exact, "29 February 2024 at 00:00:00 (+00:00)");
+        let date = Date::at(when, when + DAY, 0, 0);
+        assert_eq!(date.exact, "29 February 2024 at 00:00");
         for bad in [
             "",
             "2025-02-29T00:00:00Z",

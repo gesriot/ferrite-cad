@@ -191,6 +191,9 @@ impl App {
             Action::ExportDxf => ("DXF", "dxf"),
             Action::ExportThreeMf => ("3MF", "3mf"),
             Action::ExportStl => ("Binary STL", "stl"),
+            Action::Drawing if matches!(&task,Task::Drawing(intent) if intent.extension()=="pdf") => {
+                ("PDF drawing", "pdf")
+            }
             Action::Drawing => ("SVG drawing", "svg"),
             _ => (
                 "FerriteCAD document",

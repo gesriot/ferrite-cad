@@ -15,6 +15,8 @@ pub struct Drawing {
 #[derive(Debug)]
 pub struct Projection {
     pub view: View,
+    pub(super) midpoint: [f64; 2],
+    pub(super) center: [f64; 2],
     pub caption: [f64; 2],
     pub strokes: Vec<Stroke>,
 }
@@ -161,6 +163,7 @@ impl Drawing {
     pub(super) fn layout(
         options: &Options,
         views: Vec<(View, Vec<DrawingLine>)>,
+        saved_sheet: bool,
         context: &OperationContext,
     ) -> Result<Self> {
         let size = options.paper.size();
@@ -201,7 +204,7 @@ impl Drawing {
         for i in 0..2 {
             let [a, b] = slots[i];
             let space = size[i] - a - b;
-            if space < 0. || !space.is_finite() {
+            if (!saved_sheet && space < 0.) || !space.is_finite() {
                 return Err(CadError::input(
                     "Views do not fit. Choose a smaller scale, fewer views or a larger sheet.",
                 ));
@@ -221,8 +224,13 @@ impl Drawing {
                         y - 4. - (p[1] - mid[1]) * scale,
                     ];
                 }
+                if !saved_sheet {
+                    super::dimensions::layout::axes(&mut strokes);
+                }
                 Projection {
                     view,
+                    midpoint: mid,
+                    center: [x, y - 4.],
                     caption: [x, y + slots[1][row] * 0.5 - 6.],
                     strokes,
                 }

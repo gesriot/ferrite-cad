@@ -94,7 +94,7 @@ fn native_created_extrude_reopens_at_blind_ten_and_one_undo_restores_it() {
         "Operation: New body",
         "Blind",
         "10",
-        "Reversed",
+        "Flip direction",
         "The form matches the saved Extrude: there is nothing to apply.",
     ] {
         assert!(labels.iter().any(|s| s == label), "{label}: {labels:?}");
@@ -252,20 +252,30 @@ fn native_saved_revolve_turn_and_axis_are_editable_and_saved_line_reopens() {
     );
     assert!(apply(&mut w, change));
     assert_eq!(editors(&w, feature), [ModelEdit::EditRevolve]);
-    enter(&mut w, feature, ModelEdit::EditRevolve);
     let label = "Line 5: (0, -5) → (0, 10) mm";
-    choose(&mut ui, &mut w, "Sketch Y", label);
-    let change = request(&mut w, &mut ui);
-    assert!(apply(&mut w, change));
-    let saved = objects(&w)
-        .into_iter()
-        .find(|o| o.id == feature)
-        .expect("feature");
-    let ObjectPayload::Revolve(revolved) = saved.payload else {
-        panic!("saved revolve")
+    let saved = |w: &Window| {
+        let saved = objects(w)
+            .into_iter()
+            .find(|o| o.id == feature)
+            .expect("feature");
+        let ObjectPayload::Revolve(revolved) = saved.payload else {
+            panic!("saved revolve")
+        };
+        assert_eq!(revolved.extent, extent);
+        revolved.axis
     };
-    assert_eq!(revolved.axis, RevolveAxis::Line(axis_id));
-    assert_eq!(revolved.extent, extent);
+    // The only construction line of the sketch is taken as the axis at once.
+    assert_eq!(saved(&w), RevolveAxis::Line(axis_id));
+    for (from, to, axis) in [
+        (label, "Sketch Y", RevolveAxis::SketchY),
+        ("Sketch Y", label, RevolveAxis::Line(axis_id)),
+    ] {
+        enter(&mut w, feature, ModelEdit::EditRevolve);
+        choose(&mut ui, &mut w, from, to);
+        let change = request(&mut w, &mut ui);
+        assert!(apply(&mut w, change));
+        assert_eq!(saved(&w), axis);
+    }
     enter(&mut w, feature, ModelEdit::EditRevolve);
     assert!(text(&ui.settle(&mut w)).iter().any(|s| s == label));
 }
@@ -308,7 +318,7 @@ fn native_cli_face_end_can_be_left_and_restored_before_changing_direction_alone(
     choose(&mut ui, &mut w, "Blind", label);
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.sweeps.take_request().is_none());
-    ui.press(&mut w, "Reversed", true);
+    ui.press(&mut w, "Flip direction", true);
     assert_eq!(
         request(&mut w, &mut ui).changes,
         [EditChange::SetReversed {

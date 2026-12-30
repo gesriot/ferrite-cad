@@ -21,6 +21,15 @@ pub(crate) fn leave_field(ctx: &egui::Context) {
     }
 }
 
+fn focus_id(ui: &Ui) -> egui::Id {
+    egui::Id::new(("first operation number", ui.layer_id()))
+}
+
+pub(crate) fn focus_first(ui: &Ui, focus: bool) {
+    let key = focus_id(ui);
+    ui.data_mut(|d| d.insert_temp(key, focus));
+}
+
 pub(crate) struct Panel {
     shortcut: Action,
     running: bool,
@@ -35,22 +44,22 @@ impl Panel {
     ) -> Self {
         ui.heading(title);
         ui.separator();
-        // A focused field owns the first Enter. The next one may submit.
-        let shortcut = if !running && ui.is_enabled() && !egui::Popup::is_any_open(ui.ctx()) {
-            // Focused controls handle Enter themselves, including the toolbar.
-            let submit = !ui.ctx().egui_wants_keyboard_input();
-            ui.input_mut(|i| {
-                if i.consume_key(Modifiers::NONE, Key::Escape) {
-                    Action::Cancel
-                } else if submit && i.consume_key(Modifiers::NONE, Key::Enter) {
-                    Action::Apply
-                } else {
-                    Action::None
-                }
-            })
-        } else {
-            Action::None
-        };
+        let shortcuts = !running
+            && ui.is_enabled()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && !crate::ribbon::keys::open(ui.ctx());
+        let cancel = shortcuts && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        // Read the event before TextEdit consumes it. Validate the *new* text
+        // below, including characters delivered alongside Enter.
+        let enter = shortcuts
+            && ui.input(|i| {
+                i.events.iter().any(|event| {
+                    matches!(event, egui::Event::Key {
+                        key: Key::Enter, pressed: true, repeat: false, modifiers, ..
+                    } if modifiers.is_none())
+                })
+            });
+        let mut submitted = false;
         let size = ui.available_size();
         egui::ScrollArea::vertical()
             .id_salt(("operation fields", title))
@@ -59,7 +68,11 @@ impl Panel {
             .show(ui, |ui| {
                 ui.set_max_width((size.x - 16.).max(32.));
                 ui.spacing_mut().text_edit_width = (ui.available_width() - 110.).clamp(56., 140.);
-                ui.add_enabled_ui(!running, draw);
+                let key = focus_id(ui);
+                let focus = ui.data_mut(|d| d.remove_temp::<bool>(key)).unwrap_or(false);
+                ui.add_enabled_ui(!running, |ui| {
+                    submitted = ferritecad_ui::number_group(ui, focus && !cancel, draw);
+                });
                 if ui.ctx().text_edit_focused()
                     && let Some(id) = ui.memory(|m| m.focused())
                     && let Some(field) = ui.ctx().read_response(id)
@@ -74,6 +87,14 @@ impl Panel {
                     );
                 }
             });
+        let shortcut = if cancel {
+            Action::Cancel
+        } else if enter && submitted {
+            ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+            Action::Apply
+        } else {
+            Action::None
+        };
         Self { shortcut, running }
     }
 
@@ -102,9 +123,13 @@ impl Panel {
             });
         let enabled = enabled && !preview.dragging;
         let mut action = self.shortcut;
+        if action == Action::Apply && changes.is_err() {
+            action = Action::None;
+        }
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(!self.running && enabled, egui::Button::new("Apply"))
+                .on_hover_text("Enter applies the current values. Escape cancels.")
                 .clicked()
             {
                 action = Action::Apply;
@@ -136,5 +161,47 @@ pub(crate) fn message(
         && !outcome.text.as_ref().is_empty()
     {
         outcome.draw(ui, "");
+    }
+}
+
+/// The support normal points out of a face. Holes use the opposite
+/// convention to bosses and extrusions in the document.
+pub(crate) fn direction(ui: &mut Ui, reversed: &mut bool, on_face: bool, drill: bool) -> bool {
+    ui.horizontal_wrapped(|ui| {
+        let flip = ui.button("Flip direction").clicked();
+        if flip {
+            *reversed = !*reversed;
+        }
+        let inward = *reversed != drill;
+        ui.label(match (on_face, inward) {
+            (true, true) => "Into part",
+            (true, false) => "Out of part",
+            (false, true) => "Against normal",
+            (false, false) => "Along normal",
+        });
+        flip
+    })
+    .inner
+}
+
+/// Keep the engine's full explanation in Identifiers. Only an editor with
+/// a direction button can offer this recovery.
+pub(crate) fn direction_refusal(text: &str) -> Option<&'static str> {
+    if text.contains("a drill point produced no hole face") {
+        Some("No material on this side. Flip direction to drill into the part.")
+    } else if text.contains("the cut removes no material")
+        || text.contains("nothing ahead of the sketch plane")
+        || text.contains("nothing next ahead of the sketch plane")
+    {
+        Some("No material on this side. Flip direction or check the cut depth.")
+    } else if text.contains("needs a supporting face under its centre")
+        || text.contains("needs a supporting face under each post")
+        || text.contains("a boss is detached")
+        || text.contains("lost its outer wall")
+        || text.contains("no room above the root")
+    {
+        Some("The boss cannot join the part on this side. Flip direction or check its position.")
+    } else {
+        None
     }
 }

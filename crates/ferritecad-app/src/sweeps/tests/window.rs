@@ -239,7 +239,7 @@ fn native_symmetric_and_reversed_widgets_store_both_intents() {
     let mut ui = Ui::new(&mut w);
     choose(&mut ui, &mut w, "Blind", "Symmetric");
     ui.type_value(&mut w, "10", "6.25");
-    ui.press(&mut w, "Reversed", true);
+    ui.press(&mut w, "Flip direction", true);
     let asked = request(&mut w, &mut ui);
     let id = feature_id(&asked);
     assert!(apply(&mut w, asked));
@@ -278,7 +278,9 @@ fn revolve_widgets(partial: bool, line_axis: bool) {
         ui.press(&mut w, "Angle (deg)", true);
     }
     if line_axis {
-        choose(&mut ui, &mut w, "Sketch Y", "Line 5: (0, -5) → (0, 10) mm");
+        let axis = "Line 5: (0, -5) → (0, 10) mm";
+        choose(&mut ui, &mut w, axis, "Sketch Y");
+        choose(&mut ui, &mut w, "Sketch Y", axis);
     }
     let asked = request(&mut w, &mut ui);
     let id = feature_id(&asked);
@@ -971,7 +973,7 @@ fn clear_forms_13_enter_or_a_model_click_releases_distance_before_the_view_key()
         enter(&mut w, sketch, ModelEdit::Extrude);
         let mut ui = Ui::new(&mut w);
         ui.press(&mut w, "Cut", true);
-        ui.press(&mut w, "Reversed", true);
+        ui.press(&mut w, "Flip direction", true);
         ui.type_value(&mut w, "10", "4");
         let active = ui.settle(&mut w);
         assert!(ui.ctx.text_edit_focused());
@@ -988,8 +990,8 @@ fn clear_forms_13_enter_or_a_model_click_releases_distance_before_the_view_key()
             Some(ferritecad_viewport::StandardView::Isometric)
         );
         let sweeps = &w.creates.sketch.sweeps;
-        assert!(sweeps.pending.is_none());
-        let draft = &sweeps.form.as_ref().expect("form stays open").draft;
+        assert_eq!(sweeps.pending.is_some(), enter_key);
+        let draft = &sweeps.form.as_ref().expect("draft until publication").draft;
         assert_eq!(draft.distance, "4");
         assert!(draft.reversed);
         assert_eq!(draft.operation, SolidOperation::Cut);

@@ -61,6 +61,11 @@ impl Editor {
             }
         };
         self.snapping.pixels_per_point = Some(scale);
+        let step = self.snapping.step(camera);
+        if self.snapping.automatic != Some(step) {
+            self.snapping.automatic = Some(step);
+            ctx.request_repaint();
+        }
         let at = |p: [f64; 2]| {
             let (x, y) = region.window((p[0] as f32, p[1] as f32));
             egui::pos2(x, y) / scale
@@ -144,6 +149,46 @@ impl Editor {
         }
         let mut visible = std::collections::BTreeSet::new();
         for curve in &draft.state.curves {
+            if let SketchGeometry::Text { at: anchor, text } = &curve.geometry {
+                if self
+                    .lettering
+                    .as_ref()
+                    .is_some_and(|form| form.id == curve.id)
+                {
+                    continue;
+                }
+                let rgb = if draft
+                    .state
+                    .selected
+                    .iter()
+                    .any(|s| s.whole() == Some(curve.id))
+                {
+                    SKETCH_SELECTED_COLOUR
+                } else if self.hovered.and_then(Selection::whole) == Some(curve.id) {
+                    SKETCH_HOVER_COLOUR
+                } else if curve.construction {
+                    SKETCH_CONSTRUCTION_COLOUR
+                } else {
+                    SKETCH_COLOUR
+                };
+                for stroke in text.strokes(curve.id, *anchor).unwrap_or_default() {
+                    let points = stroke
+                        .into_iter()
+                        .filter_map(|p| geometry::screen(camera, plane, p))
+                        .collect::<Vec<_>>();
+                    for pair in points.windows(2) {
+                        if layout.stroke(at(pair[0]), at(pair[1])) {
+                            visible.insert(curve.id);
+                        }
+                    }
+                    paint(points, colour(rgb), SKETCH_STROKE_PIXELS);
+                }
+                if let Some(pos) = geometry::screen(camera, plane, *anchor) {
+                    layout.handle(at(pos));
+                    painter.circle_filled(at(pos), 3., colour(rgb));
+                }
+                continue;
+            }
             let points = geometry::projected_curve(camera, plane, &draft.state, curve);
             for pair in points.windows(2) {
                 if layout.stroke(at(pair[0]), at(pair[1])) {
@@ -244,6 +289,19 @@ impl Editor {
                 } else {
                     SKETCH_COLOUR
                 };
+                if let SketchGeometry::Text { at: anchor, text } = &c.geometry {
+                    for stroke in text.strokes(c.id, *anchor).unwrap_or_default() {
+                        paint(
+                            stroke
+                                .into_iter()
+                                .filter_map(|p| geometry::screen(camera, plane, p))
+                                .collect(),
+                            colour(rgb),
+                            SKETCH_STROKE_PIXELS,
+                        );
+                    }
+                    continue;
+                }
                 paint(
                     if let Some(fit) = copies.splines.get(&c.id) {
                         fit.polyline()
@@ -499,6 +557,23 @@ impl Editor {
                 )
             };
             match pending {
+                Pending::Contacts(ref items) => {
+                    for &(_, p) in items {
+                        if let Some(at) = project(p) {
+                            painter.circle_filled(at, 3., colour(SKETCH_SELECTED_COLOUR));
+                        }
+                    }
+                }
+                Pending::Picks(ref picks) => {
+                    if let Ok(g) = draft.method_preview(picks, cursor) {
+                        preview(g)
+                    }
+                }
+                Pending::Line { .. } if draft.tool == Tool::TangentArc => {
+                    if let Some(g) = draft.tangent_preview(cursor) {
+                        preview(g)
+                    }
+                }
                 Pending::Spline(_) => unreachable!("painted separately"),
                 Pending::Line { last: start, .. }
                 | Pending::Arc {
@@ -577,7 +652,10 @@ impl Editor {
         if self.gesture.is_none()
             && let Some(draft) = self.draft.as_mut()
         {
-            super::entry::inline(&mut self.inline, ctx, draft, &self.labels, at, clip);
+            super::lettering::canvas(&mut self.lettering, ctx, draft, camera, region, clip);
+            if self.lettering.is_none() {
+                super::entry::inline(&mut self.inline, ctx, draft, &self.labels, at, clip);
+            }
         }
     }
 }
@@ -659,6 +737,9 @@ fn caption(
         .filter_map(|p| rules::position(curves, p))
         .peekable();
     let circular_anchor = |id| match curves.iter().find(|k| k.id == id)?.geometry {
+        ref g @ SketchGeometry::Ellipse { .. } => {
+            g.ellipse_point(ferritecad_document::SketchPointSelector::AxisA)
+        }
         SketchGeometry::Circle { center, radius } => Some(geometry::polar(center, radius, 0.)),
         SketchGeometry::Arc {
             center,

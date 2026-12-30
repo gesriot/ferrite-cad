@@ -52,6 +52,18 @@ impl Stroke<'_> {
             };
             return enabled.then_some(Shortcut::Document(command));
         }
+        // egui-winit suppresses text for a primary-modifier chord. Only
+        // this exact modifier may look through a focused value field.
+        let primary = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        if self.modifiers == primary
+            && let Some(digit @ '1'..='7') = symbol(self.logical, self.physical)
+        {
+            return named_view(&Key::Character(digit.to_string().into())).map(Shortcut::Look);
+        }
         self.plain(sketch)
     }
 
@@ -82,7 +94,7 @@ impl Stroke<'_> {
                         || if sketch {
                             super::sketch_mode::has_key(c)
                         } else {
-                            super::commands::bar::has_key(c)
+                            super::commands::bar::has_key(c) || c == 'x'
                         })
                 {
                     return Some(Shortcut::Command(c));
@@ -142,10 +154,13 @@ fn position(physical: PhysicalKey) -> Option<char> {
         KeyCode::KeyF => 'f',
         KeyCode::KeyH => 'h',
         KeyCode::KeyI => 'i',
+        KeyCode::KeyK => 'k',
         KeyCode::KeyL => 'l',
         KeyCode::KeyM => 'm',
         KeyCode::KeyN => 'n',
         KeyCode::KeyO => 'o',
+        KeyCode::KeyP => 'p',
+        KeyCode::KeyG => 'g',
         KeyCode::KeyR => 'r',
         KeyCode::KeyS => 's',
         KeyCode::KeyT => 't',

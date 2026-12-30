@@ -183,12 +183,22 @@ pub(crate) fn strip<T: Copy>(
     mut draw: impl FnMut(&mut Ui, T, Tile),
 ) {
     let count = groups.iter().map(|g| g.1.len()).sum::<usize>();
-    let room = ui.available_width() - 9. * (groups.len() - 1) as f32;
     let widths: Vec<_> = groups
         .iter()
         .flat_map(|g| g.1)
         .map(|&item| command(item).width(ui))
         .collect();
+    // Tighten separators before folding the last groups. This keeps the
+    // body tools directly accessible beside the extra Create command.
+    let separators = (groups.len() - 1) as f32;
+    let captions = groups.iter().take(named).map(|g| g.1.len()).sum::<usize>();
+    let preferred = widths[..captions].iter().sum::<f32>() + 21. * (count - captions) as f32;
+    let gap = if named > 0 && preferred + 9. * separators > ui.available_width() {
+        4.
+    } else {
+        9.
+    };
+    let room = ui.available_width() - gap * separators;
     // Allow adjacent 20-point icons to use their exact width before
     // collapsing the groups into menus on a narrow window.
     let icon_width = (room / count as f32).clamp(20., 21.);
@@ -242,7 +252,7 @@ pub(crate) fn strip<T: Copy>(
         ui.spacing_mut().item_spacing = vec2(0., 0.);
         for (i, Group(title, items)) in groups.iter().enumerate() {
             if i > 0 {
-                let (rect, _) = ui.allocate_exact_size(vec2(9., 48.), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(vec2(gap, 48.), Sense::hover());
                 ui.painter().vline(
                     rect.center().x,
                     rect.y_range().shrink(3.),

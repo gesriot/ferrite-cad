@@ -83,6 +83,7 @@ pub(crate) struct View {
 struct Hidden {
     sessions: Sessions,
     view: View,
+    sheet: crate::exports::drawing::SheetView,
     /// §30P: the forms that were open when the tab was hidden; `None` when none was.
     draft: Option<Draft>,
 }
@@ -535,6 +536,7 @@ impl Tabs {
         let tab = fresh.tab();
         active.cancel_preview();
         let previous = std::mem::replace(active, fresh);
+        let sheet = forms.sheet.park();
         let at = match previous.has_session() {
             true => {
                 let left = previous.tab();
@@ -542,6 +544,7 @@ impl Tabs {
                 let draft = self.leaving(&previous, forms);
                 self.hidden.push(Hidden {
                     sessions: previous,
+                    sheet,
                     view: View {
                         camera: camera.clone(),
                         checkpoint_name: std::mem::take(checkpoint_name),
@@ -776,10 +779,12 @@ impl Tabs {
         let Hidden {
             sessions,
             view,
+            sheet,
             draft,
         } = self
             .take_hidden(target)
             .expect("the target was found hidden above");
+        let previous_sheet = forms.sheet.park();
         let left = self.leaving(active, forms);
         let previous = std::mem::replace(active, sessions);
         if previous.has_session() {
@@ -790,6 +795,7 @@ impl Tabs {
                     checkpoint_name: std::mem::take(checkpoint_name),
                 },
                 draft: left,
+                sheet: previous_sheet,
             });
         }
         *checkpoint_name = view.checkpoint_name;
@@ -797,6 +803,7 @@ impl Tabs {
         if let Some(draft) = draft {
             forms.restore(draft, active);
         }
+        forms.sheet.restore(sheet);
         Ok(())
     }
 

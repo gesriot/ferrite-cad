@@ -240,7 +240,7 @@ fn pinned(equal: bool) {
         .frame(([-51., -32., -10.], [87., 68., 10.]))
         .expect("fit both positions");
     let mut ui = Ui::new(&mut w);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     let corner = point(10., -5.);
     let old = ends(&shown, 0).0;

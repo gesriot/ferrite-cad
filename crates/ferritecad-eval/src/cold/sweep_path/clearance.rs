@@ -12,6 +12,7 @@ use std::f64::consts::FRAC_PI_8;
 enum Piece {
     Line(P, P),
     Arc(P, f64, f64, f64),
+    Ellipse(ferritecad_kernel::Ellipse, f64, f64),
     Cubic([P; 4]),
 }
 
@@ -39,6 +40,10 @@ impl Piece {
                 Self::Arc(c, r, a, a.midpoint(b)),
                 Self::Arc(c, r, a.midpoint(b), b),
             ],
+            Self::Ellipse(e, a, b) => [
+                Self::Ellipse(e, a, a.midpoint(b)),
+                Self::Ellipse(e, a.midpoint(b), b),
+            ],
             Self::Cubic(span) => cubic::split(span).map(Self::Cubic),
         }
     }
@@ -48,6 +53,10 @@ impl Piece {
         match self {
             Self::Line(a, b) => [offset(a, delta(b, a)), offset(b, delta(b, a))],
             Self::Arc(c, r, a, b) => [a, b].map(|t| shift(c, polar(t), r - n * (b - a).signum())),
+            Self::Ellipse(e, a, b) => {
+                let [u, _, v] = self.directions();
+                [offset(e.point(a), u), offset(e.point(b), v)]
+            }
             Self::Cubic([a, b, c, d]) => [offset(a, delta(b, a)), offset(d, delta(d, c))],
         }
     }
@@ -61,6 +70,8 @@ impl Piece {
                 let d = left(polar(t));
                 if b > a { d } else { delta(P::ORIGIN, d) }
             }),
+            Self::Ellipse(e, a, b) => [a, a.midpoint(b), b]
+                .map(|t| e.vector(t + std::f64::consts::FRAC_PI_2 * (b - a).signum())),
             Self::Cubic([a, b, c, d]) => [delta(b, a), delta(c, b), delta(d, c)],
         }
     }
@@ -81,6 +92,36 @@ fn partition(
                 return Err(r);
             }
             if (a - b).abs() > FRAC_PI_8 {
+                for half in curve.halves() {
+                    partition(half, reach, eps, depth + 1, out)?
+                }
+                return Ok(());
+            }
+        }
+        Piece::Ellipse(e, a, b) => {
+            let inside = if b > a { reach[1] } else { -reach[0] };
+            let [u, _, v] = curve.directions();
+            let r = |d| length(d).powi(3) / (e.a * e.b);
+            let min = r(u).min(r(v));
+            if min <= inside + eps {
+                return Err(min);
+            }
+            // Split until both the tangent cone and local curvature are bounded.
+            let (lo, hi) = (a.min(b), a.max(b));
+            let axis = if e.a >= e.b {
+                0.
+            } else {
+                std::f64::consts::FRAC_PI_2
+            };
+            let critical = lo + (axis - lo).rem_euclid(std::f64::consts::PI);
+            let bound = e.a.min(e.b).powi(2) / e.a.max(e.b);
+            if critical <= hi && bound <= inside + eps {
+                return Err(bound);
+            }
+            if hi - lo > FRAC_PI_8 || dot(unit(u), unit(v)) < FRAC_PI_8.cos() {
+                if depth >= 32 {
+                    return Err(min);
+                }
                 for half in curve.halves() {
                     partition(half, reach, eps, depth + 1, out)?
                 }
@@ -292,6 +333,14 @@ pub(super) fn check(
                 start_angle,
                 end_angle,
             } => add(Piece::Arc(*center, *radius, *start_angle, *end_angle))?,
+            G::Ellipse(el) => {
+                let [a, b] = el.span();
+                if el.trim.is_none() && e.stored_end(false) {
+                    add(Piece::Ellipse(*el, b, a))?
+                } else {
+                    add(Piece::Ellipse(*el, a, b))?
+                }
+            }
             G::Spline(s) => {
                 for span in &s.spans {
                     add(Piece::Cubic(*span))?

@@ -9,16 +9,27 @@ use ferritecad_kernel::SketchPlane;
 pub(super) struct Cache {
     drawing: Vec<SketchCurve>,
     mark: Option<ProfileMark>,
+    open_path: bool,
 }
 
 impl Cache {
+    pub fn new(open_path: bool) -> Self {
+        Self {
+            open_path,
+            ..Self::default()
+        }
+    }
     pub fn locate(&mut self, curves: &[SketchCurve]) -> Option<ProfileMark> {
         if self.drawing != curves {
             self.drawing = curves.to_vec();
             self.mark = ProfileMark::locate(curves);
         }
-        self.mark
+        self.mark.filter(|m| !intentional(*m, self.open_path))
     }
+}
+
+pub(crate) fn intentional(mark: ProfileMark, open_path: bool) -> bool {
+    open_path && matches!(mark, ProfileMark::Gap(..))
 }
 
 const WARNING: Color32 = Color32::from_rgb(255, 176, 68);

@@ -47,6 +47,13 @@ pub struct DrawingLines {
     pub omitted: Vec<usize>,
 }
 
+/// Intersection of the material with one coordinate plane, in model mm.
+#[derive(Debug, Default)]
+pub struct DrawingSection {
+    pub segments: Vec<[[f64; 2]; 2]>,
+    pub area: f64,
+}
+
 /// Orthographic view in model coordinates, with the vertical axis pointing up.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum DrawingView {
@@ -79,8 +86,12 @@ mod handle;
 mod identity;
 mod kernel;
 mod measurement;
-pub use measurement::{AnalyticEdge, Between, CircularSpan, LocatedElement, Measurement, Relation};
+pub use measurement::{
+    AnalyticEdge, Between, CircularSpan, EllipticalSpan, LocatedElement, Measurement, Relation,
+};
+mod ellipse;
 mod naming;
+pub use ellipse::Ellipse;
 mod profile;
 mod refusal;
 mod request;
@@ -176,6 +187,8 @@ pub struct ThreadCylinder {
     pub diameter: f64,
     pub length: f64,
     pub internal: bool,
+    /// Both rims open into faces surrounding the bore.
+    pub through: bool,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct ThreadRequest {

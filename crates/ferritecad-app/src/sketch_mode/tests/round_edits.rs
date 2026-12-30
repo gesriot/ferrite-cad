@@ -132,7 +132,7 @@ fn edit_in(
         }
     }
     // Without the solver the saved radius stays; dragging/rim.rs covers rim drags.
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "0.1 mm", false);
     let target = point(center[0], center[1]);
     let mut expected = original.curves.clone();

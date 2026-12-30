@@ -122,7 +122,7 @@ const EMPTY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
     SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "", SOLID,
 ];
-const LABELS: [&str; 32] = [
+const LABELS: [&str; 33] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -155,6 +155,7 @@ const LABELS: [&str; 32] = [
     "Sphere…",
     "Cone…",
     "Torus…",
+    "Text…",
 ];
 
 use crate::commands::Menu;
@@ -201,7 +202,7 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
         (
             "face",
             history,
-            Pick::Face(body, &faces, Some(SketchPlane::world_xy())),
+            Pick::Face(body, &faces, Some(SketchPlane::world_xy()), None),
             ready,
             BODY,
         ),
@@ -390,6 +391,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
         Sphere,
         Cone,
         Torus,
+        Text,
     ];
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     let shape = match context.idle {
@@ -397,9 +399,14 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
         Ok(_) if !ferritecad_eval::solver_available() => "Driving dimensions need a sketch solver.",
         Ok(_) => "",
     };
+    let lettering = match context.idle {
+        Err(reason) => reason,
+        Ok(_) if matches!(context.pick, Pick::Face(_, _, Some(_), _)) => "",
+        Ok(_) => "Select a planar face for text.",
+    };
     for (tool, reason) in tools
         .into_iter()
-        .zip(expected.into_iter().chain([shape; 5]))
+        .zip(expected.into_iter().chain([shape; 5]).chain([lettering]))
     {
         let answer = context.resolve(tool).map(drop);
         let want = if reason.is_empty() {
@@ -702,7 +709,7 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
     let edge = [meaning(producer, SubShapeKind::Edge)];
     for tool in [Shell, Draft, DeleteFaces, MoveFaces, Fillet, Chamfer] {
         shown.pick = if matches!(tool, Shell | Draft | DeleteFaces | MoveFaces) {
-            Pick::Face(body, &face, None)
+            Pick::Face(body, &face, None, None)
         } else {
             Pick::Edge(body, &edge)
         };
@@ -840,7 +847,7 @@ fn selected_sketch_explains_missing_centres_before_another_click() {
     context.row = Some((id, None, None));
     for tool in [Hole, Boss] {
         let mut editor = Editor::default();
-        Press(context.resolve(tool))
+        Press(context.resolve(tool), tool)
             .open(&shown, &mut editor)
             .expect("chooser");
         let ctx = egui::Context::default();

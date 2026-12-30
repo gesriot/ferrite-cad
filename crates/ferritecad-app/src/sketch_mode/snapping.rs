@@ -8,6 +8,8 @@ use ferritecad_viewport::Camera;
 #[derive(Debug, Default)]
 pub(super) struct Snapping {
     pub grid: Snap,
+    pub initialized: bool,
+    pub automatic: Option<f64>,
     pub units: ferritecad_document::SketchUnits,
     pub guides: guide::Mode,
     pub held: Option<(Point2, usize)>,
@@ -15,6 +17,13 @@ pub(super) struct Snapping {
 }
 
 impl Snapping {
+    pub fn step(&self, camera: &Camera) -> f64 {
+        let per_unit = self.units.length_unit().per_base_unit()
+            / f64::from(camera.world_per_pixel() * self.pixels_per_point.unwrap_or(1.));
+        // Ten logical points between nearby targets, even on a Retina display.
+        crate::sketch::grid::nearest_step(10. / per_unit)
+    }
+
     /// Object coordinates take precedence, followed by a guide, the grid and the raw point.
     pub fn resolve(
         &mut self,
@@ -50,8 +59,9 @@ impl Snapping {
         if self.grid == Snap::Off {
             return (raw, false);
         }
-        let x = self.grid.round(raw.x / scale) * scale;
-        let y = self.grid.round(raw.y / scale) * scale;
+        let step = self.step(camera);
+        let x = self.grid.round_at(raw.x / scale, step) * scale;
+        let y = self.grid.round_at(raw.y / scale, step) * scale;
         (Point2 { x, y }, self.grid != Snap::Off)
     }
 }

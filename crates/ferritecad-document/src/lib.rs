@@ -33,11 +33,19 @@
 //! Unknown types and corrupt payloads fail opening the document.
 
 mod cache;
+mod text;
+pub use text::{FontData, SketchText, TextAlign, TextFont, TextSpan};
 mod spline;
 pub use spline::CubicSpline;
 mod curve_edit;
 pub use curve_edit::{CurveEditItem, CurveEditReport, OffsetChain, OffsetSide};
+mod clock;
+pub use clock::{local_date, local_offset_ms};
 mod document;
+pub use document::drawing::{
+    DimensionKind, DimensionStyle, DrawingNote, DrawingSheet, DrawingTarget, ProjectionAngle,
+    SectionView, SheetDimension, SheetLayout, SheetView, Tolerance,
+};
 mod edit;
 mod expression_edit;
 mod reference_dimension;

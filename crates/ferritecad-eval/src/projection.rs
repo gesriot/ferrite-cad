@@ -100,6 +100,21 @@ impl RebuildResult {
         let [a, b] = edge.ends;
         let flip = self.edge_reversed(source.result, edge.ends).map_err(fail)?;
         let start = project(plane, kernel.vertex_point(if flip { b } else { a })?)?;
+        if let Some(span) = edge.ellipse {
+            let e = span.project(
+                plane,
+                ferritecad_kernel::PlanarPoint::new(start.x, start.y)?,
+                a == b,
+                flip,
+            )?;
+            return Ok(G::Ellipse {
+                center: Point2::new(e.center.x, e.center.y)?,
+                semi_a: e.a,
+                semi_b: e.b,
+                angle: e.angle,
+                trim: e.trim,
+            });
+        }
         if let Some(span) = edge.circle {
             if span.normal.cross(plane.normal())?.length() > tolerance.angular() {
                 return Err(fail("a tilted circle or arc would project to an ellipse"));

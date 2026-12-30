@@ -9,7 +9,7 @@ the sketch and any missing planes in one edit. To change a saved drawing,
 select its sketch in Model and choose **Edit sketch…**.
 
 To cut a pocket, select the top of a box, start a sketch and draw a rectangle
-inside the face. Choose **Finish**, then **Extrude…**, **Cut** and **Reversed**.
+inside the face. Choose **Finish**, then **Extrude…** and **Cut**. The arrow points into the box.
 Enter the depth and choose **Apply**. Changing the box height moves the sketch
 and the pocket with the top face.
 
@@ -35,6 +35,14 @@ a driving label, type a replacement and press Enter. Reference labels stay read-
 
 ## Tools and selection
 
+Click the arrow on a drawing button or right-click it to change method.
+The button remembers the last method you chose during this session.
+
+- Choose **Midpoint line** under **Line** to pick the middle, then either
+  end. A construction point and a Midpoint rule keep the line centred.
+- **Centerline** draws one construction line. With one such line in the
+  sketch, Revolve selects it by default. In Mirror, select the curves and
+  choose **Mirror about centerline**. With several possible axes, pick one.
 - **Line** starts a polyline. Click to add each side. Click its snapped start to close
   it, or its current endpoint to end the chain. Escape ends the chain. A second Escape
   returns to **Select**. With PlaneGCS, each new side and its Coincident joints make one
@@ -56,6 +64,10 @@ a driving label, type a replacement and press Enter. Reference labels stay read-
   keep the picked length. PlaneGCS keeps the corners square while the first
   side can rotate. Without the solver, both methods place the sized geometry
   without driving rules.
+- Press **Space** after drawing a line to continue it with a tangent arc.
+  Click the end of the arc, then press **Space** again to resume straight
+  segments. **Tangent arc** in the arc menu starts at the end of the last
+  regular line. The Tangent rule keeps the joint smooth.
 - **3-point arc** takes the start, the end, then a point on the desired side of the
   chord. The preview follows the sweep through that point, including a long arc.
   If the three points lie on one line, pick another third point.
@@ -85,6 +97,17 @@ a driving label, type a replacement and press Enter. Reference labels stay read-
   Each finished outline is one undo step. With the solver, the automatic rules
   allow rotation and, away from the origin, translation. Without it, only the outline is added.
   See [CLI examples](edit-transactions.md#slots-and-regular-polygons).
+- Under **Circle**, choose **Ellipse**. Click the centre, then the end
+  of the first semi-axis. Click to set the perpendicular distance for the
+  second. You can also point along the first axis and enter both lengths
+  after the centre pick. With the solver these become driving dimensions.
+  Use Coincident on the two centres to make a circle concentric with an ellipse.
+- **2-point circle** uses the ends of a diameter. **3-point circle** passes
+  through three non-collinear points.
+- With **2 tangents**, click two lines or circles near the intended contacts,
+  then a point on the new circle. With **3 tangents**, pick a third line or
+  circle instead. The picks choose the side. The solver keeps one Tangent
+  rule per contact. Tangent methods and Midpoint line require the solver.
 - **Circle** takes a centre and a point on the rim. Escape cancels the pending circle.
   A zero radius adds nothing. For a ring, draw an outer and an inner circle. To keep them
   concentric when edited, select both centres and choose **Coincident**.
@@ -134,7 +157,7 @@ projection, use it as a boundary for **Trim** or **Extend**, or make a separate
 copy with **Offset**. Detach a link before changing the linked geometry itself.
 
 The panel names the source operation and the kind of entity. Choose a straight
-edge, a circle or arc parallel to the sketch, or a vertex. A perpendicular
+edge, a circle or arc parallel to the sketch, an elliptical edge or a vertex. A perpendicular
 edge projects to a point, so pick its vertex. Imported STEP geometry and
 operations that depend on the drawing cannot supply a link.
 
@@ -176,7 +199,7 @@ join an open spline to the rest of the profile.
 
 ## Trim and extend
 
-Choose **Trim** and hover over a line, arc or circle. Click the red portion to
+Choose **Trim** and hover over a line, arc, circle or ellipse. Click the red portion to
 remove it. The cut stops at the intersections on either side, including those
 with construction geometry. On a circle you need two distinct intersections.
 For **Extend**, hover near the end of a line or arc to see the added length
@@ -337,7 +360,8 @@ and frame the gap. A branch marks the joint where a tail starts. Two
 crossing lines have a marker at their intersection. Trim the extra segment
 or make it construction geometry. On a saved drawing, select the sketch
 in Model and click the same link under **Details**. Zooming leaves the
-sketch and its Undo history intact.
+sketch and its Undo history intact. A sketch used by a rib or as a
+sweep path can stay open. Its free ends have no warning rings.
 
 ## Finish, Cancel and Undo
 

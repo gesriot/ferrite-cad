@@ -388,11 +388,11 @@ impl Editor {
                 ui.horizontal(|ui| {
                     ui.label(format!("New radius ({}):", draft.inputs.length()));
                     if ui
-                        .add(
+                        .add(ferritecad_ui::number(
                             egui::TextEdit::singleline(&mut draft.typed)
                                 .id_salt("fillet-new-radius")
                                 .desired_width(110.),
-                        )
+                        ))
                         .changed()
                     {
                         draft.refusal = None;
@@ -475,11 +475,11 @@ impl Editor {
             ui.horizontal(|ui| {
                 ui.label(format!("Radius ({}):", draft.inputs.length()));
                 if ui
-                    .add(
+                    .add(ferritecad_ui::number(
                         egui::TextEdit::singleline(&mut draft.typed.radius)
                             .id_salt("fillet-radius")
                             .desired_width(110.),
-                    )
+                    ))
                     .changed()
                 {
                     draft.refusal = None;

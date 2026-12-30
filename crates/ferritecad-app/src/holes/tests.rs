@@ -41,7 +41,7 @@ fn stock(w: &mut Window, ten: bool) -> Result<ObjectId> {
     w.create_from_new(content, Ok(()))?;
     let mut ui = Ui::new(w);
     start_new(w, &mut ui);
-    ui.press(w, "Off", false);
+    ui.press(w, "Auto", false);
     ui.press(w, "1 mm", false);
     ui.press(w, "Point", false);
     if ten {
@@ -109,7 +109,7 @@ fn native_window_plate_and_points_match_cold_cli_profiles() -> Result<()> {
                 .any(|s| matches!(s.as_str(), "Depth (mm)" | "Drill" | "Head diameter (mm)"))
         );
         // A plate drawn on XY extends along +Z. Drill from the bottom.
-        ui.press(&mut w, "Reversed", false);
+        ui.press(&mut w, "Flip direction", false);
         match case {
             "flat" | "drill" => {
                 ui.press(&mut w, "Blind", false);
@@ -246,7 +246,7 @@ fn native_repair_failed_hole_by_reversing() -> Result<()> {
     let mut w = open(&path, Drawn::Native);
     enter(&mut w, id(7), ModelEdit::EditHole);
     let mut ui = Ui::new(&mut w);
-    ui.press(&mut w, "Reversed", false);
+    ui.press(&mut w, "Flip direction", false);
     let req = request(&mut w, &mut ui, "Apply");
     let expected = EditChange::SetHoleDirection {
         object: id(7),
@@ -425,7 +425,7 @@ fn preview_hole_cancel() -> ferritecad_types::Result<()> {
     select(&mut w, sketch);
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Hole…", false);
-    ui.press(&mut w, "Reversed", false);
+    ui.press(&mut w, "Flip direction", false);
     ui.type_value(&mut w, "6", "8");
     crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     Ok(())
@@ -509,5 +509,34 @@ fn native_screw_hole_one_resize_one_undo() -> Result<()> {
     w.open_from_tree(object, ModelEdit::EditHole);
     ui.type_value(&mut w, "5.5", "5.6");
     assert!(text(&ui.settle(&mut w)).iter().any(|s| s == "Custom"));
+    Ok(())
+}
+
+#[test]
+fn tab_skips_the_extent_choices_and_replaces_the_blind_depth() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let mut w = Window::new(Drawn::Native, None);
+    let sketch = stock(&mut w, false)?;
+    select(&mut w, sketch);
+    let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Hole…", false);
+    ui.press(&mut w, "Blind", true);
+    ui.press(&mut w, "6", true);
+    ui.key(&mut w, egui::Key::Tab);
+    ui.settle(&mut w);
+    ui.frame(&mut w, vec![egui::Event::Text("12".into())]);
+    assert_eq!(
+        w.creates
+            .sketch
+            .holes
+            .form
+            .as_ref()
+            .expect("hole")
+            .depth
+            .text,
+        "12"
+    );
     Ok(())
 }

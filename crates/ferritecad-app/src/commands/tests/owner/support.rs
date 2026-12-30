@@ -79,7 +79,6 @@ fn sweep(w: &mut Window, ui: &mut Ui, cut: bool) {
     assert_eq!(ui.press(w, "Extrude…", false).tool_refusal, None);
     if cut {
         ui.press(w, "Cut", true);
-        ui.press(w, "Reversed", true);
     }
     ui.type_value(w, "10", "5");
     ui.press(w, "Apply", true);
@@ -116,6 +115,43 @@ fn native_gpu_top_pocket_without_tree_clicks_follows_the_edited_height() -> Resu
     parity(&mut w, taller);
     assert_eq!(height(&w, plane), 25.);
     volume(&w, 29_000.);
+    Ok(())
+}
+
+#[test]
+fn native_gpu_empty_side_of_a_through_cut_can_be_flipped_back() -> Result<()> {
+    if !crate::feature_parity::native() {
+        return Ok(());
+    }
+    let Some((mut w, mut ui, _, top)) = on_top()? else {
+        return Ok(());
+    };
+    start_new(&mut w, &mut ui);
+    rectangle(&mut w, &mut ui);
+    supported(&mut w, &mut ui, top, 0.);
+    let before = version(&w);
+    ui.press(&mut w, "Extrude…", false);
+    ui.press(&mut w, "Cut", true);
+    assert!(text(&ui.settle(&mut w)).iter().any(|s| s == "Into part"));
+    ui.press(&mut w, "Blind", true);
+    ui.press(&mut w, "Through all", true);
+    ui.press(&mut w, "Flip direction", true);
+    ui.press(&mut w, "Apply", true);
+    let request = w.creates.sketch.sweeps.take_request().expect("cut");
+    assert!(!apply(&mut w, request));
+    assert_eq!(version(&w), before);
+    let labels = text(&ui.settle(&mut w));
+    assert!(
+        labels
+            .iter()
+            .any(|s| s.contains("No material on this side. Flip direction")),
+        "{labels:?}"
+    );
+    ui.press(&mut w, "Flip direction", true);
+    ui.press(&mut w, "Apply", true);
+    let request = w.creates.sketch.sweeps.take_request().expect("cut");
+    parity(&mut w, request);
+    volume(&w, 20_000.);
     Ok(())
 }
 

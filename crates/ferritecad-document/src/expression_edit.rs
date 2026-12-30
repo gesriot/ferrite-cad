@@ -59,6 +59,12 @@ pub enum ExpressionSlot {
     MoveFacesDistance,
     ShellThickness,
     RevolveAngle,
+    TextHeight {
+        curve: StableEntityId,
+    },
+    TextAngle {
+        curve: StableEntityId,
+    },
     SketchCount {
         constraint: StableEntityId,
     },
@@ -107,6 +113,7 @@ impl ExpressionSlot {
             | Self::DatumAngle
             | Self::PatternAngle
             | Self::RevolveAngle
+            | Self::TextAngle { .. }
             | Self::SketchStepAngle { .. }
             | Self::DirectedAngle { .. } => Dimension::Angle,
             Self::SketchCount { .. } | Self::SketchRows { .. } => Dimension::Scalar,
@@ -153,6 +160,8 @@ impl std::fmt::Display for ExpressionSlot {
             Self::MoveFacesDistance => ("move_faces_distance", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
+            Self::TextHeight { curve } => ("text_height", Some(curve)),
+            Self::TextAngle { curve } => ("text_angle", Some(curve)),
             Self::SketchCount { constraint } => ("sketch_count", Some(constraint)),
             Self::SketchRows { constraint } => ("sketch_rows", Some(constraint)),
             Self::SketchStepX { constraint } => ("sketch_step_x", Some(constraint)),
@@ -175,6 +184,7 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    SetDrawing(Box<crate::DrawingSheet>),
     SetRib {
         object: ObjectId,
         side: crate::RibSide,
@@ -919,7 +929,8 @@ impl EditChange {
     pub fn expression(&self) -> Option<&Expression> {
         match self {
             Self::SetExpression { expression, .. } => Some(expression),
-            Self::AddParameter { .. }
+            Self::SetDrawing(_)
+            | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
@@ -997,6 +1008,7 @@ impl EditChange {
 
     pub fn object(&self) -> ObjectId {
         match self {
+            Self::SetDrawing(sheet) => sheet.id,
             Self::AddParameter { object, .. }
             | Self::SetParameter { object, .. }
             | Self::RenameObject { object, .. }
@@ -1437,7 +1449,8 @@ impl EditChange {
                 r.extent = extent.clone();
                 return Ok(());
             }
-            Self::AddParameter { .. }
+            Self::SetDrawing(_)
+            | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
@@ -1590,7 +1603,8 @@ impl EditChange {
                     })?;
                 sketch.constraints.remove(index);
             }
-            Self::AddParameter { .. }
+            Self::SetDrawing(_)
+            | Self::AddParameter { .. }
             | Self::SetParameter { .. }
             | Self::RenameObject { .. }
             | Self::RenameParameter { .. }
@@ -1795,7 +1809,14 @@ macro_rules! visit_slots {
                 }
                 RevolveExtent::FullTurn => {}
             },
-            ObjectPayload::Sketch(crate::Sketch { constraints, .. }) => {
+            ObjectPayload::Sketch(crate::Sketch { curves, constraints, .. }) => {
+                for crate::SketchCurve {id,geometry,..} in curves {
+                    if let crate::SketchGeometry::Text {text,..}=geometry {
+                        let curve=*id;
+                        $visit(S::TextHeight {curve}, & $($mutable)? text.height);
+                        $visit(S::TextAngle {curve}, & $($mutable)? text.angle);
+                    }
+                }
                 for crate::SketchConstraint { id, rule } in constraints {
                     let constraint = *id;
                     match rule {
@@ -1991,6 +2012,7 @@ impl Document {
                     source: Box::new(source),
                 };
                 match change {
+                    EditChange::SetDrawing(sheet) => writer.set_drawing(sheet)?,
                     EditChange::AddParameter {
                         name,
                         dimension,

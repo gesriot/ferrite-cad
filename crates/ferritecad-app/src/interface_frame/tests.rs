@@ -213,13 +213,14 @@ impl WindowFrame {
             document_line: &w.sessions.status,
             ..Default::default()
         };
+        let creating = w.creates.running() || w.sessions.busy();
         let (form, sketch) = w.creates.forms();
         let sections = Sections {
             recent: &[],
             path_entry: None,
             dialog_failure: None,
             sketch,
-            creating: false,
+            creating,
             stl_form: exports.presentation().1,
             can_edit: true,
             document_outcome: w.sessions.outcome(),

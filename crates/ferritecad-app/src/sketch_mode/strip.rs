@@ -30,6 +30,7 @@ const GROUPS: &[Group<Action>] = &[
             Pick(Tool::Circle),
             Pick(Tool::ThreePointArc),
             Pick(Tool::Spline),
+            Pick(Tool::Text),
             Pick(Tool::Slot),
             Pick(Tool::Polygon),
         ],
@@ -82,15 +83,23 @@ const GROUPS: &[Group<Action>] = &[
 ];
 
 pub(crate) fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str)> {
-    GROUPS.iter().flat_map(|g| g.1).filter_map(|&action| {
-        let name = match action {
-            Pick(tool) => tool.label(),
-            Rule(button) => button.label(),
-            Convert => "Construction",
-            _ => return None,
-        };
-        (!action.key().is_empty()).then_some((action.key(), name))
-    })
+    GROUPS
+        .iter()
+        .flat_map(|g| g.1)
+        .filter_map(|&action| {
+            let name = match action {
+                Pick(tool) => tool.label(),
+                Rule(button) => button.label(),
+                Convert => "Construction",
+                _ => return None,
+            };
+            (!action.key().is_empty()).then_some((action.key(), name))
+        })
+        .chain([
+            ("G", Tool::CenterRectangle.label()),
+            ("E", "Finish and open Extrude"),
+            ("H", "Finish and open Hole"),
+        ])
 }
 
 pub(crate) fn has_key(c: char) -> bool {
@@ -100,6 +109,8 @@ pub(crate) fn has_key(c: char) -> bool {
 impl Action {
     fn key(self) -> &'static str {
         match self {
+            Pick(Tool::Point) => "P",
+            Pick(Tool::CenterRectangle) => "G",
             Pick(Tool::Line) => "L",
             Pick(Tool::Rectangle) => "R",
             Pick(Tool::Circle) => "C",
@@ -122,11 +133,38 @@ impl Action {
                         "Use an edge or vertex of the model in this sketch.",
                     ),
                     Tool::Line => (Icon::Line, "Draw connected straight segments."),
+                    Tool::Ellipse => (
+                        Icon::Circle,
+                        "Set the center, first axis and perpendicular radius.",
+                    ),
+                    Tool::Diameter => (Icon::Circle, "Pick opposite ends of a diameter."),
+                    Tool::ThreeCircle => (Icon::Circle, "Draw a circle through three points."),
+                    Tool::TwoTangents => (
+                        Icon::Circle,
+                        "Pick two supports and a point on the new circle.",
+                    ),
+                    Tool::ThreeTangents => (
+                        Icon::Circle,
+                        "Pick three lines or circles near the contacts.",
+                    ),
+                    Tool::MidLine => (Icon::Line, "Pick the midpoint and an end."),
+                    Tool::Axis => (
+                        Icon::Line,
+                        "Draw the construction axis for Revolve and Mirror.",
+                    ),
+                    Tool::TangentArc => (
+                        Icon::Arc,
+                        "Continue the last line smoothly. Space toggles line and arc.",
+                    ),
                     Tool::Circle => (Icon::Circle, "Set a centre and a point on the circle."),
+                    Tool::Text => (
+                        Icon::Text,
+                        "Click the baseline anchor and type on the sketch.",
+                    ),
                     Tool::Point => (Icon::Point, "Place a sketch point."),
                     Tool::Rectangle => (
                         Icon::Rectangle,
-                        "Draw from opposite corners. Use the arrow for other rectangles.",
+                        "Draw from opposite corners. Press G for a center rectangle or use the arrow for more methods.",
                     ),
                     Tool::CenterRectangle => (Icon::Rectangle, "Pick the center, then a corner."),
                     Tool::ThreePointRectangle => {
@@ -257,6 +295,19 @@ impl Action {
                     t.label()
                 ))
             }
+            Pick(Tool::MidLine | Tool::TwoTangents | Tool::ThreeTangents | Tool::TangentArc)
+                if !solver =>
+            {
+                Some("This method needs a sketch solver to keep the rule.".into())
+            }
+            Pick(Tool::TangentArc)
+                if !draft.state.curves.iter().any(|c| {
+                    !c.construction
+                        && matches!(c.geometry, ferritecad_document::SketchGeometry::Line { .. })
+                }) =>
+            {
+                Some("Draw a line first.".into())
+            }
             Pick(Tool::Offset) if !solver => Some("Offset needs a sketch solver.".into()),
             Rule(_) | Reference
                 if draft.tool.corner()
@@ -265,6 +316,7 @@ impl Action {
                         Tool::Project
                             | Tool::Slot
                             | Tool::Polygon
+                            | Tool::Text
                             | Tool::Spline
                             | Tool::Mirror
                             | Tool::Offset
@@ -382,12 +434,28 @@ pub(super) fn commands(
             Pick(Tool::CenterRectangle),
             Pick(Tool::ThreePointRectangle),
             Pick(Tool::CenterArc),
+            Pick(Tool::Ellipse),
+            Pick(Tool::Diameter),
+            Pick(Tool::ThreeCircle),
+            Pick(Tool::TwoTangents),
+            Pick(Tool::ThreeTangents),
+            Pick(Tool::MidLine),
+            Pick(Tool::Axis),
+            Pick(Tool::TangentArc),
         ])
     };
     let mut pressed = if let Some(c) = crate::ribbon::keys::take(ui.ctx()) {
         actions().find(|&a| a.command(draft).matches_key(c) && reason(a).is_none())
     } else {
         crate::ribbon::keys::search(ui, actions().map(|a| (a, a.command(draft), reason(a))))
+    };
+    let saved = |ctx: &egui::Context, a: Action| {
+        let key = egui::Id::new(("last sketch method", a.key()));
+        ctx.data(|d| d.get_temp::<Tool>(key))
+            .filter(|t| variants(a).contains(t))
+            .map(Pick)
+            .filter(|&item| reason(item).is_none())
+            .unwrap_or(a)
     };
     let mut rect = ui.available_rect_before_wrap();
     rect.max.x -= 88.;
@@ -404,7 +472,8 @@ pub(super) fn commands(
                 || modes.contains(&draft.tool)
                 || (a == Icons && icons)
                 || (a == Patterns && patterns);
-            let r = a.command(draft).button(
+            let method = saved(ui.ctx(), a);
+            let r = method.command(draft).button(
                 ui,
                 tile,
                 reason.as_deref(),
@@ -436,7 +505,7 @@ pub(super) fn commands(
                 if choose {
                     crate::ribbon::keys::choose(ui.ctx(), variant_id(draft, a));
                 } else {
-                    pressed = Some(a);
+                    pressed = Some(method);
                 }
                 if matches!(tile, Tile::Menu) {
                     ui.close();
@@ -445,6 +514,8 @@ pub(super) fn commands(
         },
     );
     for (a, title) in [
+        (Pick(Tool::Line), "Line method"),
+        (Pick(Tool::Circle), "Circle method"),
         (Pick(Tool::Rectangle), "Rectangle method"),
         (Pick(Tool::ThreePointArc), "Arc method"),
     ] {
@@ -474,6 +545,11 @@ pub(super) fn commands(
                 choice
             },
         ) {
+            if let Pick(tool) = selected {
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(egui::Id::new(("last sketch method", a.key())), tool)
+                });
+            }
             pressed = Some(selected);
         }
     }
@@ -482,12 +558,21 @@ pub(super) fn commands(
 
 fn variants(action: Action) -> &'static [Tool] {
     match action {
+        Pick(Tool::Line) => &[Tool::Line, Tool::MidLine, Tool::Axis],
+        Pick(Tool::Circle) => &[
+            Tool::Circle,
+            Tool::Diameter,
+            Tool::ThreeCircle,
+            Tool::TwoTangents,
+            Tool::ThreeTangents,
+            Tool::Ellipse,
+        ],
         Pick(Tool::Rectangle) => &[
             Tool::Rectangle,
             Tool::CenterRectangle,
             Tool::ThreePointRectangle,
         ],
-        Pick(Tool::ThreePointArc) => &[Tool::ThreePointArc, Tool::CenterArc],
+        Pick(Tool::ThreePointArc) => &[Tool::ThreePointArc, Tool::CenterArc, Tool::TangentArc],
         _ => &[],
     }
 }
@@ -517,7 +602,7 @@ pub(super) fn completion(
         Command::new(
             "Finish",
             Icon::Finish,
-            "Accept this sketch and return to the previous tab.",
+            "Accept this sketch. For a new sketch, E finishes and opens Extrude, H finishes and opens Hole.",
             "",
         )
     };
@@ -547,7 +632,7 @@ mod tests {
     #[test]
     fn all_drawing_tools_and_rules_are_present_once() {
         let actions = GROUPS.iter().flat_map(|g| g.1).copied().collect::<Vec<_>>();
-        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 16);
+        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 17);
         assert_eq!(
             variants(Pick(Tool::Rectangle)),
             [
@@ -558,7 +643,7 @@ mod tests {
         );
         assert_eq!(
             variants(Pick(Tool::ThreePointArc)),
-            [Tool::ThreePointArc, Tool::CenterArc]
+            [Tool::ThreePointArc, Tool::CenterArc, Tool::TangentArc]
         );
         assert!(actions.contains(&Patterns));
         for button in Button::ALL {

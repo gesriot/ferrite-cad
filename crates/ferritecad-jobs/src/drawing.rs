@@ -6,8 +6,14 @@ use ferritecad_kernel::{DrawingPart, GeometryKernel, OperationContext, ProgressS
 pub use ferritecad_kernel::{DrawingView as View, LineKind};
 use ferritecad_types::{CadError, ObjectId, Result};
 use std::{collections::BTreeSet, path::Path};
+mod dimensions;
+mod lettering;
+mod print;
 mod sheet;
+mod supports;
+pub use dimensions::{Annotation, Ink, Label, Page, Sheet, ratio};
 pub use sheet::{Drawing, Projection, Stroke};
+pub use supports::Pick;
 
 const SAME: &str = "the native document cannot also be the SVG output";
 
@@ -73,17 +79,27 @@ pub fn prepare<K: GeometryKernel>(
     open_kernel: impl FnOnce() -> Result<K>,
     context: &OperationContext,
 ) -> Result<Drawing> {
+    let doc = Document::open_read_only(source)?;
+    project_document(&doc, options, open_kernel, context, None)
+}
+
+fn project_document<K: GeometryKernel>(
+    doc: &Document,
+    options: &Options,
+    open_kernel: impl FnOnce() -> Result<K>,
+    context: &OperationContext,
+    mut model: Option<&mut supports::Model>,
+) -> Result<Drawing> {
     context.check_cancelled()?;
     if options.views.is_empty() || !options.scale.is_finite() || options.scale <= 0. {
         return Err(CadError::input("Choose a view and a positive scale."));
     }
-    let doc = Document::open_read_only(source)?;
     let mut kernel = open_kernel()?;
     let progress = context.progress().clone();
     let building = context
         .clone()
         .with_progress(ProgressSink::new(move |f| progress.report(0.25 * f)));
-    let built = ferritecad_eval::rebuild_cold(&doc, &mut kernel, &building)?;
+    let built = ferritecad_eval::rebuild_cold(doc, &mut kernel, &building)?;
     let mut extra = Vec::new();
     let result = (|| {
         let objects = doc.objects()?;
@@ -118,6 +134,9 @@ pub fn prepare<K: GeometryKernel>(
                         ));
                     }
                     if let Some(shape) = built.shape(object.id) {
+                        if let Some(model) = model.as_deref_mut() {
+                            model.collect(object, &objects, &built, &mut kernel, context)?;
+                        }
                         let mut at = body.shown_feature();
                         let mut placement = ferritecad_types::Transform::IDENTITY;
                         while let Some(feature) = at.and_then(|id| features.get(&id)) {
@@ -143,6 +162,9 @@ pub fn prepare<K: GeometryKernel>(
                                 let axis = placement
                                     .apply_to_vector(ferritecad_types::Vec3::new(x, y, z)?)?;
                                 wall.axis = [axis.x, axis.y, axis.z];
+                                if let Some(model) = model.as_deref_mut() {
+                                    model.thread(object.id, t, wall);
+                                }
                                 marked.push((t.spec, wall));
                             }
                             at = feature.payload.previous_feature();
@@ -159,6 +181,9 @@ pub fn prepare<K: GeometryKernel>(
                     let scene = remaining.as_ref().unwrap_or(&part.scene);
                     if scene.instances.is_empty() {
                         continue;
+                    }
+                    if let Some(model) = model.as_deref_mut() {
+                        model.mass = None;
                     }
                     let stored = doc
                         .step_import(object.id)?
@@ -224,9 +249,27 @@ pub fn prepare<K: GeometryKernel>(
                 thread_lines(view, spec, wall, segments);
             }
         }
+        if let Some(model) = model.as_deref_mut()
+            && let Some(cut) = model.cut
+        {
+            let axis = cut
+                .axis()
+                .ok_or_else(|| CadError::input("Cut an orthographic view."))?;
+            for part in &shapes {
+                model
+                    .profiles
+                    .push(kernel.drawing_section(part, axis, cut.offset, context)?);
+            }
+            if model.profiles.iter().all(|p| p.segments.is_empty()) {
+                return Err(CadError::input(
+                    "The section misses all material. Move the cutting plane.",
+                ));
+            }
+        }
         let mut drawing = Drawing::layout(
             options,
             views.into_iter().zip(lines.views).collect(),
+            model.is_some(),
             context,
         )?;
         drawing.omissions = omissions.into_iter().collect();
@@ -285,12 +328,17 @@ fn thread_lines(
     wall: ferritecad_kernel::ThreadCylinder,
     out: &mut Vec<ferritecad_kernel::DrawingLine>,
 ) {
-    let project = |[x, y, z]: [f64; 3]| match view {
-        View::Front => [x, z],
-        View::Right => [y, z],
-        View::Top => [x, y],
-        View::Isometric => [(x + y) / 2_f64.sqrt(), (2. * z - x + y) / 6_f64.sqrt()],
-    };
+    let project = |p| project(view, p);
+    let [x, y] = project(wall.origin);
+    let [a, b] = project(wall.axis);
+    let norm = a.hypot(b);
+    if norm > 1e-8 {
+        out.push(ferritecad_kernel::DrawingLine {
+            start: [x, y],
+            end: [x + a * wall.length, y + b * wall.length],
+            kind: LineKind::Center,
+        });
+    }
     let mut draw = |start, end| {
         out.push(ferritecad_kernel::DrawingLine {
             start,
@@ -298,9 +346,6 @@ fn thread_lines(
             kind: LineKind::Thread,
         })
     };
-    let [x, y] = project(wall.origin);
-    let [a, b] = project(wall.axis);
-    let norm = a.hypot(b);
     let r = spec.minor_radius();
     if norm < 1e-8 {
         let arc = |i: f64| {
@@ -318,5 +363,14 @@ fn thread_lines(
             };
             draw(at(0.), at(spec.length_mm.unwrap_or(wall.length)));
         }
+    }
+}
+
+fn project(view: View, [x, y, z]: [f64; 3]) -> [f64; 2] {
+    match view {
+        View::Front => [x, z],
+        View::Right => [y, z],
+        View::Top => [x, y],
+        View::Isometric => [(x + y) / 2_f64.sqrt(), (2. * z - x + y) / 6_f64.sqrt()],
     }
 }

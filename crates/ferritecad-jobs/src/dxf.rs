@@ -88,7 +88,24 @@ fn contour(
                 context.check_cancelled()?;
                 match *c.geometry() {
                     G::Point { .. } => {}
+                    G::Text { at, ref text } => {
+                        let point = |p: ferritecad_kernel::PlanarPoint| P { x: p.x, y: p.y };
+                        for edge in ferritecad_eval::text_segments(c.id(), text, at)? {
+                            match edge.geometry {
+                                ferritecad_kernel::SegmentGeometry::Line { start, end } => {
+                                    paths.segment(point(start), point(end), 0.)?
+                                }
+                                ferritecad_kernel::SegmentGeometry::Spline(s) => {
+                                    flatten(&mut paths, s.spans[0].map(point), 0)?
+                                }
+                                _ => {
+                                    return Err(CadError::unsupported("Unsupported text outline."));
+                                }
+                            }
+                        }
+                    }
                     G::Line { start, end } => paths.segment(start, end, 0.)?,
+                    ref g @ G::Ellipse { .. } => paths.ellipse(g.ellipse().expect("ellipse"))?,
                     G::Circle { center, radius } => paths.circle(center, radius),
                     G::Arc {
                         center,
@@ -143,6 +160,16 @@ fn contour(
                     }
                     continue;
                 };
+                if let Some(ellipse) = span.ellipse {
+                    let p = local(kernel.vertex_point(span.ends[0])?)?;
+                    paths.ellipse(ellipse.project(
+                        plane,
+                        ferritecad_kernel::PlanarPoint::new(p.x, p.y)?,
+                        span.ends[0] == span.ends[1],
+                        false,
+                    )?)?;
+                    continue;
+                }
                 if let Some(circle) = span.circle
                     && span.ends[0] == span.ends[1]
                 {

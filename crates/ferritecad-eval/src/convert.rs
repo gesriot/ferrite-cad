@@ -184,6 +184,14 @@ fn evaluation_of(
     let mut presentation = SketchPresentation::of(id, plane, evaluated)?;
     for (curve, shown) in evaluated.curves.iter().zip(presentation.curves()) {
         match &curve.geometry {
+            SketchGeometry::Text { at, text } => {
+                if curve.bounds_profile() {
+                    match crate::text_segments(curve.id, text, *at) {
+                        Ok(parts) => segments.extend(parts.into_iter().map(Ok)),
+                        Err(error) => segments.push(Err(error)),
+                    }
+                }
+            }
             SketchGeometry::Spline { closed, .. } => {
                 let geometry =
                     fitted_spline_geometry(shown.spline().expect("presented spline"), *closed)?;
@@ -194,6 +202,7 @@ fn evaluation_of(
             SketchGeometry::Point { .. }
             | SketchGeometry::Line { .. }
             | SketchGeometry::Arc { .. }
+            | SketchGeometry::Ellipse { .. }
             | SketchGeometry::Circle { .. } => {
                 if curve.bounds_profile() {
                     segments
@@ -358,6 +367,12 @@ pub(crate) fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
             *start_angle,
             *end_angle,
         ),
+        SketchGeometry::Ellipse { .. } => {
+            curve.geometry.validate()?;
+            Ok(SegmentGeometry::Ellipse(
+                curve.geometry.ellipse().expect("ellipse"),
+            ))
+        }
         SketchGeometry::Circle { center, radius } => {
             SegmentGeometry::circle(planar(center.x, center.y)?, *radius)
         }
