@@ -399,6 +399,8 @@ pub(crate) fn select_row(
 
 #[derive(Debug, Default)]
 pub(crate) struct Chosen {
+    pub(crate) recent: Option<std::path::PathBuf>,
+    pub(crate) example: Option<crate::start_page::Example>,
     pub(crate) window: ferritecad_ui::Chosen,
     pub(crate) model: Option<Action>,
     /// One text field submitted by the Parameters form this frame.

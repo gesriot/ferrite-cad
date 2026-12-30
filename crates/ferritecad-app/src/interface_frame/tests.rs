@@ -202,6 +202,7 @@ impl WindowFrame {
         let dirty = w.sessions.dirty();
         let (form, sketch) = w.creates.forms();
         let sections = Sections {
+            recent: &[],
             path_entry: None,
             dialog_failure: None,
             sketch,

@@ -102,6 +102,7 @@ pub(super) fn layout(
         // apart.
         references::clear(ui.ctx());
         let bounds = visibility.bounds(snapshot);
+        let start = view.start_page();
         answers = workspace::compose_view(
             ui,
             &mut view,
@@ -114,11 +115,11 @@ pub(super) fn layout(
         if placement.is_ok() && !region.is_empty() && snapshot.bounds().is_none() {
             placement = view.sections.sketch.sweeps.fit_inputs(input);
         }
-        if placement.is_ok() {
+        if placement.is_ok() && !start {
             placement =
                 references::focus(ui.ctx(), &view.scene, input, region, snapshot, visibility);
         }
-        if placement.is_ok() {
+        if placement.is_ok() && !start {
             if !view.sections.sketch.viewport.active()
                 && let Some((_, nav)) = &view.sections.model
             {

@@ -1,5 +1,15 @@
 # Navigate the window
 
+With no document open, choose **New**, **Open** or **Import STEP…**. Select
+**Plate**, **Washer** or **Angle bracket** to start with a fresh, unsaved
+copy. Save it under your own name.
+
+**Recent files** shows the last ten documents opened or saved, their folders
+and the date of last use in UTC. Hover over a row for the full path. The
+same list is available under **File** while you work. Selecting a file that
+has moved or been deleted removes just that entry and shows its name. The
+list is separate from the tabs offered by **Reopen** and from crash recovery.
+
 The toolbar, modelling commands and document tabs run across the top. **Model**
 on the left lists stored objects and Body history. On the right, **Actions**
 contains saved feature fields, questions and results. **Details** contains

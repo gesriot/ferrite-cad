@@ -21,7 +21,8 @@
 //! viewport. [`compose`] returns that rectangle in logical points, and the one
 //! conversion to physical pixels is `PixelRect::from_points`: the rectangle is
 //! not a panel egui draws, because egui treats whatever no panel covers as not
-//! its own, which is what lets a press there reach the camera.
+//! its own, which is what lets a press there reach the camera. The start
+//! page alone fills that rectangle with clickable rows instead.
 //!
 //! A question that has to be answered first (Close with an unfinished form,
 //! Quit) takes the right panel, and everything else is drawn but disabled, so
@@ -99,6 +100,16 @@ pub(crate) struct View<'a> {
     pub(crate) activity: Activity<'a>,
     pub(crate) sections: Sections<'a>,
     pub(crate) scene: Scene<'a>,
+}
+
+impl View<'_> {
+    pub(crate) fn start_page(&self) -> bool {
+        self.scene.document.is_none()
+            && !self.sections.sketch.active()
+            && self.sections.form.is_none()
+            && !self.sections.creating
+            && !self.sections.closing_form
+    }
 }
 
 /// What the person asked for in this frame, and where the picture is.
@@ -243,6 +254,7 @@ pub(crate) fn compose_view(
             .as_deref()
             .is_some_and(crate::dialogs::Entry::active);
     let activity = view.activity;
+    let start = view.start_page();
     let window = ui.available_width();
     let mut pressed = None;
 
@@ -257,7 +269,17 @@ pub(crate) fn compose_view(
                     .max_height(TOOLBAR_MAX_HEIGHT)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        answers.chosen.window = ferritecad_ui::toolbar_actions(ui, activity);
+                        ui.horizontal_top(|ui| {
+                            // Keep the file and view actions within two rows at 988 points.
+                            ui.spacing_mut().item_spacing.x = 5.;
+                            crate::start_page::file_menu(
+                                ui,
+                                view.sections.recent,
+                                activity.can_open,
+                                &mut answers.chosen,
+                            );
+                            answers.chosen.window = ferritecad_ui::toolbar_actions(ui, activity);
+                        });
                     });
                 let tab = view.sections.model.as_ref().map(|(tab, _)| *tab);
                 crate::section::controls(
@@ -326,7 +348,22 @@ pub(crate) fn compose_view(
         .show(ui, |ui| {
             ui.add_enabled_ui(!modal, |ui| {
                 scrolled(ui, "ferritecad model scroll", |ui| {
-                    model(ui, view, &mut answers);
+                    if start {
+                        crate::start_page::welcome(ui, activity, &mut answers.chosen);
+                        ui.scope(|ui| {
+                            ui.spacing_mut().interact_size = egui::vec2(ui.available_width(), 32.);
+                            view.sections
+                                .sketch
+                                .step
+                                .model(ui, None, activity.can_create_document);
+                        });
+                        if let Some(message) = view.sections.dialog_failure {
+                            ui.colored_label(ui.visuals().error_fg_color, message);
+                        }
+                        ferritecad_ui::create_panel(ui, view.sections.created);
+                    } else {
+                        model(ui, view, &mut answers);
+                    }
                 });
             });
         });
@@ -359,7 +396,18 @@ pub(crate) fn compose_view(
                 }
             } else {
                 scrolled(ui, "ferritecad actions scroll", |ui| {
-                    actions(ui, view, &mut answers);
+                    if start {
+                        ui.add_enabled_ui(!modal, |ui| {
+                            crate::start_page::examples(
+                                ui,
+                                activity.can_create_document,
+                                &mut answers.chosen,
+                            );
+                            recovery(ui, &mut view.sections, &mut answers);
+                        });
+                    } else {
+                        actions(ui, view, &mut answers);
+                    }
                 });
             }
         });
@@ -394,6 +442,18 @@ pub(crate) fn compose_view(
     // What no panel covers. Deliberately not a panel of its own: see the module
     // documentation.
     answers.central = ui.available_rect_before_wrap();
+    if start {
+        egui::CentralPanel::default().show(ui, |ui| {
+            ui.add_enabled_ui(!modal, |ui| {
+                crate::start_page::recent_files(
+                    ui,
+                    view.sections.recent,
+                    activity.can_open,
+                    &mut answers.chosen,
+                );
+            });
+        });
+    }
     ui.ctx()
         .data_mut(|data| data.insert_temp(central_id(), answers.central));
     if let Some(entry) = view.sections.path_entry.as_deref_mut() {
@@ -566,6 +626,17 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     });
 }
 
+fn recovery(ui: &mut egui::Ui, sections: &mut Sections<'_>, answers: &mut Answers) {
+    // Getting work back: the last window's files, crash copies, checkpoints.
+    group(ui, "recovery", |ui| {
+        answers.chosen.reopen = ferritecad_ui::reopen_panel(ui, sections.reopen);
+        answers.chosen.recovery = ferritecad_ui::recovery_panel(ui, sections.recovery);
+        if let Some((panel, name)) = &mut sections.checkpoints {
+            answers.chosen.checkpoint = ferritecad_ui::checkpoint_panel(ui, *panel, name);
+        }
+    });
+}
+
 fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     let activity = view.activity;
     let sections = &mut view.sections;
@@ -613,14 +684,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         ferritecad_ui::export_panel(ui, sections.export);
     });
 
-    // Getting work back: the last window's files, crash copies, checkpoints.
-    group(ui, "recovery", |ui| {
-        answers.chosen.reopen = ferritecad_ui::reopen_panel(ui, sections.reopen);
-        answers.chosen.recovery = ferritecad_ui::recovery_panel(ui, sections.recovery);
-        if let Some((panel, name)) = &mut sections.checkpoints {
-            answers.chosen.checkpoint = ferritecad_ui::checkpoint_panel(ui, *panel, name);
-        }
-    });
+    recovery(ui, sections, answers);
 
     editors(ui, view, answers);
     let sections = &mut view.sections;
@@ -711,6 +775,7 @@ pub(crate) fn quiet_layout(
     let mut creates = crate::creates::Creates::default();
     let (form, sketch) = creates.forms();
     let sections = Sections {
+        recent: &[],
         path_entry: None,
         dialog_failure: None,
         sketch,
