@@ -78,7 +78,7 @@ fn height(w: &Window, plane: ObjectId) -> f64 {
 fn sweep(w: &mut Window, ui: &mut Ui, cut: bool) {
     assert_eq!(ui.press(w, "Extrude…", false).tool_refusal, None);
     if cut {
-        ui.press(w, "Cut", false);
+        ui.press(w, "Cut", true);
         ui.press(w, "Reversed", true);
     }
     ui.type_value(w, "10", "5");

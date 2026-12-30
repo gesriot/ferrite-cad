@@ -200,7 +200,7 @@ fn exhausting_a_side_refuses_atomically_and_names_the_limit() {
 }
 
 #[test]
-fn two_rows_preview_and_clicks_survive_finish() {
+fn tool_strip_preview_and_clicks_survive_finish() {
     let dir = tempfile::tempdir().expect("form");
     let path = dir.path().join("sheet.fcad");
     Document::create(&path).expect("new").close().expect("save");
@@ -216,31 +216,38 @@ fn two_rows_preview_and_clicks_survive_finish() {
     start_new(&mut w, &mut ui);
     w.input.frame(([-45.; 3], [45.; 3])).expect("frame");
     w.creates.sketch.viewport.snapping.grid = crate::sketch::grid::Snap::One;
-    let out = ui.settle(&mut w);
-    let rect = |s| super::super::widgets::rect(&out, s, false);
-    for row in [
-        &["Slot", "Polygon"][..],
-        &[
-            "Line",
-            "Circle",
-            "Rectangle",
-            "Spline",
-            "3-point arc",
-            "Center arc",
-        ][..],
-        &[
-            "Point", "Trim", "Extend", "Offset", "Fillet", "Chamfer", "Mirror",
-        ],
+    ui.settle(&mut w);
+    let rect = |s| ui.command_rect(s);
+    let mut right = 0.;
+    for label in [
+        "Select",
+        "Project",
+        "Point",
+        "Line",
+        "Rectangle",
+        "Circle",
+        "3-point arc",
+        "Center arc",
+        "Spline",
+        "Slot",
+        "Polygon",
+        "Trim",
+        "Extend",
+        "Offset",
+        "Fillet",
+        "Chamfer",
+        "Mirror",
     ] {
-        for label in row {
-            let r = rect(label);
-            assert!(
-                (r.center().y - rect(row[0]).center().y).abs() < 3.
-                    && r.right() <= 988.
-                    && r.height() < 16.,
-                "{label}: {r:?}"
-            );
-        }
+        let r = rect(label);
+        assert!(
+            (r.center().y - rect("Select").center().y).abs() < 3.
+                && r.left() >= right
+                && r.right() <= 988.
+                && r.height() >= 20.
+                && r.bottom() < 95.,
+            "{label}: {r:?}"
+        );
+        right = r.right();
     }
     ui.press(&mut w, "Rectangle", false);
     click(&mut w, point(-30., -20.), false);

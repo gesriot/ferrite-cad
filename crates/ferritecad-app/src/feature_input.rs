@@ -53,7 +53,7 @@ impl Target {
 
     pub(crate) fn hint(self) -> &'static str {
         if self.later {
-            "Later features are hidden while editing."
+            "Pick faces and edges at This step."
         } else {
             "Pick on the body before this feature."
         }
@@ -160,11 +160,16 @@ impl Input {
         accepted: &Scene,
         send: impl FnOnce(Address, Result<LoadedScene>) + Send + 'static,
     ) {
-        editor.preview.limit.clear();
         let Some(target) = editor.input_target() else {
             self.clear();
             return;
         };
+        editor.preview.set_step(target);
+        if editor.preview.whole {
+            self.clear();
+            editor.input_status(None);
+            return;
+        }
         let current = sessions.export_source().map(|s| s.version());
         if current != Some(target.version)
             || accepted.edit_source.as_ref().map(|s| s.version) != current

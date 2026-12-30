@@ -15,6 +15,7 @@ pub struct TabLabel<'a> {
     pub key: u64,
     /// The document's name (never a path, never a private file).
     pub name: &'a str,
+    pub description: &'a str,
     pub dirty: bool,
     /// The tab whose document is on screen.
     pub active: bool,
@@ -71,6 +72,7 @@ pub fn tab_strip(ui: &mut egui::Ui, strip: TabStrip<'_>) -> TabChoice {
                     enabled || label.active,
                     egui::Button::selectable(label.active, title),
                 );
+                let tab = tab.on_hover_text(label.description);
                 if tab.clicked() && !label.active {
                     choice = TabChoice::Show(label.key);
                 }
@@ -157,18 +159,21 @@ mod tests {
         // Two copies of one document can have one name: keys tell them apart.
         let tabs = [
             TabLabel {
+                description: "",
                 key: 41,
                 name: "plate.fcad",
                 dirty: true,
                 active: false,
             },
             TabLabel {
+                description: "",
                 key: 7,
                 name: "plate.fcad",
                 dirty: false,
                 active: true,
             },
             TabLabel {
+                description: "",
                 key: 9,
                 name: "Untitled",
                 dirty: true,

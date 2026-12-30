@@ -244,10 +244,17 @@ struct ExportStlArgs {
 
     /// Which body to export, by name or identifier.
     ///
-    /// Optional only while a document holds exactly one body. With several,
-    /// this is required rather than guessed.
+    /// Repeat to export several bodies with --separate or --combined.
     #[arg(long)]
-    solid: Option<String>,
+    solid: Vec<String>,
+
+    /// Write one named STL per body in the existing output folder.
+    #[arg(long, conflicts_with = "combined")]
+    separate: bool,
+
+    /// Write all selected bodies into one STL file.
+    #[arg(long)]
+    combined: bool,
 
     /// Millimetres of chord error allowed between the mesh and the surface.
     #[arg(long, default_value_t = TessellationParams::DEFAULT_LINEAR)]

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! A tab owns its supplier reading until Apply. The file chooser never opens a document.
+mod continuation;
+pub(crate) use continuation::{Next, Resume};
 mod repair;
 mod tree;
 mod worker;
@@ -18,6 +20,7 @@ use worker::{Job, Reading};
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     pub(crate) tree: tree::Tree,
+    picked: Option<continuation::Picked>,
     form: Option<Box<Form>>,
     pub(crate) pending: Option<EditRequest>,
     pub(crate) can_apply: bool,
@@ -35,6 +38,7 @@ enum Operation {
 #[derive(Debug)]
 struct Form {
     operation: Operation,
+    resume: Option<Resume>,
     version: Option<DocumentVersion>,
     new_tab: bool,
     file: String,
@@ -51,6 +55,7 @@ impl Form {
     fn new(operation: Operation, version: Option<DocumentVersion>) -> Self {
         Self {
             operation,
+            resume: None,
             version,
             new_tab: version.is_none(),
             file: String::new(),
@@ -71,6 +76,21 @@ impl Form {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui) {
+        if let Some(Resume::Part { label, next, .. }) = &self.resume {
+            ui.label(format!(
+                "Make a body from this STEP part to continue with {}.",
+                label.trim_end_matches('…')
+            ));
+            ui.label(match next {
+                Next::Hole => {
+                    "Apply, place hole centres on the selected face, then finish the sketch."
+                }
+                Next::Profile(_) => {
+                    "Apply, draw the profile on the selected face, then finish the sketch."
+                }
+                _ => "Apply to keep the selected face. Cancel leaves the part unchanged.",
+            });
+        }
         if self.opening.is_some() {
             ui.spinner();
             ui.label("Preparing the new tab…");

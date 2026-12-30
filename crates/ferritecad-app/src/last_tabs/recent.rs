@@ -17,15 +17,6 @@ pub(crate) struct Entry {
     pub(crate) used_ms: u64,
 }
 
-impl Entry {
-    pub(crate) fn date(&self) -> String {
-        let utc = ferritecad_jobs::format_utc(self.used_ms);
-        utc.split_once(' ')
-            .map_or(utc.as_str(), |(day, _)| day)
-            .to_owned()
-    }
-}
-
 #[derive(Clone, Debug)]
 enum Change {
     Used(Entry),
@@ -194,14 +185,6 @@ mod tests {
         let expected = recent.entries.clone();
         drop(recent);
         assert_eq!(load(&folder).expect("reload"), expected);
-        assert_eq!(
-            Entry {
-                path: files[0].clone(),
-                used_ms: 0
-            }
-            .date(),
-            "1970-01-01"
-        );
     }
 
     #[test]

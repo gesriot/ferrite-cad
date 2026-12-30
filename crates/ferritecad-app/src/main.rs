@@ -31,6 +31,7 @@ mod chamfers;
 mod checkpoints;
 mod creates;
 mod cuts;
+mod dates;
 mod dialogs;
 mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
@@ -58,6 +59,7 @@ mod planes;
 mod quantity;
 mod references;
 mod rib;
+mod ribbon;
 mod sketch_conflicts;
 mod split;
 mod start_page;
@@ -312,7 +314,7 @@ enum AppEvent {
     },
     StlExported {
         generation: exports::ExportGeneration,
-        result: Result<ferritecad_jobs::StlExport>,
+        result: Box<Result<ferritecad_jobs::StlExport>>,
     },
     /// A new document has been made with its picture, or has finished failing
     /// to be (§30L): a candidate session that is accepted or dropped as one.
@@ -568,7 +570,10 @@ fn stl_spawner(
                 exports::run_stl_export(&intent, &destination, replace, &context)
             },
             move |result| {
-                let _ = proxy.send_event(AppEvent::StlExported { generation, result });
+                let _ = proxy.send_event(AppEvent::StlExported {
+                    generation,
+                    result: Box::new(result),
+                });
             },
         )
     }
@@ -939,6 +944,12 @@ fn can_restore(
     restores: &restores::Restores,
 ) -> bool {
     can_recover(creates, loads, exports, sessions, input, recoveries) && restores.can_begin()
+}
+
+fn clear_previous_status(status: &mut String, was_editing: bool, editing: bool) {
+    if !was_editing && editing {
+        status.clear();
+    }
 }
 
 /// Document Undo and Redo wait until the active draft is closed.
@@ -1445,12 +1456,31 @@ fn prepare_arrival<P>(
     // anything: these are the coordinates the rebuild built its profiles from.
     let drawings = ferritecad_scene::sketch_drawings(&loaded.sketch_presentations)?;
     let index = references::Index::new(&snapshot, &loaded.faces, &loaded.edges, &loaded.vertices);
+    let fit_drawings = snapshot.bounds().is_none();
     let prepared = prepare(Arc::new(snapshot), &drawings)?;
     // Pair the rebuilt presentations with the edit facts from the same accepted version.
-    let sketches = sketch::accepted::Accepted::new(
+    let mut sketches = sketch::accepted::Accepted::new(
         loaded.edit_source.as_ref().map(|source| source.version),
         loaded.sketch_presentations,
     );
+    let strokes = drawings
+        .iter()
+        .flat_map(|d| d.strokes())
+        .flat_map(|s| s.points());
+    let drawing_bounds = references::drawing_bounds(strokes.clone());
+    let origins = loaded
+        .datum_planes
+        .iter()
+        .map(|(_, frame)| {
+            let p = frame.origin();
+            [p.x as f32, p.y as f32, p.z as f32]
+        })
+        .filter(|point| point.iter().all(|v| v.is_finite()))
+        .collect::<Vec<_>>();
+    sketches.bounds = references::drawing_bounds(strokes.chain(&origins));
+    if fit_drawings && !keep_camera {
+        input.frame_extent(drawing_bounds.or(sketches.bounds))?;
+    }
     Ok(PreparedLoad {
         edit_source: loaded.edit_source.map(|facts| {
             let mut source = crate::sketch_facts::Source::from(facts);
@@ -2778,6 +2808,7 @@ impl ApplicationHandler<AppEvent> for App {
                         }
                         Ok(scene)
                     });
+                    let resume = step_import::Resume::pending(&self.creates.sketch);
                     let outcome = self.show(&staged, result, sessions::Bind::Staged);
                     let shown = outcome.is_ok();
                     if let Err(error) = &outcome {
@@ -2786,6 +2817,20 @@ impl ApplicationHandler<AppEvent> for App {
                     let accepted = self.sessions.finish_scene(generation, outcome) && shown;
                     self.finish_parameters(generation, accepted);
                     if accepted {
+                        if let Some(resume) = resume
+                            && let Some(live) = &mut self.live
+                        {
+                            match resume.open(
+                                &mut live.renderer,
+                                &mut live.scene,
+                                &mut self.creates.sketch,
+                            ) {
+                                Ok(()) => {
+                                    self.tabs.model_navigation(self.sessions.tab()).picture = true
+                                }
+                                Err(reason) => self.sessions.status = reason,
+                            }
+                        }
                         // The forms described the picture that was replaced.
                         self.refresh_title();
                     }
@@ -2845,6 +2890,9 @@ impl ApplicationHandler<AppEvent> for App {
                 self.request_frame_now(event_loop);
             }
             AppEvent::RecoveryListed { listing, outcome } => {
+                if let Ok(entries) = listing.as_ref() {
+                    self.tabs.reserve_recovery_names(entries);
+                }
                 self.recoveries.listed(*listing);
                 if let Some(outcome) = outcome {
                     self.recoveries.deleted(outcome);
@@ -2951,7 +2999,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
             AppEvent::StlExported { generation, result } => {
-                exports::finish_stl_export(&mut self.exports, &mut self.input, generation, result);
+                exports::finish_stl_export(&mut self.exports, &mut self.input, generation, *result);
                 if self.input.take_redraw() {
                     self.request_frame_now(event_loop);
                 }
@@ -3018,6 +3066,20 @@ impl ApplicationHandler<AppEvent> for App {
         // wanted it. What that answer means is the reducer's business.
         let response = live.egui_state.on_window_event(&live.window, &event);
         request_interface_redraw(&mut self.input, &event, response.repaint);
+        if matches!(
+            event,
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            }
+        ) && !response.consumed
+            && self
+                .input
+                .pointer_position()
+                .is_some_and(|p| self.input.region().contains(p))
+        {
+            operation::leave_field(&live.egui);
+        }
         if self.dialogs.active()
             && matches!(
                 event,
@@ -3188,7 +3250,9 @@ impl ApplicationHandler<AppEvent> for App {
                         .scene
                         .visibility
                         .bounds(live.scene.prepared.snapshot())
-                        .is_some(),
+                        .is_some()
+                        || (live.scene.prepared.snapshot().bounds().is_none()
+                            && live.scene.sketches.bounds.is_some()),
                     // Exactly when there is something chosen that is still
                     // being drawn. Nothing hidden can be chosen, so this is
                     // the whole of the condition.
@@ -3288,6 +3352,7 @@ impl ApplicationHandler<AppEvent> for App {
                     numeric::can_apply(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let keep_ready =
                     can_keep_solids(&self.creates, &self.loads, &self.exports, &self.sessions);
+                let was_editing = form_open(&self.creates.sketch);
                 let (export_status, stl_form) = self.exports.presentation();
                 let (export_line, export_omissions) = exports::words(export_status);
                 let export = exports::shown(export_status, &export_line, &export_omissions);
@@ -3347,7 +3412,8 @@ impl ApplicationHandler<AppEvent> for App {
                         rows.iter()
                             .map(|(name, created, current)| ferritecad_ui::CheckpointRow {
                                 name,
-                                created,
+                                created: &created.short,
+                                exact: &created.exact,
                                 current: *current,
                             })
                             .collect()
@@ -3355,14 +3421,22 @@ impl ApplicationHandler<AppEvent> for App {
                     .unwrap_or_default();
                 // §30O: every tab's name and mark, read from its own session.
                 let tab_rows = self.tabs.labels(&self.sessions);
+                let descriptions: Vec<_> = tab_rows
+                    .iter()
+                    .map(|(tab, ..)| self.tabs.description(&self.sessions, *tab))
+                    .collect();
                 let tab_labels: Vec<ferritecad_ui::TabLabel<'_>> = tab_rows
                     .iter()
-                    .map(|(tab, name, dirty, active)| ferritecad_ui::TabLabel {
-                        key: tab.key(),
-                        name,
-                        dirty: *dirty,
-                        active: *active,
-                    })
+                    .zip(&descriptions)
+                    .map(
+                        |((tab, name, dirty, active), description)| ferritecad_ui::TabLabel {
+                            description,
+                            key: tab.key(),
+                            name,
+                            dirty: *dirty,
+                            active: *active,
+                        },
+                    )
                     .collect();
                 let tab_strip = ferritecad_ui::TabStrip {
                     tabs: &tab_labels,
@@ -3452,7 +3526,8 @@ impl ApplicationHandler<AppEvent> for App {
                             refused: self.recoveries.refused(),
                             can_act: can_recover,
                             outcome: self.recoveries.outcome(),
-                            line: recovery_line.as_deref(),
+                            line: recovery_line.as_ref().map(|(line, _)| line.as_str()),
+                            exact: recovery_line.as_ref().and_then(|(_, time)| time.as_deref()),
                         },
                         checkpoints: checkpoint_words.as_ref().map(|(_, usage)| {
                             (
@@ -3481,6 +3556,11 @@ impl ApplicationHandler<AppEvent> for App {
                     // the same way a keystroke does, through the reducer.
                     Ok(None) => {}
                     Ok(Some((answers, interface_has_pointer))) => {
+                        clear_previous_status(
+                            &mut self.sessions.status,
+                            was_editing,
+                            form_open(&self.creates.sketch),
+                        );
                         let workspace::Answers {
                             mut chosen,
                             replace,
@@ -4010,6 +4090,7 @@ impl App {
                 .as_ref()
                 .map_or_else(|| shown.clone(), |snapshot| snapshot.path().to_path_buf());
             let alias = self.sessions.suggestion().unwrap_or_else(|| shown.clone());
+            self.sessions.status.clear();
             self.exports.ask_stl_for(
                 &document,
                 &alias,
@@ -4042,7 +4123,8 @@ impl App {
                 .to_string_lossy()
         );
         let dir = intent.alias.parent().unwrap_or(Path::new(".")).to_owned();
-        self.ask_file(dialogs::Task::Stl(intent), &dir, Some(name));
+        let file = (!intent.separate).then_some(name);
+        self.ask_file(dialogs::Task::Stl(intent), &dir, file);
     }
 
     /// Open New over the shown tab, whose open forms are set aside as its
@@ -4053,6 +4135,7 @@ impl App {
             self.input.request_redraw();
             return;
         }
+        self.sessions.status.clear();
         let (loads, exports) = (&self.loads, &self.exports);
         open_new(
             &mut self.tabs,
@@ -4885,7 +4968,7 @@ impl App {
         let confirmed = self.live.as_ref().is_some_and(|live| {
             self.dialogs.confirm_delete_checkpoint(
                 &entry.name,
-                &checkpoints::shown_time(&entry),
+                &checkpoints::shown_time(&entry).exact,
                 &live.window,
             )
         });
@@ -5212,11 +5295,13 @@ impl App {
         };
         let result = if let Some((trial, visible)) = &live.preview {
             self.input.frame_extent(visible.bounds(trial.snapshot()))
-        } else if live.scene.prepared.snapshot().bounds().is_none()
-            && self.creates.sketch.sweeps.choosing_path()
-        {
-            self.input
-                .frame_extent(self.creates.sketch.sweeps.sketch_bounds())
+        } else if live.scene.prepared.snapshot().bounds().is_none() {
+            self.input.frame_extent(
+                live.scene
+                    .sketches
+                    .bounds
+                    .or_else(|| self.creates.sketch.sweeps.sketch_bounds()),
+            )
         } else {
             let model = live.feature_input.scene(&live.scene);
             frame_scene(
@@ -5261,6 +5346,16 @@ impl App {
         {
             return;
         }
+        let row = self
+            .exports
+            .hovered_body()
+            .and_then(|id| {
+                live.scene
+                    .catalogue
+                    .iter()
+                    .position(|entry| matches!(entry.item, SceneItem::Body(body) if body == id))
+            })
+            .or(row);
         let answer = match hover_request(row, interface_has_pointer, question) {
             // The list said which one, which needs no pixel read at all. A row
             // names a definition and can say nothing about a face, edge or
@@ -5272,14 +5367,31 @@ impl App {
                 .pick_of(row)
                 .map(Hovered::Definition),
             HoverRequest::Pixel(x, y) => {
-                // One offscreen frame, and only because the pointer moved. A
-                // pixel is the only thing that knows which face, edge or
-                // vertex it came from.
-                match Self::hit_at(live, &self.input, x, y) {
-                    Ok(hit) => Some(hovered_at(hit)),
-                    Err(error) => {
-                        journal::report(format_args!("ferritecad: {error}"));
-                        return;
+                // A rounded patch belongs to the preview. Fall back to the
+                // picking picture for edges that have not been rounded.
+                let round = if let Some((picture, visible)) = &live.preview
+                    && let Some(picker) = self.creates.sketch.fillets.picker()
+                    && let Ok(hit) = live.renderer.pointer_hit(
+                        picture,
+                        self.input.camera(),
+                        visible,
+                        x.round() as u32,
+                        y.round() as u32,
+                        live.egui.pixels_per_point(),
+                    ) {
+                    picker.round_input(picture.snapshot(), hit)
+                } else {
+                    None
+                };
+                if round.is_some() {
+                    round
+                } else {
+                    match Self::hit_at(live, &self.input, x, y) {
+                        Ok(hit) => Some(hovered_at(hit)),
+                        Err(error) => {
+                            journal::report(format_args!("ferritecad: {error}"));
+                            return;
+                        }
                     }
                 }
             }
@@ -5362,6 +5474,7 @@ impl App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
+        self.creates.sketch.step.clear_pick();
         let nav = self.tabs.model_navigation(self.sessions.tab());
         nav.picture = true;
         let target = live.scene.catalogue.get(row).and_then(|e| match e.item {
@@ -5467,6 +5580,7 @@ impl App {
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
         let egui = egui::Context::default();
+        egui.global_style_mut(|s| s.interaction.tooltip_delay = 0.22);
         let (window, normal_bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
             .map_err(|error| {
                 ferritecad_types::CadError::rendering_because("creating the window", error)
@@ -16234,6 +16348,70 @@ mod tests {
             &OperationContext::default(),
         )
         .expect("the document loads")
+    }
+
+    #[test]
+    fn clear_documents_16_open_and_frame_both_drawings_before_sweep() {
+        use ferritecad_document::{
+            DatumPlane, Dependency, DependencyRole, Document, ObjectPayload, Sketch,
+        };
+        use ferritecad_types::{ObjectId, StableEntityId, Transform};
+        let root = tempfile::tempdir().expect("root");
+        let path = root.path().join("handle.fcad");
+        let mut doc = Document::create(&path).expect("document");
+        let plane = ObjectId::new();
+        doc.write(|w| {
+            w.put_object(
+                plane,
+                None,
+                0,
+                None,
+                &ObjectPayload::DatumPlane(DatumPlane::Fixed {
+                    placement: Transform::IDENTITY,
+                }),
+            )?;
+            for (i, start) in [(1, 200.), (2, 255.)] {
+                let sketch = ObjectId::new();
+                w.put_object(
+                    sketch,
+                    None,
+                    i,
+                    None,
+                    &ObjectPayload::Sketch(Sketch {
+                        plane,
+                        constraints: vec![],
+                        curves: vec![solve_line(
+                            StableEntityId::new(),
+                            (start, 10.),
+                            (start + 10., 20.),
+                        )],
+                    }),
+                )?;
+                w.add_dependency(Dependency {
+                    dependent: sketch,
+                    dependency: plane,
+                    role: DependencyRole::Plane,
+                })?;
+            }
+            Ok(())
+        })
+        .expect("two sketches");
+        doc.close().expect("close");
+        let loaded = load_document(&path);
+        assert!(loaded.snapshot.bounds().is_none());
+        let (scene, mut input) = drawn_scene_of(loaded);
+        assert_eq!(scene.prepared.len(), 2);
+        assert_eq!(input.camera().target(), [232.5, 15., 0.]);
+        input.handle(
+            ferritecad_ui::ViewportEvent::Look(ferritecad_viewport::StandardView::Isometric),
+            false,
+        );
+        assert!(
+            input
+                .frame_extent(scene.sketches.bounds)
+                .expect("Frame all")
+        );
+        assert_eq!(input.camera().target(), [132.5, 10., 0.]);
     }
 
     /// A document with one sketch that is square, closed and free in one

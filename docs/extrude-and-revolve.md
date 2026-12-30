@@ -318,7 +318,7 @@ print("SWEEP_ENDS_" + mode + " face, offset, vertex and up to next")
 
 On a section plane through the walls, sketch one straight line or an
 open chain of lines. Mark auxiliary curves as construction. Select the
-sketch in Model, choose **Rib…**, select the target body if needed, then
+sketch in Model, choose **Rib…** in the Create group, select the target body if needed, then
 set the total thickness. **Both sides** centres the rib. **Positive** and
 **Negative** put all material on one side of the sketch. Draft widens
 the web towards the foot. The preview shows the span between walls.

@@ -169,7 +169,7 @@ fn open_editor(
     path: &std::path::Path,
 ) -> bool {
     let id = asked.row.0;
-    match asked.edit {
+    let opened = match asked.edit {
         ModelEdit::EditMove | ModelEdit::EditCopy => {
             creates.sketch.placement.edit(path, source, id)
         }
@@ -237,7 +237,18 @@ fn open_editor(
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),
         ModelEdit::Fillet => creates.sketch.fillets.begin_radius(path, source, id),
         ModelEdit::Chamfer => creates.sketch.chamfers.begin_distance(path, source, id),
+    };
+    if opened
+        && !matches!(
+            asked.edit,
+            ModelEdit::Shell | ModelEdit::Draft | ModelEdit::Pattern | ModelEdit::Mirror
+        )
+        && let Some(body) = source.body_of(id)
+    {
+        let target = crate::feature_input::Target::new(source, body, id);
+        creates.sketch.preview.set_step(target);
     }
+    opened
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -650,6 +661,26 @@ pub(crate) struct Confirmation {
 }
 
 impl Confirmation {
+    // The dependency graph also supplies the names for the refusal. Only the
+    // explicit cascade command can ever submit more than one deletion.
+    pub(crate) fn check_delete(
+        asked: Action,
+        launch: Launch,
+        sessions: &Sessions,
+    ) -> std::result::Result<Launch, String> {
+        if asked.edit == Command::Delete
+            && let Launch::Apply(version, _) = &launch
+        {
+            let snapshot = sessions.export_source().ok_or("The document has closed.")?;
+            let confirmation =
+                Self::read(asked, snapshot.path(), *version).map_err(|e| e.to_string())?;
+            if confirmation.objects.len() > 1 {
+                return Ok(Launch::Confirm(confirmation));
+            }
+        }
+        Ok(launch)
+    }
+
     fn read(action: Action, path: &std::path::Path, version: DocumentVersion) -> Result<Self> {
         let doc = Document::open_read_only(path)?;
         let labels = ferritecad_document::ObjectLabels::new(&doc.objects()?);
@@ -672,6 +703,23 @@ impl Confirmation {
         })
     }
     pub(crate) fn draw(&self, ui: &mut egui::Ui) -> Option<bool> {
+        if self.action.edit == Command::Delete {
+            let target = self.action.row.0;
+            let name = self
+                .objects
+                .iter()
+                .find(|row| row.0 == target)
+                .map_or("this object", |row| row.1.as_str());
+            ui.heading(format!("Cannot delete {name}"));
+            ui.label("The following operations need it:");
+            for (_, label, _) in self.objects.iter().filter(|row| row.0 != target) {
+                ui.label(label);
+            }
+            if ui.button(Command::DeleteWithDependents.label()).clicked() {
+                return Some(true);
+            }
+            return ui.button("Cancel").clicked().then_some(false);
+        }
         ui.heading("Delete with dependents");
         let count = self.objects.len();
         let noun = if count == 1 { "object" } else { "objects" };
@@ -700,6 +748,9 @@ impl Confirmation {
     ) -> std::result::Result<Option<(DocumentVersion, Vec<EditChange>)>, String> {
         if !delete {
             return Ok(None);
+        }
+        if self.action.edit != Command::DeleteWithDependents {
+            return Err("Confirm deletion with dependents first.".into());
         }
         let source = source.ok_or("The deletion belongs to an older document view.")?;
         self.action.edit.available(source, self.action.row, idle)?;
@@ -890,6 +941,9 @@ impl crate::App {
             self.input.request_redraw();
             return;
         }
+        if self.creates.sketch.preview.whole {
+            return;
+        }
         let (hit, draw) = match Self::sample_at(live, &self.input, x as f32, y as f32) {
             Ok(hit) => hit,
             // A failed pick chooses nothing and changes nothing. The model is
@@ -960,7 +1014,13 @@ impl crate::App {
                     .faces
                     .occurrence(index, live.scene.prepared.snapshot())
             });
-            self.creates.sketch.step.tree.pick(source, occurrence);
+            self.creates.sketch.step.pick(
+                source,
+                occurrence.filter(|_| hit.face() != ferritecad_viewport::FacePickId::NOTHING),
+                *self.input.camera(),
+                [x, y],
+                live.egui.pixels_per_point(),
+            );
         }
         let picker = self.creates.sketch.picker();
         if combining {
@@ -1101,12 +1161,17 @@ impl crate::App {
             &self.exports,
             &self.input,
             self.model_confirmation.is_some(),
-        ) {
-            Ok(Launch::Opened(true)) => {}
+        )
+        .and_then(|launch| Confirmation::check_delete(asked, launch, &self.sessions))
+        {
+            Ok(Launch::Opened(true)) => self.sessions.status.clear(),
             Ok(Launch::Opened(false)) => {
                 self.sessions.status = "The selected editor could not be opened.".into();
             }
-            Ok(Launch::Confirm(confirmation)) => self.model_confirmation = Some(confirmation),
+            Ok(Launch::Confirm(confirmation)) => {
+                self.sessions.status.clear();
+                self.model_confirmation = Some(confirmation);
+            }
             Ok(Launch::Apply(expected, changes)) => self.apply_model_changes(expected, changes),
             Err(reason) => self.sessions.status = reason,
         }
@@ -1123,9 +1188,15 @@ impl crate::App {
             });
     }
     pub(crate) fn confirm_model_deletion(&mut self, delete: bool) {
-        let Some(confirmation) = self.model_confirmation.take() else {
+        let Some(mut confirmation) = self.model_confirmation.take() else {
             return;
         };
+        if delete && confirmation.action.edit == Command::Delete {
+            confirmation.action.edit = Command::DeleteWithDependents;
+            self.model_confirmation = Some(confirmation);
+            self.input.request_redraw();
+            return;
+        }
         let source = self
             .live
             .as_ref()

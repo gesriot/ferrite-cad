@@ -14,6 +14,13 @@ pub(crate) enum Action {
     Cancel,
 }
 
+pub(crate) fn leave_field(ctx: &egui::Context) {
+    if ctx.text_edit_focused() {
+        ctx.memory_mut(|m| m.stop_text_input());
+        ctx.request_repaint();
+    }
+}
+
 pub(crate) struct Panel {
     shortcut: Action,
     running: bool,
@@ -28,11 +35,10 @@ impl Panel {
     ) -> Self {
         ui.heading(title);
         ui.separator();
-        // Read the key before a single-line editor consumes Enter. A popup
-        // owns its keys until the user has finished choosing a value.
+        // A focused field owns the first Enter. The next one may submit.
         let shortcut = if !running && ui.is_enabled() && !egui::Popup::is_any_open(ui.ctx()) {
             // Focused controls handle Enter themselves, including the toolbar.
-            let submit = !ui.ctx().egui_wants_keyboard_input() || ui.ctx().text_edit_focused();
+            let submit = !ui.ctx().egui_wants_keyboard_input();
             ui.input_mut(|i| {
                 if i.consume_key(Modifiers::NONE, Key::Escape) {
                     Action::Cancel
@@ -54,6 +60,19 @@ impl Panel {
                 ui.set_max_width((size.x - 16.).max(32.));
                 ui.spacing_mut().text_edit_width = (ui.available_width() - 110.).clamp(56., 140.);
                 ui.add_enabled_ui(!running, draw);
+                if ui.ctx().text_edit_focused()
+                    && let Some(id) = ui.memory(|m| m.focused())
+                    && let Some(field) = ui.ctx().read_response(id)
+                    && field.layer_id == ui.layer_id()
+                    && ui.clip_rect().intersects(field.rect)
+                {
+                    ui.painter().rect_stroke(
+                        field.rect.expand(1.),
+                        3.,
+                        egui::Stroke::new(3., egui::Color32::from_rgb(255, 185, 52)),
+                        egui::StrokeKind::Outside,
+                    );
+                }
             });
         Self { shortcut, running }
     }

@@ -200,6 +200,20 @@ impl Editor {
         self.open(path, source, sketch, None)
     }
 
+    pub(crate) fn begin_on(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        sketch: ObjectId,
+        body: ObjectId,
+    ) -> bool {
+        if !targets(source).any(|id| id == body) || !self.begin(path, source, sketch) {
+            return false;
+        }
+        self.form.as_mut().expect("opened hole").body = Some(body);
+        true
+    }
+
     pub(crate) fn edit(&mut self, path: &Path, source: &Source, row: ModelKey) -> bool {
         let Some(record) = source.objects.iter().find(|o| o.id == row.0) else {
             return false;

@@ -6,8 +6,7 @@
 //! frame and that the tests run with real widgets, so that "where the picture
 //! is" is not a number two layouts could disagree about.
 //!
-//! * **Top**: the file and view actions, wrapping into two rows and scrolling
-//!   beyond that, a horizontal strip of modelling commands, then the tabs.
+//! * **Top**: file actions and documents, then the active command tab.
 //! * **Left**: the Model tree, scrolling.
 //! * **Right**: Actions and Details, scrolling: the questions that need an
 //!   answer and what the last operations said, recovery and checkpoints, the
@@ -38,18 +37,6 @@ use ferritecad_ui::{
 use ferritecad_viewport::PixelRect;
 
 use crate::{Sections, commands, in_tab_scope};
-
-/// The most room the action buttons and the tabs may take at the top, each, in
-/// points: two rows. The buttons wrap into them at ordinary widths so that all
-/// of them can be seen, and a window narrower than that scrolls them instead
-/// of growing the strip over the picture.
-const TOOLBAR_MAX_HEIGHT: f32 = 56.0;
-const TABS_MAX_HEIGHT: f32 = 66.0;
-
-/// The tab strip is at least one row tall even with no tab in it, so that the
-/// first document opening - which gives the window its first tab - does not take
-/// a row from the viewport after the model has been framed for it.
-const TABS_ROW_HEIGHT: f32 = 32.0;
 
 /// How tall the strip of status lines is, in points: three lines. Always this
 /// tall, whether there is one short sentence or a page of them, because a strip
@@ -257,6 +244,7 @@ pub(crate) fn compose_view(
     let start = view.start_page();
     let window = ui.available_width();
     let mut pressed = None;
+    let mut sketch_strip = None;
 
     // The order panels are added in is the order they are nested in: the first
     // is outermost. The strips span the window; the sides share what is left.
@@ -264,23 +252,13 @@ pub(crate) fn compose_view(
         .resizable(false)
         .show(ui, |ui| {
             ui.add_enabled_ui(!modal, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("ferritecad toolbar rows")
-                    .max_height(TOOLBAR_MAX_HEIGHT)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            // Keep the file and view actions within two rows at 988 points.
-                            ui.spacing_mut().item_spacing.x = 5.;
-                            crate::start_page::file_menu(
-                                ui,
-                                view.sections.recent,
-                                activity.can_open,
-                                &mut answers.chosen,
-                            );
-                            answers.chosen.window = ferritecad_ui::toolbar_actions(ui, activity);
-                        });
-                    });
+                pressed = crate::ribbon::top(
+                    ui,
+                    view,
+                    &mut answers.chosen,
+                    section.is_some(),
+                    &mut sketch_strip,
+                );
                 let tab = view.sections.model.as_ref().map(|(tab, _)| *tab);
                 crate::section::controls(
                     ui,
@@ -291,21 +269,6 @@ pub(crate) fn compose_view(
                     answers.chosen.window.section,
                     view.sections.model.as_ref().and_then(|(_, n)| n.step_plane),
                 );
-                pressed = commands::bar::Context::new(
-                    &view.scene,
-                    view.sections.model.as_ref().map(|(_, nav)| &**nav),
-                    view.sections.model_available,
-                )
-                .bar(ui);
-                let tabs = view.sections.tabs;
-                egui::ScrollArea::vertical()
-                    .id_salt("ferritecad tab rows")
-                    .max_height(TABS_MAX_HEIGHT)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.set_min_height(TABS_ROW_HEIGHT);
-                        answers.chosen.tab = ferritecad_ui::tab_strip(ui, tabs);
-                    });
             });
         });
 
@@ -386,7 +349,7 @@ pub(crate) fn compose_view(
                     if measuring {
                         ui.set_max_height((ui.available_height() - 125.).max(265.));
                     }
-                    editors(ui, view, &mut answers);
+                    editors(ui, view, &mut answers, None);
                 });
                 if measuring && let Some((_, nav)) = &mut view.sections.model {
                     scrolled(ui, "measurement", |ui| {
@@ -406,7 +369,7 @@ pub(crate) fn compose_view(
                             recovery(ui, &mut view.sections, &mut answers);
                         });
                     } else {
-                        actions(ui, view, &mut answers);
+                        actions(ui, view, &mut answers, sketch_strip.as_mut());
                     }
                 });
             }
@@ -574,7 +537,12 @@ pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>
 }
 
 /// The Actions and Details panel's contents.
-fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+fn editors(
+    ui: &mut egui::Ui,
+    view: &mut View<'_>,
+    answers: &mut Answers,
+    strip: Option<&mut egui::Ui>,
+) {
     let sections = &mut view.sections;
     let forms_scope = sections.forms_scope;
     let scene = &view.scene;
@@ -618,7 +586,7 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             .sketch
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
-        sections.sketch.draw(ui, running, outcome);
+        sections.sketch.draw_with_strip(ui, strip, running, outcome);
         answers.editing_input = sections.sketch.input_target().is_some();
         answers.preview = sections
             .sketch
@@ -637,7 +605,12 @@ fn recovery(ui: &mut egui::Ui, sections: &mut Sections<'_>, answers: &mut Answer
     });
 }
 
-fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+fn actions(
+    ui: &mut egui::Ui,
+    view: &mut View<'_>,
+    answers: &mut Answers,
+    strip: Option<&mut egui::Ui>,
+) {
     let activity = view.activity;
     let sections = &mut view.sections;
 
@@ -686,7 +659,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
 
     recovery(ui, sections, answers);
 
-    editors(ui, view, answers);
+    editors(ui, view, answers, strip);
     let sections = &mut view.sections;
     // What is in the picture and what is chosen in it.
     ui.separator();

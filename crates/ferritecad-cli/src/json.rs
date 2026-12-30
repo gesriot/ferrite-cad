@@ -330,8 +330,12 @@ pub(crate) fn request_version(bytes: &[u8], what: &str) -> Result<u32> {
 
 #[derive(Serialize)]
 pub struct ExportedStl {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bodies: Option<Vec<StlBody>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files: Option<Vec<PathBuf>>,
     complete: bool,
-    omissions: Vec<StlOmission>,
+    omissions: Vec<StlBody>,
     rebuild: ferritecad_eval::RebuildReport,
     destination: PathBuf,
     body_id: ObjectId,
@@ -342,20 +346,36 @@ pub struct ExportedStl {
 }
 
 #[derive(Serialize)]
-struct StlOmission {
+struct StlBody {
     body_id: ObjectId,
     body_name: Option<String>,
 }
 
 impl From<ferritecad_jobs::StlExport> for ExportedStl {
     fn from(exported: ferritecad_jobs::StlExport) -> Self {
+        let multiple = exported.bodies.len() > 1
+            || exported
+                .files
+                .first()
+                .is_some_and(|path| path != &exported.destination);
         Self {
+            files: multiple.then_some(exported.files),
+            bodies: multiple.then(|| {
+                exported
+                    .bodies
+                    .into_iter()
+                    .map(|b| StlBody {
+                        body_id: b.id,
+                        body_name: b.name,
+                    })
+                    .collect()
+            }),
             destination: exported.destination,
             complete: exported.complete,
             omissions: exported
                 .omissions
                 .into_iter()
-                .map(|b| StlOmission {
+                .map(|b| StlBody {
                     body_id: b.id,
                     body_name: b.name,
                 })

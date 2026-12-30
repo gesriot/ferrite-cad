@@ -336,7 +336,8 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
                 let intent = exports::StlIntent {
                     document: lease.path().into(),
                     alias: file.clone(),
-                    body,
+                    bodies: vec![body],
+                    separate: false,
                     params: Default::default(),
                     lease: Some(lease),
                 };

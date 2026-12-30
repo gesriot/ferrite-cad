@@ -505,7 +505,8 @@ fn pocket_perimeter_as_four_profile_edges_and_a_deeper_cut() -> Result<()> {
             a[2] == 0. && b[2] == 0. && (a[0], a[1]) == start && (a[0] == b[0]) == vertical
         });
         project(&mut w, &mut ui, &picture, hit);
-        ui.press(&mut w, "Construction", true);
+        // Change the projection checkbox in the fields, not the selection tool.
+        ui.press(&mut w, "Construction", false);
         step(&mut w, &mut ui);
     }
     assert!(draft(&w).state.curves.iter().all(|c| !c.construction));
