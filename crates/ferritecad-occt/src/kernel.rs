@@ -1294,6 +1294,26 @@ impl GeometryKernel for OcctKernel {
         })
     }
 
+    fn drawing(
+        &mut self,
+        shapes: &[ferritecad_kernel::DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        context.check_cancelled()?;
+        let parts = shapes
+            .iter()
+            .map(|s| {
+                Ok(crate::ffi::DrawingPart {
+                    shape: self.raw(s.shape)?,
+                    rows: *s.placement.rows(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.session.drawing(&parts, views, scale, context.cancel())
+    }
+
     fn projected_bounds(
         &mut self,
         shape: ShapeHandle,
