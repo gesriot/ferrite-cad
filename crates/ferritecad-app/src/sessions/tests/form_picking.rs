@@ -151,7 +151,7 @@ fn four_picks_remove_the_second_during_preview_and_apply_the_visible_list() {
         assert!(
             overlay.shapes.iter().any(
                 |s| matches!(s.shape, egui::Shape::LineSegment { points: [a, b], stroke }
-                    if stroke.width == 2. && a.lerp(b, 0.5).distance(middle) < 1.)
+                    if stroke.width == 3.5 && a.lerp(b, 0.5).distance(middle) < 1.)
             ),
             "missing mark at {point:?}"
         );

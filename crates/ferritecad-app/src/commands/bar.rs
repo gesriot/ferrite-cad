@@ -468,7 +468,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let mut pressed = None;
-        ribbon::strip(ui, GROUPS, Tool::command, |ui, tool, tile| {
+        // A window of any width names the sketches, features and rounds.
+        ribbon::strip(ui, 3, GROUPS, Tool::command, |ui, tool, tile| {
             self.button(ui, tool, tile, &mut pressed);
         });
         pressed

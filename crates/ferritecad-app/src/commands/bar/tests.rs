@@ -515,6 +515,7 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
         let body = source.fillet_bodies[0].body;
         w.tabs.model_navigation(w.sessions.tab()).selected = Some((body, None, None));
         let mut ui = Ui::new(&mut w);
+        ui.size.x = 1280.;
         let buttons = rectangles(&mut w, &mut ui);
         assert!(
             buttons
@@ -523,7 +524,7 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
         );
         // The panel keeps 8 points on the right. Past them a scroll bar appears.
         assert!(
-            buttons.last().expect("parameters").right() <= 980.,
+            buttons.last().expect("parameters").right() <= 1272.,
             "{buttons:?}"
         );
         let at = buttons[5].center();

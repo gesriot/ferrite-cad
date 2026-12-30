@@ -753,7 +753,10 @@ fn constrained_point_uses_solved_position_inside_stock() -> Result<()> {
 
 #[test]
 fn bolt_circle_rule_drives_one_hole_and_keeps_copy_ids_on_resize() -> Result<()> {
-    if !native() {
+    if !ferritecad_fixtures::native_dependencies(&[
+        (ferritecad_occt::is_available(), "OCCT"),
+        (ferritecad_sketch_solver::is_available(), "PlaneGCS"),
+    ]) {
         return Ok(());
     }
     let dir = tempfile::tempdir()?;
@@ -812,7 +815,10 @@ fn bolt_circle_rule_drives_one_hole_and_keeps_copy_ids_on_resize() -> Result<()>
 
 #[test]
 fn rectangular_sketch_pattern_cuts_twelve_circles_and_changes_step() -> Result<()> {
-    if !native() {
+    if !ferritecad_fixtures::native_dependencies(&[
+        (ferritecad_occt::is_available(), "OCCT"),
+        (ferritecad_sketch_solver::is_available(), "PlaneGCS"),
+    ]) {
         return Ok(());
     }
     let dir = tempfile::tempdir()?;

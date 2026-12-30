@@ -165,10 +165,19 @@ pub(crate) enum Tile {
 
 pub(crate) struct Group<T: 'static>(pub &'static str, pub &'static [T]);
 
-/// Preserve the viewport when switching tabs or resizing. Drop captions before
-/// moving a whole group into a menu. The menu reuses the actual command widget.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Named,
+    Icons,
+    Menu,
+}
+
+/// Preserve the viewport when switching tabs or resizing. The first `named`
+/// groups keep their captions: groups behind them turn into menus, the last
+/// one first. The menu reuses the actual command widget.
 pub(crate) fn strip<T: Copy>(
     ui: &mut Ui,
+    named: usize,
     groups: &[Group<T>],
     command: impl Fn(T) -> Command,
     mut draw: impl FnMut(&mut Ui, T, Tile),
@@ -180,29 +189,54 @@ pub(crate) fn strip<T: Copy>(
         .flat_map(|g| g.1)
         .map(|&item| command(item).width(ui))
         .collect();
-    // Keep each group's captions together. Give spare room to the leftmost
-    // groups first so that drawing tools keep their names as long as possible.
     // Allow adjacent 20-point icons to use their exact width before
     // collapsing the groups into menus on a narrow window.
     let icon_width = (room / count as f32).clamp(20., 21.);
-    let mut spare = room - count as f32 * icon_width;
-    let compact = spare < 0.;
     let mut offset = 0;
-    let captions: Vec<_> = groups
+    let cost: Vec<_> = groups
         .iter()
-        .map(|g| {
-            let next = offset + g.1.len();
-            let cost = widths[offset..next].iter().sum::<f32>() - icon_width * g.1.len() as f32;
+        .map(|Group(title, items)| {
+            let next = offset + items.len();
+            let captions = widths[offset..next].iter().sum::<f32>();
             offset = next;
-            if cost <= spare {
-                spare -= cost;
-                true
-            } else {
-                false
+            let menu = text_width(ui, title, NAME) + 16.;
+            move |look| match look {
+                Look::Named => captions,
+                Look::Icons => icon_width * items.len() as f32,
+                Look::Menu => menu,
             }
         })
         .collect();
-    let extra = (spare / count as f32).clamp(0., 12.).floor();
+    let mut looks: Vec<_> = (0..groups.len())
+        .map(|i| if i < named { Look::Named } else { Look::Icons })
+        .collect();
+    let spare = |looks: &[Look]| room - looks.iter().zip(&cost).map(|(l, c)| c(*l)).sum::<f32>();
+    // Icons that share the row exactly add up to it within rounding.
+    let fits = |looks: &[Look]| spare(looks) > -0.01;
+    for i in (named..groups.len()).rev() {
+        if !fits(&looks) && cost[i](Look::Menu) < cost[i](Look::Icons) {
+            looks[i] = Look::Menu;
+        }
+    }
+    // Without room for the first names, return to icons for every group.
+    if !fits(&looks) {
+        looks.fill(Look::Icons);
+    }
+    if !fits(&looks) {
+        looks.fill(Look::Menu);
+    } else {
+        // Keep each group's captions together. Give spare room to the leftmost
+        // groups first so that drawing tools keep their names as long as possible.
+        for i in 0..groups.len() {
+            if looks[i] == Look::Icons {
+                looks[i] = Look::Named;
+                if !fits(&looks) {
+                    looks[i] = Look::Icons;
+                }
+            }
+        }
+    }
+    let extra = (spare(&looks) / count as f32).clamp(0., 12.).floor();
     let mut widths = widths.into_iter();
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing = vec2(0., 0.);
@@ -216,8 +250,10 @@ pub(crate) fn strip<T: Copy>(
                 );
             }
             let start = ui.next_widget_position();
-            if compact {
-                let menu = ui.menu_button(*title, |ui| {
+            let natural: Vec<_> = widths.by_ref().take(items.len()).collect();
+            if looks[i] == Look::Menu {
+                let title_text = egui::RichText::new(*title).size(NAME);
+                let menu = ui.menu_button(title_text, |ui| {
                     for &item in *items {
                         draw(ui, item, Tile::Menu);
                     }
@@ -225,10 +261,10 @@ pub(crate) fn strip<T: Copy>(
                 menu.response
                     .on_hover_text(format!("Show {title} commands"));
             } else {
-                for &item in *items {
-                    let natural = widths.next().expect("one width per command");
-                    let width = if captions[i] { natural } else { icon_width };
-                    draw(ui, item, Tile::Strip(width + extra, captions[i]));
+                let captions = looks[i] == Look::Named;
+                for (&item, natural) in items.iter().zip(natural) {
+                    let width = if captions { natural } else { icon_width };
+                    draw(ui, item, Tile::Strip(width + extra, captions));
                 }
                 let end = ui.next_widget_position();
                 ui.painter().text(
