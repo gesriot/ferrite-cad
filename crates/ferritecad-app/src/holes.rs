@@ -330,8 +330,10 @@ impl Editor {
 }
 
 #[cfg(test)]
-#[path = "../../ferritecad-fixtures/tests/support/hole_model.rs"]
-pub(super) mod hole_model;
+#[path = "../../ferritecad-occt/tests/support/direct.rs"]
+pub(super) mod direct;
+#[cfg(test)]
+pub(super) use direct::stock as hole_model;
 #[cfg(test)]
 #[allow(clippy::panic)]
 mod tests;

@@ -162,6 +162,13 @@ pub(super) fn layout(
                     input.section.map(|view| view.plane()),
                 );
             }
+            view.sections.sketch.shells.paint(
+                ui.ctx(),
+                input.camera(),
+                region,
+                snapshot,
+                visibility,
+            );
             view.sections
                 .sketch
                 .sweeps

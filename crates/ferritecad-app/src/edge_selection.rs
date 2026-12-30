@@ -8,6 +8,7 @@ use ferritecad_scene::EntityMeaning;
 use ferritecad_types::ObjectId;
 use ferritecad_viewport::{Hovered, Marked, PickId, RenderSnapshot};
 use std::collections::BTreeMap;
+mod details;
 mod history;
 pub(crate) mod paint;
 pub(crate) use history::History;
@@ -147,6 +148,7 @@ pub(crate) struct Picker {
     primary: Kind,
     pub(crate) vertex: bool,
     picture: Option<PickId>,
+    groups: Option<Vec<Vec<ReferenceMeaning>>>,
     outlines: BTreeMap<u32, Vec<[u32; 2]>>,
     names: BTreeMap<ReferenceMeaning, Marked>,
     choices: [Vec<ReferenceMeaning>; 3],
@@ -169,6 +171,7 @@ impl Picker {
             blocked: None,
             vertex: false,
             picture: None,
+            groups: None,
             outlines: Default::default(),
             names: Default::default(),
             choices: Default::default(),
@@ -179,6 +182,11 @@ impl Picker {
             marks: Vec::new(),
             stale: false,
         }
+    }
+
+    pub(crate) fn suggest_details(mut self, enabled: bool) -> Self {
+        self.groups = enabled.then(Vec::new);
+        self
     }
 
     pub(crate) fn editing(
@@ -192,6 +200,9 @@ impl Picker {
 
     pub(crate) fn block(&mut self, reason: String) {
         self.blocked = Some(reason);
+        if let Some(groups) = &mut self.groups {
+            groups.clear();
+        }
         self.names.clear();
         self.choices.iter_mut().for_each(Vec::clear);
         self.outlines.clear();
@@ -222,6 +233,9 @@ impl Picker {
             if !self.pending.is_empty() {
                 self.pending = vec![(self.primary, Err(Self::STALE.into()))];
             }
+            if let Some(groups) = &mut self.groups {
+                groups.clear();
+            }
             self.names.clear();
             self.outlines.clear();
             self.choices.iter_mut().for_each(Vec::clear);
@@ -240,19 +254,7 @@ impl Picker {
                 continue;
             };
             if self.primary == Kind::Face {
-                // Boundary pairs already belong to one face in the packed mesh.
-                for pair in mesh.line_indices().as_chunks::<2>().0 {
-                    let face = mesh.faces_of_vertices()[pair[0] as usize];
-                    self.outlines
-                        .entry(face)
-                        .or_default()
-                        .push([pair[0], pair[1]]);
-                }
-                for i in 0..mesh.face_count() {
-                    if let Some(id) = snapshot.face_of(definition, i) {
-                        self.index(Kind::Face, Marked::Face(id), scene.faces.of(id, snapshot));
-                    }
-                }
+                self.index_faces(snapshot, definition, &scene.faces);
             } else {
                 for i in 0..mesh.edge_count().unwrap_or_default() {
                     if let Some(id) = snapshot.edge_of(definition, i) {
@@ -268,6 +270,45 @@ impl Picker {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    pub(crate) fn index_faces(
+        &mut self,
+        snapshot: &RenderSnapshot,
+        definition: usize,
+        faces: &ferritecad_scene::FaceNames,
+    ) {
+        let mesh = &snapshot.meshes()[definition];
+        // Boundary pairs already belong to one face in the packed mesh.
+        for pair in mesh.line_indices().as_chunks::<2>().0 {
+            let face = mesh.faces_of_vertices()[pair[0] as usize];
+            self.outlines
+                .entry(face)
+                .or_default()
+                .push([pair[0], pair[1]]);
+        }
+        if let Some(groups) = &mut self.groups {
+            for group in details::groups(mesh) {
+                let names: Option<Vec<_>> = group
+                    .into_iter()
+                    .map(|i| {
+                        let id = snapshot.face_of(definition, i)?;
+                        Kind::Face
+                            .unique(faces.of(id, snapshot))
+                            .ok()
+                            .map(|name| Kind::Face.meaning(name))
+                    })
+                    .collect();
+                if let Some(names) = names {
+                    groups.push(names);
+                }
+            }
+        }
+        for i in 0..mesh.face_count() {
+            if let Some(id) = snapshot.face_of(definition, i) {
+                self.index(Kind::Face, Marked::Face(id), faces.of(id, snapshot));
             }
         }
     }
@@ -408,6 +449,108 @@ impl Picker {
             .collect()
     }
 
+    #[cfg(test)]
+    pub(crate) fn highlight(&self) -> Option<Marked> {
+        self.hot
+    }
+
+    pub(crate) fn face(&self, face: ReferenceMeaning) -> Option<ferritecad_viewport::FacePickId> {
+        if self.stale || self.blocked.is_some() {
+            return None;
+        }
+        match self.names.get(&face)? {
+            Marked::Face(id) => Some(*id),
+            _ => None,
+        }
+    }
+
+    // Only highlight a unique, complete geometry label in this input picture.
+    // The part name alone can refer to several different faces.
+    pub(crate) fn obstruction(&mut self, labels: &Labels, message: &str) {
+        let Some((_, tail)) = message.split_once("cannot move past ") else {
+            return;
+        };
+        let mut matches = self.names.iter().filter_map(|(key, mark)| {
+            let name = labels.0.geometry(key.producer, key.kind, key.digest)?;
+            tail.strip_prefix(name)?.starts_with(':').then_some(*mark)
+        });
+        if let Some(one) = matches.next()
+            && matches.next().is_none()
+        {
+            self.hot = Some(one);
+        }
+    }
+
+    pub(crate) fn direct(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &mut Vec<PickedEntity>,
+        refusal: &mut Option<String>,
+        labels: &Labels,
+        page: &mut usize,
+    ) -> bool {
+        let mut changed = consume(ui, Kind::Face, entries, self, refusal);
+        if changed {
+            *page = entries.len().saturating_sub(1)
+        }
+        let picked = |key: &ReferenceMeaning| entries.iter().any(|e| e.reference.meaning == *key);
+        let suggestion = self
+            .groups
+            .iter()
+            .flatten()
+            .find(|g| g.iter().any(picked) && !g.iter().all(picked));
+        if let Some(group) = suggestion {
+            let suggest = ui.button(format!("Select group ({} faces)", group.len()));
+            if suggest.hovered() || suggest.has_focus() {
+                self.marks
+                    .extend(group.iter().filter_map(|m| self.names.get(m).copied()));
+            }
+            if suggest.clicked() {
+                for &meaning in group {
+                    if !entries.iter().any(|e| e.reference.meaning == meaning) {
+                        entries.push(PickedEntity {
+                            reference: EntityReference::new(meaning),
+                            description: String::new(),
+                        });
+                    }
+                }
+                changed = true;
+            }
+        }
+        if entries.is_empty() {
+            return changed;
+        }
+        *page = (*page).min(entries.len() - 1);
+        let mut remove = false;
+        ui.horizontal(|ui| {
+            if entries.len() > 1 {
+                if ui.button("‹").clicked() {
+                    *page = (*page + entries.len() - 1) % entries.len()
+                }
+                ui.label(format!("{} / {}", *page + 1, entries.len()));
+                if ui.button("›").clicked() {
+                    *page = (*page + 1) % entries.len()
+                }
+            }
+            remove = ui.button("Remove face").clicked();
+        });
+        if remove {
+            entries.remove(*page);
+            changed = true;
+        }
+        if changed {
+            *refusal = None
+        }
+        for (i, item) in entries.iter().enumerate() {
+            if i == (*page).min(entries.len() - 1) {
+                self.row(ui, item, labels.describe(item));
+            } else if let Some(mark) = self.names.get(&item.reference.meaning) {
+                self.marks.push(*mark)
+            }
+        }
+        changed
+    }
+
     pub(crate) fn row(&mut self, ui: &mut egui::Ui, item: &PickedEntity, text: String) {
         let mark = self.names.get(&item.reference.meaning).copied();
         let pointer = match self.pointer {
@@ -434,13 +577,12 @@ impl Picker {
 }
 
 /// Every click is consumed once, before both preview and Apply read the list.
-pub(crate) fn draw(
+fn consume(
     ui: &mut egui::Ui,
     kind: Kind,
     entries: &mut Vec<PickedEntity>,
     picker: &mut Picker,
     refusal: &mut Option<String>,
-    labels: &Labels,
 ) -> bool {
     let mut changed = false;
     for choice in picker.input(ui, kind) {
@@ -453,6 +595,18 @@ pub(crate) fn draw(
             Err(reason) => *refusal = Some(reason),
         }
     }
+    changed
+}
+
+pub(crate) fn draw(
+    ui: &mut egui::Ui,
+    kind: Kind,
+    entries: &mut Vec<PickedEntity>,
+    picker: &mut Picker,
+    refusal: &mut Option<String>,
+    labels: &Labels,
+) -> bool {
+    let mut changed = consume(ui, kind, entries, picker, refusal);
     let mut removed = None;
     for (index, entry) in entries.iter().enumerate() {
         ui.horizontal(|ui| {

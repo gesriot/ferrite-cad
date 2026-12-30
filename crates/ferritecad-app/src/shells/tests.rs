@@ -716,9 +716,11 @@ fn native_shell_is_offered_on_a_solid_body_and_adds_after_its_rollback_marker() 
     assert_eq!(payload(&copy, wall).previous, new);
 }
 
+use crate::holes::direct;
 #[path = "../../../ferritecad-fixtures/tests/support/draft_model.rs"]
 mod draft_model;
 mod drafting;
+mod face_edits;
 
 #[test]
 fn preview_shell_cancel() {

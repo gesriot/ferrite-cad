@@ -32,6 +32,8 @@ enum Tool {
     Chamfer,
     Shell,
     Draft,
+    DeleteFaces,
+    MoveFaces,
     Cut,
     Combine,
     Move,
@@ -45,7 +47,7 @@ enum Tool {
 use Tool::*;
 
 const PROFILES: &[Tool] = &[Loft, Sweep, Helix];
-const BODIES: &[Tool] = &[Combine, Move, Copy, Split];
+const BODIES: &[Tool] = &[Combine, Move, Copy, Split, DeleteFaces, MoveFaces];
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch, Plane],
     &[Extrude, Revolve],
@@ -72,6 +74,8 @@ impl Tool {
             Chamfer => "Chamfer…",
             Shell => ModelEdit::Shell.label(),
             Draft => ModelEdit::Draft.label(),
+            DeleteFaces => ModelEdit::DeleteFaces.label(),
+            MoveFaces => ModelEdit::MoveFaces.label(),
             Cut => "Cut…",
             Combine => "Combine…",
             Move => "Move…",
@@ -289,7 +293,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Cut(id))
             }
-            Fillet | Chamfer | Shell | Draft | Pattern | Mirror => {
+            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Pattern | Mirror => {
                 let id = self.body(source)?;
                 let choices = if tool == Chamfer {
                     &source.chamfer_bodies
@@ -322,7 +326,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             Start::Chamfer(id, edge)
                         })
                     }
-                    Shell | Draft => {
+                    Shell | Draft | DeleteFaces | MoveFaces => {
                         let face = match self.pick {
                             Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
                             _ => None,
@@ -330,10 +334,11 @@ impl<'frame, 'a> Context<'frame, 'a> {
                         Ok(Start::Faces(
                             id,
                             face,
-                            if tool == Draft {
-                                ModelEdit::Draft
-                            } else {
-                                ModelEdit::Shell
+                            match tool {
+                                DeleteFaces => ModelEdit::DeleteFaces,
+                                MoveFaces => ModelEdit::MoveFaces,
+                                Draft => ModelEdit::Draft,
+                                _ => ModelEdit::Shell,
                             },
                         ))
                     }
@@ -358,7 +363,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     let (label, hint) = if *group == PROFILES {
                         ("Profiles", "Loft, Sweep or Helix")
                     } else {
-                        ("Bodies", "Combine, Move, Copy or Split")
+                        (
+                            "Bodies",
+                            "Combine, move, copy or split bodies. Delete or move faces.",
+                        )
                     };
                     let menu = ui.menu_button(label, |ui| {
                         self.buttons(ui, group, &mut pressed);
@@ -385,7 +393,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[NewSketch, Shell, Draft],
+            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces],
             _ => return None,
         };
         let mut pressed = None;

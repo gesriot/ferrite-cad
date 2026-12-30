@@ -85,7 +85,7 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 21] = [
+const NOTHING: [&str; 23] = [
     "",
     "",
     "",
@@ -106,17 +106,19 @@ const NOTHING: [&str; 21] = [
     SOLID,
     SOLID,
     SOLID,
+    SOLID,
+    SOLID,
     "",
 ];
-const BODY: [&str; 21] = [
+const BODY: [&str; 23] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "",
-    "", "", "", "", "", "",
+    "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 21] = [
+const EMPTY: [&str; 23] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID,
-    SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
+    SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 21] = [
+const LABELS: [&str; 23] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -135,6 +137,8 @@ const LABELS: [&str; 21] = [
     "Move…",
     "Copy…",
     "Split…",
+    "Delete faces…",
+    "Move faces…",
     "Pattern…",
     "Mirror…",
     "Parameters…",
@@ -195,10 +199,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 21],
+            [EDITING; 23],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 21]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 21]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 23]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 23]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -341,7 +345,7 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 21]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 23]) {
     let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
@@ -501,6 +505,12 @@ fn press<'a>(context: &Context<'_, 'a>, tool: Tool, popup: bool) -> Press<'a> {
     for _ in 0..3 {
         frame(vec![]);
     }
+    if !popup && BODIES.contains(&tool) {
+        use crate::sketch_mode::tests::widgets::{clicks, rect};
+        let tab = rect(&frame(vec![]).0, "Bodies", false);
+        frame(clicks(tab.center()));
+        frame(vec![]);
+    }
     let out = frame(vec![]).0;
     let at = out
         .shapes
@@ -549,8 +559,8 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
     let mut shown = scene(&path, source);
     let face = [meaning(producer, SubShapeKind::Face)];
     let edge = [meaning(producer, SubShapeKind::Edge)];
-    for tool in [Shell, Draft, Fillet, Chamfer] {
-        shown.pick = if matches!(tool, Shell | Draft) {
+    for tool in [Shell, Draft, DeleteFaces, MoveFaces, Fillet, Chamfer] {
+        shown.pick = if matches!(tool, Shell | Draft | DeleteFaces | MoveFaces) {
             Pick::Face(body, &face, None)
         } else {
             Pick::Edge(body, &edge)
@@ -579,7 +589,10 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
             second.open(&shown, &mut b).expect("menu");
             assert!(a.saved_object_open() && b.saved_object_open());
             for editor in [&a, &b] {
-                assert_eq!(editor.shells.active(), matches!(tool, Shell | Draft));
+                assert_eq!(
+                    editor.shells.active(),
+                    matches!(tool, Shell | Draft | DeleteFaces | MoveFaces)
+                );
                 assert_eq!(editor.chamfers.adding(), tool == Chamfer);
                 assert_eq!(editor.fillets.adding(), tool == Fillet);
             }

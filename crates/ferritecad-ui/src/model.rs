@@ -77,6 +77,14 @@ pub enum ModelEdit {
     Draft,
     /// Change the faces, neutral plane or pull of a saved Draft.
     EditDraft,
+    /// Remove selected faces and extend their neighbours.
+    DeleteFaces,
+    /// Revise a saved Delete faces operation.
+    EditDeleteFaces,
+    /// Move selected faces along their outward normals.
+    MoveFaces,
+    /// Revise a saved Move faces operation.
+    EditMoveFaces,
     EditHole,
     /// Replace the saved choice of solid pieces.
     EditKeepSolids,
@@ -122,6 +130,10 @@ impl ModelEdit {
             Self::EditShell => "Edit Shell…",
             Self::Draft => "Draft…",
             Self::EditDraft => "Edit Draft…",
+            Self::DeleteFaces => "Delete faces…",
+            Self::EditDeleteFaces => "Edit delete faces…",
+            Self::MoveFaces => "Move faces…",
+            Self::EditMoveFaces => "Edit move faces…",
             Self::Pattern => "Pattern…",
             Self::Mirror => "Mirror…",
             Self::EditPattern => "Edit Pattern…",
