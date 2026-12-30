@@ -924,7 +924,7 @@ fn shell_rim_projects_trimmed_arcs_as_a_closed_lid_in_one_step() -> Result<()> {
         changes: vec![body],
     };
     parity(&mut w, request);
-    let doc = Document::open_read_only(&w.sessions.export_path().expect("lid"))?;
+    let doc = Document::open_read_only(w.sessions.export_path().expect("lid"))?;
     let built = ferritecad_eval::rebuild_cold(&doc, &mut kernel, &Default::default())?;
     assert!(built.all_built(), "{:?}", built.report());
     let volume = kernel.shape_stats(built.shape(id(40)).expect("lid"))?.1;

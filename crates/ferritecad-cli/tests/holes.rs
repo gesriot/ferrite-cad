@@ -929,3 +929,53 @@ fn circular_sketch_pattern_repeats_the_solved_point_and_edits_angle() -> Result<
     );
     volume(&resized, 24000. - 5. * 90. * PI)
 }
+
+#[test]
+fn bolt_circle_uses_the_solved_center_after_a_cli_edit() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[
+        (ferritecad_occt::is_available(), "OCCT"),
+        (cfg!(feature = "planegcs"), "PLANEGCS"),
+    ]) {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let from = dir.path().join("plate.fcad");
+    let to = dir.path().join("bolts.fcad");
+    let mut pivot = centre(1, 90., 80.)?;
+    pivot.construction = true;
+    let point = SketchPointRef::new(pivot.id, SketchPointSelector::At);
+    plate(&from, Unit::Millimeter, 10., vec![pivot])?.close()?;
+    // Neither the saved point nor the numeric fallback is on the plate.
+    let pattern = SketchPattern::BoltCircle {
+        center: Point2::new(90., 80.)?,
+        center_point: Some(point),
+        diameter: number(26.),
+        count: number(4.),
+    };
+    let rule = |rule| EditChange::AddConstraint {
+        sketch: id(6),
+        constraint: SketchConstraint {
+            id: ferritecad_types::StableEntityId::new(),
+            rule,
+        },
+    };
+    edit(
+        &from,
+        &to,
+        &[
+            rule(SketchConstraintRule::Pattern { pattern }),
+            rule(SketchConstraintRule::Fixed {
+                point,
+                x: number(30.),
+                y: number(20.),
+            }),
+            add(hole("through")),
+        ],
+        0,
+    );
+    let facts = inspect(&to);
+    assert_eq!(facts["holes"][0]["points"], 4);
+    let pivot = &facts["sketches"][1]["constraints"][0]["rule"]["pattern"]["center_point"];
+    assert_eq!(pivot["curve_id"], point.curve.to_string(), "{pivot}");
+    volume(&to, 24000. - 4. * 90. * PI)
+}

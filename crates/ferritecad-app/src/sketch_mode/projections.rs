@@ -240,6 +240,10 @@ impl Editor {
             && !self.links.replacing()
         {
             self.links.preview = None;
+            if scene.edit_source.as_ref().map(|s| s.version) != self.version {
+                draft.message = "Wait for the current document.".into();
+                return;
+            }
             let sources = self.links.boundary(scene, snapshot, *face);
             match sources.and_then(|sources| self.read_links(sessions, ctx, sources)) {
                 Ok(read) => {
