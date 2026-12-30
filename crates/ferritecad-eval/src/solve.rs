@@ -118,25 +118,35 @@ pub fn solve_cancellable(
     let direct = translation.interpret(sketch, id, outcome);
     // Retain every regular direct answer. Only a folded or failed polygon
     // needs a different seed. Keep the same solver and the same constraints.
-    if retry && let Some(seed) = polygon::retry(sketch, direct.as_ref().ok().map(|(s, _)| s)) {
+    let folded = |s: &Sketch| polygon::retry(sketch, Some(s)).is_some();
+    let seed = retry
+        .then(|| polygon::retry(sketch, direct.as_ref().ok().map(|(s, _)| s)))
+        .flatten();
+    if let Some(seed) = &seed {
         cancel.check()?;
-        let seeded = Translation::read_at(&seed, tolerance, units)?;
-        let outcome = solver::solve(seeded.stated()).map_err(|error| seeded.refusal(&error))?;
-        cancel.check()?;
-        let (solved, report) = translation.interpret(sketch, id, outcome)?;
-        if polygon::retry(sketch, Some(&solved)).is_some() {
-            return Err(CadError::constraint("The size would fold the polygon."));
+        let seeded = Translation::read_at(seed, tolerance, units)?;
+        if let Ok(outcome) = solver::solve(seeded.stated())
+            && let Ok(answer) = translation.interpret(sketch, id, outcome)
+            && !folded(&answer.0)
+        {
+            cancel.check()?;
+            return Ok(Some(answer));
         }
-        return Ok(Some((solved, report)));
     }
+    // The seed only scales the polygon. If other dimensions change with it,
+    // the whole drawing may still need the path below.
     if retry
-        && direct.is_err()
-        && let Some(answer) = translation.follow_dimensions(sketch, id, cancel)
+        && (seed.is_some() || direct.is_err())
+        && let Some(answer) = translation.follow_dimensions(sketch, id, cancel, &folded)
     {
         cancel.check()?;
         return Ok(Some(answer));
     }
     cancel.check()?;
+    if seed.is_some() {
+        direct?;
+        return Err(CadError::constraint("The size would fold the polygon."));
+    }
     direct.map(Some)
 }
 
