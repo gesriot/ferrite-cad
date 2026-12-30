@@ -63,6 +63,7 @@ a partial export. A document operation that did not rebuild can report null.
 | Operation | Published result |
 | --- | --- |
 | `create` | `destination`, `document_id`, `rebuild`. Empty and sample creation require no rebuild and return null there. |
+| `create-shape` | `destination`, `document_id`, `content_version`, and `rebuild`. A copy made with `--source` keeps the source document ID. |
 | `create-sketch-extrude`, `create-circle-extrude`, `create-sketch-revolve` | `destination`, `document_id`, `rebuild` for the checked creation. |
 | `create-annular-extrude` | The same fields plus `sketch_id`, `extrude_id`, `body_id`, `outer_curve_id` and `inner_curve_id` for the newly created objects and circles. |
 | `edit` | `destination`, preserved `document_id`, the copy's complete `content_version`, and `rebuild`. [Trim and extend](edit-transactions.md#trim-and-extend) and [offset](edit-transactions.md#offset-a-chain) include `curve_edits` in request order. |

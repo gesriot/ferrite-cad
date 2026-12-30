@@ -118,7 +118,7 @@ const EMPTY: [&str; 23] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
     SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 23] = [
+const LABELS: [&str; 28] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -142,6 +142,11 @@ const LABELS: [&str; 23] = [
     "Pattern…",
     "Mirror…",
     "Parameters…",
+    "Box…",
+    "Cylinder…",
+    "Sphere…",
+    "Cone…",
+    "Torus…",
 ];
 
 use crate::commands::Menu;
@@ -344,10 +349,19 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
 fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 23]) {
     let tools = [
         NewSketch, Sketch, Plane, Extrude, Revolve, Loft, Sweep, Helix, Rib, Boss, Hole, Fillet,
-        Chamfer, Shell, Draft, Cut, Combine, Move, Copy, Split, Pattern, Mirror, Parameters,
+        Chamfer, Shell, Draft, Cut, Combine, Move, Copy, Split, Pattern, Mirror, Parameters, Block,
+        Cylinder, Sphere, Cone, Torus,
     ];
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
-    for (tool, reason) in tools.into_iter().zip(expected) {
+    let shape = match context.idle {
+        Err(reason) => reason,
+        Ok(_) if !ferritecad_eval::solver_available() => "Driving dimensions need a sketch solver.",
+        Ok(_) => "",
+    };
+    for (tool, reason) in tools
+        .into_iter()
+        .zip(expected.into_iter().chain([shape; 5]))
+    {
         let answer = context.resolve(tool).map(drop);
         let want = if reason.is_empty() {
             Ok(())

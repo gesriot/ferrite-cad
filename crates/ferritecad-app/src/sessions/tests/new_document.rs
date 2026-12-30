@@ -273,7 +273,10 @@ fn matrix() {
                 !alias.starts_with(&private),
                 "{name}: suggested the private folder"
             );
-            assert_eq!(alias.file_name().and_then(|n| n.to_str()), Some("Untitled 1"));
+            assert_eq!(
+                alias.file_name().and_then(|n| n.to_str()),
+                Some("Untitled 1")
+            );
             let (stl, fbx) =
                 export_bytes(&current, &alias, root.path(), &format!("{name}-unsaved"));
             let (peer_stl, peer_fbx) = peer_bytes(&theirs, root.path(), &format!("{name}-peer"));

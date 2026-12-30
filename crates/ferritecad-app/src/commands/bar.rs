@@ -11,6 +11,7 @@ use crate::{
     workspace::Scene,
 };
 use ferritecad_document::ObjectPayload;
+use ferritecad_jobs::basic_shapes::{Shape, Support};
 use ferritecad_kernel::SketchPlane;
 use ferritecad_scene::{CatalogueEntry, EntityMeaning, SceneItem, Selection};
 use ferritecad_types::ObjectId;
@@ -52,6 +53,11 @@ tools! {
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
         Helix(ModelEdit::Helix.label(), Helix, "Sweep a section along a helix.", ""),
+        Block("Box…", Block, "Set the length, width and height of a box.", ""),
+        Cylinder("Cylinder…", Cylinder, "Extrude a circle to a given height.", ""),
+        Sphere("Sphere…", Sphere, "Turn a semicircle about its diameter.", ""),
+        Cone("Cone…", Cone, "Set the base radius and height of a cone.", ""),
+        Torus("Torus…", Torus, "Set the major radius and tube radius of a ring.", ""),
     ],
     "Modify" => [
         Fillet("Fillet…", Fillet, "Round edges on a body.", ""),
@@ -117,6 +123,7 @@ pub(crate) struct Context<'frame, 'a> {
 
 #[derive(Debug, PartialEq)]
 enum Start<'a> {
+    Basic(Shape, Support, SketchPlane),
     Drawing(Option<ObjectId>),
     Plane,
     Face(&'a EntityMeaning, SketchPlane),
@@ -192,6 +199,46 @@ impl<'frame, 'a> Context<'frame, 'a> {
         }
         super::editing_available(source, self.idle)?;
         match tool {
+            Block | Cylinder | Sphere | Cone | Torus => {
+                if !ferritecad_eval::solver_available() {
+                    return Err("Driving dimensions need a sketch solver.".into());
+                }
+                let shape = match tool {
+                    Block => Shape::Box,
+                    Cylinder => Shape::Cylinder,
+                    Sphere => Shape::Sphere,
+                    Cone => Shape::Cone,
+                    _ => Shape::Torus,
+                };
+                if let Pick::Face(body, names, Some(frame)) = self.pick {
+                    let name = Kind::Face.unique(names)?;
+                    let face = Kind::Face.reference(name).reference;
+                    return Ok(Start::Basic(
+                        shape,
+                        Support::Face {
+                            body,
+                            result: name.feature,
+                            face,
+                        },
+                        frame,
+                    ));
+                }
+                if let Some((id, ..)) = self.row
+                    && source
+                        .objects
+                        .iter()
+                        .any(|o| o.id == id && matches!(o.payload, ObjectPayload::DatumPlane(_)))
+                {
+                    let frame = source
+                        .datum_planes
+                        .iter()
+                        .find(|p| p.0 == id)
+                        .ok_or("Select a built plane.")?
+                        .1;
+                    return Ok(Start::Basic(shape, Support::Plane(id), frame));
+                }
+                Ok(Start::Basic(shape, Support::XY, SketchPlane::world_xy()))
+            }
             NewSketch => {
                 if let Pick::Face(_, names, frame) = self.pick {
                     let name = Kind::Face.unique(names)?;
@@ -399,7 +446,9 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Plane | Sketch | Parameters | Rib | Boss => return None,
+            Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere | Cone | Torus => {
+                return None;
+            }
         })
     }
 
@@ -469,6 +518,9 @@ impl Press<'_> {
         let path = scene.document.expect("resolved path");
         let source = scene.edit_source.expect("resolved document");
         let opened = match start {
+            Start::Basic(shape, support, frame) => {
+                editor.shapes.begin(path, source, shape, support, frame)
+            }
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
             Start::Face(name, frame) => editor.viewport.begin_face(
                 path,

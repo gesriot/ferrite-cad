@@ -27,6 +27,7 @@
 //! its own thread and comes back as one more event. The window opens on an
 //! empty scene and gains the model when the model is ready.
 
+mod basic_shapes;
 mod chamfers;
 mod checkpoints;
 mod creates;
@@ -3857,7 +3858,17 @@ impl ApplicationHandler<AppEvent> for App {
                         // means drawing the model again offscreen to read one
                         // pixel of it.
                         if let Some((x, y)) = self.input.take_pick() {
-                            self.draw_or_pick(x, y);
+                            if self.creates.sketch.shapes.active() {
+                                if sketch_mode::input_editable(&self.creates, &self.sessions) {
+                                    self.creates
+                                        .sketch
+                                        .shapes
+                                        .place(self.input.camera(), [x.into(), y.into()]);
+                                    self.input.request_redraw();
+                                }
+                            } else {
+                                self.draw_or_pick(x, y);
+                            }
                         }
                         if let Some((x, y)) = self.input.take_context_pick()
                             && !self.sketch_context(x, y)
@@ -5718,6 +5729,7 @@ impl Live {
             &sections.sketch.viewport,
         )?;
         sections.sketch.viewport.look(input);
+        sections.sketch.shapes.initial_view(input)?;
         if sections.sketch.viewport.active() && !sections.sketch.viewport.projecting() {
             scene.hovered = Hovered::Nothing;
         }

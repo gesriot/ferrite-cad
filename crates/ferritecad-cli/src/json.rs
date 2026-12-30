@@ -38,6 +38,7 @@ pub enum Operation {
     Inspect,
     Edit,
     Create,
+    CreateShape,
     CreateSketchExtrude,
     CreateSketchRevolve,
     CreateCircleExtrude,

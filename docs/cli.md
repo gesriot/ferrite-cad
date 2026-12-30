@@ -16,6 +16,31 @@ the [same modelling and publication rules](decisions/0021-window-and-cli-parity.
 
 ## Create a document
 
+### Basic shapes
+
+`ferritecad create-shape SHAPE SIZES... -o PATH [--unit UNIT] [--x X] [--y Y] [--json]`
+
+| Shape | Sizes in order |
+| --- | --- |
+| box | length, width, height |
+| cylinder, cone | radius, height |
+| sphere | radius |
+| torus | major radius, tube radius (smaller than the major radius) |
+
+For example, `ferritecad create-shape box 40 30 20 -o block.fcad` creates a
+dimensioned profile and a blind extrusion. The point defaults to (0, 0)
+on XY and locates the base corner of the box or the centre of a round
+shape or its base. Plain numbers use the display unit (default mm).
+Quote length expressions such as `"2 * 5 mm"`. OCCT and PlaneGCS are required.
+
+To work on a copy, supply `--source PATH --expect-version HASH` with the
+content version from `inspect --json`. Numbers then use the source units
+and dimensions can refer to its parameters. Optionally select a datum with
+`--plane UUID` or a planar face with `--face REFERENCE` from
+`rebuild --cold --json`. On a face, `--operation add` joins material and
+`--operation cut` removes it. The default is `new`. Output must be a new file.
+JSON v1 reports the destination, document ID, content version and rebuild.
+
 ### Create
 
 `ferritecad create PATH [--length-unit UNIT] [--angle-unit UNIT] [--sample] [--size WIDTH DEPTH HEIGHT] [--json]`

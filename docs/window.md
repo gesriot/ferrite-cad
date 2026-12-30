@@ -91,6 +91,18 @@ and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md), and [Sp
 Hover over a disabled button to see what it needs. Press it to read the same
 reason in the status strip.
 
+Choose **Box**, **Cylinder**, **Sphere**, **Cone** or **Torus** in **Create**.
+Select a datum plane or a flat face first to work on that support. With
+neither selected, the shape starts on XY. Click in the view to move the
+base corner of a box or the centre of a round shape. **Snap** sets the
+spacing in document units and **Origin** returns to the plane origin.
+On a face, choose **New body**, **Add** or **Cut**.
+
+Enter sizes or formulas and check the preview. **Apply** creates the sketch,
+its driving dimensions and the extrusion or revolution in one undo step.
+Edit those features in Model to change the result later. Revolutions on a
+selected support also use a construction line and a perpendicular plane.
+
 Choose a Body or one of its features in Model, or pick a face, edge or vertex
 in the viewport. Commands use the current result of that Body, including
 at a rollback position. **Copy…** can also follow a specific tree operation.

@@ -24,6 +24,11 @@ pub(crate) enum Icon {
     Sweep,
     Loft,
     Helix,
+    Block,
+    Cylinder,
+    Sphere,
+    Cone,
+    Torus,
     Fillet,
     Chamfer,
     Shell,
@@ -148,7 +153,42 @@ impl Icon {
             ]);
             mark(&[(x(7), 3), (x(3), 7), (x(7), 11)]);
         };
+        let oval = |y, r, h, color| {
+            painter.add(egui::epaint::EllipseShape::stroke(
+                at(10, y),
+                vec2(r, h) * scale,
+                pen(color),
+            ));
+        };
         match self {
+            Block => {
+                cube();
+                mark(&[(2, 6), (10, 2), (18, 6), (10, 10), (2, 6)]);
+            }
+            Cylinder => {
+                oval(5, 7., 3., accent);
+                line(&[
+                    (3, 5),
+                    (3, 15),
+                    (5, 17),
+                    (10, 18),
+                    (15, 17),
+                    (17, 15),
+                    (17, 5),
+                ]);
+            }
+            Sphere => {
+                painter.circle_stroke(center, 8. * scale, pen(ink));
+                oval(10, 8., 3., accent);
+            }
+            Cone => {
+                line(&[(3, 15), (10, 2), (17, 15)]);
+                oval(15, 7., 3., accent);
+            }
+            Torus => {
+                oval(10, 9., 6., ink);
+                oval(10, 4., 2., accent);
+            }
             New => {
                 line(&[
                     (12, 2),
