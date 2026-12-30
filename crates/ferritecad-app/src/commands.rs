@@ -987,24 +987,6 @@ impl crate::App {
             self.input.request_redraw();
             return;
         }
-        if let Some(target) = &mut self.creates.sketch.target {
-            if !context && can_pick {
-                let scene = &mut live.scene;
-                scene.selection = crate::selection_at(
-                    hit,
-                    scene.prepared.snapshot(),
-                    &scene.faces,
-                    &scene.edges,
-                    &scene.vertices,
-                );
-                target.picture();
-                let nav = self.tabs.model_navigation(self.sessions.tab());
-                nav.picture = true;
-                nav.clear_measurement = true;
-                self.input.request_redraw();
-            }
-            return;
-        }
         if splitting {
             let model = live.feature_input.scene(&live.scene);
             let hit = crate::hovered_at(hit);
@@ -1105,6 +1087,24 @@ impl crate::App {
             }
             return;
         }
+        if !context && let Some(target) = &mut self.creates.sketch.target {
+            if can_pick {
+                let scene = &mut live.scene;
+                scene.selection = crate::selection_at(
+                    hit,
+                    scene.prepared.snapshot(),
+                    &scene.faces,
+                    &scene.edges,
+                    &scene.vertices,
+                );
+                target.picture();
+                let nav = self.tabs.model_navigation(self.sessions.tab());
+                nav.picture = true;
+                nav.clear_measurement = true;
+                self.input.request_redraw();
+            }
+            return;
+        }
         let snapshot = live.scene.prepared.snapshot();
         let target = crate::dimension::target(
             hit,
@@ -1130,7 +1130,7 @@ impl crate::App {
         );
         self.input.request_redraw();
         if !context
-            && let Some(picker) = picker
+            && let Some(picker) = self.creates.sketch.picker()
             && can_pick
         {
             picker.click(

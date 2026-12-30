@@ -112,6 +112,37 @@ fn native_face_and_offset_sketches_follow_their_bodies_in_the_window_scene() {
         view.resize(320, 320);
         view.frame(bounds).expect("frame");
         let visibility = crate::Visibility::new(&snapshot);
+        // A face-supported profile stays selectable through the boss it produced.
+        let witness = scene
+            .sketch_presentations
+            .iter()
+            .find(|p| p.sketch() == supported.sketch)
+            .expect("boss profile")
+            .curves()[0]
+            .id();
+        let accepted = crate::sketch::accepted::Accepted::new(None, scene.sketch_presentations);
+        let mut camera = *view.camera();
+        camera.resize(960, 720);
+        camera.frame(bounds).expect("frame");
+        assert!(camera.look_along([0., 0., 1.], [0., 1., 0.]));
+        let pixel = camera
+            .project_point([25., 20., height])
+            .expect("boss centre");
+        let (hit, _) = renderer
+            .placed_hit(
+                &plain,
+                &camera,
+                &visibility,
+                pixel[0] as u32,
+                pixel[1] as u32,
+                1.,
+            )
+            .expect("solid in front");
+        assert_ne!(hit.face(), ferritecad_viewport::FacePickId::NOTHING);
+        assert_eq!(
+            accepted.pick(&camera, pixel, 1.),
+            Some((supported.sketch, Some(witness)))
+        );
         let plain_frame = renderer
             .render(
                 &plain,
