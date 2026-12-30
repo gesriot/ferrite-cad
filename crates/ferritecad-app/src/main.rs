@@ -27,6 +27,13 @@
 //! its own thread and comes back as one more event. The window opens on an
 //! empty scene and gains the model when the model is ready.
 
+// A console program started from Explorer opens a second, black window. Keep
+// the console in debug and test builds. Redirected output works in both.
+#![cfg_attr(
+    all(windows, not(debug_assertions), not(test)),
+    windows_subsystem = "windows"
+)]
+
 mod basic_shapes;
 mod chamfers;
 mod checkpoints;
