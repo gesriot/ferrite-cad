@@ -81,7 +81,7 @@ pub fn sketch_drawing(presentation: &SketchPresentation) -> Result<SketchDrawing
                     builder.stroke(style, &stroke)?;
                 }
             }
-            SketchGeometry::Spline { .. } => {
+            SketchGeometry::Bezier { .. } | SketchGeometry::Spline { .. } => {
                 let curve = curve.spline().expect("presented spline");
                 let stroke = curve
                     .polyline()

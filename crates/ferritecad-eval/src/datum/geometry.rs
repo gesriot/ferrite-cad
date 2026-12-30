@@ -39,6 +39,8 @@ fn point(c: &PresentedCurve, at: At) -> Result<Point2> {
                 .ok_or_else(|| CadError::input("Choose a point on the ellipse."));
         }
         (G::Point { at }, At::At) => return Ok(*at),
+        (G::Bezier { poles }, At::Start) => return Ok(poles[0]),
+        (G::Bezier { poles }, At::End) => return Ok(poles[3]),
         (G::Line { start, .. }, At::Start) => return Ok(*start),
         (G::Line { end, .. }, At::End) => return Ok(*end),
         (G::Circle { center, .. } | G::Arc { center, .. }, At::Center) => return Ok(*center),
@@ -197,7 +199,7 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
                     let sign = (end_angle - start_angle).signum();
                     (point(c, at)?, -sign * a.sin(), sign * a.cos())
                 }
-                G::Spline { closed: false, .. } => {
+                G::Bezier { .. } | G::Spline { closed: false, .. } => {
                     let poles = &c
                         .spline()
                         .ok_or_else(|| CadError::input("the spline has no tangent"))?

@@ -73,7 +73,7 @@ fn solved_drawing(sketch: &Sketch, solved: Option<(Sketch, usize)>) -> Result<(S
         .filter(|curve| curve.projection.is_none())
         .map(|curve| match curve.geometry {
             Geometry::Text { .. } | Geometry::Point { .. } => 2,
-            Geometry::Line { .. } => 4,
+            Geometry::Line { .. } | Geometry::Bezier { .. } => 4,
             Geometry::Ellipse { trim, .. } => {
                 if trim.is_some() {
                     7

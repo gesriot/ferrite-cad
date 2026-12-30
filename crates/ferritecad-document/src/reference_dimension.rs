@@ -97,6 +97,8 @@ impl ReferenceDimension {
         let point = |p: P| -> Result<Point2> {
             match (curve(p.curve)?, p.at) {
                 (g @ G::Ellipse { .. }, s) => g.ellipse_point(s).ok_or_else(missing),
+                (G::Bezier { poles }, At::Start) => Ok(poles[0]),
+                (G::Bezier { poles }, At::End) => Ok(poles[3]),
                 (G::Line { start, .. }, At::Start) => Ok(*start),
                 (G::Line { end, .. }, At::End) => Ok(*end),
                 (G::Circle { center, .. } | G::Arc { center, .. }, At::Center) => Ok(*center),

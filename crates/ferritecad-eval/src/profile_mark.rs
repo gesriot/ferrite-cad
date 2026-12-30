@@ -46,7 +46,9 @@ impl ProfileMark {
                 } => {
                     ends.extend([points.first()?.at, points.last()?.at]);
                 }
-                SketchGeometry::Line { .. } | SketchGeometry::Arc { .. } => {
+                SketchGeometry::Bezier { .. }
+                | SketchGeometry::Line { .. }
+                | SketchGeometry::Arc { .. } => {
                     let g = segment_geometry(curve).ok()?;
                     let (a, b) = (g.start().ok()?, g.end().ok()?);
                     ends.extend([point(a), point(b)]);

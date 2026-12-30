@@ -51,6 +51,7 @@ pub enum Operation {
     ExportDxf,
     ExportDrawing,
     ImportStep,
+    ImportOutline,
     Validate,
     ListRecovery,
     ExtractRecovery,

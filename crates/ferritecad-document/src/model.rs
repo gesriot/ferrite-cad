@@ -417,6 +417,10 @@ pub enum SketchGeometry {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         trim: Option<[f64; 2]>,
     },
+    /// One clamped cubic span, in Bernstein order.
+    Bezier {
+        poles: [Point2; 4],
+    },
     #[serde(deserialize_with = "read_spline")]
     Spline {
         points: Vec<SplinePoint>,
@@ -467,7 +471,7 @@ impl SketchGeometry {
     /// What to call this shape in a message about it.
     fn kind_name(&self) -> &'static str {
         match self {
-            Self::Spline { .. } => "spline",
+            Self::Spline { .. } | Self::Bezier { .. } => "spline",
             Self::Text { .. } => "text",
             Self::Point { .. } => "point",
             Self::Line { .. } => "line",
@@ -480,6 +484,15 @@ impl SketchGeometry {
 
     pub fn validate(&self) -> Result<()> {
         match self {
+            Self::Bezier { poles } => {
+                for p in poles {
+                    p.validate()?;
+                }
+                if poles.iter().all(|p| *p == poles[0]) {
+                    return Err(CadError::input("a cubic needs distinct control points"));
+                }
+                Ok(())
+            }
             Self::Spline { points, closed, .. } => {
                 let coords: Vec<_> = points.iter().map(|p| p.at).collect();
                 crate::CubicSpline::interpolate(
@@ -655,8 +668,10 @@ impl SketchPointSelector {
             (
                 Self::At,
                 SketchGeometry::Point { .. } | SketchGeometry::Text { .. }
-            ) | (Self::Start | Self::End, SketchGeometry::Line { .. })
-                | (Self::Center, SketchGeometry::Circle { .. })
+            ) | (
+                Self::Start | Self::End,
+                SketchGeometry::Line { .. } | SketchGeometry::Bezier { .. }
+            ) | (Self::Center, SketchGeometry::Circle { .. })
                 | (
                     Self::Start | Self::End | Self::Center,
                     SketchGeometry::Arc { .. }
@@ -1079,6 +1094,7 @@ impl SketchCurve {
             && matches!(
                 self.geometry,
                 SketchGeometry::Text { .. }
+                    | SketchGeometry::Bezier { .. }
                     | SketchGeometry::Spline { .. }
                     | SketchGeometry::Line { .. }
                     | SketchGeometry::Arc { .. }

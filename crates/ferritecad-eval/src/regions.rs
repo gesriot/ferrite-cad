@@ -20,24 +20,8 @@ pub(crate) fn profile(plane: SketchPlane, loops: Vec<ProfileLoop>) -> Result<Pro
                     }
                     let adjacent =
                         i == j && (y == x + 1 || (x == 0 && y + 1 == a.segments().len()));
-                    let allowed = |point| {
-                        adjacent
-                            && [first.geometry.start(), first.geometry.end()]
-                                .into_iter()
-                                .flatten()
-                                .any(|p| close(p, point))
-                            && [second.geometry.start(), second.geometry.end()]
-                                .into_iter()
-                                .flatten()
-                                .any(|p| close(p, point))
-                    };
-                    let intersects = match (&first.geometry, &second.geometry) {
-                        (G::Spline(s), g) | (g, G::Spline(s)) => cubic::hits(s, g, &allowed),
-                        (a, b) => {
-                            let (points, overlap) = intersections(a, b);
-                            overlap || points.into_iter().any(|p| !allowed(p))
-                        }
-                    };
+                    let intersects =
+                        intersects_except_joints(&first.geometry, &second.geometry, adjacent);
                     if intersects {
                         return Err(crate::ProfileIssue::error(
                             format!(
@@ -86,6 +70,24 @@ pub(crate) fn profile(plane: SketchPlane, loops: Vec<ProfileLoop>) -> Result<Pro
         });
     }
     Profile::from_regions(plane, regions)
+}
+
+/// Count shared endpoints only when the two edges are unrelated.
+pub fn intersects_except_joints(first: &G, second: &G, adjacent: bool) -> bool {
+    let endpoint = |g: &G, point| {
+        [g.start(), g.end()]
+            .into_iter()
+            .flatten()
+            .any(|p| close(p, point))
+    };
+    let allowed = |point| adjacent && endpoint(first, point) && endpoint(second, point);
+    match (first, second) {
+        (G::Spline(s), g) | (g, G::Spline(s)) => cubic::hits(s, g, &allowed),
+        (a, b) => {
+            let (points, overlap) = intersections(a, b);
+            overlap || points.into_iter().any(|p| !allowed(p))
+        }
+    }
 }
 
 fn close(a: P, b: P) -> bool {

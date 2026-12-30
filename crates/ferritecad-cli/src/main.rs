@@ -21,6 +21,7 @@ mod export_dxf;
 mod export_fbx;
 mod export_step;
 mod import;
+mod import_outline;
 mod json;
 mod measure;
 mod rebuild;
@@ -103,6 +104,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Insert a DXF or SVG outline in a sketch.
+    ImportOutline(import_outline::Args),
     /// Create a box, cylinder, sphere, cone or torus with driving dimensions.
     CreateShape(shape::Args),
     /// Create a new document.
@@ -441,6 +444,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Command::Rebuild(args) => rebuild::rebuild(args),
         Command::PrintTopology(args) => topology::print_topology(args),
+        Command::ImportOutline(args) => import_outline::run(args),
         Command::ImportStep(args) if args.json => {
             Ok(json::emit_import(import::import_step_result(&args)))
         }
