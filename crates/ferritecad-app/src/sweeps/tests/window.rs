@@ -990,8 +990,8 @@ fn clear_forms_13_enter_or_a_model_click_releases_distance_before_the_view_key()
             Some(ferritecad_viewport::StandardView::Isometric)
         );
         let sweeps = &w.creates.sketch.sweeps;
-        assert!(sweeps.pending.is_none());
-        let draft = &sweeps.form.as_ref().expect("form stays open").draft;
+        assert_eq!(sweeps.pending.is_some(), enter_key);
+        let draft = &sweeps.form.as_ref().expect("draft until publication").draft;
         assert_eq!(draft.distance, "4");
         assert!(draft.reversed);
         assert_eq!(draft.operation, SolidOperation::Cut);

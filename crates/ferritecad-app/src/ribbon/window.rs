@@ -451,7 +451,7 @@ fn inspections() -> &'static [Group<Command>] {
                     "Section",
                     Section,
                     "Toggle a section through the model.",
-                    "",
+                    "X",
                 ),
             ],
         ),
@@ -539,7 +539,7 @@ fn inspect(
                 name.as_deref(),
             );
             if c.icon == Section {
-                chosen.section = activate || r.clicked();
+                chosen.section |= activate || r.clicked();
                 return;
             }
             if !r.enabled() {
@@ -651,7 +651,11 @@ pub(crate) fn top<'a>(
             &[
                 (
                     "Commands",
-                    vec![("S", "Find a command"), ("?", "Keyboard shortcuts")],
+                    vec![
+                        ("S", "Find a command"),
+                        ("?", "Keyboard shortcuts"),
+                        ("Space", "Repeat model command on current selection"),
+                    ],
                 ),
                 (
                     "Model",
@@ -659,12 +663,17 @@ pub(crate) fn top<'a>(
                 ),
                 ("Sketch", crate::sketch_mode::shortcuts().collect()),
                 (
+                    "Operations",
+                    vec![("Enter", "Apply operation"), ("Esc", "Cancel operation")],
+                ),
+                (
                     "View",
                     views()
                         .iter()
                         .flat_map(|g| g.1)
                         .copied()
                         .map(binding)
+                        .chain([("X", "Toggle section")])
                         .collect(),
                 ),
                 ("File", file),
@@ -680,9 +689,23 @@ pub(crate) fn top<'a>(
             view.sections.model_available,
         );
         if let Some(c) = keys::take(ui.ctx()) {
-            if let Some(tool) = bar::tools().find(|t| t.command().matches_key(c)) {
+            if c == 'x' && inspection_reason(Icon::Section, view).is_none() {
+                chosen.section = true;
+            } else if let Some(tool) = bar::tools().find(|t| t.command().matches_key(c)) {
                 requested = context.launch(ui, tool);
             }
+        } else if !keys::open(ui.ctx())
+            && ui.is_enabled()
+            && !ui.ctx().egui_wants_keyboard_input()
+            && !egui::Popup::is_any_open(ui.ctx())
+            && matches!(
+                view.sections.model_available,
+                Ok(crate::commands::Access::Idle)
+            )
+            && let Some(tool) = keys::last(ui.ctx(), view.sections.forms_scope)
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+        {
+            requested = context.launch(ui, tool);
         } else if keys::searching(ui.ctx()) {
             #[derive(Clone, Copy)]
             enum Target {

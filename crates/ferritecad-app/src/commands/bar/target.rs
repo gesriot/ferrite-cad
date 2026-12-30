@@ -180,8 +180,16 @@ impl Target {
         if target.plane() {
             ui.set_min_width(ui.available_width());
         }
+        // Escape wins even when a fast pick is waiting for this frame.
+        if !running
+            && ui.is_enabled()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            ui.ctx().request_repaint();
+            return;
+        }
         if !running && let Some(input) = target.input.take() {
-            match Press(target.resolve(scene, input)).open(scene, editor) {
+            match Press(target.resolve(scene, input), target.tool).open(scene, editor) {
                 Ok(()) => {
                     ui.ctx().request_repaint();
                     return;
@@ -222,7 +230,10 @@ impl Target {
         if let Some(reason) = &target.problem {
             ui.colored_label(ui.visuals().error_fg_color, reason);
         }
-        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ui
+            .add_enabled(!running, egui::Button::new("Cancel"))
+            .clicked()
+        {
             ui.ctx().request_repaint();
         } else {
             editor.target = Some(target);

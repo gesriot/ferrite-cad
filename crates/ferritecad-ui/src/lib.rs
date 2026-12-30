@@ -21,7 +21,7 @@ pub static WINDOW_ICON: &[u8; 64 * 64 * 4] = include_bytes!("../assets/FerriteCA
 
 mod input;
 mod number;
-pub use number::number;
+pub use number::{number, number_group};
 mod section;
 pub use section::{SectionSource, SectionView};
 mod panels;

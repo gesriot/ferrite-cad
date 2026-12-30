@@ -82,7 +82,7 @@ impl Stroke<'_> {
                         || if sketch {
                             super::sketch_mode::has_key(c)
                         } else {
-                            super::commands::bar::has_key(c)
+                            super::commands::bar::has_key(c) || c == 'x'
                         })
                 {
                     return Some(Shortcut::Command(c));
@@ -142,10 +142,13 @@ fn position(physical: PhysicalKey) -> Option<char> {
         KeyCode::KeyF => 'f',
         KeyCode::KeyH => 'h',
         KeyCode::KeyI => 'i',
+        KeyCode::KeyK => 'k',
         KeyCode::KeyL => 'l',
         KeyCode::KeyM => 'm',
         KeyCode::KeyN => 'n',
         KeyCode::KeyO => 'o',
+        KeyCode::KeyP => 'p',
+        KeyCode::KeyG => 'g',
         KeyCode::KeyR => 'r',
         KeyCode::KeyS => 's',
         KeyCode::KeyT => 't',

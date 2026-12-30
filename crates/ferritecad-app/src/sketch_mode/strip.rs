@@ -83,15 +83,23 @@ const GROUPS: &[Group<Action>] = &[
 ];
 
 pub(crate) fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str)> {
-    GROUPS.iter().flat_map(|g| g.1).filter_map(|&action| {
-        let name = match action {
-            Pick(tool) => tool.label(),
-            Rule(button) => button.label(),
-            Convert => "Construction",
-            _ => return None,
-        };
-        (!action.key().is_empty()).then_some((action.key(), name))
-    })
+    GROUPS
+        .iter()
+        .flat_map(|g| g.1)
+        .filter_map(|&action| {
+            let name = match action {
+                Pick(tool) => tool.label(),
+                Rule(button) => button.label(),
+                Convert => "Construction",
+                _ => return None,
+            };
+            (!action.key().is_empty()).then_some((action.key(), name))
+        })
+        .chain([
+            ("G", Tool::CenterRectangle.label()),
+            ("E", "Finish and open Extrude"),
+            ("H", "Finish and open Hole"),
+        ])
 }
 
 pub(crate) fn has_key(c: char) -> bool {
@@ -101,6 +109,8 @@ pub(crate) fn has_key(c: char) -> bool {
 impl Action {
     fn key(self) -> &'static str {
         match self {
+            Pick(Tool::Point) => "P",
+            Pick(Tool::CenterRectangle) => "G",
             Pick(Tool::Line) => "L",
             Pick(Tool::Rectangle) => "R",
             Pick(Tool::Circle) => "C",
@@ -154,7 +164,7 @@ impl Action {
                     Tool::Point => (Icon::Point, "Place a sketch point."),
                     Tool::Rectangle => (
                         Icon::Rectangle,
-                        "Draw from opposite corners. Use the arrow for other rectangles.",
+                        "Draw from opposite corners. Press G for a center rectangle or use the arrow for more methods.",
                     ),
                     Tool::CenterRectangle => (Icon::Rectangle, "Pick the center, then a corner."),
                     Tool::ThreePointRectangle => {
@@ -592,7 +602,7 @@ pub(super) fn completion(
         Command::new(
             "Finish",
             Icon::Finish,
-            "Accept this sketch and return to the previous tab.",
+            "Accept this sketch. For a new sketch, E finishes and opens Extrude, H finishes and opens Hole.",
             "",
         )
     };
