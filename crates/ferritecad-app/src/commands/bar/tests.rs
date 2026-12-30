@@ -721,7 +721,9 @@ fn command_keys_use_the_visible_selection_and_never_accept_a_disabled_search_res
         assert!(words.iter().any(|t| t == first), "{words:?}");
         let refused = first == "Undo";
         assert_eq!(
-            words.iter().any(|t| t == "Finish editing and make a change to undo."),
+            words
+                .iter()
+                .any(|t| t == "Finish editing and make a change to undo."),
             refused,
             "{words:?}"
         );

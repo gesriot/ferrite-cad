@@ -301,7 +301,15 @@ fn the_row_fits_and_shapes_are_the_first_to_lose_their_captions() {
             ui.ctx.set_pixels_per_point(scale);
             let labels = text(&ui.settle(&mut w));
             let named = |name: &str| labels.iter().any(|t| t == name);
-            for name in ["Extrude", "Rib", "Boss", "Hole", "Fillet", "Split", "Parameters"] {
+            for name in [
+                "Extrude",
+                "Rib",
+                "Boss",
+                "Hole",
+                "Fillet",
+                "Split",
+                "Parameters",
+            ] {
                 assert!(width < 1280. || named(name), "{width} {name}: {labels:?}");
             }
             let mut end = ui.command_rect("Parameters…").right();
