@@ -552,6 +552,40 @@ mod tests {
     }
 
     #[test]
+    fn icon_only_buttons_report_their_name_on_activation() {
+        let ctx = Context::default();
+        let command = Command::new(
+            "Fit all",
+            Icon::Fit,
+            "Fit visible geometry.",
+            panel::FRAME_ALL_KEY,
+        );
+        let frame = |events| {
+            let mut center = egui::Pos2::ZERO;
+            let mut out = ctx.run_ui(
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    center = command
+                        .button(ui, Tile::Strip(22., false), None, false, None)
+                        .rect
+                        .center();
+                },
+            );
+            out.textures_delta.clear();
+            (center, out)
+        };
+        let (at, _) = frame(vec![]);
+        let (_, out) = frame(clicks(at));
+        assert!(out.platform_output.events.iter().any(|e| {
+            let info = e.widget_info();
+            info.typ == egui::WidgetType::Button && info.label.as_deref() == Some(command.name)
+        }));
+    }
+
+    #[test]
     fn view_keys_and_buttons_stay_together_at_both_scales() {
         for width in [988., 1280., 1920.] {
             for scale in [1., 2.] {

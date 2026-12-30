@@ -205,7 +205,7 @@ fn empty_document_opens_parameters_adds_all_dimensions_and_reopens_the_selected_
     w.open(&path);
     let mut ui = Ui::new(&mut w);
     assert!(!w.creates.sketch.parameters.active());
-    ui.press(&mut w, "Parameters…", false);
+    ui.press(&mut w, "Parameters", false);
     assert!(
         w.creates.sketch.parameters.active(),
         "the first parameter needs no existing row"
@@ -256,7 +256,7 @@ fn empty_document_opens_parameters_adds_all_dimensions_and_reopens_the_selected_
         .expect("tree selection");
     ui.press(&mut w, "Close", true);
     assert!(!w.creates.sketch.parameters.active());
-    assert_eq!(ui.press(&mut w, "Parameters…", false).tool_refusal, None);
+    assert_eq!(ui.press(&mut w, "Parameters", false).tool_refusal, None);
     assert_eq!(
         w.tabs.model_navigation(w.sessions.tab()).selected,
         Some(selected)
@@ -290,15 +290,15 @@ fn parameters_entry_and_field_widgets_preserve_existing_read_only_and_pending_gu
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Close", true);
     w.scene.edit_source.as_mut().expect("source").refusal = Some("read only".into());
-    ui.press(&mut w, "Parameters…", false);
+    ui.press(&mut w, "Parameters", false);
     assert!(
         !w.creates.sketch.parameters.active(),
         "read-only sources do not open an editor"
     );
     w.scene.edit_source.as_mut().expect("source").refusal = None;
-    ui.press(&mut w, "Parameters…", false);
+    ui.press(&mut w, "Parameters", false);
     ui.type_field(&mut w, "Parameter expression", "20 mm");
-    ui.press(&mut w, "Parameters…", false);
+    ui.press(&mut w, "Parameters", false);
     assert_eq!(
         w.creates
             .sketch
