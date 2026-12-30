@@ -35,6 +35,8 @@ pub enum ExpressionSlot {
     HelixTurns,
     PatternCount,
     PatternSpacing,
+    PatternRowCount,
+    PatternRowSpacing,
     PatternAngle,
     /// Taper in radians.
     DraftAngle,
@@ -70,7 +72,7 @@ pub enum ExpressionSlot {
 impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
+            Self::PatternRowCount | Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
             Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::MoveAngle
@@ -103,6 +105,8 @@ impl std::fmt::Display for ExpressionSlot {
             Self::HelixPitch => ("helix_pitch", None),
             Self::HelixTurns => ("helix_turns", None),
             Self::PatternCount => ("pattern_count", None),
+            Self::PatternRowCount => ("pattern_row_count", None),
+            Self::PatternRowSpacing => ("pattern_row_spacing", None),
             Self::PatternSpacing => ("pattern_spacing", None),
             Self::PatternAngle => ("pattern_angle", None),
             Self::MoveX => ("move_x", None),
@@ -326,6 +330,10 @@ pub enum EditChange {
     SetPatternSource {
         object: ObjectId,
         source: crate::PatternSource,
+    },
+    SetPatternSecond {
+        object: ObjectId,
+        second: Option<Box<crate::PatternRows>>,
     },
     SetPatternGeometry {
         object: ObjectId,
@@ -804,6 +812,7 @@ impl EditChange {
             | Self::SetDraftDirection { .. }
             | Self::SetDraftPlane { .. }
             | Self::SetPatternSource { .. }
+            | Self::SetPatternSecond { .. }
             | Self::SetPatternGeometry { .. }
             | Self::SetShellDirection { .. }
             | Self::SetFaces { .. }
@@ -863,6 +872,7 @@ impl EditChange {
             | Self::SetDraftDirection { object, .. }
             | Self::SetDraftPlane { object, .. }
             | Self::SetPatternSource { object, .. }
+            | Self::SetPatternSecond { object, .. }
             | Self::SetPatternGeometry { object, .. }
             | Self::SetShellDirection { object, .. }
             | Self::SetFaces { object, .. }
@@ -1055,6 +1065,19 @@ impl EditChange {
                     return Err(CadError::input("only a pattern has a pattern source"));
                 };
                 p.source = source.clone();
+                return Ok(());
+            }
+            Self::SetPatternSecond { second, .. } => {
+                let ObjectPayload::Pattern(crate::Pattern {
+                    transform: crate::PatternTransform::Linear { second: rows, .. },
+                    ..
+                }) = payload
+                else {
+                    return Err(CadError::input(
+                        "only a linear pattern has a second direction",
+                    ));
+                };
+                rows.clone_from(second);
                 return Ok(());
             }
             Self::SetPatternGeometry { geometry, .. } => {
@@ -1390,6 +1413,7 @@ impl EditChange {
             | Self::SetDraftDirection { .. }
             | Self::SetDraftPlane { .. }
             | Self::SetPatternSource { .. }
+            | Self::SetPatternSecond { .. }
             | Self::SetPatternGeometry { .. }
             | Self::SetShellDirection { .. }
             | Self::SetFaces { .. }
@@ -1439,7 +1463,7 @@ impl ExpressionSlotValue {
 
 // Keep the read and write traversals exhaustive over the same stored slots.
 macro_rules! visit_slots {
-    ($payload:ident, $visit:ident) => {{
+    ($payload:ident, $visit:ident $(, $mutable:ident)?) => {{
         use ExpressionSlot as S;
         match $payload {
             ObjectPayload::DatumPlane(crate::DatumPlane::Angle { angle, .. }) => {
@@ -1500,10 +1524,14 @@ macro_rules! visit_slots {
             }
             ObjectPayload::Pattern(crate::Pattern { transform, .. }) => match transform {
                 crate::PatternTransform::Linear {
-                    count, spacing_mm, ..
+                    count, spacing_mm, second, ..
                 } => {
                     $visit(S::PatternCount, count);
                     $visit(S::PatternSpacing, spacing_mm);
+                    if let Some(rows) = second {
+                        $visit(S::PatternRowCount, & $($mutable)? rows.count);
+                        $visit(S::PatternRowSpacing, & $($mutable)? rows.spacing_mm);
+                    }
                 }
                 crate::PatternTransform::Circular { count, angle, .. } => {
                     $visit(S::PatternCount, count);
@@ -1585,7 +1613,7 @@ pub(crate) fn expressions(
     payload: &mut ObjectPayload,
     mut visit: impl FnMut(ExpressionSlot, &mut Expression),
 ) {
-    visit_slots!(payload, visit);
+    visit_slots!(payload, visit, mut);
 }
 
 pub(crate) fn read_expressions(
@@ -1902,6 +1930,7 @@ impl Document {
                     | EditChange::SetDraftDirection { .. }
                     | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
+                    | EditChange::SetPatternSecond { .. }
                     | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetShellDirection { .. }
                     | EditChange::SetFaces { .. }

@@ -170,7 +170,7 @@ pub(crate) fn validate_node(
 ) -> Result<()> {
     let valid = match node {
         Derivation::Step(_, _, number) => *number != 0,
-        Derivation::Instance(_, index, _) => (1..=999).contains(index),
+        Derivation::Instance(_, index, _) => (1..=7482).contains(index),
         Derivation::Curve(..) | Derivation::Cap(..) | Derivation::Hole(..) => true,
         Derivation::Expression {
             kind,

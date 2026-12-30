@@ -34,6 +34,8 @@ pub(super) fn slot(source: &Source, object: ObjectId, slot: ExpressionSlot) -> S
         ExpressionSlot::HoleHeadDepth => ("Hole head depth", None),
         ExpressionSlot::HoleHeadAngle => ("Hole head angle", None),
         ExpressionSlot::PatternCount => ("Pattern count", None),
+        ExpressionSlot::PatternRowCount => ("Pattern row count", None),
+        ExpressionSlot::PatternRowSpacing => ("Pattern row spacing", None),
         ExpressionSlot::PatternSpacing => ("Pattern spacing", None),
         ExpressionSlot::PatternAngle => ("Pattern angle", None),
         ExpressionSlot::HelixPitch => ("Helix pitch", None),

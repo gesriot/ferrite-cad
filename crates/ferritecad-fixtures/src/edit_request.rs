@@ -221,6 +221,9 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetPatternSource { object, source } => {
             json!({"kind":"set_pattern_source","object":object,"source":source})
         }
+        EditChange::SetPatternSecond { object, second } => json!({
+            "kind":"set_pattern_second","object":object,"second":second.as_deref().map(rows)
+        }),
         EditChange::SetPatternGeometry { object, geometry } => {
             json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(*geometry)})
         }
@@ -526,6 +529,7 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
                     reversed,
                     ref count,
                     ref spacing_mm,
+                    ..
                 } => (
                     placement(G::Linear {
                         direction,
@@ -547,6 +551,13 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             if let Some((count, key, value)) = slots {
                 data["count"] = json!({"expression":count.source});
                 data[key] = json!({"expression":value.source});
+            }
+            if let T::Linear {
+                second: Some(second),
+                ..
+            } = transform
+            {
+                data["second"] = rows(second);
             }
             json!({"kind":"pattern","source":source,"transform":data})
         }
@@ -623,6 +634,11 @@ fn hole_dimensions(mut data: Value) -> Value {
         }
     }
     data
+}
+
+fn rows(r: &ferritecad_document::PatternRows) -> Value {
+    json!({"direction":r.direction, "reversed":r.reversed,
+        "count":{"expression":r.count.source}, "spacing":{"expression":r.spacing_mm.source}})
 }
 
 fn placement(g: ferritecad_document::PatternGeometry) -> Value {

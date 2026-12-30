@@ -102,6 +102,10 @@ pub(super) enum Change {
         object: ObjectId,
         source: PatternSource,
     },
+    SetPatternSecond {
+        object: ObjectId,
+        second: Option<RowsInput>,
+    },
     SetPatternGeometry {
         object: ObjectId,
         geometry: Placement,
@@ -469,6 +473,10 @@ impl Change {
             Self::SetPatternSource { object, source } => {
                 EditChange::SetPatternSource { object, source }
             }
+            Self::SetPatternSecond { object, second } => EditChange::SetPatternSecond {
+                object,
+                second: second.map(RowsInput::convert).transpose()?,
+            },
             Self::SetPatternGeometry { object, geometry } => EditChange::SetPatternGeometry {
                 object,
                 geometry: geometry.convert()?,
@@ -1743,6 +1751,7 @@ pub(super) enum PatternInput {
         reversed: bool,
         count: Measure,
         spacing: Measure,
+        second: Option<RowsInput>,
     },
     Circular {
         axis: PatternAxis<Reference>,
@@ -1754,6 +1763,24 @@ pub(super) enum PatternInput {
         plane: PatternPlane,
     },
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RowsInput {
+    direction: ferritecad_types::Vec3,
+    reversed: bool,
+    count: Measure,
+    spacing: Measure,
+}
+impl RowsInput {
+    fn convert(self) -> Result<Box<ferritecad_document::PatternRows>> {
+        Ok(Box::new(ferritecad_document::PatternRows {
+            direction: self.direction,
+            reversed: self.reversed,
+            count: self.count.read(Dimension::Scalar)?,
+            spacing_mm: self.spacing.read(Dimension::Length)?,
+        }))
+    }
+}
 impl PatternInput {
     fn convert(self) -> Result<PatternTransform> {
         Ok(match self {
@@ -1762,7 +1789,9 @@ impl PatternInput {
                 reversed,
                 count,
                 spacing,
+                second,
             } => PatternTransform::Linear {
+                second: second.map(RowsInput::convert).transpose()?,
                 direction: direction(d)?,
                 reversed,
                 count: count.read(Dimension::Scalar)?,

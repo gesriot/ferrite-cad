@@ -69,8 +69,8 @@ mod hole;
 pub use hole::{Hole, HoleExtent, HoleHead, HoleTip};
 mod pattern;
 pub use pattern::{
-    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternSource,
-    PatternTransform,
+    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternRows,
+    PatternSource, PatternTransform,
 };
 mod model;
 mod model_tree;

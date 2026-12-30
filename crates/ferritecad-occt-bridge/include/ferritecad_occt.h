@@ -377,11 +377,14 @@ FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,
 typedef struct FcOcctPattern {
   uint32_t kind, count;
   double origin[3], direction[3], step;
-  /* Kind 3 uses count - 1 explicit translations. Report the first missing
-   * copy (one-based) for the caller to identify by its sketch point. */
+  /* Apply the centres' translations before each placement. Kind 3
+   * places the original drill only. Missing is a one-based tool index. */
   const double (*translations)[3];
   size_t *missing;
   uint64_t entry_face; /* Closing disk of a drill tool, never proof of penetration. */
+  uint32_t columns; /* Zero for a single row. */
+  double row_step[3];
+  uint32_t centres;
 } FcOcctPattern;
 
 /* Write the line origin and unit direction in six doubles. When rotation

@@ -261,6 +261,7 @@ fn pattern(source: PatternSource) -> EditChange {
         feature: FeatureAddition::Pattern {
             source,
             transform: PatternTransform::Linear {
+                second: None,
                 direction: PatternDirection::Vector {
                     x: 1.,
                     y: 0.,
@@ -302,7 +303,7 @@ fn refusal(from: &Path, changes: &[EditChange], kind: &str, message: &str) {
     assert_eq!(err["message"], expected);
 }
 #[test]
-fn feature_pattern_refuses_hole_but_body_pattern_keeps_it() -> Result<()> {
+fn feature_pattern_repeats_the_drill_and_body_pattern_keeps_it() -> Result<()> {
     if !native() {
         return Ok(());
     }
@@ -311,14 +312,23 @@ fn feature_pattern_refuses_hole_but_body_pattern_keeps_it() -> Result<()> {
     let mut doc = base(&path)?;
     doc.write_changes(&[add(hole("through"))])?;
     doc.close()?;
-    refusal(
-        &path,
-        &[pattern(PatternSource::Features {
-            features: vec![id(7)],
-        })],
-        "input",
-        &format!("pattern source {} must be an Extrude or Revolve", id(7)),
-    );
+    let mut row = pattern(PatternSource::Features {
+        features: vec![id(7)],
+    });
+    if let EditChange::AddFeature {
+        feature:
+            FeatureAddition::Pattern {
+                transform: PatternTransform::Linear { spacing_mm, .. },
+                ..
+            },
+        ..
+    } = &mut row
+    {
+        *spacing_mm = number(20.);
+    }
+    let holes = dir.path().join("row.fcad");
+    edit(&path, &holes, &[row], 0);
+    volume(&holes, 24000. - 180. * PI)?;
     let out = dir.path().join("copies.fcad");
     edit(&path, &out, &[pattern(PatternSource::Body)], 0);
     volume(&out, 48000. - 180. * PI)
