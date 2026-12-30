@@ -122,7 +122,20 @@ impl Candidate {
             }
             let at = |id: ObjectId, e: CadError| {
                 let col = table.column(id).map_or(1, |i| i + 2);
-                cell_error(r + 2, col, format!("size ‘{}’: {e}", row.name))
+                // Expression validation wraps its cause with the object's ID.
+                // A spreadsheet already has a location and a parameter heading.
+                let cause = std::error::Error::source(&e)
+                    .and_then(|s| s.downcast_ref::<CadError>())
+                    .unwrap_or(&e);
+                let reason = match cause {
+                    CadError::Input { message, .. } => message.to_string(),
+                    other => other.to_string(),
+                };
+                let name = match &self.objects[&id].payload {
+                    ObjectPayload::Parameter(p) => &p.name,
+                    _ => unreachable!("only parameters are evaluated here"),
+                };
+                cell_error(r + 2, col, format!("size ‘{}’, {name}: {reason}", row.name))
             };
             let edges =
                 crate::parameters::located_references(params.iter().map(|(&id, p)| (id, p)), at)?;

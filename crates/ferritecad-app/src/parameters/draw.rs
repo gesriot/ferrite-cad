@@ -47,6 +47,9 @@ impl Editor {
                             }
                         });
                         draft.error(ui, Field::Sizes);
+                        if self.sizes.files.active() {
+                            return;
+                        }
                         ui.separator();
                         draft.table(ui, source, navigation);
                         // A table click is a tree selection, visible to the fields in this frame.

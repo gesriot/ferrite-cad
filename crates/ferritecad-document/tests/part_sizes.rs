@@ -107,6 +107,14 @@ fn csv_round_trip_thousand_rows_and_atomic_refusals() -> Result<()> {
             err.to_string().contains(&format!("row {r}, column {c}")),
             "{err}"
         );
+        assert!(!err.to_string().contains(&a.to_string()), "{err}");
+        if s.ends_with("45 deg") {
+            assert!(
+                err.to_string()
+                    .contains("size ‘X’, bore: expression must have dimension length"),
+                "{err}"
+            );
+        }
         assert_eq!(doc.content_version()?, before);
     }
     Ok(())

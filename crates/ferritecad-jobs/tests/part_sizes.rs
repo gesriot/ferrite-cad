@@ -684,6 +684,7 @@ fn export_continues_after_broken_size_and_replaces_only_reviewed_files() -> Resu
     assert!(fs::read(first)?.len() > 84 && fs::read(last)?.len() > 84);
     assert_eq!(report.failures.len(), 1);
     assert_eq!(report.failures[0].0, "Broken");
+    assert!(!report.failures[0].1.contains("Broken"));
     assert!(report.failures[0].1.to_lowercase().contains("extrud"));
     assert!(!out.join("Plate-Broken.stl").exists());
     Ok(())

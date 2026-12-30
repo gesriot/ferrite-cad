@@ -372,7 +372,9 @@ impl ExportPlan {
                     let reason = format!("Cannot write {}: {source}", path.display());
                     report.failures.push((name.clone(), reason));
                 }
-                Err(e) => report.failures.push((name.clone(), e.to_string())),
+                Err(e) => report
+                    .failures
+                    .push((name.clone(), failure_reason(name, &e))),
             }
             ctx.progress()
                 .report((i + 1) as f64 / self.outputs.len() as f64);
@@ -406,10 +408,32 @@ pub fn export<K: GeometryKernel>(
     Ok(report)
 }
 
+fn size_message(name: &str, e: &CadError) -> ferritecad_types::Refusal {
+    ferritecad_types::Refusal::new(format!("Size ‘{name}’: ")).followed_by(e)
+}
+
+// The export report already has a separate field for the size name.
+fn failure_reason(name: &str, error: &CadError) -> String {
+    let cause = if let CadError::Context {
+        message, source, ..
+    } = error
+        && let Some(inner) = source.downcast_ref::<CadError>()
+        && *message == size_message(name, inner)
+    {
+        inner
+    } else {
+        error
+    };
+    match cause {
+        CadError::Input { message, .. } => message.to_string(),
+        other => other.to_string(),
+    }
+}
+
 pub(crate) fn size_error(name: &str, e: CadError) -> CadError {
     CadError::Context {
         kind: e.kind(),
-        message: ferritecad_types::Refusal::new(format!("Size ‘{name}’: ")).followed_by(&e),
+        message: size_message(name, &e),
         source: Box::new(e),
     }
 }

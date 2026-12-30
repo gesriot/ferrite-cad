@@ -9,6 +9,7 @@ mod capture;
 mod drawing;
 mod geometry;
 mod random_hands;
+mod sizes;
 
 const SIZE: (u32, u32) = (1792, 960);
 

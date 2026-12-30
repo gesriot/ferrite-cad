@@ -3,6 +3,7 @@
 
 mod draw;
 mod sizes;
+pub(crate) use sizes::Picker;
 #[cfg(test)]
 mod tests;
 mod words;
@@ -84,6 +85,23 @@ impl Editor {
             source.is_none_or(|source| source.version.document_id != draft.document)
         }) {
             self.draft = None;
+        }
+    }
+
+    pub(crate) fn take_picker(&mut self) -> Option<Picker> {
+        self.sizes.files.picker.take()
+    }
+
+    pub(crate) fn chosen_file(
+        &mut self,
+        picker: Picker,
+        path: std::path::PathBuf,
+        sessions: &sessions::Sessions,
+    ) {
+        if self.active() {
+            self.sizes
+                .files
+                .chosen(picker, path, sessions, &mut self.sizes.message);
         }
     }
 
@@ -319,6 +337,11 @@ impl App {
 
 #[cfg(test)]
 impl Request {
+    pub(crate) fn add_change(self) -> EditChange {
+        assert_eq!(self.field, Field::Add);
+        self.change
+    }
+
     pub(crate) fn size_change(self) -> EditChange {
         assert_eq!(self.field, Field::Sizes);
         self.change

@@ -226,10 +226,7 @@ fn execute(args: Args) -> Result<(Value, String, u8)> {
             };
             return Ok((
                 json!({"files":report.files,"failures":failures}),
-                lines.join(
-                    "
-",
-                ),
+                lines.join("\n"),
                 code,
             ));
         }
