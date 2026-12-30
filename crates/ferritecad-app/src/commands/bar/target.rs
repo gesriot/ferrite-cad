@@ -239,7 +239,7 @@ impl Editor {
                     candidate.map(|(id, _)| t.resolve(scene, Input::Row((id, None, None))));
                 let hot = candidate
                     .filter(|_| matches!(resolved, Some(Ok(_))))
-                    .map(|p| p.0);
+                    .map(|(id, curve)| (id, curve.filter(|_| matches!(t.tool, Extrude | Revolve))));
                 drawings.highlight(camera, &painter, origin, scale, hot);
                 resolved.map_or_else(|| Some(t.tool.hint().to_owned()), Result::err)
             } else {

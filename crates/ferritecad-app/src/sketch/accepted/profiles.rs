@@ -174,16 +174,24 @@ impl Accepted {
         painter: &Painter,
         origin: Pos2,
         scale: f32,
-        hot: Option<ObjectId>,
+        hot: Option<(ObjectId, Option<StableEntityId>)>,
     ) {
         for drawing in &self.projected(camera).drawings {
-            let stroke = if Some(drawing.id) == hot {
-                Stroke::new(3., Color32::from_rgb(255, 187, 65))
-            } else {
-                Stroke::new(1.6, Color32::from_rgb(81, 194, 248))
-            };
+            let selected = hot.filter(|(id, _)| *id == drawing.id);
+            let boundary = selected.and_then(|(_, witness)| witness).and_then(|id| {
+                drawing
+                    .loops
+                    .iter()
+                    .find(|indices| drawing.strokes[indices[0]].0 == id)
+            });
             let window = |[x, y]: Point| origin + vec2(x as f32, y as f32) / scale;
-            for (_, points) in &drawing.strokes {
+            for (i, (_, points)) in drawing.strokes.iter().enumerate() {
+                let stroke =
+                    if selected.is_some() && boundary.is_none_or(|indices| indices.contains(&i)) {
+                        Stroke::new(3., Color32::from_rgb(255, 187, 65))
+                    } else {
+                        Stroke::new(1.6, Color32::from_rgb(81, 194, 248))
+                    };
                 if let [point] = points.as_slice() {
                     painter.circle_filled(window(*point), 3., stroke.color);
                 } else if points.len() > 1 {
