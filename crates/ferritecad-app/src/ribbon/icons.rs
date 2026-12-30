@@ -35,6 +35,8 @@ pub(crate) enum Icon {
     Chamfer,
     Shell,
     Draft,
+    MoveFaces,
+    DeleteFaces,
     Cut,
     Pattern,
     Mirror,
@@ -238,6 +240,17 @@ impl Icon {
                 line(&[(13, 6), (15, 6), (15, 10), (13, 10), (13, 6)]);
                 line(&[(5, 13), (10, 13)]);
                 line(&[(12, 17), (12, 14), (18, 14)]);
+            }
+            MoveFaces => {
+                line(&[(3, 8), (3, 18), (14, 18), (14, 8), (3, 8)]);
+                mark(&[(8, 8), (8, 1)]);
+                mark(&[(5, 4), (8, 1), (11, 4)]);
+            }
+            DeleteFaces => {
+                line(&[(2, 5), (2, 18), (18, 18), (18, 5), (13, 5)]);
+                line(&[(2, 5), (7, 5)]);
+                mark(&[(7, 7), (13, 13)]);
+                mark(&[(13, 7), (7, 13)]);
             }
             Sketch | Edit => {
                 if self == Sketch {

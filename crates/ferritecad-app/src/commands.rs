@@ -98,6 +98,8 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Body(_)) if row.solid_count.is_some_and(|n| n > 0) => {
             out.extend([
                 ModelEdit::Shell,
+                ModelEdit::MoveFaces,
+                ModelEdit::DeleteFaces,
                 ModelEdit::Draft,
                 ModelEdit::Pattern,
                 ModelEdit::Mirror,
@@ -121,6 +123,8 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Boss(_)) => out.push(ModelEdit::EditBoss),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
+        Some(ObjectPayload::MoveFaces(_)) => out.push(ModelEdit::EditMoveFaces),
+        Some(ObjectPayload::DeleteFaces(_)) => out.push(ModelEdit::EditDeleteFaces),
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
         Some(ObjectPayload::Fillet(_)) => out.push(ModelEdit::Fillet),
         Some(ObjectPayload::Parameter(_)) => out.push(ModelEdit::Parameters),
@@ -225,12 +229,17 @@ fn open_editor(
         ModelEdit::EditRib => creates.sketch.rib.edit(path, source, asked.row),
         ModelEdit::EditBoss => creates.sketch.boss.edit(path, source, asked.row),
         ModelEdit::EditHole => creates.sketch.holes.edit(path, source, asked.row),
-        ModelEdit::Shell | ModelEdit::EditShell | ModelEdit::Draft | ModelEdit::EditDraft => {
-            creates
-                .sketch
-                .shells
-                .begin_selected(path, source, id, None, asked.edit)
-        }
+        ModelEdit::Shell
+        | ModelEdit::EditShell
+        | ModelEdit::Draft
+        | ModelEdit::EditDraft
+        | ModelEdit::DeleteFaces
+        | ModelEdit::EditDeleteFaces
+        | ModelEdit::MoveFaces
+        | ModelEdit::EditMoveFaces => creates
+            .sketch
+            .shells
+            .begin_selected(path, source, id, None, asked.edit),
         ModelEdit::Pattern | ModelEdit::Mirror | ModelEdit::EditPattern | ModelEdit::EditMirror => {
             creates.sketch.patterns.begin(path, source, id, asked.edit)
         }
@@ -631,6 +640,8 @@ pub(crate) fn offers(
                     | ModelEdit::EditBoss
                     | ModelEdit::EditHole
                     | ModelEdit::EditShell
+                    | ModelEdit::EditMoveFaces
+                    | ModelEdit::EditDeleteFaces
                     | ModelEdit::EditDraft
                     | ModelEdit::Cut
                     | ModelEdit::Fillet

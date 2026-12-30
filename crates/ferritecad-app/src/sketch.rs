@@ -195,10 +195,19 @@ impl Editor {
             || self.planes.active()
             || self.patterns.active()
     }
-    /// A captured sketch-mode handle holds window transitions
+    pub(crate) fn pointer(
+        &mut self,
+        input: &mut ferritecad_ui::ViewportInput,
+        event: &winit::event::WindowEvent,
+        available: bool,
+    ) -> bool {
+        self.placement.pointer(input, event, available)
+            || self.shells.pointer(input, event, available)
+    }
+    /// A captured handle holds window transitions
     /// until the pointer is released or the gesture is cancelled.
     pub(crate) fn gesturing(&self) -> bool {
-        self.viewport.gesturing() || self.placement.dragging()
+        self.viewport.gesturing() || self.placement.dragging() || self.shells.dragging()
     }
     pub(crate) fn draw_choices(
         &mut self,
@@ -222,7 +231,12 @@ impl Editor {
             return None;
         }
         let input = self.preview.input.take().filter(|_| idle)?;
-        Some(self.placement.frozen().cloned().unwrap_or(input))
+        Some(
+            self.placement
+                .frozen()
+                .cloned()
+                .unwrap_or_else(|| self.shells.sample(input, &self.preview.feedback)),
+        )
     }
     #[cfg(test)]
     pub(crate) fn draw(
@@ -330,6 +344,17 @@ pub(crate) struct Preview {
     input: Option<crate::sessions::preview::Request>,
 }
 impl Preview {
+    pub(crate) fn failure(&self) -> Option<&str> {
+        match &self.feedback {
+            crate::sessions::preview::Feedback::Failed(old, reason)
+                if self.input.as_ref() == Some(old.as_ref()) =>
+            {
+                Some(reason.details.as_deref().unwrap_or(&reason.text))
+            }
+            _ => None,
+        }
+    }
+
     /// The previous command's result belongs in the status strip. Once an
     /// operation starts, even a repeated refusal belongs to the current form.
     pub(crate) fn form_outcome<'a>(

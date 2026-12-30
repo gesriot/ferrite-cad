@@ -4005,7 +4005,7 @@ impl ApplicationHandler<AppEvent> for App {
                     journal::report(format_args!("ferritecad: {error}"));
                 }
                 let editable = sketch_mode::input_editable(&self.creates, &self.sessions);
-                if !self.creates.sketch.placement.pointer(
+                if !self.creates.sketch.pointer(
                     &mut self.input,
                     &other,
                     editable && !pointer_claimed && !response.consumed,

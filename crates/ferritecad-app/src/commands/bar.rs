@@ -61,6 +61,8 @@ tools! {
         Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
         Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", ""),
         Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
+        MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
+        DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
         Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
     ],
     "Repeat" => [
@@ -355,7 +357,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Cut(id))
             }
-            Fillet | Chamfer | Shell | Draft | Pattern | Mirror => {
+            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Pattern | Mirror => {
                 let id = self.body(source)?;
                 let choices = if tool == Chamfer {
                     &source.chamfer_bodies
@@ -388,7 +390,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             Start::Chamfer(id, edge)
                         })
                     }
-                    Shell | Draft => {
+                    Shell | Draft | DeleteFaces | MoveFaces => {
                         let face = match self.pick {
                             Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
                             _ => None,
@@ -396,10 +398,11 @@ impl<'frame, 'a> Context<'frame, 'a> {
                         Ok(Start::Faces(
                             id,
                             face,
-                            if tool == Draft {
-                                ModelEdit::Draft
-                            } else {
-                                ModelEdit::Shell
+                            match tool {
+                                DeleteFaces => ModelEdit::DeleteFaces,
+                                MoveFaces => ModelEdit::MoveFaces,
+                                Draft => ModelEdit::Draft,
+                                _ => ModelEdit::Shell,
                             },
                         ))
                     }
@@ -443,7 +446,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[NewSketch, Shell, Draft],
+            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces],
             _ => return None,
         };
         let mut pressed = None;
@@ -473,6 +476,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Helix => Next::Profile(Profile::Helix),
             Shell => Next::Faces(ModelEdit::Shell),
             Draft => Next::Faces(ModelEdit::Draft),
+            DeleteFaces => Next::Faces(ModelEdit::DeleteFaces),
+            MoveFaces => Next::Faces(ModelEdit::MoveFaces),
             Fillet => Next::Fillet,
             Chamfer => Next::Chamfer,
             Pattern => Next::Repeat(ModelEdit::Pattern),
