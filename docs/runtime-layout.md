@@ -366,9 +366,8 @@ for half in viewer:ferritecad-viewer cli:ferritecad; do
     --output "closure-${half%%:*}.txt"
 done
 
-# Laid out as a bundle: the executables, the libraries they need, the
-# Info.plist that says which of the two the desktop starts, and an ad-hoc
-# signature over the result.
+# Stage the executables, libraries, application icon and document registration
+# together, then sign the complete bundle ad hoc.
 tools/stage-runtime-layout.sh --platform macos --staging "$staging" \
   --occt-licence-dir "$PWD/vendor/install/share/ferritecad/licenses" \
   --planegcs-dir "$PWD/vendor/planegcs" \
@@ -413,14 +412,11 @@ The command line tool travels in the same bundle, at
   export-fbx part.fcad --output part.fbx
 ```
 
-What this is not. There is no installer and no update mechanism. The signature
-is ad hoc: it is what lets a bundle whose load commands were rewritten start at
-all, and it is not a Developer ID signature and not notarised, so a copy that
-arrives with a quarantine attribute – downloaded rather than built or copied
-locally – is Gatekeeper's to refuse. Double-clicking a `.fcad` does not open it
-in FerriteCAD: the bundle deliberately declares no document type, because
-handing the application a file that way is an event it does not yet handle.
-Open the application and use **Open…**.
+The archive has no installer or updater. The bundle is signed ad hoc after
+the load commands change. It lacks Developer ID signing and notarisation,
+so Gatekeeper may refuse a quarantined copy. If another application already
+handles `.fcad`, choose **Open With** in Finder and select FerriteCAD.
 
-On Linux the layout has `bin/` and `lib/`; on Windows the executables and DLLs
-share `bin/`. Start the viewer by its path on those platforms.
+On Linux, keep `bin/`, `lib/` and `share/` together. On Windows, keep the
+executables and DLLs together in `bin/`. On either platform you can also
+start the viewer by path and pass a document as the first argument.
