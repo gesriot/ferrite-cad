@@ -60,6 +60,12 @@ pub(super) fn transfer(
 }
 
 fn rewrite(rule: &mut Rule, drawing: &Sketch, id: Id, pieces: &[Piece], eps: f64) -> Option<()> {
+    if let Rule::Reference { measurement } = rule {
+        let mut measured = measurement.measure(&drawing.curves).ok()?;
+        rewrite(&mut measured, drawing, id, pieces, eps)?;
+        *measurement = measured.measurement()?;
+        return Some(());
+    }
     let first = pieces.first()?.curve.id;
     let remap = |p: &mut Point| {
         if p.curve == id {
@@ -123,6 +129,18 @@ pub(super) fn map_points(rule: &mut Rule, remap: impl Fn(&mut Point) -> Option<(
         remap(&mut s.to)
     };
     match rule {
+        Rule::Reference { measurement } => match measurement {
+            crate::ReferenceDimension::Distance { a, b } => {
+                remap(a)?;
+                remap(b)?;
+            }
+            crate::ReferenceDimension::DirectedAngle { a, b } => {
+                segment(a)?;
+                segment(b)?;
+            }
+            crate::ReferenceDimension::PointLineDistance { point, .. } => remap(point)?,
+            _ => {}
+        },
         Rule::Fixed { point, .. } => remap(point)?,
         Rule::Coincident { a, b }
         | Rule::Distance { a, b, .. }

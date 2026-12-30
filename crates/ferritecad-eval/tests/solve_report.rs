@@ -1204,3 +1204,58 @@ fn local_error(
         })
         .expect("the sketch failed locally")
 }
+
+#[test]
+fn reference_dimensions_leave_equations_answers_and_diagnostics_unchanged() {
+    use ferritecad_document::Sketch;
+    use ferritecad_eval::solve_sketch_at;
+    let curves = plate_curves();
+    let ids = curves.iter().map(|c| c.id).collect::<Vec<_>>();
+    let id = ObjectId::new();
+    let solve = |s: &Sketch| solve_sketch_at(s, id, Default::default(), Default::default());
+    let reference = named(vec![width_of(&ids).as_reference().expect("width")]).remove(0);
+    let mut sketch = Sketch {
+        plane: ObjectId::new(),
+        curves,
+        constraints: vec![reference.clone()],
+    };
+    assert!(solve(&sketch).expect("no backend needed").is_none());
+    if !ready() {
+        return;
+    }
+    let mut rules = frame(&ids);
+    rules.push(width_of(&ids));
+    for duplicate in [false, true] {
+        if duplicate {
+            rules.push(width_of(&ids));
+        }
+        sketch.constraints = named(rules.clone());
+        let (plain, report) = solve(&sketch).expect("plain").expect("solve");
+        sketch.constraints.insert(1, reference.clone());
+        let (shown, after) = solve(&sketch).expect("reference").expect("solve");
+        assert_eq!(report, after);
+        for (a, b) in plain.curves.iter().zip(shown.curves.iter()) {
+            let bits = |c: &SketchCurve| match c.geometry {
+                SketchGeometry::Line { start, end } => {
+                    [start.x, start.y, end.x, end.y].map(f64::to_bits)
+                }
+                _ => panic!("plate edge"),
+            };
+            assert_eq!(bits(a), bits(b));
+        }
+    }
+    let mut conflict = width_of(&ids);
+    if let SketchConstraintRule::Distance { distance, .. } = &mut conflict {
+        *distance = Expression::constant(WIDTH + 10.).expect("length");
+    }
+    rules.pop();
+    rules.push(conflict);
+    sketch.constraints = named(rules);
+    let plain = solve(&sketch).expect_err("conflicting width");
+    sketch.constraints.insert(0, reference);
+    let shown = solve(&sketch).expect_err("still conflicting");
+    assert_eq!(
+        ferritecad_eval::SketchConflict::of(&plain),
+        ferritecad_eval::SketchConflict::of(&shown)
+    );
+}

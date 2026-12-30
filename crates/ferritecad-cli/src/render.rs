@@ -9,6 +9,37 @@ use ferritecad_document::{
 };
 use ferritecad_types::{ObjectId, Result};
 
+pub(crate) fn measurement_curves(
+    s: &ferritecad_document::Sketch,
+    id: ObjectId,
+    built: Option<&ferritecad_eval::RebuildResult>,
+) -> Option<Vec<ferritecad_document::SketchCurve>> {
+    if !s.constraints.iter().any(|c| c.rule.is_reference()) {
+        return None;
+    }
+    if let Some(view) = built.and_then(|b| b.sketch_presentation(id)) {
+        return Some(
+            view.curves()
+                .iter()
+                .map(|c| ferritecad_document::SketchCurve {
+                    id: c.id(),
+                    construction: c.is_construction(),
+                    projection: None,
+                    geometry: c.geometry().clone(),
+                })
+                .collect(),
+        );
+    }
+    if s.has_projections() {
+        return None;
+    }
+    Some(
+        ferritecad_eval::solve_sketch(s, id)
+            .ok()?
+            .map_or_else(|| s.curves.clone(), |(s, _)| s.curves),
+    )
+}
+
 pub fn inspect(document: &Document) -> Result<()> {
     let meta = document.meta();
 

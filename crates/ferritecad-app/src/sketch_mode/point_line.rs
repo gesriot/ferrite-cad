@@ -80,7 +80,9 @@ pub(super) struct Span {
 }
 
 pub(super) fn span(curves: &[SketchCurve], rule: &Rule) -> Option<Span> {
-    let Rule::PointLineDistance { point, line, .. } = *rule else {
+    let ferritecad_document::ReferenceDimension::PointLineDistance { point, line } =
+        rule.measurement()?
+    else {
         return None;
     };
     let p = position(curves, point)?;

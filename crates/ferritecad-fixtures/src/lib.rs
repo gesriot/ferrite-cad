@@ -740,6 +740,7 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::RemoveCurve { .. }
             | ferritecad_document::EditChange::SetConstruction { .. }
             | ferritecad_document::EditChange::SetCurveGeometry { .. }
+            | ferritecad_document::EditChange::SetReference { .. }
             | ferritecad_document::EditChange::RemoveConstraint { .. } => None,
         })
         .collect()

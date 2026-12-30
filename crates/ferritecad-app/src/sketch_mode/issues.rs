@@ -153,6 +153,15 @@ impl Draft {
                 }
             }
         }
+        if let Some(rule) = self
+            .proposals
+            .iter()
+            .filter(|c| !c.rule.is_reference())
+            .find_map(|c| c.rule.as_reference().ok())
+            && ui.button("Add as reference").clicked()
+        {
+            self.add_rule(rule, super::rules::Button::Distance);
+        }
         if let Some(id) = clicked {
             self.select(Some(Selection::Constraint(id)), false);
         }

@@ -97,7 +97,11 @@ fn reproduces(predicted: &Sketch, drawing: &Sketch) -> bool {
 /// Follow the final rules through both stored and newly drawn curves.
 fn connected_curves(drawing: &Sketch, starts: &[usize]) -> HashSet<StableEntityId> {
     let mut neighbours: HashMap<_, Vec<_>> = HashMap::new();
-    for constraint in &drawing.constraints {
+    for constraint in drawing
+        .constraints
+        .iter()
+        .filter(|c| !c.rule.is_reference())
+    {
         let mut curves = constraint
             .rule
             .curves()

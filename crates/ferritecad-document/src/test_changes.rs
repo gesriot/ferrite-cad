@@ -83,6 +83,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::RemoveCurve { .. }
             | crate::EditChange::SetConstruction { .. }
             | crate::EditChange::SetCurveGeometry { .. }
+            | crate::EditChange::SetReference { .. }
             | crate::EditChange::RemoveConstraint { .. } => None,
         })
         .collect()

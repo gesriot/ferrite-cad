@@ -400,6 +400,13 @@ fn change_json(change: &EditChange) -> Value {
                 "constraint":{"id":constraint.id,"rule":rule}
             })
         }
+        EditChange::SetReference {
+            sketch,
+            constraint,
+            reference,
+        } => {
+            json!({"kind":"set_reference","sketch":sketch,"constraint":constraint,"reference":reference})
+        }
         EditChange::RemoveConstraint { sketch, constraint } => json!({
             "kind":"remove_constraint", "sketch":sketch, "constraint":constraint,
         }),

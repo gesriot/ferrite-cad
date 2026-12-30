@@ -27,14 +27,51 @@ pub fn print_topology(args: DocumentArgs) -> Result<ExitCode> {
 }
 
 pub(crate) fn inspect_names(document: &Document) -> String {
+    let mut dimensions = String::new();
     let result = (|| {
         let mut kernel = OcctKernel::new()?;
         let built = rebuild_cold(document, &mut kernel, &OperationContext::default())?;
+        dimensions = reference_values(document, Some(&built))?;
         let text = report(&built, &mut kernel, true, &document.objects()?);
         built.release_all(&mut kernel);
         text
     })();
-    result.unwrap_or_else(|error| format!("topology names unavailable: {error}\n"))
+    if result.is_err() {
+        dimensions = reference_values(document, None).unwrap_or_default();
+    }
+    dimensions + &result.unwrap_or_else(|error| format!("topology names unavailable: {error}\n"))
+}
+
+fn reference_values(document: &Document, built: Option<&RebuildResult>) -> Result<String> {
+    use ferritecad_document::{ObjectPayload, SketchConstraintRule, SketchLabels, SketchUnits};
+    let mut text = String::new();
+    let units = SketchUnits::from(document.meta());
+    for object in document.objects()? {
+        let ObjectPayload::Sketch(sketch) = object.payload else {
+            continue;
+        };
+        if !sketch.constraints.iter().any(|c| c.rule.is_reference()) {
+            continue;
+        }
+        let curves = crate::render::measurement_curves(&sketch, object.id, built);
+        let labels = SketchLabels::new(&sketch, units);
+        for c in &sketch.constraints {
+            if let SketchConstraintRule::Reference { measurement } = c.rule {
+                let value = curves
+                    .as_deref()
+                    .and_then(|cs| {
+                        measurement
+                            .display_value(cs, units.length_unit(), units.angle_unit())
+                            .ok()
+                    })
+                    .map(|(value, unit)| format!("{value} {}", unit.symbol()))
+                    .unwrap_or_else(|| "unavailable".into());
+                writeln!(text, "  {} {} ({value})", c.id, labels.constraint(c.id))
+                    .expect("String write");
+            }
+        }
+    }
+    Ok(text)
 }
 
 /// Every feature's names in order, each with its derivation when `described`.
