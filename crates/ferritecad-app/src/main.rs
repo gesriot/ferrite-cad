@@ -3110,13 +3110,24 @@ impl ApplicationHandler<AppEvent> for App {
                     modifiers: self.modifiers,
                     claimed: response.consumed,
                 };
+                let keys = live.egui.clone();
                 match stroke.resolve(
                     &self.tabs,
-                    self.model_confirmation.is_some(),
+                    self.model_confirmation.is_some()
+                        || self.exports.pending().is_some()
+                        || self.creates.asking().is_some()
+                        || ribbon::keys::open(&keys),
+                    self.creates.sketch.viewport.active(),
                     self.can_open(),
                     self.can_leave_tab(),
                     &self.sessions,
                 ) {
+                    Some(Shortcut::Command(c)) => {
+                        if !event.repeat {
+                            ribbon::keys::send(&keys, c);
+                            self.input.request_redraw();
+                        }
+                    }
                     Some(Shortcut::Document(command)) => match command {
                         DocumentCommand::New => self.begin_new(),
                         DocumentCommand::Open => self.ask_for_a_document(),

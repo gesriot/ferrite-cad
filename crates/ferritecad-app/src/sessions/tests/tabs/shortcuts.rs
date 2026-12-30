@@ -39,6 +39,7 @@ fn press(
     stroke.resolve(
         &w.tabs,
         confirming,
+        w.creates.sketch.viewport.active(),
         crate::can_open(&w.creates, &w.sessions, &w.input, &Restores::default()),
         w.can_leave(),
         &w.sessions,
@@ -111,6 +112,8 @@ fn close_question_holds_the_camera_and_visibility_until_back() {
     for (text, code) in [
         ("f", KeyCode::KeyF),
         ("h", KeyCode::KeyH),
+        ("s", KeyCode::KeyS),
+        ("v", KeyCode::KeyV),
         ("1", KeyCode::Digit1),
     ] {
         view(&mut w, &snapshot, text, code, Mods::empty());
@@ -119,7 +122,7 @@ fn close_question_holds_the_camera_and_visibility_until_back() {
     }
     assert_eq!(chord(&w, "n", KeyCode::KeyN), None);
     assert!(w.back_from_form_close(id));
-    view(&mut w, &snapshot, "f", KeyCode::KeyF, Mods::empty());
+    view(&mut w, &snapshot, "f", KeyCode::KeyF, Mods::SHIFT);
     let framed = *w.input.camera();
     assert_ne!(framed, before);
     view(&mut w, &snapshot, "1", KeyCode::Digit1, Mods::empty());
@@ -127,7 +130,7 @@ fn close_question_holds_the_camera_and_visibility_until_back() {
     front.look_from(StandardView::Front);
     assert_ne!(framed, front);
     assert_eq!(*w.input.camera(), front);
-    view(&mut w, &snapshot, "h", KeyCode::KeyH, Mods::empty());
+    view(&mut w, &snapshot, "v", KeyCode::KeyV, Mods::empty());
     assert!(!w.scene.visibility.shows(0, &snapshot));
 }
 

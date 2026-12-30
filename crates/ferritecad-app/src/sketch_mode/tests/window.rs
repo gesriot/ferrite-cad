@@ -1127,3 +1127,33 @@ fn open_ends_link_frames_both_markers_without_editing_the_sketch() {
     assert!(text(&output).contains(&"Open ends · 0.001 mm".into()));
     assert_eq!(version(&w), before);
 }
+
+#[test]
+fn command_keys_choose_drawing_tools_even_from_the_view_tab() {
+    use crate::ribbon::keys;
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    start_new(&mut w, &mut ui);
+    ui.press(&mut w, "View", false);
+    for (c, tool) in [
+        ('l', Tool::Line),
+        ('r', Tool::Rectangle),
+        ('c', Tool::Circle),
+        ('a', Tool::ThreePointArc),
+        ('t', Tool::Trim),
+        ('o', Tool::Offset),
+    ] {
+        if c == 'o' && !ferritecad_eval::solver_available() {
+            continue;
+        }
+        keys::send(&ui.ctx, c);
+        ui.frame(&mut w, vec![]);
+        assert_eq!(draft(&w).tool, tool);
+    }
+    keys::send(&ui.ctx, 's');
+    ui.settle(&mut w);
+    ui.frame(&mut w, vec![egui::Event::Text("rect".into())]);
+    ui.key(&mut w, egui::Key::Enter);
+    assert_eq!(draft(&w).tool, Tool::Rectangle);
+}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! A command has the same name, help and refusal in every width of the window.
 mod icons;
+pub(crate) mod keys;
 mod window;
 pub(crate) use icons::Icon;
 pub(crate) use window::top;
@@ -46,6 +47,10 @@ impl Command {
             help,
             key,
         }
+    }
+
+    pub(crate) fn matches_key(self, c: char) -> bool {
+        self.key.len() == 1 && self.key.as_bytes()[0] as char == c.to_ascii_uppercase()
     }
 
     fn caption(self) -> &'static str {

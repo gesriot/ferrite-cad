@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use super::{Command, Group, Icon, Tile, strip};
+use super::{Command, Group, Icon, Tile, keys, strip};
 use crate::{
     commands::{Chosen, bar},
     workspace::View,
@@ -220,7 +220,7 @@ fn documents(ui: &mut Ui, strip: TabStrip<'_>) -> TabChoice {
     choice
 }
 
-fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
+fn views() -> &'static [Group<Command>] {
     use Icon::*;
     const GROUPS: &[Group<Command>] = &[
         Group(
@@ -286,9 +286,46 @@ fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
             ],
         ),
     ];
+    GROUPS
+}
+
+fn view_reason(c: Command, a: Activity<'_>) -> Option<&'static str> {
+    use Icon::*;
+    match c.icon {
+        Frame if !a.can_frame_selection => Some("Select geometry with a visible extent."),
+        Fit if !a.can_frame_scene => Some("Show geometry to frame."),
+        Hide if !a.can_hide => Some("Select a visible item."),
+        Isolate if !a.can_isolate => Some("Select one of two or more visible items."),
+        Show if !a.can_show_all => Some("Hide an item first."),
+        Restore if !a.can_undo_visibility => Some("Change visibility first."),
+        _ => None,
+    }
+}
+
+fn apply_view(c: Command, chosen: &mut Chosen) {
+    use Icon::*;
+    match c.icon {
+        Frame => chosen.frame = true,
+        Fit => chosen.frame_all = true,
+        Hide => chosen.hide = true,
+        Isolate => chosen.isolate = true,
+        Show => chosen.show_all = true,
+        Restore => chosen.undo_visibility = true,
+        Projection => chosen.projection = true,
+        _ => {
+            chosen.view = panel::VIEWS
+                .iter()
+                .find(|(_, name, _)| *name == c.name)
+                .map(|v| v.0)
+        }
+    }
+}
+
+fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
+    use Icon::*;
     strip(
         ui,
-        GROUPS,
+        views(),
         |mut c| {
             if c.icon == Projection {
                 c.name = "Orthographic";
@@ -296,15 +333,7 @@ fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
             c
         },
         |ui, c, tile| {
-            let reason = match c.icon {
-                Frame if !a.can_frame_selection => Some("Select geometry with a visible extent."),
-                Fit if !a.can_frame_scene => Some("Show geometry to frame."),
-                Hide if !a.can_hide => Some("Select a visible item."),
-                Isolate if !a.can_isolate => Some("Select one of two or more visible items."),
-                Show if !a.can_show_all => Some("Hide an item first."),
-                Restore if !a.can_undo_visibility => Some("Change visibility first."),
-                _ => None,
-            };
+            let reason = view_reason(c, a);
             let mut c = c;
             if c.icon == Projection {
                 c.name = if a.orthographic {
@@ -314,21 +343,7 @@ fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
                 };
             }
             if c.button(ui, tile, reason, false, None).clicked() {
-                match c.icon {
-                    Frame => chosen.frame = true,
-                    Fit => chosen.frame_all = true,
-                    Hide => chosen.hide = true,
-                    Isolate => chosen.isolate = true,
-                    Show => chosen.show_all = true,
-                    Restore => chosen.undo_visibility = true,
-                    Projection => chosen.projection = true,
-                    _ => {
-                        chosen.view = panel::VIEWS
-                            .iter()
-                            .find(|(_, name, _)| *name == c.name)
-                            .map(|v| v.0)
-                    }
-                }
+                apply_view(c, chosen);
                 if matches!(tile, Tile::Menu) {
                     ui.close();
                 }
@@ -476,6 +491,10 @@ pub(crate) fn top<'a>(
                 action.draw(ui, Tile::Menu, chosen);
             }
             ui.separator();
+            if ui.button("Keyboard shortcuts    ?").clicked() {
+                keys::send(ui.ctx(), '?');
+                ui.close();
+            }
             crate::start_page::file_menu(ui, view.sections.recent, a.can_open, chosen);
         });
         for action in &actions[..5] {
@@ -484,6 +503,77 @@ pub(crate) fn top<'a>(
         ui.separator();
         chosen.tab = documents(ui, view.sections.tabs);
     });
+    if !ui.is_enabled()
+        || view.sections.open_over_new.is_some()
+        || view.sections.replacing.is_some()
+    {
+        keys::dismiss(ui.ctx());
+    }
+    let editing = view.sections.sketch.viewport.active();
+    if keys::open(ui.ctx()) && !keys::searching(ui.ctx()) {
+        let binding = |c: Command| (c.key, c.name);
+        let mut file: Vec<_> = files(a).iter().map(|a| binding(a.command)).collect();
+        file.push(("Primary+W", "Close tab"));
+        keys::help(
+            ui.ctx(),
+            &[
+                (
+                    "Commands",
+                    vec![("S", "Find a command"), ("?", "Keyboard shortcuts")],
+                ),
+                (
+                    "Model",
+                    bar::tools().map(|tool| binding(tool.command())).collect(),
+                ),
+                ("Sketch", crate::sketch_mode::shortcuts().collect()),
+                (
+                    "View",
+                    views()
+                        .iter()
+                        .flat_map(|g| g.1)
+                        .copied()
+                        .map(binding)
+                        .collect(),
+                ),
+                ("File", file),
+            ],
+        );
+    }
+    let mut requested = None;
+    if !editing {
+        let context = bar::Context::new(
+            &view.scene,
+            view.sections.model.as_ref().map(|(_, nav)| &**nav),
+            view.sections.model_available,
+        );
+        if let Some(c) = keys::take(ui.ctx()) {
+            if let Some(tool) = bar::tools().find(|t| t.command().matches_key(c)) {
+                requested = context.launch(ui, tool);
+            }
+        } else if keys::searching(ui.ctx()) {
+            #[derive(Clone, Copy)]
+            enum Target {
+                Model(bar::Tool),
+                File(Action),
+                View(Command),
+            }
+            let model = bar::tools().map(|t| (Target::Model(t), t.command(), context.reason(t)));
+            let file = files(a)
+                .into_iter()
+                .map(|a| (Target::File(a), a.command, a.denied.map(str::to_owned)));
+            let view = views()
+                .iter()
+                .flat_map(|g| g.1)
+                .copied()
+                .map(|c| (Target::View(c), c, view_reason(c, a).map(str::to_owned)));
+            match keys::search(ui, model.chain(file).chain(view)) {
+                Some(Target::Model(tool)) => requested = context.launch(ui, tool),
+                Some(Target::File(action)) => (action.apply)(&mut chosen.window),
+                Some(Target::View(command)) => apply_view(command, chosen),
+                None => {}
+            }
+        }
+    }
     let key = egui::Id::new("command tab");
     let mut state = ui
         .ctx()
@@ -496,6 +586,9 @@ pub(crate) fn top<'a>(
         .active()
         .then_some(view.sections.forms_scope);
     let active = state.active(editing);
+    if editing.is_some() && (keys::searching(ui.ctx()) || keys::letter_pending(ui.ctx())) {
+        *active = Tab::Sketch;
+    }
     // In a wide window put the tab selector beside the groups, on the second
     // line. Leave the same viewport for an empty window and its first model.
     let wide = ui.available_width() >= 1380.;
@@ -504,7 +597,9 @@ pub(crate) fn top<'a>(
         egui::vec2(ui.available_width(), height),
         egui::Sense::hover(),
     );
-    view.scene.document?;
+    if view.scene.document.is_none() {
+        return requested;
+    }
     let tabs = if wide {
         let start = row.left_center() - egui::vec2(0., 9.);
         row.min.x += 210.;
@@ -542,12 +637,13 @@ pub(crate) fn top<'a>(
                 view.sections.model.as_ref().map(|(_, nav)| &**nav),
                 view.sections.model_available,
             )
-            .bar(ui);
+            .bar(ui)
+            .or(requested);
         }
         Tab::View => view_commands(ui, a, chosen),
         Tab::Inspect => inspect(ui, view, chosen, section),
     }
-    None
+    requested
 }
 
 #[cfg(test)]

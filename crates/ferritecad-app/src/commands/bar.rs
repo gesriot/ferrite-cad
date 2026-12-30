@@ -24,11 +24,11 @@ use crate::step_import::Next;
 macro_rules! tools {
     ($($group:literal => [$($tool:ident($name:expr, $icon:ident, $help:literal, $key:literal)),+ $(,)?]),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        enum Tool { $($($tool,)+)+ }
+        pub(crate) enum Tool { $($($tool,)+)+ }
         use Tool::*;
         const GROUPS: &[Group<Tool>] = &[$(Group($group, &[$($tool,)+]),)+];
         impl Tool {
-            fn command(self) -> Command {
+            pub(crate) fn command(self) -> Command {
                 match self { $($($tool => Command::new($name, Icon::$icon, $help, $key),)+)+ }
             }
             #[cfg(test)]
@@ -44,16 +44,16 @@ tools! {
         Plane("Plane…", Plane, "Create a reference plane for a sketch or feature.", ""),
     ],
     "Create" => [
-        Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", ""),
-        Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", ""),
-        Hole("Hole…", Hole, "Make holes at sketch points.", ""),
+        Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", "E"),
+        Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", "R"),
+        Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
         Helix(ModelEdit::Helix.label(), Helix, "Sweep a section along a helix.", ""),
     ],
     "Modify" => [
-        Fillet("Fillet…", Fillet, "Round edges on a body.", ""),
-        Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", ""),
+        Fillet("Fillet…", Fillet, "Round edges on a body.", "F"),
+        Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
         Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", ""),
         Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
         Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
@@ -64,11 +64,19 @@ tools! {
     ],
     "Bodies" => [
         Combine("Combine…", Combine, "Join, subtract or intersect bodies.", ""),
-        Move("Move…", Move, "Translate or rotate a body.", ""),
+        Move("Move…", Move, "Translate or rotate a body.", "M"),
         Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
         Split("Split…", Split, "Divide a body with a plane.", ""),
     ],
     "Data" => [Parameters("Parameters…", Parameters, "View and edit named parameters.", "")],
+}
+
+pub(crate) fn tools() -> impl Iterator<Item = Tool> {
+    GROUPS.iter().flat_map(|group| group.1.iter().copied())
+}
+
+pub(crate) fn has_key(c: char) -> bool {
+    tools().any(|tool| tool.command().matches_key(c))
 }
 
 /// The owner comes from the displayed definition, even for an older producer.
@@ -335,6 +343,22 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
             }
         }
+    }
+
+    pub(crate) fn reason(&self, tool: Tool) -> Option<String> {
+        if self.after_make_body(tool).is_some() {
+            None
+        } else {
+            self.resolve(tool).err()
+        }
+    }
+
+    pub(crate) fn launch(&self, ui: &egui::Ui, tool: Tool) -> Option<Press<'a>> {
+        if let Some(next) = self.after_make_body(tool) {
+            next.choose(ui, tool.command().name);
+            return None;
+        }
+        Some(Press(self.resolve(tool)))
     }
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {

@@ -11,6 +11,7 @@ use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shortcut {
     Document(DocumentCommand),
+    Command(char),
     View(Requested),
     Look(StandardView),
 }
@@ -28,6 +29,7 @@ impl Stroke<'_> {
         &self,
         tabs: &Tabs,
         confirming: bool,
+        sketch: bool,
         can_open: bool,
         can_leave: bool,
         sessions: &Sessions,
@@ -50,17 +52,34 @@ impl Stroke<'_> {
             };
             return enabled.then_some(Shortcut::Document(command));
         }
-        self.view()
+        self.plain(sketch)
     }
 
-    fn view(&self) -> Option<Shortcut> {
+    fn plain(&self, sketch: bool) -> Option<Shortcut> {
         let mods = self.modifiers;
         if self.claimed || mods.control_key() || mods.super_key() || mods.alt_key() {
             return None;
         }
         let key = match self.logical {
             Key::Named(winit::keyboard::NamedKey::Home) => self.logical.clone(),
-            _ => Key::Character(symbol(self.logical, self.physical)?.to_string().into()),
+            Key::Character(s) if s == "?" => return Some(Shortcut::Command('?')),
+            _ => {
+                let c = symbol(self.logical, self.physical)?;
+                if c == 'f' && mods.shift_key() {
+                    return Some(Shortcut::View(Requested::FrameSelection));
+                }
+                if !mods.shift_key()
+                    && (c == 's'
+                        || if sketch {
+                            super::sketch_mode::has_key(c)
+                        } else {
+                            super::commands::bar::has_key(c)
+                        })
+                {
+                    return Some(Shortcut::Command(c));
+                }
+                Key::Character(c.to_string().into())
+            }
         };
         requested(&key, false)
             .map(Shortcut::View)
@@ -108,14 +127,27 @@ fn position(physical: PhysicalKey) -> Option<char> {
     };
     Some(match code {
         KeyCode::KeyA => 'a',
+        KeyCode::KeyC => 'c',
+        KeyCode::KeyD => 'd',
+        KeyCode::KeyE => 'e',
         KeyCode::KeyF => 'f',
+
         KeyCode::KeyH => 'h',
         KeyCode::KeyI => 'i',
+        KeyCode::KeyL => 'l',
+        KeyCode::KeyM => 'm',
         KeyCode::KeyN => 'n',
+
         KeyCode::KeyO => 'o',
+        KeyCode::KeyR => 'r',
         KeyCode::KeyS => 's',
+        KeyCode::KeyT => 't',
+
         KeyCode::KeyU => 'u',
+        KeyCode::KeyV => 'v',
         KeyCode::KeyW => 'w',
+        KeyCode::KeyX => 'x',
+
         KeyCode::KeyY => 'y',
         KeyCode::KeyZ => 'z',
         KeyCode::Digit1 => '1',
