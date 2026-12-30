@@ -3888,6 +3888,13 @@ impl ApplicationHandler<AppEvent> for App {
                         // Opening the form replaces nothing; the question about
                         // unsaved changes is asked when the document is made.
                         self.step_frame();
+                        if let Some(picker) = self.creates.sketch.parameters.take_picker() {
+                            let dir = self.sessions.suggested_directory();
+                            let name = (picker.action == dialogs::Action::SaveCsv)
+                                .then(|| "sizes.csv".to_owned());
+                            self.ask_file(dialogs::Task::Sizes(picker), &dir, name);
+                            self.input.request_redraw();
+                        }
                         if self.creates.sketch.viewport.take_outline_picker() {
                             self.ask_file(dialogs::Task::Outline, std::path::Path::new(""), None);
                             self.input.request_redraw();

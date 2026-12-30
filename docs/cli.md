@@ -525,6 +525,7 @@ List and CSV export read stored data without a kernel.
 | `import sizes.csv [--active M4] -o family.fcad` | Replace the table. Keep the active name if present, otherwise use the first row. |
 | `csv -o sizes.csv [--semicolon]` | Write UTF-8 CSV with a header. Semicolon output uses decimal commas. |
 | `select M5 -o M5.fcad` | Rebuild one size as a single edit. |
+| `remove -o plain.fcad` | Remove the table, keeping the active expressions and feature states. |
 | `check` | Report each size, volume in mm³ and bounds in mm, or the failure. Exit 1 if any size failed. |
 | `export stl -o folder [--size M3 --size M4] [--cancel-file STOP]` | Write one file per selected row to an existing folder. Omit the selection for all rows. Formats are `stl`, `3mf`, `step` and `pdf`. |
 
@@ -537,10 +538,13 @@ M4;4,3 mm;
 M5;5,3 mm;10 mm
 ```
 
-Columns after Size are parameter names or `enabled:UUID` for a history
-feature. Use `true` or `false` for the latter. An empty field uses the
+Columns after Size are parameter names or unique tree names followed by
+` enabled`, such as `Boss1 enabled`. Use `enabled:UUID` when names coincide.
+This identifier form always works. Feature cells accept `true` and `false`.
+An empty field uses the
 original input. A comma-separated file can quote a decimal comma.
-Double quotes inside quoted fields. Repeated names and invalid cells refuse
+Double quotes inside quoted fields. A UTF-8 BOM and trailing blank rows are
+accepted. Repeated names and invalid cells refuse
 the whole import. Use `check` for geometry before exporting.
 
 An ordinary parameter edit writes the active row if the parameter has a
@@ -549,4 +553,6 @@ input. Use `set_sizes` with the `table` from `list --json` in an edit request
 to submit several changes together. The document owns the defaults.
 Export checks names such as `family-M3.stl` before writing. Creating the
 cancel file stops the batch at the next file boundary. Completed outputs stay
-in place. PDF uses the stored sheet or the default views.
+in place. A failed row is reported with its name and reason. The other rows
+continue and the command exits 1 if any failed. Existing files are refused
+before writing. PDF uses the stored sheet or the default views.

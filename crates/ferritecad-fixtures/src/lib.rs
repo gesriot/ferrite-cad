@@ -688,6 +688,7 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetExpressionText { .. }
             | ferritecad_document::EditChange::SetSplit { .. }
             | ferritecad_document::EditChange::SetSizes(_)
+            | ferritecad_document::EditChange::RemoveSizes { .. }
             | ferritecad_document::EditChange::SetDrawing(_)
             | ferritecad_document::EditChange::SetMaterial { .. }
             | ferritecad_document::EditChange::SetMotion { .. }

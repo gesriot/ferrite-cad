@@ -135,7 +135,7 @@ fn export_each_size_preflight_collisions_and_cancel_between_files() -> Result<()
     assert!(sizes::export(&path, &out, &[], Format::Stl, OcctKernel::new, &ctx).is_err());
     assert_eq!(fs::read_dir(&out)?.count(), 0);
     for f in [Format::Stl, Format::ThreeMf, Format::Step, Format::Pdf] {
-        let files = sizes::export(
+        let report = sizes::export(
             &path,
             &out,
             &["A/1".into(), "B".into()],
@@ -143,6 +143,8 @@ fn export_each_size_preflight_collisions_and_cancel_between_files() -> Result<()
             OcctKernel::new,
             &ctx,
         )?;
+        assert!(report.failures.is_empty(), "{report:?}");
+        let files = report.files;
         assert_eq!(files.len(), 2);
         let a = fs::read(&files[0])?;
         let b = fs::read(&files[1])?;
@@ -596,5 +598,132 @@ fn time_sixty_operation_housing() -> Result<()> {
         100. * (row / single - 1.)
     );
     assert!(row <= single * 1.1);
+    Ok(())
+}
+
+#[test]
+fn feature_columns_use_unique_tree_labels_or_stable_ids() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut doc = Document::create(dir.path().join("labels.fcad"))?;
+    let p = ferritecad_fixtures::result_sets::plate(&mut doc)?;
+    let mut objects = doc.objects()?;
+    let by_id = format!("Size,enabled:{}\nTall,TRUE\nShort,FALSE", p.base);
+    let table = SizeTable::from_csv(&by_id, &objects, None)?;
+    let csv = table.to_csv(&objects, false)?;
+    assert_eq!(csv, "Size,Base enabled\r\nTall,true\r\nShort,false\r\n");
+    let mut other = objects
+        .iter()
+        .find(|o| o.id == p.base)
+        .expect("Base")
+        .clone();
+    other.id = ObjectId::new();
+    objects.push(other);
+    let err = SizeTable::from_csv(&csv, &objects, None).expect_err("ambiguous");
+    assert!(err.to_string().contains("row 1, column 2"));
+    assert!(
+        table
+            .to_csv(&objects, false)?
+            .contains(&format!("enabled:{}", p.base))
+    );
+    assert_eq!(
+        SizeTable::from_csv(&by_id, &objects, None)?.columns,
+        [p.base]
+    );
+    objects.pop();
+    objects
+        .iter_mut()
+        .find(|o| o.id == p.base)
+        .expect("base")
+        .name = Some("Boss; \"left\", 1".into());
+    for sep in [false, true] {
+        let out = table.to_csv(&objects, sep)?;
+        assert_eq!(SizeTable::from_csv(&out, &objects, None)?.columns, [p.base]);
+    }
+    Ok(())
+}
+
+#[test]
+fn export_continues_after_broken_size_and_replaces_only_reviewed_files() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("private.fcad");
+    let mut doc = plate(&path)?;
+    install(&mut doc, "Size,depth\nSlim,5\nBroken,-1\nTall,15")?;
+    doc.close()?;
+    let out = dir.path();
+    let alias = out.join("Plate.fcad");
+    let plan = || sizes::ExportPlan::read(&path, &alias, out, &[], Format::Stl);
+    let first = out.join("Plate-Slim.stl");
+    let last = out.join("Plate-Tall.stl");
+    fs::write(&first, "first")?;
+    let reviewed = plan()?;
+    assert_eq!(
+        reviewed
+            .outputs()
+            .iter()
+            .map(|o| o.exists)
+            .collect::<Vec<_>>(),
+        [true, false, false]
+    );
+    fs::write(&last, "late")?;
+    let run = |p: &sizes::ExportPlan| {
+        p.run(
+            &path,
+            ferritecad_jobs::Existing::Replace,
+            OcctKernel::new,
+            &OperationContext::default(),
+        )
+    };
+    assert!(run(&reviewed).is_err());
+    assert_eq!(fs::read(&first)?, b"first");
+    assert_eq!(fs::read(&last)?, b"late");
+    let report = run(&plan()?)?;
+    assert_eq!(report.files, [first.clone(), last.clone()]);
+    assert!(fs::read(first)?.len() > 84 && fs::read(last)?.len() > 84);
+    assert_eq!(report.failures.len(), 1);
+    assert_eq!(report.failures[0].0, "Broken");
+    assert!(!report.failures[0].1.contains("Broken"));
+    assert!(report.failures[0].1.to_lowercase().contains("extrud"));
+    assert!(!out.join("Plate-Broken.stl").exists());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn export_reports_a_read_only_folder_without_leaving_partial_files() -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("block.fcad");
+    let mut doc = plate(&path)?;
+    install(&mut doc, "Size,depth\nSmall,5\nLarge,8")?;
+    doc.close()?;
+    let out = dir.path().join("read-only");
+    fs::DirBuilder::new().mode(0o555).create(&out)?;
+    // A privileged test runner can write through directory mode bits.
+    if fs::write(out.join("probe"), []).is_ok() {
+        return Ok(());
+    }
+    let report = sizes::export(
+        &path,
+        &out,
+        &[],
+        Format::Stl,
+        OcctKernel::new,
+        &OperationContext::default(),
+    )?;
+    assert!(report.files.is_empty());
+    assert_eq!(report.failures.len(), 2);
+    assert!(
+        report
+            .failures
+            .iter()
+            .all(|(_, reason)| reason.contains("Cannot write") && !reason.contains(".partial"))
+    );
+    assert_eq!(fs::read_dir(&out)?.count(), 0);
     Ok(())
 }

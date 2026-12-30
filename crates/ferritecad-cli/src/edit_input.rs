@@ -22,6 +22,9 @@ pub(super) enum Change {
         extent: BossEnd,
         reversed: bool,
     },
+    RemoveSizes {
+        object: ObjectId,
+    },
     SetSizes {
         table: Box<ferritecad_document::SizeTable>,
     },
@@ -421,6 +424,7 @@ impl Change {
                     )?,
                 );
             }
+            Self::RemoveSizes { object } => EditChange::RemoveSizes { object },
             Self::SetSizes { table } => EditChange::SetSizes(table),
             Self::SetDrawing { sheet } => EditChange::SetDrawing(sheet),
             Self::SetMaterial { object, material } => EditChange::SetMaterial { object, material },

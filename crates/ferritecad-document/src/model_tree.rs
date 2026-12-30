@@ -10,6 +10,13 @@ use std::sync::Arc;
 use crate::{Dependency, DependencyRole, ObjectPayload, ObjectRecord, SolidOperation};
 
 impl ObjectPayload {
+    /// Tree label before duplicate names receive presentation-only suffixes.
+    pub(crate) fn tree_label(&self, name: Option<&str>) -> String {
+        name.filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| self.display_kind())
+            .replace(['\n', '\r'], " ")
+    }
+
     /// Operation name for people, including the subtractive case of Extrude.
     pub fn display_kind(&self) -> &'static str {
         match self {
@@ -88,10 +95,7 @@ impl ObjectLabels {
                 }
                 continue;
             }
-            let label = name
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| payload.display_kind())
-                .replace(['\n', '\r'], " ");
+            let label = payload.tree_label(name);
             groups.entry(label).or_default().push(id);
         }
         let mut names = BTreeMap::new();

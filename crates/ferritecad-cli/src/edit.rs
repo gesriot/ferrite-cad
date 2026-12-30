@@ -102,6 +102,7 @@ fn result(args: &EditArgs) -> Result<Completed> {
         use ferritecad_document::EditChange;
         match change {
             EditChange::SetSizes(t) => table = Some(t),
+            EditChange::RemoveSizes { .. } => table = None,
             EditChange::SetParameter { object, .. } | EditChange::SetSuppressed { object, .. } => {
                 if let Some(t) = table.filter(|t| t.column(*object).is_some()) {
                     issues.edited_size = Some(t.active.clone());
