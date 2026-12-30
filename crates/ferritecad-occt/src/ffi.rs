@@ -223,13 +223,29 @@ struct RawPattern {
     translations: *const [f64; 3],
     missing: *mut usize,
     entry_face: u64,
+    columns: u32,
+    row_step: [f64; 3],
+    centres: u32,
 }
 
 impl From<ferritecad_kernel::PatternLayout> for RawPattern {
     fn from(layout: ferritecad_kernel::PatternLayout) -> Self {
         use ferritecad_kernel::PatternLayout::*;
         use ferritecad_types::Point3;
+        let mut width = 0;
+        let mut offset = [0.; 3];
         let (kind, count, o, d, step) = match layout {
+            Grid {
+                direction,
+                pitch,
+                columns,
+                count,
+                row_step,
+            } => {
+                width = columns.into();
+                offset = [row_step.x, row_step.y, row_step.z];
+                (0, count, Point3::ORIGIN, direction, pitch)
+            }
             Linear {
                 count,
                 direction,
@@ -259,6 +275,9 @@ impl From<ferritecad_kernel::PatternLayout> for RawPattern {
             translations: std::ptr::null(),
             missing: std::ptr::null_mut(),
             entry_face: 0,
+            columns: width,
+            row_step: offset,
+            centres: 0,
         }
     }
 }
@@ -1785,16 +1804,26 @@ impl Session {
             .collect::<Result<Vec<_>>>()?;
         let mut missing = 0;
         // Both buffers live until the synchronous boolean has returned.
-        let layout = RawPattern {
-            kind: 3,
-            count: translations.len() as u32 + 1,
-            origin: [0.; 3],
-            direction: [0., 0., 1.],
-            step: 1.,
-            translations: translations.as_ptr(),
-            missing: &mut missing,
-            entry_face,
-        };
+        let mut layout = request
+            .pattern
+            .map(|(_, p)| RawPattern::from(p))
+            .unwrap_or(RawPattern {
+                kind: 3,
+                count: 2,
+                origin: [0.; 3],
+                direction: [0., 0., 1.],
+                step: 1.,
+                translations: std::ptr::null(),
+                missing: std::ptr::null_mut(),
+                entry_face: 0,
+                columns: 0,
+                row_step: [0.; 3],
+                centres: 0,
+            });
+        layout.translations = translations.as_ptr();
+        layout.missing = &mut missing;
+        layout.entry_face = entry_face;
+        layout.centres = translations.len() as u32;
         let result = self.combine(
             ferritecad_kernel::BooleanKind::Cut,
             target,
@@ -1804,7 +1833,13 @@ impl Session {
             cancel,
         );
         if missing != 0 {
-            let id = request.centres[missing - 1].0;
+            let id = request.centres[(missing - 1) % request.centres.len()].0;
+            if request.pattern.is_some() {
+                let copy = (missing - 1) / request.centres.len() + 1;
+                return Err(CadError::kernel(format!(
+                    "instance {copy} of hole at point {id} leaves no face in the result"
+                )));
+            }
             return Err(CadError::kernel(format!(
                 "hole at point {id} leaves no face in the result"
             )));

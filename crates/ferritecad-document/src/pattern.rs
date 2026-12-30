@@ -35,6 +35,16 @@ pub enum PatternPlane {
     Datum { object: ObjectId },
 }
 
+/// Independent row offset in a two-direction linear pattern.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatternRows {
+    pub direction: Vec3,
+    pub reversed: bool,
+    pub count: Expression,
+    pub spacing_mm: Expression,
+}
+
 /// Placement of copies after instance zero. Count includes the original.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -44,6 +54,8 @@ pub enum PatternTransform {
         reversed: bool,
         count: Expression,
         spacing_mm: Expression,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second: Option<Box<PatternRows>>,
     },
     Circular {
         axis: PatternAxis,
@@ -106,8 +118,20 @@ impl Pattern {
             _ => None,
         }
     }
-    /// Number of instances, including the source.
+    pub fn rows(&self) -> Option<&PatternRows> {
+        match &self.transform {
+            PatternTransform::Linear { second, .. } => second.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Total number of placements, including the original.
     pub fn count(&self) -> f64 {
+        self.columns() * self.rows().map_or(1., |r| r.count.value())
+    }
+
+    /// Number along the first direction.
+    pub fn columns(&self) -> f64 {
         match &self.transform {
             PatternTransform::Linear { count, .. } | PatternTransform::Circular { count, .. } => {
                 count.value()
@@ -135,7 +159,21 @@ impl Pattern {
         Ok(())
     }
     pub(crate) fn dimensions(&self) -> Result<()> {
-        let n = self.count();
+        let n = self.columns();
+        if let Some(rows) = self.rows() {
+            let m = rows.count.value();
+            if !(2.0..=1000.0).contains(&m) || m.fract() != 0. || n * m > 1000. {
+                return Err(CadError::input(
+                    "use at least two rows and at most 1000 instances in total",
+                ));
+            }
+            if !(rows.spacing_mm.value() > 0. && rows.spacing_mm.value().is_finite()) {
+                return Err(CadError::input(
+                    "second spacing must be positive and finite",
+                ));
+            }
+            rows.direction.normalized()?;
+        }
         if !(2.0..=1000.0).contains(&n) || n.fract() != 0. {
             return Err(CadError::input(
                 "pattern count must be an integer from 2 to 1000",
@@ -163,34 +201,8 @@ impl Pattern {
         &self,
         get: impl Fn(ObjectId) -> Option<&'a ObjectPayload>,
     ) -> Result<()> {
-        let mut earlier = BTreeSet::new();
-        let mut next = Some(self.previous);
-        while let Some(id) = next {
-            if !earlier.insert(id) {
-                break;
-            }
-            next = get(id).and_then(ObjectPayload::previous_feature);
-        }
         for id in self.features() {
-            let op = match get(*id) {
-                Some(ObjectPayload::Extrude(e)) => e.operation,
-                Some(ObjectPayload::Revolve(r)) => r.operation,
-                _ => {
-                    return Err(CadError::input(format!(
-                        "pattern source {id} must be an Extrude or Revolve"
-                    )));
-                }
-            };
-            if op == SolidOperation::NewBody {
-                return Err(CadError::input(format!(
-                    "pattern source {id} cannot use NewBody"
-                )));
-            }
-            if !earlier.contains(id) {
-                return Err(CadError::input(format!(
-                    "pattern source {id} must precede the pattern in the same Body"
-                )));
-            }
+            Self::check_source(self.previous, *id, &get)?;
         }
         if let PatternTransform::Mirror {
             plane: PatternPlane::Datum { object },
@@ -202,6 +214,48 @@ impl Pattern {
             )));
         }
         Ok(())
+    }
+
+    /// Share the document's tool and history checks with the source picker.
+    pub fn check_source<'a>(
+        previous: ObjectId,
+        id: ObjectId,
+        get: impl Fn(ObjectId) -> Option<&'a ObjectPayload>,
+    ) -> Result<()> {
+        let mut earlier = BTreeSet::new();
+        let mut next = Some(previous);
+        let op = match get(id) {
+            Some(ObjectPayload::Extrude(e)) => e.operation,
+            Some(ObjectPayload::Revolve(r)) => r.operation,
+            Some(ObjectPayload::Hole(_)) => SolidOperation::Cut,
+            Some(ObjectPayload::Fillet(_) | ObjectPayload::Chamfer(_)) => {
+                return Err(CadError::input(
+                    "Fillet and Chamfer need result edges. Repeat the Hole first, then select the copied rims.",
+                ));
+            }
+            _ => {
+                return Err(CadError::input(format!(
+                    "pattern source {id} must be an Extrude, Revolve or Hole"
+                )));
+            }
+        };
+        if op == SolidOperation::NewBody {
+            return Err(CadError::input(format!(
+                "pattern source {id} cannot use NewBody"
+            )));
+        }
+        while let Some(step) = next {
+            if step == id {
+                return Ok(());
+            }
+            if !earlier.insert(step) {
+                break;
+            }
+            next = get(step).and_then(ObjectPayload::previous_feature);
+        }
+        Err(CadError::input(format!(
+            "pattern source {id} must precede the pattern in the same Body"
+        )))
     }
     pub(crate) fn replace_geometry(&mut self, geometry: PatternGeometry) -> Result<()> {
         match (&mut self.transform, geometry) {

@@ -784,6 +784,8 @@ pub enum SketchConstraintRule {
         point: SketchPointRef,
         segment: SketchSegmentRef,
     },
+    /// Build dependent instances in the solved sketch plane.
+    Pattern { pattern: crate::SketchPattern },
 }
 
 impl SketchConstraintRule {
@@ -797,6 +799,7 @@ impl SketchConstraintRule {
         match *self {
             Self::RadiusDifference { .. }
             | Self::Radius { .. }
+            | Self::Pattern { .. }
             | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
             Self::Tangent(
                 SketchTangency::Ends { a, b }
@@ -832,7 +835,7 @@ impl SketchConstraintRule {
         match *self {
             Self::Radius { curve, .. } => curve == circle,
             // Neither radius is fixed by a difference alone.
-            Self::RadiusDifference { .. } => false,
+            Self::Pattern { .. } | Self::RadiusDifference { .. } => false,
             Self::PointOnCurve { .. }
             | Self::PointLineDistance { .. }
             | Self::Coincident { .. }
@@ -863,6 +866,7 @@ impl SketchConstraintRule {
             Self::RadiusDifference { source, copy, .. } => vec![source, copy],
             Self::PointLineDistance { line, .. } => vec![line],
             Self::Radius { curve, .. } | Self::PointOnCurve { curve, .. } => vec![curve],
+            Self::Pattern { ref pattern } => pattern.sources().to_vec(),
             Self::Tangent(SketchTangency::Curves { curve_a, curve_b }) => vec![curve_a, curve_b],
             _ => Vec::new(),
         }
@@ -884,6 +888,7 @@ impl SketchConstraintRule {
 
     fn validate_values(&self) -> Result<()> {
         match self {
+            Self::Pattern { pattern } => pattern.validate()?,
             Self::Fixed { x, y, .. } => {
                 normalize_f64(x.value())?;
                 normalize_f64(y.value())?;

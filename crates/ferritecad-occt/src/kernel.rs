@@ -467,6 +467,7 @@ impl OcctKernel {
 /// Keep section identity across the transform even after releasing the temporary solid.
 #[derive(Debug)]
 struct HoleTool {
+    source: Option<ferritecad_types::ObjectId>,
     entry_face: u64,
     points: Vec<ferritecad_types::StableEntityId>,
     sections: BTreeMap<u64, std::collections::BTreeSet<ferritecad_kernel::HoleSection>>,
@@ -495,6 +496,7 @@ impl HoleTool {
         }
         // Edges and vertices inherit the sections of all incident faces.
         let mut result = Self {
+            source: request.pattern.map(|(source, _)| source),
             entry_face: faces
                 .iter()
                 .find_map(|(&face, &role)| {
@@ -715,8 +717,14 @@ impl GeometryKernel for OcctKernel {
         }
         let shape = ShapeHandle::new(self.session_id, raw);
         self.holes.insert(shape, history);
-        self.naming_operations
-            .insert(shape, ferritecad_kernel::NamingOperation::Hole);
+        self.naming_operations.insert(
+            shape,
+            if request.pattern.is_some() {
+                ferritecad_kernel::NamingOperation::Pattern
+            } else {
+                ferritecad_kernel::NamingOperation::Hole
+            },
+        );
         Ok(OperationResult {
             shape,
             removed_volume,
@@ -759,9 +767,10 @@ impl GeometryKernel for OcctKernel {
                 && let Some(tool) = self.holes.get(&shape)
             {
                 if row[3] != 3 {
+                    let slot = (row[2] >> 8) as usize - 1;
                     let point = *tool
                         .points
-                        .get((row[2] >> 8) as usize - 1)
+                        .get(slot % tool.points.len())
                         .ok_or_else(|| CadError::kernel("unknown hole point"))?;
                     let sections = tool
                         .sections
@@ -770,7 +779,15 @@ impl GeometryKernel for OcctKernel {
                     let output = SubShapeHandle::new(shape, naming_kind(row[5])?, row[4]);
                     for &section in sections {
                         history.relations.insert((
-                            NamingInput::Hole { point, section },
+                            match tool.source {
+                                Some(source) => NamingInput::HoleInstance {
+                                    source,
+                                    point,
+                                    section,
+                                    index: (slot / tool.points.len() + 1) as u16,
+                                },
+                                None => NamingInput::Hole { point, section },
+                            },
                             NamingRelation::Generated,
                             Some(output),
                         ));

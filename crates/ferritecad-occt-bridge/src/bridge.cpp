@@ -2631,9 +2631,13 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
       }
     } else {
       inputs.push_back(tool_found->second.shape);
-      if (pattern->count < 2 || pattern->count > (pattern->kind == 3 ? 1001u : 1000u) ||
-          pattern->kind > 3 ||
-          (pattern->kind == 3 && (!pattern->translations || !pattern->missing || kind != 0)) ||
+      const auto centres = pattern->centres;
+      const auto columns = pattern->columns;
+      if (pattern->count < 2 || pattern->count > 1000u ||
+          pattern->kind > 3 || (pattern->kind == 3 && (!centres || pattern->count != 2)) ||
+          (centres && (!pattern->translations || !pattern->missing || kind != 0)) ||
+          (columns && (columns < 2 || pattern->count % columns != 0 ||
+                       pattern->kind != 0 || !finite3(pattern->row_step))) ||
           (pattern->kind == 2 && pattern->count != 2) ||
           !finite3(pattern->origin) || !finite3(pattern->direction) ||
           !std::isfinite(pattern->step) || (pattern->kind != 2 && pattern->step == 0)) {
@@ -2645,26 +2649,42 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
       const gp_Pnt origin(p[0], p[1], p[2]);
       const gp_Dir dir(v[0], v[1], v[2]);
       naming_inventory(tool_found->second);
-      copies.resize(pattern->count - 1);
-      for (size_t k = 1; k < pattern->count; ++k) {
+      const size_t group = centres ? centres : 1;
+      const size_t total = group * (pattern->count - 1);
+      if (total > 1000) {
+        write_error(out_error, "a pattern may place at most 1000 drill tools per source");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      copies.resize(total);
+      for (size_t i = 0; i < total; ++i) {
+        const size_t k = i / group + 1;
         if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
         gp_Trsf move;
         switch (pattern->kind) {
-        case 0: move.SetTranslation(gp_Vec(dir) * (k * pattern->step)); break;
+        case 0: {
+          const auto &r = pattern->row_step;
+          const size_t col = columns ? k % columns : k;
+          const size_t row = columns ? k / columns : 0;
+          move.SetTranslation(gp_Vec(dir) * (col * pattern->step) +
+                              gp_Vec(r[0], r[1], r[2]) * row);
+          break;
+        }
         case 1: move.SetRotation(gp_Ax1(origin, dir), k * pattern->step); break;
         case 2: move.SetMirror(gp_Ax2(origin, dir)); break;
-        case 3: {
-          const auto &d = pattern->translations[k - 1];
+        case 3: break;
+        }
+        if (centres) {
+          const auto &d = pattern->translations[i % group];
           if (!finite3(d)) {
             write_error(out_error, "non-finite hole translation");
             return FC_OCCT_INVALID_INPUT;
           }
-          move.SetTranslation(gp_Vec(d[0], d[1], d[2]));
-          break;
-        }
+          gp_Trsf point;
+          point.SetTranslation(gp_Vec(d[0], d[1], d[2]));
+          move.Multiply(point);
         }
         BRepBuilderAPI_Transform transform(tool_found->second.shape, move, true);
-        auto &copy = copies[k - 1];
+        auto &copy = copies[i];
         copy.replace_shape(transform.Shape());
         tools.Append(copy.shape);
         // Preserve source slots through the transform, including reversed mirror faces.
@@ -2755,12 +2775,12 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
         const auto *row = &record.naming_history[i];
         // A tool pointing away can imprint just its entry disk on the stock.
         // Even then roundoff can make the volume difference slightly positive.
-        if (pattern->kind == 3 && row[1] == pattern->entry_face) continue;
+        if (pattern->centres && row[1] == pattern->entry_face) continue;
         if (row[3] != 3 && row[5] == 0 && (row[2] & 255) == 0) absent.erase(row[2] >> 8);
       }
       if (!absent.empty()) {
         std::ostringstream message;
-        if (pattern->kind == 3) *pattern->missing = *absent.begin();
+        if (pattern->centres) *pattern->missing = *absent.begin();
         message << (absent.size() == 1 ? "instance " : "instances ");
         size_t left = absent.size();
         for (auto k : absent) {

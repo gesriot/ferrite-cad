@@ -11,6 +11,7 @@ use ferritecad_types::{CanonicalHasher, ErrorKind, Vec3};
 /// so only a pattern cache miss has to reconstruct it, against the original supports.
 pub(super) enum Tool {
     Pending(SweepRequest),
+    Hole(ferritecad_kernel::HoleRequest),
     Built(FeatureNaming),
 }
 
@@ -18,7 +19,7 @@ impl Tool {
     pub(super) fn shape(&self) -> Option<ShapeHandle> {
         match self {
             Self::Built(names) => names.shape(),
-            Self::Pending(_) => None,
+            Self::Pending(_) | Self::Hole(_) => None,
         }
     }
 }
@@ -76,14 +77,37 @@ pub(super) fn resolve(
                 .f64(direction.x)?
                 .f64(direction.y)?
                 .f64(direction.z)?;
-            PatternLayout::Linear {
-                direction,
-                count,
-                pitch: if *reversed {
-                    -spacing_mm.value()
-                } else {
-                    spacing_mm.value()
-                },
+            let pitch = if *reversed {
+                -spacing_mm.value()
+            } else {
+                spacing_mm.value()
+            };
+            if let Some(rows) = p.rows() {
+                let v = rows.direction.normalized()?;
+                if direction.cross(v)?.length() < 1e-12 {
+                    return Err(CadError::input("choose two nonparallel pattern directions"));
+                }
+                let step = rows.spacing_mm.value() * if rows.reversed { -1. } else { 1. };
+                let row_step = Vec3::new(v.x * step, v.y * step, v.z * step)?;
+                let columns = p.columns() as u16;
+                h.str("rows")
+                    .u64(columns.into())
+                    .f64(row_step.x)?
+                    .f64(row_step.y)?
+                    .f64(row_step.z)?;
+                PatternLayout::Grid {
+                    direction,
+                    pitch,
+                    columns,
+                    count,
+                    row_step,
+                }
+            } else {
+                PatternLayout::Linear {
+                    direction,
+                    count,
+                    pitch,
+                }
             }
         }
         PatternTransform::Circular {
@@ -156,6 +180,21 @@ pub(super) fn apply(
         let (kind, tool) = if let Some(source) = source {
             let (_, kind, tool) = &tools[&source];
             let names = match tool {
+                Tool::Hole(seed) => {
+                    let mut request = seed.clone();
+                    request.target = target.shape().expect("named target");
+                    request.pattern = Some((source, layout));
+                    let result = kernel.hole(&request, context)?;
+                    state.owned.push(result.shape);
+                    context.check_cancelled()?;
+                    running = Some(state.topology.name_operation(
+                        id,
+                        result.shape,
+                        &[target],
+                        kernel,
+                    )?);
+                    continue;
+                }
                 Tool::Built(names) => names,
                 Tool::Pending(request) => {
                     let result = request.clone().build(kernel, context, true)?;

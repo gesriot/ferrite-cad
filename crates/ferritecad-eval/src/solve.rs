@@ -106,6 +106,10 @@ pub fn solve_cancellable(
     }
 
     let translation = Translation::read_at(sketch, tolerance, units)?;
+    if translation.constraint_ref.is_empty() {
+        // Pattern placements need only the defining strokes.
+        return Ok(None);
+    }
     let outcome =
         solver::solve(translation.stated()).map_err(|error| translation.refusal(&error))?;
     // A diagnosed conflict must keep its list of named rules. Only a
@@ -731,6 +735,12 @@ impl Translation {
 
         for (index, constraint) in sketch.constraints.iter().enumerate() {
             let id = solver::ConstraintId(index as u64);
+            if matches!(
+                constraint.rule,
+                ferritecad_document::SketchConstraintRule::Pattern { .. }
+            ) {
+                continue;
+            }
             let stated = translation.constraint(constraint)?;
             translation.constraint_ref.insert(id, constraint.id);
             translation.stated.add_constraint(id, stated);
@@ -789,7 +799,13 @@ impl Translation {
     }
 
     fn pin(&mut self, rule: solver::Constraint) {
-        let id = solver::ConstraintId((self.constraint_ref.len() + self.pins.len()) as u64);
+        // The indices of dependent patterns leave gaps in the equation IDs.
+        let first = self
+            .constraint_ref
+            .keys()
+            .next_back()
+            .map_or(0, |id| id.0 + 1);
+        let id = solver::ConstraintId(first + self.pins.len() as u64);
         self.pins.insert(id);
         self.stated.add_constraint(id, rule);
     }

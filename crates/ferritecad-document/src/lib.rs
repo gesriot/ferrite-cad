@@ -41,7 +41,9 @@ mod document;
 mod edit;
 mod expression_edit;
 mod sketch_labels;
+mod sketch_pattern;
 mod sketch_profile;
+pub use sketch_pattern::{ExpandedSketch, PatternCopies, SketchPattern};
 pub use sketch_profile::SketchProfile;
 mod sketch_units;
 pub use expression_edit::{EditChange, ExpressionSlot, ExpressionSlotValue, FeatureAddition};
@@ -69,8 +71,8 @@ mod hole;
 pub use hole::{Hole, HoleExtent, HoleHead, HoleTip};
 mod pattern;
 pub use pattern::{
-    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternSource,
-    PatternTransform,
+    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternRows,
+    PatternSource, PatternTransform,
 };
 mod model;
 mod model_tree;
