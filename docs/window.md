@@ -115,9 +115,9 @@ edges go together. **Cancel** keeps the previous source. Use
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
-the parameter table from the **Model** tab. [Delete and move faces](direct-edits.md)
-are in **Modify**, Combine, [Move and Copy](move-bodies.md) and
-[Split](split-bodies.md) in **Bodies**.
+the parameter table from the **Model** tab. Combine, [Move and Copy](move-bodies.md) and
+[Split](split-bodies.md) are in **Bodies**, [Move and delete faces](direct-edits.md)
+in **Faces**.
 
 Select the input first or choose the command first. Without a suitable
 selection the form says what to click, and matching geometry lights up under

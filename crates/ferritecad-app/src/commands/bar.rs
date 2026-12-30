@@ -61,8 +61,6 @@ tools! {
         Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
         Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", ""),
         Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
-        MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
-        DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
         Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
     ],
     "Repeat" => [
@@ -74,6 +72,10 @@ tools! {
         Move("Move…", Move, "Translate or rotate a body.", "M"),
         Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
         Split("Split…", Split, "Divide a body with a plane.", ""),
+    ],
+    "Faces" => [
+        MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
+        DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
     ],
     "Data" => [Parameters("Parameters…", Parameters, "View and edit named parameters.", "")],
     // Last, so a narrow window drops the names of these self-evident icons first.
