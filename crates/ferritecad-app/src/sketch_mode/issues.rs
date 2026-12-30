@@ -19,10 +19,10 @@ pub(super) struct Diagnosis {
 }
 
 impl Diagnosis {
-    pub(super) fn from_error(error: &CadError) -> Option<Self> {
+    pub(super) fn from_error(error: &CadError, message: &str) -> Option<Self> {
         Some(Self {
             facts: SketchConflict::of(error)?.clone(),
-            message: error.to_string(),
+            message: message.to_owned(),
         })
     }
 }
@@ -68,9 +68,14 @@ impl Draft {
     }
 
     pub(super) fn refused(&mut self, error: CadError) {
+        let message = self.units.error(&error);
+        self.refused_with_message(error, message);
+    }
+
+    pub(super) fn refused_with_message(&mut self, error: CadError, message: String) {
         self.clear_message();
-        self.message = error.to_string();
-        if let Some(conflict) = Diagnosis::from_error(&error) {
+        self.message = message;
+        if let Some(conflict) = Diagnosis::from_error(&error, &self.message) {
             // Distance can propose both Parallel and a dimension. Preview each
             // rejected rule without putting its ID in the drawing or its history.
             self.proposals = conflict

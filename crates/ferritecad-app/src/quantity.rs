@@ -175,10 +175,6 @@ pub(crate) fn source(input: &str, unit: Unit) -> String {
     }
 }
 
-pub(crate) fn refusal(reason: &str, _: SketchUnits) -> &str {
-    reason
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
