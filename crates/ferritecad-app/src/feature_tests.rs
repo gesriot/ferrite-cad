@@ -81,6 +81,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
@@ -176,6 +177,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
@@ -257,6 +259,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
@@ -338,6 +341,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
@@ -408,6 +412,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }

@@ -85,7 +85,7 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 22] = [
+const NOTHING: [&str; 23] = [
     "",
     "",
     "",
@@ -95,6 +95,7 @@ const NOTHING: [&str; 22] = [
     "",
     "",
     "",
+    "Select a sketch with a non-construction point.",
     "Select a sketch with a non-construction point.",
     SOLID,
     SOLID,
@@ -109,15 +110,15 @@ const NOTHING: [&str; 22] = [
     SOLID,
     "",
 ];
-const BODY: [&str; 22] = [
-    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "",
-    "", "", "", "", "", "", "", "",
+const BODY: [&str; 23] = [
+    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "",
+    "", "", "", "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 22] = [
-    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID,
-    SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
+const EMPTY: [&str; 23] = [
+    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
+    SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 22] = [
+const LABELS: [&str; 23] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -127,6 +128,7 @@ const LABELS: [&str; 22] = [
     "Sweep…",
     "Helix…",
     "Rib…",
+    "Boss…",
     "Hole…",
     "Fillet…",
     "Chamfer…",
@@ -197,10 +199,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 22],
+            [EDITING; 23],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 22]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 22]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 23]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 23]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -339,10 +341,10 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 22]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 23]) {
     let tools = [
-        NewSketch, Sketch, Plane, Extrude, Revolve, Loft, Sweep, Helix, Rib, Hole, Fillet, Chamfer,
-        Shell, Draft, Cut, Combine, Move, Copy, Split, Pattern, Mirror, Parameters,
+        NewSketch, Sketch, Plane, Extrude, Revolve, Loft, Sweep, Helix, Rib, Boss, Hole, Fillet,
+        Chamfer, Shell, Draft, Cut, Combine, Move, Copy, Split, Pattern, Mirror, Parameters,
     ];
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {

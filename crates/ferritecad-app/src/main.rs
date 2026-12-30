@@ -35,6 +35,7 @@ mod dates;
 mod dialogs;
 mod entity_names;
 use entity_names::{TopologyWords, topology_name, topology_words};
+mod boss;
 mod combine;
 mod commands;
 mod dimension;

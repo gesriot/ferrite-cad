@@ -161,6 +161,9 @@ impl Words<'_> {
             Node::Cap(id, end, _) => {
                 format!("{} of {}", if *end { "Top" } else { "Bottom" }, object(*id))
             }
+            Node::Boss(id, point, part) => {
+                format!("{part:?} of {} at {}", object(*id), self.curve(point))
+            }
             Node::Hole(id, point, part) => {
                 format!("{part:?} of {} at {}", object(*id), self.curve(point))
             }
@@ -241,7 +244,7 @@ impl Words<'_> {
                     "generated"
                         if matches!(
                             self.node(first),
-                            Node::Cap(..) | Node::Curve(..) | Node::Hole(..)
+                            Node::Cap(..) | Node::Curve(..) | Node::Hole(..) | Node::Boss(..)
                         ) =>
                     {
                         child(first)

@@ -1276,6 +1276,7 @@ fn requested_circles(
                     | ferritecad_document::EditChange::SetHoleExtent { .. }
                     | ferritecad_document::EditChange::SetHoleHead { .. }
                     | ferritecad_document::EditChange::SetRib { .. }
+                    | ferritecad_document::EditChange::SetBoss { .. }
                     | ferritecad_document::EditChange::SetHoleDirection { .. }
                     | ferritecad_document::EditChange::SetDraftDirection { .. }
                     | ferritecad_document::EditChange::SetDraftPlane { .. }

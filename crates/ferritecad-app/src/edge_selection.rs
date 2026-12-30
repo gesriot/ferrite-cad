@@ -130,6 +130,7 @@ impl crate::sketch::Editor {
     pub(crate) fn input_picker(&mut self) -> Option<&mut Picker> {
         self.fillets
             .picker()
+            .or_else(|| self.boss.picker())
             .or_else(|| self.shells.picker())
             .or_else(|| self.patterns.input_picker())
     }
@@ -138,6 +139,7 @@ impl crate::sketch::Editor {
         self.fillets
             .picker()
             .or_else(|| self.chamfers.picker())
+            .or_else(|| self.boss.picker())
             .or_else(|| self.shells.picker())
             .or_else(|| self.patterns.picker())
     }

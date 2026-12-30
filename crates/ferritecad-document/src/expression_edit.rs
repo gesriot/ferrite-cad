@@ -25,6 +25,11 @@ pub enum ExpressionSlot {
     ChamferDistance,
     RibThickness,
     RibDraft,
+    BossDiameter,
+    BossBore,
+    BossDraft,
+    BossFillet,
+    BossHeight,
     HoleDiameter,
     HoleDepth,
     HoleTipAngle,
@@ -94,6 +99,7 @@ impl ExpressionSlot {
         match self {
             Self::PatternRowCount | Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
             Self::RibDraft
+            | Self::BossDraft
             | Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::MoveAngle
@@ -121,6 +127,11 @@ impl std::fmt::Display for ExpressionSlot {
             Self::ChamferDistance => ("chamfer_distance", None),
             Self::RibThickness => ("rib_thickness", None),
             Self::RibDraft => ("rib_draft", None),
+            Self::BossDiameter => ("boss_diameter", None),
+            Self::BossBore => ("boss_bore", None),
+            Self::BossDraft => ("boss_draft", None),
+            Self::BossFillet => ("boss_fillet", None),
+            Self::BossHeight => ("boss_height", None),
             Self::HoleDiameter => ("hole_diameter", None),
             Self::HoleDepth => ("hole_depth", None),
             Self::HoleTipAngle => ("hole_tip_angle", None),
@@ -167,6 +178,11 @@ pub enum EditChange {
     SetRib {
         object: ObjectId,
         side: crate::RibSide,
+    },
+    SetBoss {
+        object: ObjectId,
+        extent: crate::BossExtent,
+        reversed: bool,
     },
     /// Insert an embedded STEP reading, claiming its bytes in this transaction.
     AddStep {
@@ -581,6 +597,15 @@ pub enum FeatureAddition {
         draft: Expression,
         side: crate::RibSide,
     },
+    Boss {
+        sketch: ObjectId,
+        diameter: Expression,
+        bore: Expression,
+        draft: Expression,
+        fillet: Expression,
+        extent: crate::BossExtent,
+        reversed: bool,
+    },
     /// Cut one common profile at all main points of the selected sketch.
     Hole {
         sketch: ObjectId,
@@ -763,6 +788,24 @@ impl FeatureAddition {
                 draft: draft.clone(),
                 side: *side,
             }),
+            Self::Boss {
+                sketch,
+                diameter,
+                bore,
+                draft,
+                fillet,
+                extent,
+                reversed,
+            } => ObjectPayload::Boss(crate::Boss {
+                previous: previous.ok_or_else(|| CadError::input("Boss needs a predecessor"))?,
+                sketch: *sketch,
+                diameter: diameter.clone(),
+                bore: bore.clone(),
+                draft: draft.clone(),
+                fillet: fillet.clone(),
+                extent: extent.clone(),
+                reversed: *reversed,
+            }),
             Self::Hole {
                 sketch,
                 reversed,
@@ -862,6 +905,7 @@ impl EditChange {
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
             | Self::SetRib { .. }
+            | Self::SetBoss { .. }
             | Self::SetHoleDirection { .. }
             | Self::SetDraftDirection { .. }
             | Self::SetDraftPlane { .. }
@@ -923,6 +967,7 @@ impl EditChange {
             | Self::SetHoleExtent { object, .. }
             | Self::SetHoleHead { object, .. }
             | Self::SetRib { object, .. }
+            | Self::SetBoss { object, .. }
             | Self::SetHoleDirection { object, .. }
             | Self::SetDraftDirection { object, .. }
             | Self::SetDraftPlane { object, .. }
@@ -1113,6 +1158,16 @@ impl EditChange {
                     return Err(CadError::input("select a rib feature"));
                 };
                 h.side = *side;
+                return Ok(());
+            }
+            Self::SetBoss {
+                extent, reversed, ..
+            } => {
+                let ObjectPayload::Boss(h) = payload else {
+                    return Err(CadError::input("select a boss feature"));
+                };
+                h.reversed = *reversed;
+                h.extent = extent.clone();
                 return Ok(());
             }
             Self::SetHoleDirection { reversed, .. } => {
@@ -1472,6 +1527,7 @@ impl EditChange {
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
             | Self::SetRib { .. }
+            | Self::SetBoss { .. }
             | Self::SetHoleDirection { .. }
             | Self::SetDraftDirection { .. }
             | Self::SetDraftPlane { .. }
@@ -1563,6 +1619,15 @@ macro_rules! visit_slots {
             ObjectPayload::Rib(crate::Rib { thickness, draft, .. }) => {
                 $visit(S::RibThickness, thickness);
                 $visit(S::RibDraft, draft);
+            }
+            ObjectPayload::Boss(crate::Boss { diameter, bore, draft, fillet, extent, .. }) => {
+                $visit(S::BossDiameter, diameter);
+                $visit(S::BossBore, bore);
+                $visit(S::BossDraft, draft);
+                $visit(S::BossFillet, fillet);
+                if let crate::BossExtent::Height { height } = extent {
+                    $visit(S::BossHeight, height);
+                }
             }
             ObjectPayload::Hole(crate::Hole {
                 diameter,
@@ -2020,6 +2085,7 @@ impl Document {
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetRib { .. }
+                    | EditChange::SetBoss { .. }
                     | EditChange::SetHoleDirection { .. }
                     | EditChange::SetDraftDirection { .. }
                     | EditChange::SetDraftPlane { .. }

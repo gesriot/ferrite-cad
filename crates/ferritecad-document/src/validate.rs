@@ -476,6 +476,42 @@ fn check_semantic_references(
                 report,
             );
         }
+        ObjectPayload::Boss(h) => {
+            if let crate::BossExtent::UpToFace { result, .. } = h.extent {
+                if !by_id
+                    .get(&result)
+                    .is_some_and(|o| o.payload.kind().is_some_and(ObjectKind::is_feature))
+                {
+                    report.error(
+                        "reference.wrong-kind",
+                        Some(object.id),
+                        format!("boss {} requires feature result {result}", object.id),
+                    );
+                }
+                if !edges.contains(&(object.id, result, DependencyRole::Support)) {
+                    report.error(
+                        "reference.missing-edge",
+                        Some(object.id),
+                        format!("boss {} has no support dependency on {result}", object.id),
+                    );
+                }
+            }
+            require(
+                h.sketch,
+                DependencyRole::Profile,
+                ObjectKind::Sketch,
+                "boss",
+                report,
+            );
+            check_sweep_predecessor(
+                object,
+                crate::SolidOperation::Add,
+                Some(h.previous),
+                by_id,
+                edges,
+                report,
+            );
+        }
         ObjectPayload::Hole(h) => {
             require(
                 h.sketch,
@@ -808,6 +844,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Rib(_)
+            | ObjectPayload::Boss(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::MoveBody(_)
             | ObjectPayload::StepBody(_)
@@ -883,6 +920,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
             | ObjectPayload::Rib(_)
+            | ObjectPayload::Boss(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::MoveBody(_)
             | ObjectPayload::StepBody(_)

@@ -178,3 +178,34 @@ with tempfile.TemporaryDirectory() as directory:
     assert f"hole at point {point}, section Wall" in checked("print-topology", output)
     print("HOLE_OK counterbore, cold result and wall identity")
 ```
+
+## Add hollow bosses at sketch points
+
+Sketch the centres on the supporting face. Mark layout points as
+construction to exclude them. Select the sketch in Model, then choose
+**Boss…** in the Create group. Select the target body if needed. Set the outside
+and bore diameters and choose **Height** or **Up to face**. For the latter,
+pick a planar face on the selected limit body. Its plane trims each rim,
+including on an incline. **Reversed** builds along the opposite normal.
+
+The outside diameter is measured at the sketch before rounding. Draft
+narrows the outside towards the rim. Root radius rounds the junction with
+the support. Set either to zero to switch it off. The bore stops at the
+sketch. Use Hole separately to drill into the support. A missing support
+or overlapping posts reject the edit for all points.
+
+Example feature for an `add_feature` edit request, with a 6 mm height
+and a 4 mm bore.
+
+```json
+{"kind":"boss","sketch":"<sketch UUID>","reversed":false,
+ "diameter":{"value":8,"unit":"mm"},"bore":{"value":4,"unit":"mm"},
+ "extent":{"kind":"height","height":{"value":6,"unit":"mm"}},
+ "draft":{"value":2,"unit":"deg"},"fillet":{"value":0.5,"unit":"mm"}}
+```
+
+For a face limit use `"extent":{"kind":"up_to_face","result":"<feature UUID>","face":<face reference>}`.
+Use `set_boss` with `object`, `reversed` and `extent` to replace the limit
+or direction. The dimension slots are `boss_diameter`, `boss_bore`,
+`boss_draft`, `boss_fillet` and, with an explicit height, `boss_height`.
+See [ADR 0054](decisions/0054-ribs-and-bosses.md) for naming and contact rules.

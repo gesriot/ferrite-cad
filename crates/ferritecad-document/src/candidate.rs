@@ -405,6 +405,7 @@ impl Candidate {
                 && matches!(
                     self.objects[&edge.dependent].payload,
                     ObjectPayload::Rib(_)
+                        | ObjectPayload::Boss(_)
                         | ObjectPayload::Hole(_)
                         | ObjectPayload::Loft(_)
                         | ObjectPayload::Sweep(_)
@@ -568,6 +569,7 @@ impl Candidate {
                 if matches!(
                     o.payload,
                     ObjectPayload::Rib(_)
+                        | ObjectPayload::Boss(_)
                         | ObjectPayload::Hole(_)
                         | ObjectPayload::MoveFaces(_)
                         | ObjectPayload::DeleteFaces(_)

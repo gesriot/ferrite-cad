@@ -234,6 +234,13 @@ FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPl
     const FcOcctSegment *lines, size_t count, double negative, double positive,
     double draft, FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Fuse one hollow post per sketch point. The limit contains a point followed
+ * by a unit normal. The five face roles use the sketch point's input index. */
+FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
+    const double (*points)[2], size_t count, int reversed, double diameter, double bore,
+    double fillet, double draft, const double *limit, FcOcctCancelFn cancel, void *context,
+    uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Split solids with an infinite oriented plane. Side -1 keeps the negative
  * half, +1 the positive half, and zero both with separate interfaces. */
 FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,

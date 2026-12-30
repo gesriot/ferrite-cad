@@ -218,6 +218,13 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetRib { object, side } => {
             json!({"kind":"set_rib","object":object,"side":side})
         }
+        EditChange::SetBoss {
+            object,
+            extent,
+            reversed,
+        } => {
+            json!({"kind":"set_boss","object":object,"extent":boss_extent(extent),"reversed":reversed})
+        }
         EditChange::SetHoleDirection { object, reversed } => {
             json!({"kind":"set_hole_direction","object":object,"reversed":reversed})
         }
@@ -543,6 +550,17 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
         } => {
             json!({"kind":"rib","sketch":sketch,"thickness":{"expression":thickness.source},"draft":{"expression":draft.source},"side":side})
         }
+        F::Boss {
+            sketch,
+            diameter,
+            bore,
+            draft,
+            fillet,
+            extent,
+            reversed,
+        } => {
+            json!({"kind":"boss","sketch":sketch,"diameter":{"expression":diameter.source},"bore":{"expression":bore.source},"draft":{"expression":draft.source},"fillet":{"expression":fillet.source},"extent":boss_extent(extent),"reversed":reversed})
+        }
         F::Hole {
             sketch,
             reversed,
@@ -752,5 +770,17 @@ fn motion_json(m: &ferritecad_document::Motion) -> Value {
             "angle":{"expression":angle.source}}),
         Motion::Align { from, to } => json!({"kind":"align","from":datum_input(*from),
             "to":datum_input(*to)}),
+    }
+}
+
+fn boss_extent(extent: &ferritecad_document::BossExtent) -> Value {
+    use ferritecad_document::BossExtent;
+    match extent {
+        BossExtent::Height { height } => {
+            json!({"kind":"height","height":{"expression":height.source}})
+        }
+        BossExtent::UpToFace { result, face } => {
+            json!({"kind":"up_to_face","result":result,"face":references_json(&[*face])[0]})
+        }
     }
 }

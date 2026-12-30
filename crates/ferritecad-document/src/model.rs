@@ -54,6 +54,7 @@ pub enum ObjectKind {
     /// A common bore profile at the main points of a sketch.
     Hole,
     Rib,
+    Boss,
     /// Repetition of earlier tools or of the complete predecessor.
     Pattern,
     Combine,
@@ -86,6 +87,7 @@ impl ObjectKind {
             Self::Chamfer => "feature.chamfer",
             Self::Hole => "feature.hole",
             Self::Rib => "feature.rib",
+            Self::Boss => "feature.boss",
             Self::MoveFaces => "feature.move_faces",
             Self::DeleteFaces => "feature.delete_faces",
             Self::Draft => "feature.draft",
@@ -118,6 +120,7 @@ impl ObjectKind {
             "feature.chamfer" => Some(Self::Chamfer),
             "feature.hole" => Some(Self::Hole),
             "feature.rib" => Some(Self::Rib),
+            "feature.boss" => Some(Self::Boss),
             "feature.move_faces" => Some(Self::MoveFaces),
             "feature.delete_faces" => Some(Self::DeleteFaces),
             "feature.draft" => Some(Self::Draft),
@@ -146,6 +149,7 @@ impl ObjectKind {
                 | Self::Chamfer
                 | Self::Hole
                 | Self::Rib
+                | Self::Boss
                 | Self::MoveFaces
                 | Self::DeleteFaces
                 | Self::Draft
@@ -177,6 +181,7 @@ impl ObjectKind {
             Self::Chamfer => "Chamfer",
             Self::Hole => "Hole",
             Self::Rib => "Rib",
+            Self::Boss => "Boss",
             Self::MoveFaces => "Move faces",
             Self::DeleteFaces => "Delete faces",
             Self::Draft => "Draft",
@@ -2104,6 +2109,7 @@ pub enum ObjectPayload {
     /// A point-driven drilling operation.
     Hole(crate::Hole),
     Rib(crate::Rib),
+    Boss(crate::Boss),
     /// Repeated tools or a whole Body.
     Pattern(crate::Pattern),
     Combine(crate::Combine),
@@ -2153,6 +2159,12 @@ impl ObjectPayload {
             Self::Hole(h) => references.push((h.sketch, R::Profile)),
             Self::Rib(h) => {
                 references.push((h.sketch, R::Profile));
+            }
+            Self::Boss(h) => {
+                references.push((h.sketch, R::Profile));
+                if let crate::BossExtent::UpToFace { result, .. } = h.extent {
+                    references.push((result, R::Support));
+                }
             }
             Self::Pattern(p) => {
                 references.extend(p.features().iter().map(|id| (*id, R::Support)));
@@ -2229,6 +2241,7 @@ impl ObjectPayload {
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
             Self::Hole(_) => ObjectKind::Hole.as_str(),
             Self::Rib(_) => ObjectKind::Rib.as_str(),
+            Self::Boss(_) => ObjectKind::Boss.as_str(),
             Self::MoveFaces(_) => ObjectKind::MoveFaces.as_str(),
             Self::DeleteFaces(_) => ObjectKind::DeleteFaces.as_str(),
             Self::Draft(_) => ObjectKind::Draft.as_str(),
@@ -2283,6 +2296,7 @@ impl ObjectPayload {
             Self::Chamfer(v) => Envelope::encode(name, v)?,
             Self::Hole(v) => Envelope::encode(name, v)?,
             Self::Rib(v) => Envelope::encode(name, v)?,
+            Self::Boss(v) => Envelope::encode(name, v)?,
             Self::MoveFaces(v) => Envelope::encode(name, v)?,
             Self::DeleteFaces(v) => Envelope::encode(name, v)?,
             Self::Draft(v) => Envelope::encode(name, v)?,
@@ -2336,6 +2350,7 @@ impl ObjectPayload {
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
             ObjectKind::Hole => Self::Hole(envelope.decode()?),
             ObjectKind::Rib => Self::Rib(envelope.decode()?),
+            ObjectKind::Boss => Self::Boss(envelope.decode()?),
             ObjectKind::MoveFaces => Self::MoveFaces(envelope.decode()?),
             ObjectKind::DeleteFaces => Self::DeleteFaces(envelope.decode()?),
             ObjectKind::Draft => Self::Draft(envelope.decode()?),
@@ -2433,6 +2448,7 @@ impl ObjectPayload {
             }
             Self::Hole(hole) => hole.dimensions(),
             Self::Rib(rib) => rib.dimensions(),
+            Self::Boss(boss) => boss.dimensions(),
             Self::Pattern(p) => p.dimensions(),
             Self::Shell(shell) => {
                 validate_amount(shell.thickness_mm.value(), "a wall thickness", " mm")
@@ -2571,6 +2587,7 @@ impl ObjectPayload {
             Self::Draft(d) => crate::entity_reference::validate_draft_faces(&d.faces),
             Self::Hole(_) => Ok(()),
             Self::Rib(_) => Ok(()),
+            Self::Boss(_) => Ok(()),
             Self::Pattern(p) => p.structure(),
             Self::Shell(shell) => crate::entity_reference::validate_faces(&shell.faces),
             Self::StepBody(part) => part.validate(),
@@ -2606,6 +2623,7 @@ impl ObjectPayload {
             Self::Draft(d) => Some(d.previous),
             Self::Hole(hole) => Some(hole.previous),
             Self::Rib(rib) => Some(rib.previous),
+            Self::Boss(boss) => Some(boss.previous),
             Self::Pattern(p) => Some(p.previous),
             Self::Shell(shell) => Some(shell.previous),
             Self::Combine(c) => Some(c.previous),

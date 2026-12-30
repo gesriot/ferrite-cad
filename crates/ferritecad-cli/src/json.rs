@@ -153,6 +153,8 @@ pub struct Inspection {
     holes: Vec<serde_json::Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ribs: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    bosses: Vec<serde_json::Value>,
     /// Source tools, placement, expressions and values in display units.
     patterns: Vec<serde_json::Value>,
     /// Saved Shell openings, direction and wall thickness.
@@ -896,6 +898,17 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
             .iter()
             .filter_map(|obj| {
                 if let ferritecad_document::ObjectPayload::Rib(feature) = &obj.payload {
+                    Some(serde_json::json!({"object":obj.id,"definition":feature}))
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        bosses: source
+            .objects
+            .iter()
+            .filter_map(|obj| {
+                if let ferritecad_document::ObjectPayload::Boss(feature) = &obj.payload {
                     Some(serde_json::json!({"object":obj.id,"definition":feature}))
                 } else {
                     None

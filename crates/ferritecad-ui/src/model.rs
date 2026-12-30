@@ -79,6 +79,7 @@ pub enum ModelEdit {
     EditDraft,
     EditHole,
     EditRib,
+    EditBoss,
     /// Replace the saved choice of solid pieces.
     EditKeepSolids,
     /// Repeat features or the entire Body along a line or about an axis.
@@ -120,6 +121,7 @@ impl ModelEdit {
             Self::Shell => "Shell…",
             Self::EditKeepSolids => "Edit kept solids…",
             Self::EditRib => "Edit Rib…",
+            Self::EditBoss => "Edit Boss…",
             Self::EditHole => "Edit Hole…",
             Self::EditShell => "Edit Shell…",
             Self::Draft => "Draft…",
