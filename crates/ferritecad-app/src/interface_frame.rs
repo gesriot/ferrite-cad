@@ -302,6 +302,7 @@ pub(super) fn layout(
                     region,
                     view.sections.forms_scope,
                     snapshot.bounds().is_some(),
+                    theme::unit(view.scene.edit_source),
                 );
                 origin::show(ui, &mut view, input.camera(), clip(ui.ctx(), region));
             }

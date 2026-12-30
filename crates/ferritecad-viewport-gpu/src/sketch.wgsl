@@ -31,7 +31,8 @@ struct Sketch {
     // The frame's size in pixels, which is what turns a width in pixels into
     // an offset in clip space.
     viewport: vec2<f32>,
-    padding: vec2<f32>,
+    light: f32,
+    padding: f32,
 };
 
 @group(0) @binding(0) var<uniform> sketch: Sketch;
@@ -83,6 +84,10 @@ fn vertex_sketch(
 
     var out: SketchOut;
     out.colour = colour;
+    if (sketch.light > 0.) {
+        // Dark ink on a light floor, using the same resident strokes.
+        out.colour = select(vec3(0.025,0.10,0.38),vec3(0.33,0.09,0.003),colour.r > colour.b);
+    }
     out.clip = vec4<f32>(
         near.x + moved.x / half.x * near.w,
         near.y + moved.y / half.y * near.w,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! View-local selection tools. Only an explicit request traverses occluded geometry.
 mod ray;
-use egui::{Color32, Pos2};
+use egui::Pos2;
 use ferritecad_viewport::{
     Camera, EdgePickId, FacePickId, Hovered, Marked, PickId, PixelRect, RenderSnapshot,
     SectionPlane, VertexPickId, Visibility,
@@ -206,7 +206,7 @@ impl Other {
                     let selected = self.filter != Filter::Any;
                     let label = egui::RichText::new(self.filter.label());
                     let label = if selected {
-                        label.strong().color(Color32::from_rgb(255, 195, 82))
+                        label.strong().color(ui.visuals().warn_fg_color)
                     } else {
                         label
                     };

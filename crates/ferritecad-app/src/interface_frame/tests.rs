@@ -99,10 +99,12 @@ impl WindowFrame {
         let path = tab.current().path().to_owned();
         w.input.resize(2560, 1600);
         let snapshot = install(&mut w, &path, scene, sessions::Bind::Open(Box::new(tab)));
+        let ctx = egui::Context::default();
+        theme::configure(&ctx);
         Self {
             window: w,
             snapshot,
-            ctx: egui::Context::default(),
+            ctx,
             viewport_ready: false,
             frame_number: 0,
         }
@@ -284,6 +286,10 @@ impl WindowFrame {
             let layout_time = begin.elapsed();
             #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
             if let Some(gpu) = &mut w.gpu {
+                gpu.renderer.set_window_style(theme::picture(
+                    ctx,
+                    theme::unit(w.scene.edit_source.as_ref()),
+                ));
                 gpu.model(&w.input, &w.scene);
             }
             let shapes = output.shapes.len();
@@ -788,4 +794,35 @@ fn first_view_sketch_brings_back_the_planes_on_a_part() {
     assert!(frame.window.creates.sketch.target.is_none());
     assert!(frame.window.creates.sketch.viewport.active());
     assert!(!frame.window.sessions.dirty());
+}
+
+#[test]
+fn picture_inch_grid_caption_matches_the_floor() {
+    use ferritecad_types::Unit;
+    let root = tempfile::tempdir().expect("private document folder");
+    let file = root.path().join("inches.fcad");
+    let doc = ferritecad_document::Document::create_with(&file, Unit::Inch, Unit::Degree)
+        .expect("inch document");
+    doc.close().expect("publish");
+    let source = crate::sketch_facts::read(&file).expect("document units");
+    let unit = theme::unit(Some(&source));
+    assert_eq!(unit, Unit::Inch);
+    let ctx = egui::Context::default();
+    theme::configure(&ctx);
+    let mut input = ViewportInput::default();
+    input.resize(800, 600);
+    input.frame(([0., 0., 0.], [60., 40., 10.])).expect("plate");
+    input.handle(
+        ferritecad_ui::ViewportEvent::Look(ferritecad_viewport::StandardView::Top),
+        false,
+    );
+    let region = input.region();
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        axes::controls(ui, &mut input, region, 0, true, unit);
+    });
+    let style = theme::picture(&ctx, unit);
+    let (plan, step) = ferritecad_viewport::window_grid(input.camera(), style.unit).expect("grid");
+    assert!((plan.minor / step - 25.4).abs() < 1e-4);
+    assert_eq!(text_positions(&out, &format!("Grid  {step} in")).len(), 1);
+    out.textures_delta.clear();
 }

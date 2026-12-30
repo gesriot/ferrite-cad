@@ -477,6 +477,12 @@ pub struct SurfaceFrame<'a> {
 }
 
 impl<'a> SurfaceFrame<'a> {
+    /// Apply the layout's resolved theme to the same frame, including previews.
+    pub fn with_style(self, style: crate::WindowStyle) -> Self {
+        self.renderer.set_window_style(style);
+        self
+    }
+
     /// Move the resident mesh for one frame while an axis handle is dragged.
     pub fn with_translation(mut self, translation: Option<(usize, [f32; 3])>) -> Self {
         self.translation = translation;

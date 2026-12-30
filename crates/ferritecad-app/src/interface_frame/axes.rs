@@ -133,6 +133,7 @@ pub(super) fn controls(
     region: PixelRect,
     tab: u64,
     grid: bool,
+    unit: ferritecad_types::Unit,
 ) {
     let clip = super::clip(ui.ctx(), region);
     let Some(bounds) = indicator_bounds(clip) else {
@@ -167,18 +168,18 @@ pub(super) fn controls(
     paint(ui.ctx(), input.camera(), region);
     if grid
         && input.camera().direction()[2].abs() > 0.06
-        && let Some(plan) = ferritecad_viewport::grid_plan(input.camera())
+        && let Some((_, step)) = ferritecad_viewport::window_grid(input.camera(), unit)
     {
         let at = clip.right_bottom() - vec2(12., 10.);
         let painter = ui.painter().with_clip_rect(clip);
         let text = painter.layout_no_wrap(
-            format!("Grid  {} mm", plan.minor),
+            format!("Grid  {step} {unit}"),
             FontId::proportional(12.),
-            Color32::LIGHT_GRAY,
+            ui.visuals().text_color(),
         );
         let rect = Rect::from_min_size(at - text.size(), text.size());
-        painter.rect_filled(rect.expand(4.), 3., Color32::from_black_alpha(180));
-        painter.galley(rect.min, text, Color32::LIGHT_GRAY);
+        painter.rect_filled(rect.expand(4.), 3., ui.visuals().panel_fill);
+        painter.galley(rect.min, text, ui.visuals().text_color());
     }
 }
 
@@ -197,7 +198,11 @@ pub(super) fn paint(ctx: &egui::Context, camera: &Camera, region: PixelRect) {
         .with_clip_rect(clip);
     let centre = bounds.center();
     let ink = Color32::from_rgb(18, 22, 28);
-    painter.circle_filled(centre, MARGIN - 7., Color32::from_black_alpha(145));
+    painter.circle_filled(
+        centre,
+        MARGIN - 7.,
+        Color32::from_rgba_unmultiplied(15, 23, 35, 213),
+    );
     painter.circle_stroke(
         centre,
         MARGIN - 7.,

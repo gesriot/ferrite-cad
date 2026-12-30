@@ -26,6 +26,10 @@ The dimensions span the displayed meshes along X, Y and Z, including hidden
 bodies. Expand **Visibility** to select or hide a definition. Select a row
 or pick geometry for details, actions and material settings.
 
+The window and 3D view follow the system appearance. In **View → Theme**,
+choose **Light** or **Dark** for this session, or **System** to follow the
+system again. The setting applies to all document tabs.
+
 The bottom strip uses one line at rest. It expands for progress, questions
 and messages. Long messages scroll. The remaining rectangle is the 3D viewport.
 A modal decision disables competing actions.
@@ -212,7 +216,7 @@ Keep **Preview** on while choosing edges for Fillet or Chamfer and faces
 for Shell, Draft, Delete faces or Move faces. Click an edge or face to add
 it. Click it again to remove it, even if the preview has rounded the edge
 or opened the face. The blue marks show your list on the original body.
-Point to a row to highlight its geometry in amber, or point to the geometry
+Point to a row to highlight its geometry in pale blue, or point to the geometry
 to find its row. You can also use **Remove edge** or **Remove face**.
 
 To choose with the keyboard, press Tab until the picking instruction shows
@@ -274,7 +278,10 @@ with two fingers to frame a visible selection or the visible model. A second
 double tap can restore the previous camera until another view action or resize.
 The reference grid and drawn outlines supply no pickable topology. The
 grid fades into the distance and disappears when viewed edge-on. The label
-at the lower right gives the small cell size in millimetres.
+at the lower right gives the small cell size in the document's length unit.
+Zooming changes the spacing in steps of 1, 2 and 5 per decade. Every tenth
+line is stronger. The soft shadow below the visible model indicates its
+extent and has no selectable geometry.
 
 Press **S** to find a command. Type part of its name, for example **fil**,
 and press Enter to run the first match. An unavailable command explains
@@ -412,6 +419,11 @@ make a new selection to start again. Measuring leaves the file and history
 unchanged.
 
 ### Picking in the view
+
+A selected face has blue diagonal stripes. A face under the pointer is
+lighter with a dotted pattern. Selected edges are wider. When you orbit,
+covered parts of a selection remain faintly visible through the model.
+Hiding a body also hides its marks.
 
 Hover and click use the same circular search in logical screen points. A
 visible corner closer than 7 points takes priority over an edge closer than

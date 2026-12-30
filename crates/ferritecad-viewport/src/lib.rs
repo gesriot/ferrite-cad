@@ -57,7 +57,9 @@ mod snapshot;
 // binds them to real events can then be thin enough to read.
 
 pub use camera::{Camera, Projection, StandardView};
-pub use grid::{GridPlan, HALF_LINES, MAJOR_EVERY, MAX_PIXELS, MIN_PIXELS, plan as grid_plan};
+pub use grid::{
+    GridPlan, HALF_LINES, MAJOR_EVERY, MAX_PIXELS, MIN_PIXELS, plan as grid_plan, window_grid,
+};
 pub use region::PixelRect;
 pub use section::SectionPlane;
 pub use sketch::{SketchDrawing, SketchDrawingBuilder, SketchPoint, SketchStroke, SketchStyle};

@@ -131,7 +131,7 @@ impl Draft {
     pub(super) fn issues(&mut self, ui: &mut egui::Ui) {
         let mut clicked = None;
         if let Some(conflict) = self.conflict() {
-            ui.colored_label(CONFLICT, "These constraints disagree:");
+            ui.colored_label(ui.visuals().error_fg_color, "These constraints disagree:");
             for c in conflict.facts.constraints() {
                 let label = if self.is_proposal(c.id()) {
                     format!("{} (not added)", c.label())
@@ -139,7 +139,7 @@ impl Draft {
                     c.label().to_owned()
                 };
                 if ui
-                    .link(egui::RichText::new(label).color(CONFLICT))
+                    .link(egui::RichText::new(label).color(ui.visuals().error_fg_color))
                     .clicked()
                 {
                     clicked = Some(c.id());
@@ -151,7 +151,7 @@ impl Draft {
             for &id in self.redundant() {
                 let label = format!("Redundant: {}", labels.constraint(id));
                 if ui
-                    .link(egui::RichText::new(label).color(REDUNDANT))
+                    .link(egui::RichText::new(label).color(ui.visuals().warn_fg_color))
                     .clicked()
                 {
                     clicked = Some(id);

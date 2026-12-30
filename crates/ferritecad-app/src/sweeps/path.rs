@@ -100,8 +100,13 @@ impl Chooser {
     ) {
         self.hovered = None;
         for (role, label, color, current) in [
-            (Role::Section, "Section", SECTION, Some(*section)),
-            (Role::Path, "Path", PATH, *path),
+            (
+                Role::Section,
+                "Section",
+                ui.visuals().hyperlink_color,
+                Some(*section),
+            ),
+            (Role::Path, "Path", ui.visuals().warn_fg_color, *path),
         ] {
             let selected = self.choices.iter().find(|c| Some(c.id) == current).map_or(
                 if current.is_some() {

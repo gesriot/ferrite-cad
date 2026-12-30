@@ -36,7 +36,7 @@ struct Globals {
     // padding beside it, so neither side's 112 bytes moved.
     selected_vertex: u32,
     corner_half_width: f32,
-    padding_1: u32,
+    mark_scale: f32,
 };
 
 struct Draw {
@@ -119,6 +119,26 @@ fn marked_colour(colour: vec3<f32>, strength: f32) -> vec3<f32> {
     return mix(shown, endpoint, strength);
 }
 
+// Linear blue and ice blue. Mark after lighting so even a grazing face
+// stays blue. A fine diagonal stripe survives loss of hue, while hover
+// has a dark dotted cue. The material outside the mark is unchanged.
+const BLUE = vec3(0.006, 0.145, 0.74);
+const ICE = vec3(0.40, 0.80, 1.0);
+
+fn chosen_face(face: u32) -> bool {
+    return (globals.selected_face != 0u && face == globals.selected_face) ||
+           (globals.selected != 0u && draw.pick == globals.selected);
+}
+
+fn pointed_face(face: u32) -> bool {
+    return (globals.hovered_face != 0u && face == globals.hovered_face) ||
+           (globals.hovered != 0u && draw.pick == globals.hovered);
+}
+
+fn stripe(p: vec2<f32>) -> bool {
+    return fract((p.x+p.y) / (13. * globals.mark_scale)) < 0.108;
+}
+
 // What the model looks like at one pixel, given which face it came from.
 //
 // Each sample uses the same shading. The window resolves coverage at edges,
@@ -139,6 +159,20 @@ fn shade(in: VertexOut, face: u32) -> vec4<f32> {
     // winding, and a black facing is harder to diagnose than a lit one.
     let lambert = abs(dot(normal, to_light)) * 0.8 + 0.2;
 
+    if (globals.mark_scale > 0.) {
+        let lit = draw.colour.rgb * lambert;
+        if (chosen_face(face)) {
+            let blue = BLUE * (0.66 + 0.34 * lambert);
+            let fill = mix(blue, lit, 0.08);
+            return vec4(select(fill, mix(fill, ICE, 0.25), stripe(in.clip.xy)), draw.colour.a);
+        }
+        if (pointed_face(face)) {
+            let tile = fract(in.clip.xy / (8. * globals.mark_scale)) - 0.5;
+            let fill = mix(ICE, lit, 0.15);
+            return vec4(select(fill, BLUE, dot(tile,tile) < 0.019), draw.colour.a);
+        }
+        return vec4(lit, draw.colour.a);
+    }
     let tint = tint_of(face);
 
     return vec4<f32>(tint * lambert, draw.colour.a);
@@ -219,6 +253,10 @@ fn fragment_colour(in: VertexOut) -> @location(0) vec4<f32> {
 // surface, not the boundary, that shows a part has been chosen.
 fn ink(in: VertexOut, face: u32) -> vec4<f32> {
     let lit = shade(in, face);
+    if (globals.mark_scale > 0.) {
+        let light = dot(lit.rgb, vec3(0.2126,0.7152,0.0722)) < 0.16;
+        return vec4(select(vec3(0.008,0.015,0.027), vec3(0.84,0.91,1.), light), lit.a);
+    }
     return vec4<f32>(marked_colour(lit.rgb, 1.0), lit.a);
 }
 
@@ -487,4 +525,78 @@ fn pointer_edge(in: EdgeOut) -> @location(0) vec4<u32> {
 @fragment
 fn pointer_corner(in: CornerOut) -> @location(0) vec4<u32> {
     return vec4(0u, 0u, 0u, in.vertex);
+}
+
+// Colour-only overlays test the existing depth twice. Only a choice
+// contributes behind another surface. Never change its pick or its depth.
+@fragment
+fn hidden_face(in: VertexOut) -> @location(0) vec4<f32> {
+    if (!chosen_face(in.face)) { discard; }
+    return vec4(BLUE, select(0.085, 0.32, stripe(in.clip.xy)));
+}
+
+struct Mark {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) @interpolate(flat) chosen: u32,
+    @location(1) @interpolate(linear) offset: vec2<f32>,
+};
+
+@vertex
+fn wide_edge(@builtin(vertex_index) i: u32, @location(0) a: vec3<f32>,
+             @location(1) edge: u32, @location(2) b: vec3<f32>) -> Mark {
+    var out: Mark;
+    let id = draw.edge_base + edge;
+    if (id != globals.selected_edge && id != globals.hovered_edge) {
+        out.clip = vec4(0.,0.,-1.,1.);
+        return out;
+    }
+    let chosen = id == globals.selected_edge;
+    let m = globals.view_projection * draw.transform;
+    let u = m * vec4(a,1.);
+    let v = m * vec4(b,1.);
+    let delta = (v.xy * u.w - u.xy * v.w) * globals.viewport;
+    let axis = delta * inverseSqrt(max(1.e-20, dot(delta,delta)));
+    let across = vec2(-axis.y,axis.x);
+    let xy = array(vec2(-1.,-1.),vec2(1.,-1.),vec2(-1.,1.),
+                   vec2(-1.,1.),vec2(1.,-1.),vec2(1.,1.))[i];
+    let centre = select(u,v,xy.x > 0.);
+    let radius = select(1.35,2.4,chosen) * globals.mark_scale;
+    let shift = (axis * xy.x + across * xy.y) * radius;
+    out.clip = centre + vec4(2. * centre.w * shift / globals.viewport, 0., 0.);
+    out.offset = vec2(0.,xy.y);
+    out.chosen = u32(chosen);
+    return out;
+}
+
+@vertex
+fn wide_corner(@location(0) position: vec3<f32>, @location(1) vertex: u32,
+               @location(2) offset: vec2<f32>) -> Mark {
+    var out: Mark;
+    let id = draw.vertex_base + vertex;
+    if (id != globals.selected_vertex && id != globals.hovered_vertex) {
+        out.clip = vec4(0.,0.,-1.,1.);
+        return out;
+    }
+    let chosen = id == globals.selected_vertex;
+    let centre = globals.view_projection * (draw.transform * vec4(position,1.));
+    let radius = select(3.5,5.,chosen) * globals.mark_scale;
+    out.clip = centre + vec4(2. * centre.w * offset * radius / globals.viewport, 0., 0.);
+    out.chosen = u32(chosen);
+    out.offset = offset;
+    return out;
+}
+
+@fragment
+fn visible_mark(in: Mark) -> @location(0) vec4<f32> {
+    let r = dot(in.offset,in.offset);
+    if (r > 1.) { discard; }
+    let fill = select(ICE, BLUE, in.chosen != 0u);
+    let rim = select(vec3(0.005,0.035,0.088), vec3(0.9,0.95,1.), in.chosen != 0u);
+    return vec4(select(fill, rim, r > 0.50),1.);
+}
+
+@fragment
+fn hidden_mark(in: Mark) -> @location(0) vec4<f32> {
+    if (in.chosen == 0u || dot(in.offset,in.offset) > 1.) { discard; }
+    return vec4(BLUE, 0.27);
 }

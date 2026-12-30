@@ -24,6 +24,12 @@ struct Grid {
     half_lines: u32,
     // Target XY, visible world height at the target, cosine with the floor normal.
     fade: vec4<f32>,
+    // Centre and half extents of the soft patch in world XY.
+    floor: vec4<f32>,
+    // Positive for light, negative for dark, zero for plain inspection.
+    theme: f32,
+    bottom: f32,
+    padding: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> grid: Grid;
@@ -68,6 +74,28 @@ fn vertex_main(@builtin(vertex_index) vertex: u32) -> VertexOut {
     return out;
 }
 
+// One full-screen triangle and a projected quad under the visible bounds.
+// Neither supplies identity or depth. The quad degenerates for an empty view.
+@vertex
+fn backdrop(@builtin(vertex_index) i: u32) -> VertexOut {
+    var out: VertexOut;
+    if (i < 3u) {
+        let p = array(vec2(-1., -1.), vec2(3., -1.), vec2(-1., 3.))[i];
+        out.clip = vec4(p, 0.5, 1.);
+        out.coordinate = p.y * 0.5 + 0.5;
+        out.along = -1.;
+    } else {
+        let uv = array(vec2(-1.,-1.),vec2(1.,-1.),vec2(-1.,1.),
+                       vec2(-1.,1.),vec2(1.,-1.),vec2(1.,1.))[i-3u];
+        let xy = grid.floor.xy + (uv + vec2(0.04,-0.05)) * grid.floor.zw;
+        out.clip = grid.view_projection * vec4(xy,grid.bottom,1.);
+        out.clip.z = out.clip.w * 0.5;
+        out.world = uv;
+        out.along = -2.;
+    }
+    return out;
+}
+
 struct FragmentOut {
     @location(0) colour: vec4<f32>,
     @location(1) pick: u32,
@@ -76,6 +104,18 @@ struct FragmentOut {
 
 // What a grid line looks like at one pixel, or the empty space between lines.
 fn shade(in: VertexOut) -> vec4<f32> {
+    let light = grid.theme > 0.;
+    if (in.along < -1.5) {
+        let border = 1. - smoothstep(vec2(0.60), vec2(1.), abs(in.world));
+        let opacity = select(0.72, 0.33, light) * smoothstep(0.06, 0.4, grid.fade.w);
+        return vec4(0.004, 0.008, 0.018, opacity * border.x * border.y);
+    }
+    if (in.along < 0.) {
+        let low = select(vec3(0.018,0.026,0.040), vec3(0.72,0.77,0.83), light);
+        let high = select(vec3(0.052,0.069,0.097), vec3(0.93,0.95,0.98), light);
+        return vec4(mix(low, high, in.coordinate), 1.);
+    }
+
     // A quarter of a minor step is comfortably inside the rounding of the
     // multiplication that produced the coordinate, and far from the next line.
     let tolerance = grid.minor * 0.25;
@@ -93,14 +133,21 @@ fn shade(in: VertexOut) -> vec4<f32> {
         colour = vec3<f32>(0.34, 0.34, 0.37);
     }
 
-    // The grid pass always follows a black clear. Keep the identity targets
-    // unblended and fade the colour directly into that background.
+    // Fade as the floor turns away and near its finite edges.
     let angle = smoothstep(0.06, 0.45, grid.fade.w);
     let radius = length(in.world - grid.fade.xy) / grid.fade.z;
     let distance = 1.0 - smoothstep(0.10, 1.15, radius);
     // Fade out before the edge of the finite patch.
     let edge = max(abs(in.world.x), abs(in.world.y)) / grid.extent;
     let edge_fade = 1.0 - smoothstep(0.68, 1.0, edge);
+    if (grid.theme != 0.) {
+        let axis = abs(in.coordinate) < tolerance;
+        let major = abs(round(in.coordinate / grid.major) * grid.major - in.coordinate) < tolerance;
+        let neutral = select(vec3(0.34,0.43,0.56), vec3(0.055,0.105,0.18), light);
+        let ink = select(neutral, select(colour, colour * 0.36, light), axis);
+        let alpha = select(select(0.103, 0.25, major), 0.52, axis);
+        return vec4(ink, alpha * angle * distance * edge_fade);
+    }
     return vec4<f32>(colour * (0.50 * angle * distance * edge_fade), 1.0);
 }
 
