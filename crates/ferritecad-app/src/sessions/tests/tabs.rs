@@ -2099,3 +2099,81 @@ fn section_is_per_tab_and_disappears_on_close_without_a_file_or_history_change()
     assert!(w.input.section.is_none());
     assert_eq!(std::fs::read(a).expect("reopen"), bytes);
 }
+
+#[test]
+fn clear_documents_15_numbered_tabs_keep_names_and_descriptions_after_a_crash() {
+    use ferritecad_jobs::NewDocument;
+    let root = tempfile::tempdir().expect("recovery");
+    let store = RecoveryStore::open(root.path()).expect("store");
+    let mut w = Window::new(Drawn::Mock, Some(&store));
+    for i in 1..=3 {
+        let content = if i == 3 {
+            NewDocument::SamplePlate(PlateSize {
+                width: 80.,
+                depth: 40.,
+                height: 10.,
+            })
+        } else {
+            NewDocument::Empty
+        };
+        w.create(content).expect("New");
+        assert_eq!(w.sessions.name(), Some(format!("Untitled {i}")));
+        assert!(matches!(
+            settled(&w.sessions),
+            Some(RecoveryStatus::Written { .. })
+        ));
+        assert_eq!(
+            w.tabs.close_step(&w.sessions, w.sessions.tab(), false),
+            Some(CloseStep::Ask)
+        );
+    }
+    let rows = w.tabs.labels(&w.sessions);
+    assert_eq!(
+        rows.iter().map(|row| row.1.as_str()).collect::<Vec<_>>(),
+        ["Untitled 1", "Untitled 2", "Untitled 3"]
+    );
+    assert!(
+        w.tabs
+            .description(&w.sessions, rows[0].0)
+            .contains("0 bodies, 0 sketches")
+    );
+    let description = w.tabs.description(&w.sessions, rows[2].0);
+    assert!(description.contains("1 body, 1 sketch"), "{description}");
+    assert!(!description.contains("No operations"));
+    drop(w);
+    let list = store.list().expect("copies");
+    let mut next = Window::new(Drawn::Mock, None);
+    next.tabs.reserve_recovery_names(&list);
+    let record = list
+        .recoverable()
+        .find(|r| r.name == "Untitled 2")
+        .expect("second copy")
+        .record;
+    let mut recoveries = crate::recoveries::Recoveries::default();
+    recoveries.listed(Ok(list));
+    recoveries.refresh_times();
+    let offers = recoveries.offers();
+    assert_eq!(offers.len(), 3);
+    assert!(offers.iter().all(|o| o.written.contains("just now")));
+    assert!(
+        offers
+            .iter()
+            .any(|o| o.written.contains("1 body, 1 sketch"))
+    );
+    assert_eq!(
+        offers
+            .iter()
+            .filter(|o| o.written.contains("0 bodies, 0 sketches"))
+            .count(),
+        2
+    );
+    let session = DocumentSession::recover_in(
+        next.private.path(),
+        HistoryLimits::default(),
+        store.claim(record).expect("claim"),
+    )
+    .expect("recover");
+    assert_eq!(session.display_name(), "Untitled 2 (recovered)");
+    next.create(NewDocument::Empty).expect("new after crash");
+    assert_eq!(next.sessions.name().as_deref(), Some("Untitled 4"));
+}

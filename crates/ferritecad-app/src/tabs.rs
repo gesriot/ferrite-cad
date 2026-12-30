@@ -271,6 +271,7 @@ pub(crate) struct Tabs {
     /// Window navigation only; no document, file, worker or form lives here.
     model_navigation: std::collections::HashMap<TabId, ferritecad_ui::ModelNavigation>,
     model_issued: u64,
+    untitled: u64,
 }
 
 impl Drop for Tabs {
@@ -329,6 +330,7 @@ impl Tabs {
             close_issued: 0,
             model_navigation: Default::default(),
             model_issued: 0,
+            untitled: 0,
         }
     }
 
@@ -434,6 +436,32 @@ impl Tabs {
         })
     }
 
+    pub(crate) fn reserve_recovery_names(&mut self, listing: &ferritecad_jobs::RecoveryListing) {
+        for entry in listing.recoverable() {
+            if let Some(number) = entry
+                .name
+                .strip_prefix("Untitled ")
+                .and_then(|n| n.parse::<u32>().ok())
+            {
+                self.untitled = self.untitled.max(u64::from(number));
+            }
+        }
+    }
+
+    pub(crate) fn description(&self, active: &Sessions, tab: TabId) -> String {
+        self.all(active)
+            .find(|s| s.tab() == tab)
+            .and_then(Sessions::export_source)
+            .map(|snapshot| {
+                format!(
+                    "{} · Loaded {}",
+                    snapshot.contents,
+                    crate::recoveries::ago(snapshot.accepted_at)
+                )
+            })
+            .unwrap_or_default()
+    }
+
     /// The row: every tab's name and mark, from its own session, in order.
     pub(crate) fn labels(&self, active: &Sessions) -> Vec<(TabId, String, bool, bool)> {
         self.order
@@ -486,7 +514,7 @@ impl Tabs {
     fn open(
         &mut self,
         active: &mut Sessions,
-        session: crate::sessions::OpenTab,
+        mut session: crate::sessions::OpenTab,
         camera: &ViewportInput,
         checkpoint_name: &mut String,
         forms: &mut Editor,
@@ -499,6 +527,10 @@ impl Tabs {
                 "{} is already open in another tab; nothing was opened twice",
                 session.display_name()
             )));
+        }
+        if session.is_untitled() && !session.is_recovered() {
+            self.untitled += 1;
+            session.number_untitled(self.untitled);
         }
         let mut fresh = self.fresh();
         fresh.adopt(session);

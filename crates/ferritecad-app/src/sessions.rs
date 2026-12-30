@@ -2143,7 +2143,8 @@ pub(crate) mod tests {
         let intent = crate::exports::StlIntent {
             document: lease.path().to_path_buf(),
             alias: f.file.clone(),
-            body: ObjectId::new(),
+            bodies: vec![ObjectId::new()],
+            separate: false,
             params: TessellationParams::default(),
             lease: Some(Arc::clone(&lease)),
         };
@@ -2618,7 +2619,8 @@ pub(crate) mod tests {
             &crate::exports::StlIntent {
                 document: document.to_path_buf(),
                 alias: alias.to_path_buf(),
-                body,
+                bodies: vec![body],
+                separate: false,
                 params: TessellationParams::default(),
                 lease: None,
             },

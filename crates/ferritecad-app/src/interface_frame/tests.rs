@@ -193,6 +193,7 @@ impl WindowFrame {
         let labels: Vec<_> = tab_rows
             .iter()
             .map(|(tab, name, dirty, active)| ferritecad_ui::TabLabel {
+                description: "",
                 key: tab.key(),
                 name,
                 dirty: *dirty,
