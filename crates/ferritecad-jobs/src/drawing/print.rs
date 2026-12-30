@@ -154,7 +154,7 @@ impl Page {
         cmap.push_str("endcmap CMapName currentdict /CMap defineresource pop end end\n");
         objects[5] = stream(&cmap);
         objects[4] = format!(
-            "<< /Type /Font /Subtype /Type3 /Name /F /FontBBox [0 -200 800 1100] /FontMatrix [0.001 0 0 0.001 0 0] /Resources << >> /CharProcs << {procs}>> /Encoding << /Type /Encoding /Differences [1 {names}] >> /FirstChar 1 /LastChar {} /Widths [{}] /ToUnicode 6 0 R >>",
+            "<< /Type /Font /Subtype /Type3 /Name /F /FontBBox [0 -250 800 1250] /FontMatrix [0.001 0 0 0.001 0 0] /Resources << >> /CharProcs << {procs}>> /Encoding << /Type /Encoding /Differences [1 {names}] >> /FirstChar 1 /LastChar {} /Widths [{}] /ToUnicode 6 0 R >>",
             chars.len(),
             "800 ".repeat(chars.len())
         );

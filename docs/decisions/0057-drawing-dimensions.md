@@ -48,7 +48,7 @@ arrowheads, decimal commas, radii, diameters and repeated sizes. Show the
 document length unit in the title block. Round millimetres and degrees to
 two decimal places and inches to four. Remove trailing fractional zeroes.
 Metric thread designations retain millimetres. Print the model modification
-date in UTC.
+date in the time zone of the computer.
 
 One vector page describes strokes, filled arrowheads and text for both
 writers. The SVG viewBox uses millimetres. The PDF uses 72 points per inch

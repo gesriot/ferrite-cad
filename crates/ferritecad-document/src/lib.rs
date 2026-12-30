@@ -39,6 +39,8 @@ mod spline;
 pub use spline::CubicSpline;
 mod curve_edit;
 pub use curve_edit::{CurveEditItem, CurveEditReport, OffsetChain, OffsetSide};
+mod clock;
+pub use clock::{local_date, local_offset_ms};
 mod document;
 pub use document::drawing::{
     DimensionKind, DrawingSheet, DrawingTarget, SheetDimension, SheetView,

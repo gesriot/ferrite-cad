@@ -351,7 +351,7 @@ impl Sheet {
             bounds,
             length: doc.meta().display_length_unit,
             angle: doc.meta().display_angle_unit,
-            date: doc.meta().modified_at.chars().take(10).collect(),
+            date: ferritecad_document::local_date(&doc.meta().modified_at).unwrap_or_default(),
         };
         sheet.reflow()?;
         Ok(sheet)

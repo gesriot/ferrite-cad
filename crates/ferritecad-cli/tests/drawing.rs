@@ -149,5 +149,20 @@ fn drawing_create_add_and_print_use_the_same_model_reference() -> Result<()> {
     let svg = std::fs::read_to_string(dir.path().join("sheet.svg"))?;
     assert_eq!(svg.matches("<title>60</title>").count(), 2);
     assert!(std::fs::read(dir.path().join("sheet.pdf"))?.starts_with(b"%PDF-1.4"));
+    // The two clocks are 25 hours apart, so they never show the same date.
+    let printed = |zone: &str, out: &str| {
+        let r = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+            .current_dir(dir.path())
+            .env("TZ", zone)
+            .args(["drawing", "export", "new.fcad", "-o", out])
+            .output()
+            .expect("run");
+        assert!(r.status.success(), "{r:?}");
+        std::fs::read_to_string(dir.path().join(out))
+    };
+    assert_ne!(
+        printed("AAA-14", "east.svg")?,
+        printed("BBB11", "west.svg")?
+    );
     Ok(())
 }

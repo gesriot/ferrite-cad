@@ -73,10 +73,15 @@ impl Drop for Editor {
 
 impl Editor {
     pub(crate) fn create(&mut self, options: Options) {
-        let can_edit = self.can_edit;
-        *self = Self::default();
+        self.clear();
         self.active = true;
         self.creating = Some(options);
+    }
+
+    /// Leaves the sheet. What the window says about the session stays.
+    pub(crate) fn clear(&mut self) {
+        let can_edit = self.can_edit;
+        *self = Self::default();
         self.can_edit = can_edit;
     }
 

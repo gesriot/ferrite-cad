@@ -119,6 +119,9 @@ FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *part
       if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
       // A previous viewport tessellation must never change the exported drawing.
       const auto shape = BRepBuilderAPI_Copy(found->second.shape, false, false).Shape();
+      // The wall left beside a thread states no continuity at its seam, and
+      // such a line is drawn as a sharp edge of the part.
+      BRepLib::EncodeRegularity(shape, 1.e-4);
       BRepMesh_IncrementalMesh mesh;
       mesh.SetShape(shape);
       auto &params = mesh.ChangeParameters();

@@ -104,7 +104,7 @@ impl Editor {
     fn park(&mut self, of: &Sessions) -> Option<Draft> {
         // Hover and snap markers describe the current pointer, not a hidden tab.
         self.viewport.clear_pointer();
-        self.sheet = Default::default();
+        self.sheet.clear();
         if !self.saved_object_open() {
             return None;
         }
