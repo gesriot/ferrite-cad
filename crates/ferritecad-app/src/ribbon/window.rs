@@ -388,8 +388,10 @@ fn apply_view(c: Command, chosen: &mut Chosen) {
 
 fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
     use Icon::*;
+    let mut row = ui.available_rect_before_wrap();
+    row.max.x -= 90.;
     strip(
-        ui,
+        &mut ui.new_child(egui::UiBuilder::new().max_rect(row)),
         views(),
         |mut c| {
             if c.icon == Projection {
@@ -415,6 +417,11 @@ fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
             }
         },
     );
+    let mut menu = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+        row.right_top() + egui::vec2(8., 10.),
+        egui::vec2(80., 28.),
+    )));
+    crate::theme::menu(&mut menu);
 }
 
 fn inspections() -> &'static [Group<Command>] {
@@ -716,6 +723,8 @@ pub(crate) fn top<'a>(
         egui::Sense::hover(),
     );
     if view.scene.document.is_none() {
+        let mut start = ui.new_child(egui::UiBuilder::new().max_rect(row));
+        start.menu_button("View", crate::theme::menu);
         return requested;
     }
     let tabs = if wide {

@@ -54,18 +54,26 @@ pub(super) fn show(
             egui::Align2::CENTER_CENTER,
             "Choose a plane to sketch",
             egui::FontId::proportional(15.),
-            Color32::LIGHT_GRAY,
+            ui.visuals().text_color(),
         );
     }
     let mut choice = None;
     for (i, (plane, (a, b), colour)) in BasePlane::ALL
         .into_iter()
         .zip([(x, y), (x, z), (y, z)])
-        .zip([
-            Color32::from_rgb(115, 188, 255),
-            Color32::from_rgb(123, 218, 162),
-            Color32::from_rgb(255, 144, 122),
-        ])
+        .zip(if ui.visuals().dark_mode {
+            [
+                Color32::from_rgb(115, 188, 255),
+                Color32::from_rgb(123, 218, 162),
+                Color32::from_rgb(255, 144, 122),
+            ]
+        } else {
+            [
+                Color32::from_rgb(0, 72, 152),
+                Color32::from_rgb(0, 91, 62),
+                Color32::from_rgb(156, 45, 28),
+            ]
+        })
         .map(|((plane, axes), colour)| (plane, axes, colour))
         .enumerate()
     {
@@ -103,7 +111,7 @@ pub(super) fn show(
             ));
             overlay(ui.ctx(), Hit::Plane(centre, a, b));
         }
-        let ink = Color32::from_rgb(20, 25, 32);
+        let ink = ui.visuals().extreme_bg_color;
         painter.rect_filled(label, 5., if hot { colour } else { ink });
         painter.text(
             at,

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The device, the targets and one pass over a snapshot.
 
+mod picture;
+pub use picture::WindowStyle;
 mod pointer;
 mod section;
 mod window;
@@ -157,7 +159,8 @@ struct SketchVertex {
 struct SketchUniform {
     view_projection: [f32; 16],
     viewport: [f32; 2],
-    padding: [f32; 2],
+    light: f32,
+    padding: f32,
 }
 
 /// Per-draw uniform data, as the shader declares it.
@@ -223,7 +226,7 @@ struct GlobalsUniform {
     /// drawn differently.
     selected_vertex: u32,
     corner_half_width: f32,
-    padding: u32,
+    mark_scale: f32,
 }
 
 // One hundred and twelve bytes, matching `Globals` in `shader.wgsl` exactly. A change to
@@ -244,6 +247,10 @@ struct GridUniform {
     extent: f32,
     half_lines: u32,
     fade: [f32; 4],
+    floor: [f32; 4],
+    theme: f32,
+    bottom: f32,
+    padding: [f32; 2],
 }
 
 /// Distinguishes one renderer from another.
@@ -271,6 +278,7 @@ impl std::fmt::Display for RendererId {
 /// A device, a pipeline and the buffers a frame is drawn with.
 #[derive(Debug)]
 pub struct Renderer {
+    style: Option<WindowStyle>,
     id: RendererId,
     /// Kept so a window's surface can be asked what it supports, and so the
     /// adapter that was checked for compatibility is the one that draws.
@@ -326,8 +334,8 @@ pub struct Renderer {
     /// different grids.
     grid_shader: wgpu::ShaderModule,
     grid_pipeline_layout: wgpu::PipelineLayout,
-    grid_pipeline: wgpu::RenderPipeline,
-    grid_surface_pipelines: std::collections::HashMap<Target, wgpu::RenderPipeline>,
+    grid_pipeline: GridPipelines,
+    grid_surface_pipelines: std::collections::HashMap<Target, GridPipelines>,
     grid_globals: Buffer,
     grid_bindings: wgpu::BindGroup,
     /// The drawings, kept beside the model's pipelines and built the same way
@@ -583,6 +591,7 @@ impl Renderer {
         }));
 
         Ok(Self {
+            style: None,
             id: RendererId::next(),
             adapter,
             device,
@@ -645,48 +654,6 @@ impl Renderer {
         &self.queue
     }
 
-    /// Prepares the backdrop, and says whether there is one to draw.
-    ///
-    /// A picture with nothing in it gets no grid: an empty document is empty,
-    /// and drawing a floor under nothing would be inventing content for it. A
-    /// camera with no screen gets none either, for want of a scale to choose
-    /// spacing against.
-    ///
-    /// The plan comes from `ferritecad-viewport`, so the offscreen path and
-    /// the window ask the same arithmetic the same question.
-    fn write_grid(&self, camera: &Camera, snapshot: &RenderSnapshot) -> bool {
-        if snapshot.bounds().is_none() {
-            return false;
-        }
-        let Some(plan) = ferritecad_viewport::grid_plan(camera) else {
-            return false;
-        };
-
-        let incidence = camera.direction()[2].abs();
-        if incidence <= 0.06 {
-            return false;
-        }
-        let [x, y, _] = camera.target();
-        self.queue.write_buffer(
-            &self.grid_globals,
-            0,
-            bytemuck::bytes_of(&GridUniform {
-                view_projection: camera.view_projection(),
-                minor: plan.minor,
-                major: plan.major,
-                extent: plan.extent,
-                half_lines: ferritecad_viewport::HALF_LINES,
-                fade: [
-                    x,
-                    y,
-                    camera.world_per_pixel() * camera.height() as f32,
-                    incidence,
-                ],
-            }),
-        );
-        true
-    }
-
     /// Draws the backdrop into a pass that has just cleared.
     ///
     /// Before the model and without writing depth, which is what makes the
@@ -720,7 +687,8 @@ impl Renderer {
             bytemuck::bytes_of(&SketchUniform {
                 view_projection: camera.view_projection(),
                 viewport,
-                padding: [0.0; 2],
+                light: f32::from(self.style.is_some_and(|s| s.light)),
+                padding: 0.,
             }),
         );
     }
@@ -831,7 +799,7 @@ impl Renderer {
                 hovered_vertex,
                 selected_vertex,
                 corner_half_width,
-                padding: 0,
+                mark_scale: self.style.map_or(0., |s| s.pixels_per_point),
             }),
         );
     }
@@ -962,7 +930,7 @@ impl Renderer {
                 INSPECTION_VERTEX_HALF_WIDTH_PIXELS,
             );
         }
-        let grid = drawn && self.write_grid(camera, prepared.snapshot());
+        let grid = drawn && self.write_floor(camera, prepared.snapshot(), visibility);
         if drawn {
             self.write_sketch(camera, viewport);
         }
@@ -1033,12 +1001,17 @@ impl Renderer {
             );
             pass.set_scissor_rect(region.x(), region.y(), region.width(), region.height());
 
-            if grid {
+            if grid || self.style.is_some() {
                 let grid_pipeline = self
                     .grid_surface_pipelines
                     .get(&format)
                     .expect("the grid pipeline for this format was just ensured");
-                Self::draw_grid(&mut pass, grid_pipeline, &self.grid_bindings);
+                if self.style.is_some() {
+                    grid_pipeline.background(&mut pass, &self.grid_bindings);
+                }
+                if grid {
+                    Self::draw_grid(&mut pass, &grid_pipeline.lines, &self.grid_bindings);
+                }
             }
 
             Self::draw_model(&mut pass, prepared, visibility, self.draw_stride, pipeline);
@@ -1067,6 +1040,17 @@ impl Renderer {
                 Self::draw_sketches(&mut pass, sketch_pipeline, &self.sketch_bindings, sketch);
             }
 
+            if self.style.is_some() {
+                pipeline.marks.as_ref().expect("colour pass").draw(
+                    &mut pass,
+                    prepared,
+                    visibility,
+                    self.draw_stride,
+                    selected,
+                    hovered,
+                );
+                break 'scene;
+            }
             // And the marked edge over all of it, from the same stream and
             // the same rule the readback uses. A window pass is colour-only
             // already, so the mark needs no pass of its own here.
@@ -1978,7 +1962,7 @@ impl Renderer {
             [width as f32, height as f32],
             corner_half_width,
         );
-        let grid = self.write_grid(camera, prepared.snapshot());
+        let grid = self.write_floor(camera, prepared.snapshot(), visibility);
         self.write_sketch(camera, [width as f32, height as f32]);
 
         let mut encoder = self
@@ -2045,10 +2029,14 @@ impl Renderer {
                 multiview_mask: None,
             });
 
+            if self.style.is_some() {
+                self.grid_pipeline
+                    .background(&mut pass, &self.grid_bindings);
+            }
             if grid {
                 // First, and without writing depth: what follows covers it
                 // wherever it draws, on either side of the plane.
-                Self::draw_grid(&mut pass, &self.grid_pipeline, &self.grid_bindings);
+                Self::draw_grid(&mut pass, &self.grid_pipeline.lines, &self.grid_bindings);
             }
 
             Self::draw_model(
@@ -2062,6 +2050,16 @@ impl Renderer {
             // Last, over the surfaces they bound and behind anything nearer.
             pass.set_pipeline(&self.line_pipeline);
             Self::draw_lines(&mut pass, prepared, visibility, self.draw_stride);
+            if self.style.is_some() {
+                self.pipeline.marks.as_ref().expect("colour pass").draw(
+                    &mut pass,
+                    prepared,
+                    visibility,
+                    self.draw_stride,
+                    selected,
+                    hovered,
+                );
+            }
         }
 
         if let Some(sketch) = prepared.sketch.as_ref() {
@@ -2108,8 +2106,9 @@ impl Renderer {
             );
         }
 
-        if Self::marked_edge(prepared.snapshot(), selected, hovered).is_some()
-            || Self::chosen_edge(prepared.snapshot(), selected).is_some()
+        if self.style.is_none()
+            && (Self::marked_edge(prepared.snapshot(), selected, hovered).is_some()
+                || Self::chosen_edge(prepared.snapshot(), selected).is_some())
         {
             // The edge under the pointer and the edge that was chosen, over
             // the picture and nothing
@@ -2149,8 +2148,9 @@ impl Renderer {
             Self::draw_edges(&mut pass, prepared, visibility, self.draw_stride);
         }
 
-        if Self::marked_vertex(prepared.snapshot(), selected, hovered).is_some()
-            || Self::chosen_vertex(prepared.snapshot(), selected).is_some()
+        if self.style.is_none()
+            && (Self::marked_vertex(prepared.snapshot(), selected, hovered).is_some()
+                || Self::chosen_vertex(prepared.snapshot(), selected).is_some())
         {
             // The chosen corner and the one under the pointer, over the
             // picture and nothing else.
@@ -2609,6 +2609,20 @@ impl PreparedSnapshot {
 /// there to be written. A second copy of this for the window path would be a
 /// second place for the vertex layout, the depth state and the culling rule to
 /// drift from each other.
+#[derive(Debug)]
+struct GridPipelines {
+    lines: wgpu::RenderPipeline,
+    backdrop: wgpu::RenderPipeline,
+}
+
+impl GridPipelines {
+    fn background(&self, pass: &mut wgpu::RenderPass<'_>, bindings: &wgpu::BindGroup) {
+        pass.set_pipeline(&self.backdrop);
+        pass.set_bind_group(0, bindings, &[]);
+        pass.draw(0..9, 0..1);
+    }
+}
+
 /// The grid's pipeline, for whichever target it is drawn into.
 ///
 /// One function for both, exactly as the model has one: the offscreen path
@@ -2624,10 +2638,10 @@ fn build_grid_pipeline(
     pipeline_layout: &wgpu::PipelineLayout,
     target: Target,
     with_identities: bool,
-) -> wgpu::RenderPipeline {
+) -> GridPipelines {
     let mut targets = vec![Some(wgpu::ColorTargetState {
         format: target.format,
-        blend: None,
+        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
         write_mask: wgpu::ColorWrites::ALL,
     })];
     if with_identities {
@@ -2643,38 +2657,44 @@ fn build_grid_pipeline(
         }));
     }
 
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("ferritecad grid pipeline"),
-        layout: Some(pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vertex_main"),
-            compilation_options: Default::default(),
-            // No buffers at all: every position comes from the vertex number,
-            // so a zoom changes a uniform rather than uploading geometry.
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(identities_entry_point(with_identities)),
-            compilation_options: Default::default(),
-            targets: &targets,
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::LineList,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: target.sampling(),
-        multiview_mask: None,
-        cache: None,
-    })
+    let build = |entry, topology| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ferritecad grid pipeline"),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                // No buffers at all: every position comes from the vertex number,
+                // so a zoom changes a uniform rather than uploading geometry.
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some(identities_entry_point(with_identities)),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: target.sampling(),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    GridPipelines {
+        lines: build("vertex_main", wgpu::PrimitiveTopology::LineList),
+        backdrop: build("backdrop", wgpu::PrimitiveTopology::TriangleList),
+    }
 }
 
 /// Which fragment entry point writes exactly the given targets.
@@ -3394,6 +3414,7 @@ const CAP_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
 
 #[derive(Debug)]
 struct ModelPipelines {
+    marks: Option<picture::Marks>,
     surface: wgpu::RenderPipeline,
     cap: wgpu::RenderPipeline,
     ghost: Option<[wgpu::RenderPipeline; 2]>,
@@ -3474,6 +3495,13 @@ fn build_pipeline(
     // Caps are coplanar. Tiny interpolation errors must not decide which
     // body wins at each sample. Write them in order before testing surfaces.
     ModelPipelines {
+        marks: Some(picture::Marks::new(
+            device,
+            shader,
+            pipeline_layout,
+            target,
+            &targets,
+        )),
         cap: build(wgpu::CompareFunction::Always, CAP_BIAS, &targets),
         surface: build(wgpu::CompareFunction::Less, Default::default(), &targets),
         // Only the nearest skin contributes colour. Otherwise alpha would

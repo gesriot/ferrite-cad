@@ -89,6 +89,7 @@ mod sketch_mode;
 use shortcuts::{Shortcut, Stroke};
 mod sweeps;
 mod tabs;
+mod theme;
 mod window_size;
 mod workspace;
 
@@ -5749,7 +5750,7 @@ impl App {
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
         let egui = egui::Context::default();
-        egui.global_style_mut(|s| s.interaction.tooltip_delay = 0.22);
+        theme::configure(&egui);
         let (window, normal_bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
             .map_err(|error| {
                 ferritecad_types::CadError::rendering_because("creating the window", error)
@@ -5798,7 +5799,7 @@ impl App {
             egui.viewport_id(),
             &window,
             Some(window.scale_factor() as f32),
-            None,
+            window.theme(),
             None,
         );
         let egui_renderer = egui_wgpu::Renderer::new(
@@ -5982,22 +5983,26 @@ impl Live {
             }
         }
         let overlay = picking || preview.is_some() || feature_input.active();
-        let frame = frame.with_translation(answers.translation).draw_scene(
-            pictures.display,
-            &camera,
-            if overlay {
-                Marked::Nothing
-            } else {
-                scene.selection.marked()
-            },
-            if overlay {
-                Hovered::Nothing
-            } else {
-                scene.hovered
-            },
-            preview.as_ref().map_or(&model.visibility, |(_, v)| v),
-            region,
-        )?;
+        let style = theme::picture(egui, theme::unit(scene.edit_source.as_ref()));
+        let frame = frame
+            .with_style(style)
+            .with_translation(answers.translation)
+            .draw_scene(
+                pictures.display,
+                &camera,
+                if overlay {
+                    Marked::Nothing
+                } else {
+                    scene.selection.marked()
+                },
+                if overlay {
+                    Hovered::Nothing
+                } else {
+                    scene.hovered
+                },
+                preview.as_ref().map_or(&model.visibility, |(_, v)| v),
+                region,
+            )?;
         // Asked after the pass, when egui knows the areas it just laid out.
         // `EventResponse::consumed` deliberately means something narrower for
         // CursorMoved and is false for an idle pointer over a toolbar.

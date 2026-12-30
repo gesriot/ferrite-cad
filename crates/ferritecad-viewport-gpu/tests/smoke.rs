@@ -7937,3 +7937,179 @@ fn reused_meshes_use_new_pick_bases_and_match_fresh_uploads() {
 
 #[path = "smoke/section.rs"]
 mod section;
+
+#[test]
+fn picture_marks_have_distinct_lightness_width_and_depth_without_changing_picks() {
+    use ferritecad_types::Unit;
+    use ferritecad_viewport_gpu::WindowStyle;
+    let mut r = renderer_or_skip!();
+    let (s, camera) = cornered_pair_behind_a_plate(360, 220);
+    let p = r.prepare(s.clone()).expect("two copies and a cover");
+    let mut visibility = Visibility::new(&s);
+    let face = s.face_of(0, 0).expect("face");
+    let edge = s.edge_of(0, 0).expect("shared edge");
+    let vertex = s.vertex_of(0, 0).expect("corner");
+    let cover = s.pick_of(1).expect("cover");
+    let plain = r
+        .render_for_picking(&p, &camera, &visibility)
+        .expect("plain");
+    let mut background = None;
+    for light in [false, true] {
+        r.set_window_style(WindowStyle {
+            light,
+            pixels_per_point: 1.,
+            unit: Unit::Inch,
+        });
+        let mut frame = |mark, hover| {
+            r.render(&p, &camera, mark, hover, &visibility)
+                .expect("picture")
+        };
+        let base = frame(Marked::Nothing, Hovered::Nothing);
+        let selected = frame(Marked::Face(face), Hovered::Face(face));
+        let pointed = frame(Marked::Nothing, Hovered::Face(face));
+        let line = frame(Marked::Edge(edge), Hovered::Nothing);
+        let question = frame(Marked::Nothing, Hovered::Edge(edge));
+        let corner = frame(Marked::Vertex(vertex), Hovered::Nothing);
+        let top = base.colour_at(0, 0).expect("top");
+        assert_ne!(top, base.colour_at(0, 219).expect("bottom"));
+        if let Some(dark) = background {
+            assert!(top[0] > dark);
+        }
+        background = Some(top[0]);
+        let mut blue = 0;
+        let mut light_hover = 0;
+        let mut wide = 0;
+        let mut narrow = 0;
+        let mut through = [0; 3];
+        let image = r
+            .draw_window_image(
+                &p,
+                &camera,
+                Marked::Face(face),
+                Hovered::Nothing,
+                &visibility,
+                (360, 220),
+                PixelRect::sized(360, 220),
+            )
+            .expect("window");
+        for y in 0..220 {
+            for x in 0..360 {
+                let rgb = |f: &Frame| f.colour_at(x, y).expect("inside");
+                let hit = plain.hit_at(x, y);
+                for f in [&base, &selected, &pointed, &line, &question, &corner] {
+                    assert_eq!(f.hit_at(x, y), hit);
+                }
+                assert_eq!(image.colour_at(x, y), Some(rgb(&selected)));
+                if hit.definition() != PickId::NOTHING {
+                    let [r, g, b, _] = rgb(&plain);
+                    if r != g || g != b {
+                        // Surface interiors retain their exact material and illumination.
+                        assert_eq!(rgb(&plain), rgb(&base));
+                    }
+                }
+                if hit.definition() == cover {
+                    assert_eq!(rgb(&base), rgb(&pointed));
+                    for (i, f) in [&selected, &line, &corner].into_iter().enumerate() {
+                        through[i] += usize::from(rgb(&base) != rgb(f));
+                    }
+                } else {
+                    wide += usize::from(rgb(&line) != rgb(&base));
+                    narrow += usize::from(rgb(&question) != rgb(&base));
+                }
+                if hit.face() == face {
+                    let [r, g, b, _] = rgb(&selected);
+                    blue += usize::from(b > g && g > r && b > 110);
+                    light_hover += usize::from(rgb(&pointed)[1].saturating_sub(g) > 70);
+                }
+            }
+        }
+        assert!(
+            blue > 250 && light_hover > blue * 3 / 4,
+            "blue {blue}, light hover {light_hover}"
+        );
+        assert!(
+            wide > narrow * 3 / 2 && narrow > 20,
+            "selected {wide}, hover {narrow}"
+        );
+        assert!(
+            through.iter().all(|n| *n > 4),
+            "occluded pixels {through:?}"
+        );
+    }
+    assert!(visibility.hide(Marked::Face(face), &s));
+    let hidden = r
+        .render(
+            &p,
+            &camera,
+            Marked::Face(face),
+            Hovered::Nothing,
+            &visibility,
+        )
+        .expect("hidden");
+    let none = r
+        .render_for_picking(&p, &camera, &visibility)
+        .expect("no mark");
+    assert_eq!(hidden.colour(), none.colour());
+}
+
+#[test]
+fn picture_tenth_line_tracks_the_document_unit_in_window_and_pick_images() {
+    use ferritecad_types::Unit;
+    use ferritecad_viewport_gpu::WindowStyle;
+    let mut r = renderer_or_skip!();
+    let (s, mut camera) = model_over_the_plane(640, 640);
+    let p = r.prepare(s.clone()).expect("model");
+    let visibility = Visibility::new(&s);
+    camera.set_projection(Projection::Orthographic);
+    camera.look_from(StandardView::Top);
+    for unit in [Unit::Inch, Unit::Millimeter] {
+        let (grid, step) = ferritecad_viewport::window_grid(&camera, unit).expect("spacing");
+        let pitch = grid.minor / camera.world_per_pixel();
+        let mut view = camera;
+        // Put line 10 in the centre and sample between two horizontal lines.
+        view.pan(pitch * 10., 0.);
+        for light in [false, true] {
+            r.set_window_style(WindowStyle {
+                light,
+                pixels_per_point: 1.,
+                unit,
+            });
+            let pick = r
+                .render_for_picking(&p, &view, &visibility)
+                .expect("pick image");
+            let window = r
+                .draw_window_image(
+                    &p,
+                    &view,
+                    Marked::Definition(s.pick_of(0).expect("body")),
+                    Hovered::Nothing,
+                    &visibility,
+                    (640, 640),
+                    PixelRect::sized(640, 640),
+                )
+                .expect("window image");
+            let y = 320 + (pitch * 0.5) as u32;
+            let strength = |offset: f32| {
+                let x = (320. + offset * pitch).round() as u32;
+                let sample = |x| {
+                    let pixel = pick.colour_at(x, y).expect("on floor");
+                    assert_eq!(window.colour_at(x, y), Some(pixel));
+                    assert_eq!(pick.pick_at(x, y), PickId::NOTHING);
+                    pixel[1]
+                };
+                let floor = sample(x + 5);
+                (x - 2..=x + 2)
+                    .map(|p| sample(p).abs_diff(floor))
+                    .max()
+                    .expect("samples")
+            };
+            let major = strength(0.);
+            for minor in [strength(-1.), strength(1.)] {
+                assert!(
+                    major > minor && minor > 2,
+                    "{step} {unit}, major {major}, minor {minor}"
+                );
+            }
+        }
+    }
+}

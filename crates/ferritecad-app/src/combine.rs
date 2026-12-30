@@ -255,11 +255,13 @@ impl Form {
     }
 
     fn fields(&mut self, ui: &mut egui::Ui) {
+        let target_ink = ui.visuals().hyperlink_color;
+        let tool_ink = ui.visuals().warn_fg_color;
         let label = format!(
             "Target · {}",
             self.body.map_or("Select a body", |id| self.names.get(id))
         );
-        let text = RichText::new(label).color(TARGET).strong();
+        let text = RichText::new(label).color(target_ink).strong();
         let target = if self.saved.is_some() {
             ui.label(text)
         } else {
@@ -276,7 +278,7 @@ impl Form {
             .selectable_label(
                 !self.picking_target,
                 RichText::new(format!("Tools ({})", self.tools.len()))
-                    .color(TOOL)
+                    .color(tool_ink)
                     .strong(),
             )
             .clicked()
@@ -288,7 +290,7 @@ impl Form {
         let mut clicked = None;
         for (index, &id) in self.tools.iter().enumerate() {
             let row = ui.button(
-                RichText::new(format!("{} · {}  ×", index + 1, self.names.get(id))).color(TOOL),
+                RichText::new(format!("{} · {}  ×", index + 1, self.names.get(id))).color(tool_ink),
             );
             if row.hovered() {
                 self.hot = Some(id);
@@ -324,9 +326,9 @@ impl Form {
             let label = RichText::new(self.names.get(id));
             let tool = self.tools.contains(&id);
             let label = if Some(id) == self.body {
-                label.color(TARGET)
+                label.color(target_ink)
             } else if tool {
-                label.color(TOOL)
+                label.color(tool_ink)
             } else {
                 label
             };

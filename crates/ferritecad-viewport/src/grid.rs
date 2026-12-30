@@ -16,6 +16,7 @@
 //! the answer it gives, which is what stops the two from drifting apart.
 
 use crate::Camera;
+use ferritecad_types::{Dimension, Unit};
 
 /// The closest two minor lines may come on screen, in pixels.
 ///
@@ -110,11 +111,27 @@ pub fn plan(camera: &Camera) -> Option<GridPlan> {
         return None;
     }
 
-    let minor = ladder_step(wanted)?;
+    dimensions(ladder_step(wanted)?)
+}
 
+/// A window measures the width at the camera target in document units.
+/// The 1-2-5 ladder can round up by at most 2.5, so 36 nominal intervals
+/// give 14.4 to 36 cells regardless of pixel density. The floor is still
+/// drawn in millimetres. Keep the exact ladder value for the caption.
+pub fn window_grid(camera: &Camera, unit: Unit) -> Option<(GridPlan, f32)> {
+    if unit.dimension() != Dimension::Length || !camera.is_drawable() {
+        return None;
+    }
+    let mm = unit.per_base_unit() as f32;
+    let width = camera.world_per_pixel() * camera.width() as f32;
+    let step = ladder_step(width / (36.0 * mm))?;
+    Some((dimensions(step * mm)?, step))
+}
+
+fn dimensions(minor: f32) -> Option<GridPlan> {
     let major = minor * MAJOR_EVERY as f32;
     let extent = minor * HALF_LINES as f32;
-    if !minor.is_finite() || !major.is_finite() || !extent.is_finite() {
+    if minor <= 0.0 || !minor.is_finite() || !major.is_finite() || !extent.is_finite() {
         // A camera far enough away to overflow the extent has nothing useful
         // to draw at this scale anyway.
         return None;
@@ -157,6 +174,47 @@ mod tests {
                     .minor
             })
             .collect()
+    }
+
+    #[test]
+    fn window_grid_counts_cells_in_the_document_unit_at_both_scales() {
+        for unit in [
+            Unit::Millimeter,
+            Unit::Centimeter,
+            Unit::Meter,
+            Unit::Inch,
+            Unit::Foot,
+        ] {
+            for width in [458, 750, 1390] {
+                for exponent in -12..=16 {
+                    let mut camera = camera_at(10.0f32.powf(exponent as f32 / 4.0));
+                    let mut previous = None;
+                    for scale in [1, 2] {
+                        camera.resize(width * scale, 680 * scale);
+                        let (grid, step) = window_grid(&camera, unit).expect("visible floor");
+                        let cells = camera.width() as f32 * camera.world_per_pixel() / grid.minor;
+                        assert!((10.0..=40.0).contains(&cells), "{cells} cells");
+                        assert!(
+                            (grid.minor / unit.per_base_unit() as f32 / step - 1.).abs() < 1e-5
+                        );
+                        assert_eq!(grid.major, 10. * grid.minor);
+                        let factor = step / 10f32.powf(step.log10().round());
+                        assert!([0.5, 1., 2.].iter().any(|f| (factor - f).abs() < 1e-4));
+                        if let Some(first) = previous {
+                            assert_eq!(first, grid);
+                        }
+                        previous = Some(grid);
+                    }
+                }
+            }
+        }
+        let mut camera = camera_at(50.);
+        assert_ne!(
+            window_grid(&camera, Unit::Inch),
+            window_grid(&camera, Unit::Millimeter)
+        );
+        camera.resize(0, 0);
+        assert!(window_grid(&camera, Unit::Inch).is_none());
     }
 
     #[test]

@@ -113,9 +113,9 @@ pub(crate) fn paint_marks(
             continue;
         }
         let colour = if Some(mark) == hot {
-            Color32::from_rgb(255, 185, 52)
+            Color32::from_rgb(170, 231, 255)
         } else {
-            Color32::from_rgb(33, 194, 255)
+            Color32::from_rgb(18, 106, 225)
         };
         let mesh = &snapshot.meshes()[definition];
         for draw in snapshot
@@ -155,9 +155,15 @@ pub(crate) fn paint_marks(
                         if let Some([a, b]) = segment(pair[0], pair[1]) {
                             painter.line_segment(
                                 [a, b],
-                                Stroke::new(3.5, Color32::from_black_alpha(165)),
+                                Stroke::new(
+                                    if Some(mark) == hot { 3.5 } else { 5. },
+                                    Color32::from_black_alpha(165),
+                                ),
                             );
-                            painter.line_segment([a, b], Stroke::new(2., colour));
+                            painter.line_segment(
+                                [a, b],
+                                Stroke::new(if Some(mark) == hot { 2. } else { 3.5 }, colour),
+                            );
                         }
                     }
                 }

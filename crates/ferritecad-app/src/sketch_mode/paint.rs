@@ -43,6 +43,23 @@ impl Editor {
             return;
         };
         let scale = ctx.pixels_per_point();
+        let light = ctx.theme() == egui::Theme::Light;
+        let colour = |rgb| {
+            if !light {
+                return colour(rgb);
+            }
+            if rgb == SKETCH_COLOUR {
+                egui::Color32::from_rgb(135, 62, 0)
+            } else if rgb == SKETCH_CONSTRUCTION_COLOUR {
+                egui::Color32::from_rgb(45, 70, 125)
+            } else if rgb == SKETCH_SELECTED_COLOUR {
+                egui::Color32::from_rgb(0, 65, 182)
+            } else if rgb == SKETCH_HOVER_COLOUR {
+                egui::Color32::from_rgb(0, 122, 161)
+            } else {
+                egui::Color32::from_rgb(111, 44, 153)
+            }
+        };
         self.snapping.pixels_per_point = Some(scale);
         let at = |p: [f64; 2]| {
             let (x, y) = region.window((p[0] as f32, p[1] as f32));
