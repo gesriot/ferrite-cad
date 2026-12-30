@@ -1177,7 +1177,7 @@ fn print_presets_count_selected_bodies_and_use_the_cli_writer() {
             std::thread::sleep(Duration::from_millis(10));
         }
         let mut frame = |events| {
-            ctx.run_ui(
+            let mut output = ctx.run_ui(
                 egui::RawInput {
                     events,
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -1189,7 +1189,9 @@ fn print_presets_count_selected_bodies_and_use_the_cli_writer() {
                 |ui| {
                     ferritecad_ui::stl_export_form(ui, exports.presentation().1);
                 },
-            )
+            );
+            output.textures_delta.clear();
+            output
         };
         let out = frame(vec![]);
         let at = |label: &str| {
