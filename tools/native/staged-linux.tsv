@@ -20,6 +20,9 @@
 # patch bump edit every line of a file that measures something else.
 ferritecad	bin/ferritecad
 ferritecad-viewer	bin/ferritecad-viewer
+ferritecad-viewer	share/applications/ferritecad-viewer.desktop
+ferritecad-viewer	share/icons/hicolor/256x256/apps/ferritecad-viewer.png
+ferritecad-viewer	share/mime/packages/ferritecad.xml
 occt	licenses/occt/LICENSE_LGPL_21.txt
 occt	licenses/occt/OCCT_LGPL_EXCEPTION.txt
 planegcs	lib/libplanegcs.so

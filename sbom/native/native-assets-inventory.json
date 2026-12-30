@@ -99,6 +99,29 @@
     },
     {
       "asset": {
+        "bytes": 16384,
+        "location": "repository",
+        "path": "crates/ferritecad-ui/assets/FerriteCAD.rgba",
+        "sha256": "fd821a75aa3512bf3e721e16efe3d88f02f4c5e30b16516f856884f0cca11aaf"
+      },
+      "containedBy": "path+crates/ferritecad-ui#ferritecad-ui@0.0.1",
+      "embeddedIn": [
+        "ferritecad-viewer"
+      ],
+      "id": "asset+path+crates/ferritecad-ui/assets/FerriteCAD.rgba",
+      "name": "FerriteCAD.rgba",
+      "notAStagedRuntimeFile": "compiled into a product executable. There is no separate file to stage and none is staged.",
+      "role": "embedded-asset",
+      "stagedRuntimeFile": false,
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "version": "0.0.1"
+    },
+    {
+      "asset": {
         "bytes": 780,
         "location": "repository",
         "path": "crates/ferritecad-viewport-gpu/src/display.wgsl",
@@ -361,6 +384,7 @@
       "stagedFilenames": {
         "aarch64-apple-darwin": [
           "CodeResources",
+          "FerriteCAD.icns",
           "Info.plist",
           "ferritecad-viewer"
         ],
@@ -368,7 +392,10 @@
           "ferritecad-viewer.exe"
         ],
         "x86_64-unknown-linux-gnu": [
-          "ferritecad-viewer"
+          "ferritecad-viewer",
+          "ferritecad-viewer.desktop",
+          "ferritecad-viewer.png",
+          "ferritecad.xml"
         ]
       },
       "version": "0.0.1"
@@ -423,6 +450,11 @@
           "owner": "ferritecad-viewer",
           "ownerKind": "product-root",
           "path": "FerriteCAD.app/Contents/MacOS/ferritecad-viewer"
+        },
+        {
+          "owner": "ferritecad-viewer",
+          "ownerKind": "product-root",
+          "path": "FerriteCAD.app/Contents/Resources/FerriteCAD.icns"
         },
         {
           "owner": "ferritecad-viewer",
@@ -520,6 +552,21 @@
           "owner": "native+occt@8.0.2",
           "ownerKind": "component",
           "path": "licenses/occt/OCCT_LGPL_EXCEPTION.txt"
+        },
+        {
+          "owner": "ferritecad-viewer",
+          "ownerKind": "product-root",
+          "path": "share/applications/ferritecad-viewer.desktop"
+        },
+        {
+          "owner": "ferritecad-viewer",
+          "ownerKind": "product-root",
+          "path": "share/icons/hicolor/256x256/apps/ferritecad-viewer.png"
+        },
+        {
+          "owner": "ferritecad-viewer",
+          "ownerKind": "product-root",
+          "path": "share/mime/packages/ferritecad.xml"
         }
       ],
       "systemLibraries": {

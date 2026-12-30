@@ -244,15 +244,16 @@ impl Tree {
 }
 
 impl Editor {
+    pub(crate) fn import(&mut self, version: Option<DocumentVersion>) {
+        self.form = Some(Box::new(Form::new(Operation::Import, version)));
+    }
+
     pub(crate) fn model(&mut self, ui: &mut egui::Ui, source: Option<&Source>, enabled: bool) {
         if ui
             .add_enabled(enabled, egui::Button::new("Import STEP…"))
             .clicked()
         {
-            self.form = Some(Box::new(Form::new(
-                Operation::Import,
-                source.map(|s| s.version),
-            )));
+            self.import(source.map(|s| s.version));
         }
         if let Some(source) = source
             && let Some(form) = self.tree.draw(ui, source, enabled)

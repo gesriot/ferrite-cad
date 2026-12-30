@@ -54,6 +54,17 @@ package_fixture_plist() { # destination version
 	<string>example.fixture.FerriteCAD</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleIconFile</key><string>FerriteCAD.icns</string>
+	<key>CFBundleDocumentTypes</key><array><dict>
+		<key>CFBundleTypeRole</key><string>Editor</string>
+		<key>LSItemContentTypes</key><array><string>io.github.ferrite-cad.fcad</string></array>
+	</dict></array>
+	<key>UTExportedTypeDeclarations</key><array><dict>
+		<key>UTTypeIdentifier</key><string>io.github.ferrite-cad.fcad</string>
+		<key>UTTypeTagSpecification</key><dict>
+			<key>public.filename-extension</key><array><string>fcad</string></array>
+		</dict>
+	</dict></array>
 	<key>CFBundleName</key>
 	<string>FerriteCAD</string>
 	<key>CFBundlePackageType</key>

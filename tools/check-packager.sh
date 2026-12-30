@@ -439,6 +439,11 @@ gate_platform() { # platform
         # on one of the three hosts this gate runs on, so the case that has to
         # read the same everywhere is the one where the document parses and
         # the answer is missing.
+        mutate_extension() {
+            sed 's|<string>fcad</string>|<string>other</string>|' "$tree/$root/$plist" > "$work/plist.xml"
+            mv "$work/plist.xml" "$tree/$root/$plist"
+            rehash "$plist"
+        }
         mutate_no_key() {
             awk '/<key>CFBundleExecutable<\/key>/ { getline; next } { print }' \
                 "$tree/$root/$plist" > "$work/plist.xml"
@@ -539,6 +544,9 @@ PYTHON
         break_archive mutate_bad_plist
         expect_fail 'a package whose Info.plist is not a property list is caught' \
             'not an application bundle' check_bad
+
+        break_archive mutate_extension
+        expect_fail 'a bundle exporting the wrong extension is caught' 'missing fcad extension' check_bad
 
         break_archive mutate_no_key
         expect_fail 'a bundle that says nothing about which executable to start is caught' \

@@ -330,9 +330,17 @@ rebuild or sketch UI changed, and no fallback solver exists.
 
 ## Build a local application package
 
-On macOS the delivered layout is a real application bundle: double-clicking
-`FerriteCAD.app` opens the empty window, and **Open…** chooses a `.fcad` from
-there. Everything below was run on an Apple silicon machine with the pinned
+On macOS open `FerriteCAD.app` or double-click a `.fcad` document in Finder.
+Opening several files adds tabs to the same window. Opening the same file
+again selects its tab. Drop a `.fcad` onto the window to open it, or a
+`.step` or `.stp` to review the import before applying it.
+
+On Windows, choose `bin/ferritecad-viewer.exe` in **Open with**. The portable
+archive makes no registry changes. On Linux, install the `share` files under
+one desktop prefix and make `bin/ferritecad-viewer` available on the desktop
+session's path. The launcher passes the selected document as the first argument.
+
+Everything below was run on an Apple silicon machine with the pinned
 Open CASCADE installed under `vendor/install` and the pinned planegcs built
 into `vendor/planegcs`, which are what [`build-occt.md`](build-occt.md)
 and [`build-planegcs.md`](build-planegcs.md) produce.

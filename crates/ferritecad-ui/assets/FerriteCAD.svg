@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="slate" x2="0" y2="1">
+      <stop stop-color="#213f56"/>
+      <stop offset="1" stop-color="#0b1c31"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#slate)"/>
+  <!-- A stepped extrusion and the circular bore at its foot. -->
+  <path fill="#d84d21" d="M28 34 44 22H104V42L88 54H66V59H88V78L72 90H66V96L50 108H28Z"/>
+  <path fill="#ffda91" d="M28 34 44 22H104L88 34ZM50 66 66 54H88L72 66Z"/>
+  <path fill="#ff903d" d="M28 34H88V54H50V66H72V85H50V108H28Z"/>
+  <circle cx="92" cy="93" r="15" fill="#67e0d5"/>
+  <circle cx="92" cy="93" r="7" fill="#0b1c31"/>
+</svg>
