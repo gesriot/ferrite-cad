@@ -217,6 +217,7 @@ fn model(
                 let count = number(2.);
                 let transform = if slot == PatternSpacing {
                     PatternTransform::Linear {
+                        second: None,
                         direction: PatternDirection::Vector {
                             x: 1.,
                             y: 0.,

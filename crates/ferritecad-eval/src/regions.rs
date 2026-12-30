@@ -172,7 +172,7 @@ fn on(g: &G, p: P) -> bool {
     }
 }
 
-fn intersections(a: &G, b: &G) -> (Vec<P>, bool) {
+pub(crate) fn intersections(a: &G, b: &G) -> (Vec<P>, bool) {
     let mut points = Vec::new();
     if let G::Line { start: p, end: p1 } = *a {
         let d = sub(p1, p);

@@ -578,6 +578,13 @@ impl BooleanKind {
 /// Evaluated pattern placements. Count includes the untransformed source.
 #[derive(Debug, Clone, Copy)]
 pub enum PatternLayout {
+    Grid {
+        direction: ferritecad_types::Vec3,
+        pitch: f64,
+        columns: u16,
+        count: u16,
+        row_step: ferritecad_types::Vec3,
+    },
     Linear {
         direction: ferritecad_types::Vec3,
         count: u16,
