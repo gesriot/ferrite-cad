@@ -461,6 +461,11 @@ pub(crate) mod tests {
             text_at(&out, label)
         };
         click(ctx, e, at);
+        if e.viewport.active() {
+            // This form-only harness skips viewport paint. Let the repair
+            // overlay observe the new geometry before comparing parked drafts.
+            frame(ctx, e, vec![]);
+        }
     }
 
     /// The visible sketch geometry and the depth of its draft Undo and Redo.
