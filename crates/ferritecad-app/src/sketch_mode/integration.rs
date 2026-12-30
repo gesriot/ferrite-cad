@@ -187,6 +187,14 @@ impl super::Editor {
         shift: bool,
     ) {
         if self.active() {
+            if let WindowEvent::ModifiersChanged(mods) = event {
+                let mods = mods.state();
+                self.inference.disabled = mods.control_key() || mods.super_key();
+                input.request_redraw();
+            }
+            if matches!(event, WindowEvent::Focused(false)) {
+                self.inference.disabled = false;
+            }
             route_viewport_events(event, consumed, wants_pointer, |event, claimed| {
                 self.route(input, event, claimed, editable, shift);
             });

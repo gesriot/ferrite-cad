@@ -149,6 +149,8 @@ fn native_extend_preview_and_click_stop_at_the_nearest_drawn_guide() {
     let (mut w, mut ui) = new_sketch(&root);
     ui.press(&mut w, "Off", false);
     ui.press(&mut w, "1 mm", false);
+    // Extend needs an unconstrained endpoint.
+    w.creates.sketch.viewport.inference.disabled = true;
     for (a, b) in [
         ((-10., 0.), (0., 0.)),
         ((15., -10.), (15., 10.)),

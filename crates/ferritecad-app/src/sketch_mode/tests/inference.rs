@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+use super::*;
+use ferritecad_document::{
+    SketchConstraintRule as R, SketchGeometry as G, SketchPointSelector as S,
+};
+
+fn draw(e: &mut Editor, cam: &Camera, p: Point2, click: bool) {
+    let at = geometry::screen(cam, SketchPlane::world_xy(), p).expect("pixel");
+    e.pointer(cam, at, click, false);
+    background::drain(e.draft.as_mut().expect("draft"));
+}
+
+fn editor() -> Editor {
+    let mut d = empty();
+    d.tool = Tool::Line;
+    Editor {
+        draft: Some(d),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn nine_grid_clicks_keep_the_steps_axial_when_a_radius_changes() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
+    let cam = camera(SketchPlane::world_xy(), Projection::Orthographic);
+    let mut e = editor();
+    e.snapping.grid = crate::sketch::grid::Snap::Five;
+    for (i, (x, y)) in [
+        (0., -30.),
+        (10., -30.),
+        (10., -10.),
+        (15., -10.),
+        (15., 15.),
+        (20., 15.),
+        (20., 30.),
+        (0., 30.),
+        (0., -30.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let p = point(x + 0.2, y - 0.1);
+        draw(&mut e, &cam, p, false);
+        if i > 0 {
+            assert!(
+                e.inference
+                    .label()
+                    .contains(if i % 2 == 1 { "Horizontal" } else { "Vertical" }),
+                "{}",
+                e.inference.label()
+            );
+        }
+        draw(&mut e, &cam, p, true);
+        let d = e.draft.as_ref().expect("draft");
+        assert_eq!(d.state.curves.len(), i, "{}", d.message);
+    }
+    let d = e.draft.as_mut().expect("draft");
+    assert_eq!(d.undo.len(), 8);
+    let report = d.state.report.as_ref().expect("report");
+    assert!(report.degrees_of_freedom() <= 2, "{report:?}");
+    assert!(report.redundant().is_empty());
+    for (i, line) in d.state.curves.iter().enumerate() {
+        assert!(
+            d.state.constraints.iter().any(|c| match c.rule {
+                R::Horizontal { a, b } if i % 2 == 0 => a.curve == line.id && b.curve == line.id,
+                R::Vertical { a, b } if i % 2 == 1 => a.curve == line.id && b.curve == line.id,
+                _ => false,
+            }),
+            "side {i}"
+        );
+    }
+    let id = d
+        .state
+        .constraints
+        .iter()
+        .find(|c| matches!(c.rule,R::Distance{a,..} if a.curve==d.state.curves[2].id))
+        .expect("step")
+        .id;
+    d.set_value(id, "6");
+    background::drain(d);
+    assert!(d.message.is_empty(), "{}", d.message);
+    let G::Line { start, end } = d.state.curves[3].geometry else {
+        panic!("side")
+    };
+    let G::Line { start: origin, .. } = d.state.curves[0].geometry else {
+        panic!("base")
+    };
+    assert!(
+        (start.x - origin.x - 16.).abs() < 1e-7,
+        "{start:?} {origin:?}"
+    );
+    assert!((end.x - start.x).abs() < 1e-7);
+    assert!(d.changes().is_ok());
+}
+
+#[test]
+fn inference_keeps_the_cued_operand_and_suppresses_automatic_rules() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
+    let cam = camera(SketchPlane::world_xy(), Projection::Orthographic);
+    for (p, word) in [
+        (point(0., 5.), "Midpoint"),
+        (point(-10., 5.), "Coincident"),
+        (point(4., 5.), "Point on curve"),
+    ] {
+        let mut e = editor();
+        let base = line([-10., 5.], [10., 5.]);
+        let d = e.draft.as_mut().expect("draft");
+        d.tool = Tool::Point;
+        d.state.curves.push(base.clone());
+        draw(&mut e, &cam, p, false);
+        assert_eq!(e.inference.label(), word);
+        draw(&mut e, &cam, p, true);
+        let d = e.draft.as_ref().expect("draft");
+        let rule = &d.state.constraints[0].rule;
+        assert!(
+            rule.points()
+                .contains(&SketchPointRef::new(d.state.curves[1].id, S::At))
+        );
+        assert!(
+            rule.points().iter().any(|p| p.curve == base.id) || rule.curves().contains(&base.id)
+        );
+    }
+    let mut e = editor();
+    e.inference.disabled = true;
+    for p in [point(1., 2.), point(9., 2.), point(9., 10.)] {
+        draw(&mut e, &cam, p, true);
+    }
+    assert!(e.inference.label().is_empty());
+    assert!(e.draft.expect("draft").state.constraints.is_empty());
+}
+
+#[test]
+fn inference_shows_the_neighbour_relation_before_the_click() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
+    let cam = camera(SketchPlane::world_xy(), Projection::Orthographic);
+    for (x, y, word) in [
+        (10., 5., "Parallel"),
+        (-5., 10., "Perpendicular"),
+        (5., -10., "Tangent"),
+    ] {
+        let mut e = editor();
+        let seed = if word == "Tangent" {
+            curve(G::Circle {
+                center: point(-10., -5.),
+                radius: 125f64.sqrt(),
+            })
+        } else {
+            line([-15., -10.], [-5., -5.])
+        };
+        let d = e.draft.as_mut().expect("draft");
+        d.state.curves.push(seed);
+        draw(&mut e, &cam, point(0., 0.), true);
+        draw(&mut e, &cam, point(x, y), false);
+        assert!(
+            e.inference.label().contains(word),
+            "{}",
+            e.inference.label()
+        );
+        draw(&mut e, &cam, point(x, y), true);
+        let d = e.draft.as_ref().expect("draft");
+        assert!(
+            d.state.constraints.iter().any(|c| matches!(
+                (&c.rule, word),
+                (R::Parallel { .. }, "Parallel")
+                    | (R::Perpendicular { .. }, "Perpendicular")
+                    | (R::Tangent(..), "Tangent")
+            )),
+            "{:?}",
+            d.state.constraints
+        );
+    }
+}
