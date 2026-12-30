@@ -224,7 +224,7 @@ fn a_deletion_on_a_part_with_spline_faces_answers() -> Result<()> {
     let ferritecad_exchange::Import::Imported { scene, .. } =
         ferritecad_exchange::decode(&wire, session)?
     else {
-        panic!("the assembly was read before");
+        unreachable!("the assembly is a valid file")
     };
     for (product, kind) in [(1376, "torus"), (2646, "B-spline")] {
         let part = scene
