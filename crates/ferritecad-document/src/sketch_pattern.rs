@@ -182,7 +182,7 @@ impl SketchPattern {
             use crate::SketchPointSelector as S;
             Some(
                 match (curves.get(&point.curve).map(|c| &c.geometry), point.at) {
-                    (Some(G::Point { at }), S::At) => *at,
+                    (Some(G::Point { at } | G::Text { at, .. }), S::At) => *at,
                     (Some(G::Circle { center, .. }), S::Center) => *center,
                     (Some(G::Line { start, .. }), S::Start) => *start,
                     (Some(G::Line { end, .. }), S::End) => *end,
@@ -237,6 +237,10 @@ impl SketchPattern {
                     copy.projection = None;
                     match &mut copy.geometry {
                         G::Point { at } => *at = transform(*at)?,
+                        G::Text { at, text } => {
+                            *at = transform(*at)?;
+                            text.angle = Expression::constant(text.angle.value() + angle)?;
+                        }
                         G::Line { start, end } => {
                             *start = transform(*start)?;
                             *end = transform(*end)?;

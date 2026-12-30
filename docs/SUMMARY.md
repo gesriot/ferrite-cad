@@ -99,6 +99,7 @@
   - [53. Drawing views on a sheet](decisions/0053-drawing-views.md)
   - [54. Ribs and bosses from open sketches](decisions/0054-ribs-and-bosses.md)
   - [55. Metric threads on a cylindrical wall](decisions/0055-threads.md)
+  - [56. Portable sketch text](decisions/0056-sketch-text.md)
   - [57. Associative dimensions on a document sheet](decisions/0057-drawing-dimensions.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)

@@ -112,6 +112,27 @@ fn diameter_is_not_a_radius_and_deleted_hole_never_jumps_to_neighbor() -> Result
     dim.kind = DimensionKind::Distance;
     dim.targets.push(holes[1].target);
     assert_eq!(sheet.measure(&dim).expect("axes").label.text, "25");
+    let left_edge = sheet
+        .picks
+        .values()
+        .filter(|p| {
+            p.view == View::Top
+                && p.straight
+                && (p.path[0][1] - p.path.last().expect("edge end")[1]).abs() > 19.
+        })
+        .min_by(|a, b| {
+            a.path[0][0]
+                .total_cmp(&b.path[0][0])
+                .then(b.depth.total_cmp(&a.depth))
+        })
+        .expect("left side");
+    assert!((left_edge.depth - 10.).abs() < 1e-7);
+    let mut offset = dim.clone();
+    offset.targets[1] = left_edge.target;
+    assert_eq!(
+        sheet.measure(&offset).expect("axis to edge").label.text,
+        "10"
+    );
     sheet.plan.dimensions.push(dim);
     doc.write_changes(&[
         EditChange::SetDrawing(Box::new(sheet.plan)),

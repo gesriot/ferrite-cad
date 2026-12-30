@@ -254,6 +254,9 @@ impl Model {
 pub struct Pick {
     pub target: DrawingTarget,
     pub view: View,
+    /// Larger values are closer to the viewer. Break ties between
+    /// coincident projections before committing a named reference.
+    pub depth: f64,
     pub path: Vec<[f64; 2]>,
     pub center: Option<[f64; 2]>,
     pub radius: Option<f64>,
@@ -292,6 +295,16 @@ impl Support {
         Pick {
             target,
             view,
+            depth: self
+                .points
+                .iter()
+                .map(|&[x, y, z]| match view {
+                    View::Front => -y,
+                    View::Right => x,
+                    View::Top => z,
+                    View::Isometric => (x - y + z) / 3_f64.sqrt(),
+                })
+                .fold(f64::NEG_INFINITY, f64::max),
             path,
             center,
             radius: radius.map(|r| r * scale),

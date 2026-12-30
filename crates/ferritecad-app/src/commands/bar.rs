@@ -51,6 +51,7 @@ tools! {
         Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", "R"),
         Rib("Rib…", Rib, "Make a reinforcing web from an open sketch between walls.", ""),
         Boss("Boss…", Boss, "Build solid or hollow posts at sketch points.", ""),
+        Text("Text…", Text, "Emboss or engrave text on the selected planar face.", ""),
         Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
@@ -146,6 +147,7 @@ enum Start<'a> {
     Drawing(Option<ObjectId>),
     Plane,
     Face(&'a EntityMeaning, SketchPlane),
+    Lettering(ObjectId, &'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
     Rib(ObjectId),
@@ -272,6 +274,15 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     return Ok(Start::Basic(shape, Support::Plane(id), frame));
                 }
                 Ok(Start::Basic(shape, Support::XY, SketchPlane::world_xy()))
+            }
+            Text => {
+                let Pick::Face(body, names, Some(frame)) = self.pick else {
+                    return Err("Select a planar face for text.".into());
+                };
+                if self.scene.hidden(body) {
+                    return Err("Show this body or click a visible face.".into());
+                }
+                Ok(Start::Lettering(body, Kind::Face.unique(names)?, frame))
             }
             NewSketch => {
                 if let Pick::Face(id, names, frame) = self.pick {
@@ -467,7 +478,15 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces, Thread],
+            Pick::Face(..) => &[
+                NewSketch,
+                Text,
+                Shell,
+                Draft,
+                DeleteFaces,
+                MoveFaces,
+                Thread,
+            ],
             _ => return None,
         };
         let mut pressed = None;
@@ -509,8 +528,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere | Cone
-            | Torus => {
+            Text | Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere
+            | Cone | Torus => {
                 return None;
             }
         })
@@ -586,6 +605,19 @@ impl Press<'_> {
                 editor.shapes.begin(path, source, shape, support, frame)
             }
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
+            Start::Lettering(body, name, frame) => {
+                let opened = editor.viewport.begin_face(
+                    path,
+                    source,
+                    name.feature,
+                    Kind::Face.reference(name).reference,
+                    frame,
+                );
+                if opened {
+                    editor.viewport.face_text(body);
+                }
+                opened
+            }
             Start::Face(name, frame) => editor.viewport.begin_face(
                 path,
                 source,

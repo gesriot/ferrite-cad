@@ -72,7 +72,7 @@ fn solved_drawing(sketch: &Sketch, solved: Option<(Sketch, usize)>) -> Result<(S
         .iter()
         .filter(|curve| curve.projection.is_none())
         .map(|curve| match curve.geometry {
-            Geometry::Point { .. } => 2,
+            Geometry::Text { .. } | Geometry::Point { .. } => 2,
             Geometry::Line { .. } => 4,
             Geometry::Circle { .. } => 3,
             Geometry::Spline { ref points, .. } => points.len() * 2,

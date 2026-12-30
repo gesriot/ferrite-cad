@@ -39,6 +39,8 @@ pub use profile_mark::ProfileMark;
 mod datum;
 mod projection;
 mod regions;
+mod text;
+pub use text::text_segments;
 
 mod dirty;
 mod document_graph;

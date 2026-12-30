@@ -4,6 +4,7 @@
 use super::Accepted;
 use crate::sketch_mode::{curve_distance, projected, screen};
 use egui::{Color32, Painter, Pos2, Stroke, vec2};
+use ferritecad_document::{Point2, SketchGeometry, TextSpan};
 use ferritecad_types::{ObjectId, StableEntityId};
 use ferritecad_viewport::Camera;
 
@@ -89,7 +90,49 @@ fn boundaries(
     closed
 }
 
+pub(super) type Outlines =
+    std::collections::BTreeMap<(ObjectId, StableEntityId), Vec<(StableEntityId, Vec<Point2>)>>;
+
+fn sample([a, b, c, d]: TextSpan) -> Vec<Point2> {
+    if a == b && c == d {
+        return vec![a, d];
+    }
+    (0..=12)
+        .map(|i| {
+            let t = f64::from(i) / 12.;
+            let u = 1. - t;
+            let cubic = |a, b, c, d| u * u * u * a + 3. * u * t * (u * b + t * c) + t * t * t * d;
+            Point2 {
+                x: cubic(a.x, b.x, c.x, d.x),
+                y: cubic(a.y, b.y, c.y, d.y),
+            }
+        })
+        .collect()
+}
+
 impl Accepted {
+    // Winding and intersection splitting depend only on the accepted sketch.
+    // Orbiting and zooming need only project its existing region witnesses.
+    fn outlines(&self) -> &Outlines {
+        self.outlines.get_or_init(|| {
+            let mut out = Outlines::new();
+            for drawing in &self.presentations {
+                for curve in drawing.curves() {
+                    if let SketchGeometry::Text { at, text } = curve.geometry() {
+                        let lines = text
+                            .boundaries(curve.id(), *at)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|(id, span)| (id, sample(span)))
+                            .collect();
+                        out.insert((drawing.sketch(), curve.id()), lines);
+                    }
+                }
+            }
+            out
+        })
+    }
+
     fn projected(&self, camera: &Camera) -> std::cell::Ref<'_, Profiles> {
         if self
             .projected
@@ -106,8 +149,19 @@ impl Accepted {
                     let strokes: Vec<_> = drawing
                         .curves()
                         .iter()
-                        .enumerate()
-                        .map(|(i, c)| {
+                        .flat_map(|c| {
+                            if let Some(lines) = self.outlines().get(&(drawing.sketch(), c.id())) {
+                                return lines
+                                    .iter()
+                                    .map(|(id, line)| {
+                                        let points = line
+                                            .iter()
+                                            .filter_map(|&p| screen(camera, plane, p))
+                                            .collect();
+                                        (*id, points, c.is_construction())
+                                    })
+                                    .collect::<Vec<_>>();
+                            }
                             let points = if let Some(spline) = c.spline() {
                                 spline
                                     .polyline()
@@ -117,13 +171,17 @@ impl Accepted {
                             } else {
                                 projected(camera, plane, c.geometry())
                             };
-                            if !c.is_construction() && points.len() >= 2 {
+                            vec![(c.id(), points, c.is_construction())]
+                        })
+                        .enumerate()
+                        .map(|(i, (id, points, construction))| {
+                            if !construction && points.len() >= 2 {
                                 for p in [points[0], points[points.len() - 1]] {
                                     let key = p.map(|a| (a * 1000.).round() as i64);
                                     ends.entry(key).or_default().push(i);
                                 }
                             }
-                            (c.id(), points)
+                            (id, points)
                         })
                         .collect();
                     Drawing {
@@ -212,6 +270,67 @@ mod tests {
     use crate::sessions::tests::tabs::Drawn;
     use crate::sketch_mode::tests::window::open;
     use ferritecad_document::SketchGeometry;
+
+    #[test]
+    fn lettering_pick_selects_one_glyph_and_leaves_the_counter_empty() {
+        use ferritecad_document::{Expression, FontData, Sketch, SketchText};
+        let text = SketchText::new(
+            "OO",
+            &FontData::ubuntu(),
+            Expression::constant(10.).expect("height"),
+            Expression::constant(0.).expect("angle"),
+        )
+        .expect("two letters");
+        let letter = curve(SketchGeometry::Text {
+            at: Point2::ORIGIN,
+            text: Box::new(text),
+        });
+        let fixture = Fixture::new(vec![letter.clone()], false);
+        let profile = ferritecad_eval::profile_from_sketch(
+            &Sketch {
+                plane: ObjectId::new(),
+                curves: vec![letter],
+                constraints: vec![],
+            },
+            fixture.sketch,
+            ferritecad_kernel::SketchPlane::world_xy(),
+        )
+        .expect("profile validation")
+        .profile
+        .expect("closed letters");
+        let w = open(&fixture.path, Drawn::Mock);
+        let mut camera = Camera::new();
+        camera.resize(1600, 900);
+        camera
+            .frame(([-1., -1., -1.], [22., 11., 1.]))
+            .expect("bounds");
+        assert!(camera.look_along([0., 0., 1.], [0., 1., 0.]));
+        let drawings = &w.scene.sketches;
+        let mut hits = vec![];
+        for x in 0..220 {
+            let at = camera
+                .project_point([f64::from(x) / 10., 5., 0.])
+                .expect("in front");
+            if let Some((_, Some(id))) = drawings.pick(&camera, at, 1.) {
+                hits.push(id);
+            }
+        }
+        hits.dedup();
+        assert_eq!(hits.len(), 2);
+        for id in hits {
+            let chosen = profile.select(&[id]).expect("outer witness");
+            assert_eq!(chosen.regions().len(), 1);
+            assert_eq!(chosen.inner().len(), 1);
+        }
+        assert_eq!(
+            drawings.pick(
+                &camera,
+                camera.project_point([5., 5., 0.]).expect("inside first O"),
+                1.
+            ),
+            None
+        );
+    }
 
     #[test]
     fn lines_regions_holes_and_islands_use_the_oblique_camera_at_both_scales() {
