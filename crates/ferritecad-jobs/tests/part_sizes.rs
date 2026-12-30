@@ -91,7 +91,20 @@ fn check_and_refuse_a_broken_size_without_moving_the_session() -> Result<()> {
             Ok(())
         });
         if name == "Broken" {
-            assert!(step.is_err());
+            use ferritecad_eval::RebuildRefusal;
+            let Err(error) = step else {
+                panic!("negative depth should be refused");
+            };
+            for text in [
+                RebuildRefusal::window(&error, session.current().units()),
+                RebuildRefusal::diagnostic(&error),
+                RebuildRefusal::message(&error),
+            ] {
+                assert!(
+                    text.contains(name) && text.to_lowercase().contains("extrud"),
+                    "{text}"
+                );
+            }
             assert_eq!(session.current().version(), before);
             assert!(!session.can_undo());
         } else {
@@ -199,6 +212,45 @@ fn case(path: &Path) -> Result<Document> {
         driver(id(3), "height"),
     ])?;
     Ok(doc)
+}
+
+#[test]
+fn check_and_refuse_a_size_whose_pocket_misses_the_body() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("housing.fcad");
+    let mut doc = case(&source)?;
+    let t = install(&mut doc, "Size,height\nStandard,10\nToo flat,1")?;
+    let expected = DocumentVersion {
+        document_id: doc.meta().document_id,
+        content: doc.content_version()?,
+    };
+    doc.close()?;
+    let destination = dir.path().join("flat.fcad");
+    let Err(error) = edit_copy(
+        &EditRequest {
+            source,
+            expected,
+            changes: vec![t.selected("Too flat")?],
+            destination: destination.clone(),
+        },
+        &mut OcctKernel::new()?,
+        &OperationContext::default(),
+    ) else {
+        panic!("pocket starts above the top face");
+    };
+    use ferritecad_eval::RebuildRefusal;
+    for text in [
+        RebuildRefusal::window(&error, Default::default()),
+        RebuildRefusal::diagnostic(&error),
+        RebuildRefusal::message(&error),
+    ] {
+        assert!(text.contains("Too flat"), "{text}");
+    }
+    assert!(!destination.exists());
+    Ok(())
 }
 
 fn round_part(path: &Path, washer: bool) -> Result<Document> {
