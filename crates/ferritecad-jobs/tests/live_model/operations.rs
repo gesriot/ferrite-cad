@@ -329,6 +329,18 @@ fn adjacent_history_reuses_only_the_matching_revision() -> Result<()> {
     owner.accept_with_history(initial.clone());
     assert_eq!(owner.kernel.inner.population(), 3);
     owner.kernel.calls.take();
+    // Same document identity, different content on disk. A matching
+    // in-memory history ticket cannot vouch for a replaced file.
+    let original = std::fs::read(start.path())?;
+    std::fs::copy(end.path(), start.path())?;
+    assert_eq!(
+        owner
+            .prepare_snapshot(&start, &ctx)
+            .expect_err("replaced history file")
+            .kind(),
+        ErrorKind::Input
+    );
+    std::fs::write(start.path(), original)?;
     for _ in 0..3 {
         for (target, expected, outgoing) in [(&start, &initial, &edited), (&end, &edited, &initial)]
         {
