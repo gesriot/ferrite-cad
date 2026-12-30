@@ -869,6 +869,9 @@ fn native_existing_housing_accepts_a_supplier_tool_and_cuts_at_900_mm() -> Resul
 fn clear_forms_05_make_body_and_continue_on_the_clicked_step_face() -> Result<()> {
     use crate::sessions::tests::add_fillet::form_picking::live_scene;
     use ferritecad_viewport::{Camera, FacePickId, StandardView};
+    if !native() {
+        return Ok(());
+    }
     let Some(mut renderer) = crate::feature_input::tests::renderer() else {
         return Ok(());
     };

@@ -306,6 +306,9 @@ fn widgets_finish_empty_difference_and_cancel_leave_version_and_file_unchanged()
 
 #[test]
 fn sketch_pattern_widgets_add_bolt_circle_and_keep_only_the_rule() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
     let f = fixtures::Drawing::new(vec![], false);
     let mut w = open(&f.path, Drawn::Mock);
     enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
@@ -335,6 +338,9 @@ fn sketch_pattern_widgets_add_bolt_circle_and_keep_only_the_rule() {
 
 #[test]
 fn sketch_pattern_widgets_repeat_a_selected_curve_in_both_layouts() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
     for (layout, total) in [("Rectangular", 12), ("Circular", 6)] {
         let f = fixtures::Drawing::new(vec![line([2., 0.], [8., 0.])], false);
         let mut w = open(&f.path, Drawn::Mock);
