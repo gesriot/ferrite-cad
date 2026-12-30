@@ -1353,6 +1353,11 @@ pub fn toolbar(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
 pub fn toolbar_actions(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
     let mut chosen = Chosen::default();
     ui.horizontal_wrapped(|ui| {
+        // Keep the four export controls and the view shortcuts within two
+        // lines at the ordinary window width.
+        let spacing = ui.spacing_mut();
+        spacing.item_spacing.x = spacing.item_spacing.x.min(4.);
+        spacing.button_padding.x = spacing.button_padding.x.min(3.);
         // First, and separated: opening replaces everything else on screen,
         // where the buttons after it only change where it is seen from.
         chosen.open = ui
@@ -1406,25 +1411,24 @@ pub fn toolbar_actions(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
         chosen.export_step = ui
             .add_enabled(activity.can_export, egui::Button::new("Export STEP…"))
             .clicked();
-        ui.add_enabled_ui(
-            activity.can_export && !activity.dxf_sources.is_empty(),
-            |ui| {
-                ui.menu_button("Export DXF…", |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(280.)
-                        .show(ui, |ui| {
-                            for (i, name) in activity.dxf_sources.iter().enumerate() {
-                                if ui.button(*name).clicked() {
-                                    chosen.export_dxf = Some(i);
-                                    ui.close();
-                                }
+        let available = activity.can_export && !activity.dxf_sources.is_empty();
+        let dxf = ui
+            .add_enabled(available, egui::Button::new("Export DXF…"))
+            .on_disabled_hover_text("Select a planar face or open a document with a sketch");
+        if available {
+            egui::Popup::menu(&dxf).show(|ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(280.)
+                    .show(ui, |ui| {
+                        for (i, name) in activity.dxf_sources.iter().enumerate() {
+                            if ui.button(*name).clicked() {
+                                chosen.export_dxf = Some(i);
+                                ui.close();
                             }
-                        });
-                });
-            },
-        )
-        .response
-        .on_disabled_hover_text("Select a planar face or open a document with a sketch");
+                        }
+                    });
+            });
+        }
         chosen.export = ui
             .add_enabled(activity.can_export, egui::Button::new(EXPORT_FBX))
             .clicked();
