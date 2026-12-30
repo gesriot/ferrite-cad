@@ -38,6 +38,9 @@ pub use spline::CubicSpline;
 mod curve_edit;
 pub use curve_edit::{CurveEditItem, CurveEditReport, OffsetChain, OffsetSide};
 mod document;
+pub use document::drawing::{
+    DimensionKind, DrawingSheet, DrawingTarget, SheetDimension, SheetView,
+};
 mod edit;
 mod expression_edit;
 mod reference_dimension;

@@ -22,6 +22,9 @@ pub(super) enum Change {
         extent: BossEnd,
         reversed: bool,
     },
+    SetDrawing {
+        sheet: Box<ferritecad_document::DrawingSheet>,
+    },
     SetMaterial {
         object: ObjectId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -414,6 +417,7 @@ impl Change {
                     )?,
                 );
             }
+            Self::SetDrawing { sheet } => EditChange::SetDrawing(sheet),
             Self::SetMaterial { object, material } => EditChange::SetMaterial { object, material },
             Self::SetSplit {
                 object,

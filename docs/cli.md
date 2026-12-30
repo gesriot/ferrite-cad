@@ -291,6 +291,32 @@ edges use deflection-controlled sampling on each smooth interval. Both
 reserve half the tolerance for joining endpoints. The output is independent
 of display zoom and mesh quality.
 
+### Save and dimension a drawing
+
+Run `ferritecad drawing create part.fcad -o sheet.fcad --auto --title Plate`
+to add a sheet to a new copy. Options include `--sheet A4`, `--scale 1:1`,
+`--view front,top,right,isometric` and repeated `--body ID`. Auto adds
+overall dimensions and groups matching holes. Omit it for an empty set
+of dimensions.
+
+Take edge or cylindrical face references from the measurements in
+`ferritecad rebuild sheet.fcad --cold --json`. Use the complete reference,
+including its body, displayed feature and name digest.
+
+`ferritecad drawing add sheet.fcad -o dimensioned.fcad --view top --kind diameter --at 80 20 REFERENCE`
+
+Use one edge for `length`, a circular edge or cylindrical wall for
+`diameter` or `radius`, and one or more matching bore walls for `hole`.
+For `distance` or `angle`, give two references separated by a space.
+Use a view showing the angle, parallel lines or the two centres.
+Coordinates are in sheet millimetres from the upper left.
+
+`ferritecad drawing export dimensioned.fcad -o print.pdf` rebuilds the
+part and writes the sheet. Use an SVG destination for the same lines.
+Use `--force` to replace an existing export. A lost reference prints
+**? MISSING** and returns exit code 6. Check the marks before printing
+at actual size.
+
 ### Export a drawing
 
 `ferritecad export-drawing SOURCE -o SHEET.svg [--body ID] [--view front,top,right,isometric] [--scale 1:2] [--sheet A4] [--no-hidden] [--no-smooth] [--force] [--json]`

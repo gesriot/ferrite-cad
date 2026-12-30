@@ -11,6 +11,7 @@ mod checkpoint;
 mod circle;
 #[cfg(test)]
 mod command_reference;
+mod drawing;
 mod edit;
 mod edit_input;
 mod export;
@@ -151,6 +152,8 @@ enum Command {
     ExportStep(ModelExportArgs),
     /// Write one sketch or a planar face as a cutting contour in document units.
     ExportDxf(export_dxf::Args),
+    /// Create, dimension or export a persistent drawing sheet.
+    Drawing(drawing::Args),
     /// Draw selected bodies as a scaled SVG sheet.
     ExportDrawing(export_drawing::Args),
     /// Rebuild a document from scratch and report what it produced.
@@ -430,6 +433,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::ExportFbx(args) => export_fbx::export_fbx(args),
         Command::ExportStep(args) => export_step::run(args),
         Command::ExportDxf(args) => export_dxf::run(args),
+        Command::Drawing(args) => drawing::run(args),
         Command::ExportDrawing(args) => export_drawing::run(args),
         Command::Measure(args) => measure::run(args),
         Command::Rebuild(args) if args.json => {

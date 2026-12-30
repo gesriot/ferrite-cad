@@ -19,6 +19,7 @@ use crate::schema::{self, CACHE_EXTENSION, DOCUMENT_APPLICATION_ID};
 use crate::validate::ValidationReport;
 
 mod checkpoint;
+pub mod drawing;
 pub use checkpoint::{
     CheckpointEntry, MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_NAME_CHARS, MAX_CHECKPOINTS,
     checkpoint_name,
@@ -360,6 +361,7 @@ impl Document {
         let objects = document.objects()?;
         crate::parameters::check_rows(&objects, &document.parameter_rows()?)?;
         crate::history::check_markers(&objects)?;
+        document.drawing_sheet()?;
         Ok(document)
     }
 

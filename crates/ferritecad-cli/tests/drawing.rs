@@ -85,3 +85,69 @@ fn svg_is_scaled_repeatable_and_never_replaces_the_source() -> Result<()> {
     assert_eq!(std::fs::read(&path)?, before);
     Ok(())
 }
+
+#[test]
+fn drawing_create_add_and_print_use_the_same_model_reference() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("plate.fcad");
+    let mut doc = Document::create(&path)?;
+    plate(&mut doc)?;
+    doc.close()?;
+    let run = |args: &[&str]| {
+        let r = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .expect("run");
+        assert!(r.status.success(), "{r:?}");
+        r.stdout
+    };
+    let bytes = std::fs::read(&path)?;
+    run(&[
+        "drawing",
+        "create",
+        "plate.fcad",
+        "-o",
+        "sheet.fcad",
+        "--title",
+        "Плита",
+        "--auto",
+    ]);
+    assert_eq!(std::fs::read(&path)?, bytes);
+    let response: serde_json::Value =
+        serde_json::from_slice(&run(&["rebuild", "sheet.fcad", "--cold", "--json"]))
+            .expect("rebuild");
+    let edge = response["result"]["measurements"]["bodies"][0]["entities"]
+        .as_array()
+        .expect("entities")
+        .iter()
+        .find(|e| e["properties"]["length"] == 60.)
+        .expect("long edge")["reference"]
+        .as_str()
+        .expect("reference");
+    run(&[
+        "drawing",
+        "add",
+        "sheet.fcad",
+        "--view",
+        "top",
+        "--kind",
+        "length",
+        "--at",
+        "75",
+        "15",
+        edge,
+        "-o",
+        "new.fcad",
+    ]);
+    for out in ["sheet.pdf", "sheet.svg"] {
+        run(&["drawing", "export", "new.fcad", "-o", out]);
+    }
+    let svg = std::fs::read_to_string(dir.path().join("sheet.svg"))?;
+    assert_eq!(svg.matches("<title>60</title>").count(), 2);
+    assert!(std::fs::read(dir.path().join("sheet.pdf"))?.starts_with(b"%PDF-1.4"));
+    Ok(())
+}
