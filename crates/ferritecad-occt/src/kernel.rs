@@ -73,6 +73,29 @@ struct Wall {
 }
 
 impl OcctKernel {
+    fn reinforcement_result(
+        &mut self,
+        raw: u64,
+        tool: Option<u64>,
+        operation: ferritecad_kernel::NamingOperation,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::ReinforcementResult> {
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.session.release(raw);
+            if let Some(tool) = tool {
+                self.session.release(tool);
+            }
+            return Err(error);
+        }
+        let shape = ShapeHandle::new(self.session_id, raw);
+        let tool = tool.map(|id| ShapeHandle::new(self.session_id, id));
+        for handle in std::iter::once(shape).chain(tool) {
+            self.naming_operations.insert(handle, operation);
+        }
+        Ok(ferritecad_kernel::ReinforcementResult { shape, tool })
+    }
+
     fn walls(
         &mut self,
         count: usize,
@@ -798,6 +821,10 @@ impl GeometryKernel for OcctKernel {
                 continue;
             }
             let input = match row[2] {
+                13 if row[0] == 0 && row[1] < 6 => NamingInput::Thread(
+                    ferritecad_kernel::ThreadSection::from_tag(row[1] as u8)
+                        .ok_or_else(|| CadError::kernel("unknown thread section"))?,
+                ),
                 tag @ 8..=12 if row[0] == 0 => {
                     let point = self
                         .bosses
@@ -1349,6 +1376,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Sweep) => "Sweep",
             Some(NamingOperation::Helix) => "Helix",
             Some(NamingOperation::DeleteFaces) => "Delete faces",
+            Some(NamingOperation::Thread) => "Thread",
             Some(NamingOperation::MoveFaces) => "Move faces",
             Some(NamingOperation::Draft) => "Draft",
             None => "restored operation",
@@ -1499,6 +1527,39 @@ impl GeometryKernel for OcctKernel {
         }
         self.naming_operations
             .insert(shape, ferritecad_kernel::NamingOperation::DeleteFaces);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
+    fn thread_cylinder(
+        &mut self,
+        face: SubShapeHandle,
+    ) -> Result<ferritecad_kernel::ThreadCylinder> {
+        if face.kind() != SubShapeKind::Face {
+            return Err(CadError::input("Select a cylindrical face."));
+        }
+        self.session
+            .thread_cylinder(self.raw(face.shape())?, face.index())
+    }
+    fn thread(
+        &mut self,
+        request: &ferritecad_kernel::ThreadRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.face.shape())?;
+        context.progress().report(0.);
+        let (raw, removed_volume) = self.session.thread(target, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Thread);
         Ok(OperationResult {
             shape,
             removed_volume,
@@ -1673,8 +1734,9 @@ impl GeometryKernel for OcctKernel {
     fn rib(
         &mut self,
         request: &ferritecad_kernel::RibRequest,
+        keep_tool: bool,
         context: &OperationContext,
-    ) -> Result<OperationResult> {
+    ) -> Result<ferritecad_kernel::ReinforcementResult> {
         context.check_cancelled()?;
         let target = self.raw(request.target)?;
         let plane = plane_of(&request.plane);
@@ -1683,49 +1745,45 @@ impl GeometryKernel for OcctKernel {
             .iter()
             .map(|s| segment_of(&s.geometry))
             .collect::<Vec<_>>();
-        let raw = self
-            .session
-            .rib(target, &plane, &segments, request, context.cancel())?;
-        let shape = ShapeHandle::new(self.session_id, raw);
-        if let Err(error) = context.check_cancelled() {
-            self.release(shape);
-            return Err(error);
+        let (raw, tool) = self.session.rib(
+            target,
+            &plane,
+            &segments,
+            request,
+            keep_tool,
+            context.cancel(),
+        )?;
+        let result =
+            self.reinforcement_result(raw, tool, ferritecad_kernel::NamingOperation::Rib, context)?;
+        for handle in std::iter::once(result.shape).chain(result.tool) {
+            self.naming_curves.insert(handle, request.lines.clone());
         }
-        self.naming_curves.insert(shape, request.lines.clone());
-        self.naming_operations
-            .insert(shape, ferritecad_kernel::NamingOperation::Rib);
-        context.progress().report(1.);
-        Ok(OperationResult {
-            shape,
-            removed_volume: 0.,
-        })
+        Ok(result)
     }
 
     fn boss(
         &mut self,
         request: &ferritecad_kernel::BossRequest,
+        keep_tool: bool,
         context: &OperationContext,
-    ) -> Result<OperationResult> {
+    ) -> Result<ferritecad_kernel::ReinforcementResult> {
         context.check_cancelled()?;
         let target = self.raw(request.target)?;
         let plane = plane_of(&request.plane);
-        let raw = self
-            .session
-            .boss(target, &plane, request, context.cancel())?;
-        let shape = ShapeHandle::new(self.session_id, raw);
-        if let Err(error) = context.check_cancelled() {
-            self.release(shape);
-            return Err(error);
+        let (raw, tool) =
+            self.session
+                .boss(target, &plane, request, keep_tool, context.cancel())?;
+        let result = self.reinforcement_result(
+            raw,
+            tool,
+            ferritecad_kernel::NamingOperation::Boss,
+            context,
+        )?;
+        for handle in std::iter::once(result.shape).chain(result.tool) {
+            self.bosses
+                .insert(handle, request.centres.iter().map(|p| p.0).collect());
         }
-        self.bosses
-            .insert(shape, request.centres.iter().map(|p| p.0).collect());
-        self.naming_operations
-            .insert(shape, ferritecad_kernel::NamingOperation::Boss);
-        context.progress().report(1.);
-        Ok(OperationResult {
-            shape,
-            removed_volume: 0.,
-        })
+        Ok(result)
     }
 
     fn split(

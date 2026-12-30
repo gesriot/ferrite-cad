@@ -284,7 +284,7 @@ fn native_cylinder_side_asks_for_a_flat_face_without_opening_a_standard_plane() 
     w.scene.selection = selection;
     ui.picture = Some(snapshot);
     assert_eq!(ui.press(&mut w, "New sketch…", false).tool_refusal, None);
-    assert!(text(&ui.settle(&mut w)).contains(&"Click a planar face.".to_owned()));
+    assert!(text(&ui.settle(&mut w)).contains(&"Click a base plane or a planar face.".to_owned()));
     assert!(w.creates.sketch.target.is_some() && !w.creates.sketch.viewport.active());
     assert_eq!(version(&w), before);
     Ok(())

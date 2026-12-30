@@ -230,6 +230,7 @@ impl Pattern {
             Some(ObjectPayload::Extrude(e)) => e.operation,
             Some(ObjectPayload::Revolve(r)) => r.operation,
             Some(ObjectPayload::Hole(_)) => SolidOperation::Cut,
+            Some(ObjectPayload::Rib(_) | ObjectPayload::Boss(_)) => SolidOperation::Add,
             Some(ObjectPayload::Fillet(_) | ObjectPayload::Chamfer(_)) => {
                 return Err(CadError::input(
                     "Fillet and Chamfer need result edges. Repeat the Hole first, then select the copied rims.",
@@ -237,7 +238,7 @@ impl Pattern {
             }
             _ => {
                 return Err(CadError::input(format!(
-                    "pattern source {id} must be an Extrude, Revolve or Hole"
+                    "pattern source {id} must be an Extrude, Revolve, Hole, Rib or Boss"
                 )));
             }
         };

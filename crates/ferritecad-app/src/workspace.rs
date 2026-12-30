@@ -8,13 +8,9 @@
 //!
 //! * **Top**: file actions and documents, then the active command tab.
 //! * **Left**: the Model tree, scrolling.
-//! * **Right**: Actions and Details, scrolling: the questions that need an
-//!   answer and what the last operations said, recovery and checkpoints, the
-//!   saved feature fields and floating forms, then the definitions, the
-//!   topology inspector and the sketch solve status.
-//! * **Bottom**: what the window is doing, in a strip of one fixed height that
-//!   scrolls rather than growing, so a long sentence is read in it, never over
-//!   the picture, and never moves the picture.
+//! * **Right**: active forms, questions and the part or selection inspector.
+//! * **Bottom**: one line at rest. Progress, questions and messages can use
+//!   several lines, with scrolling for longer explanations.
 //!
 //! What is left in the middle, when all of those are laid out, is the
 //! viewport. [`compose`] returns that rectangle in logical points, and the one
@@ -38,11 +34,8 @@ use ferritecad_viewport::PixelRect;
 
 use crate::{Sections, commands, in_tab_scope};
 
-/// How tall the strip of status lines is, in points: three lines. Always this
-/// tall, whether there is one short sentence or a page of them, because a strip
-/// that grew with its message would move the viewport every time one came and
-/// went, and the model would change size under the person reading it.
-const STATUS_HEIGHT: f32 = 60.0;
+/// Cap long explanations so a refusal still leaves room for the model.
+const STATUS_HEIGHT: f32 = 96.0;
 
 /// What the Model panel's width may be - least, first and most, in points - before
 /// the window's own width limits it.
@@ -282,7 +275,7 @@ pub(crate) fn compose_view(
                     .id_salt("ferritecad status lines")
                     .min_scrolled_height(STATUS_HEIGHT)
                     .max_height(STATUS_HEIGHT)
-                    .auto_shrink([false, false])
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
                         if let Some(entry) = view.sections.path_entry.as_deref_mut() {
                             entry.status(ui);
@@ -297,6 +290,13 @@ pub(crate) fn compose_view(
                                     ui.label(format!("{n} features do not build"));
                                 }
                             }
+                        }
+                        if view.sections.closing_form
+                            || view.sections.model_confirmation.is_some()
+                            || view.sections.open_over_new.is_some()
+                            || view.sections.replacing.is_some()
+                        {
+                            ui.label("Answer the question in the right panel.");
                         }
                         let lines = ferritecad_ui::activity_lines(ui, activity);
                         answers.chosen.cancel = lines.cancel;
@@ -553,13 +553,17 @@ pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>
                 .model_tree
                 .rows
                 .iter()
+                .filter(|row| row.parent.is_some() || !source.profiles.contains_key(&row.id.0))
                 .map(|row| ModelRow {
                     key: row.id,
                     parent: row.parent,
                     depth: row.depth,
                     name: &row.name,
                     kind: &row.kind,
-                    note: row.input_hint.as_deref().unwrap_or(&row.note),
+                    note: row
+                        .input_hint
+                        .as_deref()
+                        .unwrap_or_else(|| row_note(&row.note)),
                     solid_count: row.solid_count,
                 })
                 .collect()
@@ -663,8 +667,6 @@ fn actions(
         return;
     }
 
-    ui.heading("Actions");
-
     // What needs an answer, then what the last operations said.
     group(ui, "questions", |ui| {
         let stl = ferritecad_ui::stl_export_form(ui, sections.stl_form.as_deref_mut());
@@ -691,8 +693,6 @@ fn actions(
     editors(ui, view, answers, strip);
     let sections = &mut view.sections;
     // What is in the picture and what is chosen in it.
-    ui.separator();
-    ui.heading("Details");
     if let Some((_, nav)) = &mut sections.model {
         crate::dimension::details(ui, nav);
     }
@@ -704,76 +704,175 @@ fn actions(
     }
 }
 
+fn row_note(note: &str) -> &str {
+    match note {
+        "Profile reference; also listed in Objects" => "Profile reference",
+        "Path reference, also listed in Objects" => "Path reference",
+        other => other,
+    }
+}
+
+fn part(ui: &mut egui::Ui, source: &ExtrudeEditSource) {
+    ui.heading("Part");
+    let unit = source.sketch_units.length_unit();
+    if let Some((low, high)) = source.bounds {
+        let spans = [0, 1, 2].map(|i| {
+            let length = (f64::from(high[i]) - f64::from(low[i])) / unit.per_base_unit();
+            if length != 0. && length < 0.001 {
+                format!("{length:.3e}")
+            } else {
+                format!("{length:.3}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_owned()
+            }
+        });
+        ui.label(format!("{} {unit}", spans.join(" × ")))
+            .on_hover_text("Displayed mesh extents along X, Y and Z, including hidden bodies.");
+    }
+    let count = source.mass.bodies.len();
+    ui.label(if count == 1 {
+        "1 body".to_owned()
+    } else {
+        format!("{count} bodies")
+    });
+    if let Some(total) = source.mass.total {
+        ui.label(total.description(unit).lines().next().unwrap_or_default());
+    } else if count > 0 {
+        ui.label(if source.mass.bodies.iter().any(|b| b.material.is_none()) {
+            "Select a body and set its material to calculate mass."
+        } else {
+            "Mass unavailable for this result."
+        });
+    }
+}
+
 fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     let sections = &mut view.sections;
     let scene = &view.scene;
-    if let Some((_, navigation)) = &sections.model
-        && let Some(key) = navigation.selected
-        && let Some(row) = scene
-            .edit_source
-            .and_then(|s| s.model_tree.rows.iter().find(|r| r.id == key))
+    let nav = sections.model.as_ref().map(|(_, n)| &**n);
+    let key = nav.and_then(|n| n.selected);
+    let picture = nav.is_some_and(|n| n.picture) || key.is_none();
+    let selected = scene.described.filter(|_| picture);
+    let sketching = sections.sketch.viewport.active();
+    if !sketching
+        && selected.is_none()
+        && key.is_none()
+        && let Some(source) = scene.edit_source
     {
-        ui.label(&row.name);
-        if ui.label(&row.note).hovered() {
-            crate::references::tree(ui, key.0);
+        part(ui, source);
+        if let [sketch] = source.built_sketches.as_slice()
+            && scene.definitions.is_empty()
+        {
+            crate::references::repair_link(ui, scene, *sketch);
         }
+    }
+    if let Some(readout) = nav.and_then(|n| n.readout.as_deref()) {
+        ui.label(readout);
+    }
+    if let Some(selection) = selected {
         if let Some(source) = scene.edit_source {
-            if let Some(path) = scene.document {
-                sections.sketch.material.draw(
-                    ui,
-                    source,
-                    path,
-                    key.0,
-                    matches!(sections.model_available, Ok(commands::Access::Idle)),
-                );
+            for name in scene.selection_names {
+                crate::references::selection(ui, source, name);
             }
-            // The draft has its own mark. A saved mark would leave stale
-            // geometry and a second zoom target while editing the sketch.
-            if !sections.sketch.viewport.active() {
+        }
+        ferritecad_ui::selection_with_row(ui, selection, key.map(|k| k.0.to_string()));
+    }
+    if let Some(source) = scene.edit_source {
+        if let Some(key) = key
+            && let Some(row) = source.model_tree.rows.iter().find(|row| row.id == key)
+        {
+            if selected.is_none() {
+                ui.heading(&row.name);
+            }
+            if !matches!(
+                row.note.as_str(),
+                "History reference" | "Stored object; references do not imply ownership"
+            ) && ui.label(row_note(&row.note)).hovered()
+            {
+                crate::references::tree(ui, key.0);
+            }
+            if !sketching {
                 crate::references::repair_link(ui, scene, key.0);
             }
             crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
+            if selected.is_none() {
+                ui.push_id(("row identifiers", key), |ui| {
+                    ui.collapsing("Identifiers", |ui| {
+                        let id = key.0.to_string();
+                        if ui.button("Copy UUID").clicked() {
+                            ui.ctx().copy_text(id.clone());
+                        }
+                        ui.monospace(id);
+                    });
+                });
+            }
+            if !sketching && let Some((tab, nav)) = &sections.model {
+                ui.menu_button("Actions", |ui| {
+                    if let Some(edit) = ferritecad_ui::model_commands(
+                        ui,
+                        &commands::offers(source, key, sections.model_available),
+                    ) {
+                        answers.chosen.model = Some(ferritecad_ui::ModelAction {
+                            tab: *tab,
+                            epoch: nav.epoch,
+                            row: key,
+                            edit,
+                        });
+                        ui.close();
+                    }
+                });
+            }
         }
-    } else if !sections.sketch.viewport.active()
-        && let Some(source) = scene.edit_source
-        && let [sketch] = source.built_sketches.as_slice()
-        && scene.definitions.is_empty()
-    {
-        crate::references::repair_link(ui, scene, *sketch);
+        let material = match (picture, scene.pick) {
+            (
+                true,
+                commands::bar::Pick::Body(body)
+                | commands::bar::Pick::Face(body, ..)
+                | commands::bar::Pick::Edge(body, ..),
+            ) => Some(body),
+            _ => key.map(|k| k.1.unwrap_or(k.0)),
+        };
+        if let (Some(path), Some(id)) = (scene.document, material) {
+            sections.sketch.material.draw(
+                ui,
+                source,
+                path,
+                id,
+                matches!(sections.model_available, Ok(commands::Access::Idle)),
+            );
+        }
     }
-    group(ui, "details", |ui| {
-        // Every definition in the picture, whether or not any of it is on
-        // screen: a part hidden behind another, too small to hit or out of
-        // shot is reachable here and nowhere else.
+    if !scene.definitions.is_empty() {
         #[cfg(test)]
         crate::interface_frame::tests::reveal(ui, "definitions");
-        // The list lays out every row it is given, clipped ones included.
-        #[cfg(test)]
-        crate::interface_frame::tests::count_rows(scene.definitions.len());
-        let rows =
-            ferritecad_ui::definitions_panel(ui, scene.definitions, scene.chosen_row, scene.offers);
-        answers.chosen.definition = rows.pressed;
-        answers.chosen.row_visibility = rows.visibility;
-        answers.pointed_row = rows.hovered;
-        ui.separator();
-        let nav = sections.model.as_ref().map(|(_, n)| &**n);
-        if let Some(readout) = nav.and_then(|n| n.readout.as_deref()) {
-            ui.label(readout);
-        }
-        if nav.is_none_or(|nav| nav.picture || nav.selected.is_none()) {
-            if let Some(source) = scene.edit_source {
-                for n in scene.selection_names {
-                    crate::references::selection(ui, source, n);
-                }
-            }
-            ferritecad_ui::selection_inspector(ui, scene.described);
-        }
-        ui.separator();
-        // What the rebuild behind this picture found out about the drawings it
-        // was built from. Not an inspector and not part of the choice.
-        crate::sketch_conflicts::panel(ui, scene.solves, scene.edit_source);
-    });
+        ui.collapsing("Visibility", |ui| {
+            #[cfg(test)]
+            crate::interface_frame::tests::count_rows(scene.definitions.len());
+            let rows = ferritecad_ui::definitions_panel(
+                ui,
+                scene.definitions,
+                scene.chosen_row,
+                scene.offers,
+            );
+            answers.chosen.definition = rows.pressed;
+            answers.chosen.row_visibility = rows.visibility;
+            answers.pointed_row = rows.hovered;
+        });
+    }
+    let selected_id = key.map(|k| k.0.to_string());
+    let useful: Vec<_> = scene
+        .solves
+        .iter()
+        .filter(|s| {
+            sketching || !s.redundant.is_empty() || selected_id.as_deref() == Some(s.object)
+        })
+        .cloned()
+        .collect();
+    if !useful.is_empty() || scene.edit_source.is_some_and(|s| !s.conflicts.is_empty()) {
+        crate::sketch_conflicts::panel(ui, &useful, scene.edit_source);
+    }
 }
 
 /// The production layout with nothing in it to say: a window with no document,

@@ -47,6 +47,7 @@ pub enum ObjectKind {
     /// A solid set with an open or closed wall.
     Shell,
     /// Removal of named faces by extending their neighbours.
+    Thread,
     DeleteFaces,
     /// An offset along the material normal of each selected face.
     MoveFaces,
@@ -90,6 +91,7 @@ impl ObjectKind {
             Self::Rib => "feature.rib",
             Self::Boss => "feature.boss",
             Self::MoveFaces => "feature.move_faces",
+            Self::Thread => "feature.thread",
             Self::DeleteFaces => "feature.delete_faces",
             Self::Draft => "feature.draft",
             Self::Pattern => "feature.pattern",
@@ -123,6 +125,7 @@ impl ObjectKind {
             "feature.rib" => Some(Self::Rib),
             "feature.boss" => Some(Self::Boss),
             "feature.move_faces" => Some(Self::MoveFaces),
+            "feature.thread" => Some(Self::Thread),
             "feature.delete_faces" => Some(Self::DeleteFaces),
             "feature.draft" => Some(Self::Draft),
             "feature.pattern" => Some(Self::Pattern),
@@ -152,6 +155,7 @@ impl ObjectKind {
                 | Self::Rib
                 | Self::Boss
                 | Self::MoveFaces
+                | Self::Thread
                 | Self::DeleteFaces
                 | Self::Draft
                 | Self::Pattern
@@ -184,6 +188,7 @@ impl ObjectKind {
             Self::Rib => "Rib",
             Self::Boss => "Boss",
             Self::MoveFaces => "Move faces",
+            Self::Thread => "Thread",
             Self::DeleteFaces => "Delete faces",
             Self::Draft => "Draft",
             Self::Pattern => "Pattern",
@@ -822,8 +827,8 @@ impl SketchConstraintRule {
             },
             Self::RadiusDifference { .. }
             | Self::Radius { .. }
-            | Self::Pattern { .. }
             | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
+            Self::Pattern { ref pattern } => pattern.center_point().into_iter().collect(),
             Self::Tangent(
                 SketchTangency::Ends { a, b }
                 | SketchTangency::SplineEnd {
@@ -1658,6 +1663,93 @@ impl DeleteFaces {
     }
 }
 
+/// A metric designation, optionally cut into a cylinder. All dimensions in mm.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadSpec {
+    pub size: f64,
+    pub pitch: f64,
+    #[serde(default)]
+    pub length_mm: Option<f64>,
+    #[serde(default)]
+    pub clearance_mm: f64,
+    #[serde(default)]
+    pub left_handed: bool,
+    #[serde(default)]
+    pub reversed: bool,
+    #[serde(default)]
+    pub chamfer: bool,
+    #[serde(default)]
+    pub cosmetic: bool,
+}
+impl ThreadSpec {
+    fn validate(self) -> Result<()> {
+        crate::MetricSize::get(self.size)?.tap_drill(self.pitch)?;
+        if self.length_mm.is_some_and(|x| !x.is_finite() || x <= 0.) {
+            return Err(CadError::input(
+                "Thread length must be positive and finite.",
+            ));
+        }
+        if !self.clearance_mm.is_finite()
+            || self.clearance_mm < 0.
+            || self.clearance_mm >= self.minor_radius()
+        {
+            return Err(CadError::input(
+                "Choose a nonnegative clearance smaller than the thread root radius.",
+            ));
+        }
+        Ok(())
+    }
+    pub fn minor_radius(self) -> f64 {
+        self.size / 2. - self.pitch * 5. * 3_f64.sqrt() / 16.
+    }
+}
+impl std::fmt::Display for ThreadSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "M{} × {}{}{}",
+            self.size,
+            self.pitch,
+            if self.left_handed { " LH" } else { "" },
+            if self.cosmetic {
+                " · designation only"
+            } else {
+                ""
+            }
+        )
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Thread {
+    pub previous: ObjectId,
+    pub faces: Vec<crate::EntityReference>,
+    pub spec: ThreadSpec,
+}
+impl Thread {
+    pub fn cache_key(&self, tolerance: ferritecad_types::Tolerance) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.thread");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        feed_faces(&self.faces, &mut h);
+        let s = self.spec;
+        for value in [
+            s.size,
+            s.pitch,
+            s.length_mm.unwrap_or_default(),
+            s.clearance_mm,
+        ] {
+            h.f64(value).expect("validated thread dimension");
+        }
+        h.bool(s.left_handed)
+            .bool(s.reversed)
+            .bool(s.chamfer)
+            .bool(s.cosmetic);
+        h.finish()
+    }
+}
+
 /// Offsets named faces by the same signed distance.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2132,6 +2224,7 @@ pub enum ObjectPayload {
     /// A wall with optional openings.
     Shell(Shell),
     /// Removal of named faces by extending their neighbours.
+    Thread(Thread),
     DeleteFaces(DeleteFaces),
     /// An offset along the material normal of each selected face.
     MoveFaces(MoveFaces),
@@ -2219,6 +2312,7 @@ impl ObjectPayload {
             | Self::Fillet(_)
             | Self::Chamfer(_)
             | Self::MoveFaces(_)
+            | Self::Thread(_)
             | Self::DeleteFaces(_)
             | Self::Shell(_)
             | Self::KeepSolids(_)
@@ -2274,6 +2368,7 @@ impl ObjectPayload {
             Self::Rib(_) => ObjectKind::Rib.as_str(),
             Self::Boss(_) => ObjectKind::Boss.as_str(),
             Self::MoveFaces(_) => ObjectKind::MoveFaces.as_str(),
+            Self::Thread(_) => ObjectKind::Thread.as_str(),
             Self::DeleteFaces(_) => ObjectKind::DeleteFaces.as_str(),
             Self::Draft(_) => ObjectKind::Draft.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
@@ -2329,6 +2424,7 @@ impl ObjectPayload {
             Self::Rib(v) => Envelope::encode(name, v)?,
             Self::Boss(v) => Envelope::encode(name, v)?,
             Self::MoveFaces(v) => Envelope::encode(name, v)?,
+            Self::Thread(v) => Envelope::encode(name, v)?,
             Self::DeleteFaces(v) => Envelope::encode(name, v)?,
             Self::Draft(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
@@ -2383,6 +2479,7 @@ impl ObjectPayload {
             ObjectKind::Rib => Self::Rib(envelope.decode()?),
             ObjectKind::Boss => Self::Boss(envelope.decode()?),
             ObjectKind::MoveFaces => Self::MoveFaces(envelope.decode()?),
+            ObjectKind::Thread => Self::Thread(envelope.decode()?),
             ObjectKind::DeleteFaces => Self::DeleteFaces(envelope.decode()?),
             ObjectKind::Draft => Self::Draft(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
@@ -2468,6 +2565,7 @@ impl ObjectPayload {
                 }
                 Ok(())
             }
+            Self::Thread(t) => t.spec.validate(),
             Self::DeleteFaces(_) => Ok(()),
             Self::Draft(d) => {
                 let a = d.angle.value();
@@ -2629,6 +2727,12 @@ impl ObjectPayload {
                 crate::entity_reference::validate_edges(&f.edges)
             }
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
+            Self::Thread(t) => {
+                if t.faces.len() != 1 {
+                    return Err(CadError::input("Select one cylindrical face for Thread"));
+                }
+                crate::entity_reference::validate_direct_faces(&t.faces, "Thread")
+            }
             Self::DeleteFaces(d) => {
                 crate::entity_reference::validate_direct_faces(&d.faces, "Delete faces")
             }
@@ -2670,6 +2774,7 @@ impl ObjectPayload {
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
             Self::MoveFaces(d) => Some(d.previous),
+            Self::Thread(d) => Some(d.previous),
             Self::DeleteFaces(d) => Some(d.previous),
             Self::Draft(d) => Some(d.previous),
             Self::Hole(hole) => Some(hole.previous),

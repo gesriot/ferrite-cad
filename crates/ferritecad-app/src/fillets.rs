@@ -153,6 +153,39 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
+        use crate::size_handles::{Anchor, Field};
+        let (picker, edges, text, unit, refusal, saved) = if let Some(d) = &mut self.draft {
+            (
+                &d.picker,
+                &d.typed.edges,
+                &mut d.typed.radius,
+                d.inputs.length(),
+                &mut d.refusal,
+                None,
+            )
+        } else {
+            let d = self.radius.as_mut()?;
+            (
+                &d.picker,
+                &d.edges,
+                &mut d.typed,
+                d.inputs.length(),
+                &mut d.refusal,
+                Some(&d.choice.expression),
+            )
+        };
+        let edge = picker.edge(edges.last()?.reference.meaning)?;
+        Some(Field {
+            label: "Radius",
+            anchor: Anchor::Edge(edge),
+            text,
+            unit,
+            saved,
+            refusal: Some(refusal),
+        })
+    }
+
     pub(crate) fn feature(&self) -> Option<ObjectId> {
         self.draft
             .as_ref()

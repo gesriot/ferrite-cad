@@ -80,6 +80,23 @@ FcOcctStatus project_view(const std::vector<TopoDS_Shape> &placed, int view, siz
   return FC_OCCT_OK;
 }
 
+// A closed section swept along a spatial curve (including a helical
+// turn) needs a dense mesh in both directions. Exclude planar paths
+// and straight generators, even on a face trimmed by a later operation.
+bool spatial_tube(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    TopLoc_Location location;
+    auto surface = BRep_Tool::Surface(TopoDS::Face(it.Current()), location);
+    if (auto trim = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface))
+      surface = trim->BasisSurface();
+    if (auto patch = Handle(Geom_BSplineSurface)::DownCast(surface)) {
+      if ((patch->IsUClosed() && !planar_row(*patch, true)) ||
+          (patch->IsVClosed() && !planar_row(*patch, false))) return true;
+    }
+  }
+  return false;
+}
+
 FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *parts,
                            size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale,
                            FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
@@ -108,7 +125,14 @@ FcOcctStatus drawing_lines(FcOcctSession *session, const FcOcctDrawingPart *part
       const double reduction = std::clamp(1.0 / scale, 1.0, 100.0);
       params.Deflection = 0.002 * reduction;
       params.Angle = std::min(0.25, 0.05 * std::sqrt(reduction));
-      params.InParallel = false;
+      const bool tube = spatial_tube(shape);
+      if (tube) {
+        // Keep the chord budget below the narrowest stroke on paper.
+        const double paper = std::clamp(1.0 / scale, 0.1, 10.0);
+        params.Deflection = 0.02 * paper;
+        params.Angle = std::clamp(0.18 * std::sqrt(paper), 0.05, 0.25);
+      }
+      params.InParallel = tube && !session->force_serial_mesh;
       Handle(BRepMesh_Context) context = new BRepMesh_Context(IMeshTools_MeshAlgoType_Watson);
       context->SetFaceDiscret(new BRepMesh_FaceDiscret(new ferritecad::SplineMeshFactory));
       mesh.Perform(context, indicator->Start());

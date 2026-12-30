@@ -17,6 +17,7 @@ pub(crate) enum Action {
     ExportStep,
     ExportDxf,
     ExportStl,
+    ExportThreeMf,
     StlFolder,
     Drawing,
 }
@@ -30,6 +31,7 @@ impl Action {
             Self::ExportFbx => "Export FBX",
             Self::ExportStep => "Export STEP",
             Self::ExportDxf => "Export DXF",
+            Self::ExportThreeMf => "Export 3MF",
             Self::ExportStl => "Export STL",
             Self::StlFolder => "Choose STL folder",
             Self::Drawing => "Export drawing",

@@ -161,6 +161,7 @@ impl Form {
         let mut changed = false;
         changed |= self.diameter.draw(ui, "Outside diameter");
         changed |= self.bore.draw(ui, "Bore diameter");
+        ui.weak("Set the bore to 0 for a solid post.");
         changed |= self.draft.draw(ui, "Draft");
         changed |= self.fillet.draw(ui, "Root radius");
         if self.body != previous.0 {
@@ -226,6 +227,26 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self, slot: usize) -> Option<crate::size_handles::Field<'_>> {
+        use crate::size_handles::{Anchor, Field};
+        let f = self.form.as_mut()?;
+        match slot {
+            0 => Some(Field::length(
+                "Diameter",
+                &mut f.diameter,
+                Anchor::Diameter(f.sketch),
+                &mut f.refusal,
+            )),
+            1 if !f.to_face => Some(Field::length(
+                "Height",
+                &mut f.height,
+                Anchor::Axial(f.sketch, if f.profile.reversed { -1. } else { 1. }),
+                &mut f.refusal,
+            )),
+            _ => None,
+        }
+    }
+
     pub(crate) fn picker(&mut self) -> Option<&mut Picker> {
         let form = self.form.as_mut().filter(|f| f.to_face)?;
         form.limits
@@ -482,6 +503,12 @@ fn boss_form_applies_edits_and_replays_one_history_step() -> Result<()> {
         (id(6), None, None),
     );
     assert_eq!(ui.press(&mut w, "Boss…", false).tool_refusal, None);
+    let frame = ui.settle(&mut w);
+    let left = |value| crate::sketch_mode::tests::widgets::rect(&frame, value, true).left();
+    for value in ["4", "0", "6"] {
+        // Allow for individual digit bearings in the painted text.
+        assert!((left(value) - left("8")).abs() < 2., "misaligned {value}");
+    }
     ui.press(&mut w, "Apply", true);
     let request = w.creates.sketch.boss.take_request().expect("add");
     let [EditChange::AddFeature { object, .. }] = request.changes.as_slice() else {
@@ -495,6 +522,14 @@ fn boss_form_applies_edits_and_replays_one_history_step() -> Result<()> {
     ui.press(&mut w, "Apply", true);
     let edit = w.creates.sketch.boss.take_request().expect("edit");
     parity(&mut w, edit);
+    volume(&w, expected(9.));
+    enter(&mut w, object, ferritecad_ui::ModelEdit::EditBoss);
+    ui.type_value(&mut w, "4", "0");
+    ui.press(&mut w, "Apply", true);
+    let solid = w.creates.sketch.boss.take_request().expect("solid");
+    parity(&mut w, solid);
+    volume(&w, 24000. + 4. * std::f64::consts::PI * 16. * 9.);
+    w.step(true);
     volume(&w, expected(9.));
     w.step(true);
     volume(&w, expected(6.));

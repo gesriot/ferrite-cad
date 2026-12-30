@@ -50,7 +50,7 @@ tools! {
         Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", "E"),
         Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", "R"),
         Rib("Rib…", Rib, "Make a reinforcing web from an open sketch between walls.", ""),
-        Boss("Boss…", Boss, "Build hollow posts at sketch points.", ""),
+        Boss("Boss…", Boss, "Build solid or hollow posts at sketch points.", ""),
         Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
@@ -72,8 +72,10 @@ tools! {
         Move("Move…", Move, "Translate or rotate a body.", "M"),
         Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
         Split("Split…", Split, "Divide a body with a plane.", ""),
+        Keep("Keep solid pieces", Keep, "Keep all solids or the piece containing a selected face.", ""),
     ],
     "Faces" => [
+        Thread(ModelEdit::Thread.label(), Thread, "Thread a shaft or a hole on a cylindrical face.", ""),
         MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
         DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
     ],
@@ -158,7 +160,8 @@ enum Start<'a> {
     Split(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
-    Choose(Tool),
+    Keep,
+    Choose(Tool, Option<String>),
 }
 
 impl<'frame, 'a> Context<'frame, 'a> {
@@ -220,6 +223,16 @@ impl<'frame, 'a> Context<'frame, 'a> {
         }
         super::editing_available(source, self.idle)?;
         match tool {
+            Keep => {
+                if source.objects.iter().any(|o| {
+                    matches!(&o.payload, ObjectPayload::Body(b) if b.shown_feature().is_some())
+                        || matches!(o.payload, ObjectPayload::KeepSolids(_))
+                }) {
+                    Ok(Start::Keep)
+                } else {
+                    Err("Create a solid body first.".into())
+                }
+            }
             Block | Cylinder | Sphere | Cone | Torus => {
                 if !ferritecad_eval::solver_available() {
                     return Err("Driving dimensions need a sketch solver.".into());
@@ -277,7 +290,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                         .iter()
                         .any(|o| o.id == *id && matches!(o.payload, ObjectPayload::DatumPlane(_)))
                 });
-                Ok(Start::Drawing(plane))
+                Ok(match plane {
+                    Some(_) => Start::Drawing(plane),
+                    None => Start::Choose(NewSketch, None),
+                })
             }
             Parameters => Ok(Start::Table),
             Plane => Ok(Start::Plane),
@@ -359,7 +375,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Cut(id))
             }
-            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Pattern | Mirror => {
+            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Thread | Pattern
+            | Mirror => {
                 let id = self.body(source)?;
                 let choices = if tool == Chamfer {
                     &source.chamfer_bodies
@@ -392,7 +409,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             Start::Chamfer(id, edge)
                         })
                     }
-                    Shell | Draft | DeleteFaces | MoveFaces => {
+                    Shell | Draft | DeleteFaces | MoveFaces | Thread => {
                         let face = match self.pick {
                             Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
                             _ => None,
@@ -402,6 +419,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             face,
                             match tool {
                                 DeleteFaces => ModelEdit::DeleteFaces,
+                                Thread => ModelEdit::Thread,
                                 MoveFaces => ModelEdit::MoveFaces,
                                 Draft => ModelEdit::Draft,
                                 _ => ModelEdit::Shell,
@@ -439,7 +457,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let mut pressed = None;
-        ribbon::strip(ui, GROUPS, Tool::command, |ui, tool, tile| {
+        // A window of any width names the sketches, features and rounds.
+        ribbon::strip(ui, 3, GROUPS, Tool::command, |ui, tool, tile| {
             self.button(ui, tool, tile, &mut pressed);
         });
         pressed
@@ -448,7 +467,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces],
+            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces, Thread],
             _ => return None,
         };
         let mut pressed = None;
@@ -479,6 +498,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Shell => Next::Faces(ModelEdit::Shell),
             Draft => Next::Faces(ModelEdit::Draft),
             DeleteFaces => Next::Faces(ModelEdit::DeleteFaces),
+            Thread => Next::Faces(ModelEdit::Thread),
             MoveFaces => Next::Faces(ModelEdit::MoveFaces),
             Fillet => Next::Fillet,
             Chamfer => Next::Chamfer,
@@ -489,7 +509,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere | Cone | Torus => {
+            Keep | Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere | Cone
+            | Torus => {
                 return None;
             }
         })
@@ -617,10 +638,11 @@ impl Press<'_> {
             ),
             Start::Cut(body) => editor.cuts.begin(path, source, body),
             Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),
-            Start::Choose(tool) => {
-                editor.target = Some(Target::new(tool));
+            Start::Choose(tool, problem) => {
+                editor.target = Some(Target::new(tool, problem));
                 true
             }
+            Start::Keep => editor.keep_solids.choose(),
             Start::Table => editor.parameters.begin(source),
             Start::Plane => editor.planes.begin(path, source, None),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),

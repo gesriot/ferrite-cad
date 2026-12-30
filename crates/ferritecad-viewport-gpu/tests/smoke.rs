@@ -334,7 +334,10 @@ fn modal_line_gap(frame: &ferritecad_viewport_gpu::Frame, row: u32) -> Option<f3
         .map(|gap| *gap as f32)
 }
 
-/// The widest gap between neighbouring grid lines anywhere in the frame.
+/// The widest repeated spacing between neighbouring grid lines in the frame.
+/// Near the fade boundary a major line can outlast several minor lines.
+/// Require two matching intervals (within pixel rounding) so those isolated
+/// lines or a gap behind the model cannot stand in for one grid cell.
 ///
 /// Measured rather than counted, because a grid is a finite patch: how many
 /// lines a row meets depends on how much of the patch is on screen, while how
@@ -345,7 +348,14 @@ fn widest_gap(frame: &ferritecad_viewport_gpu::Frame) -> Option<u32> {
     (0..frame.height())
         .filter_map(|y| {
             let starts = grid_lines_in_row(frame, y);
-            starts.windows(2).map(|pair| pair[1] - pair[0]).max()
+            starts
+                .windows(3)
+                .filter_map(|three| {
+                    let left = three[1] - three[0];
+                    let right = three[2] - three[1];
+                    (left.abs_diff(right) <= 1).then_some(left.max(right))
+                })
+                .max()
         })
         .max()
 }
@@ -459,6 +469,47 @@ fn a_model_is_drawn_over_a_grid_that_is_never_selectable() {
         })
         .expect("some pixel is a grid line");
     assert_eq!(frame.pick_at(on_a_line.0, on_a_line.1), PickId::NOTHING);
+}
+
+#[test]
+fn the_grid_fades_across_the_floor_and_disappears_edge_on() {
+    use ferritecad_viewport::StandardView;
+    let mut renderer = renderer_or_skip!();
+    let (snapshot, mut camera) = model_over_the_plane(512, 192);
+    let prepared = renderer.prepare(Arc::clone(&snapshot)).expect("uploads");
+    let mut visibility = Visibility::new(&snapshot);
+    assert!(visibility.hide(
+        Marked::Definition(snapshot.pick_of(0).expect("model")),
+        &snapshot
+    ));
+    let mut floor = |view| {
+        camera.look_from(view);
+        draw(
+            &mut renderer,
+            &prepared,
+            &camera,
+            Marked::Nothing,
+            Hovered::Nothing,
+            &visibility,
+        )
+    };
+    let top = floor(StandardView::Top);
+    let intensity = |frame: &Frame, columns: std::ops::Range<u32>| {
+        columns
+            .flat_map(|x| (0..frame.height()).map(move |y| (x, y)))
+            .filter_map(|(x, y)| frame.colour_at(x, y))
+            .map(|[r, g, b, _]| u32::from(r) + u32::from(g) + u32::from(b))
+            .max()
+            .expect("nonempty band")
+    };
+    let centre = intensity(&top, 240..272);
+    let outer = intensity(&top, 90..110);
+    assert!(
+        centre > outer && outer > 0,
+        "centre {centre}, outer {outer}"
+    );
+    assert_eq!(intensity(&top, 0..10), 0);
+    assert_eq!(intensity(&floor(StandardView::Front), 0..512), 0);
 }
 
 #[test]
@@ -7593,7 +7644,11 @@ fn a_model_in_a_shifted_region_stays_in_it_and_is_picked_through_the_same_geomet
         (region.width(), region.height())
     );
 
-    for (what, zoom) in [("framed", 0.0f32), ("zoomed past the edges", 1.2)] {
+    for (what, zoom) in [
+        ("framed", 0.0f32),
+        ("zoomed past the edges", 0.45),
+        ("between the parts", 0.75),
+    ] {
         camera.zoom(zoom);
         let frame = draw(
             &mut renderer,
@@ -7642,10 +7697,16 @@ fn a_model_in_a_shifted_region_stays_in_it_and_is_picked_through_the_same_geomet
                 }
             }
         }
-        assert!(
-            drawn > 2000,
-            "{what}: only {drawn} pixels were drawn at all"
-        );
+        if what == "between the parts" {
+            // At this zoom both solids are outside the region. The floor
+            // viewed edge-on must leave no grey band in either pass.
+            assert_eq!(drawn, 0);
+        } else {
+            assert!(
+                drawn > 2000,
+                "{what}: only {drawn} pixels were drawn at all"
+            );
+        }
     }
 
     // Back to Frame all for the probes.
@@ -7876,3 +7937,189 @@ fn reused_meshes_use_new_pick_bases_and_match_fresh_uploads() {
 
 #[path = "smoke/section.rs"]
 mod section;
+
+#[test]
+fn picture_marks_have_distinct_lightness_width_and_depth_without_changing_picks() {
+    use ferritecad_types::Unit;
+    use ferritecad_viewport_gpu::WindowStyle;
+    let mut r = renderer_or_skip!();
+    let (s, camera) = cornered_pair_behind_a_plate(360, 220);
+    let p = r.prepare(s.clone()).expect("two copies and a cover");
+    let mut visibility = Visibility::new(&s);
+    let face = s.face_of(0, 0).expect("face");
+    let edge = s.edge_of(0, 0).expect("shared edge");
+    let vertex = s.vertex_of(0, 0).expect("corner");
+    let cover = s.pick_of(1).expect("cover");
+    // Inspection and picking use different vertex footprints. Compare each
+    // attachment with its own unstyled reference.
+    let pick_reference = r
+        .render_for_picking(&p, &camera, &visibility)
+        .expect("plain pick");
+    let plain = r
+        .render(&p, &camera, Marked::Nothing, Hovered::Nothing, &visibility)
+        .expect("plain inspection");
+    let mut background = None;
+    for light in [false, true] {
+        r.set_window_style(WindowStyle {
+            light,
+            pixels_per_point: 1.,
+            unit: Unit::Inch,
+        });
+        let pick = r
+            .render_for_picking(&p, &camera, &visibility)
+            .expect("styled pick");
+        let mut frame = |mark, hover| {
+            r.render(&p, &camera, mark, hover, &visibility)
+                .expect("picture")
+        };
+        let base = frame(Marked::Nothing, Hovered::Nothing);
+        let selected = frame(Marked::Face(face), Hovered::Face(face));
+        let pointed = frame(Marked::Nothing, Hovered::Face(face));
+        let line = frame(Marked::Edge(edge), Hovered::Nothing);
+        let question = frame(Marked::Nothing, Hovered::Edge(edge));
+        let corner = frame(Marked::Vertex(vertex), Hovered::Nothing);
+        let top = base.colour_at(0, 0).expect("top");
+        assert_ne!(top, base.colour_at(0, 219).expect("bottom"));
+        if let Some(dark) = background {
+            assert!(top[0] > dark);
+        }
+        background = Some(top[0]);
+        let mut blue = 0;
+        let mut light_hover = 0;
+        let mut wide = 0;
+        let mut narrow = 0;
+        let mut through = [0; 3];
+        let image = r
+            .draw_window_image(
+                &p,
+                &camera,
+                Marked::Face(face),
+                Hovered::Nothing,
+                &visibility,
+                (360, 220),
+                PixelRect::sized(360, 220),
+            )
+            .expect("window");
+        for y in 0..220 {
+            for x in 0..360 {
+                let rgb = |f: &Frame| f.colour_at(x, y).expect("inside");
+                let hit = plain.hit_at(x, y);
+                assert_eq!(pick_reference.hit_at(x, y), pick.hit_at(x, y));
+                assert_eq!(rgb(&pick), rgb(&base));
+                for f in [&base, &selected, &pointed, &line, &question, &corner] {
+                    assert_eq!(f.hit_at(x, y), hit);
+                }
+                assert_eq!(image.colour_at(x, y), Some(rgb(&selected)));
+                if hit.definition() != PickId::NOTHING {
+                    let [r, g, b, _] = rgb(&plain);
+                    if r != g || g != b {
+                        // Surface interiors retain their exact material and illumination.
+                        assert_eq!(rgb(&plain), rgb(&base));
+                    }
+                }
+                if hit.definition() == cover {
+                    assert_eq!(rgb(&base), rgb(&pointed));
+                    for (i, f) in [&selected, &line, &corner].into_iter().enumerate() {
+                        through[i] += usize::from(rgb(&base) != rgb(f));
+                    }
+                } else {
+                    wide += usize::from(rgb(&line) != rgb(&base));
+                    narrow += usize::from(rgb(&question) != rgb(&base));
+                }
+                if hit.face() == face {
+                    let [r, g, b, _] = rgb(&selected);
+                    blue += usize::from(b > g && g > r && b > 110);
+                    light_hover += usize::from(rgb(&pointed)[1].saturating_sub(g) > 70);
+                }
+            }
+        }
+        assert!(
+            blue > 250 && light_hover > blue * 3 / 4,
+            "blue {blue}, light hover {light_hover}"
+        );
+        assert!(
+            wide > narrow * 3 / 2 && narrow > 20,
+            "selected {wide}, hover {narrow}"
+        );
+        assert!(
+            through.iter().all(|n| *n > 4),
+            "occluded pixels {through:?}"
+        );
+    }
+    assert!(visibility.hide(Marked::Face(face), &s));
+    let hidden = r
+        .render(
+            &p,
+            &camera,
+            Marked::Face(face),
+            Hovered::Nothing,
+            &visibility,
+        )
+        .expect("hidden");
+    let none = r
+        .render_for_picking(&p, &camera, &visibility)
+        .expect("no mark");
+    assert_eq!(hidden.colour(), none.colour());
+}
+
+#[test]
+fn picture_tenth_line_tracks_the_document_unit_in_window_and_pick_images() {
+    use ferritecad_types::Unit;
+    use ferritecad_viewport_gpu::WindowStyle;
+    let mut r = renderer_or_skip!();
+    let (s, mut camera) = model_over_the_plane(640, 640);
+    let p = r.prepare(s.clone()).expect("model");
+    let visibility = Visibility::new(&s);
+    camera.set_projection(Projection::Orthographic);
+    camera.look_from(StandardView::Top);
+    for unit in [Unit::Inch, Unit::Millimeter] {
+        let (grid, step) = ferritecad_viewport::window_grid(&camera, unit).expect("spacing");
+        let pitch = grid.minor / camera.world_per_pixel();
+        let mut view = camera;
+        // Put line 10 in the centre and sample between two horizontal lines.
+        view.pan(pitch * 10., 0.);
+        for light in [false, true] {
+            r.set_window_style(WindowStyle {
+                light,
+                pixels_per_point: 1.,
+                unit,
+            });
+            let pick = r
+                .render_for_picking(&p, &view, &visibility)
+                .expect("pick image");
+            let window = r
+                .draw_window_image(
+                    &p,
+                    &view,
+                    Marked::Definition(s.pick_of(0).expect("body")),
+                    Hovered::Nothing,
+                    &visibility,
+                    (640, 640),
+                    PixelRect::sized(640, 640),
+                )
+                .expect("window image");
+            let y = 320 + (pitch * 0.5) as u32;
+            let strength = |offset: f32| {
+                let x = (320. + offset * pitch).round() as u32;
+                let sample = |x| {
+                    let pixel = pick.colour_at(x, y).expect("on floor");
+                    assert_eq!(window.colour_at(x, y), Some(pixel));
+                    assert_eq!(pick.pick_at(x, y), PickId::NOTHING);
+                    pixel[1]
+                };
+                let floor = sample(x + 5);
+                (x - 2..=x + 2)
+                    .map(|p| sample(p).abs_diff(floor))
+                    .max()
+                    .expect("samples")
+            };
+            let major = strength(0.);
+            for minor in [strength(-1.), strength(1.)] {
+                assert!(
+                    major > minor && minor > 2,
+                    "{step} {unit}, major {major}, minor {minor}"
+                );
+            }
+        }
+    }
+}

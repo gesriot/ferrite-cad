@@ -715,6 +715,8 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetEdges { .. }
             | ferritecad_document::EditChange::SetFilletVariable { .. }
             | ferritecad_document::EditChange::SetHoleExtent { .. }
+            | ferritecad_document::EditChange::SetThread { .. }
+            | ferritecad_document::EditChange::SetHoleScrew { .. }
             | ferritecad_document::EditChange::SetHoleHead { .. }
             | ferritecad_document::EditChange::SetRib { .. }
             | ferritecad_document::EditChange::SetBoss { .. }

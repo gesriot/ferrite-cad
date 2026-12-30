@@ -304,14 +304,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b61a64e60e7d3abcffa650b7631fbb0e2ffaa3c59cb9f6a35f31a7760df5515b"
+          "content": "4fbaed214b88eb57a8d47860c174c5ba8734518f75435ee3a37ad012a01c4ed9"
         }
       ],
       "name": "grid.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "4083"
+          "value": "6961"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -351,14 +351,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0835780314f4a8fb83812977dac1b02f042a50fa90c9e3dae205e6bfb2baec5e"
+          "content": "4792d343c196083367ff7268001b09f41ca88c3f110e60a4369ff7e471f58dd1"
         }
       ],
       "name": "shader.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "20864"
+          "value": "25207"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -398,14 +398,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "985bba49ef0919c54a9634d62c908b3174063f2a03b12bda679b48a0a2d0bbf4"
+          "content": "101b03018c6e0416b38838e712fe61e3744178b0813db89a5cbd1df7a12649b5"
         }
       ],
       "name": "sketch.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "4260"
+          "value": "4470"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -8634,7 +8634,7 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:0e3f7785bd824844a95fcfad412aeb03267402caa3966b3e52852cc4409fd758"
+        "value": "sbom/native/native-assets-inventory.json@sha256:b67ae401a5e8f370b8f4905075dfe094f8e3abe7ab99bcf4de3ecc850b76d04c"
       },
       {
         "name": "ferritecad:sbom:merged-from",

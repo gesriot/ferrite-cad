@@ -89,6 +89,21 @@ pub(crate) struct Editor {
     can_apply: bool,
 }
 impl Editor {
+    pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
+        let d = &mut self.form.as_mut()?.draft;
+        if d.kind != Kind::Extrude || !matches!(d.end, End::Blind | End::Symmetric) {
+            return None;
+        }
+        Some(crate::size_handles::Field {
+            label: "Length",
+            text: &mut d.distance,
+            saved: d.saved.as_ref().and_then(|s| s.number.expression()),
+            unit: d.inputs.length(),
+            anchor: crate::size_handles::Anchor::Extrude(d.sketch, d.region, d.reversed),
+            refusal: None,
+        })
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }

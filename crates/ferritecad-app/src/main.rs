@@ -82,12 +82,14 @@ mod select_other;
 mod sessions;
 mod shells;
 mod shortcuts;
+mod size_handles;
 mod sketch;
 mod sketch_facts;
 mod sketch_mode;
 use shortcuts::{Shortcut, Stroke};
 mod sweeps;
 mod tabs;
+mod theme;
 mod window_size;
 mod workspace;
 
@@ -325,6 +327,12 @@ enum AppEvent {
     DrawingExported {
         generation: exports::ExportGeneration,
         result: Box<Result<exports::ExportStatus>>,
+    },
+    Printed {
+        generation: exports::ExportGeneration,
+        destination: PathBuf,
+        open: bool,
+        result: Result<ferritecad_jobs::three_mf::Report>,
     },
     StlExported {
         generation: exports::ExportGeneration,
@@ -588,6 +596,21 @@ fn stl_spawner(
     move |destination, replace, generation, cancel| {
         let destination = destination.to_path_buf();
         let context = OperationContext::default().with_cancel(cancel.clone());
+        if let Some(print) = &intent.print {
+            let open = print.open_in_slicer;
+            let file = destination.clone();
+            return exports::spawn_export(
+                move || exports::run_print(&intent, &file, replace, &context),
+                move |result| {
+                    let _ = proxy.send_event(AppEvent::Printed {
+                        generation,
+                        destination,
+                        open,
+                        result,
+                    });
+                },
+            );
+        }
         exports::spawn_export(
             move || {
                 // `intent` carries the lease on the working copy it reads.
@@ -1486,7 +1509,8 @@ fn prepare_arrival<P>(
     // anything: these are the coordinates the rebuild built its profiles from.
     let drawings = ferritecad_scene::sketch_drawings(&loaded.sketch_presentations)?;
     let index = references::Index::new(&snapshot, &loaded.faces, &loaded.edges, &loaded.vertices);
-    let fit_drawings = snapshot.bounds().is_none();
+    let bounds = snapshot.bounds();
+    let fit_drawings = bounds.is_none();
     let prepared = prepare(Arc::new(snapshot), &drawings)?;
     // Pair the rebuilt presentations with the edit facts from the same accepted version.
     let mut sketches = sketch::accepted::Accepted::new(
@@ -1526,6 +1550,7 @@ fn prepare_arrival<P>(
             source.built_sketches = sketches.identities();
             source.datum_planes = loaded.datum_planes;
             source.mass = loaded.mass;
+            source.bounds = bounds;
             source.profile_failures = loaded.profile_failures;
             source.index = Arc::new(index);
             source
@@ -1578,8 +1603,12 @@ fn present<P>(
             .ok_or_else(|| CadError::input("that tab is no longer being shown"))
             .and_then(|view| prepare_view(view, document, loaded, prepare)),
         sessions::Bind::Open(_) => {
-            let mut fresh = input.clone();
-            fresh.section = None;
+            let mut fresh = ViewportInput::new();
+            fresh.set_region(input.region());
+            fresh.handle(
+                ViewportEvent::Look(ferritecad_viewport::StandardView::Isometric),
+                false,
+            );
             prepare_load(&fresh, document, loaded, prepare)
         }
         sessions::Bind::Staged => prepare_load(input, document, loaded, prepare),
@@ -2121,7 +2150,9 @@ fn retarget_scene<P>(
     if let Some(old) = &mut scene.edit_source {
         edit_source.sketch_reports = std::mem::take(&mut old.sketch_reports);
         edit_source.datum_planes = std::mem::take(&mut old.datum_planes);
+        edit_source.cylinders = std::mem::take(&mut old.cylinders);
         edit_source.mass = std::mem::take(&mut old.mass);
+        edit_source.bounds = old.bounds;
         edit_source.profile_failures = std::mem::take(&mut old.profile_failures);
         edit_source.index = old.index.clone();
         edit_source.model_tree.labels = old.model_tree.labels.clone();
@@ -2780,12 +2811,15 @@ impl ApplicationHandler<AppEvent> for App {
         self.recoveries.stop_all();
         // Last: they join the sessions' workers and remove their private files;
         // the tab list ends the recovery worker once no tab's lane is left.
-        self.sessions.stop_all();
-        self.tabs.stop_all();
         if let Some(live) = &mut self.live {
             live.normal_bounds.observe(&live.window);
-            live.normal_bounds.remember(&live.egui);
+            live.normal_bounds.remember(
+                &live.egui,
+                self.tabs.saved_views(&self.sessions, &self.input),
+            );
         }
+        self.sessions.stop_all();
+        self.tabs.stop_all();
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
@@ -3062,6 +3096,24 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
+            AppEvent::Printed {
+                generation,
+                destination,
+                open,
+                result,
+            } => {
+                exports::finish_print(
+                    &mut self.exports,
+                    &mut self.input,
+                    generation,
+                    &destination,
+                    open,
+                    result,
+                );
+                if self.input.take_redraw() {
+                    self.request_frame_now(event_loop);
+                }
+            }
             AppEvent::StlExported { generation, result } => {
                 exports::finish_stl_export(&mut self.exports, &mut self.input, generation, *result);
                 if self.input.take_redraw() {
@@ -3102,6 +3154,12 @@ impl ApplicationHandler<AppEvent> for App {
                     (None, _) => (*result).map(|_| ()),
                 };
                 if awaited && outcome.is_ok() {
+                    if let Some(camera) = self.restores.camera(generation) {
+                        self.input.restore_camera(camera);
+                        if let Some(live) = &mut self.live {
+                            live.viewport_ready = true;
+                        }
+                    }
                     self.recent.remember(self.sessions.logical_path());
                 }
                 // §30R: a Reopen's reading is told its own answer only.
@@ -3457,6 +3515,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let keep_ready =
                     can_keep_solids(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let was_editing = form_open(&self.creates.sketch);
+                self.exports.count_triangles(&live.egui);
                 let (export_status, stl_form) = self.exports.presentation();
                 let (export_line, export_omissions) = exports::words(export_status);
                 let export = exports::shown(export_status, &export_line, &export_omissions);
@@ -3567,7 +3626,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let (form, sketch) = self.creates.forms();
                 let (dialog_failure, path_entry) = self.dialogs.view();
                 let feedback = self.sessions.preview_feedback();
-                sketch.placement.bind(
+                sketch.bind_handles(
                     self.sessions
                         .displayed_trial()
                         .map(|s| s.catalogue.as_slice()),
@@ -3892,7 +3951,8 @@ impl ApplicationHandler<AppEvent> for App {
                             self.ask_where_to_export(exports::ModelFormat::Dxf(*source));
                         }
                         match chosen.stl {
-                            ferritecad_ui::StlChoice::Begin => self.begin_stl(),
+                            ferritecad_ui::StlChoice::Begin => self.begin_stl(false),
+                            ferritecad_ui::StlChoice::BeginThreeMf => self.begin_stl(true),
                             ferritecad_ui::StlChoice::Save => self.ask_where_to_export_stl(),
                             ferritecad_ui::StlChoice::Cancel => {
                                 exports::cancel_export(&mut self.exports, &mut self.input);
@@ -4211,7 +4271,7 @@ impl App {
         );
     }
 
-    fn begin_stl(&mut self) {
+    fn begin_stl(&mut self, three_mf: bool) {
         if self.creates.busy() {
             return;
         }
@@ -4230,7 +4290,10 @@ impl App {
                 &document,
                 &alias,
                 lease,
-                stl_bodies(&live.scene),
+                (
+                    stl_bodies(&live.scene),
+                    three_mf.then_some(live.scene.catalogue.as_slice()),
+                ),
                 live.scene
                     .edit_source
                     .as_ref()
@@ -4250,12 +4313,13 @@ impl App {
             return;
         };
         let name = format!(
-            "{}.stl",
+            "{}.{}",
             intent
                 .alias
                 .file_stem()
                 .unwrap_or_default()
-                .to_string_lossy()
+                .to_string_lossy(),
+            if intent.print.is_some() { "3mf" } else { "stl" }
         );
         let dir = intent.alias.parent().unwrap_or(Path::new(".")).to_owned();
         let file = (!intent.separate).then_some(name);
@@ -5732,7 +5796,7 @@ impl App {
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<Live> {
         let egui = egui::Context::default();
-        egui.global_style_mut(|s| s.interaction.tooltip_delay = 0.22);
+        theme::configure(&egui);
         let (window, normal_bounds) = window_size::create(event_loop, &egui, PRODUCT_NAME)
             .map_err(|error| {
                 ferritecad_types::CadError::rendering_because("creating the window", error)
@@ -5781,7 +5845,7 @@ impl App {
             egui.viewport_id(),
             &window,
             Some(window.scale_factor() as f32),
-            None,
+            window.theme(),
             None,
         );
         let egui_renderer = egui_wgpu::Renderer::new(
@@ -5865,6 +5929,12 @@ impl Live {
             &mut scene.sketches,
             &sections.sketch.viewport,
         )?;
+        if sections.sketch.viewport.needs_face_extent() {
+            sections
+                .sketch
+                .viewport
+                .face_extent(scene.selection.bounds(scene.prepared.snapshot()));
+        }
         sections.sketch.viewport.look(input);
         sections.sketch.shapes.initial_view(input)?;
         if sections.sketch.viewport.active() && !sections.sketch.viewport.projecting() {
@@ -5959,22 +6029,26 @@ impl Live {
             }
         }
         let overlay = picking || preview.is_some() || feature_input.active();
-        let frame = frame.with_translation(answers.translation).draw_scene(
-            pictures.display,
-            &camera,
-            if overlay {
-                Marked::Nothing
-            } else {
-                scene.selection.marked()
-            },
-            if overlay {
-                Hovered::Nothing
-            } else {
-                scene.hovered
-            },
-            preview.as_ref().map_or(&model.visibility, |(_, v)| v),
-            region,
-        )?;
+        let style = theme::picture(egui, theme::unit(scene.edit_source.as_ref()));
+        let frame = frame
+            .with_style(style)
+            .with_translation(answers.translation)
+            .draw_scene(
+                pictures.display,
+                &camera,
+                if overlay {
+                    Marked::Nothing
+                } else {
+                    scene.selection.marked()
+                },
+                if overlay {
+                    Hovered::Nothing
+                } else {
+                    scene.hovered
+                },
+                preview.as_ref().map_or(&model.visibility, |(_, v)| v),
+                region,
+            )?;
         // Asked after the pass, when egui knows the areas it just laid out.
         // `EventResponse::consumed` deliberately means something narrower for
         // CursorMoved and is false for an idle pointer over a toolbar.
@@ -6164,6 +6238,10 @@ fn window_pointer_claimed(
             || egui.egui_wants_pointer_input(),
             |point| {
                 !input.region().contains(point)
+                    || interface_frame::over_control(
+                        egui,
+                        egui::pos2(point.0, point.1) / egui.pixels_per_point(),
+                    )
                     || egui
                         .layer_id_at(egui::pos2(point.0, point.1) / egui.pixels_per_point())
                         .is_some_and(|layer| layer.order != egui::Order::Background)

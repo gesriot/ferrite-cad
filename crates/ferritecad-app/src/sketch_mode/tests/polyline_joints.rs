@@ -44,6 +44,7 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
     ];
     for (n, p) in clicks.into_iter().enumerate() {
         click(&mut w, p, false);
+        ui.wait_for_solve(&mut w);
         let d = draft(&w);
         assert_eq!(d.state.curves.len(), n, "{}", d.message);
         for (i, c) in d.state.curves.iter().enumerate() {
@@ -68,7 +69,7 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
     let solver = ferritecad_eval::solver_available();
     assert_eq!(
         shown.constraints.len(),
-        if solver { 4 } else { 0 },
+        if solver { 10 } else { 0 },
         "rectangle joints"
     );
     let curves: Vec<_> = shown
@@ -85,26 +86,30 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
             },
         })
         .collect();
-    let constraints: Vec<_> = shown
-        .constraints
-        .iter()
-        .enumerate()
-        .map(|(i, c)| SketchConstraint {
-            id: c.id,
-            rule: joint(curves[i].id, curves[(i + 1) % 4].id),
-        })
-        .collect();
-    assert_eq!(shown.constraints, constraints);
+    let constraints = shown.constraints.clone();
+    if solver {
+        let joints: Vec<_> = constraints
+            .iter()
+            .filter(|c| matches!(c.rule, SketchConstraintRule::Coincident { .. }))
+            .map(|c| c.rule.clone())
+            .collect();
+        assert_eq!(
+            joints,
+            (0..4)
+                .map(|i| joint(curves[i].id, curves[(i + 1) % 4].id))
+                .collect::<Vec<_>>()
+        );
+    }
     assert_eq!(
         shown.report.as_ref().map(|r| r.degrees_of_freedom()),
-        solver.then_some(8)
+        solver.then_some(2)
     );
     assert_eq!(d.undo.len(), 4);
     ui.press(&mut w, "Undo", true);
     assert_eq!(draft(&w).state.curves, curves[..3]);
     assert_eq!(
         draft(&w).state.constraints,
-        constraints[..if solver { 2 } else { 0 }]
+        constraints[..if solver { 7 } else { 0 }]
     );
     ui.press(&mut w, "Redo", true);
     assert_eq!(draft(&w).state, shown);
@@ -148,11 +153,11 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
     ui.press(&mut w, "Delete", true);
     assert_eq!(
         draft(&w).removed_constraints().len(),
-        if solver { 2 } else { 0 }
+        if solver { 4 } else { 0 }
     );
     if solver {
         assert!(
-            text(&ui.settle(&mut w)).contains(&"Removes 2 constraints of deleted curves.".into())
+            text(&ui.settle(&mut w)).contains(&"Removes 4 constraints of deleted curves.".into())
         );
     }
     ui.press(&mut w, "Cancel", false);
@@ -226,9 +231,9 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
 }
 
 #[test]
-fn snapping_to_a_foreign_end_or_an_intermediate_corner_only_chooses_coordinates() {
+fn snapping_to_a_foreign_end_and_an_intermediate_corner_joins_both() {
     let old = line([-16., -7.], [-7., -7.]);
-    let f = fixtures::Drawing::new(vec![old], false);
+    let f = fixtures::Drawing::new(vec![old.clone()], false);
     let mut w = open(&f.path, Drawn::Mock);
     enter(&mut w, f.sketch, ModelEdit::Sketch);
     let mut ui = Ui::new(&mut w);
@@ -239,6 +244,7 @@ fn snapping_to_a_foreign_end_or_an_intermediate_corner_only_chooses_coordinates(
     ui.press(&mut w, "1 mm", false);
     for p in [foreign, middle, point(8., 8.), point(-7., 8.), middle] {
         click(&mut w, p, false);
+        ui.wait_for_solve(&mut w);
     }
     let d = draft(&w);
     let curves = &d.state.curves[1..];
@@ -250,13 +256,26 @@ fn snapping_to_a_foreign_end_or_an_intermediate_corner_only_chooses_coordinates(
             end: middle
         }
     );
-    let rules: Vec<_> = d.state.constraints.iter().map(|c| c.rule.clone()).collect();
-    let expected: Vec<_> = if ferritecad_eval::solver_available() {
-        curves.windows(2).map(|p| joint(p[0].id, p[1].id)).collect()
+    let joints: Vec<_> = d
+        .state
+        .constraints
+        .iter()
+        .filter(|c| matches!(c.rule, SketchConstraintRule::Coincident { .. }))
+        .map(|c| c.rule.clone())
+        .collect();
+    if ferritecad_eval::solver_available() {
+        assert_eq!(joints.len(), 5);
+        assert!(joints.contains(&joint(old.id, curves[0].id)));
+        for pair in curves.windows(2) {
+            assert!(joints.contains(&joint(pair[0].id, pair[1].id)));
+        }
+        assert!(joints.contains(&SketchConstraintRule::Coincident {
+            a: SketchPointRef::new(curves[0].id, SketchPointSelector::End),
+            b: SketchPointRef::new(curves[3].id, SketchPointSelector::End)
+        }));
     } else {
-        Vec::new()
-    };
-    assert_eq!(rules, expected, "a snap adds no joint to the target curve");
+        assert!(joints.is_empty());
+    }
     let mut changes: Vec<_> = curves
         .iter()
         .cloned()

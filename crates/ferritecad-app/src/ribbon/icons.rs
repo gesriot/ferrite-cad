@@ -35,6 +35,7 @@ pub(crate) enum Icon {
     Chamfer,
     Shell,
     Draft,
+    Thread,
     MoveFaces,
     DeleteFaces,
     Cut,
@@ -44,6 +45,7 @@ pub(crate) enum Icon {
     Move,
     Copy,
     Split,
+    Keep,
     Parameters,
     Measure,
     Section,
@@ -89,6 +91,8 @@ pub(crate) enum Icon {
     Symmetric,
     Midpoint,
     PointOnCurve,
+    Reference,
+    Driving,
     Distance,
     Radius,
     Diameter,
@@ -240,6 +244,12 @@ impl Icon {
                 line(&[(13, 6), (15, 6), (15, 10), (13, 10), (13, 6)]);
                 line(&[(5, 13), (10, 13)]);
                 line(&[(12, 17), (12, 14), (18, 14)]);
+            }
+            Thread => {
+                line(&[(5, 3), (15, 3), (15, 17), (5, 17), (5, 3)]);
+                for y in [6, 10, 14] {
+                    mark(&[(3, y + 1), (17, y - 1)]);
+                }
             }
             MoveFaces => {
                 line(&[(3, 8), (3, 18), (14, 18), (14, 8), (3, 8)]);
@@ -398,6 +408,11 @@ impl Icon {
             Copy => {
                 line(&[(6, 14), (2, 14), (2, 2), (14, 2), (14, 6)]);
                 mark(&[(6, 6), (18, 6), (18, 18), (6, 18), (6, 6)]);
+            }
+            Keep => {
+                line(&[(2, 3), (15, 3), (15, 9), (2, 9), (2, 3)]);
+                line(&[(2, 12), (7, 12), (7, 18), (2, 18), (2, 12)]);
+                mark(&[(10, 15), (13, 18), (19, 10)]);
             }
             Split => {
                 line(&[(9, 4), (2, 4), (2, 16), (6, 16)]);
@@ -646,6 +661,18 @@ impl Icon {
             PointOnCurve => {
                 line(&[(2, 16), (18, 4)]);
                 ring(10, 10, 3.);
+            }
+            Reference | Driving => {
+                if self == Reference {
+                    line(&[(5, 3), (2, 7), (2, 13), (5, 17)]);
+                    line(&[(15, 3), (18, 7), (18, 13), (15, 17)]);
+                } else {
+                    line(&[(3, 3), (3, 17)]);
+                    line(&[(17, 3), (17, 17)]);
+                }
+                mark(&[(5, 10), (15, 10)]);
+                mark(&[(8, 7), (5, 10), (8, 13)]);
+                mark(&[(12, 7), (15, 10), (12, 13)]);
             }
             Distance => {
                 line(&[(2, 4), (2, 16)]);

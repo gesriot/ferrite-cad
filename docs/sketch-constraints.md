@@ -1,6 +1,6 @@
 # Sketch constraints and dimensions
 
-Select a sketch in Model and choose **Edit sketch…** in the top bar.
+Select a sketch in Model and choose **Edit sketch…** on the **Model** tab.
 Select geometry in the drawing, using Shift-click for each additional operand.
 A disabled button explains which selection it needs. Adding a constraint selects
 its marker or dimension. Select the operands again to add another.
@@ -1269,3 +1269,18 @@ rule's `value` contains a number and display unit, or null when the
 measurement is unavailable. It cannot be used in a formula.
 
 See [the storage decision](decisions/0052-reference-dimensions.md).
+
+## Rules while drawing
+
+With PlaneGCS, watch the cue beside the pointer before placing geometry.
+Snap to a handle for **Coincident**, the middle of a segment for **Midpoint**
+or a line or circular edge for **Point on curve**. A line can follow the
+horizontal, vertical, parallel or perpendicular direction shown. Start on
+a circle or arc and follow its tangent for **Tangent**.
+
+On a grid, a straight horizontal or vertical run also shows its length
+when it can set a new size. Returning to the starting coordinate leaves
+room for the closing side. Edit the resulting distances to resize a step.
+A conflicting or redundant proposal is skipped. Undo removes the geometry
+and its rules together. Hold Ctrl or Command while clicking to omit inferred
+rules. CLI edits add only the constraints in the request.

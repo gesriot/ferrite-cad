@@ -82,6 +82,8 @@ pub enum ModelEdit {
     /// Revise a saved Delete faces operation.
     EditDeleteFaces,
     /// Move selected faces along their outward normals.
+    Thread,
+    EditThread,
     MoveFaces,
     /// Revise a saved Move faces operation.
     EditMoveFaces,
@@ -136,6 +138,8 @@ impl ModelEdit {
             Self::EditDraft => "Edit Draft…",
             Self::DeleteFaces => "Delete faces…",
             Self::EditDeleteFaces => "Edit delete faces…",
+            Self::Thread => "Thread…",
+            Self::EditThread => "Edit Thread…",
             Self::MoveFaces => "Move faces…",
             Self::EditMoveFaces => "Edit move faces…",
             Self::Pattern => "Pattern…",
@@ -319,11 +323,15 @@ pub fn model_panel<C: Copy>(
         return None;
     }
     let mut asked = None;
+    let menu_key = ui.is_enabled()
+        && !ui.ctx().text_edit_focused()
+        && !egui::Popup::is_any_open(ui.ctx())
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10));
     let parents: HashSet<_> = rows.iter().filter_map(|row| row.parent).collect();
     let mut hidden = HashSet::new();
     egui::ScrollArea::vertical()
         .id_salt(("model-rows", tab))
-        .max_height((ui.available_height() - 132.).max(80.))
+        .max_height(ui.available_height().max(80.))
         .show_viewport(ui, |ui, viewport| {
             let mut layout = ScrollRows::new(ui, viewport);
             let dimensions = row_sizes(ui, tab, &layout, rows, &parents);
@@ -332,7 +340,7 @@ pub fn model_panel<C: Copy>(
                 if row.parent.is_none() && row.kind != "body" && !objects {
                     // The separator spans the available width, including earlier clipped rows.
                     layout.apply_width(ui);
-                    let heading = "Objects and references";
+                    let heading = "Other objects";
                     let galley = egui::WidgetText::from(heading).into_galley(
                         ui,
                         None,
@@ -419,7 +427,11 @@ pub fn model_panel<C: Copy>(
                                 });
                             }
                         }
-                        if response.clicked() || response.secondary_clicked() {
+                        let open_menu = menu_key
+                            && (response.has_focus()
+                                || (navigation.selected == Some(row.key)
+                                    && !ui.ctx().egui_wants_keyboard_input()));
+                        if response.clicked() || response.secondary_clicked() || open_menu {
                             if navigation.picture || navigation.selected != Some(row.key) {
                                 navigation.readout = None;
                                 ui.ctx().request_repaint();
@@ -434,7 +446,20 @@ pub fn model_panel<C: Copy>(
                         if response.clicked() {
                             pick(row.key);
                         }
-                        response.context_menu(|ui| {
+                        // Keyboard and pointer share the same menu and row identity.
+                        let menu_id = egui::Popup::default_response_id(&response);
+                        let popup = egui::Popup::context_menu(&response);
+                        let popup = if open_menu {
+                            egui::Popup::open_id(ui.ctx(), menu_id);
+                            popup.anchor(&response)
+                        } else if egui::Popup::is_id_open(ui.ctx(), menu_id)
+                            && egui::Popup::position_of_id(ui.ctx(), menu_id).is_none()
+                        {
+                            popup.anchor(&response)
+                        } else {
+                            popup
+                        };
+                        popup.show(|ui| {
                             if let Some(edit) = model_commands(ui, &commands_for(row.key)) {
                                 asked = Some(ModelAction {
                                     tab,
@@ -462,51 +487,23 @@ pub fn model_panel<C: Copy>(
             layout.finish(ui);
         });
     let row = rows.iter().find(|r| Some(r.key) == navigation.selected)?;
-    ui.separator();
-    let commands = commands_for(row.key);
     let keyboard = ui.is_enabled()
         && !ui.ctx().egui_wants_keyboard_input()
         && !egui::Popup::is_any_open(ui.ctx());
-    let mut ask = |edit| {
-        asked = Some(ModelAction {
-            tab,
-            epoch: navigation.epoch,
-            row: row.key,
-            edit,
-        });
-    };
-    ui.push_id((tab, navigation.epoch, row.key), |ui| {
-        let menu = ui
-            .button("Commands")
-            .on_hover_text("Show commands (Shift+F10)");
-        if keyboard && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)) {
-            egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&menu));
-        }
-        egui::Popup::menu(&menu).show(|ui| {
-            if let Some(edit) = model_commands(ui, &commands) {
-                ask(edit);
-                ui.close();
-            }
-        });
-        ui.label(row.label());
-        ui.label(row.note);
-        ui.collapsing("Identifiers", |ui| {
-            let id = row.key.0.to_string();
-            if ui.button("Copy UUID").clicked() {
-                ui.ctx().copy_text(id.clone());
-            }
-            ui.monospace(id);
-        });
-    });
     if keyboard {
-        for command in &commands {
+        for command in commands_for(row.key) {
             if command.available.is_ok()
                 && command
                     .shortcuts
                     .iter()
                     .any(|key| ui.input_mut(|i| i.consume_shortcut(key)))
             {
-                ask(command.command);
+                asked = Some(ModelAction {
+                    tab,
+                    epoch: navigation.epoch,
+                    row: row.key,
+                    edit: command.command,
+                });
                 break;
             }
         }

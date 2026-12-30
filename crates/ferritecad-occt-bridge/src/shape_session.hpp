@@ -3,6 +3,7 @@
 
 #include "ferritecad_occt.h"
 #include <TopoDS_Shape.hxx>
+#include <gp_Ax1.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <atomic>
 #include <cmath>
@@ -76,6 +77,9 @@ struct ShapeRecord {
   ShapeLifetime lifetime;
 #endif
   std::vector<uint64_t> naming_history;
+  // Only an unpublished reinforcement tool has support requirements.
+  std::vector<uint64_t> rib_contacts;
+  std::vector<gp_Ax1> boss_axes;
   // File entity numbers indexed by local face handle, only for Body inputs.
   std::vector<uint32_t> step_faces;
   TopTools_IndexedMapOfShape sub_shape_ids;

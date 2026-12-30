@@ -98,6 +98,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Body(_)) if row.solid_count.is_some_and(|n| n > 0) => {
             out.extend([
                 ModelEdit::Shell,
+                ModelEdit::Thread,
                 ModelEdit::MoveFaces,
                 ModelEdit::DeleteFaces,
                 ModelEdit::Draft,
@@ -123,6 +124,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Boss(_)) => out.push(ModelEdit::EditBoss),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
+        Some(ObjectPayload::Thread(_)) => out.push(ModelEdit::EditThread),
         Some(ObjectPayload::MoveFaces(_)) => out.push(ModelEdit::EditMoveFaces),
         Some(ObjectPayload::DeleteFaces(_)) => out.push(ModelEdit::EditDeleteFaces),
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
@@ -235,6 +237,8 @@ fn open_editor(
         | ModelEdit::EditDraft
         | ModelEdit::DeleteFaces
         | ModelEdit::EditDeleteFaces
+        | ModelEdit::Thread
+        | ModelEdit::EditThread
         | ModelEdit::MoveFaces
         | ModelEdit::EditMoveFaces => creates
             .sketch
@@ -402,6 +406,11 @@ pub(crate) fn select_row(
     navigation: &mut ferritecad_ui::ModelNavigation,
     row: ModelKey,
 ) {
+    let row = if row.1.is_none() {
+        source.profiles.get(&row.0).copied().unwrap_or(row)
+    } else {
+        row
+    };
     navigation.selected = Some(row);
     navigation.collapsed.remove(&row);
     let mut parent = source
@@ -640,6 +649,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditBoss
                     | ModelEdit::EditHole
                     | ModelEdit::EditShell
+                    | ModelEdit::EditThread
                     | ModelEdit::EditMoveFaces
                     | ModelEdit::EditDeleteFaces
                     | ModelEdit::EditDraft

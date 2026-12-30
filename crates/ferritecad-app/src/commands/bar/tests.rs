@@ -85,7 +85,7 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 25] = [
+const NOTHING: [&str; 27] = [
     "",
     "",
     "",
@@ -108,19 +108,21 @@ const NOTHING: [&str; 25] = [
     SOLID,
     SOLID,
     SOLID,
+    "",
     SOLID,
     SOLID,
     "",
+    SOLID,
 ];
-const BODY: [&str; 25] = [
+const BODY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "",
-    "", "", "", "", "", "", "", "", "", "", "", "", "",
+    "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 25] = [
+const EMPTY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
-    SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
+    SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "", SOLID,
 ];
-const LABELS: [&str; 30] = [
+const LABELS: [&str; 32] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -143,9 +145,11 @@ const LABELS: [&str; 30] = [
     "Move…",
     "Copy…",
     "Split…",
+    "Keep solid pieces",
     "Pattern…",
     "Mirror…",
     "Parameters…",
+    "Thread…",
     "Box…",
     "Cylinder…",
     "Sphere…",
@@ -208,10 +212,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 25],
+            [EDITING; 27],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 25]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 25]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 27]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 27]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -231,7 +235,9 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
         &empty,
         empty_window.scene.edit_source.as_ref().expect("source"),
     );
-    check("no bodies", &Context::new(&empty_scene, None, ready), EMPTY);
+    let mut empty = EMPTY;
+    empty[22] = "Create a solid body first.";
+    check("no bodies", &Context::new(&empty_scene, None, ready), empty);
 
     let (_second, other, _) = fixture(0);
     let second = open(&other, Drawn::Mock);
@@ -350,7 +356,7 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 25]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
     let tools = [
         NewSketch,
         Sketch,
@@ -374,9 +380,11 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 25]) {
         Move,
         Copy,
         Split,
+        Keep,
         Pattern,
         Mirror,
         Parameters,
+        Thread,
         Block,
         Cylinder,
         Sphere,
@@ -414,7 +422,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 25]) {
         {
             assert_eq!(
                 context.resolve(tool),
-                Ok(Start::Choose(tool)),
+                Ok(Start::Choose(tool, None)),
                 "{name} {}",
                 tool.label()
             );
@@ -500,6 +508,7 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
         let body = source.fillet_bodies[0].body;
         w.tabs.model_navigation(w.sessions.tab()).selected = Some((body, None, None));
         let mut ui = Ui::new(&mut w);
+        ui.size.x = 1280.;
         let buttons = rectangles(&mut w, &mut ui);
         assert!(
             buttons
@@ -508,7 +517,7 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
         );
         // The panel keeps 8 points on the right. Past them a scroll bar appears.
         assert!(
-            buttons.last().expect("parameters").right() <= 980.,
+            buttons.last().expect("parameters").right() <= 1272.,
             "{buttons:?}"
         );
         let at = buttons[5].center();
@@ -568,8 +577,8 @@ fn hidden_body_cannot_seed_a_command_from_either_surface() {
             ..Default::default()
         };
         let context = Context::new(&shown, Some(&nav), Ok(Access::Idle));
-        assert_eq!(context.resolve(Fillet), Ok(Start::Choose(Fillet)));
-        assert_eq!(context.resolve(Move), Ok(Start::Choose(Move)));
+        assert_eq!(context.resolve(Fillet), Ok(Start::Choose(Fillet, None)));
+        assert_eq!(context.resolve(Move), Ok(Start::Choose(Move, None)));
     }
 }
 
@@ -811,5 +820,67 @@ fn command_keys_find_inspection_tools_from_the_model_tab() {
     assert!(
         words.iter().any(|t| t.contains("second item to measure")),
         "{words:?}"
+    );
+}
+
+#[test]
+fn selected_sketch_explains_missing_centres_before_another_click() {
+    let (_root, path, _) = fixture(0);
+    let w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_ref().expect("source");
+    let mut shown = scene(&path, source);
+    shown.sketches = Some(&w.scene.sketches);
+    let id = source
+        .objects
+        .iter()
+        .find(|o| matches!(o.payload, ObjectPayload::Sketch(_)))
+        .expect("sketch")
+        .id;
+    let mut context = Context::new(&shown, None, Ok(Access::Idle));
+    context.row = Some((id, None, None));
+    for tool in [Hole, Boss] {
+        let mut editor = Editor::default();
+        Press(context.resolve(tool))
+            .open(&shown, &mut editor)
+            .expect("chooser");
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            Target::form(ui, &shown, &mut editor, false)
+        });
+        out.textures_delta.clear();
+        assert!(text(&out).iter().any(|s| s.contains(source.object_name(id)) && s.contains("non-construction point")));
+    }
+}
+
+#[test]
+fn quiet_panels_leave_consumed_sketches_under_their_features_and_keep_in_bodies() {
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_ref().expect("loaded");
+    let rows = crate::workspace::model_rows(Some(source));
+    assert!(!source.profiles.is_empty());
+    for id in &source.built_sketches {
+        let placed: Vec<_> = rows.iter().filter(|row| row.key.0 == *id).collect();
+        assert!(!placed.is_empty());
+        assert_eq!(
+            placed.iter().any(|r| r.parent.is_none()),
+            !source.profiles.contains_key(id)
+        );
+    }
+    let mut ui = Ui::new(&mut w);
+    let quiet = text(&ui.settle(&mut w));
+    assert!(quiet.iter().any(|t| t == "Part"), "{quiet:?}");
+    assert!(!quiet.iter().any(|t| matches!(
+        t.as_str(),
+        "Actions" | "Commands" | "Sketch solves" | "No solved constrained sketches"
+    )));
+    let keep = ui.command_rect("Keep solid pieces").center();
+    let clicks = crate::sketch_mode::tests::widgets::clicks(keep);
+    assert_eq!(ui.frame(&mut w, clicks).1.tool_refusal, None);
+    assert!(w.creates.sketch.keep_solids.editing());
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|t| t == "Keep selected piece")
     );
 }

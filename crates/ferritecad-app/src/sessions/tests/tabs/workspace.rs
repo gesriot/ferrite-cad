@@ -320,10 +320,9 @@ fn actions_on_a_document_with_both_sweeps_offer_no_separate_numeric_editor() {
     let ctx = egui::Context::default();
     let out = settle(&mut w, &ctx, (1280., 1400.), 1., QUIET).out;
     let labels = crate::sketch_mode::tests::widgets::text(&out);
-    assert!(
-        labels.iter().any(|label| label == "Parameters"),
-        "{labels:?}"
-    );
+    // The table is the one place for numbers. Its icon may stand without a name.
+    let table = egui::Id::new(("top button", "Parameters…"));
+    assert!(ctx.data(|d| d.get_temp::<egui::Rect>(table).is_some()));
     let retired: Vec<_> = labels
         .iter()
         .filter(|label| {
@@ -375,7 +374,7 @@ fn open_plates(w: &mut Window, heights: &[f64]) -> (tempfile::TempDir, Vec<PathB
 }
 
 #[test]
-fn long_messages_and_long_lists_cannot_move_the_viewport_or_paint_over_it() {
+fn long_messages_expand_below_the_viewport_and_never_paint_over_it() {
     let (_root, path, _) = crate::cuts::tests::session_apply::fixture(16);
     let mut w = Window::new(Drawn::Mock, None);
     super::drafts::model_tree::open_facts(&mut w, &path);
@@ -423,7 +422,7 @@ fn long_messages_and_long_lists_cannot_move_the_viewport_or_paint_over_it() {
 
     // Four hundred words in the activity line, fifteen hundred in the document's
     // last outcome, four hundred definitions, sixteen Cuts in the Model tree:
-    // the viewport is where it was to the pixel, and nothing is painted on it.
+    // only the height of the status strip changes.
     // And one object whose name, kind and note are each a paragraph long.
     for row in &mut w
         .scene
@@ -438,11 +437,10 @@ fn long_messages_and_long_lists_cannot_move_the_viewport_or_paint_over_it() {
         row.note = sentence(80);
     }
     let loud = settle(&mut w, &ctx, SCREEN, 1.0, LOUD);
-    assert_eq!(
-        loud.answers.central, central,
-        "long content changed the viewport"
-    );
-    let over = painted_over(&loud.out, central);
+    assert_eq!(loud.answers.central.min, central.min);
+    assert_eq!(loud.answers.central.max.x, central.max.x);
+    assert!(loud.answers.central.max.y < central.max.y);
+    let over = painted_over(&loud.out, loud.answers.central);
     assert!(over.is_empty(), "painted over the viewport: {over:?}");
     // And the content is reachable: the words are drawn, in the status strip.
     assert!(
@@ -452,11 +450,7 @@ fn long_messages_and_long_lists_cannot_move_the_viewport_or_paint_over_it() {
         )),
         "the long message was not drawn at all"
     );
-    // The status strip is one height whatever it says.
-    assert_eq!(
-        SCREEN.1 - loud.answers.central.max.y,
-        SCREEN.1 - quiet.answers.central.max.y
-    );
+    assert!(SCREEN.1 - loud.answers.central.max.y <= 110.);
 }
 
 #[test]
@@ -685,6 +679,37 @@ fn deliver(
 }
 
 impl Window {
+    pub(crate) fn click_new_and_create(&mut self, ctx: &egui::Context) {
+        let screen = (988., 768.);
+        for label in ["New", ferritecad_ui::CREATE_DOCUMENT] {
+            let laid = settle(self, ctx, screen, 1., QUIET);
+            let at = texts(&laid.out, label)[0].center();
+            let mut fired = false;
+            for down in [None, Some(true), Some(false)] {
+                let answer = frame(self, ctx, screen, 1., pointer(at, down), QUIET).answers;
+                fired |= if label == "New" {
+                    answer.chosen.new_document
+                } else {
+                    answer.asked == ferritecad_ui::NewChoice::Create
+                };
+            }
+            assert!(fired, "{label}");
+            if label == "New" {
+                assert!(self.begin_new());
+                self.creates.set_can_create(crate::can_create(
+                    &self.creates,
+                    &Loads::default(),
+                    &Exports::default(),
+                    &self.sessions,
+                ));
+            }
+        }
+        let request = self
+            .answer_new(ferritecad_ui::NewChoice::Create)
+            .expect("empty document");
+        self.create_from_new(request, Ok(())).expect("create");
+    }
+
     /// A real frame between press and release can invalidate the pending click.
     pub(crate) fn viewport_click(&mut self, ctx: &egui::Context, offset: egui::Vec2) -> [f32; 2] {
         let laid = settle(self, ctx, SCREEN, 1., QUIET);
@@ -908,7 +933,7 @@ fn each_tab_keeps_its_camera_across_a_layout_change_and_is_fitted_to_the_present
 }
 
 #[test]
-fn a_question_that_must_be_answered_first_leaves_the_layout_and_the_viewport_alone() {
+fn a_question_expands_the_status_strip_and_blocks_background_actions() {
     let mut w = Window::new(Drawn::Mock, None);
     let (_root, _paths) = open_plates(&mut w, &[12.0]);
     let ctx = egui::Context::default();
@@ -924,10 +949,10 @@ fn a_question_that_must_be_answered_first_leaves_the_layout_and_the_viewport_alo
             outcomes: false,
         },
     );
-    assert_eq!(
-        asking.answers.central, calm.answers.central,
-        "an open question moved the viewport"
-    );
+    assert_eq!(asking.answers.central.min, calm.answers.central.min);
+    assert_eq!(asking.answers.central.right(), calm.answers.central.right());
+    assert!(asking.answers.central.bottom() < calm.answers.central.bottom());
+    assert!(!texts(&asking.out, "Answer the question in the right panel.").is_empty());
     assert!(!texts(&asking.out, "Question").is_empty());
     // The rest of the window is drawn and cannot be pressed.
     let open = texts(&asking.out, "Open…")[0].center();
@@ -1098,5 +1123,29 @@ fn operation_fields_and_footer_stay_beside_the_viewport() {
             frame(&mut w, &ctx, screen, 1., vec![escape], QUIET);
             assert!(!w.creates.sketch.active(), "{command} kept the draft");
         }
+    }
+}
+
+#[test]
+fn quiet_panels_refusal_is_visible_then_the_strip_shrinks() {
+    let mut w = Window::new(Drawn::Mock, None);
+    let (_root, _) = open_plates(&mut w, &[12.]);
+    for width in [988., 1280., 1920.] {
+        let ctx = egui::Context::default();
+        let screen = (width, 800.);
+        w.sessions.status.clear();
+        let quiet = settle(&mut w, &ctx, screen, 1., QUIET);
+        assert!(screen.1 - quiet.answers.central.bottom() < 35.);
+        w.sessions.status = "Cannot apply Fillet. Enter a smaller radius and try again.".into();
+        let refused = settle(&mut w, &ctx, screen, 1., QUIET);
+        assert!(refused.answers.central.bottom() < quiet.answers.central.bottom());
+        assert!(refused.out.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(t) if t.galley.text() == w.sessions.status &&
+            shape.clip_rect.contains_rect(egui::Rect::from_min_size(t.pos,t.galley.size())))));
+        w.sessions.status.clear();
+        assert_eq!(
+            settle(&mut w, &ctx, screen, 1., QUIET).answers.central,
+            quiet.answers.central
+        );
     }
 }

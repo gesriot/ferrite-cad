@@ -99,6 +99,16 @@ pub(super) enum Change {
         object: ObjectId,
         extent: HoleExtent<Measure>,
     },
+    SetThread {
+        object: ObjectId,
+        spec: ferritecad_document::ThreadSpec,
+    },
+    SetHoleScrew {
+        object: ObjectId,
+        screw: Option<ferritecad_document::Screw>,
+        #[serde(default)]
+        recess: ferritecad_document::Recess,
+    },
     SetHoleHead {
         object: ObjectId,
         head: HoleHead<Measure>,
@@ -476,6 +486,16 @@ impl Change {
             Self::SetHoleExtent { object, extent } => EditChange::SetHoleExtent {
                 object,
                 extent: hole_extent(extent)?,
+            },
+            Self::SetThread { object, spec } => EditChange::SetThread { object, spec },
+            Self::SetHoleScrew {
+                object,
+                screw,
+                recess,
+            } => EditChange::SetHoleScrew {
+                object,
+                screw,
+                recess,
             },
             Self::SetHoleHead { object, head } => EditChange::SetHoleHead {
                 object,
@@ -1029,11 +1049,13 @@ pub(super) enum PatternRule {
     Circular {
         sources: Vec<StableEntityId>,
         center: Point,
+        center_point: Option<PointRef>,
         count: Measure,
         step: Option<Measure>,
     },
     BoltCircle {
         center: Point,
+        center_point: Option<PointRef>,
         count: Measure,
         diameter: Measure,
     },
@@ -1058,20 +1080,24 @@ impl PatternRule {
             Self::Circular {
                 sources,
                 center,
+                center_point,
                 count,
                 step,
             } => P::Circular {
                 sources,
                 center: center.into_point()?,
+                center_point: center_point.map(Into::into),
                 count: count.read(Dimension::Scalar)?,
                 step: step.map(|s| s.read(Dimension::Angle)).transpose()?,
             },
             Self::BoltCircle {
                 center,
+                center_point,
                 count,
                 diameter,
             } => P::BoltCircle {
                 center: center.into_point()?,
+                center_point: center_point.map(Into::into),
                 count: count.read(Dimension::Scalar)?,
                 diameter: diameter.read(Dimension::Length)?,
             },
@@ -1355,11 +1381,21 @@ pub(super) enum Feature {
     Boss {
         sketch: ObjectId,
         diameter: Measure,
+        #[serde(default = "solid_bore")]
         bore: Measure,
         draft: Measure,
         fillet: Measure,
         extent: BossEnd,
         reversed: bool,
+    },
+    ScrewHole {
+        sketch: ObjectId,
+        #[serde(default)]
+        reversed: bool,
+        extent: HoleExtent<Measure>,
+        screw: ferritecad_document::Screw,
+        #[serde(default)]
+        recess: ferritecad_document::Recess,
     },
     Hole {
         sketch: ObjectId,
@@ -1372,6 +1408,10 @@ pub(super) enum Feature {
     Pattern {
         source: PatternSource,
         transform: PatternInput,
+    },
+    Thread {
+        faces: Vec<Reference>,
+        spec: ferritecad_document::ThreadSpec,
     },
     DeleteFaces {
         faces: Vec<Reference>,
@@ -1546,6 +1586,19 @@ impl Feature {
                 reversed,
                 extent: extent.read()?,
             },
+            Self::ScrewHole {
+                sketch,
+                reversed,
+                extent,
+                screw,
+                recess,
+            } => F::ScrewHole {
+                sketch,
+                reversed,
+                extent: hole_extent(extent)?,
+                screw,
+                recess,
+            },
             Self::Hole {
                 sketch,
                 reversed,
@@ -1562,6 +1615,13 @@ impl Feature {
             Self::Pattern { source, transform } => F::Pattern {
                 source,
                 transform: transform.convert()?,
+            },
+            Self::Thread { faces, spec } => F::Thread {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                spec,
             },
             Self::DeleteFaces { faces } => F::DeleteFaces {
                 faces: faces
@@ -1815,6 +1875,13 @@ pub(super) enum Measure {
     Literal(Number),
     Scalar(f64),
 }
+fn solid_bore() -> Measure {
+    Measure::Literal(Number {
+        value: 0.,
+        unit: "mm".into(),
+    })
+}
+
 impl Measure {
     fn read(self, unit: Dimension) -> Result<Expression> {
         match self {

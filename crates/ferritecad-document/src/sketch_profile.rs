@@ -179,3 +179,170 @@ impl SketchProfile {
         Ok(profile)
     }
 }
+
+/// Placement geometry shared by preview and insertion. Only the resulting
+/// ordinary lines, construction point and constraints go into a sketch.
+#[derive(Debug, Clone, Copy)]
+pub struct SketchRectangle {
+    corners: [Point2; 4],
+    center: Option<Point2>,
+    rotated: bool,
+}
+
+impl SketchRectangle {
+    pub fn corners(first: Point2, opposite: Point2) -> Self {
+        Self {
+            corners: [
+                first,
+                Point2 {
+                    x: opposite.x,
+                    y: first.y,
+                },
+                opposite,
+                Point2 {
+                    x: first.x,
+                    y: opposite.y,
+                },
+            ],
+            center: None,
+            rotated: false,
+        }
+    }
+
+    pub fn centered(center: Point2, corner: Point2) -> Self {
+        let first = Point2 {
+            x: center.x - (corner.x - center.x),
+            y: center.y - (corner.y - center.y),
+        };
+        Self {
+            center: Some(center),
+            ..Self::corners(first, corner)
+        }
+    }
+
+    /// The perpendicular projection of the third point determines the
+    /// signed height. The second point remains an exact corner.
+    pub fn three_points(first: Point2, end: Point2, third: Point2) -> Result<Self> {
+        let height = Self::height(first, end, third)?;
+        Self::from_side(first, end, height)
+    }
+
+    pub fn height(first: Point2, end: Point2, third: Point2) -> Result<f64> {
+        let (width, _) = direction(first, end)?;
+        Ok((third.y - first.y) * ((end.x - first.x) / width)
+            - (third.x - first.x) * ((end.y - first.y) / width))
+    }
+
+    pub fn from_side(first: Point2, end: Point2, height: f64) -> Result<Self> {
+        let (width, _) = direction(first, end)?;
+        let x = -(end.y - first.y) / width * height;
+        let y = (end.x - first.x) / width * height;
+        let shift = |p: Point2| Point2::new(p.x + x, p.y + y);
+        Ok(Self {
+            corners: [first, end, shift(end)?, shift(first)?],
+            center: None,
+            rotated: true,
+        })
+    }
+
+    pub fn sides(&self) -> [G; 4] {
+        std::array::from_fn(|i| G::Line {
+            start: self.corners[i],
+            end: self.corners[(i + 1) % 4],
+        })
+    }
+
+    pub fn profile(&self, sizes: Option<[Expression; 2]>) -> Result<SketchProfile> {
+        for (i, p) in self.corners.iter().enumerate() {
+            let q = self.corners[(i + 1) % 4];
+            let length = (p.x - q.x).hypot(p.y - q.y);
+            if !length.is_finite() || length <= 1e-9 {
+                return Err(CadError::input(
+                    "Choose a rectangle with nonzero width and height.",
+                ));
+            }
+        }
+        let mut profile = SketchProfile::default();
+        let ids = self.sides().map(|side| profile.add(side, false));
+        if let Some(at) = self.center {
+            let id = profile.add(G::Point { at }, true);
+            profile.constrain(Rule::Midpoint {
+                point: P::new(id, crate::SketchPointSelector::At),
+                segment: SketchSegmentRef::new(P::new(ids[0], Start), P::new(ids[2], Start)),
+            });
+        }
+        for (i, id) in ids.into_iter().enumerate() {
+            let (a, b) = (P::new(id, Start), P::new(id, End));
+            let next = ids[(i + 1) % 4];
+            profile.constrain(Rule::Coincident {
+                a: b,
+                b: P::new(next, Start),
+            });
+            if self.rotated {
+                // Three right angles and closure imply the fourth.
+                if i < 3 {
+                    profile.constrain(Rule::Perpendicular {
+                        a: segment(id),
+                        b: segment(next),
+                    });
+                }
+            } else if i % 2 == 0 {
+                profile.constrain(Rule::Horizontal { a, b });
+            } else {
+                profile.constrain(Rule::Vertical { a, b });
+            }
+        }
+        if let Some(sizes) = sizes {
+            for (id, distance) in ids.into_iter().zip(sizes) {
+                profile.constrain(Rule::Distance {
+                    a: P::new(id, Start),
+                    b: P::new(id, End),
+                    distance,
+                });
+            }
+        }
+        Ok(profile)
+    }
+}
+
+#[cfg(test)]
+mod rectangle_tests {
+    use super::*;
+    #[test]
+    fn center_reflects_the_opposite_corner_and_keeps_a_construction_point() -> Result<()> {
+        let center = Point2::new(4., -5.)?;
+        let r = SketchRectangle::centered(center, Point2::new(14., -12.)?);
+        assert_eq!(r.corners[0], Point2::new(-6., 2.)?);
+        let profile = r.profile(None)?;
+        assert_eq!(profile.curves.len(), 5);
+        assert!(profile.curves[4].construction);
+        assert_eq!(profile.curves[4].geometry, G::Point { at: center });
+        assert!(matches!(profile.constraints[0].rule, Rule::Midpoint { .. }));
+        Ok(())
+    }
+
+    #[test]
+    fn three_points_use_the_normal_component_and_three_independent_right_angles() -> Result<()> {
+        let a = Point2::new(0., 0.)?;
+        let b = Point2::new(3., 4.)?;
+        let p = Point2::new(14., 2.)?;
+        let r = SketchRectangle::three_points(a, b, p)?;
+        assert!((r.corners[3].x - 8.).abs() < 1e-12 && (r.corners[3].y + 6.).abs() < 1e-12);
+        let profile = r.profile(None)?;
+        assert_eq!(
+            profile
+                .constraints
+                .iter()
+                .filter(|c| matches!(c.rule, Rule::Perpendicular { .. }))
+                .count(),
+            3
+        );
+        assert!(SketchRectangle::three_points(a, a, p).is_err());
+        assert!(
+            SketchRectangle::three_points(a, b, b)?
+                .profile(None)
+                .is_err()
+        );
+        Ok(())
+    }
+}

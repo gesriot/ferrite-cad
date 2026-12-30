@@ -24,7 +24,7 @@ impl Cache {
 const WARNING: Color32 = Color32::from_rgb(255, 176, 68);
 
 pub(crate) fn link(ui: &mut egui::Ui, mark: ProfileMark, units: SketchUnits) -> bool {
-    ui.link(egui::RichText::new(mark.label(units)).color(WARNING))
+    ui.link(egui::RichText::new(mark.label(units)).color(ui.visuals().warn_fg_color))
         .on_hover_text("Zoom to the profile problem")
         .clicked()
 }

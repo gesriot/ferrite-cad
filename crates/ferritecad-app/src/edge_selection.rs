@@ -386,11 +386,7 @@ impl Picker {
             if self.primary == Kind::Face {
                 self.index_faces(snapshot, definition, &scene.faces);
             } else {
-                for i in 0..mesh.edge_count().unwrap_or_default() {
-                    if let Some(id) = snapshot.edge_of(definition, i) {
-                        self.index(Kind::Edge, Marked::Edge(id), scene.edges.of(id, snapshot));
-                    }
-                }
+                self.index_edges(snapshot, definition, &scene.edges);
                 for i in 0..mesh.corner_count().unwrap_or_default() {
                     if let Some(id) = snapshot.vertex_of(definition, i) {
                         self.index(
@@ -400,6 +396,20 @@ impl Picker {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    pub(crate) fn index_edges(
+        &mut self,
+        snapshot: &RenderSnapshot,
+        definition: usize,
+        edges: &ferritecad_scene::EdgeNames,
+    ) {
+        let mesh = &snapshot.meshes()[definition];
+        for i in 0..mesh.edge_count().unwrap_or_default() {
+            if let Some(id) = snapshot.edge_of(definition, i) {
+                self.index(Kind::Edge, Marked::Edge(id), edges.of(id, snapshot));
             }
         }
     }
@@ -420,8 +430,12 @@ impl Picker {
                 .push([pair[0], pair[1]]);
         }
         if let Some(groups) = &mut self.suggestions {
-            for group in details::groups(mesh) {
+            for group in details::groups(mesh)
+                .into_iter()
+                .filter(|g| g.faces.len() > 1)
+            {
                 let names: Option<Vec<_>> = group
+                    .faces
                     .into_iter()
                     .map(|i| {
                         let id = snapshot.face_of(definition, i)?;
@@ -614,6 +628,16 @@ impl Picker {
     #[cfg(test)]
     pub(crate) fn highlight(&self) -> Option<Marked> {
         self.hot
+    }
+
+    pub(crate) fn edge(&self, edge: ReferenceMeaning) -> Option<ferritecad_viewport::EdgePickId> {
+        if self.stale || self.blocked.is_some() || self.view_only {
+            return None;
+        }
+        match self.names.get(&edge)? {
+            Marked::Edge(id) => Some(*id),
+            _ => None,
+        }
     }
 
     pub(crate) fn face(&self, face: ReferenceMeaning) -> Option<ferritecad_viewport::FacePickId> {

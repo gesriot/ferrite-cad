@@ -585,11 +585,22 @@ pub fn selection_inspector(ui: &mut egui::Ui, selected: Option<Selected<'_>>) {
         return;
     };
 
-    let rows = selected.rows();
+    selection_with_row(ui, selected, None);
+}
+
+/// Keep the owning history row and the picked topology under one disclosure.
+pub fn selection_with_row(ui: &mut egui::Ui, selected: Selected<'_>, row: Option<String>) {
+    let mut rows = selected.rows();
+    if let Some(id) = row
+        && !rows.iter().any(|(_, value)| *value == id)
+    {
+        rows.push(("Tree row", id));
+    }
     let private = |label: &str| {
         matches!(
             label,
             "Object"
+                | "Tree row"
                 | "Source"
                 | "Definition"
                 | "Feature"
@@ -1357,13 +1368,12 @@ pub fn activity_lines(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
             }
         });
     }
-    ui.add(egui::Label::new(activity.line).wrap());
-    if activity.dirty {
-        ui.add(
-            egui::Label::new("Unsaved changes: the file on disk is unchanged until you Save.")
-                .wrap(),
-        );
-    }
+    ui.horizontal_wrapped(|ui| {
+        ui.add(egui::Label::new(activity.line).wrap());
+        if activity.dirty {
+            ui.label("Unsaved changes: the file on disk is unchanged until you Save.");
+        }
+    });
     if !activity.document_line.is_empty() {
         ui.add(egui::Label::new(activity.document_line).wrap());
     }

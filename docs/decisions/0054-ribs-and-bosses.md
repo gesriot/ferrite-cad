@@ -36,9 +36,24 @@ parallel to the sketch normal. The outside diameter, bore diameter, draft
 and root radius belong to the feature. Set the height explicitly or
 resolve a single named planar limit at its saved result. Measure to that
 plane along each axis. Taper the outside inwards and leave the bore
-straight. The root arc meets the sketch plane and outside wall tangentially.
+straight. A zero bore closes the section on the axis and creates a solid
+post without an inner face or floor. The root arc meets the sketch plane
+and outside wall tangentially.
 
 Require support at each centre and reject overlapping posts or missing
 contributions. Fuse the whole set in one edit. Use the persistent point
 identity and the meridian section to name the generated faces. Reordering
 or adding points must preserve names at the other locations.
+
+### Patterns and mirrors
+
+Retain the trimmed web or the complete set of posts before the fuse when
+a pattern uses the feature. After a cache hit, recover the tool against
+the original supports only if the pattern itself needs rebuilding.
+Transform it with the same instance names as other feature tools.
+
+A copied web must lose every contact face in the fuse. Any surviving
+portion exposes a gap at a wall. Check each moved post centre against
+the receiving body. When a bore splits the support, the inner contact
+ring identifies its floor. Exclude the outer rings from the common
+face's split witnesses so adding posts preserves that face's name.

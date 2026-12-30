@@ -107,6 +107,7 @@ pub struct RebuildResult {
     statuses: BTreeMap<ObjectId, RebuildStatus>,
     degraded_bodies: Vec<DegradedBody>,
     consumed: std::collections::BTreeSet<ObjectId>,
+    motions: BTreeMap<ObjectId, ferritecad_types::Transform>,
     shapes: BTreeMap<ObjectId, ShapeHandle>,
     profiles: BTreeMap<ObjectId, Profile>,
     profile_failures: BTreeMap<ObjectId, std::sync::Arc<CadError>>,
@@ -127,6 +128,11 @@ pub struct RebuildResult {
 }
 
 impl RebuildResult {
+    /// Resolved rigid placement, for annotations attached to earlier features.
+    pub fn motion(&self, object: ObjectId) -> Option<ferritecad_types::Transform> {
+        self.motions.get(&object).copied()
+    }
+
     /// Translate typed input errors while their source chain is still present.
     /// Leave the stored report available for diagnostics and JSON.
     pub fn reference_labels(
@@ -1118,6 +1124,7 @@ fn run<K: GeometryKernel + ?Sized>(
                             .expect("Move has a predecessor"),
                     };
                     let transform = crate::datum::motion(state, *id, motion, kernel, &scoped)?;
+                    state.motions.insert(*id, transform);
 
                     let mut h = ferritecad_types::CanonicalHasher::new("eval.motion.named");
                     h.algorithm_version(1)
@@ -1251,13 +1258,28 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.imports.push(*id);
                 }
 
-                ObjectPayload::Rib(feature) => {
-                    let (request, key) = rib::resolve(*id, feature, state, &scoped)?;
+                ObjectPayload::Rib(_) | ObjectPayload::Boss(_) => {
+                    let (request, key) = match &object.payload {
+                        ObjectPayload::Rib(r) => {
+                            let (request, key) = rib::resolve(*id, r, state, &scoped)?;
+                            (pattern::Reinforcement::Rib(r.previous, request), key)
+                        }
+                        ObjectPayload::Boss(b) => {
+                            let (request, key) = boss::resolve(*id, b, state, &scoped, kernel)?;
+                            (pattern::Reinforcement::Boss(b.previous, request), key)
+                        }
+                        _ => unreachable!(),
+                    };
+                    let keep = repeated.contains(id);
+                    let mut tool = None;
                     if !source.feature(kernel, &scoped, key, *id, state, events)? {
-                        let shape = kernel.rib(&request, &scoped)?.shape;
+                        let result = request.build(kernel, keep, &scoped)?;
+                        let shape = result.shape;
+                        tool = result.tool;
                         state.owned.push(shape);
+                        state.owned.extend(tool);
                         context.check_cancelled()?;
-                        let previous = &state.topology.features[&feature.previous];
+                        let previous = &state.topology.features[&request.previous()];
                         let names =
                             state
                                 .topology
@@ -1268,24 +1290,15 @@ fn run<K: GeometryKernel + ?Sized>(
                             store(kernel, cache, key, *id, state, events);
                         }
                     }
-                    state.keys.insert(*id, key);
-                }
-                ObjectPayload::Boss(feature) => {
-                    let (request, key) = boss::resolve(*id, feature, state, &scoped, kernel)?;
-                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
-                        let shape = kernel.boss(&request, &scoped)?.shape;
-                        state.owned.push(shape);
-                        context.check_cancelled()?;
-                        let previous = &state.topology.features[&feature.previous];
-                        let names =
-                            state
-                                .topology
-                                .name_operation(*id, shape, &[previous], kernel)?;
-                        state.topology.insert_feature(*id, names)?;
-                        state.shapes.insert(*id, shape);
-                        if let Source::Sidecar(cache) = &mut source {
-                            store(kernel, cache, key, *id, state, events);
-                        }
+                    if keep {
+                        tools.insert(
+                            *id,
+                            (
+                                key,
+                                ferritecad_kernel::BooleanKind::Fuse,
+                                pattern::Tool::Reinforcement(request, tool),
+                            ),
+                        );
                     }
                     state.keys.insert(*id, key);
                 }
@@ -1329,6 +1342,7 @@ fn run<K: GeometryKernel + ?Sized>(
                 ObjectPayload::Fillet(_)
                 | ObjectPayload::Chamfer(_)
                 | ObjectPayload::Shell(_)
+                | ObjectPayload::Thread(_)
                 | ObjectPayload::MoveFaces(_)
                 | ObjectPayload::DeleteFaces(_)
                 | ObjectPayload::Draft(_) => {
@@ -1344,6 +1358,12 @@ fn run<K: GeometryKernel + ?Sized>(
                             &c.edges,
                             ferritecad_document::EntityKind::Edge,
                             c.cache_key(scoped.tolerance()),
+                        ),
+                        ObjectPayload::Thread(d) => (
+                            d.previous,
+                            &d.faces,
+                            ferritecad_document::EntityKind::Face,
+                            d.cache_key(scoped.tolerance()),
                         ),
                         ObjectPayload::MoveFaces(d) => (
                             d.previous,
@@ -1419,6 +1439,50 @@ fn run<K: GeometryKernel + ?Sized>(
                             }
                             ObjectPayload::DeleteFaces(_) => {
                                 kernel.delete_faces(target, &selected, &scoped)?
+                            }
+                            ObjectPayload::Thread(t) => {
+                                let [face] = selected.as_slice() else {
+                                    return Err(CadError::input(
+                                        "Thread needs exactly one cylindrical wall.",
+                                    ));
+                                };
+                                let c = kernel.thread_cylinder(*face)?;
+                                let s = t.spec;
+                                let drill = ferritecad_document::MetricSize::get(s.size)?
+                                    .tap_drill(s.pitch)?;
+                                let required = if c.internal { drill } else { s.size };
+                                if (c.diameter - required).abs() > scoped.tolerance().linear()
+                                    && !(c.internal
+                                        && (c.diameter - 2. * s.minor_radius()).abs()
+                                            <= scoped.tolerance().linear())
+                                {
+                                    return Err(CadError::input(format!(
+                                        "Thread {s} needs a {required} mm {}. The selected diameter is {} mm.",
+                                        if c.internal { "pilot hole" } else { "shaft" },
+                                        c.diameter
+                                    )));
+                                }
+                                let length = s.length_mm.unwrap_or(c.length);
+                                if length > c.length + scoped.tolerance().linear() {
+                                    return Err(CadError::input(format!(
+                                        "Thread length {length} mm exceeds the cylindrical wall length of {} mm.",
+                                        c.length
+                                    )));
+                                }
+                                kernel.thread(
+                                    &ferritecad_kernel::ThreadRequest {
+                                        face: *face,
+                                        size: s.size,
+                                        pitch: s.pitch,
+                                        length: length.min(c.length),
+                                        gap: s.clearance_mm,
+                                        left: s.left_handed,
+                                        reverse: s.reversed,
+                                        chamfer: s.chamfer,
+                                        cosmetic: s.cosmetic,
+                                    },
+                                    &scoped,
+                                )?
                             }
                             ObjectPayload::MoveFaces(m) => kernel.move_faces(
                                 &ferritecad_kernel::MoveFacesRequest {

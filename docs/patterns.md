@@ -6,7 +6,7 @@ reflect a boss. To mirror a complete half of a part, use the whole Body as
 the source. Each pattern occupies one step in the Body's history.
 
 Select a solid Body, its geometry or a feature in its history. Choose **Pattern…**
-or **Mirror…** in the top bar. Select a feature in Model and choose
+or **Mirror…** on the **Model** tab. Select a feature in Model and choose
 **Add selected feature**. Repeat in the order to apply the tools. Use
 **Remove feature** beside a source to remove it, or choose **Whole body**
 to copy the preceding result instead.
@@ -30,8 +30,13 @@ of transform, delete the feature and create a new one. **Save** writes the file.
 ## Sources
 
 Use `{"kind":"features","features":["<Cut UUID>"]}` to repeat the **tool**
-of an earlier [Extrude or Revolve](extrude-and-revolve.md) or [Hole](holes.md).
-Choose distinct Add, Cut, Intersect or Hole features in the same Body.
+of an earlier [Extrude or Revolve](extrude-and-revolve.md) (Add, Cut or
+Intersect), [Hole](holes.md), [Rib](extrude-and-revolve.md#rib-between-existing-walls)
+or [Boss](holes.md#add-bosses-at-sketch-points).
+Choose distinct features in the same Body. A Rib copies the web trimmed by
+its original walls. Each copy must still meet the walls across its width.
+A Boss copies every post, including its draft, root radius and optional bore.
+Each copied centre needs support on the target body.
 Each Hole repeats all its drill points and preserves the entrance and tip.
 Fillet and Chamfer need result edges. Apply them to the rims after patterning. Each source applies
 its own operation with all its copies at once. The next source acts on the

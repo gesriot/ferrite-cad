@@ -2,6 +2,8 @@
 #![allow(clippy::panic)]
 use std::cell::Cell;
 
+mod first_parts;
+
 #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
 pub(crate) mod stress;
 
@@ -99,10 +101,12 @@ impl WindowFrame {
         let path = tab.current().path().to_owned();
         w.input.resize(2560, 1600);
         let snapshot = install(&mut w, &path, scene, sessions::Bind::Open(Box::new(tab)));
+        let ctx = egui::Context::default();
+        theme::configure(&ctx);
         Self {
             window: w,
             snapshot,
-            ctx: egui::Context::default(),
+            ctx,
             viewport_ready: false,
             frame_number: 0,
         }
@@ -133,7 +137,7 @@ impl WindowFrame {
             .sessions
             .finish_apply(address, rx.recv().expect("edit reply"));
         let sessions::Edited::Show(path) = answer else {
-            panic!("height edit: {answer:?} {}", w.sessions.status);
+            panic!("window edit: {answer:?} {}", w.sessions.status);
         };
         let (tx, rx) = mpsc::channel();
         w.sessions.draw_staged(address, move |result| {
@@ -152,6 +156,140 @@ impl WindowFrame {
             w.scene.edit_source.as_ref().expect("shown facts").version,
             current
         );
+    }
+
+    fn compose(
+        &mut self,
+        events: Vec<egui::Event>,
+        size: (u32, u32),
+        scale: f32,
+        exports: &mut exports::Exports,
+    ) -> (egui::FullOutput, workspace::Answers, Duration, Duration) {
+        let w = &mut self.window;
+        let tab = w.sessions.tab();
+        let available = commands::availability(
+            &w.creates,
+            &w.sessions,
+            &w.tabs,
+            &Loads::default(),
+            exports,
+            &w.input,
+            false,
+        );
+        let tab_rows = w.tabs.labels(&w.sessions);
+        let labels: Vec<_> = tab_rows
+            .iter()
+            .map(|(tab, name, dirty, active)| ferritecad_ui::TabLabel {
+                description: "",
+                key: tab.key(),
+                name,
+                dirty: *dirty,
+                active: *active,
+            })
+            .collect();
+        let dirty = w.sessions.dirty();
+        // The panel is laid out before a click can open or finish a chooser.
+        let operation = w.creates.sketch.operation_open();
+        let settled = can_begin_new(&w.creates, &Loads::default(), exports) && !w.sessions.busy();
+        let activity = Activity {
+            line: "Ready",
+            can_open: true,
+            dirty,
+            can_create_document: can_leave_tab(
+                &w.creates,
+                &Loads::default(),
+                exports,
+                &w.sessions,
+                &w.input,
+            ),
+            can_save: settled && w.sessions.can_save(),
+            can_save_as: settled && w.sessions.can_save_as(),
+            can_undo_document: settled && !operation && w.sessions.can_undo(),
+            can_redo_document: settled && !operation && w.sessions.can_redo(),
+            can_export: can_export(&w.scene) && settled,
+            can_export_stl: can_export_stl(&w.scene) && settled && !exports.configuring_stl(),
+            can_frame_scene: w.scene.visibility.bounds(&self.snapshot).is_some(),
+            orthographic: w.input.projection() == Projection::Orthographic,
+            document_line: &w.sessions.status,
+            ..Default::default()
+        };
+        let (form, sketch) = w.creates.forms();
+        let sections = Sections {
+            recent: &[],
+            path_entry: None,
+            dialog_failure: None,
+            sketch,
+            creating: false,
+            stl_form: exports.presentation().1,
+            can_edit: true,
+            document_outcome: w.sessions.outcome(),
+            export: None,
+            replacing: None,
+            form,
+            open_over_new: None,
+            closing_form: false,
+            close_form: None,
+            quit_new: None,
+            created: None,
+            reopen: Default::default(),
+            recovery: Default::default(),
+            checkpoints: None,
+            tabs: ferritecad_ui::TabStrip {
+                tabs: &labels,
+                available: Ok(()),
+            },
+            forms_scope: tab.key(),
+            model: w
+                .sessions
+                .has_session()
+                .then(|| (tab.key(), w.tabs.model_navigation(tab))),
+            model_available: available,
+            model_confirmation: None,
+            model_menu: &mut None,
+        };
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(size.0 as f32 / scale, size.1 as f32 / scale),
+            )),
+            time: Some(self.frame_number as f64 / 60.),
+            events,
+            ..Default::default()
+        };
+        raw.viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .expect("root viewport")
+            .native_pixels_per_point = Some(scale);
+        self.frame_number += 1;
+        let ctx = &self.ctx;
+        let snapshot = &self.snapshot;
+        ROWS.set(0);
+        let start = Instant::now();
+        prepare(&w.scene, snapshot, |scene| {
+            let prep = start.elapsed();
+            let begin = Instant::now();
+            let (output, answers, placement) = layout(
+                ctx,
+                raw,
+                workspace::View {
+                    activity,
+                    sections,
+                    scene,
+                },
+                Viewport {
+                    hovered: w.scene.hovered,
+                    drawing: None,
+                    size,
+                    input: &mut w.input,
+                    ready: &mut self.viewport_ready,
+                    visibility: &w.scene.visibility,
+                    snapshot,
+                    preview: None,
+                },
+            );
+            placement.expect("layout");
+            (output, answers, prep, begin.elapsed())
+        })
     }
 
     fn frame(&mut self, events: Vec<egui::Event>, locate: Option<&str>) -> Sample {
@@ -179,109 +317,19 @@ impl WindowFrame {
             .expect("synchronise sketch drawing");
             w.creates.sketch.viewport.look(&mut w.input);
         }
-        let tab = w.sessions.tab();
-        let available = commands::availability(
-            &w.creates,
-            &w.sessions,
-            &w.tabs,
-            &Loads::default(),
-            &exports::Exports::default(),
-            &w.input,
-            false,
-        );
-        let tab_rows = w.tabs.labels(&w.sessions);
-        let labels: Vec<_> = tab_rows
-            .iter()
-            .map(|(tab, name, dirty, active)| ferritecad_ui::TabLabel {
-                description: "",
-                key: tab.key(),
-                name,
-                dirty: *dirty,
-                active: *active,
-            })
-            .collect();
-        let dirty = w.sessions.dirty();
-        let (form, sketch) = w.creates.forms();
-        let sections = Sections {
-            recent: &[],
-            path_entry: None,
-            dialog_failure: None,
-            sketch,
-            creating: false,
-            stl_form: None,
-            can_edit: true,
-            document_outcome: w.sessions.outcome(),
-            export: None,
-            replacing: None,
-            form,
-            open_over_new: None,
-            closing_form: false,
-            close_form: None,
-            quit_new: None,
-            created: None,
-            reopen: Default::default(),
-            recovery: Default::default(),
-            checkpoints: None,
-            tabs: ferritecad_ui::TabStrip {
-                tabs: &labels,
-                available: Ok(()),
-            },
-            forms_scope: tab.key(),
-            model: Some((tab.key(), w.tabs.model_navigation(tab))),
-            model_available: available,
-            model_confirmation: None,
-            model_menu: &mut None,
-        };
-        let activity = Activity {
-            line: "Ready",
-            can_open: true,
-            dirty,
-            ..Default::default()
-        };
-        let mut raw = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(size.0 as f32 / 2., size.1 as f32 / 2.),
-            )),
-            time: Some(self.frame_number as f64 / 60.),
-            events,
-            ..Default::default()
-        };
-        raw.viewports
-            .get_mut(&egui::ViewportId::ROOT)
-            .expect("root viewport")
-            .native_pixels_per_point = Some(2.);
-        self.frame_number += 1;
+        let operation = w.creates.sketch.operation_open();
+        let (mut output, answers, prep, layout_time) =
+            self.compose(events, size, 2., &mut exports::Exports::default());
+        let w = &mut self.window;
         let ctx = &self.ctx;
         let snapshot = &self.snapshot;
-        ROWS.set(0);
-        let start = Instant::now();
-        let (mut sample, answers) = prepare(&w.scene, snapshot, |scene| {
-            let prep = start.elapsed();
-            let begin = Instant::now();
-            let (mut output, answers, placement) = layout(
-                ctx,
-                raw,
-                workspace::View {
-                    activity,
-                    sections,
-                    scene,
-                },
-                Viewport {
-                    hovered: w.scene.hovered,
-                    drawing: None,
-                    size,
-                    input: &mut w.input,
-                    ready: &mut self.viewport_ready,
-                    visibility: &w.scene.visibility,
-                    snapshot,
-                    preview: None,
-                },
-            );
-            placement.expect("layout");
-            let layout_time = begin.elapsed();
+        let mut sample = {
             #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
             if let Some(gpu) = &mut w.gpu {
+                gpu.renderer.set_window_style(theme::picture(
+                    ctx,
+                    theme::unit(w.scene.edit_source.as_ref()),
+                ));
                 gpu.model(&w.input, &w.scene);
             }
             let shapes = output.shapes.len();
@@ -307,19 +355,16 @@ impl WindowFrame {
                     egui::epaint::Primitive::Callback(_) => 0,
                 })
                 .sum();
-            (
-                Sample {
-                    phases: [prep, layout_time, tessellation],
-                    rows: ROWS.get(),
-                    shapes,
-                    vertices,
-                    pointed: answers.pointed_row,
-                    clicked: answers.chosen.definition,
-                    targets,
-                },
-                answers,
-            )
-        });
+            Sample {
+                phases: [prep, layout_time, tessellation],
+                rows: ROWS.get(),
+                shapes,
+                vertices,
+                pointed: answers.pointed_row,
+                clicked: answers.chosen.definition,
+                targets,
+            }
+        };
         if let Some(row) = answers.chosen.definition {
             select_definition_row(&mut w.scene.selection, snapshot, &mut w.input, row);
             assert_eq!(w.scene.chosen(snapshot).map(|(i, _)| i), Some(row));
@@ -330,13 +375,17 @@ impl WindowFrame {
             .map_or(Hovered::Nothing, Hovered::Definition);
         hover(&mut w.scene.hovered, snapshot, hovered);
         assert_eq!(ctx.pixels_per_point(), 2.);
-        if w.creates.sketch.operation_open() {
+        if operation {
             assert_eq!(sample.rows, 0, "form replaces the definitions list");
         } else {
-            assert!(sample.rows >= w.scene.catalogue.len());
+            assert!(sample.rows == 0 || sample.rows >= w.scene.catalogue.len());
         }
         assert!(sample.shapes > 0 && sample.vertices > 0);
-        sample.targets.retain(|p| p.x > answers.central.right());
+        if matches!(locate, Some("XY" | "XZ" | "YZ")) {
+            sample.targets.retain(|p| answers.central.contains(*p));
+        } else {
+            sample.targets.retain(|p| p.x > answers.central.right());
+        }
         sample.targets.sort_by(|a, b| a.y.total_cmp(&b.y));
         sample
     }
@@ -453,6 +502,14 @@ fn scenarios(
         );
     }
     for _ in 0..5 {
+        frame.frame(vec![], None);
+    }
+    // Exercise the visibility list in its expanded state.
+    let visibility = frame.frame(vec![], Some("Visibility")).targets[0];
+    frame.frame(vec![egui::Event::PointerMoved(visibility)], None);
+    frame.frame(vec![button(visibility, true)], None);
+    frame.frame(vec![button(visibility, false)], None);
+    for _ in 0..15 {
         frame.frame(vec![], None);
     }
     // Warm each interaction, including the click and the first frame of an edited revision.
@@ -649,4 +706,160 @@ fn measure_interface_frames() {
             },
         );
     }
+}
+
+#[test]
+fn first_view_clicks_each_base_plane_in_the_empty_window() {
+    let dir = tempfile::tempdir().expect("user");
+    let path = dir.path().join("empty.fcad");
+    ferritecad_document::Document::create(&path)
+        .expect("empty")
+        .close()
+        .expect("close");
+    for on_label in [true, false] {
+        for (label, normal) in [
+            ("XY", [0., 0., 1.]),
+            ("XZ", [0., -1., 0.]),
+            ("YZ", [1., 0., 0.]),
+        ] {
+            let mut frame = WindowFrame::open(&path);
+            for _ in 0..3 {
+                frame.frame(vec![], None);
+            }
+            let at = frame.frame(vec![], Some(label)).targets[0];
+            let at = if on_label {
+                at
+            } else {
+                frame
+                    .ctx
+                    .data(|d| d.get_temp::<Vec<super::Hit>>(super::overlay_id()))
+                    .expect("projected controls")
+                    .iter()
+                    .find_map(|hit| match *hit {
+                        super::Hit::Plane(centre, a, b) if hit.contains(at) => {
+                            Some(centre + 0.3 * a + 0.45 * b)
+                        }
+                        _ => None,
+                    })
+                    .expect("interior of the labelled plane")
+            };
+            assert!(super::over_control(&frame.ctx, at));
+            frame.frame(vec![egui::Event::PointerMoved(at)], None);
+            frame.frame(vec![button(at, true)], None);
+            frame.frame(vec![button(at, false)], None);
+            let w = &mut frame.window;
+            assert!(w.creates.sketch.viewport.active(), "{label}");
+            w.creates.sketch.viewport.look(&mut w.input);
+            assert_eq!(w.input.camera().direction(), normal, "{label}");
+            assert!(!w.sessions.dirty());
+        }
+    }
+}
+
+#[test]
+fn first_view_axis_buttons_reverse_and_centre_resets_without_motion() {
+    let dir = tempfile::tempdir().expect("user");
+    let path = frame_bodies(dir.path(), 1, false).expect("plate");
+    let mut frame = WindowFrame::open(&path);
+    frame.ctx.all_styles_mut(|s| s.animation_time = 0.);
+    for _ in 0..3 {
+        frame.frame(vec![], None);
+    }
+    let iso = frame.window.input.camera().direction();
+    for (index, normal) in [(0, [1., 0., 0.]), (1, [0., 1., 0.]), (2, [0., 0., 1.])] {
+        for expected in [normal, normal.map(|x| -x), iso] {
+            frame.frame(vec![], None);
+            let bounds =
+                indicator_bounds(clip(&frame.ctx, frame.window.input.region())).expect("indicator");
+            let at = if expected == iso {
+                bounds.center()
+            } else {
+                frame
+                    .ctx
+                    .data(|d| d.get_temp::<Vec<Hit>>(overlay_id()))
+                    .expect("buttons")
+                    .iter()
+                    .filter_map(|h| {
+                        if let Hit::Button(r) = h {
+                            Some(r.center())
+                        } else {
+                            None
+                        }
+                    })
+                    .nth(index)
+                    .expect("axis")
+            };
+            frame.frame(vec![egui::Event::PointerMoved(at)], None);
+            frame.frame(vec![button(at, true)], None);
+            frame.frame(vec![button(at, false)], None);
+            let direction = frame.window.input.camera().direction();
+            assert!(
+                direction
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| (a - b).abs() < 1e-5),
+                "{direction:?} vs {expected:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn first_view_sketch_brings_back_the_planes_on_a_part() {
+    let dir = tempfile::tempdir().expect("user");
+    let path = frame_bodies(dir.path(), 1, false).expect("plate");
+    let mut frame = WindowFrame::open(&path);
+    for _ in 0..3 {
+        frame.frame(vec![], None);
+    }
+    assert!(frame.frame(vec![], Some("XZ")).targets.is_empty());
+    let command = egui::Id::new(("top button", "New sketch…"));
+    let at = frame
+        .ctx
+        .data(|d| d.get_temp::<egui::Rect>(command))
+        .expect("Sketch")
+        .center();
+    frame.frame(vec![egui::Event::PointerMoved(at)], None);
+    frame.frame(vec![button(at, true)], None);
+    frame.frame(vec![button(at, false)], None);
+    assert!(!frame.window.creates.sketch.viewport.active());
+    assert!(frame.window.creates.sketch.target.is_some());
+    let at = frame.frame(vec![], Some("XZ")).targets[0];
+    frame.frame(vec![egui::Event::PointerMoved(at)], None);
+    frame.frame(vec![button(at, true)], None);
+    frame.frame(vec![button(at, false)], None);
+    assert!(frame.window.creates.sketch.target.is_none());
+    assert!(frame.window.creates.sketch.viewport.active());
+    assert!(!frame.window.sessions.dirty());
+}
+
+#[test]
+fn picture_inch_grid_caption_matches_the_floor() {
+    use ferritecad_types::Unit;
+    let root = tempfile::tempdir().expect("private document folder");
+    let file = root.path().join("inches.fcad");
+    let doc = ferritecad_document::Document::create_with(&file, Unit::Inch, Unit::Degree)
+        .expect("inch document");
+    doc.close().expect("publish");
+    let source = crate::sketch_facts::read(&file).expect("document units");
+    let unit = theme::unit(Some(&source));
+    assert_eq!(unit, Unit::Inch);
+    let ctx = egui::Context::default();
+    theme::configure(&ctx);
+    let mut input = ViewportInput::default();
+    input.resize(800, 600);
+    input.frame(([0., 0., 0.], [60., 40., 10.])).expect("plate");
+    input.handle(
+        ferritecad_ui::ViewportEvent::Look(ferritecad_viewport::StandardView::Top),
+        false,
+    );
+    let region = input.region();
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        axes::controls(ui, &mut input, region, 0, true, unit);
+    });
+    let style = theme::picture(&ctx, unit);
+    let (plan, step) = ferritecad_viewport::window_grid(input.camera(), style.unit).expect("grid");
+    assert!((plan.minor / step - 25.4).abs() < 1e-4);
+    assert_eq!(text_positions(&out, &format!("Grid  {step} in")).len(), 1);
+    out.textures_delta.clear();
 }

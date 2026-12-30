@@ -23,8 +23,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod offset;
 mod pull;
+mod thread;
 
 #[derive(Debug)]
 enum Target {
@@ -44,13 +44,14 @@ enum Settings {
         direction: ShellDirection,
     },
     Draft(Pull),
+    Thread(Box<thread::Form>),
     Delete,
     Move,
 }
 
 impl Settings {
     fn direct(&self) -> bool {
-        matches!(self, Self::Delete | Self::Move)
+        matches!(self, Self::Delete | Self::Move | Self::Thread(_))
     }
 
     fn is_draft(&self) -> bool {
@@ -59,6 +60,7 @@ impl Settings {
     fn unchanged(&self) -> bool {
         match self {
             Self::Shell { saved, direction } => saved == direction,
+            Self::Thread(t) => t.unchanged(),
             Self::Draft(pull) => pull.unchanged(),
             Self::Delete | Self::Move => true,
         }
@@ -66,6 +68,7 @@ impl Settings {
     fn draw(&mut self, ui: &mut egui::Ui, no_faces: bool) -> bool {
         let direction = match self {
             Self::Shell { direction, .. } => direction,
+            Self::Thread(t) => return t.draw(ui),
             Self::Draft(pull) => return pull.draw(ui),
             Self::Delete | Self::Move => return false,
         };
@@ -108,9 +111,20 @@ impl Form {
         if self.settings.direct() && self.faces.is_empty() {
             return Err(CadError::input("Choose at least one face."));
         }
+        if matches!(self.settings, Settings::Thread(_)) && self.faces.len() != 1 {
+            return Err(CadError::input("Select one cylindrical wall."));
+        }
         let value = || self.inputs.value(&self.dimension, self.unit(), None);
         match &self.target {
             Target::Add(target) => match &self.settings {
+                Settings::Thread(t) => target.addition_for(
+                    self.new_feature,
+                    FeatureAddition::Thread {
+                        faces: self.faces(),
+                        spec: t.spec()?,
+                    },
+                    "Thread",
+                ),
                 Settings::Delete => target.addition_for(
                     self.new_feature,
                     FeatureAddition::DeleteFaces {
@@ -169,6 +183,15 @@ impl Form {
                 if let Settings::Draft(pull) = &self.settings {
                     pull.append_changes(*object, &mut changes)?;
                 }
+                if let Settings::Thread(t) = &self.settings {
+                    if !t.unchanged() {
+                        changes.push(EditChange::SetThread {
+                            object: *object,
+                            spec: t.spec()?,
+                        });
+                    }
+                    return Ok(changes);
+                }
                 if !self.same_dimension(dimension) {
                     changes.push(crate::quantity::change(
                         *object,
@@ -214,13 +237,52 @@ impl Form {
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
-    handle: offset::Handle,
     form: Option<Form>,
     pending: Option<EditRequest>,
     can_apply: bool,
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
+        use crate::size_handles::{Anchor, Field};
+        let f = self.form.as_mut()?;
+        let face = f
+            .faces
+            .get(f.page)
+            .or_else(|| f.faces.last())
+            .and_then(|item| f.picker.face(item.reference.meaning));
+        let (label, anchor) = match f.settings {
+            Settings::Move => ("Offset", Anchor::Offset(face?)),
+            Settings::Shell { direction, .. } => {
+                let sign = if direction == ShellDirection::Inward {
+                    -1.
+                } else {
+                    1.
+                };
+                (
+                    "Wall",
+                    if f.faces.is_empty() {
+                        Anchor::Body(f.picker.body(), sign)
+                    } else {
+                        Anchor::Face(face?, sign)
+                    },
+                )
+            }
+            _ => return None,
+        };
+        Some(Field {
+            label,
+            anchor,
+            unit: f.unit(),
+            text: &mut f.dimension,
+            saved: match &f.target {
+                Target::Edit { dimension, .. } => dimension.expression(),
+                Target::Add(_) => None,
+            },
+            refusal: Some(&mut f.refusal),
+        })
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
@@ -248,7 +310,11 @@ impl Editor {
         let (target, faces, dimension, settings) = match (&object.payload, edit) {
             (
                 ObjectPayload::Body(_),
-                ModelEdit::Shell | ModelEdit::Draft | ModelEdit::MoveFaces | ModelEdit::DeleteFaces,
+                ModelEdit::Thread
+                | ModelEdit::Shell
+                | ModelEdit::Draft
+                | ModelEdit::MoveFaces
+                | ModelEdit::DeleteFaces,
             ) => {
                 let Some(target) = source
                     .fillet_bodies
@@ -258,7 +324,9 @@ impl Editor {
                 else {
                     return false;
                 };
-                let settings = if edit == ModelEdit::DeleteFaces {
+                let settings = if edit == ModelEdit::Thread {
+                    Settings::Thread(thread::Form::new(source, None))
+                } else if edit == ModelEdit::DeleteFaces {
                     Settings::Delete
                 } else if edit == ModelEdit::MoveFaces {
                     Settings::Move
@@ -282,6 +350,11 @@ impl Editor {
             }
             _ => {
                 let (saved, expression, settings) = match (&object.payload, edit) {
+                    (ObjectPayload::Thread(t), ModelEdit::EditThread) => (
+                        &t.faces,
+                        None,
+                        Settings::Thread(thread::Form::new(source, Some(t.spec))),
+                    ),
                     (ObjectPayload::Shell(shell), ModelEdit::EditShell) => {
                         let settings = Settings::Shell {
                             saved: shell.direction,
@@ -335,7 +408,7 @@ impl Editor {
             inputs: source.inputs(),
             page: 0,
             picker: edge_selection::Picker::new(source.version, body, Kind::Face)
-                .suggest_details(settings.direct())
+                .suggest_details(matches!(settings, Settings::Delete | Settings::Move))
                 .editing(source, matches!(target, Target::Edit { .. }).then_some(id)),
             edit_name: match &target {
                 Target::Add(_) => None,
@@ -380,6 +453,8 @@ impl Editor {
             (Settings::Shell { .. }, false) => ("Edit Shell", "Thickness"),
             (Settings::Draft(_), true) => ("Draft", "Angle"),
             (Settings::Draft(_), false) => ("Edit Draft", "Angle"),
+            (Settings::Thread(_), true) => ("Thread", ""),
+            (Settings::Thread(_), false) => ("Edit Thread", ""),
             (Settings::Delete, true) => ("Delete faces", ""),
             (Settings::Delete, false) => ("Edit delete faces", ""),
             (Settings::Move, true) => ("Move faces", "Distance"),
@@ -415,6 +490,9 @@ impl Editor {
                     })
                     .inner
             };
+            if let Settings::Thread(t) = &mut form.settings {
+                t.select(&form.faces);
+            }
             if form.settings.draw(ui, form.faces.is_empty()) || changed {
                 form.refusal = None;
                 form.dismissed = Some(outcome.text.to_owned());

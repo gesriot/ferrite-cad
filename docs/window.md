@@ -19,14 +19,21 @@ list is separate from the tabs offered by **Reopen** and from crash recovery.
 The top row holds **File**, the quick document commands and the document tabs.
 Under it, **Model**, **Inspect** and **View** switch the row of commands.
 **Sketch** appears and opens by itself while you edit a drawing. Hover over an
-icon for its name, purpose and key. A narrow window shows some groups as icons
-only. In the panels, **Model**
-on the left lists stored objects and Body history. On the right, **Actions**
-contains saved feature fields, questions and results. **Details** contains
-definitions, selection and sketch solve reports. Progress, cancellation and the
-document's status occupy the bottom strip. Panels scroll independently. The
-remaining rectangle is the 3D viewport. A modal decision keeps the panels in
-place and disables competing actions.
+icon for its name, purpose and key. In a narrow window, some groups show
+only icons or fold into menus. Click the group name to see its commands.
+**Model** on the left lists Body history, planes and free sketches.
+The right panel shows the part size, body count and mass when available.
+The dimensions span the displayed meshes along X, Y and Z, including hidden
+bodies. Expand **Visibility** to select or hide a definition. Select a row
+or pick geometry for details, actions and material settings.
+
+The window and 3D view follow the system appearance. In **View → Theme**,
+choose **Light** or **Dark** for this session, or **System** to follow the
+system again. The setting applies to all document tabs.
+
+The bottom strip uses one line at rest. It expands for progress, questions
+and messages. Long messages scroll. The remaining rectangle is the 3D viewport.
+A modal decision disables competing actions.
 
 The first window fits the screen. Drag either panel divider to adjust its
 width. On exit, FerriteCAD remembers both widths, the window size and its
@@ -184,7 +191,7 @@ You can also use [CLI edit](edit-transactions.md) on a saved file.
 Point to a face, edge or vertex in the form to light it up through the
 solid. Click the name to frame the element without turning the camera.
 If a long name has an ellipsis in the middle, pause over it for the full
-name. Select a feature in Model to review its inputs in Details. Expand
+name. Select a feature in Model to review its inputs in the right panel. Expand
 **Identifiers** on a selected element to copy its technical name.
 
 **Top** and **Bottom** refer to the end and start of the original operation.
@@ -210,7 +217,7 @@ Keep **Preview** on while choosing edges for Fillet or Chamfer and faces
 for Shell, Draft, Delete faces or Move faces. Click an edge or face to add
 it. Click it again to remove it, even if the preview has rounded the edge
 or opened the face. The blue marks show your list on the original body.
-Point to a row to highlight its geometry in amber, or point to the geometry
+Point to a row to highlight its geometry in pale blue, or point to the geometry
 to find its row. You can also use **Remove edge** or **Remove face**.
 
 To choose with the keyboard, press Tab until the picking instruction shows
@@ -242,6 +249,15 @@ current values in the form.
 
 ## Viewing a document
 
+A fresh document view fits the geometry in isometric orientation. Switching
+tabs keeps each view, including its projection, zoom and pan. Reopen the last
+tabs to restore their views from the window settings. A missing or unreadable
+view falls back to the initial fit.
+
+Click **XY**, **XZ** or **YZ** in the empty viewport to start a sketch.
+Once a body appears, choose **Sketch** to show these planes again. Click a
+plane or a flat face, or use the plane buttons in the right panel.
+
 Drag with the primary button to orbit or with the middle or secondary button
 to pan. A drag started in the picture keeps its button when crossing a panel.
 Releasing anywhere or losing focus ends the gesture at the current view. A
@@ -251,17 +267,22 @@ it scrolls that panel. Resize the viewport without changing model coordinates;
 when it has no drawable area it has no picks.
 
 The light follows the camera as you orbit. The indicator in the lower left
-shows the positive world axes in the current view. A letter at the centre
-means the axis points along the line of sight. Click through the indicator
-to pick the model underneath.
+shows the positive world axes. Click a letter to look from that axis and
+click it again to look from the opposite side. Click the centre for an
+isometric view. The turn takes 180 ms, or happens immediately with reduced
+motion. An end-on axis has its letter on the rim to keep the centre clear.
 
 Perspective is the initial projection. Press O to switch between perspective
 and orthographic while retaining the apparent size, target and orientation.
 On macOS the trackpad can pinch to zoom, rotate to roll the view, or double-tap
 with two fingers to frame a visible selection or the visible model. A second
 double tap can restore the previous camera until another view action or resize.
-The reference grid and drawn outlines guide the eye and supply no pickable
-topology.
+The reference grid and drawn outlines supply no pickable topology. The
+grid fades into the distance and disappears when viewed edge-on. The label
+at the lower right gives the small cell size in the document's length unit.
+Zooming changes the spacing in steps of 1, 2 and 5 per decade. Every tenth
+line is stronger. The soft shadow below the visible model indicates its
+extent and has no selectable geometry.
 
 Press **S** to find a command. Type part of its name, for example **fil**,
 and press Enter to run the first match. An unavailable command explains
@@ -270,8 +291,8 @@ shortcuts** or press **?** for the list.
 
 | Context | Keys |
 | --- | --- |
-| Model | E Extrude, R Revolve, F Fillet, H Hole, M Move, C Chamfer |
-| Sketch | L Line, R Rectangle, C Circle, A three-point arc, D Distance, T Trim, O Offset, X Construction |
+| Model | E Extrude, R Revolve, F Fillet, H Hole, M Move, C Chamfer, Q Move faces |
+| Sketch | L Line, R Rectangle, C Circle, A 3-point arc, D Distance, T Trim, O Offset, X Construction |
 
 Select the same geometry you would use with the corresponding button.
 While sketching, A and O operate on the sketch. Shift+A and Shift+O
@@ -308,17 +329,17 @@ focused field edit its text.
 
 Each definition row has its own visibility control when geometry is available.
 Hiding the selected definition clears its selection. Hidden geometry has no
-pixels, hits or framing bounds, but its row stays accessible. **Undo visibility**
-restores the previous arrangement once. Visibility and view commands do not enter
+pixels, hits or framing bounds, but its row stays accessible. **View** → **Restore**
+brings back the previous arrangement once. Visibility and view commands do not enter
 document Undo or change exports. An imported definition that cannot be meshed
-shows the stored finding and current reason in Details, with no geometry to hide
+shows the stored finding and current reason in the right panel, with no geometry to hide
 or frame. An empty native Body is shown as empty.
 
 ## Look inside a solid
 
-1. Choose **Section** beside **Iso**. The first cut crosses the middle of
-   the visible model, parallel to XY. Try **Iso (7)** to see the wall of
-   a closed Shell or the bottom of a blind hole.
+1. Choose **Inspect** → **Section**. The first cut crosses the middle of
+   the visible model, parallel to XY. Press **7** to see the wall
+   of a closed Shell or the bottom of a blind hole.
 2. Choose **XY**, **XZ** or **YZ**, or use a datum from the document.
    To use a face, click a planar face and choose **Selected face**.
    A datum or face starts at zero offset. A STEP face sets a fixed plane at
@@ -343,23 +364,24 @@ document and its undo history unchanged.
 
 Expand a Body to follow its construction order. The chain follows its tip and
 stored predecessor links. A profile under a feature is a reference to its sketch.
-Independent objects are listed separately. If the history cannot be read, the
+A sketch used by a feature appears under that feature. Free sketches and
+planes appear under **Other objects**. If the history cannot be read, the
 window gives the reason instead of inferring an order. Selection and expansion
 follow object identities within their tab. They survive a rebuild when the
 object still exists. Selecting a tree row does not highlight its geometry in reverse.
 
 Double-click a sketch or operation to edit it, or select its row and press
 Enter. For a cut, Enter opens the extrusion settings. Use **Edit Cut…** in the
-row menu for a supported circular tool. Right-click a row or use **Commands**
-(Shift+F10) for all its commands. Press F2 for **Rename…**, then Enter to apply
+row menu for a supported circular tool. Right-click a row, press Shift+F10 or open **Actions** on the right
+for the row commands. Press F2 for **Rename…**, then Enter to apply
 or Escape to cancel. Undo restores the old name.
 
 Rows with the same name carry numbers in document order. The same numbers
-appear in forms and rebuild messages. Open **Identifiers** under the selected
-row to copy its UUID.
+appear in forms and rebuild messages. Expand **Identifiers** for the selected row on the
+right to copy its UUID.
 
 Select a Body in Model or the definition list to see its X, Y and Z extents,
-material volume, total surface area and solid count in **Details**. Each inner
+material volume, total surface area and solid count in the right panel. Each inner
 shell bounds a closed cavity. Their count and combined volume exclude open
 pockets and through holes. Choose a face for its surface and area, an edge
 for its length or a vertex for its coordinates. Cylinders and circular edges
@@ -377,7 +399,7 @@ also start with a Body in the model tree. While a form is open, finish picking
 its inputs first. In **Section**, click an exposed face to measure the wall.
 Clicking the filled cut selects the whole Body.
 
-**Details** shows the minimum distance and the X, Y and Z changes from the
+The right panel shows the minimum distance and the X, Y and Z changes from the
 first point to the second. A line joins these points in the view. For two
 holes, pick their cylindrical walls or circular rims. **Axes** gives the
 centre spacing and **Minimum** gives the clearance. To measure from a hole
@@ -392,12 +414,17 @@ the arc shows the smaller angle, up to 90°. Click a value to copy the number
 without its unit.
 
 The measurement follows a completed preview, Apply and Undo. If an element
-disappears from the model, Details explains why the measurement was cleared.
+disappears from the model, the right panel explains why the measurement was cleared.
 Shift-click another element to replace the second pick. Click **Clear** or
 make a new selection to start again. Measuring leaves the file and history
 unchanged.
 
 ### Picking in the view
+
+A selected face has blue diagonal stripes. A face under the pointer is
+lighter with a dotted pattern. Selected edges are wider. When you orbit,
+covered parts of a selection remain faintly visible through the model.
+Hiding a body also hides its marks.
 
 Hover and click use the same circular search in logical screen points. A
 visible corner closer than 7 points takes priority over an edge closer than
@@ -443,13 +470,13 @@ The parameter form permits the two deletion commands for a selected parameter.
 
 ## Material and mass
 
-Select a Body in Model and expand **Material** in **Details**. Choose a preset
+Select a Body in Model and expand **Material** in the right panel. Choose a preset
 or select **Custom** and enter a name and a positive density. The presets
 are starting values. Check the density against the actual grade. Use g/cm³
 in metric documents or lb/in³ in inch and foot documents. Choose **Apply
 material** and save. **Clear** removes the assignment.
 
-Details shows the mass, centre of mass and moments about the X, Y and Z
+The right panel shows the mass, centre of mass and moments about the X, Y and Z
 axes through the centre. Coordinates use the document length unit. Voids
 have no mass. The total includes independent bodies, including copies.
 Every contributing body needs a material and a valid result.
@@ -465,8 +492,8 @@ Built sketches draw on their evaluated planes, including open drawings and
 sketches unused by a solid. Construction curves are distinguished from main
 curves. Sketch mode owns selection of drawing elements and its draft. Outside
 sketch mode these strokes do not take a definition pick. **Sketch solves** shows
-the accepted evaluation's reports, with sketch identity, degrees of freedom,
-redundant constraints and their arguments. A failed sketch shows recorded
+reports for a selected sketch or while sketching. Redundant constraints
+and conflicts remain available even with no sketch selected. A failed sketch shows recorded
 constraint conflicts in the tree and panel. Reading either does not run the
 solver again. See [constraints and dimensions](sketch-constraints.md).
 

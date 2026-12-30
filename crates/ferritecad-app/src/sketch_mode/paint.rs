@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 mod icons;
 mod layout;
-use super::{Editor, Pending, Selection, geometry, rules};
+use super::{Editor, Pending, Selection, Tool, geometry, rules};
 use ferritecad_document::SketchGeometry;
 use ferritecad_viewport::{Camera, PixelRect};
 use ferritecad_viewport_gpu::{
@@ -43,6 +43,23 @@ impl Editor {
             return;
         };
         let scale = ctx.pixels_per_point();
+        let light = ctx.theme() == egui::Theme::Light;
+        let colour = |rgb| {
+            if !light {
+                return colour(rgb);
+            }
+            if rgb == SKETCH_COLOUR {
+                egui::Color32::from_rgb(135, 62, 0)
+            } else if rgb == SKETCH_CONSTRUCTION_COLOUR {
+                egui::Color32::from_rgb(45, 70, 125)
+            } else if rgb == SKETCH_SELECTED_COLOUR {
+                egui::Color32::from_rgb(0, 65, 182)
+            } else if rgb == SKETCH_HOVER_COLOUR {
+                egui::Color32::from_rgb(0, 122, 161)
+            } else {
+                egui::Color32::from_rgb(111, 44, 153)
+            }
+        };
         self.snapping.pixels_per_point = Some(scale);
         let at = |p: [f64; 2]| {
             let (x, y) = region.window((p[0] as f32, p[1] as f32));
@@ -72,11 +89,36 @@ impl Editor {
         let draw = |geometry: &SketchGeometry, colour, width| {
             paint(geometry::projected(camera, plane, geometry), colour, width)
         };
+        super::framing::axes(&painter, |p| geometry::screen(camera, plane, p).map(at));
         let marks = draft.marks();
         let mut layout = layout::Layout::new(clip);
         let mut neighbours = std::collections::BTreeSet::new();
         let mut active = std::collections::BTreeSet::new();
         let mut names = Vec::new();
+        if draft.tool != super::Tool::Select
+            && !self.inference.disabled
+            && let Some(anchor) = self
+                .cursor
+                .and_then(|p| geometry::screen(camera, plane, p).map(at))
+        {
+            let words = self.inference.label(draft.units);
+            if !words.is_empty() {
+                let label = painter.layout_no_wrap(
+                    words,
+                    egui::FontId::proportional(13.),
+                    egui::Color32::LIGHT_GREEN,
+                );
+                let top = (anchor - egui::vec2(-14., label.size().y + 16.))
+                    .min(clip.max - label.size() - egui::vec2(4., 4.))
+                    .max(clip.min + egui::vec2(4., 4.));
+                painter.rect_filled(
+                    egui::Rect::from_min_size(top, label.size()).expand(4.),
+                    3.,
+                    egui::Color32::from_black_alpha(230),
+                );
+                painter.galley(top, label, egui::Color32::LIGHT_GREEN);
+            }
+        }
         let constraints = || draft.state.constraints.iter().chain(&draft.proposals);
         if let Some(hover) = self.hovered
             && draft.tool == super::Tool::Select
@@ -481,8 +523,23 @@ impl Editor {
                         }
                     }
                 }
+                Pending::Rectangle(first) if draft.tool == Tool::ThreePointRectangle => {
+                    preview(SketchGeometry::Line {
+                        start: first,
+                        end: cursor,
+                    });
+                }
+                Pending::RectangleEdge { first, end } => {
+                    if let Ok(shape) =
+                        ferritecad_document::SketchRectangle::three_points(first, end, cursor)
+                    {
+                        for side in shape.sides() {
+                            preview(side);
+                        }
+                    }
+                }
                 Pending::Rectangle(first) => {
-                    for side in super::shapes::sides(first, cursor) {
+                    for side in super::shapes::rectangle(draft.tool, first, cursor).sides() {
                         preview(side);
                     }
                 }
@@ -501,6 +558,12 @@ impl Editor {
                 }
             }
         }
+        if let Some(cursor) = self.cursor
+            && let Some(pos) = project(cursor)
+            && let Some(caption) = self.sizes.caption(draft, cursor)
+        {
+            super::entry::hint(&painter, pos, caption);
+        }
         if let Some(point) = self
             .snapped
             .and_then(|p| geometry::screen(camera, plane, p))
@@ -510,6 +573,11 @@ impl Editor {
                 6. / scale,
                 egui::Stroke::new(1.5 / scale, colour(SKETCH_HOVER_COLOUR)),
             );
+        }
+        if self.gesture.is_none()
+            && let Some(draft) = self.draft.as_mut()
+        {
+            super::entry::inline(&mut self.inline, ctx, draft, &self.labels, at, clip);
         }
     }
 }

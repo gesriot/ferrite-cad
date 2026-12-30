@@ -6,6 +6,19 @@ use ferritecad_types::{Result, Transform};
 struct Borrowed<'a, K: ?Sized>(&'a mut K);
 
 impl<K: GeometryKernel + ?Sized> GeometryKernel for Borrowed<'_, K> {
+    fn thread_cylinder(
+        &mut self,
+        face: SubShapeHandle,
+    ) -> Result<ferritecad_kernel::ThreadCylinder> {
+        self.0.thread_cylinder(face)
+    }
+    fn thread(
+        &mut self,
+        r: &ferritecad_kernel::ThreadRequest,
+        ctx: &OperationContext,
+    ) -> Result<OperationResult> {
+        self.0.thread(r, ctx)
+    }
     fn identity(&self) -> &KernelIdentity {
         self.0.identity()
     }

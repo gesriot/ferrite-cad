@@ -39,7 +39,8 @@
 pub(crate) mod drawing;
 mod stl;
 pub(crate) use stl::{
-    StlIntent, begin_stl_export, confirm_stl_export, finish_stl_export, run_stl_export,
+    StlIntent, begin_stl_export, confirm_stl_export, finish_print, finish_stl_export, run_print,
+    run_stl_export,
 };
 
 use std::path::{Path, PathBuf};
@@ -223,6 +224,7 @@ pub(crate) enum ExportStatus {
         file: WroteFile,
         omissions: Vec<OmittedWords>,
     },
+    WroteThreeMf(String),
     WroteDxf {
         destination: String,
         paths: usize,
@@ -250,7 +252,9 @@ pub(crate) enum ExportStatus {
     },
     /// Given up on. Nothing was published and nothing at the destination
     /// changed.
-    Cancelled { destination: String },
+    Cancelled {
+        destination: String,
+    },
     /// Could not be done. Whatever was at the destination is still there.
     Failed {
         destination: String,
@@ -278,6 +282,7 @@ impl ExportStatus {
     fn line(&self) -> String {
         match self {
             Self::Idle => String::new(),
+            Self::WroteThreeMf(line) => line.clone(),
             Self::Running {
                 destination,
                 giving_up: false,

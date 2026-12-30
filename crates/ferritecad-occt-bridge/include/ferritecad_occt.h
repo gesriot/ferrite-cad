@@ -229,17 +229,20 @@ FcOcctStatus fc_occt_check_solid_properties(size_t count, double minimum_volume,
 FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t shape,
     FcOcctError *error) FC_OCCT_NOEXCEPT;
 
-/* Connect an open chain to the first enclosing walls of the target. */
+/* Connect an open chain to the first enclosing walls of the target.
+ * For both Rib and Boss a non-null out_tool also receives the pre-fuse solid
+ * or compound. The caller owns both returned handles. */
 FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
     const FcOcctSegment *lines, size_t count, double negative, double positive,
-    double draft, FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+    double draft, FcOcctCancelFn cancel, void *context, uint64_t *out_shape,
+    uint64_t *out_tool, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
-/* Fuse one hollow post per sketch point. The limit contains a point followed
+/* Fuse one solid or hollow post per sketch point. The limit contains a point followed
  * by a unit normal. The five face roles use the sketch point's input index. */
 FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
     const double (*points)[2], size_t count, int reversed, double diameter, double bore,
     double fillet, double draft, const double *limit, FcOcctCancelFn cancel, void *context,
-    uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+    uint64_t *out_shape, uint64_t *out_tool, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /* Split solids with an infinite oriented plane. Side -1 keeps the negative
  * half, +1 the positive half, and zero both with separate interfaces. */
@@ -795,6 +798,15 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
                                   const uint64_t *faces, size_t count, FcOcctCancelFn cancel,
                                   void *cancel_context, uint64_t *out_shape,
                                   double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
+/* Nine doubles: entry centre, inward axis, diameter, length and bore flag. */
+FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uint64_t face,
+                                     double *geometry, FcOcctError *error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_thread(FcOcctSession *session, uint64_t shape, uint64_t face,
+                            double size, double pitch, double length, double gap,
+                            int32_t left, int32_t reverse, int32_t chamfer, int32_t cosmetic,
+                            FcOcctCancelFn cancel, void *token, uint64_t *out_shape,
+                            double *removed, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /* Offset along each face normal. Report an interfering source face or UINT64_MAX. */
 FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,

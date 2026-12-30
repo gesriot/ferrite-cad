@@ -175,6 +175,22 @@ fn native_sketch_requires_a_main_point_and_a_solid() -> Result<()> {
         assert!(!w.creates.sketch.holes.active() && w.creates.sketch.target.is_some());
         let words = text(&ui.settle(&mut w));
         assert!(words.contains(&"Click a sketch with hole centres.".to_owned()));
+        // An unsuitable preselection starts the chooser. Picking it there
+        // must explain the failure and leave the dimension form closed.
+        let editor = &mut w.creates.sketch;
+        editor
+            .target
+            .as_mut()
+            .expect("choose a sketch")
+            .drawing(Some(sketch));
+        let labels = text(&ui.settle(&mut w));
+        assert!(
+            labels
+                .iter()
+                .any(|s| s == "Select a sketch with a non-construction point."),
+            "{labels:?}"
+        );
+        assert!(w.creates.sketch.target.is_some() && !w.creates.sketch.holes.active());
         ui.press(&mut w, "Cancel", true);
         assert!(!w.creates.sketch.active());
     }
@@ -445,4 +461,53 @@ fn inch_drill_reopens_in_inches_and_matches_an_explicit_cli_edit() -> Result<()>
     crate::feature_parity::compare_shapes(&mut w, &path, &expected, id(7), 8, |v| {
         assert!(v < 24000.)
     })
+}
+
+#[test]
+fn native_screw_hole_one_resize_one_undo() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    blank(&path)?.close()?;
+    let mut w = open(&path, Drawn::Native);
+    select(&mut w, id(6));
+    let mut ui = Ui::new(&mut w);
+    for label in ["Hole…", "Custom", "Clearance for M5", "Counterbore"] {
+        ui.press(&mut w, label, false);
+    }
+    let req = request(&mut w, &mut ui, "Apply");
+    let [EditChange::AddFeature { object, .. }] = req.changes[..] else {
+        panic!("one feature")
+    };
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    let check = |w: &Window, size: &str| {
+        let source = w.scene.edit_source.as_ref().expect("model");
+        let row = source
+            .model_tree
+            .rows
+            .iter()
+            .find(|r| r.id.0 == object)
+            .expect("hole");
+        assert!(
+            row.name.contains(&format!("M{size}, normal")),
+            "{}",
+            row.name
+        );
+    };
+    check(&w, "5");
+    w.open_from_tree(object, ModelEdit::EditHole);
+    ui.press(&mut w, "M5", true);
+    ui.press(&mut w, "M6", true);
+    let req = request(&mut w, &mut ui, "Apply");
+    assert!(matches!(req.changes[..], [EditChange::SetHoleScrew { .. }]));
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    check(&w, "6");
+    w.step(true);
+    check(&w, "5");
+    w.open_from_tree(object, ModelEdit::EditHole);
+    ui.type_value(&mut w, "5.5", "5.6");
+    assert!(text(&ui.settle(&mut w)).iter().any(|s| s == "Custom"));
+    Ok(())
 }

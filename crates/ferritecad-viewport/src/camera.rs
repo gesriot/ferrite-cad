@@ -19,6 +19,7 @@
 use ferritecad_types::{CadError, Result};
 
 mod sketch_view;
+mod window;
 
 /// Which way is up, everywhere except a plan view.
 ///
@@ -372,7 +373,7 @@ impl Camera {
     /// Falls back to looking along +Y – the same direction a new camera starts
     /// in – when the eye has landed on the target and there is no direction to
     /// report.
-    fn direction(&self) -> [f32; 3] {
+    pub fn direction(&self) -> [f32; 3] {
         normalise(sub(self.eye, self.target)).unwrap_or([0.0, -1.0, 0.0])
     }
 

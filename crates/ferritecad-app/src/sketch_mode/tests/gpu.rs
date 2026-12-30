@@ -102,7 +102,7 @@ fn gpu_mode_hides_only_its_saved_drawing_and_uploads_once_per_transition() -> Re
             .count();
         assert_eq!(
             circles,
-            (i + 1) as usize,
+            (i + 2) as usize,
             "draft edits appear in the overlay"
         );
         assert!(

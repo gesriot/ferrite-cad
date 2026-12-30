@@ -580,11 +580,6 @@ fn saved_distance_changes_the_width_to_eighty_through_the_value_field() {
 
 pub(super) fn details(ui: &mut Ui, w: &mut Window, id: StableEntityId) -> String {
     let words = text(&ui.settle(w));
-    let row = words
-        .iter()
-        .position(|word| word == "Details")
-        .expect("Details");
-    assert_eq!(words[row + 2], "Identifiers", "{words:?}");
     assert!(!words.contains(&id.to_string()));
     // Isolate this disclosure from the identically named ones in Model
     // and the selection inspector, and from the scroll position of the form.
@@ -600,11 +595,14 @@ pub(super) fn details(ui: &mut Ui, w: &mut Window, id: StableEntityId) -> String
         output.textures_delta.clear();
         output
     };
-    let at = super::widgets::rect(&frame(vec![]), "Identifiers", false).center();
+    let folded = frame(vec![]);
+    let label = text(&folded)[0].clone();
+    assert!(words.contains(&label), "{label} in {words:?}");
+    let at = super::widgets::rect(&folded, "Identifiers", false).center();
     frame(vec![egui::Event::PointerMoved(at)]);
     frame(super::widgets::clicks(at));
     assert!(text(&frame(vec![])).contains(&id.to_string()));
-    words[row + 1].clone()
+    label
 }
 
 pub(super) fn click_label(w: &mut Window, ui: &mut Ui, id: StableEntityId) {
@@ -1056,10 +1054,7 @@ fn contradictory_distance_keeps_every_curve_rule_and_history_step() {
     press_rule(&mut ui, &mut w, "Distance");
     let repeated = "Distance 10 mm between Line 1 start and Line 1 end";
     let words = text(&ui.settle(&mut w));
-    assert!(
-        words.iter().any(|word| word == "Make reference"),
-        "{words:?}"
-    );
+    assert!(ui.command_rect("Make reference").is_positive());
     assert!(
         words.contains(&format!("Redundant: {repeated}")),
         "{words:?}"
@@ -1185,4 +1180,37 @@ fn unavailable_solver_leaves_constraint_controls_disabled_and_drawing_usable() {
             .len(),
         2
     );
+}
+
+#[test]
+fn reference_dimensions_in_the_strip_change_direction_and_undo() {
+    if !native() {
+        return;
+    }
+    let f = fixtures::Drawing::new(vec![line([-5., 0.], [5., 0.])], false);
+    let mut w = open(&f.path, Drawn::Native);
+    enter(&mut w, f.sketch, ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    click(&mut w, point(0., 0.), false);
+    ui.press(&mut w, "Reference", false);
+    press_rule(&mut ui, &mut w, "Distance");
+    let reference = |w: &Window| {
+        w.creates
+            .sketch
+            .viewport
+            .draft
+            .as_ref()
+            .expect("edit")
+            .state
+            .constraints[0]
+            .rule
+            .is_reference()
+    };
+    assert!(reference(&w));
+    ui.press(&mut w, "Make driving", false);
+    assert!(!reference(&w));
+    ui.press(&mut w, "Make reference", false);
+    assert!(reference(&w));
+    ui.press(&mut w, "Undo", false);
+    assert!(!reference(&w));
 }

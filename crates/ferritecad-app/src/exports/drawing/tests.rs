@@ -174,3 +174,87 @@ fn only_the_current_preview_can_be_saved_and_it_matches_the_cli() -> Result<()> 
     assert_eq!(std::fs::read(&path)?, before);
     Ok(())
 }
+
+#[test]
+fn spring_preview_keeps_all_four_views_and_the_wire_diameter() -> Result<()> {
+    use ferritecad_document::{
+        DatumPlane, Document, EditChange, Expression, FeatureAddition, RevolveAxis, SolidOperation,
+    };
+    use ferritecad_types::Transform;
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("spring.fcad");
+    let mut doc = Document::create(&path)?;
+    let plane = ObjectId::new();
+    let profile = ObjectId::new();
+    doc.write_changes(&[
+        EditChange::AddDatumPlane {
+            object: plane,
+            name: None,
+            plane: DatumPlane::Fixed {
+                placement: Transform::IDENTITY,
+            },
+        },
+        EditChange::AddSketch {
+            object: profile,
+            name: None,
+            sketch: ferritecad_fixtures::datum_planes::circle(plane, [20., 15.], 2.)?,
+        },
+        EditChange::AddBody {
+            object: ObjectId::new(),
+            name: None,
+            feature_object: ObjectId::new(),
+            feature_name: None,
+            feature: FeatureAddition::Helix {
+                profile,
+                axis: RevolveAxis::SketchY,
+                pitch: Expression::constant(8.)?,
+                turns: Expression::constant(6.)?,
+                left_handed: false,
+                reversed: false,
+                operation: SolidOperation::NewBody,
+            },
+        },
+    ])?;
+    doc.close()?;
+    let mut f = form(&path);
+    let start = std::time::Instant::now();
+    f.start();
+    ready(&mut f, &egui::Context::default());
+    println!(
+        "Six turns, four views including preview image: {:?}",
+        start.elapsed()
+    );
+    let sheet = &f.ready.as_ref().expect("spring preview").0;
+    assert_eq!(sheet.views.len(), 4);
+    let front = sheet
+        .views
+        .iter()
+        .find(|p| p.view == View::Front)
+        .expect("front");
+    let points = || front.strokes.iter().flat_map(|s| s.points.iter());
+    let center = [0, 1].map(|i| {
+        let coords = || points().map(|p| p[i]);
+        (coords().fold(f64::INFINITY, f64::min) + coords().fold(f64::NEG_INFINITY, f64::max)) / 2.
+    });
+    let radii = || points().map(|p| (p[0] - center[0]).hypot(p[1] - center[1]));
+    assert!((radii().fold(f64::INFINITY, f64::min) - 18.).abs() < 0.05);
+    assert!((radii().fold(f64::NEG_INFINITY, f64::max) - 22.).abs() < 0.05);
+    for view in &sheet.views {
+        assert!(
+            view.strokes
+                .iter()
+                .any(|s| s.kind == drawing::LineKind::Visible)
+        );
+        if view.view != View::Front {
+            assert!(
+                view.strokes
+                    .iter()
+                    .any(|s| s.kind == drawing::LineKind::Hidden)
+            );
+        }
+    }
+    Ok(())
+}

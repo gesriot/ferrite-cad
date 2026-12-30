@@ -122,6 +122,22 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
+        use crate::size_handles::{Anchor, Field};
+        let f = self.form.as_mut()?;
+        let sign = match f.side {
+            RibSide::Both => 0.5,
+            RibSide::Positive => 1.,
+            RibSide::Negative => -1.,
+        };
+        Some(Field::length(
+            "Thickness",
+            &mut f.thickness,
+            Anchor::Rib(f.sketch, sign),
+            &mut f.refusal,
+        ))
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
@@ -287,7 +303,7 @@ impl Editor {
 
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/rib_model.rs"]
-mod rib_model;
+pub(crate) mod rib_model;
 
 #[test]
 fn rib_form_applies_edits_and_replays_one_history_step() -> Result<()> {

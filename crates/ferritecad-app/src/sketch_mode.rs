@@ -5,8 +5,12 @@ mod constraint_panel;
 mod corners;
 mod curve_tools;
 mod draft;
+pub(crate) use draft::BasePlane;
 mod drag;
+mod entry;
+mod framing;
 mod geometry;
+mod inference;
 mod integration;
 mod issues;
 mod mirror;
@@ -69,10 +73,13 @@ pub(crate) struct Editor {
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
     profiles: profiles::Fields,
     patterns: patterns::Fields,
-    rectangle_fields: Option<[String; 2]>,
+    sizes: entry::Fields,
+    inline: Option<entry::Inline>,
+    framing: framing::Start,
     value_field: Option<(StableEntityId, f64, String)>,
     status: String,
     can_apply: bool,
+    inference: inference::Inference,
 }
 
 impl Editor {
@@ -231,16 +238,36 @@ impl Editor {
         true
     }
 
+    pub(crate) fn begin_base(&mut self, path: &Path, source: &Source, base: BasePlane) -> bool {
+        self.begin_on(path, source, None, Some(base))
+    }
+
     pub(crate) fn begin_new(
         &mut self,
         path: &Path,
         source: &Source,
         plane: Option<ObjectId>,
     ) -> bool {
+        self.begin_on(path, source, plane, None)
+    }
+
+    fn begin_on(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        mut plane: Option<ObjectId>,
+        base: Option<BasePlane>,
+    ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
         }
         let planes = draft::planes(&source.objects, &source.datum_planes);
+        if let Some(base) = base {
+            let Some(id) = base.find(&source.objects, &planes) else {
+                return false;
+            };
+            plane = Some(id);
+        }
         if plane.is_some_and(|id| !planes.iter().any(|p| p.id == id)) {
             return false;
         }
@@ -316,6 +343,9 @@ impl Editor {
         {
             repairs::zoom(input, plane, mark);
         }
+        if let Some(draft) = &self.draft {
+            self.framing.update(input, draft, self.look);
+        }
         if !std::mem::take(&mut self.look) {
             return;
         }
@@ -326,6 +356,16 @@ impl Editor {
                 [n.x as f32, n.y as f32, n.z as f32],
                 [y.x as f32, y.y as f32, y.z as f32],
             );
+            self.framing.oriented(input.camera());
+        }
+    }
+
+    /// Points picked during a solve follow in their order.
+    fn replay_clicks(&mut self) {
+        while let Some(click) = self.draft.as_mut().and_then(Draft::next_click) {
+            let free = std::mem::replace(&mut self.inference.disabled, click.free);
+            self.pointer(&click.camera, click.at, true, click.shift);
+            self.inference.disabled = free;
         }
     }
 
@@ -334,6 +374,14 @@ impl Editor {
             return;
         };
         if draft.busy() {
+            if click {
+                draft.keep_click(background::Click {
+                    camera: *camera,
+                    at,
+                    shift,
+                    free: self.inference.disabled,
+                });
+            }
             return;
         }
         let Some(plane) = draft.frame() else {
@@ -406,7 +454,9 @@ impl Editor {
         );
         let pending = match draft.pending {
             Some(Pending::Spline(ref points)) => points.clone(),
-            Some(Pending::Line { first, last, .. }) => vec![first, last],
+            Some(
+                Pending::Line { first, last, .. } | Pending::RectangleEdge { first, end: last },
+            ) => vec![first, last],
             Some(
                 Pending::Circle(center) | Pending::Rectangle(center) | Pending::Profile(center),
             ) => vec![center],
@@ -414,7 +464,9 @@ impl Editor {
             None => Vec::new(),
         };
         let object = geometry::snap(
-            geometry::targets(&draft.state.curves).chain(pending),
+            geometry::targets(&draft.state.curves)
+                .chain(pending)
+                .chain([framing::ZERO]),
             camera,
             plane,
             at,
@@ -423,20 +475,45 @@ impl Editor {
             (Tool::Line, Some(Pending::Line { last, .. })) => Some(*last),
             _ => None,
         };
+        let object = object.or_else(|| {
+            if self.snapping.grid == crate::sketch::grid::Snap::Off {
+                framing::axis(camera, plane, at, point)
+            } else {
+                None
+            }
+        });
         let (point, snapped) = self.snapping.resolve(point, object, anchor, camera, plane);
+        self.inference.at = Some(at);
+        let resolved = self.inference.resolve(
+            draft,
+            camera,
+            plane,
+            point,
+            self.snapping.grid != crate::sketch::grid::Snap::Off && self.snapping.held.is_none(),
+        );
+        let snapped = snapped || resolved != point;
+        let point = resolved;
         self.snapped = snapped.then_some(point);
         self.cursor = Some(point);
         self.status.clear();
         if click {
+            self.sizes = entry::Fields::default();
+            self.inline = None;
+            if draft.pending.is_none() {
+                draft.pin_first = point == framing::ZERO
+                    && draft.state.curves.is_empty()
+                    && !self.inference.disabled;
+            }
             match draft.tool {
                 Tool::Select => draft.select(self.hovered, shift),
                 Tool::Slot | Tool::Polygon => self.profiles.click(draft, point),
-                _ => draft.click(point),
+                _ => self.inference.click(draft, point),
             }
         }
     }
 
     pub(crate) fn clear_pointer(&mut self) {
+        self.inference.clear();
         self.offset_tool.clear_preview();
         if self.draft.as_ref().is_some_and(|d| d.tool.curve_tool()) {
             self.status.clear();
@@ -473,6 +550,8 @@ impl Editor {
             return;
         };
         let completed = draft.poll();
+        self.replay_clicks();
+        let draft = self.draft.as_mut().expect("polled above");
         let solving = draft.busy();
         if solving && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             draft.interrupt();
@@ -536,6 +615,7 @@ impl Editor {
                 self.patterns.open = false;
             }
             if draft.tool != previous_tool {
+                self.inline = None;
                 self.links.interrupt();
                 self.hovered = None;
                 self.snapped = None;
@@ -579,41 +659,40 @@ impl Editor {
                     });
             });
             let lost = self.links.panel(ui, draft);
+            if self.sizes.panel(ui, draft, self.cursor) {
+                self.framing.entered = true;
+            }
             let placing = if draft.tool == Tool::Project {
                 self.value_field = None;
-                self.rectangle_fields = None;
                 false
             } else if matches!(draft.tool, Tool::Slot | Tool::Polygon) {
-                self.rectangle_fields = None;
                 self.value_field = None;
                 self.profiles.panel(ui, draft);
                 draft.pending.is_some()
             } else if draft.tool == Tool::Spline {
-                self.rectangle_fields = None;
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);
                 draft.pending.is_some()
             } else if draft.tool == Tool::Select && self.patterns.open {
-                self.rectangle_fields = None;
                 self.value_field = None;
                 self.patterns.panel(ui, draft)
             } else if draft.tool == Tool::Mirror {
-                self.rectangle_fields = None;
                 self.value_field = None;
                 self.mirror.panel(ui)
             } else if draft.tool.corner() {
-                self.rectangle_fields = None;
                 self.value_field = None;
                 self.corners.panel(ui, draft)
             } else if draft.tool == Tool::Offset {
-                self.rectangle_fields = None;
                 self.value_field = None;
                 self.offset_tool.panel(ui, draft)
-            } else if let Some(Pending::Rectangle(first)) = draft.pending {
-                constraint_panel::rectangle(ui, draft, first, &mut self.rectangle_fields);
+            } else if let Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. }) =
+                draft.pending
+            {
+                if let Some(prompt) = draft.prompt() {
+                    ui.label(prompt);
+                }
                 true
             } else {
-                self.rectangle_fields = None;
                 if let Some(prompt) = draft.prompt() {
                     ui.label(prompt);
                 }
@@ -631,6 +710,9 @@ impl Editor {
                     )
                 {
                     draft.add_rule(rule, button);
+                }
+                if strip::reference(ui, draft, action == Some(Action::Reference)) {
+                    self.value_field = None;
                 }
                 constraint_panel::controls(ui, draft, &mut self.value_field);
                 false

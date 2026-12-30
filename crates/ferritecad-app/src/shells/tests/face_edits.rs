@@ -80,6 +80,15 @@ fn native_details_select_the_complete_group_and_leave_the_plate_alone() -> Resul
         b.release_all(&mut kernel);
         doc.close()?;
         let mut w = open(&path, Drawn::Native);
+        let picture = w.picture(&path)?;
+        w.creates.sketch.chains.check_recess(
+            picture,
+            if matches!(case, "boss" | "chain") {
+                &[]
+            } else {
+                &expected
+            },
+        );
         let mut ui = form(&mut w, id(2), ModelEdit::DeleteFaces);
         println!("Select {case}");
         select(&mut w, &mut ui, &expected);
@@ -315,6 +324,8 @@ fn native_supplier_plate_selects_a_counterbore_and_matches_cli() -> Result<()> {
     b.release_all(&mut k);
     doc.close()?;
     let mut w = open(&source, Drawn::Native);
+    let picture = w.picture(&source)?;
+    w.creates.sketch.chains.check_recess(picture, &faces);
     let mut ui = form(&mut w, body, ModelEdit::DeleteFaces);
     select(&mut w, &mut ui, &faces);
     let req = request(&mut w, &mut ui, "Apply");
@@ -504,13 +515,23 @@ fn native_arrow_samples_offsets_without_moving_the_camera_or_the_accepted_solid(
     w.input.frame(snapshot.bounds().expect("bounds"))?;
     let camera = *w.input.camera();
     let visible = ferritecad_viewport::Visibility::new(&snapshot);
-    let _ = ui.ctx.run_ui(Default::default(), |root| {
-        w.creates
-            .sketch
-            .shells
-            .paint(root.ctx(), &camera, w.input.region(), &snapshot, &visible);
+    let mut output = ui.ctx.run_ui(Default::default(), |root| {
+        crate::interface_frame::prepare(&w.scene, &snapshot, |scene| {
+            w.creates.sketch.paint_sizes(
+                root.ctx(),
+                crate::size_handles::View {
+                    camera: &camera,
+                    region: w.input.region(),
+                    scene: &scene,
+                    input: (&snapshot, &visible),
+                    preview: None,
+                    request: None,
+                },
+            );
+        });
     });
-    let (head, rate) = w.creates.sketch.shells.handle.drag_line();
+    output.textures_delta.clear();
+    let (head, rate) = w.creates.sketch.handles.drag_line();
     w.input.handle(
         crate::ViewportEvent::PointerMoved {
             x: head.x,
@@ -558,5 +579,72 @@ fn native_arrow_samples_offsets_without_moving_the_camera_or_the_accepted_solid(
     assert_eq!(*w.input.camera(), camera);
     crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     assert_eq!(version(&w), accepted);
+    Ok(())
+}
+
+#[test]
+fn native_thread_pick_suggests_tapped_bore_and_edits_one_transaction() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("tapped.fcad");
+    let mut doc = stock::plate(
+        &path,
+        ferritecad_types::Unit::Millimeter,
+        10.,
+        vec![stock::centre(0, 30., 20.)?],
+    )?;
+    doc.write_changes(&[stock::add(FeatureAddition::ScrewHole {
+        sketch: id(6),
+        reversed: false,
+        extent: HoleExtent::ThroughAll,
+        screw: Screw::Tapped {
+            size: 5.,
+            pitch: 0.8,
+        },
+        recess: Recess::Simple,
+    })])?;
+    let mut k = OcctKernel::new()?;
+    let b = build(&doc, &mut k)?;
+    let wall = detail(&b, id(7))[0];
+    b.release_all(&mut k);
+    doc.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let mut ui = form(&mut w, id(2), ModelEdit::Thread);
+    pick(&mut w, &mut ui, wall);
+    let labels = text(&ui.settle(&mut w));
+    for label in [
+        "M5",
+        "× 0.8 mm",
+        "Full face",
+        "Entry chamfer",
+        "Designation only",
+    ] {
+        assert!(labels.iter().any(|s| s == label), "{labels:?}");
+    }
+    ui.press(&mut w, "Left-handed", true);
+    ui.press(&mut w, "Designation only", true);
+    let req = request(&mut w, &mut ui, "Apply");
+    let object = req.changes[0].object();
+    let changes = req.changes.clone();
+    assert!(
+        matches!(&changes[..],[EditChange::AddFeature{feature:FeatureAddition::Thread{spec,..},..}] if spec.left_handed && spec.cosmetic && spec.size==5. && spec.pitch==0.8)
+    );
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    compare(
+        &mut w,
+        &path,
+        &changes,
+        object,
+        7,
+        24000. - std::f64::consts::PI * 2.1 * 2.1 * 10.,
+    )?;
+    enter(&mut w, object, ModelEdit::EditThread);
+    ui.press(&mut w, "Modeled", true);
+    let edit = request(&mut w, &mut ui, "Apply");
+    assert!(matches!(edit.changes[..], [EditChange::SetThread { .. }]));
+    assert!(apply(&mut w, edit), "{}", w.sessions.status);
+    w.step(true);
     Ok(())
 }

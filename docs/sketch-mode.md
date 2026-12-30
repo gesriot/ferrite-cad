@@ -1,7 +1,9 @@
 # Sketch a profile
 
-Choose **New sketch…** from the top bar or right-click a planar face and choose
-**New sketch…** there. While the draft is empty, choose a
+Click a labelled plane in an empty document. You can also choose **Sketch**
+on the **Model** tab, then click a base plane or a flat face. With a datum plane
+or flat face already selected, **New sketch…** uses that support directly.
+While the draft is empty, choose a
 [plane and signed offset](datum-planes.md) in the displayed unit. **Finish** creates
 the sketch and any missing planes in one edit. To change a saved drawing,
 select its sketch in Model and choose **Edit sketch…**.
@@ -15,6 +17,22 @@ The camera looks down the plane normal with the plane's Y axis up. **Look at ske
 restores this view. Orbit, pan and zoom use the tab's camera. An edge-on view cannot
 place a point. Other bodies and drawings remain visible while you edit.
 
+An empty sketch starts with about 100 mm in view. On a face it frames the face.
+Snap to the axes or their intersection. With the solver, placing the first point
+at the origin fixes it there. The first typed size fits the drawing if it would
+extend off screen. Navigating the view cancels this automatic fit.
+
+## Type while drawing
+
+Pick the starting point and point in the intended direction. Type a line
+length, circle radius, rectangle width and height, or slot centre distance
+and full width. For an arc, make both initial picks first and type a radius.
+On a three-point arc, point to the side of the chord for the short arc.
+Press Tab between sizes and Enter to place. Fractions and explicit units
+work together, for example `3/4 in`. A negative length reverses a line or slot.
+With the solver, the sizes are driving dimensions. In **Select**, double-click
+a driving label, type a replacement and press Enter. Reference labels stay read-only.
+
 ## Tools and selection
 
 - **Line** starts a polyline. Click to add each side. Click its snapped start to close
@@ -23,14 +41,25 @@ place a point. Other bodies and drawings remain visible while you edit.
   draft Undo step, including the closing joint. Without PlaneGCS the sides stay independent.
 - **Rectangle** takes two opposite corners. For exact sizes, pick the first corner,
   type the width in the displayed unit, press Tab, type the height and press Enter or click
-  **Place rectangle**. Typed sizes extend from the first corner along positive X and Y.
+  **Place rectangle**. The pointer chooses the quadrant. A leading `+` or `-`
+  sets the direction of that coordinate explicitly.
   With PlaneGCS, the four sides share four Coincident joints, two Horizontal and two
-  Vertical rules. Typed sizes add two Distance rules, leaving just the position free.
+  Vertical rules. Typed sizes add two Distance rules.
   Undo removes the whole rectangle in one step.
+- Open the arrow on **Rectangle** or right-click it for two more methods.
+  **Center rectangle** starts at the centre. Pick any corner or enter the full
+  width and height. The construction point marks the centre. With PlaneGCS
+  a Midpoint rule keeps it halfway between opposite corners.
+  **3-point rectangle** starts with the endpoints of one side. The third pick
+  sets the perpendicular height on either side of that line. After the second
+  pick you can type the width and height instead. Leave the width blank to
+  keep the picked length. PlaneGCS keeps the corners square while the first
+  side can rotate. Without the solver, both methods place the sized geometry
+  without driving rules.
 - **3-point arc** takes the start, the end, then a point on the desired side of the
   chord. The preview follows the sweep through that point, including a long arc.
   If the three points lie on one line, pick another third point.
-- **Center arc** takes the centre, the start, then the end direction. The start sets
+- Choose **Center arc** from the arrow on **3-point arc**. It takes the centre, the start, then the end direction. The start sets
   the radius. The shorter sweep follows the turn from the start to the last pick.
   A half turn goes counterclockwise. Swap the two rim picks to reverse a shorter arc.
 - **Spline** passes through the points you pick. Move the pointer to preview
@@ -39,8 +68,8 @@ place a point. Other bodies and drawings remain visible while you edit.
   the first point or choose **Close spline** to make a smooth closed contour.
   **Back**, Backspace or Undo removes the last pick. Escape cancels the stroke.
   If the curve crosses itself, back up and choose a different point.
-- **Slot** takes two end centres and a width in the displayed unit. Set **Width** before
-  the second pick. The straight length is the distance between centres. The
+- **Slot** takes two end centres and a width in the displayed unit. For mouse placement,
+  set **Width** before the first pick. The straight length is the distance between centres. The
   overall length is that distance plus the width. Select either dimension to edit it.
 - **Polygon** takes a centre and a second point. Enter 3 to 255 sides.
   **Inscribed** places a vertex at the second point and sets the vertex radius.
@@ -54,7 +83,7 @@ place a point. Other bodies and drawings remain visible while you edit.
   are stored.
 - Both tools preview the outline after the first pick. Escape cancels it.
   Each finished outline is one undo step. With the solver, the automatic rules
-  leave translation and rotation free. Without it, only the outline is added.
+  allow rotation and, away from the origin, translation. Without it, only the outline is added.
   See [CLI examples](edit-transactions.md#slots-and-regular-polygons).
 - **Circle** takes a centre and a point on the rim. Escape cancels the pending circle.
   A zero radius adds nothing. For a ring, draw an outer and an inner circle. To keep them
@@ -92,10 +121,15 @@ without adding constraints or dimensions.
    the plate, enter the depth and choose **Apply**. Change the plate size
    and reopen the sketch to check the dimension.
 
-Projected geometry is violet when unselected. It starts as construction
-geometry. For a pocket, project each edge of a closed boundary and clear
-**Construction** for each selected edge to include it
-in the profile. Points always stay out of the profile. You can snap to a
+For a lid, choose **Project** and click the planar rim of the open box.
+**Outer rim** adds the complete outside loop as profile geometry, including
+the trimmed lines and arcs at rounded corners. Choose **Holes** for only
+the inside loops or **All loops** to include both. The whole selection
+is one Undo step. A missing or unsupported edge leaves the sketch unchanged.
+
+Projected geometry is violet when unselected. Individual edge picks start
+as construction geometry. Clear **Construction** for a selected edge to
+include it in the profile. Points always stay out of the profile. You can snap to a
 projection, use it as a boundary for **Trim** or **Extend**, or make a separate
 copy with **Offset**. Detach a link before changing the linked geometry itself.
 
@@ -201,6 +235,11 @@ Choose **Patterns**, then choose one of the following layouts.
   blank to divide a full turn evenly. For a partial turn use a signed angle
   that keeps the last copy within one turn of the original.
 
+In **Bolt circle** or **Circular**, use **Center** to choose a sketch
+point, line end or circle centre. The copies follow it after an edit.
+Choose **Coordinates** to enter a fixed position instead. Use a construction
+point if the centre should not itself supply a drill position to Hole.
+
 Counts include the original. Each pattern has 2 to 1000 placements. A sketch
 can generate up to 100000 curves and spline points. The originals stay
 editable. The copies follow their solved positions and construction flags.
@@ -215,6 +254,11 @@ In an edit request, use `add_constraint` with a rule like this one.
  "center":{"x":{"value":0,"unit":"mm"},"y":{"value":0,"unit":"mm"}},
  "diameter":{"value":44,"unit":"mm"},"count":6}}
 ```
+
+A bolt circle or circular pattern can also carry `center_point`, for example
+`{"curve":"01980000-0000-7000-8000-000000000022","at":"center"}`.
+Keep the numeric `center` in the request. When linked, the point in the
+solved drawing supplies the position.
 
 For `circular`, supply `sources` (an array of curve UUIDs), `center`, `count`
 and an optional angle `step`. For `rectangular`, use `sources`, `columns`,

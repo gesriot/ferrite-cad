@@ -102,6 +102,9 @@ fn opened(w: &mut Window, ui: &mut Ui, name: &str, entry: &str) {
 
 fn extrude_rectangle(w: &mut Window, ui: &mut Ui) {
     start_new(w, ui);
+    // Exact corners at any scale of the starting view.
+    ui.press(w, "Off", false);
+    ui.press(w, "5 mm", false);
     ui.press(w, "Line", false);
     for [x, y] in [
         [-20., -15.],
@@ -128,6 +131,9 @@ fn new_tab(w: &mut Window) -> Result<()> {
         .answer_new(ferritecad_ui::NewChoice::Create)
         .expect("empty");
     w.create_from_new(empty, Ok(()))?;
+    // Fix the pixel scale for the untyped line endpoints used by the volume checks.
+    w.input
+        .handle(ferritecad_ui::ViewportEvent::Look(StandardView::Top), false);
     w.input.frame(([-40.; 3], [40.; 3]))
 }
 

@@ -243,6 +243,15 @@ parts stay in the scene. The command lists them with reasons and exits 4.
 Use [edit](step-bodies.md) to add a STEP file to an existing model or
 convert selected occurrences later.
 
+### Export 3MF
+
+`ferritecad export-3mf SOURCE -o OUTPUT [--solid BODY]... [--linear-deflection MM] [--angular-deflection RAD] [--force] [--json]`
+
+Write all solids to one [3MF file](import-export.md#export-3mf).
+Repeat `--solid` to select a subset by unique name, native UUID or STEP
+definition key. If several STEP files use the same key, choose the
+`source-uuid/key` shown in the error. Use `--force` to replace an existing file.
+
 ### Export STL
 
 `ferritecad export-stl SOURCE -o OUTPUT [--solid BODY]... [--separate | --combined] [--linear-deflection MM] [--angular-deflection RAD] [--force] [--json]`
@@ -383,3 +392,54 @@ Publish a copy with the named checkpoint removed. Other checkpoints remain.
 
 Extract the selected checkpoint model with its original identities. The optional
 version guards which source is being read. The copy can be opened independently.
+
+## First steps on the command line
+
+After [building the CLI](../README.md#build-for-use), run this Python 3
+block from the repository root. It calls `create --sample`, `inspect --json`,
+`validate`, `rebuild --cold` and `export-stl`, then reads the binary STL to check
+its size and dimensions. Results remain in the printed temporary directory.
+Set `FERRITECAD` to an absolute binary path to use another build.
+
+```python
+# CLI_PLATE_RECIPE
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+cli = Path(os.environ.get("FERRITECAD", "target/release/ferritecad")).resolve()
+root = Path(tempfile.mkdtemp(prefix="ferritecad-first-steps-"))
+source, output = root / "plate.fcad", root / "plate.stl"
+
+def run(*args):
+    result = subprocess.run([str(cli), *map(str, args)], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError((args, result.returncode, result.stdout, result.stderr))
+    return result.stdout
+
+run("create", source, "--sample", "--size", 60, 40, 10)
+before = source.read_bytes()
+reading = json.loads(run("inspect", source, "--json"))
+assert reading["schema_version"] == 1 and reading["operation"] == "inspect"
+assert reading["ok"] and len(reading["result"]["bodies"]) == 1
+body = reading["result"]["bodies"][0]["body_id"]
+print(run("validate", source), end="")
+print(run("rebuild", source, "--cold"), end="")
+print(run("export-stl", source, "--solid", body, "--output", output), end="")
+data = output.read_bytes()
+triangles, = struct.unpack_from("<I", data, 80)
+assert triangles == 12 and len(data) == 84 + 50 * triangles == 684
+vertices = [struct.unpack_from("<3f", data, 84 + 50*t + 12 + 12*v)
+            for t in range(triangles) for v in range(3)]
+assert [max(p[a] for p in vertices) - min(p[a] for p in vertices)
+        for a in range(3)] == [60, 40, 10]
+assert source.read_bytes() == before
+print("CLI_PLATE_OK 12 triangles; 60 x 40 x 10 mm; files:", root)
+```
+
+The same result is checked with and without PlaneGCS because this sample has no sketch
+constraints. A stub build cannot complete the rebuild or export. Validation
+checks stored consistency. Rebuild separately to check geometry.

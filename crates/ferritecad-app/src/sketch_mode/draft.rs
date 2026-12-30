@@ -9,6 +9,67 @@ use ferritecad_kernel::SketchPlane;
 use ferritecad_types::{ObjectId, Point3, StableEntityId, Transform, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BasePlane {
+    Xy,
+    Xz,
+    Yz,
+}
+
+impl BasePlane {
+    pub(crate) const ALL: [Self; 3] = [Self::Xy, Self::Xz, Self::Yz];
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Xy => "XY",
+            Self::Xz => "XZ",
+            Self::Yz => "YZ",
+        }
+    }
+    pub(crate) fn action(self) -> &'static str {
+        match self {
+            Self::Xy => "Sketch on XY",
+            Self::Xz => "Sketch on XZ",
+            Self::Yz => "Sketch on YZ",
+        }
+    }
+    fn axes(self) -> (Vec3, Vec3) {
+        match self {
+            Self::Xy => (Vec3::X, Vec3::Y),
+            Self::Xz => (Vec3::X, Vec3::Z),
+            Self::Yz => (Vec3::Y, Vec3::Z),
+        }
+    }
+    fn placement(self) -> Transform {
+        let (x, y) = self.axes();
+        let normal = x.cross(y).expect("orthogonal axes");
+        Transform::from_rows([
+            [x.x, y.x, normal.x, 0.],
+            [x.y, y.y, normal.y, 0.],
+            [x.z, y.z, normal.z, 0.],
+        ])
+        .expect("standard frame is rigid")
+    }
+
+    pub(super) fn find(self, objects: &[ObjectRecord], choices: &[Plane]) -> Option<ObjectId> {
+        self.stored(objects).or_else(|| {
+            choices
+                .iter()
+                .find(|p| p.addition.is_some() && p.name == self.name())
+                .map(|p| p.id)
+        })
+    }
+
+    fn stored(self, objects: &[ObjectRecord]) -> Option<ObjectId> {
+        let placement = self.placement();
+        objects
+            .iter()
+            .find(|o| {
+                matches!(&o.payload, ObjectPayload::DatumPlane(DatumPlane::Fixed { placement: saved }) if *saved == placement)
+            })
+            .map(|o| o.id)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct Plane {
     pub id: ObjectId,
@@ -29,23 +90,12 @@ pub(super) fn planes(objects: &[ObjectRecord], built: &[(ObjectId, SketchPlane)]
             addition: None,
         })
         .collect();
-    for (name, x, y) in [
-        ("XY", Vec3::X, Vec3::Y),
-        ("XZ", Vec3::X, Vec3::Z),
-        ("YZ", Vec3::Y, Vec3::Z),
-    ] {
+    for base in BasePlane::ALL {
+        let name = base.name();
+        let (x, y) = base.axes();
         let normal = x.cross(y).expect("standard axes are finite");
-        let placement = Transform::from_rows([
-            [x.x, y.x, normal.x, 0.],
-            [x.y, y.y, normal.y, 0.],
-            [x.z, y.z, normal.z, 0.],
-        ])
-        .expect("standard frame is rigid");
-        if objects.iter().any(|o| {
-            matches!(&o.payload,
-            ObjectPayload::DatumPlane(DatumPlane::Fixed { placement: saved })
-                if *saved == placement)
-        }) {
+        let placement = base.placement();
+        if base.stored(objects).is_some() {
             continue;
         }
         choices.push(Plane {
@@ -70,6 +120,8 @@ pub(super) enum Tool {
     Circle,
     Point,
     Rectangle,
+    CenterRectangle,
+    ThreePointRectangle,
     Slot,
     Polygon,
     ThreePointArc,
@@ -84,6 +136,13 @@ pub(super) enum Tool {
 }
 
 impl Tool {
+    pub fn is_rectangle(self) -> bool {
+        matches!(
+            self,
+            Self::Rectangle | Self::CenterRectangle | Self::ThreePointRectangle
+        )
+    }
+
     pub fn corner(self) -> bool {
         matches!(self, Self::Fillet | Self::Chamfer)
     }
@@ -103,6 +162,8 @@ impl Tool {
             Self::Circle => "Circle",
             Self::Point => "Point",
             Self::Rectangle => "Rectangle",
+            Self::CenterRectangle => "Center rectangle",
+            Self::ThreePointRectangle => "3-point rectangle",
             Self::Slot => "Slot",
             Self::Polygon => "Polygon",
             Self::ThreePointArc => "3-point arc",
@@ -156,6 +217,10 @@ pub(super) enum Pending {
     },
     Circle(Point2),
     Rectangle(Point2),
+    RectangleEdge {
+        first: Point2,
+        end: Point2,
+    },
     Profile(Point2),
     Arc {
         first: Point2,
@@ -203,6 +268,7 @@ pub(super) struct Draft {
     pub tool: Tool,
     pub construction: bool,
     pub pending: Option<Pending>,
+    pub pin_first: bool,
 }
 
 impl Draft {
@@ -242,6 +308,7 @@ impl Draft {
             tool: Tool::Select,
             construction: false,
             pending: None,
+            pin_first: false,
         }
     }
 
@@ -283,13 +350,31 @@ impl Draft {
     }
 
     pub(super) fn add(&mut self, geometry: SketchGeometry) {
-        self.begin_step();
-        self.state.curves.push(SketchCurve {
+        self.add_sized(geometry, None);
+    }
+
+    pub(super) fn add_sized(
+        &mut self,
+        geometry: SketchGeometry,
+        radius: Option<ferritecad_document::Expression>,
+    ) {
+        let mut next = self.state.clone();
+        let id = StableEntityId::new();
+        next.curves.push(SketchCurve {
             projection: None,
-            id: StableEntityId::new(),
+            id,
             construction: self.construction,
             geometry,
         });
+        let solve = radius.is_some() && ferritecad_eval::solver_available();
+        if let Some(radius) = radius.filter(|_| solve) {
+            next.constraints
+                .push(super::shapes::constraint(SketchConstraintRule::Radius {
+                    curve: id,
+                    radius,
+                }));
+        }
+        self.placed(next, solve);
     }
 
     pub fn click(&mut self, point: Point2) {
@@ -315,44 +400,7 @@ impl Draft {
             | Tool::Chamfer => {}
             Tool::Spline => self.spline_click(point),
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
-            Tool::Line => match self.pending {
-                Some(Pending::Line { first, last, sides }) => {
-                    if point == last {
-                        self.pending = None;
-                        return;
-                    }
-                    let id = StableEntityId::new();
-                    let closing = point == first;
-                    let mut next = self.state.clone();
-                    next.curves.push(SketchCurve {
-                        projection: None,
-                        id,
-                        construction: self.construction,
-                        geometry: SketchGeometry::Line {
-                            start: last,
-                            end: point,
-                        },
-                    });
-                    next.constraints.extend(polyline_joints(sides, id, closing));
-                    if self.accept(next, ferritecad_eval::solver_available()) && !closing {
-                        self.pending = Some(Pending::Line {
-                            first,
-                            last: point,
-                            sides: Some(PolylineSides {
-                                first: sides.map_or(id, |s| s.first),
-                                last: id,
-                            }),
-                        });
-                    }
-                }
-                _ => {
-                    self.pending = Some(Pending::Line {
-                        first: point,
-                        last: point,
-                        sides: None,
-                    });
-                }
-            },
+            Tool::Line => self.line(point, None),
             Tool::Circle => match self.pending.take() {
                 Some(Pending::Circle(center)) => {
                     let radius = (point.x - center.x).hypot(point.y - center.y);
@@ -362,11 +410,61 @@ impl Draft {
                 }
                 _ => self.pending = Some(Pending::Circle(point)),
             },
-            Tool::Rectangle => match self.pending {
-                Some(Pending::Rectangle(first)) => self.rectangle(first, point, None),
-                _ => self.pending = Some(Pending::Rectangle(point)),
-            },
+            Tool::Rectangle | Tool::CenterRectangle | Tool::ThreePointRectangle => {
+                self.rectangle_click(point);
+            }
             Tool::ThreePointArc | Tool::CenterArc => self.arc_click(point),
+        }
+    }
+
+    pub(super) fn line(&mut self, point: Point2, length: Option<ferritecad_document::Expression>) {
+        match self.pending {
+            Some(Pending::Line { first, last, sides }) => {
+                if point == last {
+                    self.pending = None;
+                    return;
+                }
+                let id = StableEntityId::new();
+                let closing = point == first;
+                let mut next = self.state.clone();
+                next.curves.push(SketchCurve {
+                    projection: None,
+                    id,
+                    construction: self.construction,
+                    geometry: SketchGeometry::Line {
+                        start: last,
+                        end: point,
+                    },
+                });
+                next.constraints.extend(polyline_joints(sides, id, closing));
+                let solve = ferritecad_eval::solver_available();
+                if let Some(distance) = length.filter(|_| solve) {
+                    next.constraints.push(super::shapes::constraint(
+                        SketchConstraintRule::Distance {
+                            a: SketchPointRef::new(id, SketchPointSelector::Start),
+                            b: SketchPointRef::new(id, SketchPointSelector::End),
+                            distance,
+                        },
+                    ));
+                }
+                if self.placed(next, solve) && !closing {
+                    self.pending = Some(Pending::Line {
+                        first,
+                        last: point,
+                        sides: Some(PolylineSides {
+                            first: sides.map_or(id, |s| s.first),
+                            last: id,
+                        }),
+                    });
+                }
+            }
+            _ => {
+                self.pending = Some(Pending::Line {
+                    first: point,
+                    last: point,
+                    sides: None,
+                });
+            }
         }
     }
 

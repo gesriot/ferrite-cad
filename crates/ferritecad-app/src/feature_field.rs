@@ -56,7 +56,16 @@ impl Field {
     pub(crate) fn draw(&mut self, ui: &mut egui::Ui, label: &str) -> bool {
         ui.push_id(label, |ui| {
             ui.horizontal(|ui| {
-                ui.label(format!("{label} ({})", self.unit));
+                // Keep the value column fixed across intervening option rows.
+                let width = (ui.available_width() - 96.).clamp(72., 152.);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, ui.spacing().interact_size.y),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(width);
+                        ui.add(egui::Label::new(format!("{label} ({})", self.unit)).wrap())
+                    },
+                );
                 ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(82.))
                     .changed()
             })

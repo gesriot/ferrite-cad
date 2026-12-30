@@ -63,6 +63,7 @@ pub enum LineKind {
     Smooth,
     SmoothHidden,
     Center,
+    Thread,
 }
 
 /// A segment on the projection plane, before sheet placement. Coordinates in mm.
@@ -145,7 +146,15 @@ impl BossSection {
     }
 }
 
-/// One set of annular posts. Axes start in the solved sketch plane.
+/// The joined body and, when requested for patterning, its separate additive tool.
+/// Both handles belong to the caller.
+#[derive(Debug)]
+pub struct ReinforcementResult {
+    pub shape: ShapeHandle,
+    pub tool: Option<ShapeHandle>,
+}
+
+/// One set of solid or hollow posts. Axes start in the solved sketch plane.
 #[derive(Debug, Clone)]
 pub struct BossRequest {
     pub target: ShapeHandle,
@@ -157,4 +166,46 @@ pub struct BossRequest {
     pub fillet: f64,
     pub draft: f64,
     pub limit: FacePlane,
+}
+
+/// Geometry of an unbroken cylindrical wall. Axis points from the entry rim into the part.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThreadCylinder {
+    pub origin: [f64; 3],
+    pub axis: [f64; 3],
+    pub diameter: f64,
+    pub length: f64,
+    pub internal: bool,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct ThreadRequest {
+    pub face: SubShapeHandle,
+    pub size: f64,
+    pub pitch: f64,
+    pub length: f64,
+    pub gap: f64,
+    pub left: bool,
+    pub reverse: bool,
+    pub chamfer: bool,
+    pub cosmetic: bool,
+}
+
+/// Roles along the meridian, independent of how many turns survive trimming.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum ThreadSection {
+    Major = 0,
+    Falling = 1,
+    Minor = 2,
+    Rising = 3,
+    Chamfer = 4,
+    Runout = 5,
+}
+impl ThreadSection {
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        use ThreadSection::*;
+        [Major, Falling, Minor, Rising, Chamfer, Runout]
+            .get(usize::from(tag))
+            .copied()
+    }
 }

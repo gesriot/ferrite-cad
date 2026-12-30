@@ -404,6 +404,7 @@ unsafe extern "C" {
         cancel: Option<CancelFn>,
         context: *mut c_void,
         shape: *mut u64,
+        tool: *mut u64,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_boss(
@@ -421,6 +422,7 @@ unsafe extern "C" {
         cancel: Option<CancelFn>,
         cancel_context: *mut c_void,
         out: *mut u64,
+        tool: *mut u64,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_split(
@@ -825,6 +827,31 @@ unsafe extern "C" {
         out_shape: *mut u64,
         out_removed_volume: *mut f64,
         out_error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_thread_cylinder(
+        session: *mut RawSession,
+        shape: u64,
+        face: u64,
+        geometry: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_thread(
+        session: *mut RawSession,
+        shape: u64,
+        face: u64,
+        size: f64,
+        pitch: f64,
+        length: f64,
+        gap: f64,
+        left: i32,
+        reverse: i32,
+        chamfer: i32,
+        cosmetic: i32,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        removed: *mut f64,
+        error: *mut RawError,
     ) -> i32;
     fn fc_occt_move_faces(
         session: *mut RawSession,
@@ -1296,8 +1323,10 @@ impl Session {
         plane: &Plane,
         lines: &[Segment],
         request: &ferritecad_kernel::RibRequest,
+        keep_tool: bool,
         cancel: &CancelToken,
-    ) -> Result<u64> {
+    ) -> Result<(u64, Option<u64>)> {
+        let mut tool = 0;
         let mut shape = 0;
         let mut error = RawError::empty();
         // SAFETY: all arrays and the cancellation token outlive the synchronous call.
@@ -1314,19 +1343,26 @@ impl Session {
                 Some(cancel_trampoline),
                 cancel as *const CancelToken as *mut c_void,
                 &mut shape,
+                if keep_tool {
+                    &mut tool
+                } else {
+                    std::ptr::null_mut()
+                },
                 &mut error,
             )
         };
         interpret(status, &error, "building a rib")?;
-        Ok(shape)
+        Ok((shape, keep_tool.then_some(tool)))
     }
     pub(crate) fn boss(
         &mut self,
         target: u64,
         plane: &Plane,
         request: &ferritecad_kernel::BossRequest,
+        keep_tool: bool,
         cancel: &CancelToken,
-    ) -> Result<u64> {
+    ) -> Result<(u64, Option<u64>)> {
+        let mut tool = 0;
         let points = request
             .centres
             .iter()
@@ -1355,11 +1391,16 @@ impl Session {
                 Some(cancel_trampoline),
                 cancel as *const CancelToken as *mut c_void,
                 &mut shape,
+                if keep_tool {
+                    &mut tool
+                } else {
+                    std::ptr::null_mut()
+                },
                 &mut error,
             )
         };
         interpret(status, &error, "building bosses")?;
-        Ok(shape)
+        Ok((shape, keep_tool.then_some(tool)))
     }
 
     pub(crate) fn split(
@@ -2618,6 +2659,60 @@ impl Session {
             )
         };
         interpret(status, &error, "deleting faces")?;
+        Ok((out, removed))
+    }
+
+    pub(crate) fn thread_cylinder(
+        &mut self,
+        shape: u64,
+        face: u64,
+    ) -> Result<ferritecad_kernel::ThreadCylinder> {
+        let mut error = RawError::empty();
+        let mut data = [0.; 9];
+        // SAFETY: the live session owns the shape. The bridge fills nine doubles synchronously.
+        let status = unsafe {
+            fc_occt_thread_cylinder(self.raw, shape, face, data.as_mut_ptr(), &mut error)
+        };
+        interpret(status, &error, "Select a complete cylindrical wall.")?;
+        let [x, y, z, a, b, c, diameter, length, inside] = data;
+        Ok(ferritecad_kernel::ThreadCylinder {
+            origin: [x, y, z],
+            axis: [a, b, c],
+            diameter,
+            length,
+            internal: inside != 0.,
+        })
+    }
+    pub(crate) fn thread(
+        &mut self,
+        shape: u64,
+        r: &ferritecad_kernel::ThreadRequest,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut error = RawError::empty();
+        let (mut out, mut removed) = (0, 0.);
+        // SAFETY: the token and all output slots outlive the synchronous builder.
+        let status = unsafe {
+            fc_occt_thread(
+                self.raw,
+                shape,
+                r.face.index(),
+                r.size,
+                r.pitch,
+                r.length,
+                r.gap,
+                r.left.into(),
+                r.reverse.into(),
+                r.chamfer.into(),
+                r.cosmetic.into(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "Could not build the thread.")?;
         Ok((out, removed))
     }
 

@@ -48,7 +48,7 @@ use std::fmt;
 use std::path::Path;
 
 pub use drawing::{CIRCLE_SEGMENTS, sketch_drawing, sketch_drawings};
-pub use export::{export_scene, export_scene_with_report};
+pub use export::{export_scene, export_scene_with_report, print_scene};
 use ferritecad_document::{
     Document, ImportedDefinitionRef, ObjectPayload, ObjectRecord, Sketch, SketchConstraintRule,
 };
@@ -1121,6 +1121,25 @@ impl prepare::LoadSink for Picture<'_> {
                 && !row.note.contains(text)
             {
                 row.input_hint = Some(format!("{}\n{text}", row.note));
+            }
+        }
+        // The form only needs the wall behind a resolved face. Read its
+        // actual diameter and orientation before releasing the kernel session.
+        for object in objects {
+            let at = match &object.payload {
+                ObjectPayload::Body(body) => body.shown_feature(),
+                ObjectPayload::Thread(thread) => Some(thread.previous),
+                _ => None,
+            };
+            let Some(feature) = at.and_then(|id| built.topology().features.get(&id)) else {
+                continue;
+            };
+            for (&face, name) in &feature.entities {
+                if face.kind() == ferritecad_kernel::SubShapeKind::Face
+                    && let Ok(c) = kernel.thread_cylinder(face)
+                {
+                    source.cylinders.insert(name.digest, c);
+                }
             }
         }
         self.edit_source = Some(source);

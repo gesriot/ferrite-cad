@@ -54,8 +54,18 @@ pub(crate) fn enter(w: &mut Window, id: ObjectId, edit: ferritecad_ui::ModelEdit
 
 pub(crate) fn start_new(w: &mut Window, ui: &mut Ui) {
     assert_eq!(ui.press(w, "New sketch…", false).tool_refusal, None);
+    if !w.creates.sketch.viewport.active() {
+        assert!(w.creates.sketch.target.is_some());
+        ui.press(w, "XY", false);
+    }
     assert!(w.creates.sketch.viewport.active());
     w.creates.sketch.viewport.look(&mut w.input);
+}
+
+/// Ctrl held for the clicks that follow: the picked geometry and the joints of
+/// its chain, without the rules a drawing cue adds.
+pub(crate) fn hold_automatic_rules(w: &mut Window) {
+    w.creates.sketch.viewport.inference.disabled = true;
 }
 
 pub(crate) fn click(w: &mut Window, at: Point2, shift: bool) {
@@ -97,6 +107,7 @@ pub(super) fn draft(w: &Window) -> &Draft {
     w.creates.sketch.viewport.draft.as_ref().expect("draft")
 }
 pub(crate) fn finish(w: &mut Window, ui: &mut Ui) -> EditRequest {
+    ui.wait_for_solve(w);
     ui.press(w, "Finish", false);
     ui.wait_for_solve(w);
     w.creates
@@ -192,7 +203,6 @@ fn each_draft_command_has_its_own_hit_area_at_both_scales() {
                 "Rectangle",
                 "Circle",
                 "3-point arc",
-                "Center arc",
                 "Spline",
                 "Slot",
                 "Polygon",
@@ -1162,4 +1172,46 @@ fn command_keys_choose_drawing_tools_even_from_the_view_tab() {
     ui.frame(&mut w, vec![egui::Event::Text("rect".into())]);
     ui.key(&mut w, egui::Key::Enter);
     assert_eq!(draft(&w).tool, Tool::Rectangle);
+}
+
+#[test]
+fn sketch_pattern_widgets_pick_a_center_independently_of_the_seed() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
+    let circle = curve(SketchGeometry::Circle {
+        center: point(-8., 3.),
+        radius: 2.,
+    });
+    let seed = line([3., 0.], [8., 0.]);
+    let f = fixtures::Drawing::new(vec![circle.clone(), seed.clone()], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    click(&mut w, point(5., 0.), false);
+    ui.press(&mut w, "Patterns", false);
+    ui.press(&mut w, "Circular", true);
+    ui.press(&mut w, "Coordinates", false);
+    let pivot = SketchPointRef::new(circle.id, SketchPointSelector::Center);
+    let label = draft(&w).labels().point(pivot);
+    ui.press(&mut w, &label, false);
+    ui.press(&mut w, "Add pattern", false);
+    let request = finish(&mut w, &mut ui);
+    publish(&mut w, request);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    let rule = &draft(&w).state.constraints[0].rule;
+    assert_eq!(rule.points(), vec![pivot]);
+    assert_eq!(rule.curves(), vec![seed.id]);
+    click(&mut w, point(-8., 5.), false);
+    ui.press(&mut w, "Delete", true);
+    assert!(draft(&w).state.constraints.is_empty());
+}
+
+pub(crate) fn solving(w: &Window) -> bool {
+    w.creates
+        .sketch
+        .viewport
+        .draft
+        .as_ref()
+        .is_some_and(|d| d.busy())
 }

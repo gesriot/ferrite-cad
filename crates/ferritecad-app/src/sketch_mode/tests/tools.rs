@@ -250,7 +250,7 @@ fn native_clockwise_and_counterclockwise_profiles_have_the_expected_areas() {
         assert_eq!(
             d.state.constraints.len(),
             if ferritecad_eval::solver_available() {
-                2
+                4
             } else {
                 0
             }
@@ -265,11 +265,14 @@ fn native_clockwise_and_counterclockwise_profiles_have_the_expected_areas() {
 fn slot(w: &mut Window, ui: &mut Ui) {
     w.creates.sketch.viewport.snapping.grid = crate::sketch::grid::Snap::One;
     ui.press(w, "Line", false);
+    // Exercise the manual Horizontal and Distance buttons below.
+    w.creates.sketch.viewport.inference.disabled = true;
     for y in [-3., 3.] {
         click(w, point(-10., y), false);
         click(w, point(10., y), false);
         ui.key(w, egui::Key::Escape);
     }
+    w.creates.sketch.viewport.inference.disabled = false;
     ui.press(w, "3-point arc", false);
     for p in [point(10., -3.), point(10., 3.), point(13., 0.)] {
         click(w, p, false);
@@ -597,3 +600,5 @@ mod splines;
 mod corners;
 mod mirror;
 mod projections;
+
+mod entry;

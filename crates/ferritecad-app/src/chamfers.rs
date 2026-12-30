@@ -54,6 +54,7 @@ impl Draft {
 /// and is shown, never chosen: this form cannot retarget the Chamfer.
 #[derive(Debug, Clone)]
 struct DistanceDraft {
+    body: ObjectId,
     label: String,
     source: PathBuf,
     version: DocumentVersion,
@@ -101,6 +102,37 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
+        use crate::size_handles::{Anchor, Field};
+        let (anchor, text, unit, refusal, saved) = if let Some(d) = &mut self.draft {
+            let edge = d.picker.edge(d.typed.edges.last()?.reference.meaning)?;
+            (
+                Anchor::Edge(edge),
+                &mut d.typed.distance,
+                d.inputs.length(),
+                &mut d.refusal,
+                None,
+            )
+        } else {
+            let d = self.distance.as_mut()?;
+            (
+                Anchor::Body(d.body, 1.),
+                &mut d.typed,
+                d.inputs.length(),
+                &mut d.refusal,
+                Some(&d.choice.expression),
+            )
+        };
+        Some(Field {
+            label: "Distance",
+            anchor,
+            text,
+            unit,
+            saved,
+            refusal: Some(refusal),
+        })
+    }
+
     pub(crate) fn picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
         self.draft.as_mut().map(|d| &mut d.picker)
     }
@@ -169,6 +201,7 @@ impl Editor {
         };
         let typed = crate::quantity::text(&choice.expression, source.sketch_units.length_unit());
         self.distance = Some(DistanceDraft {
+            body: source.body_of(feature).unwrap_or(feature),
             label: source.object_name(feature).to_owned(),
             source: path.to_path_buf(),
             version: source.version,

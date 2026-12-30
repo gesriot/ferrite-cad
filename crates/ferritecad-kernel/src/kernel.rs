@@ -181,9 +181,10 @@ pub trait GeometryKernel {
     fn rib(
         &mut self,
         request: &crate::RibRequest,
+        keep_tool: bool,
         context: &OperationContext,
-    ) -> Result<OperationResult> {
-        let _ = (request, context);
+    ) -> Result<crate::ReinforcementResult> {
+        let _ = (request, keep_tool, context);
         Err(ferritecad_types::CadError::unsupported(
             "this kernel does not build ribs",
         ))
@@ -192,9 +193,10 @@ pub trait GeometryKernel {
     fn boss(
         &mut self,
         request: &crate::BossRequest,
+        keep_tool: bool,
         context: &OperationContext,
-    ) -> Result<OperationResult> {
-        let _ = (request, context);
+    ) -> Result<crate::ReinforcementResult> {
+        let _ = (request, keep_tool, context);
         Err(ferritecad_types::CadError::unsupported(
             "this kernel does not build bosses",
         ))
@@ -531,6 +533,21 @@ pub trait GeometryKernel {
             "the {} kernel does not delete faces",
             self.identity().id()
         )))
+    }
+
+    fn thread_cylinder(&mut self, _face: crate::SubShapeHandle) -> Result<crate::ThreadCylinder> {
+        Err(ferritecad_types::CadError::unsupported(
+            "The kernel cannot read a cylindrical wall.",
+        ))
+    }
+    fn thread(
+        &mut self,
+        _request: &crate::ThreadRequest,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(
+            "The kernel cannot build a thread.",
+        ))
     }
 
     /// Change the signed position of planes or cylindrical walls.

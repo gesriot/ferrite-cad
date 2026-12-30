@@ -3,6 +3,63 @@
 use super::*;
 
 mod axes;
+mod motion;
+mod origin;
+
+#[derive(Clone, Copy)]
+enum Hit {
+    Button(egui::Rect),
+    Plane(egui::Pos2, egui::Vec2, egui::Vec2),
+}
+
+impl Hit {
+    fn contains(self, point: egui::Pos2) -> bool {
+        match self {
+            Self::Button(rect) => rect.contains(point),
+            Self::Plane(origin, a, b) => {
+                let v = point - origin;
+                let det = a.x * b.y - a.y * b.x;
+                (0.0..=1.).contains(&((v.x * b.y - v.y * b.x) / det))
+                    && (0.0..=1.).contains(&((a.x * v.y - a.y * v.x) / det))
+            }
+        }
+    }
+}
+
+fn overlay_id() -> egui::Id {
+    egui::Id::new("viewport controls")
+}
+
+fn overlay(ctx: &egui::Context, hit: Hit) {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<Hit>>(overlay_id())
+            .push(hit)
+    });
+}
+
+pub(super) fn over_control(ctx: &egui::Context, point: egui::Pos2) -> bool {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<Hit>>(overlay_id())
+            .iter()
+            .any(|hit| hit.contains(point))
+    })
+}
+
+fn control(ui: &mut egui::Ui, rect: egui::Rect, name: &'static str) -> egui::Response {
+    overlay(ui.ctx(), Hit::Button(rect));
+    let button = ui.interact(rect, ui.id().with(name), egui::Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    button
+}
+
+fn clip(ctx: &egui::Context, region: ferritecad_viewport::PixelRect) -> egui::Rect {
+    let scale = ctx.pixels_per_point();
+    egui::Rect::from_min_size(
+        egui::pos2(region.x() as f32, region.y() as f32) / scale,
+        egui::vec2(region.width() as f32, region.height() as f32) / scale,
+    )
+}
+
 pub(crate) use axes::indicator_bounds;
 
 /// Keep the owned words and the rows borrowing them alive throughout the frame.
@@ -104,6 +161,8 @@ pub(super) fn layout(
         // request means to the camera is the reducer's, and having one
         // place for that is what stops a button and a keystroke drifting
         // apart.
+        ui.ctx()
+            .data_mut(|d| d.get_temp_mut_or_default::<Vec<Hit>>(overlay_id()).clear());
         references::clear(ui.ctx());
         let bounds = visibility.bounds(snapshot);
         let start = view.start_page();
@@ -160,15 +219,6 @@ pub(super) fn layout(
                     input.section.map(|v| v.plane()),
                 );
             }
-            let (shown, visible) = preview.unwrap_or((snapshot, visibility));
-            answers.translation = view.sections.sketch.placement.paint(
-                ui.ctx(),
-                input.camera(),
-                region,
-                shown,
-                visible,
-                answers.preview.as_ref(),
-            );
             let sketch = &view.sections.sketch;
             answers.ghost = sketch
                 .split
@@ -211,12 +261,16 @@ pub(super) fn layout(
                     );
                 }
             }
-            view.sections.sketch.shells.paint(
+            answers.translation = view.sections.sketch.paint_sizes(
                 ui.ctx(),
-                input.camera(),
-                region,
-                snapshot,
-                visibility,
+                crate::size_handles::View {
+                    camera: input.camera(),
+                    region,
+                    scene: &view.scene,
+                    input: (snapshot, visibility),
+                    preview,
+                    request: answers.preview.as_ref(),
+                },
             );
             view.sections
                 .sketch
@@ -235,7 +289,23 @@ pub(super) fn layout(
                 &view.scene,
                 hovered,
             );
-            axes::paint(ui.ctx(), input.camera(), region);
+            if view.sections.sketch.viewport.active()
+                || drawing.is_some()
+                || view.sections.closing_form
+                || view.sections.model_confirmation.is_some()
+            {
+                axes::paint(ui.ctx(), input.camera(), region);
+            } else {
+                axes::controls(
+                    ui,
+                    input,
+                    region,
+                    view.sections.forms_scope,
+                    snapshot.bounds().is_some(),
+                    theme::unit(view.scene.edit_source),
+                );
+                origin::show(ui, &mut view, input.camera(), clip(ui.ctx(), region));
+            }
             view.sections
                 .sketch
                 .viewport

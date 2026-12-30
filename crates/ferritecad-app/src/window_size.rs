@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Restore the usable parts of the last window, even if a screen has gone away.
-use crate::last_tabs::Folder;
+use crate::last_tabs::{self, Folder};
+use ferritecad_viewport::Camera;
+use std::path::Path;
 use winit::{
     dpi::{LogicalSize, PhysicalPosition},
     event_loop::ActiveEventLoop,
@@ -29,7 +31,11 @@ impl Layout {
     }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut fields = std::str::from_utf8(bytes).ok()?.split_ascii_whitespace();
+        let mut fields = std::str::from_utf8(bytes)
+            .ok()?
+            .lines()
+            .next()?
+            .split_ascii_whitespace();
         if fields.next()? != "v1" {
             return None;
         }
@@ -135,6 +141,24 @@ fn load(folder: &Folder) -> Option<Layout> {
     Layout::decode(&folder.read_layout().ok()??)
 }
 
+pub(crate) fn views(folder: &Folder) -> Vec<(std::path::PathBuf, Camera)> {
+    let Some(bytes) = folder.read_layout().ok().flatten() else {
+        return Vec::new();
+    };
+    if Layout::decode(&bytes).is_none() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .skip(1)
+        .take(crate::tabs::MAX_TABS)
+        .filter_map(|line| {
+            let (path, pose) = line.strip_prefix("view ")?.split_once(' ')?;
+            Some((last_tabs::decode(path)?, Camera::from_window_view(pose)?))
+        })
+        .collect()
+}
+
 /// Keep the most recent ordinary frame independently of panel widths.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NormalBounds {
@@ -167,12 +191,13 @@ impl NormalBounds {
         }
     }
 
-    fn save(
+    pub(crate) fn save<'a>(
         self,
         folder: &Folder,
         panels: [f32; 2],
+        views: impl Iterator<Item = (&'a Path, &'a Camera)>,
     ) -> Result<(), crate::last_tabs::LastTabsError> {
-        let bytes = Layout {
+        let mut bytes = Layout {
             size: self.size,
             position: self.position,
             panels,
@@ -181,18 +206,42 @@ impl NormalBounds {
         if Layout::decode(bytes.as_bytes()).is_none() {
             return Ok(());
         }
+        for (path, camera) in views {
+            let line = format!(
+                "view {} {}\n",
+                last_tabs::encode(path),
+                camera.window_view()
+            );
+            if (bytes.len() + line.len()) as u64 <= last_tabs::MAX_BYTES {
+                bytes.push_str(&line);
+            }
+        }
         folder.publish_layout(bytes.as_bytes())
     }
 
-    pub(crate) fn remember(self, ctx: &egui::Context) {
+    pub(crate) fn remember<'a>(
+        self,
+        ctx: &egui::Context,
+        views: impl Iterator<Item = (&'a Path, &'a Camera)>,
+    ) {
         let Some(panels) = crate::workspace::panel_widths(ctx) else {
             return;
         };
-        if let Err(error) = Folder::default_place().and_then(|folder| self.save(&folder, panels)) {
+        if let Err(error) =
+            Folder::default_place().and_then(|folder| self.save(&folder, panels, views))
+        {
             crate::journal::report(format_args!(
                 "ferritecad: could not save the window layout – {error}"
             ));
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_bounds() -> NormalBounds {
+    NormalBounds {
+        size: LogicalSize::new(1024., 768.),
+        position: None,
     }
 }
 
@@ -323,7 +372,9 @@ mod tests {
             let mut normal = restore(Some(&folder), &[screen()], &egui::Context::default());
             assert_eq!(normal.size, fit(None, &[screen()]).0);
             normal.update(false, false, wanted.size, wanted.position);
-            normal.save(&folder, wanted.panels).expect("repair");
+            normal
+                .save(&folder, wanted.panels, std::iter::empty())
+                .expect("repair");
             let ctx = egui::Context::default();
             assert_eq!(restore(Some(&folder), &[screen()], &ctx), normal);
             assert_eq!(crate::workspace::panel_widths(&ctx), Some(wanted.panels));
@@ -331,7 +382,11 @@ mod tests {
         for newer in [b"v2".as_slice(), b"v2 123 456 unknown", b"v10 \xff"] {
             std::fs::write(&file, newer).expect("new format");
             let normal = restore(Some(&folder), &[screen()], &egui::Context::default());
-            assert!(normal.save(&folder, wanted.panels).is_err());
+            assert!(
+                normal
+                    .save(&folder, wanted.panels, std::iter::empty())
+                    .is_err()
+            );
             assert_eq!(std::fs::read(&file).expect("preserved"), newer);
         }
     }
@@ -344,10 +399,14 @@ mod tests {
         for (maximized, fullscreen) in [(true, false), (false, true)] {
             let mut normal = restore(None, &[screen()], &egui::Context::default());
             normal.update(false, false, saved.size, saved.position);
-            normal.save(&folder, saved.panels).expect("initial");
+            normal
+                .save(&folder, saved.panels, std::iter::empty())
+                .expect("initial");
             normal.update(maximized, fullscreen, screen().size, Some(screen().origin));
             let panels = [260., 342.];
-            normal.save(&folder, panels).expect("exit");
+            normal
+                .save(&folder, panels, std::iter::empty())
+                .expect("exit");
             assert_eq!(load(&folder), Some(Layout { panels, ..saved }));
         }
     }

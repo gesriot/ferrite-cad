@@ -7,6 +7,7 @@ use crate::ribbon::{Command, Group, Icon, Tile, strip};
 pub(super) enum Action {
     Pick(Tool),
     Rule(Button),
+    Reference,
     Delete,
     Convert,
     Undo,
@@ -28,7 +29,6 @@ const GROUPS: &[Group<Action>] = &[
             Pick(Tool::Rectangle),
             Pick(Tool::Circle),
             Pick(Tool::ThreePointArc),
-            Pick(Tool::CenterArc),
             Pick(Tool::Spline),
             Pick(Tool::Slot),
             Pick(Tool::Polygon),
@@ -76,6 +76,7 @@ const GROUPS: &[Group<Action>] = &[
             Rule(Button::Radius),
             Rule(Button::Diameter),
             Rule(Button::Angle),
+            Reference,
         ],
     ),
 ];
@@ -123,7 +124,14 @@ impl Action {
                     Tool::Line => (Icon::Line, "Draw connected straight segments."),
                     Tool::Circle => (Icon::Circle, "Set a centre and a point on the circle."),
                     Tool::Point => (Icon::Point, "Place a sketch point."),
-                    Tool::Rectangle => (Icon::Rectangle, "Draw a rectangle from opposite corners."),
+                    Tool::Rectangle => (
+                        Icon::Rectangle,
+                        "Draw from opposite corners. Use the arrow for other rectangles.",
+                    ),
+                    Tool::CenterRectangle => (Icon::Rectangle, "Pick the center, then a corner."),
+                    Tool::ThreePointRectangle => {
+                        (Icon::Rectangle, "Pick a side and the perpendicular height.")
+                    }
                     Tool::Slot => (Icon::Slot, "Draw a slot with round ends."),
                     Tool::Polygon => (Icon::Polygon, "Draw a regular polygon."),
                     Tool::ThreePointArc => (Icon::Arc, "Draw an arc through three points."),
@@ -141,6 +149,26 @@ impl Action {
                 };
                 Command::new(tool.label(), icon, help, self.key())
             }
+            Reference => match selected_measurement(draft) {
+                Some((_, true)) => Command::new(
+                    "Make driving",
+                    Icon::Driving,
+                    "Use this value to constrain the sketch.",
+                    "",
+                ),
+                Some((_, false)) => Command::new(
+                    "Make reference",
+                    Icon::Reference,
+                    "Measure without constraining the sketch.",
+                    "",
+                ),
+                None => Command::new(
+                    "Reference",
+                    Icon::Reference,
+                    "Show a measurement without constraining the sketch.",
+                    "",
+                ),
+            },
             Rule(button) => {
                 let (icon, help) = match button {
                     Button::Coincident => (Icon::Coincident, "Join two points."),
@@ -230,7 +258,7 @@ impl Action {
                 ))
             }
             Pick(Tool::Offset) if !solver => Some("Offset needs a sketch solver.".into()),
-            Rule(_)
+            Rule(_) | Reference
                 if draft.tool.corner()
                     || matches!(
                         draft.tool,
@@ -241,9 +269,15 @@ impl Action {
                             | Tool::Mirror
                             | Tool::Offset
                     )
-                    || matches!(draft.pending, Some(Pending::Rectangle(_))) =>
+                    || matches!(
+                        draft.pending,
+                        Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. })
+                    ) =>
             {
                 Some("Finish placing geometry and choose Select first.".into())
+            }
+            Reference if !solver && matches!(selected_measurement(draft), Some((_, true))) => {
+                Some("Driving dimensions need a sketch solver.".into())
             }
             Rule(button) => button
                 .rule(&draft.state.curves, &draft.state.selected, solver)
@@ -269,6 +303,61 @@ impl Action {
     }
 }
 
+fn selected_measurement(draft: &Draft) -> Option<(ferritecad_types::StableEntityId, bool)> {
+    let [super::rules::Selection::Constraint(id)] = *draft.state.selected.as_slice() else {
+        return None;
+    };
+    let c = draft.state.constraints.iter().find(|c| c.id == id)?;
+    c.rule.measurement()?;
+    Some((id, c.rule.is_reference()))
+}
+
+pub(super) fn reference(ui: &egui::Ui, draft: &mut Draft, pressed: bool) -> bool {
+    use crate::ribbon::keys;
+    let key = egui::Id::new(("reference dimension", draft.sketch));
+    if pressed {
+        if let Some((id, reference)) = selected_measurement(draft) {
+            draft.set_reference(id, !reference);
+            return true;
+        }
+        keys::choose(ui.ctx(), key);
+        return false;
+    }
+    let choice = keys::choices(
+        ui.ctx(),
+        key,
+        "Reference dimension",
+        ui.is_enabled(),
+        |ui| {
+            let mut selected = None;
+            for button in [
+                Button::Distance,
+                Button::Radius,
+                Button::Diameter,
+                Button::Angle,
+            ] {
+                let answer = button
+                    .rule(&draft.state.curves, &draft.state.selected, true)
+                    .and_then(|r| r.as_reference().map_err(|e| e.to_string()));
+                let response = ui.add_enabled(answer.is_ok(), egui::Button::new(button.label()));
+                match answer {
+                    Ok(rule) if response.clicked() => selected = Some((rule, button)),
+                    Err(why) => {
+                        response.on_disabled_hover_text(why);
+                    }
+                    _ => {}
+                }
+            }
+            selected
+        },
+    );
+    if let Some((rule, button)) = choice {
+        draft.add_rule(rule, button);
+        return true;
+    }
+    false
+}
+
 /// Leave space for Finish and Cancel. Their eligibility depends on the fields
 /// and projection links which are processed later in this same pass.
 pub(super) fn commands(
@@ -282,13 +371,19 @@ pub(super) fn commands(
     let reason = |a: Action| {
         if let Some(why) = blocked {
             Some(why.to_owned())
-        } else if patterns && matches!(a, Rule(_)) {
+        } else if patterns && matches!(a, Rule(_) | Reference) {
             Some("Close Patterns before adding a constraint.".to_owned())
         } else {
             a.reason(draft, solver)
         }
     };
-    let actions = || GROUPS.iter().flat_map(|g| g.1).copied();
+    let actions = || {
+        GROUPS.iter().flat_map(|g| g.1).copied().chain([
+            Pick(Tool::CenterRectangle),
+            Pick(Tool::ThreePointRectangle),
+            Pick(Tool::CenterArc),
+        ])
+    };
     let mut pressed = if let Some(c) = crate::ribbon::keys::take(ui.ctx()) {
         actions().find(|&a| a.command(draft).matches_key(c) && reason(a).is_none())
     } else {
@@ -299,24 +394,106 @@ pub(super) fn commands(
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     strip(
         &mut row,
+        0,
         GROUPS,
         |a| a.command(draft),
         |ui, a, tile| {
             let reason = reason(a);
-            let selected =
-                a == Pick(draft.tool) || (a == Icons && icons) || (a == Patterns && patterns);
-            let r = a
-                .command(draft)
-                .button(ui, tile, reason.as_deref(), selected, None);
-            if r.clicked() {
-                pressed = Some(a);
+            let modes = variants(a);
+            let selected = a == Pick(draft.tool)
+                || modes.contains(&draft.tool)
+                || (a == Icons && icons)
+                || (a == Patterns && patterns);
+            let r = a.command(draft).button(
+                ui,
+                tile,
+                reason.as_deref(),
+                selected,
+                (!modes.is_empty()).then_some("Click the arrow or right-click to choose a method."),
+            );
+            let mut choose = false;
+            if !modes.is_empty() {
+                // Keep the command's original hit area and shortcut. The
+                // arrow also works in a collapsed Draw menu.
+                let at = r.rect.right_top() + egui::vec2(-5., 6.);
+                let fg = ui.style().interact(&r).fg_stroke.color;
+                ui.painter().add(egui::Shape::convex_polygon(
+                    vec![
+                        at + egui::vec2(-3.5, -2.),
+                        at + egui::vec2(3.5, -2.),
+                        at + egui::vec2(0., 2.),
+                    ],
+                    fg,
+                    egui::Stroke::NONE,
+                ));
+                choose = r.secondary_clicked()
+                    || (r.clicked()
+                        && r.interact_pointer_pos().is_some_and(|p| {
+                            p.x >= r.rect.right() - 10. && p.y <= r.rect.top() + 13.
+                        }));
+            }
+            if choose || r.clicked() {
+                if choose {
+                    crate::ribbon::keys::choose(ui.ctx(), variant_id(draft, a));
+                } else {
+                    pressed = Some(a);
+                }
                 if matches!(tile, Tile::Menu) {
                     ui.close();
                 }
             }
         },
     );
+    for (a, title) in [
+        (Pick(Tool::Rectangle), "Rectangle method"),
+        (Pick(Tool::ThreePointArc), "Arc method"),
+    ] {
+        if let Some(selected) = crate::ribbon::keys::choices(
+            ui.ctx(),
+            variant_id(draft, a),
+            title,
+            blocked.is_none(),
+            |ui| {
+                let mut choice = None;
+                for &tool in variants(a) {
+                    let item = Pick(tool);
+                    if item
+                        .command(draft)
+                        .button(
+                            ui,
+                            Tile::Menu,
+                            reason(item).as_deref(),
+                            draft.tool == tool,
+                            None,
+                        )
+                        .clicked()
+                    {
+                        choice = Some(item);
+                    }
+                }
+                choice
+            },
+        ) {
+            pressed = Some(selected);
+        }
+    }
     pressed
+}
+
+fn variants(action: Action) -> &'static [Tool] {
+    match action {
+        Pick(Tool::Rectangle) => &[
+            Tool::Rectangle,
+            Tool::CenterRectangle,
+            Tool::ThreePointRectangle,
+        ],
+        Pick(Tool::ThreePointArc) => &[Tool::ThreePointArc, Tool::CenterArc],
+        _ => &[],
+    }
+}
+
+fn variant_id(draft: &Draft, a: Action) -> egui::Id {
+    egui::Id::new(("drawing methods", draft.sketch, a.command(draft).name))
 }
 
 pub(super) fn completion(
@@ -370,7 +547,19 @@ mod tests {
     #[test]
     fn all_drawing_tools_and_rules_are_present_once() {
         let actions = GROUPS.iter().flat_map(|g| g.1).copied().collect::<Vec<_>>();
-        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 17);
+        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 16);
+        assert_eq!(
+            variants(Pick(Tool::Rectangle)),
+            [
+                Tool::Rectangle,
+                Tool::CenterRectangle,
+                Tool::ThreePointRectangle
+            ]
+        );
+        assert_eq!(
+            variants(Pick(Tool::ThreePointArc)),
+            [Tool::ThreePointArc, Tool::CenterArc]
+        );
         assert!(actions.contains(&Patterns));
         for button in Button::ALL {
             assert!(actions.contains(&Rule(button)));

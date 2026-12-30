@@ -2141,6 +2141,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_dir(&private).expect("dir").count(), before);
         // The STL path refuses the same way, on the intent it was asked with.
         let intent = crate::exports::StlIntent {
+            print: None,
             document: lease.path().to_path_buf(),
             alias: f.file.clone(),
             bodies: vec![ObjectId::new()],
@@ -2617,6 +2618,7 @@ pub(crate) mod tests {
         let stl = root.join(format!("{tag}.stl"));
         crate::exports::run_stl_export(
             &crate::exports::StlIntent {
+                print: None,
                 document: document.to_path_buf(),
                 alias: alias.to_path_buf(),
                 bodies: vec![body],

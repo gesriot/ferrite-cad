@@ -1319,6 +1319,23 @@ impl Tabs {
         set
     }
 
+    /// Match by logical path, never by position. Missing tabs and other windows
+    /// publishing a different list must not shift one file's camera onto another.
+    pub(crate) fn saved_views<'a>(
+        &'a self,
+        active: &'a Sessions,
+        input: &'a ViewportInput,
+    ) -> impl Iterator<Item = (&'a Path, &'a ferritecad_viewport::Camera)> {
+        self.all(active).filter_map(move |session| {
+            let camera = if session.tab() == active.tab() {
+                input
+            } else {
+                &self.hidden(session.tab())?.view.camera
+            };
+            Some((session.logical_path()?, camera.camera()))
+        })
+    }
+
     /// The window ends by the person's decision: every tab's crash copy goes.
     pub(crate) fn decide_exit(&mut self, active: &mut Sessions) {
         // Final LastTabs success (or the explicitly announced second refusal)
