@@ -504,13 +504,23 @@ fn native_arrow_samples_offsets_without_moving_the_camera_or_the_accepted_solid(
     w.input.frame(snapshot.bounds().expect("bounds"))?;
     let camera = *w.input.camera();
     let visible = ferritecad_viewport::Visibility::new(&snapshot);
-    let _ = ui.ctx.run_ui(Default::default(), |root| {
-        w.creates
-            .sketch
-            .shells
-            .paint(root.ctx(), &camera, w.input.region(), &snapshot, &visible);
+    let mut output = ui.ctx.run_ui(Default::default(), |root| {
+        crate::interface_frame::prepare(&w.scene, &snapshot, |scene| {
+            w.creates.sketch.paint_sizes(
+                root.ctx(),
+                crate::size_handles::View {
+                    camera: &camera,
+                    region: w.input.region(),
+                    scene: &scene,
+                    input: (&snapshot, &visible),
+                    preview: None,
+                    request: None,
+                },
+            );
+        });
     });
-    let (head, rate) = w.creates.sketch.shells.handle.drag_line();
+    output.textures_delta.clear();
+    let (head, rate) = w.creates.sketch.handles.drag_line();
     w.input.handle(
         crate::ViewportEvent::PointerMoved {
             x: head.x,

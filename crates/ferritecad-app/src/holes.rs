@@ -186,6 +186,26 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self, slot: usize) -> Option<crate::size_handles::Field<'_>> {
+        use crate::size_handles::{Anchor, Field};
+        let f = self.form.as_mut()?;
+        match slot {
+            0 => Some(Field::length(
+                "Diameter",
+                &mut f.diameter,
+                Anchor::Diameter(f.sketch),
+                &mut f.refusal,
+            )),
+            1 if f.profile.blind => Some(Field::length(
+                "Depth",
+                &mut f.depth,
+                Anchor::Axial(f.sketch, if f.profile.reversed { 1. } else { -1. }),
+                &mut f.refusal,
+            )),
+            _ => None,
+        }
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }

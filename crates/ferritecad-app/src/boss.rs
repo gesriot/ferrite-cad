@@ -226,6 +226,26 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self, slot: usize) -> Option<crate::size_handles::Field<'_>> {
+        use crate::size_handles::{Anchor, Field};
+        let f = self.form.as_mut()?;
+        match slot {
+            0 => Some(Field::length(
+                "Diameter",
+                &mut f.diameter,
+                Anchor::Diameter(f.sketch),
+                &mut f.refusal,
+            )),
+            1 if !f.to_face => Some(Field::length(
+                "Height",
+                &mut f.height,
+                Anchor::Axial(f.sketch, if f.profile.reversed { -1. } else { 1. }),
+                &mut f.refusal,
+            )),
+            _ => None,
+        }
+    }
+
     pub(crate) fn picker(&mut self) -> Option<&mut Picker> {
         let form = self.form.as_mut().filter(|f| f.to_face)?;
         form.limits

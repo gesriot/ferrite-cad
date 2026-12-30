@@ -82,6 +82,7 @@ mod select_other;
 mod sessions;
 mod shells;
 mod shortcuts;
+mod size_handles;
 mod sketch;
 mod sketch_facts;
 mod sketch_mode;
@@ -3567,7 +3568,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let (form, sketch) = self.creates.forms();
                 let (dialog_failure, path_entry) = self.dialogs.view();
                 let feedback = self.sessions.preview_feedback();
-                sketch.placement.bind(
+                sketch.bind_handles(
                     self.sessions
                         .displayed_trial()
                         .map(|s| s.catalogue.as_slice()),
