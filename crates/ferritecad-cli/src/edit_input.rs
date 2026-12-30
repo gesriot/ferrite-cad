@@ -888,6 +888,13 @@ pub(super) enum Geometry {
         start: Point,
         end: Point,
     },
+    Ellipse {
+        center: Point,
+        semi_a: Number,
+        semi_b: Number,
+        angle: Number,
+        trim: Option<[Number; 2]>,
+    },
     Circle {
         center: Point,
         radius: Number,
@@ -921,6 +928,22 @@ impl Geometry {
             Self::Line { start, end } => SketchGeometry::Line {
                 start: start.into_point()?,
                 end: end.into_point()?,
+            },
+            Self::Ellipse {
+                center,
+                semi_a,
+                semi_b,
+                angle,
+                trim,
+            } => SketchGeometry::Ellipse {
+                center: center.into_point()?,
+                semi_a: semi_a.base(Dimension::Length)?,
+                semi_b: semi_b.base(Dimension::Length)?,
+                angle: angle.base(Dimension::Angle)?,
+                trim: match trim {
+                    Some([a, b]) => Some([a.base(Dimension::Angle)?, b.base(Dimension::Angle)?]),
+                    None => None,
+                },
             },
             Self::Circle { center, radius } => SketchGeometry::Circle {
                 center: center.into_point()?,

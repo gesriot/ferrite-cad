@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
-//! Distance along the stored direction is the common parameter, in millimetres.
+//! Use directed distance for lines and circles, scaled parameter for ellipses.
 //! Only the curve being extended can meet a target beyond its drawn extent.
 use crate::{Point2, SketchGeometry as Geometry};
 use std::f64::consts::TAU;
 
 #[derive(Clone, Copy, Debug)]
 enum Support {
+    Elliptic(ferritecad_kernel::Ellipse, f64, f64),
     Line {
         start: Point2,
         unit: Point2,
@@ -47,10 +48,19 @@ pub(super) fn distance(a: Point2, b: Point2) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
 }
 
+fn planar(p: Point2) -> ferritecad_kernel::PlanarPoint {
+    ferritecad_kernel::PlanarPoint { x: p.x, y: p.y }
+}
+fn local(p: ferritecad_kernel::PlanarPoint) -> Point2 {
+    Point2 { x: p.x, y: p.y }
+}
 impl Path {
+    pub fn elliptic(self) -> bool {
+        matches!(self.support, Support::Elliptic(..))
+    }
     pub fn sweep_sign(self) -> Option<f64> {
         match self.support {
-            Support::Round { sign, .. } => Some(sign),
+            Support::Elliptic(_, _, sign) | Support::Round { sign, .. } => Some(sign),
             Support::Line { .. } => None,
         }
     }
@@ -58,6 +68,11 @@ impl Path {
     pub fn new(g: &Geometry, eps: f64) -> Option<Self> {
         use Support::*;
         let (support, length) = match *g {
+            Geometry::Ellipse { .. } => {
+                let e = g.ellipse()?;
+                let [a, b] = e.span();
+                (Elliptic(e, a, (b - a).signum()), (b - a).abs() * e.a)
+            }
             Geometry::Point { .. } => return None,
             Geometry::Line { start, end } => {
                 let length = distance(start, end);
@@ -105,12 +120,16 @@ impl Path {
         (length.is_finite() && length > eps).then_some(Self {
             support,
             length,
-            closed: matches!(g, Geometry::Circle { .. }),
+            closed: matches!(
+                g,
+                Geometry::Circle { .. } | Geometry::Ellipse { trim: None, .. }
+            ),
         })
     }
 
     pub fn period(self) -> Option<f64> {
         match self.support {
+            Support::Elliptic(e, ..) => Some(TAU * e.a),
             Support::Round { radius, .. } => Some(TAU * radius),
             Support::Line { .. } => None,
         }
@@ -118,6 +137,14 @@ impl Path {
 
     pub fn tangent(self, t: f64) -> Point2 {
         match self.support {
+            Support::Elliptic(e, start, sign) => {
+                let v = local(e.vector(start + sign * t / e.a + std::f64::consts::FRAC_PI_2));
+                let k = sign / v.x.hypot(v.y);
+                Point2 {
+                    x: v.x * k,
+                    y: v.y * k,
+                }
+            }
             Support::Line { unit, .. } => unit,
             Support::Round {
                 radius,
@@ -136,6 +163,7 @@ impl Path {
 
     pub fn point(self, t: f64) -> Point2 {
         match self.support {
+            Support::Elliptic(e, start, sign) => local(e.point(start + sign * t / e.a)),
             Support::Line { start, unit } => along(start, unit, t),
             Support::Round {
                 center,
@@ -151,6 +179,13 @@ impl Path {
 
     pub fn piece(self, a: f64, b: f64) -> Geometry {
         match self.support {
+            Support::Elliptic(e, start, sign) => Geometry::Ellipse {
+                center: local(e.center),
+                semi_a: e.a,
+                semi_b: e.b,
+                angle: e.angle,
+                trim: Some([start + sign * a / e.a, start + sign * b / e.a]),
+            },
             Support::Line { .. } => Geometry::Line {
                 start: self.point(a),
                 end: self.point(b),
@@ -183,6 +218,9 @@ impl Path {
 
     pub(super) fn projection(self, p: Point2) -> f64 {
         match self.support {
+            Support::Elliptic(e, start, sign) => {
+                ((e.parameter(planar(p)) - start) * sign).rem_euclid(TAU) * e.a
+            }
             Support::Line { start, unit } => {
                 let d = delta(p, start);
                 d.x * unit.x + d.y * unit.y
@@ -239,6 +277,22 @@ impl Path {
     pub fn intersections(self, other: Self, eps: f64) -> Vec<Point2> {
         use Support::*;
         match (self.support, other.support) {
+            (Elliptic(e, ..), g) | (g, Elliptic(e, ..)) => match g {
+                Line { start, unit } => e.line_hits(planar(start), planar(along(start, unit, 1.))),
+                Round { center, radius, .. } => e
+                    .intersections(ferritecad_kernel::Ellipse {
+                        center: planar(center),
+                        a: radius,
+                        b: radius,
+                        angle: 0.,
+                        trim: None,
+                    })
+                    .unwrap_or_default(),
+                Elliptic(q, ..) => e.intersections(q).unwrap_or_default(),
+            }
+            .into_iter()
+            .map(local)
+            .collect(),
             (Line { start: p, unit: u }, Line { start: q, unit: v }) => {
                 let det = cross(u, v);
                 if det == 0. {
@@ -306,6 +360,7 @@ fn chord(mid: Point2, unit: Point2, r: f64, offset: f64, eps: f64) -> Vec<Point2
 impl Path {
     pub fn reversed(self) -> Self {
         let support = match self.support {
+            Support::Elliptic(e, a, s) => Support::Elliptic(e, a + s * self.length / e.a, -s),
             Support::Line { unit, .. } => Support::Line {
                 start: self.point(self.length),
                 unit: Point2 {
@@ -331,6 +386,7 @@ impl Path {
     pub fn left(self, t: f64, p: Point2) -> f64 {
         let d = delta(p, self.point(t));
         match self.support {
+            Support::Elliptic(..) => cross(self.tangent(t), d),
             Support::Line { unit, .. } => cross(unit, d),
             Support::Round {
                 radius,
@@ -350,6 +406,10 @@ impl Path {
             delta(self.point(self.length), origin),
         );
         let segment = match self.support {
+            Support::Elliptic(e, _, s) => {
+                let sweep = s * self.length / e.a;
+                e.a * e.b * (sweep - sweep.sin())
+            }
             Support::Line { .. } => 0.,
             Support::Round { radius, sign, .. } => {
                 let sweep = sign * self.length / radius;
@@ -361,6 +421,7 @@ impl Path {
 
     pub fn shifted(self, left: f64, eps: f64) -> Option<Self> {
         match self.support {
+            Support::Elliptic(..) => None,
             Support::Line { start, unit } => Some(Self {
                 support: Support::Line {
                     start: along(

@@ -226,3 +226,190 @@ pub(super) fn append_measurements(facts: &mut String) {
         }
     }
 }
+
+#[test]
+fn ellipse_keeps_named_faces_through_equal_radii() -> ferritecad_types::Result<()> {
+    use ferritecad_kernel::{Measurement, RevolveAxis as Axis, RevolveRequest, RevolveTurn};
+    use std::f64::consts::PI;
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut expected = None;
+    let mut k = OcctKernel::new()?;
+    let ctx = OperationContext::default();
+    for a in [7., 5., 3.] {
+        let tmp = tempfile::tempdir()?;
+        let mut d = Document::create(&tmp.path().join("ellipse.fcad"))?;
+        let placement = Transform::from_rotation(Vec3::X, 0.73)?;
+        let plane = save(
+            &mut d,
+            1,
+            ObjectPayload::DatumPlane(DatumPlane::Fixed { placement }),
+        );
+        let curve = SketchCurve {
+            id: StableEntityId::from_bytes(id(33).to_bytes())?,
+            projection: None,
+            construction: false,
+            geometry: SketchGeometry::Ellipse {
+                center: Point2::new(20., 0.)?,
+                semi_a: a,
+                semi_b: 5.,
+                angle: 0.43,
+                trim: None,
+            },
+        };
+        let sketch = save(
+            &mut d,
+            2,
+            ObjectPayload::Sketch(Sketch {
+                plane,
+                curves: vec![curve],
+                constraints: vec![],
+            }),
+        );
+        let f = sweep(
+            &mut d,
+            3,
+            sketch,
+            None,
+            SolidOperation::NewBody,
+            blind(4.),
+            false,
+        );
+        let b = rebuild_cold(&d, &mut k, &ctx)?;
+        assert!(b.all_built(), "{:?}", b.report());
+        let shape = b.shape(f).expect("solid");
+        let Measurement::Body { volume, area, .. } = k.measure(shape, None)? else {
+            unreachable!()
+        };
+        let base = PI * a * 5.;
+        let perimeter = (0..4096)
+            .map(|i| {
+                let (s, c) = (2. * PI * f64::from(i) / 4096.).sin_cos();
+                (a * s).hypot(5. * c)
+            })
+            .sum::<f64>()
+            * 2.
+            * PI
+            / 4096.;
+        assert!((volume / (4. * base) - 1.).abs() < 1e-7, "{volume}");
+        assert!(
+            (area / (2. * base + 4. * perimeter) - 1.).abs() < 1e-7,
+            "{area}"
+        );
+        let names = &b.topology().features[&f];
+        let faces = names
+            .bindings
+            .keys()
+            .filter(|n| n.kind == SubShapeKind::Face)
+            .copied()
+            .collect::<Vec<_>>();
+        assert_eq!(faces.len(), 3);
+        assert_eq!(expected.get_or_insert(faces.clone()), &faces);
+        let mut found = 0;
+        for edge in names.topology.entities(SubShapeKind::Edge) {
+            if let Some(span) = k.analytic_edge(edge)?.ellipse {
+                found += 1;
+                let Measurement::Edge { length, .. } = k.measure(shape, Some(edge))? else {
+                    unreachable!()
+                };
+                assert!((length - perimeter).abs() < 1e-7, "{length} vs {perimeter}");
+                let el = span.project(
+                    *b.profile(sketch).expect("profile").plane(),
+                    ferritecad_kernel::PlanarPoint::ORIGIN,
+                    true,
+                    false,
+                )?;
+                assert!((el.a - a.max(5.)).abs() < 1e-8 && (el.b - a.min(5.)).abs() < 1e-8);
+                assert!(
+                    (el.point(el.parameter(ferritecad_kernel::PlanarPoint::new(
+                        20. + a * 0.43f64.cos(),
+                        a * 0.43f64.sin()
+                    )?))
+                    .x - 20.
+                        - a * 0.43f64.cos())
+                    .abs()
+                        < 1e-7
+                );
+            }
+        }
+        assert_eq!(found, 2);
+        let turn = k
+            .revolve(
+                &RevolveRequest::new(
+                    b.profile(sketch).expect("profile").clone(),
+                    Axis::PlaneY,
+                    RevolveTurn::Full,
+                ),
+                &ctx,
+            )?
+            .shape;
+        assert!((k.shape_stats(turn)?.1 / (base * 40. * PI) - 1.).abs() < 1e-7);
+    }
+    Ok(())
+}
+
+#[test]
+fn ellipse_from_oblique_cylinder_section_projects_without_fitting() -> ferritecad_types::Result<()>
+{
+    use ferritecad_kernel::{
+        BooleanKind, BooleanRequest, ExtrudeExtent, ExtrudeRequest, PlanarPoint, Profile,
+        ProfileLoop, ProfileSegment, SegmentGeometry, SketchPlane,
+    };
+    use ferritecad_types::Point3;
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let ctx = OperationContext::default();
+    let circle = ProfileSegment::new(
+        StableEntityId::new(),
+        SegmentGeometry::circle(PlanarPoint::ORIGIN, 4.)?,
+    );
+    let cylinder = Profile::new(
+        SketchPlane::world_xy(),
+        ProfileLoop::closed_curve(circle)?,
+        vec![],
+    )?;
+    let stock = k
+        .extrude(
+            &ExtrudeRequest::new(cylinder, ExtrudeExtent::blind(15.)?, false),
+            &ctx,
+        )?
+        .shape;
+    let xz = SketchPlane::new(Point3::new(0., 10., 0.)?, Vec3::X, Vec3::new(0., -1., 0.)?)?;
+    let pts = [(-10., 0.), (10., 10.), (10., 20.), (-10., 10.), (-10., 0.)];
+    let mut edges = Vec::new();
+    for pair in pts.windows(2) {
+        let at = |(x, y)| PlanarPoint::new(x, y);
+        edges.push(ProfileSegment::new(
+            StableEntityId::new(),
+            SegmentGeometry::line(at(pair[0])?, at(pair[1])?)?,
+        ));
+    }
+    let slab = Profile::new(xz, ProfileLoop::new(edges)?, vec![])?;
+    let clip = k
+        .extrude(
+            &ExtrudeRequest::new(slab, ExtrudeExtent::blind(20.)?, false),
+            &ctx,
+        )?
+        .shape;
+    let shape = k
+        .boolean(
+            &BooleanRequest::new(BooleanKind::Common, stock, clip)?,
+            &ctx,
+        )?
+        .shape;
+    let section = SketchPlane::new(Point3::new(0., 0., 5.)?, Vec3::Y, Vec3::new(-0.5, 0., 1.)?)?;
+    let mut found = 0;
+    for edge in k.shape_topology(shape)?.entities(SubShapeKind::Edge) {
+        if let Some(span) = k.analytic_edge(edge)?.ellipse {
+            let el = span.project(section, PlanarPoint::ORIGIN, true, false)?;
+            assert!((el.a - 20f64.sqrt()).abs() < 1e-8 && (el.b - 4.).abs() < 1e-8);
+            assert!(el.angle.cos().abs() < 1e-8);
+            found += 1;
+        }
+    }
+    assert_eq!(found, 2);
+    Ok(())
+}

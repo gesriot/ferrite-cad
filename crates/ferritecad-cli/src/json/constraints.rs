@@ -387,6 +387,13 @@ enum Geometry {
         start_mm: [f64; 2],
         end_mm: [f64; 2],
     },
+    Ellipse {
+        center_mm: [f64; 2],
+        semi_a_mm: f64,
+        semi_b_mm: f64,
+        angle_deg: f64,
+        trim_deg: Option<[f64; 2]>,
+    },
     Circle {
         center_mm: [f64; 2],
         radius_mm: f64,
@@ -442,6 +449,19 @@ impl Curve {
                 SketchGeometry::Line { start, end } => Geometry::Line {
                     start_mm: [start.x, start.y],
                     end_mm: [end.x, end.y],
+                },
+                SketchGeometry::Ellipse {
+                    center,
+                    semi_a,
+                    semi_b,
+                    angle,
+                    trim,
+                } => Geometry::Ellipse {
+                    center_mm: [center.x, center.y],
+                    semi_a_mm: semi_a,
+                    semi_b_mm: semi_b,
+                    angle_deg: display_degrees(angle),
+                    trim_deg: trim.map(|t| t.map(display_degrees)),
                 },
                 SketchGeometry::Circle { center, radius } => Geometry::Circle {
                     center_mm: [center.x, center.y],

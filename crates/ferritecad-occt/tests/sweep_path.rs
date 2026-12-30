@@ -453,3 +453,55 @@ fn periodic_path_and_round_rail() -> Result<()> {
     b.release_all(&mut k);
     Ok(())
 }
+
+#[test]
+fn ellipse_spine_and_section_on_a_rotated_datum() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let mut section = square(0.)?;
+    section.curves.truncate(1);
+    section.curves[0].geometry = SketchGeometry::Ellipse {
+        center: Point2::new(0., 0.)?,
+        semi_a: 1.,
+        semi_b: 0.6,
+        angle: 0.3,
+        trim: None,
+    };
+    for closed in [false, true] {
+        let mut path = quarter(12.);
+        path.curves[0].geometry = SketchGeometry::Ellipse {
+            center: Point2::new(-12., 0.)?,
+            semi_a: 12.,
+            semi_b: 9.,
+            angle: 0.,
+            trim: (!closed).then_some([0., Q]),
+        };
+        let tmp = tempfile::tempdir()?;
+        let mut doc = base_with_unit(
+            &tmp.path().join("ellipse.fcad"),
+            section.clone(),
+            path,
+            Transform::from_rotation(Vec3::X, 0.7)?,
+            ferritecad_types::Unit::Inch,
+        )?;
+        doc.write_changes(&[sweep(SolidOperation::NewBody, false)])?;
+        let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+        let n = 4096;
+        let dt = Q / f64::from(n);
+        let length = (0..n)
+            .map(|i| {
+                let (s, c) = ((f64::from(i) + 0.5) * dt).sin_cos();
+                (12. * s).hypot(9. * c) * dt
+            })
+            .sum::<f64>();
+        verify(
+            &b,
+            &mut k,
+            0.6 * PI * length * if closed { 4. } else { 1. },
+            if closed { 1 } else { 3 },
+        )?;
+    }
+    Ok(())
+}

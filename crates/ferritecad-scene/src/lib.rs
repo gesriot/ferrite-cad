@@ -47,7 +47,25 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::Path;
 
-pub use drawing::{CIRCLE_SEGMENTS, sketch_drawing, sketch_drawings};
+pub use drawing::CIRCLE_SEGMENTS;
+
+pub fn sketch_drawing(
+    presentation: &SketchPresentation,
+) -> Result<ferritecad_viewport::SketchDrawing> {
+    drawing::sketch_drawing(&presentation.display_strokes())
+}
+
+pub fn sketch_drawings(
+    presentations: &[SketchPresentation],
+) -> Result<Vec<ferritecad_viewport::SketchDrawing>> {
+    if presentations
+        .iter()
+        .all(|s| s.curves().iter().all(|c| c.geometry().ellipse().is_none()))
+    {
+        return drawing::sketch_drawings(presentations);
+    }
+    presentations.iter().map(sketch_drawing).collect()
+}
 pub use export::{export_scene, export_scene_with_report, print_scene};
 use ferritecad_document::{
     Document, ImportedDefinitionRef, ObjectPayload, ObjectRecord, Sketch, SketchConstraintRule,

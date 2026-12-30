@@ -438,7 +438,14 @@ fn geometry_units(value: &mut Value, unit: &str) {
         Value::Number(_) => *value = json!({"value":value, "unit":unit}),
         Value::Object(fields) => {
             for (key, value) in fields {
-                geometry_units(value, if key.ends_with("angle") { "rad" } else { unit });
+                geometry_units(
+                    value,
+                    if key.ends_with("angle") || key == "trim" {
+                        "rad"
+                    } else {
+                        unit
+                    },
+                );
             }
         }
         _ => {}

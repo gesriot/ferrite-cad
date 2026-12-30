@@ -33,6 +33,11 @@ fn arc_point(center: Point2, radius: f64, angle: f64) -> Result<Point2> {
 
 fn point(c: &PresentedCurve, at: At) -> Result<Point2> {
     match (c.geometry(), at) {
+        (g @ G::Ellipse { .. }, s) => {
+            return g
+                .ellipse_point(s)
+                .ok_or_else(|| CadError::input("Choose a point on the ellipse."));
+        }
         (G::Point { at }, At::At) => return Ok(*at),
         (G::Line { start, .. }, At::Start) => return Ok(*start),
         (G::Line { end, .. }, At::End) => return Ok(*end),
@@ -226,6 +231,11 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
             unreachable!("resolved a model edge")
         };
         let edge = self.kernel.analytic_edge(h)?;
+        if edge.ellipse.is_some() {
+            return Err(CadError::input(
+                "Choose a line or circular arc for this axis.",
+            ));
+        }
         let [mut a, mut b] = edge.ends;
         let flip = self
             .state

@@ -32,6 +32,11 @@ struct Preview {
                            static_cast<int>(points * 2), reference.data()};
     for (const auto &rule : rules) {
       link(rule.points);
+      if (rule.kind == FC_GCS_TANGENT_ELLIPSE) {
+        const int a = rule.points[3], b = rule.circles[0];
+        adjacent[a].push_back(b);
+        adjacent[b].push_back(a);
+      }
       if (rule.kind == FC_GCS_TANGENT_LINE || rule.kind == FC_GCS_POINT_ON_CIRCLE ||
           rule.kind == FC_GCS_TANGENT_CIRCLES) {
         const int from = support.centre(rule.circles[0]);

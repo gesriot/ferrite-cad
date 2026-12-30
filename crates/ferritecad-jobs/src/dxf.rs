@@ -105,6 +105,7 @@ fn contour(
                         }
                     }
                     G::Line { start, end } => paths.segment(start, end, 0.)?,
+                    ref g @ G::Ellipse { .. } => paths.ellipse(g.ellipse().expect("ellipse"))?,
                     G::Circle { center, radius } => paths.circle(center, radius),
                     G::Arc {
                         center,
@@ -159,6 +160,16 @@ fn contour(
                     }
                     continue;
                 };
+                if let Some(ellipse) = span.ellipse {
+                    let p = local(kernel.vertex_point(span.ends[0])?)?;
+                    paths.ellipse(ellipse.project(
+                        plane,
+                        ferritecad_kernel::PlanarPoint::new(p.x, p.y)?,
+                        span.ends[0] == span.ends[1],
+                        false,
+                    )?)?;
+                    continue;
+                }
                 if let Some(circle) = span.circle
                     && span.ends[0] == span.ends[1]
                 {

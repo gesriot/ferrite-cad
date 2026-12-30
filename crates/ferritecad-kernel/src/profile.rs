@@ -242,6 +242,7 @@ pub enum SegmentGeometry {
         center: PlanarPoint,
         radius: f64,
     },
+    Ellipse(crate::Ellipse),
     Spline(Box<SplineGeometry>),
 }
 
@@ -267,7 +268,10 @@ impl SegmentGeometry {
 
     /// Whether this curve closes on itself, and so is a whole loop.
     pub fn is_closed(&self) -> bool {
-        matches!(self, Self::Circle { .. }) || matches!(self,Self::Spline(s) if s.closed)
+        matches!(
+            self,
+            Self::Circle { .. } | Self::Ellipse(crate::Ellipse { trim: None, .. })
+        ) || matches!(self,Self::Spline(s) if s.closed)
     }
 
     pub fn arc(center: PlanarPoint, radius: f64, start_angle: f64, end_angle: f64) -> Result<Self> {
@@ -287,6 +291,7 @@ impl SegmentGeometry {
 
     pub fn start(&self) -> Result<PlanarPoint> {
         match self {
+            Self::Ellipse(e) => Ok(e.point(e.trim.ok_or_else(no_endpoints)?[0])),
             Self::Line { start, .. } => Ok(*start),
             Self::Arc {
                 center,
@@ -308,6 +313,7 @@ impl SegmentGeometry {
 
     pub fn end(&self) -> Result<PlanarPoint> {
         match self {
+            Self::Ellipse(e) => Ok(e.point(e.trim.ok_or_else(no_endpoints)?[1])),
             Self::Line { end, .. } => Ok(*end),
             Self::Arc {
                 center,
@@ -346,6 +352,16 @@ impl SegmentGeometry {
                 hasher.f64(*radius).expect(VALIDATED);
                 hasher.f64(*start_angle).expect(VALIDATED);
                 hasher.f64(*end_angle).expect(VALIDATED);
+            }
+            Self::Ellipse(e) => {
+                hasher.field("ellipse").u64(e.trim.is_some() as u64);
+                e.center.feed(hasher);
+                for value in [e.a, e.b, e.angle]
+                    .into_iter()
+                    .chain(e.trim.into_iter().flatten())
+                {
+                    hasher.f64(value).expect(VALIDATED);
+                }
             }
             Self::Spline(s) => {
                 hasher
@@ -415,6 +431,11 @@ impl ProfileSegment {
             } => {
                 std::mem::swap(start_angle, end_angle);
             }
+            SegmentGeometry::Ellipse(e) => {
+                if let Some(span) = &mut e.trim {
+                    span.swap(0, 1);
+                }
+            }
             SegmentGeometry::Spline(s) => {
                 s.poles.reverse();
                 s.spans.reverse();
@@ -478,6 +499,9 @@ impl ProfileLoop {
     /// produce a loop with no corners and an unexplained gap, which is the one
     /// failure the chain constructor exists to prevent.
     pub fn closed_curve(segment: ProfileSegment) -> Result<Self> {
+        if let SegmentGeometry::Ellipse(e) = &segment.geometry {
+            e.validate()?;
+        }
         if let SegmentGeometry::Spline(s) = &segment.geometry {
             s.validate()?;
         }
@@ -509,6 +533,9 @@ impl ProfileLoop {
 
         let mut seen = std::collections::BTreeSet::new();
         for segment in &segments {
+            if let SegmentGeometry::Ellipse(e) = &segment.geometry {
+                e.validate()?;
+            }
             if let SegmentGeometry::Spline(s) = &segment.geometry {
                 s.validate()?;
             }
