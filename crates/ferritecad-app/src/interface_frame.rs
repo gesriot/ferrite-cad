@@ -142,6 +142,21 @@ pub(super) fn layout(
                     nav,
                 );
             }
+            if !view.sections.sketch.viewport.active()
+                && !view.sections.creating
+                && !view.sections.sketch.preview.whole
+                && !view.sections.sketch.sweeps.choosing_path()
+                && (preview.is_none() || view.sections.sketch.picker().is_some())
+            {
+                view.sections.sketch.other.show(
+                    ui.ctx(),
+                    input.camera(),
+                    region,
+                    snapshot,
+                    visibility,
+                    input.section.map(|v| v.plane()),
+                );
+            }
             let (shown, visible) = preview.unwrap_or((snapshot, visibility));
             answers.translation = view.sections.sketch.placement.paint(
                 ui.ctx(),

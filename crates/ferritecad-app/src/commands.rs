@@ -869,6 +869,10 @@ impl crate::App {
     /// on every frame would be paying continuously for something wanted when
     /// somebody clicks.
     pub(crate) fn choose_at(&mut self, x: f32, y: f32, context: bool) {
+        let selected = self.creates.sketch.other.take();
+        if !context && selected.is_none() && self.creates.sketch.other.consume_release() {
+            return;
+        }
         if self.creates.sketch.viewport.active() {
             return;
         }
@@ -945,7 +949,7 @@ impl crate::App {
                 return;
             };
             let target = crate::dimension::target(
-                hit,
+                self.creates.sketch.other.filter(hit),
                 draw,
                 picture.snapshot(),
                 &scene.catalogue,
@@ -962,14 +966,29 @@ impl crate::App {
         if self.creates.sketch.preview.whole {
             return;
         }
-        let (hit, draw) = match Self::sample_at(live, &self.input, x as f32, y as f32) {
-            Ok(hit) => hit,
-            // A failed pick chooses nothing and changes nothing. The model is
-            // still on screen and still correct; the click simply went
-            // unanswered.
-            Err(error) => {
-                crate::journal::report(format_args!("ferritecad: {error}"));
-                return;
+        let other = &mut self.creates.sketch.other;
+        if context {
+            let at = self.input.region().window((x as f32, y as f32));
+            other.context(egui::pos2(at.0, at.1) / live.egui.pixels_per_point());
+        }
+        let (hit, draw) = if let Some(chosen) = selected {
+            chosen
+        } else {
+            match Self::sample_at(live, &self.input, x as f32, y as f32) {
+                Ok((hit, draw)) => {
+                    let sample = other.filter(hit);
+                    if other.misses_filter(sample) {
+                        return;
+                    }
+                    (sample, draw)
+                }
+                // A failed pick chooses nothing and changes nothing. The model is
+                // still on screen and still correct; the click simply went
+                // unanswered.
+                Err(error) => {
+                    crate::journal::report(format_args!("ferritecad: {error}"));
+                    return;
+                }
             }
         };
         if !context
@@ -995,7 +1014,7 @@ impl crate::App {
         }
         if splitting {
             let model = live.feature_input.scene(&live.scene);
-            let hit = crate::hovered_at(hit);
+            let hit = hit.hovered();
             let extra = self.creates.sketch.planes.split_input(
                 egui::pos2(x as f32, y as f32),
                 hit,
@@ -1010,7 +1029,7 @@ impl crate::App {
         }
         if placing {
             let model = live.feature_input.scene(&live.scene);
-            let hit = crate::hovered_at(hit);
+            let hit = hit.hovered();
             let extra = self.creates.sketch.planes.placement_input(
                 egui::pos2(x as f32, y as f32),
                 hit,
@@ -1029,7 +1048,7 @@ impl crate::App {
             && self.creates.sketch.planes.click(
                 &live.scene,
                 live.scene.prepared.snapshot(),
-                crate::hovered_at(hit),
+                hit.hovered(),
                 egui::pos2(x as f32, y as f32),
                 self.modifiers.shift_key(),
                 self.tabs.model_navigation(self.sessions.tab()),
@@ -1176,9 +1195,7 @@ impl crate::App {
         self.tabs.model_navigation(self.sessions.tab()).picture = true;
         // The section identifies the body itself. It has no feature or
         // topology name to resolve through the normal producer lookup.
-        let body = if self.input.section.is_some()
-            && hit.face() == ferritecad_viewport::FacePickId::NOTHING
-        {
+        let body = if hit.face() == ferritecad_viewport::FacePickId::NOTHING {
             snapshot.definition(hit.definition()).and_then(|i| {
                 match live.scene.catalogue.get(i)?.item {
                     ferritecad_scene::SceneItem::Body(id) => Some((id, None, None)),
