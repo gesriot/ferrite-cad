@@ -54,9 +54,10 @@ a path and click **Read file**. Check **Reader notes** for any findings.
    diameter and direction, choose **Through all** and click **Apply**.
 3. When the supplier sends a revision, expand the STEP entry and choose
    **Replace source…**. Read the new file and check the preview. If a fillet
-   or chamfer has lost an edge, choose a replacement under **Lost references**.
-   The coordinates refer to the revised input of that operation. Review the
-   new result before applying. An unresolved reference can stop the edit.
+   or chamfer has lost an edge, select its row under **Lost references**.
+   Click an edge on the revised part or search the list by coordinates.
+   Check the new result before applying. An unresolved reference can stop
+   the edit.
 
 Each **Apply** makes one Undo step. A source revision and its replacement
 edges go together. **Cancel** keeps the previous source. Use
@@ -66,7 +67,8 @@ edges go together. **Cancel** keeps the previous source. Use
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
 the parameter table from the top row. Open **Profiles** for Loft, Sweep
-and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md), and [Split](split-bodies.md).
+and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md),
+[Split](split-bodies.md) and [Delete and move faces](direct-edits.md).
 Hover over a disabled button to see what it needs. Press it to read the same
 reason in the status strip.
 
@@ -137,25 +139,26 @@ Change a value and pause briefly. During **Calculating preview…** the window
 keeps the last successful preview on screen, or the original model if this
 is the first change. **Preview shown** means the picture matches the form.
 
-Keep **Preview** on while choosing edges for Fillet or Chamfer and faces for
-Shell or Draft. Click an edge or face to add it. Click it again to remove it,
-even if the preview has rounded the edge or opened the face. The blue marks
-show your list on the original body. Point to a row to highlight its geometry
-in amber, or point to the geometry to find its row. You can also use **Remove
-edge** or **Remove face**.
+Keep **Preview** on while choosing edges for Fillet or Chamfer and faces
+for Shell, Draft, Delete faces or Move faces. Click an edge or face to add
+it. Click it again to remove it, even if the preview has rounded the edge
+or opened the face. The blue marks show your list on the original body.
+Point to a row to highlight its geometry in amber, or point to the geometry
+to find its row. You can also use **Remove edge** or **Remove face**.
 
 To choose with the keyboard, press Tab until the picking instruction shows
 a counter. Use Left and Right to browse the original geometry and Enter or
 Space to choose. For a list, choosing the same item again removes it. For a
 start vertex or pattern axis, choosing another item replaces the previous one.
 
-When editing Shell, Draft, Fillet or Pattern, wait for the body just before
-that operation. You can still edit the fields while it loads. Later features
-are hidden in the form. Clear **Preview** to see the input body, or leave it
-on to see the changed operation. Pick on the original edges, vertices and
-faces in either view. If the input cannot be built, use the list controls
-to remove references. **Apply** rebuilds the complete history. **Cancel**
-restores the previous view. Neither changes the rollback position.
+When editing Shell, Draft, Delete faces, Move faces, Fillet or Pattern,
+wait for the body just before that operation. You can still edit the fields
+while it loads. Later features are hidden in the form. Clear **Preview** to
+see the input body, or leave it on to see the changed operation. Pick on
+the original edges, vertices and faces in either view. If the input cannot
+be built, use the list controls to remove references. **Apply** rebuilds
+the complete history. **Cancel** restores the previous view. Neither
+changes the rollback position.
 
 Only the original body supplies names. To see it without the preview, clear
 **Preview**. Apply a change first if you want to pick a newly created edge.
@@ -325,7 +328,8 @@ the definition. A unique producer selects its tree row and expands its ancestors
 An absent or ambiguous producer leaves the tree selection alone and explains why.
 Imported entities use their stored import object. Right-click a picked entity for
 the commands of its tree row. A named edge also offers **Fillet…** and **Chamfer…**.
-A named face offers **Shell…**, [**Draft…**](draft.md) and, on a planar face,
+A named face offers **Shell…**, [**Draft…**](draft.md),
+[**Delete faces…** and **Move faces…**](direct-edits.md) and, on a planar face,
 [**New sketch…**](datum-planes.md). These open the same forms with the same
 selection as the top buttons. Click elsewhere or press Escape to dismiss.
 

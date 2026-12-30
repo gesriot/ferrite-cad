@@ -268,6 +268,8 @@ nearby edge or face. Lost or ambiguous consumed names identify their consumers.
 
 ### Delete faces
 
+For the window workflow, see [Delete and move faces](direct-edits.md).
+
 Use `add_feature` on a Body with a `delete_faces` feature. Supply 1 to 1000
 distinct entries in `faces` using the [same references as Draft](draft.md#choose-faces).
 For a [STEP part](step-bodies.md), first make the occurrence a Body. Pick
