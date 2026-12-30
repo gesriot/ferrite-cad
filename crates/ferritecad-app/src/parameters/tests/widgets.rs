@@ -177,11 +177,13 @@ pub(super) fn text(output: &egui::FullOutput) -> Vec<String> {
 }
 
 pub(super) fn form_text(output: &egui::FullOutput) -> Vec<String> {
-    text(output)
-        .into_iter()
-        .skip_while(|label| label != "Parameters")
-        .skip(1)
-        .collect()
+    // The command caption precedes the tree. Only count the editor's rows.
+    let mut labels = text(output);
+    let heading = labels
+        .iter()
+        .rposition(|label| label == "Parameters")
+        .expect("form heading");
+    labels.split_off(heading + 1)
 }
 
 pub(super) fn values_text(output: &egui::FullOutput) -> Vec<String> {
