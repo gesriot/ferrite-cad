@@ -716,7 +716,7 @@ impl SketchSegmentRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum SketchTangency {
-    /// A line and a circular curve, or two circular curves.
+    /// A line and a circular or elliptical curve, or two circular curves.
     Curves {
         curve_a: StableEntityId,
         curve_b: StableEntityId,
@@ -1295,8 +1295,18 @@ impl Sketch {
                     }
                 };
                 if !valid {
+                    if let SketchTangency::Curves { curve_a, curve_b } = tangent
+                        && [curve_a, curve_b].iter().any(|id| {
+                            matches!(geometry_of.get(id), Some(SketchGeometry::Ellipse { .. }))
+                        })
+                    {
+                        return Err(CadError::input(format!(
+                            "{}. For tangency with an ellipse, select a straight line.",
+                            label()
+                        )));
+                    }
                     return Err(CadError::input(format!(
-                        "{}. For tangency, select a line and an ellipse or circular curve, two circular curves, \
+                        "{}. For tangency, select a line and a circular curve, two circular curves, \
                          or the ends of two different curves",
                         label()
                     )));

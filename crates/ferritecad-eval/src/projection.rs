@@ -92,7 +92,7 @@ impl RebuildResult {
         }
         let edge = kernel.analytic_edge(*handle).map_err(|error| {
             if error.kind() == ferritecad_types::ErrorKind::Input {
-                fail("only straight, circular and elliptical edges can be projected")
+                fail("a spline or other non-circular curved edge is unsupported")
             } else {
                 error
             }
