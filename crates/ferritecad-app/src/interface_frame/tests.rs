@@ -266,6 +266,7 @@ impl WindowFrame {
                     scene,
                 },
                 Viewport {
+                    drawing: None,
                     size,
                     input: &mut w.input,
                     ready: &mut self.viewport_ready,

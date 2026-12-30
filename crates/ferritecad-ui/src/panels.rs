@@ -66,6 +66,7 @@ pub struct Chosen {
     pub export: bool,
     /// Request an exact STEP file of the accepted model.
     pub export_step: bool,
+    pub drawing: bool,
     /// The user has stopped waiting for the document being read.
     pub cancel: bool,
     /// The user has stopped waiting for the export being written.
@@ -1414,6 +1415,10 @@ pub fn toolbar_actions(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
         {
             chosen.stl = crate::StlChoice::Begin;
         }
+        chosen.drawing = ui
+            .add_enabled(activity.can_export, egui::Button::new("Drawing…"))
+            .on_hover_text("Preview and export drawing views as SVG")
+            .clicked();
         ui.separator();
 
         // Offered only when there is something to show, and disabled rather

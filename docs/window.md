@@ -34,6 +34,25 @@ formula such as `wall / 2`. Use explicit units on lengths inside formulas,
 as in `wall + 1 mm`. A number used as a multiplier has no unit.
 See [expressions and parameters](expressions.md).
 
+## Export a drawing
+
+1. Choose **Drawing…** on the toolbar. The sheet uses the accepted model,
+   including unsaved changes. Camera position and temporary visibility have
+   no effect. Keep **All** or select bodies and STEP imports from the list.
+2. Choose views and a landscape sheet from A4 to A2. Set **Scale** to
+   `1:2` for half size or `2:1` for double size. Turn off **Hidden edges**
+   to remove dashed lines or **Tangent edges** to remove blend boundaries.
+3. Choose **Preview**. The top view sits above the front view. Long and
+   short dashes mark cylinder axes. If the views do not fit, reduce the
+   scale, select fewer views or choose a larger sheet. If STEP geometry
+   is missing, hover over the warning for the list of missing parts.
+4. Choose **Save SVG…** to write the sheet you previewed. After changing
+   a setting, choose **Preview** again before saving. **Stop calculation**
+   keeps the settings. **Cancel** closes the drawing without writing a file.
+
+Print at 100% to keep the specified scale. See the [drawing command](cli.md#export-a-drawing)
+for the same options on the command line.
+
 ## Import a STEP part
 
 Choose **Import STEP…** above Model. With a document open, choose **Current model**
@@ -397,7 +416,7 @@ The window checks the portal descriptors in XDG_DATA_DIRS (by default
 `/usr/local/share:/usr/share`) and looks for an executable `zenity` in PATH.
 If neither is installed, the window explains the missing chooser and opens
 a path field with the suggested directory and filename. This works for Open,
-Save As (including the first Save), STEP, FBX and STL.
+Save As (including the first Save), STEP, FBX, STL and SVG.
 
 An installed chooser can return no file after cancellation or a startup
 failure. No operation starts. Click **Type a path…** in the status strip to

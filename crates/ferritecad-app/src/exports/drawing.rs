@@ -1,0 +1,466 @@
+// SPDX-License-Identifier: MIT
+//! A sheet is calculated once, off the event loop. The file chooser carries
+//! that sheet and its source together, even across a replace question.
+mod preview;
+use super::*;
+use crate::{App, AppEvent, SceneItem, dialogs};
+use ferritecad_jobs::drawing::{self, Drawing, Options, Paper, View};
+use ferritecad_types::{CadError, ObjectId};
+use std::time::Duration;
+use winit::event_loop::EventLoopProxy;
+
+#[derive(Clone, Debug)]
+struct Source {
+    document: PathBuf,
+    alias: PathBuf,
+    lease: Option<Arc<Snapshot>>,
+}
+#[derive(Clone, Debug)]
+pub(crate) struct Intent {
+    source: Source,
+    sheet: Arc<Drawing>,
+}
+struct Work {
+    cancel: CancelToken,
+    worker: JoinHandle<Result<(Drawing, egui::ColorImage)>>,
+}
+impl Drop for Form {
+    fn drop(&mut self) {
+        if let Some(work) = self.work.take() {
+            work.cancel.cancel();
+            let _ = work.worker.join();
+        }
+    }
+}
+
+pub(crate) struct Form {
+    source: Source,
+    bodies: Vec<(ObjectId, String)>,
+    options: Options,
+    scale: String,
+    work: Option<Work>,
+    ready: Option<(Arc<Drawing>, egui::TextureHandle)>,
+    message: String,
+    save: bool,
+    close: bool,
+}
+
+impl Form {
+    fn new(source: Source, bodies: Vec<(ObjectId, String)>) -> Self {
+        Self {
+            source,
+            bodies,
+            options: Options::default(),
+            scale: "1:1".into(),
+            work: None,
+            ready: None,
+            message: String::new(),
+            save: false,
+            close: false,
+        }
+    }
+
+    fn start(&mut self) {
+        self.invalidate();
+        if self.work.is_some() {
+            return;
+        }
+        let scale = match drawing::scale(&self.scale) {
+            Ok(scale) => scale,
+            Err(error) => {
+                self.message = error.to_string();
+                return;
+            }
+        };
+        if self.options.views.is_empty() {
+            self.message = "Choose at least one view.".into();
+            return;
+        }
+        self.options.scale = scale;
+        let options = self.options.clone();
+        let source = self.source.clone();
+        let context = OperationContext::default();
+        self.work = Some(Work {
+            cancel: context.cancel().clone(),
+            worker: std::thread::spawn(move || {
+                let sheet =
+                    drawing::prepare(&source.document, &options, OcctKernel::new, &context)?;
+                let image = preview::image(&sheet, &context)?;
+                Ok((sheet, image))
+            }),
+        });
+    }
+
+    fn invalidate(&mut self) {
+        self.ready = None;
+        self.save = false;
+        self.message.clear();
+        if let Some(work) = &self.work {
+            work.cancel.cancel();
+        }
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        let Some(work) = &self.work else {
+            return;
+        };
+        if !work.worker.is_finished() {
+            ctx.request_repaint_after(Duration::from_millis(40));
+            return;
+        }
+        let Some(work) = self.work.take() else {
+            return;
+        };
+        let result = work.worker.join();
+        if work.cancel.is_cancelled() {
+            return;
+        }
+        match result {
+            Ok(Ok((sheet, image))) => {
+                self.ready = Some((
+                    Arc::new(sheet),
+                    ctx.load_texture("drawing", image, egui::TextureOptions::LINEAR),
+                ));
+            }
+            Ok(Err(error)) => self.message = error.to_string(),
+            Err(_) => self.message = "Could not calculate the drawing.".into(),
+        }
+    }
+
+    fn controls(&mut self, ui: &mut egui::Ui) {
+        let before = self.options.clone();
+        ui.strong("Bodies and STEP imports");
+        let selected = &mut self.options.bodies;
+        let selection = if selected.is_empty() {
+            "All".to_owned()
+        } else {
+            format!("{} selected", selected.len())
+        };
+        ui.add_enabled_ui(!self.bodies.is_empty(), |ui| {
+            egui::ComboBox::from_id_salt("drawing bodies")
+                .selected_text(selection)
+                .width(180.)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(selected.is_empty(), "All").clicked() {
+                        selected.clear();
+                    }
+                    for (id, name) in &self.bodies {
+                        let mut checked = selected.contains(id);
+                        if ui.checkbox(&mut checked, name).changed() {
+                            if checked {
+                                selected.insert(*id);
+                            } else {
+                                selected.remove(id);
+                            }
+                        }
+                    }
+                });
+        });
+        ui.separator();
+        ui.strong("Views");
+        for (view, name) in [
+            (View::Front, "Front"),
+            (View::Top, "Top"),
+            (View::Right, "Right"),
+            (View::Isometric, "Isometric"),
+        ] {
+            let mut selected = self.options.views.contains(&view);
+            if ui.checkbox(&mut selected, name).changed() {
+                if selected {
+                    self.options.views.insert(view);
+                } else {
+                    self.options.views.remove(&view);
+                }
+            }
+        }
+        ui.separator();
+        ui.strong("Sheet");
+        ui.horizontal(|ui| {
+            for (paper, title) in [(Paper::A4, "A4"), (Paper::A3, "A3"), (Paper::A2, "A2")] {
+                ui.selectable_value(&mut self.options.paper, paper, title);
+            }
+        });
+        let changed = ui
+            .horizontal(|ui| {
+                ui.label("Scale");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.scale)
+                        .desired_width(95.)
+                        .hint_text("1:2"),
+                )
+                .changed()
+            })
+            .inner;
+        ui.checkbox(&mut self.options.hidden, "Hidden edges");
+        ui.checkbox(&mut self.options.smooth, "Tangent edges");
+        if changed || self.options != before {
+            self.invalidate();
+        }
+        ui.add_space(8.);
+        if let Some(work) = &self.work {
+            if ui
+                .add_enabled(
+                    !work.cancel.is_cancelled(),
+                    egui::Button::new("Stop calculation"),
+                )
+                .clicked()
+            {
+                work.cancel.cancel();
+            }
+        } else if ui.button("Preview").clicked() {
+            self.start();
+            ui.ctx().request_repaint();
+        }
+    }
+
+    pub(crate) fn show(&mut self, ctx: &egui::Context) {
+        self.poll(ctx);
+        let width = (ctx.content_rect().width() - 60.).clamp(470., 880.);
+        let modal = egui::Modal::new(egui::Id::new("drawing-sheet")).show(ctx, |ui| {
+            ui.set_width(width);
+            ui.heading("Drawing views");
+            ui.separator();
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(192.);
+                    self.controls(ui);
+                });
+                let size = egui::vec2(width - 210., (width - 210.) / std::f32::consts::SQRT_2);
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let painter = ui.painter();
+                painter.rect_filled(rect, 0., egui::Color32::WHITE);
+                if let Some((sheet, texture)) = &self.ready {
+                    preview::paint(painter, rect, sheet, texture);
+                } else {
+                    let text = match &self.work {
+                        Some(w) if w.cancel.is_cancelled() => "Stopping…",
+                        Some(_) => "Calculating drawing…",
+                        None => "Choose Preview to see the sheet.",
+                    };
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        text,
+                        egui::FontId::proportional(14.),
+                        egui::Color32::DARK_GRAY,
+                    );
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(self.ready.is_some(), egui::Button::new("Save SVG…"))
+                    .clicked()
+                {
+                    self.save = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    self.close = true;
+                }
+                if let Some((sheet, _)) = &self.ready {
+                    ui.label(format!(
+                        "{} × {} mm   ·   {}",
+                        sheet.size[0], sheet.size[1], self.scale
+                    ));
+                    if !sheet.omissions.is_empty() {
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            format!(
+                                "Incomplete drawing – {} missing STEP definitions",
+                                sheet.omissions.len()
+                            ),
+                        )
+                        .on_hover_text(
+                            sheet
+                                .omissions
+                                .iter()
+                                .map(|(_, key, name)| format!("{name} ({key})"))
+                                .collect::<Vec<_>>()
+                                .join("\n"),
+                        );
+                    }
+                } else if !self.message.is_empty() {
+                    ui.colored_label(ui.visuals().error_fg_color, &self.message);
+                }
+            });
+        });
+        if modal.should_close() {
+            self.close = true;
+        }
+        if self.close {
+            self.invalidate();
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn begin_drawing(&mut self) {
+        let Some(live) = &self.live else {
+            return;
+        };
+        let Some(shown) = &live.scene.document else {
+            return;
+        };
+        let lease = self.sessions.export_source();
+        let source = Source {
+            document: lease
+                .as_ref()
+                .map_or_else(|| shown.clone(), |s| s.path().to_owned()),
+            alias: self.sessions.suggestion().unwrap_or_else(|| shown.clone()),
+            lease,
+        };
+        let mut bodies = Vec::new();
+        if let Some(facts) = &live.scene.edit_source {
+            use ferritecad_document::ObjectPayload;
+            let mut native = std::collections::HashSet::new();
+            let mut imports = std::collections::HashSet::new();
+            for entry in &live.scene.catalogue {
+                match &entry.item {
+                    SceneItem::Body(id) => {
+                        native.insert(*id);
+                    }
+                    SceneItem::Imported(r) => {
+                        imports.insert(r.source());
+                    }
+                }
+            }
+            for object in &facts.objects {
+                let available = match &object.payload {
+                    ObjectPayload::Body(_) => native.contains(&object.id),
+                    ObjectPayload::ImportedStep(step) => imports.contains(&step.source),
+                    _ => false,
+                };
+                if available {
+                    bodies.push((object.id, facts.object_name(object.id).to_owned()));
+                }
+            }
+        } else {
+            for body in crate::stl_bodies(&live.scene) {
+                bodies.push((body.id, body.label()));
+            }
+        }
+        self.drawing = Some(Form::new(source, bodies));
+        self.input.request_redraw();
+    }
+
+    pub(crate) fn drawing_frame(&mut self) -> bool {
+        let Some(form) = &mut self.drawing else {
+            return false;
+        };
+        if form.close && form.work.is_none() {
+            self.drawing = None;
+            self.input.request_redraw();
+        } else if form.save
+            && let Some((sheet, _)) = &form.ready
+        {
+            let intent = Intent {
+                sheet: sheet.clone(),
+                source: form.source.clone(),
+            };
+            let alias = intent.source.alias.with_extension("svg");
+            let name = alias.file_name().map(|s| s.to_string_lossy().into_owned());
+            self.drawing = None;
+            self.ask_file(
+                dialogs::Task::Drawing(intent),
+                alias.parent().unwrap_or(Path::new(".")),
+                name,
+            );
+            self.input.request_redraw();
+        }
+        true
+    }
+
+    pub(crate) fn write_drawing(&mut self, intent: Intent, path: PathBuf) {
+        if intent
+            .source
+            .lease
+            .as_ref()
+            .is_some_and(|s| inside_working_copy(s, &path))
+        {
+            refuse_working_folder(&mut self.exports, &mut self.input, &path);
+            return;
+        }
+        begin_export_for(
+            &mut self.exports,
+            &mut self.input,
+            Some(intent.source.protected_path()),
+            Some(path),
+            SAME,
+            spawner(intent.clone(), self.proxy.clone()),
+        );
+        if self.exports.pending.is_some() {
+            self.exports.pending_drawing = Some(intent);
+        }
+    }
+
+    pub(crate) fn confirm_drawing(&mut self, choice: ReplaceChoice) -> bool {
+        let Some(intent) = self.exports.pending_drawing.clone() else {
+            return false;
+        };
+        confirm_export_for(
+            &mut self.exports,
+            &mut self.input,
+            Some(intent.source.protected_path()),
+            choice,
+            SAME,
+            spawner(intent.clone(), self.proxy.clone()),
+        );
+        true
+    }
+}
+
+const SAME: &str = "The document cannot also be the SVG output.";
+
+impl Source {
+    fn protected_path(&self) -> &Path {
+        if self.alias.exists() {
+            &self.alias
+        } else {
+            &self.document
+        }
+    }
+}
+
+impl Intent {
+    fn publish(
+        &self,
+        path: &Path,
+        replace: bool,
+        context: &OperationContext,
+    ) -> Result<ExportStatus> {
+        if path == self.source.alias || is_same_entry(self.source.protected_path(), path)? {
+            return Err(CadError::input(SAME));
+        }
+        let bytes = self
+            .sheet
+            .publish(&self.source.document, path, existing(replace), context)?;
+        Ok(ExportStatus::WroteDrawing {
+            destination: display(path),
+            views: self.sheet.views.len(),
+            bytes,
+            missing: self.sheet.omissions.len(),
+        })
+    }
+}
+
+fn spawner(
+    intent: Intent,
+    proxy: EventLoopProxy<AppEvent>,
+) -> impl FnOnce(&Path, bool, ExportGeneration, &CancelToken) -> JoinHandle<()> {
+    move |path, replace, generation, cancel| {
+        let path = path.to_owned();
+        let context = OperationContext::default().with_cancel(cancel.clone());
+        spawn_export(
+            move || intent.publish(&path, replace, &context),
+            move |result| {
+                let _ = proxy.send_event(AppEvent::DrawingExported {
+                    generation,
+                    result: Box::new(result),
+                });
+            },
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;

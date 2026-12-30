@@ -225,7 +225,7 @@ fn width_range(
 /// Lays the whole interface out and draws it, and returns what was asked for.
 #[cfg(test)]
 pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
-    compose_view(ui, view, &mut None, None)
+    compose_view(ui, view, &mut None, None, None)
 }
 
 pub(crate) fn compose_view(
@@ -233,9 +233,11 @@ pub(crate) fn compose_view(
     view: &mut View<'_>,
     section: &mut Option<ferritecad_ui::SectionView>,
     display: Option<crate::section::Display<'_>>,
+    drawing: Option<&mut crate::exports::drawing::Form>,
 ) -> Answers {
     let mut answers = Answers::default();
-    let modal = view.sections.closing_form
+    let modal = drawing.is_some()
+        || view.sections.closing_form
         || view.sections.model_confirmation.is_some()
         || view
             .sections
@@ -396,6 +398,9 @@ pub(crate) fn compose_view(
     answers.central = ui.available_rect_before_wrap();
     ui.ctx()
         .data_mut(|data| data.insert_temp(central_id(), answers.central));
+    if let Some(form) = drawing {
+        form.show(ui.ctx());
+    }
     if let Some(entry) = view.sections.path_entry.as_deref_mut() {
         entry.show(ui.ctx(), view.sections.dialog_failure);
     }

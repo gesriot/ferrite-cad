@@ -71,6 +71,7 @@ pub(super) fn prepare<P, R>(
 
 /// The viewport state used by layout to place the model and the sketch overlay.
 pub(super) struct Viewport<'a> {
+    pub drawing: Option<&'a mut exports::drawing::Form>,
     pub size: (u32, u32),
     pub input: &'a mut ViewportInput,
     pub ready: &'a mut bool,
@@ -86,6 +87,7 @@ pub(super) fn layout(
     viewport: Viewport<'_>,
 ) -> (egui::FullOutput, workspace::Answers, Result<()>) {
     let Viewport {
+        mut drawing,
         size: surface_size,
         input,
         ready: viewport_ready,
@@ -107,6 +109,7 @@ pub(super) fn layout(
             &mut view,
             &mut input.section,
             Some(preview.unwrap_or((snapshot, visibility))),
+            drawing.as_deref_mut(),
         );
         let region =
             workspace::region_of(answers.central, ui.ctx().pixels_per_point(), surface_size);
