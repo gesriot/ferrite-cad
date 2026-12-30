@@ -592,6 +592,7 @@ impl Canvas {
         picked: &[Reference],
     ) -> Option<(Reference, &'a Pick)> {
         let mut best = 7.;
+        let mut depth = f64::NEG_INFINITY;
         let mut found = None;
         for (&key, p) in &sheet.picks {
             if picked.first().is_some_and(|s| s.0 != key.0 || *s == key) {
@@ -622,9 +623,10 @@ impl Canvas {
                 let u = ((pos - a).dot(v) / v.length_sq()).clamp(0., 1.);
                 distance = distance.min(pos.distance(a + v * u));
             }
-            if distance < best {
+            if distance < best - 1e-4 || ((distance - best).abs() <= 1e-4 && p.depth > depth) {
                 found = Some((key, p));
                 best = distance;
+                depth = p.depth;
             }
         }
         found

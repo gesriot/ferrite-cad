@@ -46,14 +46,7 @@ impl Lesson {
     }
 
     fn undo_sheet(&mut self) {
-        let w = &mut self.frame.window;
-        let (address, path) = w.sessions.begin_move(true).expect("undo");
-        let (tx, rx) = mpsc::channel();
-        w.sessions
-            .draw_staged(address, move |result| tx.send(result).expect("undo sender"));
-        let scene = rx.recv().expect("undo reply").expect("scene");
-        self.frame.snapshot = install(w, &path, scene, sessions::Bind::Staged);
-        assert!(w.sessions.finish_scene(address, Ok(())));
+        self.click(self.rect("Undo"));
         self.sheet_ready();
     }
 }
@@ -96,28 +89,49 @@ fn drawing_tab_places_drags_deletes_undoes_and_tracks_model_changes() {
     assert_eq!(lesson.plan().dimensions.len(), 1);
     assert_eq!(lesson.plan().dimensions[0].kind, DimensionKind::Length);
     let at = lesson.rect("60").center();
-    let end = lesson.paper(x + 8., y - 36.);
+    let end = at + (lesson.paper(8., -4.) - lesson.paper(0., 0.));
     lesson.send(vec![Event::PointerMoved(at)]);
     lesson.send(vec![button(at, true)]);
     lesson.send(vec![Event::PointerMoved(end)]);
     lesson.send(vec![button(end, false)]);
     lesson.sheet_ready();
     assert!((lesson.plan().dimensions[0].at[0] - x - 8.).abs() < 0.1);
+    assert!((lesson.plan().dimensions[0].at[1] - y + 36.).abs() < 0.1);
     lesson.click(lesson.rect("60"));
     lesson.click(lesson.rect("Delete"));
     lesson.sheet_ready();
     assert!(lesson.plan().dimensions.is_empty());
     lesson.undo_sheet();
     assert_eq!(lesson.plan().dimensions.len(), 1);
+    lesson.click(lesson.rect("Redo"));
+    lesson.sheet_ready();
+    assert!(lesson.plan().dimensions.is_empty());
+    lesson.undo_sheet();
     lesson.click(lesson.rect("Distance"));
     lesson.mark(x - 30., y);
     lesson.mark(x + 30., y);
     lesson.mark(x, y + 30.);
     lesson.sheet_ready();
     assert_eq!(lesson.plan().dimensions[1].kind, DimensionKind::Distance);
+    assert_eq!(
+        lesson.visible().iter().filter(|(s, _)| *s == "60").count(),
+        2
+    );
     lesson.click(lesson.rect("Auto"));
     lesson.sheet_ready();
     assert_eq!(lesson.plan().dimensions.len(), 5);
+    for _ in 0..4 {
+        lesson.undo_sheet();
+    }
+    assert!(lesson.plan().dimensions.is_empty());
+    lesson.click(lesson.rect("Auto"));
+    lesson.sheet_ready();
+    assert_eq!(lesson.plan().dimensions.len(), 3);
+    lesson.rect("60");
+    if std::env::var_os("FCAD_DRAWING_EVIDENCE").is_some() {
+        lesson.capture("drawing-original");
+        lesson.settle();
+    }
     lesson.click(lesson.rect("3D model"));
     lesson.settle();
     lesson.frame.change_height(base, 18.);
@@ -125,6 +139,7 @@ fn drawing_tab_places_drags_deletes_undoes_and_tracks_model_changes() {
     lesson.click(lesson.rect("Sheet 1"));
     lesson.sheet_ready();
     lesson.rect("18");
+    lesson.rect("60");
     lesson.rect("1 changed");
     if std::env::var_os("FCAD_DRAWING_EVIDENCE").is_some() {
         lesson.capture("drawing-rebuilt");

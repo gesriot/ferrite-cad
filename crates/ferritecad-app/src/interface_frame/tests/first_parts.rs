@@ -101,6 +101,19 @@ impl Lesson {
         let w = &mut self.frame.window;
         let c = answers.chosen;
         assert_eq!(c.tool_refusal, None);
+        if c.undo_document || c.redo_document {
+            let (address, path) = w
+                .sessions
+                .begin_move(c.undo_document)
+                .expect("history entry");
+            let (tx, rx) = mpsc::channel();
+            w.sessions.draw_staged(address, move |result| {
+                tx.send(result).expect("history sender")
+            });
+            let scene = rx.recv().expect("history reply").expect("scene");
+            self.frame.snapshot = install(w, &path, scene, sessions::Bind::Staged);
+            assert!(w.sessions.finish_scene(address, Ok(())));
+        }
         if c.new_document {
             assert!(open_new(
                 &mut w.tabs,
