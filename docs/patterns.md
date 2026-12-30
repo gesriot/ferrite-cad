@@ -6,7 +6,7 @@ reflect a boss. To mirror a complete half of a part, use the whole Body as
 the source. Each pattern occupies one step in the Body's history.
 
 Select a solid Body, its geometry or a feature in its history. Choose **Pattern…**
-or **Mirror…** in the top bar. Select a feature in Model and choose
+or **Mirror…** on the **Model** tab. Select a feature in Model and choose
 **Add selected feature**. Repeat in the order to apply the tools. Use
 **Remove feature** beside a source to remove it, or choose **Whole body**
 to copy the preceding result instead.

@@ -1,7 +1,7 @@
 # Sketch a profile
 
 Click a labelled plane in an empty document. You can also choose **Sketch**
-from the top bar, then click a base plane or a flat face. With a datum plane
+on the **Model** tab, then click a base plane or a flat face. With a datum plane
 or flat face already selected, **New sketch…** uses that support directly.
 While the draft is empty, choose a
 [plane and signed offset](datum-planes.md) in the displayed unit. **Finish** creates

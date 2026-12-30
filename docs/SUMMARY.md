@@ -2,6 +2,10 @@
 
 [Overview](../README.md)
 
+- [First parts](first-parts/)
+  - [Box with a slip-on lid](first-parts/box.md)
+  - [Bracket with a rib and screw holes](first-parts/bracket.md)
+  - [Shaft with a slot and thread](first-parts/shaft.md)
 - [Command-line reference](cli.md)
 - [CLI JSON v1](cli-json-v1.md)
 - [Import and export](import-export.md)
@@ -94,6 +98,7 @@
   - [52. Reference dimensions](decisions/0052-reference-dimensions.md)
   - [53. Drawing views on a sheet](decisions/0053-drawing-views.md)
   - [54. Ribs and bosses from open sketches](decisions/0054-ribs-and-bosses.md)
+  - [55. Metric threads on a cylindrical wall](decisions/0055-threads.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)

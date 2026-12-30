@@ -2,6 +2,8 @@
 #![allow(clippy::panic)]
 use std::cell::Cell;
 
+mod first_parts;
+
 #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
 pub(crate) mod stress;
 
@@ -135,7 +137,7 @@ impl WindowFrame {
             .sessions
             .finish_apply(address, rx.recv().expect("edit reply"));
         let sessions::Edited::Show(path) = answer else {
-            panic!("height edit: {answer:?} {}", w.sessions.status);
+            panic!("window edit: {answer:?} {}", w.sessions.status);
         };
         let (tx, rx) = mpsc::channel();
         w.sessions.draw_staged(address, move |result| {
@@ -154,6 +156,140 @@ impl WindowFrame {
             w.scene.edit_source.as_ref().expect("shown facts").version,
             current
         );
+    }
+
+    fn compose(
+        &mut self,
+        events: Vec<egui::Event>,
+        size: (u32, u32),
+        scale: f32,
+        exports: &mut exports::Exports,
+    ) -> (egui::FullOutput, workspace::Answers, Duration, Duration) {
+        let w = &mut self.window;
+        let tab = w.sessions.tab();
+        let available = commands::availability(
+            &w.creates,
+            &w.sessions,
+            &w.tabs,
+            &Loads::default(),
+            exports,
+            &w.input,
+            false,
+        );
+        let tab_rows = w.tabs.labels(&w.sessions);
+        let labels: Vec<_> = tab_rows
+            .iter()
+            .map(|(tab, name, dirty, active)| ferritecad_ui::TabLabel {
+                description: "",
+                key: tab.key(),
+                name,
+                dirty: *dirty,
+                active: *active,
+            })
+            .collect();
+        let dirty = w.sessions.dirty();
+        // The panel is laid out before a click can open or finish a chooser.
+        let operation = w.creates.sketch.operation_open();
+        let settled = can_begin_new(&w.creates, &Loads::default(), exports) && !w.sessions.busy();
+        let activity = Activity {
+            line: "Ready",
+            can_open: true,
+            dirty,
+            can_create_document: can_leave_tab(
+                &w.creates,
+                &Loads::default(),
+                exports,
+                &w.sessions,
+                &w.input,
+            ),
+            can_save: settled && w.sessions.can_save(),
+            can_save_as: settled && w.sessions.can_save_as(),
+            can_undo_document: settled && !operation && w.sessions.can_undo(),
+            can_redo_document: settled && !operation && w.sessions.can_redo(),
+            can_export: can_export(&w.scene) && settled,
+            can_export_stl: can_export_stl(&w.scene) && settled && !exports.configuring_stl(),
+            can_frame_scene: w.scene.visibility.bounds(&self.snapshot).is_some(),
+            orthographic: w.input.projection() == Projection::Orthographic,
+            document_line: &w.sessions.status,
+            ..Default::default()
+        };
+        let (form, sketch) = w.creates.forms();
+        let sections = Sections {
+            recent: &[],
+            path_entry: None,
+            dialog_failure: None,
+            sketch,
+            creating: false,
+            stl_form: exports.presentation().1,
+            can_edit: true,
+            document_outcome: w.sessions.outcome(),
+            export: None,
+            replacing: None,
+            form,
+            open_over_new: None,
+            closing_form: false,
+            close_form: None,
+            quit_new: None,
+            created: None,
+            reopen: Default::default(),
+            recovery: Default::default(),
+            checkpoints: None,
+            tabs: ferritecad_ui::TabStrip {
+                tabs: &labels,
+                available: Ok(()),
+            },
+            forms_scope: tab.key(),
+            model: w
+                .sessions
+                .has_session()
+                .then(|| (tab.key(), w.tabs.model_navigation(tab))),
+            model_available: available,
+            model_confirmation: None,
+            model_menu: &mut None,
+        };
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(size.0 as f32 / scale, size.1 as f32 / scale),
+            )),
+            time: Some(self.frame_number as f64 / 60.),
+            events,
+            ..Default::default()
+        };
+        raw.viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .expect("root viewport")
+            .native_pixels_per_point = Some(scale);
+        self.frame_number += 1;
+        let ctx = &self.ctx;
+        let snapshot = &self.snapshot;
+        ROWS.set(0);
+        let start = Instant::now();
+        prepare(&w.scene, snapshot, |scene| {
+            let prep = start.elapsed();
+            let begin = Instant::now();
+            let (output, answers, placement) = layout(
+                ctx,
+                raw,
+                workspace::View {
+                    activity,
+                    sections,
+                    scene,
+                },
+                Viewport {
+                    hovered: w.scene.hovered,
+                    drawing: None,
+                    size,
+                    input: &mut w.input,
+                    ready: &mut self.viewport_ready,
+                    visibility: &w.scene.visibility,
+                    snapshot,
+                    preview: None,
+                },
+            );
+            placement.expect("layout");
+            (output, answers, prep, begin.elapsed())
+        })
     }
 
     fn frame(&mut self, events: Vec<egui::Event>, locate: Option<&str>) -> Sample {
@@ -181,109 +317,13 @@ impl WindowFrame {
             .expect("synchronise sketch drawing");
             w.creates.sketch.viewport.look(&mut w.input);
         }
-        let tab = w.sessions.tab();
-        let available = commands::availability(
-            &w.creates,
-            &w.sessions,
-            &w.tabs,
-            &Loads::default(),
-            &exports::Exports::default(),
-            &w.input,
-            false,
-        );
-        let tab_rows = w.tabs.labels(&w.sessions);
-        let labels: Vec<_> = tab_rows
-            .iter()
-            .map(|(tab, name, dirty, active)| ferritecad_ui::TabLabel {
-                description: "",
-                key: tab.key(),
-                name,
-                dirty: *dirty,
-                active: *active,
-            })
-            .collect();
-        let dirty = w.sessions.dirty();
-        // The panel is laid out before a click can open or finish a chooser.
         let operation = w.creates.sketch.operation_open();
-        let (form, sketch) = w.creates.forms();
-        let sections = Sections {
-            recent: &[],
-            path_entry: None,
-            dialog_failure: None,
-            sketch,
-            creating: false,
-            stl_form: None,
-            can_edit: true,
-            document_outcome: w.sessions.outcome(),
-            export: None,
-            replacing: None,
-            form,
-            open_over_new: None,
-            closing_form: false,
-            close_form: None,
-            quit_new: None,
-            created: None,
-            reopen: Default::default(),
-            recovery: Default::default(),
-            checkpoints: None,
-            tabs: ferritecad_ui::TabStrip {
-                tabs: &labels,
-                available: Ok(()),
-            },
-            forms_scope: tab.key(),
-            model: Some((tab.key(), w.tabs.model_navigation(tab))),
-            model_available: available,
-            model_confirmation: None,
-            model_menu: &mut None,
-        };
-        let activity = Activity {
-            line: "Ready",
-            can_open: true,
-            dirty,
-            ..Default::default()
-        };
-        let mut raw = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(size.0 as f32 / 2., size.1 as f32 / 2.),
-            )),
-            time: Some(self.frame_number as f64 / 60.),
-            events,
-            ..Default::default()
-        };
-        raw.viewports
-            .get_mut(&egui::ViewportId::ROOT)
-            .expect("root viewport")
-            .native_pixels_per_point = Some(2.);
-        self.frame_number += 1;
+        let (mut output, answers, prep, layout_time) =
+            self.compose(events, size, 2., &mut exports::Exports::default());
+        let w = &mut self.window;
         let ctx = &self.ctx;
         let snapshot = &self.snapshot;
-        ROWS.set(0);
-        let start = Instant::now();
-        let (mut sample, answers) = prepare(&w.scene, snapshot, |scene| {
-            let prep = start.elapsed();
-            let begin = Instant::now();
-            let (mut output, answers, placement) = layout(
-                ctx,
-                raw,
-                workspace::View {
-                    activity,
-                    sections,
-                    scene,
-                },
-                Viewport {
-                    hovered: w.scene.hovered,
-                    drawing: None,
-                    size,
-                    input: &mut w.input,
-                    ready: &mut self.viewport_ready,
-                    visibility: &w.scene.visibility,
-                    snapshot,
-                    preview: None,
-                },
-            );
-            placement.expect("layout");
-            let layout_time = begin.elapsed();
+        let mut sample = {
             #[cfg(all(fcad_memory_stress, target_os = "macos", not(debug_assertions)))]
             if let Some(gpu) = &mut w.gpu {
                 gpu.renderer.set_window_style(theme::picture(
@@ -315,19 +355,16 @@ impl WindowFrame {
                     egui::epaint::Primitive::Callback(_) => 0,
                 })
                 .sum();
-            (
-                Sample {
-                    phases: [prep, layout_time, tessellation],
-                    rows: ROWS.get(),
-                    shapes,
-                    vertices,
-                    pointed: answers.pointed_row,
-                    clicked: answers.chosen.definition,
-                    targets,
-                },
-                answers,
-            )
-        });
+            Sample {
+                phases: [prep, layout_time, tessellation],
+                rows: ROWS.get(),
+                shapes,
+                vertices,
+                pointed: answers.pointed_row,
+                clicked: answers.chosen.definition,
+                targets,
+            }
+        };
         if let Some(row) = answers.chosen.definition {
             select_definition_row(&mut w.scene.selection, snapshot, &mut w.input, row);
             assert_eq!(w.scene.chosen(snapshot).map(|(i, _)| i), Some(row));

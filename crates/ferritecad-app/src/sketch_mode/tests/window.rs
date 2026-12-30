@@ -1203,3 +1203,12 @@ fn sketch_pattern_widgets_pick_a_center_independently_of_the_seed() {
     ui.press(&mut w, "Delete", true);
     assert!(draft(&w).state.constraints.is_empty());
 }
+
+pub(crate) fn solving(w: &Window) -> bool {
+    w.creates
+        .sketch
+        .viewport
+        .draft
+        .as_ref()
+        .is_some_and(|d| d.busy())
+}

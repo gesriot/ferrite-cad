@@ -1,7 +1,7 @@
 # Fillet and Chamfer
 
-Select a named edge in the viewport. Choose **Fillet…** or **Chamfer…** in the
-top bar or the edge menu. The edge is already in the list. For each additional
+Select a named edge in the viewport. Choose **Fillet…** or **Chamfer…** on the
+**Model** tab or in the edge menu. The edge is already in the list. For each additional
 edge, click it in the viewport. Click again or use **Remove edge** to drop
 it from the list. Enter a radius for the fillet or a distance for the
 chamfer, then choose **Apply**. A stale scene or an

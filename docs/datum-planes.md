@@ -1,6 +1,6 @@
 # Datum planes and sketches on faces
 
-Select a planar face and choose **New sketch…** in the top bar or the face menu.
+Select a planar face and choose **New sketch…** on the **Model** tab or in the face menu.
 The drawing follows the named face when its supporting feature changes. A curved
 face cannot support a sketch. To draw on a saved datum, select its row in Model
 instead. While the drawing is empty you can also choose a standard XY, XZ or YZ
