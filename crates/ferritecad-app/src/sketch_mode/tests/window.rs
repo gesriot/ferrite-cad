@@ -215,6 +215,60 @@ fn widgets_finish_empty_difference_and_cancel_leave_version_and_file_unchanged()
 }
 
 #[test]
+fn sketch_pattern_widgets_add_bolt_circle_and_keep_only_the_rule() {
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    let mut ui = Ui::new(&mut w);
+    ui.press(&mut w, "Patterns", false);
+    ui.press(&mut w, "Add pattern", false);
+    let count = |w: &Window| {
+        let s = &draft(w).state;
+        assert!(s.curves.is_empty());
+        ferritecad_document::Sketch::pattern_copies(&s.curves, &s.constraints)
+            .expect("pattern")
+            .len()
+    };
+    assert_eq!(count(&w), 6);
+    ui.press(&mut w, "Undo", true);
+    assert_eq!(count(&w), 0);
+    ui.press(&mut w, "Redo", true);
+    assert_eq!(count(&w), 6);
+    let request = finish(&mut w, &mut ui);
+    publish(&mut w, request);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    assert_eq!(count(&w), 6);
+    ui.press(&mut w, "Patterns", false);
+    ui.press(&mut w, "Remove", false);
+    assert_eq!(count(&w), 0);
+}
+
+#[test]
+fn sketch_pattern_widgets_repeat_a_selected_curve_in_both_layouts() {
+    for (layout, total) in [("Rectangular", 12), ("Circular", 6)] {
+        let f = fixtures::Drawing::new(vec![line([2., 0.], [8., 0.])], false);
+        let mut w = open(&f.path, Drawn::Mock);
+        enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+        let mut ui = Ui::new(&mut w);
+        ui.press(&mut w, "Select", false);
+        click(&mut w, point(5., 0.), false);
+        ui.press(&mut w, "Patterns", false);
+        ui.press(&mut w, layout, true);
+        ui.press(&mut w, "Add pattern", false);
+        let s = &draft(&w).state;
+        assert_eq!(s.curves.len(), 1);
+        assert_eq!(
+            ferritecad_document::Sketch::pattern_copies(&s.curves, &s.constraints)
+                .expect("pattern")
+                .len(),
+            total - 1
+        );
+        let request = finish(&mut w, &mut ui);
+        publish(&mut w, request);
+    }
+}
+
+#[test]
 fn widgets_circle_point_construction_selection_delete_and_draft_history_own_keys() {
     let f = fixtures::Drawing::new(vec![], false);
     let mut w = open(&f.path, Drawn::Mock);
@@ -927,58 +981,4 @@ fn native_finish_of_new_empty_sketch_reuses_selected_plane_without_an_extra_datu
     );
     assert!(apply(&mut w, request));
     assert!(!w.creates.sketch.active());
-}
-
-#[test]
-fn sketch_pattern_widgets_add_bolt_circle_and_keep_only_the_rule() {
-    let f = fixtures::Drawing::new(vec![], false);
-    let mut w = open(&f.path, Drawn::Mock);
-    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
-    let mut ui = Ui::new(&mut w);
-    ui.press(&mut w, "Patterns", false);
-    ui.press(&mut w, "Add pattern", false);
-    let count = |w: &Window| {
-        let s = &draft(w).state;
-        assert!(s.curves.is_empty());
-        ferritecad_document::Sketch::pattern_copies(&s.curves, &s.constraints)
-            .expect("pattern")
-            .len()
-    };
-    assert_eq!(count(&w), 6);
-    ui.press(&mut w, "Undo", true);
-    assert_eq!(count(&w), 0);
-    ui.press(&mut w, "Redo", true);
-    assert_eq!(count(&w), 6);
-    let request = finish(&mut w, &mut ui);
-    publish(&mut w, request);
-    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
-    assert_eq!(count(&w), 6);
-    ui.press(&mut w, "Patterns", false);
-    ui.press(&mut w, "Remove", false);
-    assert_eq!(count(&w), 0);
-}
-
-#[test]
-fn sketch_pattern_widgets_repeat_a_selected_curve_in_both_layouts() {
-    for (layout, total) in [("Rectangular", 12), ("Circular", 6)] {
-        let f = fixtures::Drawing::new(vec![line([2., 0.], [8., 0.])], false);
-        let mut w = open(&f.path, Drawn::Mock);
-        enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
-        let mut ui = Ui::new(&mut w);
-        ui.press(&mut w, "Select", false);
-        click(&mut w, point(5., 0.), false);
-        ui.press(&mut w, "Patterns", false);
-        ui.press(&mut w, layout, true);
-        ui.press(&mut w, "Add pattern", false);
-        let s = &draft(&w).state;
-        assert_eq!(s.curves.len(), 1);
-        assert_eq!(
-            ferritecad_document::Sketch::pattern_copies(&s.curves, &s.constraints)
-                .expect("pattern")
-                .len(),
-            total - 1
-        );
-        let request = finish(&mut w, &mut ui);
-        publish(&mut w, request);
-    }
 }

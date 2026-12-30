@@ -102,7 +102,6 @@ impl SketchLabels {
         let segment = |s: SketchSegmentRef| self.span(s.from, s.to);
         let pair = |kind: &str, a, b| format!("{kind} on {} and {}", segment(a), segment(b));
         match *rule {
-            Pattern { ref pattern } => pattern.label(),
             Coincident { a, b } => format!("Coincident: {}, {}", self.point(a), self.point(b)),
             Fixed {
                 point,
@@ -155,6 +154,7 @@ impl SketchLabels {
                     self.curve(curve)
                 )
             }
+            Pattern { ref pattern } => pattern.label(),
             DirectedAngle { a, b, ref angle } => format!(
                 "Directed angle {} from {} to {}",
                 self.units.angle(angle.value()),

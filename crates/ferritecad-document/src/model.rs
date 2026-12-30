@@ -674,8 +674,6 @@ impl RadiusSide {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SketchConstraintRule {
-    /// Build dependent instances in the solved sketch plane.
-    Pattern { pattern: crate::SketchPattern },
     /// The point lies on the infinite line or supporting circle of the curve.
     PointOnCurve {
         point: SketchPointRef,
@@ -780,6 +778,8 @@ pub enum SketchConstraintRule {
         point: SketchPointRef,
         segment: SketchSegmentRef,
     },
+    /// Build dependent instances in the solved sketch plane.
+    Pattern { pattern: crate::SketchPattern },
 }
 
 impl SketchConstraintRule {
@@ -791,9 +791,9 @@ impl SketchConstraintRule {
     /// Each new family must declare its point references here.
     pub fn points(&self) -> Vec<SketchPointRef> {
         match *self {
-            Self::Pattern { .. }
-            | Self::RadiusDifference { .. }
+            Self::RadiusDifference { .. }
             | Self::Radius { .. }
+            | Self::Pattern { .. }
             | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
             Self::Tangent(
                 SketchTangency::Ends { a, b }
@@ -857,10 +857,10 @@ impl SketchConstraintRule {
     /// be read with a rule about which entries meant which.
     pub fn curves(&self) -> Vec<StableEntityId> {
         match *self {
-            Self::Pattern { ref pattern } => pattern.sources().to_vec(),
             Self::RadiusDifference { source, copy, .. } => vec![source, copy],
             Self::PointLineDistance { line, .. } => vec![line],
             Self::Radius { curve, .. } | Self::PointOnCurve { curve, .. } => vec![curve],
+            Self::Pattern { ref pattern } => pattern.sources().to_vec(),
             Self::Tangent(SketchTangency::Curves { curve_a, curve_b }) => vec![curve_a, curve_b],
             _ => Vec::new(),
         }

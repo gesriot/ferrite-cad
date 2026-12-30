@@ -895,9 +895,6 @@ pub(super) enum Tangency {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Rule {
-    Pattern {
-        pattern: PatternRule,
-    },
     RadiusDifference {
         source: StableEntityId,
         copy: StableEntityId,
@@ -965,6 +962,9 @@ pub(super) enum Rule {
     Collinear {
         a: Segment,
         b: Segment,
+    },
+    Pattern {
+        pattern: PatternRule,
     },
     DirectedAngle {
         a: Segment,

@@ -88,10 +88,7 @@ pub enum ExpressionSlot {
 impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::SketchCount { .. }
-            | Self::SketchRows { .. }
-            | Self::PatternCount
-            | Self::HelixTurns => Dimension::Scalar,
+            Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
             Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::MoveAngle
@@ -101,6 +98,7 @@ impl ExpressionSlot {
             | Self::RevolveAngle
             | Self::SketchStepAngle { .. }
             | Self::DirectedAngle { .. } => Dimension::Angle,
+            Self::SketchCount { .. } | Self::SketchRows { .. } => Dimension::Scalar,
             _ => Dimension::Length,
         }
     }
