@@ -21,6 +21,7 @@ mod rename;
 pub(crate) struct Editor {
     rename: Option<rename::Form>,
     pub(crate) preview: Preview,
+    pub(crate) other: crate::select_other::Other,
     pub(crate) material: crate::material::Editor,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
@@ -144,6 +145,7 @@ impl Editor {
             self.planes.select_created(source, navigation);
         }
         self.parameters.document_arrived(source);
+        self.other = Default::default();
         self.finish_session_change();
     }
 

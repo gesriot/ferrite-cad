@@ -379,6 +379,7 @@ pub(crate) fn compose_view(
         && let Some(menu) = view.sections.model_menu.as_ref()
         && let Some(source) = view.scene.edit_source
     {
+        let mut other = false;
         let idle = view.sections.model_available;
         let (asked, close) = menu.draw(ui.ctx(), source, idle, |ui| {
             if let Some((tab, nav)) = &view.sections.model
@@ -388,7 +389,14 @@ pub(crate) fn compose_view(
             {
                 pressed = Some(command);
             }
+            if let Some((tab, nav)) = &view.sections.model
+                && nav.picture
+                && menu.current(*tab, nav)
+            {
+                other = view.sections.sketch.other.menu(ui);
+            }
         });
+        let close = close || other;
         if let Some(action) = asked {
             answers.chosen.model = Some(action);
         }

@@ -73,6 +73,7 @@ mod object_names;
 mod recoveries;
 mod restores;
 mod section;
+mod select_other;
 mod sessions;
 mod shells;
 mod shortcuts;
@@ -1299,13 +1300,14 @@ fn finish_answer(
 /// Resolve the same neighbourhood as hover against durable document names.
 /// A silhouette candidate carries its own supporting face and definition.
 fn selection_at(
-    hit: Hit,
+    hit: impl Into<select_other::Sample>,
     snapshot: &RenderSnapshot,
     faces: &FaceNames,
     edges: &EdgeNames,
     vertices: &VertexNames,
 ) -> Selection {
-    Selection::at(
+    let hit = hit.into();
+    let choice = Selection::at(
         hit.definition(),
         hit.face(),
         hit.edge(),
@@ -1314,7 +1316,12 @@ fn selection_at(
         faces,
         edges,
         vertices,
-    )
+    );
+    if hit.accepts(choice.marked()) {
+        choice
+    } else {
+        Selection::Nothing
+    }
 }
 
 /// Chooses the definition named by a list row and draws that change once.
@@ -3849,7 +3856,12 @@ impl ApplicationHandler<AppEvent> for App {
                         // published, and only when somebody clicked: answering
                         // means drawing the model again offscreen to read one
                         // pixel of it.
-                        if let Some((x, y)) = self.input.take_pick() {
+                        let click = self.input.take_pick();
+                        if let Some(at) = self.creates.sketch.other.pending() {
+                            self.choose_at(at.x, at.y, false);
+                        } else if let Some((x, y)) = click
+                            && !self.creates.sketch.other.consume_release()
+                        {
                             self.draw_or_pick(x, y);
                         }
                         if let Some((x, y)) = self.input.take_context_pick()
@@ -5385,7 +5397,7 @@ impl App {
                     round
                 } else {
                     match Self::hit_at(live, &self.input, x, y) {
-                        Ok(hit) => Some(hovered_at(hit)),
+                        Ok(hit) => Some(self.creates.sketch.other.hover(hit)),
                         Err(error) => {
                             journal::report(format_args!("ferritecad: {error}"));
                             return;

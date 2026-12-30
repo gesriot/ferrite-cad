@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Window-only picks and annotations. Document geometry stays on its owner.
+use crate::select_other::Sample;
 use egui::{Color32, Rect, Stroke, pos2, vec2};
 use ferritecad_kernel::SubShapeKind as Kind;
 use ferritecad_scene::{
@@ -7,10 +8,9 @@ use ferritecad_scene::{
 };
 use ferritecad_ui::Dimension;
 use ferritecad_viewport::{Camera, PixelRect, RenderSnapshot};
-use ferritecad_viewport_gpu::Hit;
 
 pub(super) fn target(
-    hit: Hit,
+    hit: impl Into<Sample>,
     draw: Option<usize>,
     snapshot: &RenderSnapshot,
     catalogue: &[CatalogueEntry],
@@ -18,6 +18,7 @@ pub(super) fn target(
     edges: &EdgeNames,
     vertices: &VertexNames,
 ) -> Option<ElementRef> {
+    let hit = hit.into();
     let index = snapshot.definition(hit.definition())?;
     match catalogue.get(index)?.item {
         SceneItem::Body(body) => {
