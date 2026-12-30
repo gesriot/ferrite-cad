@@ -2,16 +2,20 @@
 //! STL-specific form and adapter over the existing export lifecycle.
 
 use super::*;
+use ferritecad_jobs::three_mf;
+mod print;
 use ferritecad_jobs::{
     BodySelection, STL_SOURCE_IS_DESTINATION, StlBody, StlExport, StlExportRequest,
     export_selected_stl,
 };
 use ferritecad_types::{CadError, ObjectId};
 use ferritecad_ui::{StlBodyRow, StlExportForm};
+pub(crate) use print::{finish_print, run_print};
 
 /// Captured together, from the accepted scene/form, before the Save dialog.
 #[derive(Debug, Clone)]
 pub(crate) struct StlIntent {
+    pub print: Option<PrintOptions>,
     /// What is read: the file the accepted model lives in.
     pub document: PathBuf,
     /// What the user calls the document: the dialog's suggested name and folder, and
@@ -26,7 +30,36 @@ pub(crate) struct StlIntent {
     pub lease: Option<std::sync::Arc<ferritecad_jobs::Snapshot>>,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct PrintOptions {
+    imports: Vec<ExportSource>,
+    pub open_in_slicer: bool,
+}
+
+impl StlIntent {
+    fn same_source(&self) -> &'static str {
+        if self.print.is_some() {
+            three_mf::SAME
+        } else {
+            STL_SOURCE_IS_DESTINATION
+        }
+    }
+    fn sources(&self) -> Vec<ExportSource> {
+        let mut sources: Vec<_> = self
+            .bodies
+            .iter()
+            .map(|&object| ExportSource::Body { object })
+            .collect();
+        if let Some(print) = &self.print {
+            sources.extend_from_slice(&print.imports);
+        }
+        sources
+    }
+}
+
 pub(super) struct StlForm {
+    preview: print::Preview,
+    imports: Vec<ExportSource>,
     document: PathBuf,
     alias: PathBuf,
     lease: Option<std::sync::Arc<ferritecad_jobs::Snapshot>>,
@@ -60,7 +93,14 @@ impl Exports {
         bodies: Vec<StlBody>,
         input: &mut ViewportInput,
     ) -> bool {
-        self.ask_stl_for(document, document, None, bodies, Default::default(), input)
+        self.ask_stl_for(
+            document,
+            document,
+            None,
+            (bodies, None),
+            Default::default(),
+            input,
+        )
     }
 
     /// As [`Self::ask_stl`], for a document whose model is read from `document` but
@@ -70,28 +110,53 @@ impl Exports {
         document: &Path,
         alias: &Path,
         lease: Option<std::sync::Arc<ferritecad_jobs::Snapshot>>,
-        bodies: Vec<StlBody>,
+        (bodies, catalogue): (Vec<StlBody>, Option<&[ferritecad_scene::CatalogueEntry]>),
         units: ferritecad_document::SketchUnits,
         input: &mut ViewportInput,
     ) -> bool {
-        if bodies.is_empty() {
+        let three_mf = catalogue.is_some();
+        let mut imports = Vec::new();
+        let mut rows = Vec::new();
+        for entry in catalogue.unwrap_or_default() {
+            if let crate::SceneItem::Imported(reference) = &entry.item {
+                let key = reference.definition_key();
+                let label = entry
+                    .name
+                    .as_ref()
+                    .map_or_else(|| key.to_owned(), |name| format!("{name} · {key}"));
+                imports.push(ExportSource::Imported {
+                    source: reference.source(),
+                    definition_key: key.to_owned(),
+                });
+                rows.push((label, true));
+            }
+        }
+        if bodies.is_empty() && !three_mf {
             return false;
         }
         super::leave_document(self, input);
         self.stl_form = Some(StlForm {
+            preview: Default::default(),
+            imports,
             document: document.to_path_buf(),
             alias: alias.to_path_buf(),
             lease,
             shown: StlExportForm {
+                three_mf,
+                open_in_slicer: false,
+                imports: rows,
+                count: String::new(),
                 length_unit: units.length_unit(),
                 angle_unit: units.angle_unit(),
-                selected: if bodies.len() == 1 {
+                selected: if three_mf {
+                    bodies.iter().map(|b| b.id).collect()
+                } else if bodies.len() == 1 {
                     vec![bodies[0].id]
                 } else {
                     Vec::new()
                 },
                 hovered: None,
-                separate: true,
+                separate: !three_mf,
                 bodies: bodies
                     .iter()
                     .enumerate()
@@ -117,7 +182,8 @@ impl Exports {
                     TessellationParams::DEFAULT_ANGULAR,
                     units.angle_unit(),
                 ),
-                error: None,
+                error: (three_mf && bodies.is_empty() && catalogue.is_some_and(<[_]>::is_empty))
+                    .then(|| "Add a solid or import a STEP model first.".into()),
             },
         });
         true
@@ -127,7 +193,14 @@ impl Exports {
         let form = self.stl_form.as_mut()?;
         let parsed: Result<_> = (|| {
             let bodies = &form.shown.selected;
-            if bodies.is_empty()
+            let imports: Vec<_> = form
+                .imports
+                .iter()
+                .zip(&form.shown.imports)
+                .filter(|(_, (_, selected))| *selected)
+                .map(|(id, _)| id.clone())
+                .collect();
+            if (bodies.is_empty() && imports.is_empty())
                 || bodies
                     .iter()
                     .any(|id| !form.shown.bodies.iter().any(|b| b.id == *id))
@@ -152,6 +225,10 @@ impl Exports {
                 TessellationParams::DEFAULT_ANGULAR,
             )?;
             Ok(StlIntent {
+                print: form.shown.three_mf.then_some(PrintOptions {
+                    imports,
+                    open_in_slicer: form.shown.open_in_slicer,
+                }),
                 document: form.document.clone(),
                 alias: form.alias.clone(),
                 bodies: bodies.clone(),
@@ -198,7 +275,7 @@ pub(crate) fn begin_stl_export(
         input,
         Some(&intent.alias),
         chosen,
-        STL_SOURCE_IS_DESTINATION,
+        intent.same_source(),
         spawn,
     );
     if was_chosen && exports.pending.is_some() {
@@ -219,7 +296,7 @@ pub(crate) fn confirm_stl_export(
         input,
         Some(&intent.alias),
         choice,
-        STL_SOURCE_IS_DESTINATION,
+        intent.same_source(),
         spawn,
     )
 }

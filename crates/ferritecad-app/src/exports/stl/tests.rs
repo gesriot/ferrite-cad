@@ -929,6 +929,7 @@ fn no_native_stl_refuses_geometry_without_touching_files() {
         .id;
     doc.close().expect("close");
     let intent = StlIntent {
+        print: None,
         lease: None,
         document: source.clone(),
         alias: source.clone(),
@@ -974,6 +975,7 @@ fn an_export_is_never_written_over_the_users_document_though_the_model_is_read_e
     std::fs::write(&private, b"the working model").expect("private");
     std::fs::write(&users, b"the user's file").expect("users");
     let intent = StlIntent {
+        print: None,
         lease: None,
         document: private.clone(),
         alias: users.clone(),
@@ -1126,5 +1128,124 @@ fn clear_documents_20_check_two_rows_hover_and_compare_separate_and_combined_fil
             std::fs::read(&file).expect("UI"),
             std::fs::read(folder.path().join(file.file_name().expect("name"))).expect("CLI")
         );
+    }
+}
+
+#[test]
+fn print_presets_count_selected_bodies_and_use_the_cli_writer() {
+    if !native() {
+        return;
+    }
+    let root = tempfile::tempdir().expect("root");
+    let source = root.path().join("pair.fcad");
+    two_bodies(&source);
+    let scene = scene(&source);
+    let mut exports = Exports::default();
+    let mut input = ViewportInput::new();
+    let ctx = egui::Context::default();
+    for three_mf in [false, true] {
+        assert!(exports.ask_stl_for(
+            &source,
+            &source,
+            None,
+            (
+                crate::stl_bodies(&scene),
+                three_mf.then_some(&scene.catalogue)
+            ),
+            Default::default(),
+            &mut input
+        ));
+        let form = exports.presentation().1.expect("form");
+        assert!(!form.open_in_slicer);
+        if !three_mf {
+            form.selected = form.bodies.iter().map(|b| b.id).collect();
+        }
+        let start = std::time::Instant::now();
+        while !exports
+            .presentation()
+            .1
+            .expect("form")
+            .count
+            .contains("24 triangles")
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(30),
+                "{:?}",
+                exports.presentation().1
+            );
+            exports.count_triangles(&ctx);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut frame = |events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(288., 360.),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    ferritecad_ui::stl_export_form(ui, exports.presentation().1);
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let out = frame(vec![]);
+        let at = |label: &str| {
+            out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+        };
+        for label in ["Draft", "Normal", "Fine", "0.01 mm · 24 triangles"] {
+            assert!(at(label).is_some(), "{label}");
+        }
+        assert_eq!(at("Open in slicer").is_some(), three_mf);
+        let pos = at("Fine").expect("fine");
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(vec![
+            egui::Event::PointerMoved(pos),
+            press(true),
+            press(false),
+        ]);
+        let intent = exports.stl_intent().expect("valid");
+        assert_eq!(intent.params.linear_deflection(), 0.002);
+        if three_mf {
+            let path = root.path().join("window.3mf");
+            let result = run_print(&intent, &path, false, &Default::default()).expect("export");
+            assert_eq!(result.triangles, 24);
+            let reference = root.path().join("cli.3mf");
+            success(
+                cli()
+                    .arg("export-3mf")
+                    .arg(&source)
+                    .arg("-o")
+                    .arg(&reference)
+                    .args(["--linear-deflection", "0.002"]),
+            );
+            assert_eq!(
+                std::fs::read(path).expect("file"),
+                std::fs::read(reference).expect("file")
+            );
+            assert!(
+                run_print(
+                    &intent,
+                    &root.path().join("bad.txt"),
+                    false,
+                    &Default::default()
+                )
+                .is_err()
+            );
+        }
     }
 }

@@ -123,9 +123,26 @@ impl Triangles {
     }
 }
 
+/// Keep assigned material names from the very same read as the print mesh.
+/// Other writers retain their established material naming convention.
+pub fn print_scene<K: GeometryKernel + ?Sized>(
+    path: &Path,
+    kernel: &mut K,
+    read_step: impl FnMut(&mut K, &[u8]) -> Result<Import>,
+    params: &TessellationParams,
+    context: &OperationContext,
+) -> Result<ExportScene> {
+    let sink = Export {
+        print_materials: Some(Default::default()),
+        ..Default::default()
+    };
+    prepare::load(path, kernel, read_step, params, context, sink).map(|(scene, _)| scene)
+}
+
 /// What an export keeps from one reading of a document.
 #[derive(Debug, Default)]
 struct Export {
+    print_materials: Option<std::collections::HashMap<SceneItem, String>>,
     rebuild: ferritecad_eval::RebuildReport,
     /// The geometry of each prepared definition that has any, by its index.
     triangles: BTreeMap<usize, Triangles>,
@@ -144,11 +161,32 @@ impl LoadSink for Export {
     fn opened(
         &mut self,
         _document: &ferritecad_document::Document,
-        _objects: &[ferritecad_document::ObjectRecord],
+        objects: &[ferritecad_document::ObjectRecord],
         built: &ferritecad_eval::RebuildResult,
         _kernel: &mut (impl ferritecad_kernel::GeometryKernel + ?Sized),
     ) -> Result<()> {
         self.rebuild = built.report();
+        if let Some(names) = &mut self.print_materials {
+            for object in objects {
+                use ferritecad_document::{ImportedDefinitionRef, ObjectPayload};
+                match &object.payload {
+                    ObjectPayload::Body(body) => {
+                        if let Some(material) = &body.material {
+                            names.insert(SceneItem::Body(object.id), material.name().to_owned());
+                        }
+                    }
+                    ObjectPayload::ImportedStep(step) => {
+                        for def in &step.scene.definitions {
+                            if let Some(material) = &def.material {
+                                let key = ImportedDefinitionRef::new(step.source, &def.key)?;
+                                names.insert(SceneItem::Imported(key), material.name().to_owned());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         // An export needs neither the durable names of faces nor what a solve
         // found out: a static mesh file can carry neither, and reading them
         // here would be work whose result is thrown away.
@@ -291,7 +329,12 @@ impl Export {
                 prepared.item
             ))
         })?;
-        let material = material_of(prepared, places)?;
+        let mut material = material_of(prepared, places)?;
+        if let Some(names) = &self.print_materials
+            && let Some(name) = names.get(&prepared.item)
+        {
+            material.name.clone_from(name);
+        }
         let slots = vec![0u32; triangles.triangles.len()];
         Ok(ExportGeometry::Mesh(ExportMesh::new(
             triangles.positions.clone(),

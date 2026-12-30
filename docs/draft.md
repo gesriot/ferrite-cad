@@ -8,7 +8,7 @@ keep their shape.
 
 ## In the window
 
-Select a Body with a built solid and choose **Draft…** in the top row.
+Select a Body with a built solid and choose **Draft…** on the **Model** tab.
 You can also start from a named face in the viewport. That face is already
 in the list. Click each additional wall in the viewport. Click again or use
 **Remove face** to remove a wall from the list.

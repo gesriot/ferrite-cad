@@ -2,6 +2,10 @@
 
 [Overview](../README.md)
 
+- [First parts](first-parts/)
+  - [Box with a slip-on lid](first-parts/box.md)
+  - [Bracket with a rib and screw holes](first-parts/bracket.md)
+  - [Shaft with a slot and thread](first-parts/shaft.md)
 - [Command-line reference](cli.md)
 - [CLI JSON v1](cli-json-v1.md)
 - [Import and export](import-export.md)

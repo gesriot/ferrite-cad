@@ -227,7 +227,6 @@ fn tool_strip_preview_and_clicks_survive_finish() {
         "Rectangle",
         "Circle",
         "3-point arc",
-        "Center arc",
         "Spline",
         "Slot",
         "Polygon",

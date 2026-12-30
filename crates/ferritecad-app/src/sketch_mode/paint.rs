@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 mod icons;
 mod layout;
-use super::{Editor, Pending, Selection, geometry, rules};
+use super::{Editor, Pending, Selection, Tool, geometry, rules};
 use ferritecad_document::SketchGeometry;
 use ferritecad_viewport::{Camera, PixelRect};
 use ferritecad_viewport_gpu::{
@@ -576,8 +576,23 @@ impl Editor {
                         }
                     }
                 }
+                Pending::Rectangle(first) if draft.tool == Tool::ThreePointRectangle => {
+                    preview(SketchGeometry::Line {
+                        start: first,
+                        end: cursor,
+                    });
+                }
+                Pending::RectangleEdge { first, end } => {
+                    if let Ok(shape) =
+                        ferritecad_document::SketchRectangle::three_points(first, end, cursor)
+                    {
+                        for side in shape.sides() {
+                            preview(side);
+                        }
+                    }
+                }
                 Pending::Rectangle(first) => {
-                    for side in super::shapes::sides(first, cursor) {
+                    for side in super::shapes::rectangle(draft.tool, first, cursor).sides() {
                         preview(side);
                     }
                 }

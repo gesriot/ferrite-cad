@@ -76,6 +76,35 @@ can finish before cancellation is observed. The header uses the document
 modification time and FerriteCAD version. It contains no local path, user
 or host name. See [the STEP export decision](decisions/0042-step-export.md).
 
+## Export 3MF
+
+Choose **File → Export 3MF…** and check the parts to print. The window
+starts with all solid definitions selected. Selecting a STEP part includes
+every placement of that definition. **Open in slicer** starts unchecked.
+Check it to ask the system to open the saved file in its default 3MF app.
+
+```sh
+ferritecad export-3mf assembly.fcad -o assembly.3mf
+ferritecad export-3mf box.fcad --solid Box --solid Lid -o kit.3mf --json
+```
+
+The package uses millimetres, including for inch documents. Each selected
+Body keeps its name and assigned material. A STEP assembly uses components
+with local placements and shares one mesh across repeats. Base materials
+carry sRGB display colours. A STEP occurrence with a different colour keeps
+that override in `fcad:displaycolor` metadata. Slicers that ignore this
+metadata display the shared mesh colour.
+
+A missing, open, degenerate or inconsistently wound mesh stops the export
+and names the part. Each closed shell must face out of the solid, including
+into any cavity. Cancellation before publication leaves the old file intact.
+The stored ZIP uses a fixed date and has a 4 GiB limit.
+
+For both **3MF** and **STL**, choose **Draft** (0.1 mm), **Normal** (0.01 mm)
+or **Fine** (0.002 mm). The count includes all selected placements.
+**Custom accuracy** lets you set linear and angular deflection separately.
+Smaller values typically add triangles on curved surfaces.
+
 ## Export STL
 
 ```sh

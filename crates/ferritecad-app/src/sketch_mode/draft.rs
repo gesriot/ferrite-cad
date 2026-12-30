@@ -121,6 +121,8 @@ pub(super) enum Tool {
     Point,
     Text,
     Rectangle,
+    CenterRectangle,
+    ThreePointRectangle,
     Slot,
     Polygon,
     ThreePointArc,
@@ -135,6 +137,13 @@ pub(super) enum Tool {
 }
 
 impl Tool {
+    pub fn is_rectangle(self) -> bool {
+        matches!(
+            self,
+            Self::Rectangle | Self::CenterRectangle | Self::ThreePointRectangle
+        )
+    }
+
     pub fn corner(self) -> bool {
         matches!(self, Self::Fillet | Self::Chamfer)
     }
@@ -155,6 +164,8 @@ impl Tool {
             Self::Point => "Point",
             Self::Text => "Text",
             Self::Rectangle => "Rectangle",
+            Self::CenterRectangle => "Center rectangle",
+            Self::ThreePointRectangle => "3-point rectangle",
             Self::Slot => "Slot",
             Self::Polygon => "Polygon",
             Self::ThreePointArc => "3-point arc",
@@ -208,6 +219,10 @@ pub(super) enum Pending {
     },
     Circle(Point2),
     Rectangle(Point2),
+    RectangleEdge {
+        first: Point2,
+        end: Point2,
+    },
     Profile(Point2),
     Arc {
         first: Point2,
@@ -398,10 +413,9 @@ impl Draft {
                 }
                 _ => self.pending = Some(Pending::Circle(point)),
             },
-            Tool::Rectangle => match self.pending {
-                Some(Pending::Rectangle(first)) => self.rectangle(first, point, None),
-                _ => self.pending = Some(Pending::Rectangle(point)),
-            },
+            Tool::Rectangle | Tool::CenterRectangle | Tool::ThreePointRectangle => {
+                self.rectangle_click(point);
+            }
             Tool::ThreePointArc | Tool::CenterArc => self.arc_click(point),
         }
     }

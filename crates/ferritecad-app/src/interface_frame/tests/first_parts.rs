@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: MIT
+//! Play the numbered instructions in the book against the window. Only the
+//! platform file choosers are replaced with paths in the test directory.
+use super::*;
+use egui::{Event, Key, Modifiers, Rect};
+use std::fs;
+
+mod capture;
+mod geometry;
+
+const SIZE: (u32, u32) = (1792, 960);
+
+struct Lesson {
+    frame: WindowFrame,
+    renderer: Renderer,
+    interface: egui_wgpu::Renderer,
+    output: egui::FullOutput,
+    exports: exports::Exports,
+    files: tempfile::TempDir,
+    clicks: usize,
+    keys: usize,
+    save: bool,
+    export: bool,
+}
+
+impl Drop for Lesson {
+    fn drop(&mut self) {
+        self.output.textures_delta.clear();
+    }
+}
+
+impl Lesson {
+    fn new() -> Option<Self> {
+        if !ferritecad_fixtures::native_dependencies(&[
+            (ferritecad_occt::is_available(), "OCCT"),
+            (ferritecad_eval::solver_available(), "PLANEGCS"),
+        ]) {
+            return None;
+        }
+        let renderer = match Renderer::new() {
+            Ok(r) => r,
+            Err(e) if e.kind() == ferritecad_types::ErrorKind::Unsupported => {
+                ferritecad_fixtures::native_dependencies(&[(false, "GPU")]);
+                return None;
+            }
+            Err(e) => panic!("renderer: {e}"),
+        };
+        let mut window = Window::new(Drawn::Native, None);
+        window.input.resize(SIZE.0, SIZE.1);
+        let ctx = egui::Context::default();
+        theme::configure(&ctx);
+        ctx.set_theme(egui::Theme::Light);
+        let frame = WindowFrame {
+            window,
+            snapshot: Arc::new(SnapshotBuilder::new().build()),
+            ctx,
+            viewport_ready: false,
+            frame_number: 0,
+        };
+        let interface =
+            egui_wgpu::Renderer::new(renderer.device(), capture::FORMAT, Default::default());
+        Some(Self {
+            frame,
+            renderer,
+            interface,
+            output: Default::default(),
+            exports: Default::default(),
+            files: tempfile::tempdir().expect("destinations"),
+            clicks: 0,
+            keys: 0,
+            save: false,
+            export: false,
+        })
+    }
+
+    fn send(&mut self, events: Vec<Event>) {
+        let w = &mut self.frame.window;
+        let loads = Loads::default();
+        w.creates
+            .set_can_create(can_create(&w.creates, &loads, &self.exports, &w.sessions));
+        let apply = numeric::can_apply(&w.creates, &loads, &self.exports, &w.sessions);
+        w.creates.sketch.set_model_apply(apply);
+        if w.creates.sketch.viewport.needs_face_extent() {
+            w.creates
+                .sketch
+                .viewport
+                .face_extent(w.scene.selection.bounds(&self.frame.snapshot));
+        }
+        w.creates
+            .sketch
+            .shapes
+            .initial_view(&mut w.input)
+            .expect("shape view");
+        w.creates.sketch.viewport.look(&mut w.input);
+        let (mut output, answers, ..) = self.frame.compose(events, SIZE, 1., &mut self.exports);
+        self.output.textures_delta.append(output.textures_delta);
+        output.textures_delta = std::mem::take(&mut self.output.textures_delta);
+        self.output = output;
+        let w = &mut self.frame.window;
+        let c = answers.chosen;
+        assert_eq!(c.tool_refusal, None);
+        if c.new_document {
+            assert!(open_new(
+                &mut w.tabs,
+                &mut w.sessions,
+                &mut w.creates,
+                &mut w.input,
+                creates::open_form
+            ));
+        }
+        let content = c
+            .example
+            .map(|e| e.content())
+            .or_else(|| creates::answer_form(&mut w.creates, &mut w.input, answers.asked));
+        if let Some(content) = content {
+            let (_, candidate) = creates::tests::run_to_completion(
+                &mut w.creates,
+                &mut w.input,
+                w.private.path(),
+                content,
+            );
+            let creates::Candidate { scene, session } = candidate.expect("new document");
+            let path = session.current().path().to_owned();
+            self.frame.snapshot = install(w, &path, scene, sessions::Bind::Open(Box::new(session)));
+            creates::finish_shown(&mut w.creates, &mut w.input, Ok(()));
+        }
+        if let Some(view) = c.view {
+            w.input.handle(ViewportEvent::Look(view), false);
+        }
+        if c.frame_all {
+            frame_scene(&w.scene.visibility, &self.frame.snapshot, &mut w.input).expect("fit all");
+        }
+        if let Some(action) = c.model {
+            let launch = commands::launch(
+                action,
+                w.scene.edit_source.as_ref().expect("model"),
+                &w.scene.sketches,
+                &mut w.creates,
+                &w.sessions,
+                &w.tabs,
+                &loads,
+                &self.exports,
+                &w.input,
+                false,
+            )
+            .expect("edit feature");
+            assert!(matches!(launch, commands::Launch::Opened(true)));
+        }
+        self.save |= c.save;
+        match c.stl {
+            ferritecad_ui::StlChoice::Begin => {
+                let lease = w.sessions.export_source().expect("accepted model");
+                let alias = w.sessions.suggestion().expect("saved path");
+                assert!(self.exports.ask_stl_for(
+                    lease.path(),
+                    &alias,
+                    Some(lease.clone()),
+                    (stl_bodies(&w.scene), None),
+                    w.scene.edit_source.as_ref().expect("model").sketch_units,
+                    &mut w.input
+                ));
+            }
+            ferritecad_ui::StlChoice::Save => self.export = true,
+            _ => {}
+        }
+        if let Some(request) = w.creates.sketch.take_model_request() {
+            self.frame.publish(request.expected, request.changes);
+        }
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..5 {
+            self.send(vec![]);
+        }
+        let start = Instant::now();
+        while sketch_mode::tests::window::solving(&self.frame.window) {
+            assert!(start.elapsed() < Duration::from_secs(30), "sketch solver");
+            std::thread::yield_now();
+            self.send(vec![]);
+        }
+    }
+
+    fn visible(&self) -> Vec<(&str, Rect)> {
+        self.output
+            .shapes
+            .iter()
+            .filter_map(|s| {
+                let egui::Shape::Text(t) = &s.shape else {
+                    return None;
+                };
+                let r = t.visual_bounding_rect().intersect(s.clip_rect);
+                (r.height() > 5. && r.width() > 1.).then_some((t.galley.text(), r))
+            })
+            .collect()
+    }
+
+    fn rect(&self, label: &str) -> Rect {
+        let items = self.visible();
+        items
+            .iter()
+            .rev()
+            .find(|(t, _)| *t == label)
+            .unwrap_or_else(|| panic!("missing {label:?}: {items:?}"))
+            .1
+    }
+
+    fn click(&mut self, rect: Rect) {
+        let at = rect.center();
+        self.send(vec![Event::PointerMoved(at)]);
+        self.send(vec![button(at, true)]);
+        self.send(vec![button(at, false)]);
+        self.clicks += 1;
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+        self.send(
+            [true, false]
+                .map(|pressed| Event::Key {
+                    key,
+                    modifiers,
+                    pressed,
+                    physical_key: None,
+                    repeat: false,
+                })
+                .into(),
+        );
+        self.keys += 1 + usize::from(modifiers.command);
+    }
+
+    fn pick(&mut self, world: [f64; 3]) {
+        let w = &mut self.frame.window;
+        let [x, y] = w
+            .input
+            .camera()
+            .project_point(world)
+            .expect("point in view");
+        let (x, y) = w.input.region().window((x as f32, y as f32));
+        assert!(
+            w.input.region().contains((x, y)),
+            "off screen {world:?} ({x},{y})"
+        );
+        for event in [
+            ViewportEvent::PointerMoved { x, y },
+            ViewportEvent::PointerPressed(PointerButton::Primary),
+            ViewportEvent::PointerReleased(PointerButton::Primary),
+        ] {
+            w.input.handle(event, false);
+        }
+        self.clicks += 1;
+        let (x, y) = w.input.take_pick().expect("viewport click");
+        assert!(sketch_mode::input_editable(&w.creates, &w.sessions));
+        if w.creates.sketch.shapes.active() {
+            w.creates
+                .sketch
+                .shapes
+                .place(w.input.camera(), [x.into(), y.into()]);
+        } else if !w
+            .creates
+            .sketch
+            .viewport
+            .take_click(&mut w.input, [x, y], false, true)
+        {
+            let snapshot = &self.frame.snapshot;
+            let prepared = self.renderer.prepare(snapshot.clone()).expect("prepare");
+            let hit = self
+                .renderer
+                .pointer_hit(
+                    &prepared,
+                    w.input.camera(),
+                    &w.scene.visibility,
+                    x.round() as u32,
+                    y.round() as u32,
+                    1.,
+                )
+                .expect("hit");
+            w.scene.selection = selection_at(
+                hit,
+                snapshot,
+                &w.scene.faces,
+                &w.scene.edges,
+                &w.scene.vertices,
+            );
+            assert!(
+                matches!(w.scene.selection, Selection::Face(_)),
+                "face at {world:?}: {hit:?}"
+            );
+            let source = w.scene.edit_source.as_ref().expect("source");
+            let nav = w.tabs.model_navigation(w.sessions.tab());
+            nav.picture = true;
+            if let Some(key) =
+                commands::picked_row(source, &w.scene.selection, &w.scene.catalogue, snapshot)
+                    .expect("tree row")
+            {
+                commands::select_row(source, nav, key);
+            }
+        }
+    }
+
+    fn step(&mut self, name: &str, step: &str) {
+        let label = || step.split("**").nth(1).expect("control in bold");
+        let value = || step.split('`').nth(1).expect("literal value");
+        let action = step.split_once(' ').expect("action").0;
+        match action {
+            "Choose" => {
+                let name = label();
+                // Ignore commands remembered from an earlier tab or tool.
+                let id = egui::Id::new(("top button", name));
+                self.frame.ctx.data_mut(|d| d.remove::<Rect>(id));
+                self.send(vec![]);
+                let rect = self
+                    .frame
+                    .ctx
+                    .data(|d| d.get_temp::<Rect>(id))
+                    .unwrap_or_else(|| panic!("missing ribbon command {name:?}"));
+                let caption = match name {
+                    "New sketch…" => "Sketch",
+                    _ => name.trim_end_matches('…'),
+                };
+                assert!(
+                    self.visible()
+                        .iter()
+                        .any(|(t, r)| *t == caption && rect.contains(r.center())),
+                    "missing caption {caption:?}"
+                );
+                self.click(rect);
+            }
+            "Click" if step.contains("**Grid**") => {
+                let grid = self.rect("Grid");
+                let off = self
+                    .visible()
+                    .into_iter()
+                    .find(|(t, r)| {
+                        *t == label()
+                            && r.right() < grid.left()
+                            && (r.center().y - grid.center().y).abs() < 4.
+                    })
+                    .expect("Grid choice")
+                    .1;
+                self.click(off);
+            }
+            "Click" => self.click(self.rect(label())),
+            "Select" => {
+                geometry::before(
+                    &self.frame.window.sessions.export_path().expect("model"),
+                    name,
+                );
+                let rect = self
+                    .visible()
+                    .into_iter()
+                    .find(|(t, r)| *t == label() && r.left() < 260. && r.top() > 80.)
+                    .expect("model row")
+                    .1;
+                self.click(rect);
+            }
+            "Switch" => {
+                let rect = self
+                    .visible()
+                    .into_iter()
+                    .find(|(t, r)| *t == label() && r.top() < 80.)
+                    .expect("tab")
+                    .1;
+                self.click(rect);
+            }
+            "Set" => {
+                let field = self.rect(label());
+                let old = self.rect(value());
+                assert!(
+                    (field.center().y - old.center().y).abs() < 32.,
+                    "value for {}",
+                    label()
+                );
+                let new = step.split('`').nth(3).expect("replacement number");
+                self.click(old);
+                self.key(Key::A, Modifiers::COMMAND);
+                self.send(vec![Event::Text(new.into())]);
+                self.keys += new.chars().count();
+                self.settle();
+                self.rect(new);
+            }
+            "Press" => self.key(Key::from_name(label()).expect("key"), Modifiers::NONE),
+            "Pick" => self.pick(match label() {
+                "top face" => [30., 20., 10.],
+                "cylindrical wall" => [6., -8., 10.],
+                "round top" => [0., 0., 20.],
+                "L-shaped face" => [25., 4., 24.],
+                "lid top" => [92., 20., 7.],
+                "front face" => [37., 0., 12.],
+                _ => panic!("{step}"),
+            }),
+            "Place" => {
+                let (x, y) = value().split_once(", ").expect("grid point");
+                let point = ferritecad_kernel::PlanarPoint::new(
+                    x.parse().expect("x"),
+                    y.parse().expect("y"),
+                )
+                .expect("grid point");
+                let world = if let Selection::Face(face) = &self.frame.window.scene.selection {
+                    let p = face
+                        .sketch_plane()
+                        .expect("flat face")
+                        .to_model(point)
+                        .expect("position");
+                    [p.x, p.y, p.z]
+                } else {
+                    [point.x, point.y, 0.]
+                };
+                let text = if self.frame.window.creates.sketch.shapes.active() {
+                    format!("X {x} mm   Y {y} mm")
+                } else {
+                    format!("{:.6}, {:.6} mm", point.x, point.y)
+                };
+                self.pick(world);
+                self.settle();
+                self.rect(&text);
+            }
+            "Save" => {
+                assert!(std::mem::take(&mut self.save), "Save dialog");
+                assert_eq!(value(), format!("{name}.fcad"));
+                let path = self.files.path().join(value());
+                assert!(
+                    self.frame
+                        .window
+                        .save(ferritecad_jobs::SaveTarget::As(path))
+                        .published
+                );
+                self.settle();
+                self.rect(value());
+            }
+            "Write" => {
+                assert!(std::mem::take(&mut self.export), "STL dialog");
+                let intent = self.exports.stl_intent().expect("STL options");
+                assert_eq!(intent.separate, name == "box");
+                assert_eq!(intent.alias, self.files.path().join(format!("{name}.fcad")));
+                let path = if intent.separate {
+                    self.files.path().to_owned()
+                } else {
+                    assert_eq!(value(), format!("{name}.stl"));
+                    self.files.path().join(value())
+                };
+                let result =
+                    exports::run_stl_export(&intent, &path, false, &OperationContext::default())
+                        .expect("write STL");
+                assert!(result.complete);
+            }
+            _ => panic!("unknown action {step}"),
+        }
+    }
+
+    fn play(&mut self, name: &str) {
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/first-parts");
+        let page = fs::read_to_string(docs.join(format!("{name}.md"))).expect("lesson");
+        self.settle();
+        self.rect("No document is open.");
+        let mut number = 0;
+        for line in page.lines() {
+            if let Some((n, step)) = line.split_once(". ")
+                && let Ok(n) = n.parse::<usize>()
+            {
+                number += 1;
+                assert_eq!(number, n);
+                eprintln!("{line}");
+                self.step(name, step);
+                self.settle();
+            } else if line.starts_with("![") {
+                self.send(vec![Event::PointerGone]);
+                self.settle();
+                self.capture(
+                    line.split_once("../images/")
+                        .expect("image")
+                        .1
+                        .strip_suffix(".png)")
+                        .expect("PNG"),
+                );
+                self.settle();
+            }
+        }
+        eprintln!("{name}: {} clicks, {} keys", self.clicks, self.keys);
+        geometry::check(self.files.path(), name);
+    }
+}
+
+#[test]
+fn box_and_lid() {
+    if let Some(mut l) = Lesson::new() {
+        l.play("box");
+    }
+}
+
+#[test]
+fn ribbed_bracket() {
+    if let Some(mut l) = Lesson::new() {
+        l.play("bracket");
+    }
+}
+
+#[test]
+fn threaded_shaft() {
+    if let Some(mut l) = Lesson::new() {
+        l.play("shaft");
+    }
+}

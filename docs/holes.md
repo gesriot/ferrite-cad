@@ -6,7 +6,7 @@ screw heads. Use separate features for different sizes.
 
 ## In the window
 
-Select the centre sketch in Model and choose **Hole…** in the top row.
+Select the centre sketch in Model and choose **Hole…** on the **Model** tab.
 Check the hole count. If more than one Body has a built solid, choose the
 target from the list. Set the diameter in the displayed unit. Choose **Through all**
 or **Blind**. For a blind hole, set the depth and choose **Flat** or **Drill**

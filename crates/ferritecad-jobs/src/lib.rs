@@ -65,6 +65,7 @@ mod dxf;
 pub use dxf::{DXF_EXPORT_SOURCE_IS_DESTINATION, DxfExport, DxfSource, export_document_as_dxf};
 mod step;
 mod stl;
+pub mod three_mf;
 pub use step::{
     STEP_EXPORT_SOURCE_IS_DESTINATION, StepExport, StepOmission, export_document_as_step,
 };

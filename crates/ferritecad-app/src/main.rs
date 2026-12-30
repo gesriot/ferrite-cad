@@ -328,6 +328,12 @@ enum AppEvent {
         generation: exports::ExportGeneration,
         result: Box<Result<exports::ExportStatus>>,
     },
+    Printed {
+        generation: exports::ExportGeneration,
+        destination: PathBuf,
+        open: bool,
+        result: Result<ferritecad_jobs::three_mf::Report>,
+    },
     StlExported {
         generation: exports::ExportGeneration,
         result: Box<Result<ferritecad_jobs::StlExport>>,
@@ -590,6 +596,21 @@ fn stl_spawner(
     move |destination, replace, generation, cancel| {
         let destination = destination.to_path_buf();
         let context = OperationContext::default().with_cancel(cancel.clone());
+        if let Some(print) = &intent.print {
+            let open = print.open_in_slicer;
+            let file = destination.clone();
+            return exports::spawn_export(
+                move || exports::run_print(&intent, &file, replace, &context),
+                move |result| {
+                    let _ = proxy.send_event(AppEvent::Printed {
+                        generation,
+                        destination,
+                        open,
+                        result,
+                    });
+                },
+            );
+        }
         exports::spawn_export(
             move || {
                 // `intent` carries the lease on the working copy it reads.
@@ -3075,6 +3096,24 @@ impl ApplicationHandler<AppEvent> for App {
                     self.request_frame_now(event_loop);
                 }
             }
+            AppEvent::Printed {
+                generation,
+                destination,
+                open,
+                result,
+            } => {
+                exports::finish_print(
+                    &mut self.exports,
+                    &mut self.input,
+                    generation,
+                    &destination,
+                    open,
+                    result,
+                );
+                if self.input.take_redraw() {
+                    self.request_frame_now(event_loop);
+                }
+            }
             AppEvent::StlExported { generation, result } => {
                 exports::finish_stl_export(&mut self.exports, &mut self.input, generation, *result);
                 if self.input.take_redraw() {
@@ -3476,6 +3515,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let keep_ready =
                     can_keep_solids(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let was_editing = form_open(&self.creates.sketch);
+                self.exports.count_triangles(&live.egui);
                 let (export_status, stl_form) = self.exports.presentation();
                 let (export_line, export_omissions) = exports::words(export_status);
                 let export = exports::shown(export_status, &export_line, &export_omissions);
@@ -3911,7 +3951,8 @@ impl ApplicationHandler<AppEvent> for App {
                             self.ask_where_to_export(exports::ModelFormat::Dxf(*source));
                         }
                         match chosen.stl {
-                            ferritecad_ui::StlChoice::Begin => self.begin_stl(),
+                            ferritecad_ui::StlChoice::Begin => self.begin_stl(false),
+                            ferritecad_ui::StlChoice::BeginThreeMf => self.begin_stl(true),
                             ferritecad_ui::StlChoice::Save => self.ask_where_to_export_stl(),
                             ferritecad_ui::StlChoice::Cancel => {
                                 exports::cancel_export(&mut self.exports, &mut self.input);
@@ -4230,7 +4271,7 @@ impl App {
         );
     }
 
-    fn begin_stl(&mut self) {
+    fn begin_stl(&mut self, three_mf: bool) {
         if self.creates.busy() {
             return;
         }
@@ -4249,7 +4290,10 @@ impl App {
                 &document,
                 &alias,
                 lease,
-                stl_bodies(&live.scene),
+                (
+                    stl_bodies(&live.scene),
+                    three_mf.then_some(live.scene.catalogue.as_slice()),
+                ),
                 live.scene
                     .edit_source
                     .as_ref()
@@ -4269,12 +4313,13 @@ impl App {
             return;
         };
         let name = format!(
-            "{}.stl",
+            "{}.{}",
             intent
                 .alias
                 .file_stem()
                 .unwrap_or_default()
-                .to_string_lossy()
+                .to_string_lossy(),
+            if intent.print.is_some() { "3mf" } else { "stl" }
         );
         let dir = intent.alias.parent().unwrap_or(Path::new(".")).to_owned();
         let file = (!intent.separate).then_some(name);

@@ -203,7 +203,6 @@ fn each_draft_command_has_its_own_hit_area_at_both_scales() {
                 "Rectangle",
                 "Circle",
                 "3-point arc",
-                "Center arc",
                 "Spline",
                 "Text",
                 "Slot",
@@ -1178,6 +1177,9 @@ fn command_keys_choose_drawing_tools_even_from_the_view_tab() {
 
 #[test]
 fn sketch_pattern_widgets_pick_a_center_independently_of_the_seed() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
     let circle = curve(SketchGeometry::Circle {
         center: point(-8., 3.),
         radius: 2.,
@@ -1204,4 +1206,13 @@ fn sketch_pattern_widgets_pick_a_center_independently_of_the_seed() {
     click(&mut w, point(-8., 5.), false);
     ui.press(&mut w, "Delete", true);
     assert!(draft(&w).state.constraints.is_empty());
+}
+
+pub(crate) fn solving(w: &Window) -> bool {
+    w.creates
+        .sketch
+        .viewport
+        .draft
+        .as_ref()
+        .is_some_and(|d| d.busy())
 }

@@ -3,6 +3,7 @@
 use super::{Draft, Pending, Tool, geometry::polar, profiles, shapes};
 use ferritecad_document::{
     Expression, Point2, SketchConstraintRule as Rule, SketchGeometry as G, SketchProfile,
+    SketchRectangle,
 };
 
 #[derive(Default, Debug)]
@@ -14,7 +15,8 @@ pub(super) struct Fields {
 fn labels(d: &Draft) -> &'static [&'static str] {
     match d.pending {
         Some(Pending::Line { .. }) => &["Length"],
-        Some(Pending::Rectangle(_)) => &["Width", "Height"],
+        Some(Pending::Rectangle(_)) if d.tool == Tool::ThreePointRectangle => &[],
+        Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. }) => &["Width", "Height"],
         Some(
             Pending::Circle(_)
             | Pending::Arc {
@@ -68,7 +70,7 @@ impl Fields {
             });
         }
         if ui.is_enabled()
-            && (enter || (draft.tool == Tool::Rectangle && ui.button("Place rectangle").clicked()))
+            && (enter || (draft.tool.is_rectangle() && ui.button("Place rectangle").clicked()))
         {
             let at = cursor.unwrap_or_else(|| anchor(draft).expect("placing"));
             draft.enter_sizes(&self.text, at);
@@ -83,8 +85,18 @@ impl Fields {
     pub fn caption(&self, d: &Draft, cursor: Point2) -> Option<String> {
         let a = anchor(d)?;
         let mut values = [(cursor.x - a.x).hypot(cursor.y - a.y), 0.];
-        if d.tool == Tool::Rectangle {
-            values = [cursor.x - a.x, cursor.y - a.y];
+        if let Some(Pending::RectangleEdge { first, end }) = d.pending {
+            values = [
+                (end.x - first.x).hypot(end.y - first.y),
+                SketchRectangle::height(first, end, cursor).ok()?,
+            ];
+        } else if d.tool.is_rectangle() {
+            let scale = if d.tool == Tool::CenterRectangle {
+                2.
+            } else {
+                1.
+            };
+            values = [(cursor.x - a.x) * scale, (cursor.y - a.y) * scale];
         }
         if let Some(Pending::Arc {
             first,
@@ -98,6 +110,12 @@ impl Fields {
         }
         let unit = d.units.length_unit();
         let labels = labels(d);
+        if d.tool == Tool::ThreePointRectangle && matches!(d.pending, Some(Pending::Rectangle(_))) {
+            return Some(format!(
+                "Width {:.3} {unit}",
+                (cursor.x - a.x).hypot(cursor.y - a.y) / unit.per_base_unit()
+            ));
+        }
         if labels.is_empty() {
             return None;
         }
@@ -128,6 +146,7 @@ fn anchor(d: &Draft) -> Option<Point2> {
             Pending::Circle(p)
             | Pending::Profile(p)
             | Pending::Rectangle(p)
+            | Pending::RectangleEdge { first: p, .. }
             | Pending::Arc { first: p, .. },
         ) => Some(p),
         _ => None,
@@ -163,7 +182,20 @@ impl Draft {
             ferritecad_document::LineLengthMm::new(n).map_err(|e| e.to_string())?;
             Ok((size, sign * n))
         };
-        let (size, n) = read(0, self.tool == Tool::Rectangle && dx < 0.)?;
+        let (size, n) = if let Some(Pending::RectangleEdge { first, end }) = self.pending
+            && text[0].trim().is_empty()
+        {
+            let width = (end.x - first.x).hypot(end.y - first.y);
+            (
+                Expression::constant(width).map_err(|e| e.to_string())?,
+                width,
+            )
+        } else {
+            read(
+                0,
+                matches!(self.tool, Tool::Rectangle | Tool::CenterRectangle) && dx < 0.,
+            )?
+        };
         if n < 0.
             && matches!(
                 self.tool,
@@ -178,14 +210,31 @@ impl Draft {
             dy.atan2(dx)
         };
         match self.pending {
+            Some(Pending::RectangleEdge { first, end }) => {
+                let signed =
+                    SketchRectangle::height(first, end, cursor).map_err(|e| e.to_string())?;
+                let (height, h) = read(1, signed < 0.)?;
+                let width = (end.x - first.x).hypot(end.y - first.y);
+                let end = Point2 {
+                    x: first.x + (end.x - first.x) * n / width,
+                    y: first.y + (end.y - first.y) * n / width,
+                };
+                let shape = SketchRectangle::from_side(first, end, h).map_err(|e| e.to_string())?;
+                self.rectangle(shape, Some([size, height]));
+            }
             Some(Pending::Rectangle(_)) => {
                 let (height, h) = read(1, dy < 0.)?;
+                let scale = if self.tool == Tool::CenterRectangle {
+                    0.5
+                } else {
+                    1.
+                };
+                let opposite = Point2 {
+                    x: a.x + n * scale,
+                    y: a.y + h * scale,
+                };
                 self.rectangle(
-                    a,
-                    Point2 {
-                        x: a.x + n,
-                        y: a.y + h,
-                    },
+                    shapes::rectangle(self.tool, a, opposite),
                     Some([size, height]),
                 );
             }

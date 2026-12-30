@@ -1,7 +1,7 @@
 # Sketch a profile
 
 Click a labelled plane in an empty document. You can also choose **Sketch**
-from the top bar, then click a base plane or a flat face. With a datum plane
+on the **Model** tab, then click a base plane or a flat face. With a datum plane
 or flat face already selected, **New sketch…** uses that support directly.
 While the draft is empty, choose a
 [plane and signed offset](datum-planes.md) in the displayed unit. **Finish** creates
@@ -46,10 +46,20 @@ a driving label, type a replacement and press Enter. Reference labels stay read-
   With PlaneGCS, the four sides share four Coincident joints, two Horizontal and two
   Vertical rules. Typed sizes add two Distance rules.
   Undo removes the whole rectangle in one step.
+- Open the arrow on **Rectangle** or right-click it for two more methods.
+  **Center rectangle** starts at the centre. Pick any corner or enter the full
+  width and height. The construction point marks the centre. With PlaneGCS
+  a Midpoint rule keeps it halfway between opposite corners.
+  **3-point rectangle** starts with the endpoints of one side. The third pick
+  sets the perpendicular height on either side of that line. After the second
+  pick you can type the width and height instead. Leave the width blank to
+  keep the picked length. PlaneGCS keeps the corners square while the first
+  side can rotate. Without the solver, both methods place the sized geometry
+  without driving rules.
 - **3-point arc** takes the start, the end, then a point on the desired side of the
   chord. The preview follows the sweep through that point, including a long arc.
   If the three points lie on one line, pick another third point.
-- **Center arc** takes the centre, the start, then the end direction. The start sets
+- Choose **Center arc** from the arrow on **3-point arc**. It takes the centre, the start, then the end direction. The start sets
   the radius. The shorter sweep follows the turn from the start to the last pick.
   A half turn goes counterclockwise. Swap the two rim picks to reverse a shorter arc.
 - **Spline** passes through the points you pick. Move the pointer to preview

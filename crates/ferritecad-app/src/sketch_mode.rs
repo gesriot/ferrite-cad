@@ -462,7 +462,9 @@ impl Editor {
         );
         let pending = match draft.pending {
             Some(Pending::Spline(ref points)) => points.clone(),
-            Some(Pending::Line { first, last, .. }) => vec![first, last],
+            Some(
+                Pending::Line { first, last, .. } | Pending::RectangleEdge { first, end: last },
+            ) => vec![first, last],
             Some(
                 Pending::Circle(center) | Pending::Rectangle(center) | Pending::Profile(center),
             ) => vec![center],
@@ -699,7 +701,12 @@ impl Editor {
             } else if draft.tool == Tool::Offset {
                 self.value_field = None;
                 self.offset_tool.panel(ui, draft)
-            } else if let Some(Pending::Rectangle(_)) = draft.pending {
+            } else if let Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. }) =
+                draft.pending
+            {
+                if let Some(prompt) = draft.prompt() {
+                    ui.label(prompt);
+                }
                 true
             } else {
                 if let Some(prompt) = draft.prompt() {

@@ -29,7 +29,6 @@ const GROUPS: &[Group<Action>] = &[
             Pick(Tool::Rectangle),
             Pick(Tool::Circle),
             Pick(Tool::ThreePointArc),
-            Pick(Tool::CenterArc),
             Pick(Tool::Spline),
             Pick(Tool::Text),
             Pick(Tool::Slot),
@@ -130,7 +129,14 @@ impl Action {
                         "Click the baseline anchor and type on the sketch.",
                     ),
                     Tool::Point => (Icon::Point, "Place a sketch point."),
-                    Tool::Rectangle => (Icon::Rectangle, "Draw a rectangle from opposite corners."),
+                    Tool::Rectangle => (
+                        Icon::Rectangle,
+                        "Draw from opposite corners. Use the arrow for other rectangles.",
+                    ),
+                    Tool::CenterRectangle => (Icon::Rectangle, "Pick the center, then a corner."),
+                    Tool::ThreePointRectangle => {
+                        (Icon::Rectangle, "Pick a side and the perpendicular height.")
+                    }
                     Tool::Slot => (Icon::Slot, "Draw a slot with round ends."),
                     Tool::Polygon => (Icon::Polygon, "Draw a regular polygon."),
                     Tool::ThreePointArc => (Icon::Arc, "Draw an arc through three points."),
@@ -269,7 +275,10 @@ impl Action {
                             | Tool::Mirror
                             | Tool::Offset
                     )
-                    || matches!(draft.pending, Some(Pending::Rectangle(_))) =>
+                    || matches!(
+                        draft.pending,
+                        Some(Pending::Rectangle(_) | Pending::RectangleEdge { .. })
+                    ) =>
             {
                 Some("Finish placing geometry and choose Select first.".into())
             }
@@ -374,7 +383,13 @@ pub(super) fn commands(
             a.reason(draft, solver)
         }
     };
-    let actions = || GROUPS.iter().flat_map(|g| g.1).copied();
+    let actions = || {
+        GROUPS.iter().flat_map(|g| g.1).copied().chain([
+            Pick(Tool::CenterRectangle),
+            Pick(Tool::ThreePointRectangle),
+            Pick(Tool::CenterArc),
+        ])
+    };
     let mut pressed = if let Some(c) = crate::ribbon::keys::take(ui.ctx()) {
         actions().find(|&a| a.command(draft).matches_key(c) && reason(a).is_none())
     } else {
@@ -390,20 +405,101 @@ pub(super) fn commands(
         |a| a.command(draft),
         |ui, a, tile| {
             let reason = reason(a);
-            let selected =
-                a == Pick(draft.tool) || (a == Icons && icons) || (a == Patterns && patterns);
-            let r = a
-                .command(draft)
-                .button(ui, tile, reason.as_deref(), selected, None);
-            if r.clicked() {
-                pressed = Some(a);
+            let modes = variants(a);
+            let selected = a == Pick(draft.tool)
+                || modes.contains(&draft.tool)
+                || (a == Icons && icons)
+                || (a == Patterns && patterns);
+            let r = a.command(draft).button(
+                ui,
+                tile,
+                reason.as_deref(),
+                selected,
+                (!modes.is_empty()).then_some("Click the arrow or right-click to choose a method."),
+            );
+            let mut choose = false;
+            if !modes.is_empty() {
+                // Keep the command's original hit area and shortcut. The
+                // arrow also works in a collapsed Draw menu.
+                let at = r.rect.right_top() + egui::vec2(-5., 6.);
+                let fg = ui.style().interact(&r).fg_stroke.color;
+                ui.painter().add(egui::Shape::convex_polygon(
+                    vec![
+                        at + egui::vec2(-3.5, -2.),
+                        at + egui::vec2(3.5, -2.),
+                        at + egui::vec2(0., 2.),
+                    ],
+                    fg,
+                    egui::Stroke::NONE,
+                ));
+                choose = r.secondary_clicked()
+                    || (r.clicked()
+                        && r.interact_pointer_pos().is_some_and(|p| {
+                            p.x >= r.rect.right() - 10. && p.y <= r.rect.top() + 13.
+                        }));
+            }
+            if choose || r.clicked() {
+                if choose {
+                    crate::ribbon::keys::choose(ui.ctx(), variant_id(draft, a));
+                } else {
+                    pressed = Some(a);
+                }
                 if matches!(tile, Tile::Menu) {
                     ui.close();
                 }
             }
         },
     );
+    for (a, title) in [
+        (Pick(Tool::Rectangle), "Rectangle method"),
+        (Pick(Tool::ThreePointArc), "Arc method"),
+    ] {
+        if let Some(selected) = crate::ribbon::keys::choices(
+            ui.ctx(),
+            variant_id(draft, a),
+            title,
+            blocked.is_none(),
+            |ui| {
+                let mut choice = None;
+                for &tool in variants(a) {
+                    let item = Pick(tool);
+                    if item
+                        .command(draft)
+                        .button(
+                            ui,
+                            Tile::Menu,
+                            reason(item).as_deref(),
+                            draft.tool == tool,
+                            None,
+                        )
+                        .clicked()
+                    {
+                        choice = Some(item);
+                    }
+                }
+                choice
+            },
+        ) {
+            pressed = Some(selected);
+        }
+    }
     pressed
+}
+
+fn variants(action: Action) -> &'static [Tool] {
+    match action {
+        Pick(Tool::Rectangle) => &[
+            Tool::Rectangle,
+            Tool::CenterRectangle,
+            Tool::ThreePointRectangle,
+        ],
+        Pick(Tool::ThreePointArc) => &[Tool::ThreePointArc, Tool::CenterArc],
+        _ => &[],
+    }
+}
+
+fn variant_id(draft: &Draft, a: Action) -> egui::Id {
+    egui::Id::new(("drawing methods", draft.sketch, a.command(draft).name))
 }
 
 pub(super) fn completion(
@@ -457,7 +553,19 @@ mod tests {
     #[test]
     fn all_drawing_tools_and_rules_are_present_once() {
         let actions = GROUPS.iter().flat_map(|g| g.1).copied().collect::<Vec<_>>();
-        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 18);
+        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 17);
+        assert_eq!(
+            variants(Pick(Tool::Rectangle)),
+            [
+                Tool::Rectangle,
+                Tool::CenterRectangle,
+                Tool::ThreePointRectangle
+            ]
+        );
+        assert_eq!(
+            variants(Pick(Tool::ThreePointArc)),
+            [Tool::ThreePointArc, Tool::CenterArc]
+        );
         assert!(actions.contains(&Patterns));
         for button in Button::ALL {
             assert!(actions.contains(&Rule(button)));

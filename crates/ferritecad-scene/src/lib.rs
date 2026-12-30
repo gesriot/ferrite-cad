@@ -48,7 +48,7 @@ use std::fmt;
 use std::path::Path;
 
 pub use drawing::{CIRCLE_SEGMENTS, sketch_drawing, sketch_drawings};
-pub use export::{export_scene, export_scene_with_report};
+pub use export::{export_scene, export_scene_with_report, print_scene};
 use ferritecad_document::{
     Document, ImportedDefinitionRef, ObjectPayload, ObjectRecord, Sketch, SketchConstraintRule,
 };

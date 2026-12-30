@@ -27,6 +27,7 @@ impl Task {
             Self::Model(exports::ModelFormat::Step) => Action::ExportStep,
             Self::Stl(intent) if intent.separate => Action::StlFolder,
             Self::Model(exports::ModelFormat::Dxf(_)) => Action::ExportDxf,
+            Self::Stl(intent) if intent.print.is_some() => Action::ExportThreeMf,
             Self::Stl(_) => Action::ExportStl,
             Self::Drawing(_) => Action::Drawing,
         }
@@ -188,6 +189,7 @@ impl App {
             Action::ExportFbx => ("FBX", exports::ModelFormat::Fbx.extension()),
             Action::ExportStep => ("STEP", exports::ModelFormat::Step.extension()),
             Action::ExportDxf => ("DXF", "dxf"),
+            Action::ExportThreeMf => ("3MF", "3mf"),
             Action::ExportStl => ("Binary STL", "stl"),
             Action::Drawing => ("SVG drawing", "svg"),
             _ => (
