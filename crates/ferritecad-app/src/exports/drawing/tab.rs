@@ -164,7 +164,6 @@ impl Editor {
             }
             if self.active {
                 ui.separator();
-                ui.label("Drawing");
                 if let Some(work) = &self.work {
                     if work.cancel.is_cancelled() {
                         ui.label("Stopping…");
@@ -180,6 +179,8 @@ impl Editor {
                             ui.ctx().request_repaint();
                         }
                     }
+                } else {
+                    ui.label("Drawing");
                 }
             }
         });
