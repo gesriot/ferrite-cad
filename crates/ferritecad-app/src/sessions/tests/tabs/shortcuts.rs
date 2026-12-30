@@ -252,3 +252,45 @@ fn close_uses_the_active_tab_button_and_keeps_form_and_unsaved_questions() {
         None
     );
 }
+
+#[test]
+fn primary_digits_change_the_view_inside_the_distance_field() {
+    use crate::sketch_mode::tests::widgets::Ui;
+    let mut w = shown();
+    w.open_extrude_form();
+    let mut ui = Ui::new(&mut w);
+    ui.type_value(&mut w, "12", "4");
+    ui.settle(&mut w);
+    assert!(ui.ctx.text_edit_focused());
+    for (text, code, view) in [
+        ("1", KeyCode::Digit1, StandardView::Front),
+        ("7", KeyCode::Digit7, StandardView::Isometric),
+    ] {
+        assert_eq!(press(&w, text, code, Mods::empty(), true, false), None);
+        assert_eq!(press(&w, text, code, primary(), true, true), None);
+        let key = press(
+            &w,
+            text,
+            code,
+            primary(),
+            ui.ctx.egui_wants_keyboard_input(),
+            false,
+        );
+        assert_eq!(key, Some(Shortcut::Look(view)));
+        let mut expected = *w.input.camera();
+        expected.look_from(view);
+        w.creates.sketch.viewport.route(
+            &mut w.input,
+            ViewportEvent::Look(view),
+            false,
+            true,
+            false,
+        );
+        ui.settle(&mut w);
+        assert_eq!(*w.input.camera(), expected);
+        assert_eq!(w.distance_draft().expect("distance").1, "4");
+        assert!(ui.ctx.text_edit_focused());
+    }
+    ui.frame(&mut w, vec![egui::Event::Text("7".into())]);
+    assert_eq!(w.distance_draft().expect("distance").1, "47");
+}
