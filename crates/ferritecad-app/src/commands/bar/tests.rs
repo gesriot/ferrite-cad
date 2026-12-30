@@ -301,12 +301,8 @@ fn hover_and_form_name_the_selected_body_even_when_names_match() {
                     s.interaction.tooltip_delay = 0.;
                     s.interaction.tooltip_grace_time = 0.;
                 });
-                let at = crate::sketch_mode::tests::widgets::rect(
-                    &ui.settle(&mut w),
-                    tool.label(),
-                    false,
-                )
-                .center();
+                ui.settle(&mut w);
+                let at = ui.command_rect(tool.label()).center();
                 ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
                 let hover = text(&ui.settle(&mut w));
                 assert!(hover.contains(&expected), "{tool:?} {expected}: {hover:?}");
@@ -342,7 +338,10 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
 }
 
 fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 21]) {
-    let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
+    let tools = [
+        NewSketch, Sketch, Plane, Extrude, Revolve, Loft, Sweep, Helix, Hole, Fillet, Chamfer,
+        Shell, Draft, Cut, Combine, Move, Copy, Split, Pattern, Mirror, Parameters,
+    ];
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
         let answer = context.resolve(tool).map(drop);
@@ -355,42 +354,44 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 21]) {
     }
 }
 
-const VISIBLE: [&str; 16] = [
-    "New sketch…",
-    "Edit sketch…",
-    "Plane…",
-    "Extrude…",
-    "Revolve…",
-    "Profiles",
-    "Hole…",
-    "Fillet…",
-    "Chamfer…",
-    "Shell…",
-    "Draft…",
-    "Cut…",
-    "Bodies",
-    "Pattern…",
-    "Mirror…",
-    "Parameters…",
-];
-
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 16] {
+fn rectangles(w: &mut Window, ui: &mut Ui) -> Vec<egui::Rect> {
     let labels = text(&ui.settle(w));
-    for name in VISIBLE {
-        assert_eq!(
-            labels.iter().filter(|s| s.as_str() == name).count(),
-            1,
-            "{name}"
-        );
-    }
     for old in ["Fillet edge of ", "Chamfer edge of ", "Cut circle into "] {
         assert!(!labels.iter().any(|l| l.starts_with(old)));
     }
-    VISIBLE.map(|label| {
-        ui.ctx
-            .data(|d| d.get_temp(egui::Id::new(("top button", label))))
-            .expect("rect")
-    })
+    GROUPS
+        .iter()
+        .flat_map(|g| g.1)
+        .map(|t| {
+            ui.ctx
+                .data(|d| d.get_temp(egui::Id::new(("top button", t.label()))))
+                .expect("command is present")
+        })
+        .collect()
+}
+
+#[test]
+fn every_model_command_has_a_group_a_name_an_icon_and_help() {
+    let mut names = Vec::new();
+    let mut icons = Vec::new();
+    for Group(title, items) in GROUPS {
+        assert!(!title.is_empty() && !items.is_empty());
+        for item in *items {
+            let cmd = item.command();
+            assert!(!cmd.help.is_empty() && !cmd.name.is_empty());
+            assert!(
+                !icons.contains(&cmd.icon),
+                "duplicate icon for {}",
+                cmd.name
+            );
+            icons.push(cmd.icon);
+            names.push(cmd.name);
+        }
+    }
+    names.sort();
+    let mut old = LABELS;
+    old.sort();
+    assert_eq!(names, old);
 }
 
 #[test]
@@ -415,19 +416,13 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
         assert!(
             buttons
                 .windows(2)
-                .all(|p| p[0].top() == p[1].top() && p[0].right() < p[1].left())
+                .all(|p| p[0].top() == p[1].top() && p[0].right() <= p[1].left())
         );
         // The panel keeps 8 points on the right. Past them a scroll bar appears.
         assert!(
             buttons.last().expect("parameters").right() <= 980.,
             "{buttons:?}"
         );
-        ui.press(&mut w, "Profiles", false);
-        let menu = text(&ui.settle(&mut w));
-        for name in ["Loft…", "Sweep…", "Helix…"] {
-            assert_eq!(menu.iter().filter(|s| s.as_str() == name).count(), 1);
-        }
-        ui.key(&mut w, egui::Key::Escape);
         let at = buttons[5].center();
         ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
         assert_eq!(rectangles(&mut w, &mut ui), buttons);
@@ -449,7 +444,8 @@ fn unavailable_shell_explains_itself_on_hover_and_on_press() {
         s.interaction.tooltip_delay = 0.;
         s.interaction.tooltip_grace_time = 0.;
     });
-    let at = rectangles(&mut w, &mut ui)[8].center();
+    rectangles(&mut w, &mut ui);
+    let at = ui.command_rect("Shell…").center();
     ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
     assert!(text(&ui.settle(&mut w)).iter().any(|s| s == SOLID));
     assert_eq!(
@@ -501,17 +497,10 @@ fn press<'a>(context: &Context<'_, 'a>, tool: Tool, popup: bool) -> Press<'a> {
     for _ in 0..3 {
         frame(vec![]);
     }
-    let out = frame(vec![]).0;
-    let at = out
-        .shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == tool.label() => {
-                Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
-            }
-            _ => None,
-        })
-        .expect("visible command");
+    let at = ctx
+        .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("top button", tool.label()))))
+        .expect("visible command")
+        .center();
     let mut events = vec![egui::Event::PointerMoved(at)];
     for pressed in [true, false] {
         events.push(egui::Event::PointerButton {

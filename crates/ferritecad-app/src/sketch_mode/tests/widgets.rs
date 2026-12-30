@@ -162,9 +162,20 @@ impl Ui {
         self.frame(w, vec![]).0
     }
 
+    pub(crate) fn command_rect(&self, label: &str) -> egui::Rect {
+        self.ctx
+            .data(|d| d.get_temp(egui::Id::new(("top button", label))))
+            .expect("command in strip")
+    }
+
     pub(crate) fn press(&mut self, w: &mut Window, label: &str, last: bool) -> commands::Chosen {
         let output = self.settle(w);
-        let at = rect(&output, label, last).center();
+        let at = if !text(&output).iter().any(|s| s == label) && label.ends_with('…') {
+            self.command_rect(label)
+        } else {
+            rect(&output, label, last)
+        }
+        .center();
         self.frame(w, clicks(at)).1
     }
 

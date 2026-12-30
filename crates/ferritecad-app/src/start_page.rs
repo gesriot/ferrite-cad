@@ -170,12 +170,9 @@ fn rows(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen, menu
 }
 
 pub(crate) fn file_menu(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen) {
-    ui.menu_button("File", |ui| {
-        ui.set_width(340.);
-        ui.strong("Recent files");
-        ui.separator();
-        rows(ui, entries, enabled, chosen, true);
-    });
+    ui.strong("Recent files");
+    ui.separator();
+    rows(ui, entries, enabled, chosen, true);
 }
 
 pub(crate) fn recent_files(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen) {
