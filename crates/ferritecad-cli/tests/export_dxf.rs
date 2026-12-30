@@ -197,17 +197,55 @@ fn tilted_slot_and_its_two_caps_keep_area_and_hole_position_in_both_units() -> T
             3.,
         );
         let names = built.topology().feature(feature).expect("named solid");
+        let list = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+            .arg("print-topology")
+            .arg(&path)
+            .output()?;
+        assert!(list.status.success(), "{list:?}");
+        let report = String::from_utf8(list.stdout)?;
+        assert!(report.contains(&format!("feature {feature}")));
+        let mut refused = false;
         let mut count = 0;
         for (&face, name) in &names.entities {
             if face.kind() != SubShapeKind::Face {
                 continue;
             }
-            let Measurement::Face { area, .. } = kernel.measure(face.shape(), Some(face))? else {
+            let Measurement::Face { area, radius, .. } =
+                kernel.measure(face.shape(), Some(face))?
+            else {
                 panic!("face")
             };
+            if !refused && radius.is_some() {
+                let output = dir.path().join("previous.dxf");
+                std::fs::write(&output, b"previous")?;
+                let failure = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+                    .arg("export-dxf")
+                    .arg(&path)
+                    .arg("--feature")
+                    .arg(feature.to_string())
+                    .arg("--face")
+                    .arg(name.digest.to_string())
+                    .arg("--output")
+                    .arg(&output)
+                    .args(["--force", "--json"])
+                    .output()?;
+                assert!(!failure.status.success());
+                let json: serde_json::Value = serde_json::from_slice(&failure.stdout)?;
+                assert_eq!(json["ok"], false);
+                assert!(
+                    json["error"]["message"]
+                        .as_str()
+                        .expect("reason")
+                        .contains("planar"),
+                    "{json}"
+                );
+                assert_eq!(std::fs::read(output)?, b"previous");
+                refused = true;
+            }
             if (area - expected).abs() > 1e-6 {
                 continue;
             }
+            assert!(report.contains(&format!("kind=face digest={} entities=1", name.digest)));
             let normal = kernel.support_plane(&[face], &Default::default())?.normal();
             let data = write(
                 &path,
@@ -223,6 +261,7 @@ fn tilted_slot_and_its_two_caps_keep_area_and_hole_position_in_both_units() -> T
             count += 1;
         }
         assert_eq!(count, 2);
+        assert!(refused);
         built.release_all(&mut kernel);
     }
     Ok(())

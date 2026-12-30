@@ -11,10 +11,10 @@ pub struct Args {
     /// Sketch ID from inspect.
     #[arg(long,conflicts_with_all=["feature","face"])]
     sketch: Option<ObjectId>,
-    /// Feature that owns the face name.
+    /// Feature whose result contains the face.
     #[arg(long, requires = "face")]
     feature: Option<ObjectId>,
-    /// Unique face digest from topology.
+    /// Unique face digest under that feature in print-topology.
     #[arg(long, requires = "feature")]
     face: Option<ContentHash>,
     /// Destination DXF file.
