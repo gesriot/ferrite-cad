@@ -239,7 +239,7 @@ mod tests {
             let name = "Plate 25 mm";
             let failure = CadError::invalid(
                 Refusal::new("")
-                    .object(ObjectId::new(), Some(name))
+                    .object(ObjectId::new(), Some(("Plate", name)))
                     .then(": offsets ")
                     .mm(-6.35)
                     .then(" to ")

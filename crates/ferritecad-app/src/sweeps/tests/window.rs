@@ -876,6 +876,10 @@ mod saved_window;
 
 /// Check the entire CLI error, including the failed feature and its dependents.
 fn refused(w: &mut Window, ui: &mut Ui, change: EditRequest) {
+    refused_as(w, ui, change, None);
+}
+
+fn refused_as(w: &mut Window, ui: &mut Ui, change: EditRequest, expected: Option<(&str, &str)>) {
     let dir = tempfile::tempdir().expect("CLI");
     let peer = crate::feature_parity::cli(
         &change.source,
@@ -885,7 +889,12 @@ fn refused(w: &mut Window, ui: &mut Ui, change: EditRequest) {
     )
     .expect("refusal");
     let reason = peer["error"]["message"].as_str().expect("CLI message");
-    let shown = format!("Could not apply the change: {reason}");
+    let shown = if let Some((cli, window)) = expected {
+        assert_eq!(reason, cli);
+        format!("Could not apply the change: {window}")
+    } else {
+        format!("Could not apply the change: {reason}")
+    };
     let before = version(w);
     let path = w.sessions.export_path().expect("document");
     let bytes = std::fs::read(&path).expect("saved version");

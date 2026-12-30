@@ -588,13 +588,13 @@ impl Candidate {
                     let label = labels.get(o.id);
                     CadError::Context {
                         kind: error.kind(),
-                        message: ferritecad_types::Refusal::new(
-                            o.payload.kind().expect("feature kind").label(),
-                        )
-                        .then(" ")
-                        .object(o.id, Some(label))
-                        .then(": ")
-                        .followed_by(&error),
+                        message: ferritecad_types::Refusal::new("")
+                            .object(
+                                o.id,
+                                Some((o.payload.kind().expect("feature kind").label(), label)),
+                            )
+                            .then(": ")
+                            .followed_by(&error),
                         source: Box::new(error),
                     }
                 } else {

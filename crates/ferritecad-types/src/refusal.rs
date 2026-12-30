@@ -8,7 +8,7 @@ use std::fmt::{self, Write};
 enum Part {
     Words(String),
     Report(Refusal),
-    Object(ObjectId, Option<String>),
+    Object(ObjectId, Option<(&'static str, String)>),
     Face(StableEntityId),
     // Use bits so that reports can compare diagnostics even for nonfinite input.
     Number { bits: u64, spelling: Spelling },
@@ -52,8 +52,13 @@ impl Refusal {
         self
     }
 
-    pub fn object(mut self, id: ObjectId, name: Option<&str>) -> Self {
-        self.0.push(Part::Object(id, name.map(str::to_owned)));
+    /// The CLI names a feature by kind and ID. In the window its complete
+    /// tree label already includes the kind when the feature has no name.
+    pub fn object(mut self, id: ObjectId, feature: Option<(&'static str, &str)>) -> Self {
+        self.0.push(Part::Object(
+            id,
+            feature.map(|(kind, label)| (kind, label.to_owned())),
+        ));
         self
     }
 
@@ -141,8 +146,11 @@ impl Refusal {
             match part {
                 Part::Report(_) => continue,
                 Part::Words(text) => out.write_str(text)?,
-                Part::Object(_, Some(name)) if units.is_some() => out.write_str(name)?,
-                Part::Object(id, _) => match object(*id) {
+                Part::Object(id, Some((kind, name))) => match units {
+                    Some(_) => out.write_str(name)?,
+                    None => write!(out, "{kind} {id}")?,
+                },
+                Part::Object(id, None) => match object(*id) {
                     Some(name) => out.write_str(&name)?,
                     None => write!(out, "{id}")?,
                 },

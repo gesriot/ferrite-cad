@@ -79,7 +79,14 @@ fn native_loft_tree_and_list_preserve_order_and_edit_only_changed_fields() -> Re
     let (mut w, mut ui, ids) = squares(dir.path())?;
     let one = request(&mut w, &mut ui);
     new_loft(&one, &ids[..1], false);
-    refused(&mut w, &mut ui, one);
+    let reason = "invalid input: expected 2 to 100 profile sketches";
+    let cli = format!("Loft {}: {reason}", feature_id(&one));
+    super::refused_as(
+        &mut w,
+        &mut ui,
+        one,
+        Some((&cli, &format!("Loft 1: {reason}"))),
+    );
     ui.press(&mut w, "Sketch 2", false);
     let pair = request(&mut w, &mut ui);
     new_loft(&pair, &ids[..2], false);
