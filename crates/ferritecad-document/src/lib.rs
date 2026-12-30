@@ -40,6 +40,8 @@ pub use curve_edit::{CurveEditItem, CurveEditReport, OffsetChain, OffsetSide};
 mod document;
 mod edit;
 mod expression_edit;
+mod reference_dimension;
+pub use reference_dimension::ReferenceDimension;
 mod sketch_labels;
 mod sketch_profile;
 pub use sketch_profile::SketchProfile;

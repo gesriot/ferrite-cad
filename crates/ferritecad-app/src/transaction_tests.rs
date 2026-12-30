@@ -41,6 +41,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetConstruction { sketch, .. }
             | EditChange::SetCurveGeometry { sketch, .. }
             | EditChange::AddConstraint { sketch, .. }
+            | EditChange::SetReference { sketch, .. }
             | EditChange::RemoveConstraint { sketch, .. } => Some(*sketch),
             EditChange::AddParameter { .. }
             | EditChange::SetParameter { .. }
@@ -130,6 +131,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
     };
     for change in &request.changes {
         match change {
+            EditChange::SetReference { .. } => {}
             EditChange::RemoveConstraint { constraint, .. } => result.remove.push(*constraint),
             EditChange::AddConstraint { constraint, .. } => {
                 use SketchConstraintRule as R;
@@ -405,6 +407,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetConstruction { .. }
                     | EditChange::SetCurveGeometry { .. }
                     | EditChange::AddConstraint { .. }
+                    | EditChange::SetReference { .. }
                     | EditChange::RemoveConstraint { .. } => None,
                 })
                 .unwrap_or(&curve.geometry);
@@ -513,6 +516,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetConstruction { .. }
                     | EditChange::SetCurveGeometry { .. }
                     | EditChange::AddConstraint { .. }
+                    | EditChange::SetReference { .. }
                     | EditChange::RemoveConstraint { .. } => None,
                 })
                 .unwrap_or(&c.geometry);

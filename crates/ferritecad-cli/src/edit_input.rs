@@ -313,6 +313,11 @@ pub(super) enum Change {
         sketch: ObjectId,
         constraint: Constraint,
     },
+    SetReference {
+        sketch: ObjectId,
+        constraint: StableEntityId,
+        reference: bool,
+    },
     RemoveConstraint {
         sketch: ObjectId,
         constraint: StableEntityId,
@@ -725,6 +730,15 @@ impl Change {
                 sketch,
                 constraint: constraint.into_constraint()?,
             },
+            Self::SetReference {
+                sketch,
+                constraint,
+                reference,
+            } => EditChange::SetReference {
+                sketch,
+                constraint,
+                reference,
+            },
             Self::RemoveConstraint { sketch, constraint } => {
                 EditChange::RemoveConstraint { sketch, constraint }
             }
@@ -889,6 +903,9 @@ pub(super) enum Tangency {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Rule {
+    Reference {
+        measurement: ferritecad_document::ReferenceDimension,
+    },
     RadiusDifference {
         source: StableEntityId,
         copy: StableEntityId,
@@ -967,6 +984,7 @@ impl Rule {
     fn into_rule(self) -> Result<SketchConstraintRule> {
         use SketchConstraintRule as R;
         Ok(match self {
+            Self::Reference { measurement } => SketchConstraintRule::Reference { measurement },
             Self::Tangent(t) => R::Tangent(match t {
                 Tangency::Curves { curve_a, curve_b } => {
                     SketchTangency::Curves { curve_a, curve_b }

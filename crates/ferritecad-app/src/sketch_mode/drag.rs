@@ -131,7 +131,12 @@ impl Gesture {
                 return;
             }
         };
-        if draft.state.constraints.is_empty() {
+        if draft
+            .state
+            .constraints
+            .iter()
+            .all(|c| c.rule.is_reference())
+        {
             self.motion = Motion::Free;
             return;
         }

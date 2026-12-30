@@ -35,6 +35,10 @@ impl From<ferritecad_document::SketchSegmentRef> for Segment {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Rule {
+    Reference {
+        measurement: ferritecad_document::ReferenceDimension,
+        value: Option<Number>,
+    },
     RadiusDifference {
         source: StableEntityId,
         copy: StableEntityId,
@@ -138,6 +142,10 @@ impl Rule {
         angle_unit: ferritecad_types::Unit,
     ) -> Self {
         match r {
+            SketchConstraintRule::Reference { measurement } => Self::Reference {
+                measurement,
+                value: None,
+            },
             SketchConstraintRule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
                 Self::TangentCurves { curve_a, curve_b }
             }
@@ -273,6 +281,7 @@ impl From<&SketchConstraint> for Constraint {
 impl Constraint {
     pub(crate) fn display(
         c: &SketchConstraint,
+        curves: Option<&[ferritecad_document::SketchCurve]>,
         label: &str,
         length: ferritecad_types::Unit,
         angle: ferritecad_types::Unit,
@@ -280,7 +289,21 @@ impl Constraint {
         Self {
             constraint_id: c.id,
             label: Some(label.to_owned()),
-            rule: Rule::display(c.rule.clone(), length, angle),
+            rule: if let SketchConstraintRule::Reference { measurement } = c.rule {
+                let value = curves
+                    .and_then(|curves| measurement.measure(curves).ok())
+                    .and_then(|rule| match Rule::display(rule, length, angle) {
+                        Rule::Distance { distance, .. }
+                        | Rule::RadiusDifference { distance, .. }
+                        | Rule::PointLineDistance { distance, .. } => Some(distance),
+                        Rule::Radius { radius, .. } => Some(radius),
+                        Rule::DirectedAngle { angle, .. } => Some(angle),
+                        _ => None,
+                    });
+                Rule::Reference { measurement, value }
+            } else {
+                Rule::display(c.rule.clone(), length, angle)
+            },
         }
     }
 }

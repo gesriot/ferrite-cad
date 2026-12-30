@@ -1296,6 +1296,7 @@ fn requested_circles(
                     | ferritecad_document::EditChange::SetConstruction { .. }
                     | ferritecad_document::EditChange::SetCurveGeometry { .. }
                     | ferritecad_document::EditChange::AddConstraint { .. }
+                    | ferritecad_document::EditChange::SetReference { .. }
                     | ferritecad_document::EditChange::RemoveConstraint { .. } => None,
                 })
                 .unwrap_or((center, radius));

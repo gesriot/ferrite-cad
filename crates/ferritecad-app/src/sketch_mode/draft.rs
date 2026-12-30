@@ -502,9 +502,30 @@ impl Draft {
                 next.constraints.push(pair);
             }
         }
+        let driving = !rule.is_reference();
         next.constraints.push(SketchConstraint { id, rule });
         if button == Button::Diameter {
             next.diameters.insert(id);
+        }
+        next.selected = vec![Selection::Constraint(id)];
+        self.accept(next, driving);
+    }
+
+    pub(super) fn set_reference(&mut self, id: StableEntityId, reference: bool) {
+        if self.defer(self.state.curves.len(), self.state.constraints.len()) {
+            self.edit_later(move |draft| draft.set_reference(id, reference));
+            return;
+        }
+        let mut next = self.state.clone();
+        let Some(c) = next.constraints.iter_mut().find(|c| c.id == id) else {
+            return;
+        };
+        match c.rule.convert(reference, &next.curves) {
+            Ok(rule) => c.rule = rule,
+            Err(e) => {
+                self.refused(e);
+                return;
+            }
         }
         next.selected = vec![Selection::Constraint(id)];
         self.accept(next, true);
@@ -736,7 +757,12 @@ impl Draft {
             original
                 .constraints
                 .iter()
-                .filter(|c| !drawing.constraints.iter().any(|k| k.id == c.id))
+                .filter(|c| {
+                    !drawing
+                        .constraints
+                        .iter()
+                        .any(|k| k.id == c.id && k.rule.is_reference() == c.rule.is_reference())
+                })
                 .map(|c| EditChange::RemoveConstraint {
                     sketch,
                     constraint: c.id,
@@ -778,7 +804,11 @@ impl Draft {
             }
         }
         for c in &drawing.constraints {
-            if !original.constraints.iter().any(|old| old.id == c.id) {
+            if !original
+                .constraints
+                .iter()
+                .any(|old| old.id == c.id && old.rule.is_reference() == c.rule.is_reference())
+            {
                 changes.push(EditChange::AddConstraint {
                     sketch,
                     constraint: c.clone(),
@@ -855,7 +885,7 @@ pub(super) fn solve_drawing(
     units: ferritecad_document::SketchUnits,
 ) -> Result<Option<(Sketch, ferritecad_eval::SketchSolveReport)>, ferritecad_types::CadError> {
     #[cfg(test)]
-    if !sketch.constraints.is_empty() {
+    if sketch.has_driving_constraints() {
         SOLVES.with(|n| n.set(n.get() + 1));
     }
     ferritecad_eval::solve_sketch_with_units(sketch, id, units)

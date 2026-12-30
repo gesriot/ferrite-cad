@@ -939,3 +939,56 @@ fn native_conflicting_constraints_fail_the_sketch_and_skip_its_dependents_atomic
     );
     assert_eq!(std::fs::read(&f.source).expect("bytes"), before);
 }
+
+#[test]
+fn reference_dimensions_follow_the_solved_copy_across_cli_edits() {
+    if !native() {
+        return;
+    }
+    let f = Fixture::with_points([[0., 0.], [40., 0.], [40., 20.], [0., 20.]]);
+    let rule = SketchConstraintRule::Distance {
+        a: f.point(0, SketchPointSelector::Start),
+        b: f.point(0, SketchPointSelector::End),
+        distance: constant(52.),
+    };
+    let changes = f.closed(vec![rule.as_reference().expect("measure")]);
+    let id = changed_constraint(&changes[4]).id;
+    let saved = f.apply(&f.source, "measured", &changes);
+    let read = |path: &Path| inspect(path)["sketches"][0]["constraints"][4].clone();
+    assert_eq!(
+        read(&saved)["rule"]["value"],
+        json!({"value":40.,"unit":"mm"})
+    );
+    let driven = f.apply(
+        &saved,
+        "changed",
+        &[EditChange::AddConstraint {
+            sketch: f.id,
+            constraint: SketchConstraint {
+                id: StableEntityId::new(),
+                rule,
+            },
+        }],
+    );
+    let row = read(&driven);
+    assert_eq!(row["constraint_id"], json!(id));
+    assert!((row["rule"]["value"]["value"].as_f64().expect("solved") - 52.).abs() < 1e-7);
+    let mode = |reference| EditChange::SetReference {
+        sketch: f.id,
+        constraint: id,
+        reference,
+    };
+    let fixed = f.apply(&saved, "fixed", &[mode(false)]);
+    assert_eq!(read(&fixed)["rule"]["distance"]["value"], 40.);
+    let released = f.apply(&fixed, "released", &[mode(true)]);
+    assert_eq!(read(&released), read(&saved));
+    let removed = f.apply(
+        &released,
+        "removed",
+        &[EditChange::RemoveConstraint {
+            sketch: f.id,
+            constraint: id,
+        }],
+    );
+    assert!(read(&removed).is_null());
+}

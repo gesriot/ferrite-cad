@@ -573,3 +573,45 @@ pub(crate) mod tools;
 mod unbuilt;
 
 mod icons;
+
+#[test]
+fn reference_dimension_can_be_undone_copied_promoted_and_released() {
+    use rules::Button;
+    let edge = line([0., 0.], [3., 4.]);
+    let mut d = existing(vec![edge.clone()]);
+    let reference = SketchConstraintRule::Reference {
+        measurement: ferritecad_document::ReferenceDimension::Distance {
+            a: SketchPointRef::new(edge.id, SketchPointSelector::Start),
+            b: SketchPointRef::new(edge.id, SketchPointSelector::End),
+        },
+    };
+    d.add_rule(reference.clone(), Button::Distance);
+    let saved = d.state.constraints[0].clone();
+    assert_eq!(d.state.curves, vec![edge]);
+    assert!(d.state.report.is_none());
+    d.history(true);
+    assert!(d.state.constraints.is_empty());
+    d.history(false);
+    assert_eq!(d.state.constraints.as_slice(), std::slice::from_ref(&saved));
+    let mut copy = d.state.clone();
+    copy.curves[0].geometry = line([0., 0.], [6., 8.]).geometry;
+    let measured = reference
+        .convert(false, &copy.curves)
+        .expect("current measurement");
+    assert!(
+        matches!(measured,SketchConstraintRule::Distance{distance,..} if distance.value()==10.)
+    );
+    if ferritecad_eval::solver_available() {
+        d.set_reference(saved.id, false);
+        assert_eq!(
+            draft::dimension(&d.state.constraints[0])
+                .expect("driving")
+                .1
+                .value(),
+            5.
+        );
+        d.set_reference(saved.id, true);
+        assert_eq!(d.state.constraints, [saved]);
+        assert!(d.state.report.is_none());
+    }
+}

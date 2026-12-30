@@ -24,6 +24,29 @@ pub(super) fn controls(
                 }
             }
         }
+        ui.menu_button("Reference", |ui| {
+            for button in [
+                Button::Distance,
+                Button::Radius,
+                Button::Diameter,
+                Button::Angle,
+            ] {
+                let answer = button
+                    .rule(&draft.state.curves, &draft.state.selected, true)
+                    .and_then(|r| r.as_reference().map_err(|e| e.to_string()));
+                let choice = ui.add_enabled(answer.is_ok(), egui::Button::new(button.label()));
+                match answer {
+                    Ok(rule) if choice.clicked() => {
+                        draft.add_rule(rule, button);
+                        ui.close();
+                    }
+                    Err(why) => {
+                        choice.on_disabled_hover_text(why);
+                    }
+                    _ => {}
+                }
+            }
+        });
     });
     if let Some(report) = &draft.state.report {
         let n = report.degrees_of_freedom();
@@ -38,6 +61,24 @@ pub(super) fn controls(
         *field = None;
         return;
     };
+    if let Some(c) = draft.state.constraints.iter().find(|c| c.id == id)
+        && c.rule.measurement().is_some()
+    {
+        let reference = c.rule.is_reference();
+        let text = if reference {
+            "Make driving"
+        } else {
+            "Make reference"
+        };
+        if ui
+            .add_enabled(!reference || available, egui::Button::new(text))
+            .clicked()
+        {
+            draft.set_reference(id, !reference);
+            *field = None;
+            return;
+        }
+    }
     let Some((slot, expr)) = draft
         .state
         .constraints

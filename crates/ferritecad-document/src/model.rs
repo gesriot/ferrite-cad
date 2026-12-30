@@ -662,6 +662,10 @@ impl RadiusSide {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SketchConstraintRule {
+    /// A read-only dimension with no driving value or expression slot.
+    Reference {
+        measurement: crate::ReferenceDimension,
+    },
     /// The point lies on the infinite line or supporting circle of the curve.
     PointOnCurve {
         point: SketchPointRef,
@@ -777,6 +781,14 @@ impl SketchConstraintRule {
     /// Each new family must declare its point references here.
     pub fn points(&self) -> Vec<SketchPointRef> {
         match *self {
+            Self::Reference { measurement } => match measurement {
+                crate::ReferenceDimension::Distance { a, b } => vec![a, b],
+                crate::ReferenceDimension::PointLineDistance { point, .. } => vec![point],
+                crate::ReferenceDimension::DirectedAngle { a, b } => {
+                    vec![a.from, a.to, b.from, b.to]
+                }
+                _ => Vec::new(),
+            },
             Self::RadiusDifference { .. }
             | Self::Radius { .. }
             | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
@@ -812,6 +824,7 @@ impl SketchConstraintRule {
     /// Every new rule family must decide whether it constrains the radius here.
     pub fn holds_radius_of(&self, circle: StableEntityId) -> bool {
         match *self {
+            Self::Reference { .. } => false,
             Self::Radius { curve, .. } => curve == circle,
             // Neither radius is fixed by a difference alone.
             Self::RadiusDifference { .. } => false,
@@ -842,6 +855,12 @@ impl SketchConstraintRule {
     /// be read with a rule about which entries meant which.
     pub fn curves(&self) -> Vec<StableEntityId> {
         match *self {
+            Self::Reference { measurement } => match measurement {
+                crate::ReferenceDimension::Radius { curve } => vec![curve],
+                crate::ReferenceDimension::PointLineDistance { line, .. } => vec![line],
+                crate::ReferenceDimension::RadiusDifference { source, copy } => vec![source, copy],
+                _ => Vec::new(),
+            },
             Self::RadiusDifference { source, copy, .. } => vec![source, copy],
             Self::PointLineDistance { line, .. } => vec![line],
             Self::Radius { curve, .. } | Self::PointOnCurve { curve, .. } => vec![curve],
@@ -853,6 +872,9 @@ impl SketchConstraintRule {
     /// The segments this rule names, which is none for the point families.
     fn segments(&self) -> Vec<SketchSegmentRef> {
         match *self {
+            Self::Reference {
+                measurement: crate::ReferenceDimension::DirectedAngle { a, b },
+            } => vec![a, b],
             Self::EqualLength { a, b }
             | Self::Perpendicular { a, b }
             | Self::Parallel { a, b }
@@ -966,6 +988,11 @@ pub struct Sketch {
 }
 
 impl Sketch {
+    /// Only driving constraints require a solver.
+    pub fn has_driving_constraints(&self) -> bool {
+        self.constraints.iter().any(|c| !c.rule.is_reference())
+    }
+
     /// Whether this drawing needs model geometry before it can be solved.
     pub fn has_projections(&self) -> bool {
         self.curves.iter().any(|curve| curve.projection.is_some())
@@ -1047,7 +1074,8 @@ impl Sketch {
                         constraint.id
                     )));
                 };
-                if let SketchConstraintRule::PointLineDistance { point, .. } = constraint.rule
+                if let Some(crate::ReferenceDimension::PointLineDistance { point, .. }) =
+                    constraint.rule.measurement()
                     && (point.curve == curve
                         || !matches!(geometry, SketchGeometry::Line { start, end } if start != end))
                 {
@@ -1069,7 +1097,8 @@ impl Sketch {
                         label()
                     )));
                 }
-                if let SketchConstraintRule::RadiusDifference { source, copy, .. } = constraint.rule
+                if let Some(crate::ReferenceDimension::RadiusDifference { source, copy }) =
+                    constraint.rule.measurement()
                     && (source == copy
                         || !matches!(
                             geometry,
@@ -1081,12 +1110,13 @@ impl Sketch {
                         label()
                     )));
                 }
-                if matches!(constraint.rule, SketchConstraintRule::Radius { .. })
-                    && !matches!(
-                        geometry,
-                        SketchGeometry::Circle { .. } | SketchGeometry::Arc { .. }
-                    )
-                {
+                if matches!(
+                    constraint.rule.measurement(),
+                    Some(crate::ReferenceDimension::Radius { .. })
+                ) && !matches!(
+                    geometry,
+                    SketchGeometry::Circle { .. } | SketchGeometry::Arc { .. }
+                ) {
                     return Err(CadError::input(format!(
                         "constraint {} gives a radius to {curve}, which is a {} and has none",
                         constraint.id,

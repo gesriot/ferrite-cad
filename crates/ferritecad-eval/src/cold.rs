@@ -1642,7 +1642,7 @@ fn ensure_rebuildable(document: &Document) -> Result<()> {
     if let Err(unavailable) = ferritecad_sketch_solver::availability() {
         for object in document.objects()? {
             if let ObjectPayload::Sketch(sketch) = &object.payload
-                && !sketch.constraints.is_empty()
+                && sketch.has_driving_constraints()
             {
                 return Err(CadError::unsupported(format!(
                     "Sketch {:?} carries {} constraint(s) and {unavailable}",
