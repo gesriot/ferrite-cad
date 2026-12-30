@@ -118,6 +118,9 @@ enum Rule {
     /// `b` in degrees, canonical in (-180, 180]. Each segment is a directed
     /// run `from -> to`, exactly as stored; unlike `parallel`/`perpendicular`
     /// the direction matters.
+    Pattern {
+        pattern: serde_json::Value,
+    },
     DirectedAngle {
         a: Segment,
         b: Segment,
@@ -233,6 +236,43 @@ impl Rule {
                 b: b.into(),
                 angle: Number::display(angle.value(), angle_unit),
             },
+            SketchConstraintRule::Pattern { pattern } => {
+                use ferritecad_document::SketchPattern as P;
+                use serde_json::json;
+                let measure =
+                    |v: &ferritecad_document::Expression| Number::display(v.value(), length);
+                let xy = |p: ferritecad_document::Point2| json!({"x":Number::display(p.x,length),"y":Number::display(p.y,length)});
+                Self::Pattern {
+                    pattern: match pattern {
+                        P::Rectangular {
+                            sources,
+                            columns,
+                            rows,
+                            x_step,
+                            y_step,
+                        } => json!({
+                            "layout":"rectangular", "sources":sources, "columns":columns.value(), "rows":rows.value(),
+                            "x_step":measure(&x_step), "y_step":measure(&y_step)
+                        }),
+                        P::Circular {
+                            sources,
+                            center,
+                            count,
+                            step,
+                        } => json!({
+                            "layout":"circular","sources":sources,"center":xy(center),"count":count.value(),
+                            "step":step.map(|s| Number::display(s.value(),angle_unit))
+                        }),
+                        P::BoltCircle {
+                            center,
+                            count,
+                            diameter,
+                        } => json!({
+                            "layout":"bolt_circle","center":xy(center),"count":count.value(),"diameter":measure(&diameter)
+                        }),
+                    },
+                }
+            }
             _ => Self::Unknown,
         }
     }

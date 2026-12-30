@@ -111,8 +111,8 @@ A counterbore replaces the original entry rim. A fillet using that rim
 needs a new selection in the same transaction. For overlapping holes,
 `one` refuses a split name and `all_descendants` selects all its members.
 
-A [pattern](patterns.md) can copy the complete drilled Body. Feature
-patterns accept only Extrude and Revolve tools.
+A [pattern or mirror](patterns.md) can repeat a Hole, including every main
+point, head and tip. To round the copies, select their rims after the pattern.
 
 ## Executable recipe
 

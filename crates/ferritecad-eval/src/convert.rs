@@ -178,8 +178,10 @@ fn evaluation_of(
     plane: SketchPlane,
     report: Option<SketchSolveReport>,
 ) -> Result<SketchEvaluation> {
+    let expanded = evaluated.expanded()?;
+    let evaluated = &expanded;
     let mut segments = Vec::new();
-    let presentation = SketchPresentation::of(id, plane, evaluated)?;
+    let mut presentation = SketchPresentation::of(id, plane, evaluated)?;
     for (curve, shown) in evaluated.curves.iter().zip(presentation.curves()) {
         match &curve.geometry {
             SketchGeometry::Spline { closed, .. } => {
@@ -206,8 +208,12 @@ fn evaluation_of(
             }
         }
     }
+    let profile = profile_from_segments(segments, plane);
+    if profile.is_err() {
+        presentation.repair = crate::ProfileMark::locate(&evaluated.curves);
+    }
     Ok(SketchEvaluation {
-        profile: profile_from_segments(segments, plane),
+        profile,
         presentation,
         report,
     })

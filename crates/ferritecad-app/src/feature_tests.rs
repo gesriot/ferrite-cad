@@ -84,6 +84,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -177,6 +178,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -256,6 +258,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -335,6 +338,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -403,6 +407,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }

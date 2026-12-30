@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+//! Use the same repair mark in a sketch draft and on the accepted drawing.
+use egui::{Color32, Pos2, Stroke};
+use ferritecad_document::{Point2, SketchCurve, SketchUnits};
+use ferritecad_eval::ProfileMark;
+use ferritecad_kernel::SketchPlane;
+
+#[derive(Debug, Default)]
+pub(super) struct Cache {
+    drawing: Vec<SketchCurve>,
+    mark: Option<ProfileMark>,
+}
+
+impl Cache {
+    pub fn locate(&mut self, curves: &[SketchCurve]) -> Option<ProfileMark> {
+        if self.drawing != curves {
+            self.drawing = curves.to_vec();
+            self.mark = ProfileMark::locate(curves);
+        }
+        self.mark
+    }
+}
+
+const WARNING: Color32 = Color32::from_rgb(255, 176, 68);
+
+pub(crate) fn link(ui: &mut egui::Ui, mark: ProfileMark, units: SketchUnits) -> bool {
+    ui.link(egui::RichText::new(mark.label(units)).color(WARNING))
+        .on_hover_text("Zoom to the profile problem")
+        .clicked()
+}
+
+pub(crate) fn zoom(
+    input: &mut ferritecad_ui::ViewportInput,
+    plane: SketchPlane,
+    mark: ProfileMark,
+) {
+    let (a, b) = mark.points();
+    let (o, x, y) = (plane.origin(), plane.x_axis(), plane.y_axis());
+    let u = (a.x + b.x) * 0.5;
+    let v = (a.y + b.y) * 0.5;
+    let center = [
+        o.x + u * x.x + v * y.x,
+        o.y + u * x.y + v * y.y,
+        o.z + u * x.z + v * y.z,
+    ];
+    let radius = if a == b {
+        1.
+    } else {
+        (a.x - b.x).hypot(a.y - b.y).max(0.0001)
+    };
+    let n = plane.normal();
+    input.look_along(
+        [n.x as f32, n.y as f32, n.z as f32],
+        [y.x as f32, y.y as f32, y.z as f32],
+    );
+    let _ = input.frame((
+        center.map(|v| (v - radius) as f32),
+        center.map(|v| (v + radius) as f32),
+    ));
+}
+
+pub(crate) fn paint(
+    painter: &egui::Painter,
+    mark: ProfileMark,
+    units: SketchUnits,
+    at: impl Fn(Point2) -> Option<Pos2>,
+) {
+    let (a, b) = mark.points();
+    let (Some(a), Some(b)) = (at(a), at(b)) else {
+        return;
+    };
+    let stroke = Stroke::new(2., WARNING);
+    if a != b {
+        painter.line_segment([a, b], stroke);
+        painter.circle_stroke(b, 6., stroke);
+    }
+    painter.circle_stroke(a, 6., stroke);
+    let mid = a.lerp(b, 0.5);
+    if painter.clip_rect().contains(mid) {
+        let label =
+            painter.layout_no_wrap(mark.label(units), egui::FontId::proportional(13.), WARNING);
+        let rect = egui::Rect::from_center_size(mid - egui::vec2(0., 20.), label.size());
+        let clip = painter.clip_rect().shrink(6.);
+        let min = rect
+            .min
+            .max(clip.min)
+            .min((clip.max - rect.size()).max(clip.min));
+        let rect = egui::Rect::from_min_size(min, rect.size());
+        painter.rect_filled(rect.expand(4.), 3., Color32::from_black_alpha(230));
+        painter.galley(rect.min, label, WARNING);
+    }
+}

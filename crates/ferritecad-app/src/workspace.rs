@@ -681,9 +681,20 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
                     matches!(sections.model_available, Ok(commands::Access::Idle)),
                 );
             }
+            // The draft has its own mark. A saved mark would leave stale
+            // geometry and a second zoom target while editing the sketch.
+            if !sections.sketch.viewport.active() {
+                crate::references::repair_link(ui, scene, key.0);
+            }
             crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
         }
+    } else if !sections.sketch.viewport.active()
+        && let Some(source) = scene.edit_source
+        && let [sketch] = source.built_sketches.as_slice()
+        && scene.definitions.is_empty()
+    {
+        crate::references::repair_link(ui, scene, *sketch);
     }
     group(ui, "details", |ui| {
         // Every definition in the picture, whether or not any of it is on
