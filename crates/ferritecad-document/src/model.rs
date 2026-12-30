@@ -674,6 +674,8 @@ impl RadiusSide {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SketchConstraintRule {
+    /// Build dependent instances in the solved sketch plane.
+    Pattern { pattern: crate::SketchPattern },
     /// The point lies on the infinite line or supporting circle of the curve.
     PointOnCurve {
         point: SketchPointRef,
@@ -789,7 +791,8 @@ impl SketchConstraintRule {
     /// Each new family must declare its point references here.
     pub fn points(&self) -> Vec<SketchPointRef> {
         match *self {
-            Self::RadiusDifference { .. }
+            Self::Pattern { .. }
+            | Self::RadiusDifference { .. }
             | Self::Radius { .. }
             | Self::Tangent(SketchTangency::Curves { .. }) => Vec::new(),
             Self::Tangent(
@@ -826,7 +829,7 @@ impl SketchConstraintRule {
         match *self {
             Self::Radius { curve, .. } => curve == circle,
             // Neither radius is fixed by a difference alone.
-            Self::RadiusDifference { .. } => false,
+            Self::Pattern { .. } | Self::RadiusDifference { .. } => false,
             Self::PointOnCurve { .. }
             | Self::PointLineDistance { .. }
             | Self::Coincident { .. }
@@ -854,6 +857,7 @@ impl SketchConstraintRule {
     /// be read with a rule about which entries meant which.
     pub fn curves(&self) -> Vec<StableEntityId> {
         match *self {
+            Self::Pattern { ref pattern } => pattern.sources().to_vec(),
             Self::RadiusDifference { source, copy, .. } => vec![source, copy],
             Self::PointLineDistance { line, .. } => vec![line],
             Self::Radius { curve, .. } | Self::PointOnCurve { curve, .. } => vec![curve],
@@ -878,6 +882,7 @@ impl SketchConstraintRule {
 
     fn validate_values(&self) -> Result<()> {
         match self {
+            Self::Pattern { pattern } => pattern.validate()?,
             Self::Fixed { x, y, .. } => {
                 normalize_f64(x.value())?;
                 normalize_f64(y.value())?;

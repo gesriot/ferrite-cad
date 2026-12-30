@@ -35,6 +35,9 @@ impl From<ferritecad_document::SketchSegmentRef> for Segment {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Rule {
+    Pattern {
+        pattern: serde_json::Value,
+    },
     RadiusDifference {
         source: StableEntityId,
         copy: StableEntityId,
@@ -138,6 +141,43 @@ impl Rule {
         angle_unit: ferritecad_types::Unit,
     ) -> Self {
         match r {
+            SketchConstraintRule::Pattern { pattern } => {
+                use ferritecad_document::SketchPattern as P;
+                use serde_json::json;
+                let measure =
+                    |v: &ferritecad_document::Expression| Number::display(v.value(), length);
+                let xy = |p: ferritecad_document::Point2| json!({"x":Number::display(p.x,length),"y":Number::display(p.y,length)});
+                Self::Pattern {
+                    pattern: match pattern {
+                        P::Rectangular {
+                            sources,
+                            columns,
+                            rows,
+                            x_step,
+                            y_step,
+                        } => json!({
+                            "layout":"rectangular", "sources":sources, "columns":columns.value(), "rows":rows.value(),
+                            "x_step":measure(&x_step), "y_step":measure(&y_step)
+                        }),
+                        P::Circular {
+                            sources,
+                            center,
+                            count,
+                            step,
+                        } => json!({
+                            "layout":"circular","sources":sources,"center":xy(center),"count":count.value(),
+                            "step":step.map(|s| Number::display(s.value(),angle_unit))
+                        }),
+                        P::BoltCircle {
+                            center,
+                            count,
+                            diameter,
+                        } => json!({
+                            "layout":"bolt_circle","center":xy(center),"count":count.value(),"diameter":measure(&diameter)
+                        }),
+                    },
+                }
+            }
             SketchConstraintRule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
                 Self::TangentCurves { curve_a, curve_b }
             }

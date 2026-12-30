@@ -183,6 +183,47 @@ the limiting size. **Undo** restores one corner, including its rules.
 Without PlaneGCS the same picks change the coordinates of an unconstrained
 drawing. No rules or shared parameters are created.
 
+## Sketch patterns
+
+To drill a flange, open a sketch on its top face. Choose **Patterns** and
+**Bolt circle**. Enter the centre coordinates, the pitch circle diameter
+and the hole count. **Add pattern** places the first point on the positive
+X side and the rest at equal angles. The centre stays clear. Choose **Finish**,
+then [Hole](holes.md) to drill all the points together.
+
+For other layouts, choose **Select** and Shift-click the points or curves
+to repeat. Clicking a handle selects its whole curve for the pattern.
+Choose **Patterns**, then choose one of the following layouts.
+
+- **Rectangular** uses columns along sketch X and rows along sketch Y.
+  Enter signed, nonzero steps. Use one row for a single line of copies.
+- **Circular** rotates the selection around the given centre. Leave **Step**
+  blank to divide a full turn evenly. For a partial turn use a signed angle
+  that keeps the last copy within one turn of the original.
+
+Counts include the original. Each pattern has 2 to 1000 placements. A sketch
+can generate up to 100000 curves and spline points. The originals stay
+editable. The copies follow their solved positions and construction flags.
+Select the saved sketch and open **Parameters…** to edit counts, steps or
+bolt diameter. To delete a pattern, open **Patterns** and click **Remove**
+beside its name.
+
+In an edit request, use `add_constraint` with a rule like this one.
+
+```json
+{"kind":"pattern","pattern":{"layout":"bolt_circle",
+ "center":{"x":{"value":0,"unit":"mm"},"y":{"value":0,"unit":"mm"}},
+ "diameter":{"value":44,"unit":"mm"},"count":6}}
+```
+
+For `circular`, supply `sources` (an array of curve UUIDs), `center`, `count`
+and an optional angle `step`. For `rectangular`, use `sources`, `columns`,
+`rows`, `x_step` and `y_step`. Give lengths and angles explicit units.
+Use `set_expression` on the sketch with the rule UUID in `constraint`.
+The slots are `sketch_count` (columns or circular count), `sketch_rows`,
+`sketch_step_x`, `sketch_step_y`, `sketch_step_angle` (explicit steps)
+and `bolt_diameter`.
+
 ## Mirror
 
 Draw one side of the profile. Use a straight construction line for the axis

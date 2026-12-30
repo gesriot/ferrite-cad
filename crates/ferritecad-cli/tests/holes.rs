@@ -740,3 +740,180 @@ fn constrained_point_uses_solved_position_inside_stock() -> Result<()> {
     edit(&from, &to, &[add(hole("through"))], 0);
     volume(&to, 24000. - 90. * PI)
 }
+
+#[test]
+fn bolt_circle_rule_drives_one_hole_and_keeps_copy_ids_on_resize() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let from = dir.path().join("plate.fcad");
+    let to = dir.path().join("bolts.fcad");
+    let resized = dir.path().join("four.fcad");
+    plate(&from, Unit::Millimeter, 10., vec![])?.close()?;
+    let constraint = ferritecad_types::StableEntityId::new();
+    let pattern = SketchPattern::BoltCircle {
+        center: Point2::new(30., 20.)?,
+        diameter: number(26.),
+        count: number(6.),
+    };
+    edit(
+        &from,
+        &to,
+        &[
+            EditChange::AddConstraint {
+                sketch: id(6),
+                constraint: SketchConstraint {
+                    id: constraint,
+                    rule: SketchConstraintRule::Pattern { pattern },
+                },
+            },
+            add(hole("counterbore")),
+        ],
+        0,
+    );
+    assert_eq!(inspect(&to)["holes"][0]["points"], 6);
+    volume(&to, 24000. - 6. * 175. * PI)?;
+    edit(
+        &to,
+        &resized,
+        &[
+            EditChange::constant(id(6), ExpressionSlot::SketchCount { constraint }, 4.)?,
+            EditChange::constant(id(6), ExpressionSlot::BoltDiameter { constraint }, 22.)?,
+        ],
+        0,
+    );
+    assert_eq!(inspect(&resized)["holes"][0]["points"], 4);
+    volume(&resized, 24000. - 4. * 175. * PI)?;
+    let ids = |p: &Path| -> Result<Vec<_>> {
+        let doc = Document::open_read_only(p)?;
+        let ObjectPayload::Sketch(s) = &doc.object(id(6))?.expect("centre sketch").payload else {
+            return Err(ferritecad_types::CadError::input("expected a sketch"));
+        };
+        assert!(s.curves.is_empty());
+        let points = s.hole_points().collect();
+        doc.close()?;
+        Ok(points)
+    };
+    assert_eq!(&ids(&to)?[..4], ids(&resized)?);
+    Ok(())
+}
+
+#[test]
+fn rectangular_sketch_pattern_cuts_twelve_circles_and_changes_step() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let from = dir.path().join("plate.fcad");
+    let to = dir.path().join("array.fcad");
+    let resized = dir.path().join("resized.fcad");
+    let mut circle = centre(1, 8., 8.)?;
+    circle.geometry = SketchGeometry::Circle {
+        center: Point2::new(8., 8.)?,
+        radius: 2.,
+    };
+    let constraint = ferritecad_types::StableEntityId::new();
+    let pattern = SketchPattern::Rectangular {
+        sources: vec![circle.id],
+        columns: number(4.),
+        rows: number(3.),
+        x_step: number(12.7),
+        y_step: number(10.),
+    };
+    plate(&from, Unit::Inch, 0., vec![circle])?.close()?;
+    edit(
+        &from,
+        &to,
+        &[
+            EditChange::AddConstraint {
+                sketch: id(6),
+                constraint: SketchConstraint {
+                    id: constraint,
+                    rule: SketchConstraintRule::Pattern { pattern },
+                },
+            },
+            add(ferritecad_fixtures::result_sets::extrusion(
+                id(6),
+                SolidOperation::Cut,
+                10.,
+            )?),
+        ],
+        0,
+    );
+    volume(&to, 24000. - 12. * 40. * PI)?;
+    edit(
+        &to,
+        &resized,
+        &[
+            EditChange::constant(id(6), ExpressionSlot::SketchRows { constraint }, 2.)?,
+            EditChange::constant(id(6), ExpressionSlot::SketchStepX { constraint }, 14.)?,
+        ],
+        0,
+    );
+    volume(&resized, 24000. - 8. * 40. * PI)
+}
+
+#[test]
+fn circular_sketch_pattern_repeats_the_solved_point_and_edits_angle() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[
+        (ferritecad_occt::is_available(), "OCCT"),
+        (cfg!(feature = "planegcs"), "PLANEGCS"),
+    ]) {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let from = dir.path().join("plate.fcad");
+    let to = dir.path().join("array.fcad");
+    let resized = dir.path().join("resized.fcad");
+    let seed = centre(1, 90., 80.)?;
+    let constraint = ferritecad_types::StableEntityId::new();
+    let pattern = SketchPattern::Circular {
+        sources: vec![seed.id],
+        center: Point2::new(30., 20.)?,
+        count: number(4.),
+        step: Some(number(PI / 2.)),
+    };
+    plate(&from, Unit::Millimeter, 10., vec![seed.clone()])?.close()?;
+    edit(
+        &from,
+        &to,
+        &[
+            EditChange::AddConstraint {
+                sketch: id(6),
+                constraint: SketchConstraint {
+                    id: constraint,
+                    rule: SketchConstraintRule::Pattern { pattern },
+                },
+            },
+            EditChange::AddConstraint {
+                sketch: id(6),
+                constraint: SketchConstraint {
+                    id: ferritecad_types::StableEntityId::new(),
+                    rule: SketchConstraintRule::Fixed {
+                        point: SketchPointRef::new(seed.id, SketchPointSelector::At),
+                        x: number(42.),
+                        y: number(20.),
+                    },
+                },
+            },
+            add(hole("through")),
+        ],
+        0,
+    );
+    volume(&to, 24000. - 4. * 90. * PI)?;
+    edit(
+        &to,
+        &resized,
+        &[
+            EditChange::constant(id(6), ExpressionSlot::SketchCount { constraint }, 5.)?,
+            EditChange::constant(
+                id(6),
+                ExpressionSlot::SketchStepAngle { constraint },
+                PI / 3.,
+            )?,
+        ],
+        0,
+    );
+    volume(&resized, 24000. - 5. * 90. * PI)
+}

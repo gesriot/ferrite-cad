@@ -895,6 +895,9 @@ pub(super) enum Tangency {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Rule {
+    Pattern {
+        pattern: PatternRule,
+    },
     RadiusDifference {
         source: StableEntityId,
         copy: StableEntityId,
@@ -969,6 +972,68 @@ pub(super) enum Rule {
         angle: Number,
     },
 }
+#[derive(Deserialize)]
+#[serde(tag = "layout", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum PatternRule {
+    Rectangular {
+        sources: Vec<StableEntityId>,
+        columns: Measure,
+        rows: Measure,
+        x_step: Measure,
+        y_step: Measure,
+    },
+    Circular {
+        sources: Vec<StableEntityId>,
+        center: Point,
+        count: Measure,
+        step: Option<Measure>,
+    },
+    BoltCircle {
+        center: Point,
+        count: Measure,
+        diameter: Measure,
+    },
+}
+impl PatternRule {
+    fn convert(self) -> Result<ferritecad_document::SketchPattern> {
+        use ferritecad_document::SketchPattern as P;
+        Ok(match self {
+            Self::Rectangular {
+                sources,
+                columns,
+                rows,
+                x_step,
+                y_step,
+            } => P::Rectangular {
+                sources,
+                columns: columns.read(Dimension::Scalar)?,
+                rows: rows.read(Dimension::Scalar)?,
+                x_step: x_step.read(Dimension::Length)?,
+                y_step: y_step.read(Dimension::Length)?,
+            },
+            Self::Circular {
+                sources,
+                center,
+                count,
+                step,
+            } => P::Circular {
+                sources,
+                center: center.into_point()?,
+                count: count.read(Dimension::Scalar)?,
+                step: step.map(|s| s.read(Dimension::Angle)).transpose()?,
+            },
+            Self::BoltCircle {
+                center,
+                count,
+                diameter,
+            } => P::BoltCircle {
+                center: center.into_point()?,
+                count: count.read(Dimension::Scalar)?,
+                diameter: diameter.read(Dimension::Length)?,
+            },
+        })
+    }
+}
 impl Rule {
     fn into_rule(self) -> Result<SketchConstraintRule> {
         use SketchConstraintRule as R;
@@ -986,6 +1051,9 @@ impl Rule {
                     b: b.into(),
                 },
             }),
+            Self::Pattern { pattern } => R::Pattern {
+                pattern: pattern.convert()?,
+            },
             Self::Symmetric { a, b, axis } => R::Symmetric {
                 a: a.into(),
                 b: b.into(),

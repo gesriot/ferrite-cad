@@ -204,7 +204,16 @@ impl ModelNaming {
                     self.planes.insert(object.id, sketch.plane);
                 }
                 let roots = self.roots.entry(object.id).or_default();
-                for curve in sketch.curves.iter().filter(|curve| curve.bounds_profile()) {
+                let copies = ferritecad_document::Sketch::pattern_copies(
+                    &sketch.curves,
+                    &sketch.constraints,
+                )?;
+                for curve in sketch
+                    .curves
+                    .iter()
+                    .chain(&copies)
+                    .filter(|curve| curve.bounds_profile())
+                {
                     let root = |end| match end {
                         _ if multiple => NamingInput::Section {
                             plane: sketch.plane,

@@ -50,6 +50,24 @@ pub enum ExpressionSlot {
     MoveFacesDistance,
     ShellThickness,
     RevolveAngle,
+    SketchCount {
+        constraint: StableEntityId,
+    },
+    SketchRows {
+        constraint: StableEntityId,
+    },
+    SketchStepX {
+        constraint: StableEntityId,
+    },
+    SketchStepY {
+        constraint: StableEntityId,
+    },
+    SketchStepAngle {
+        constraint: StableEntityId,
+    },
+    BoltDiameter {
+        constraint: StableEntityId,
+    },
     Distance {
         constraint: StableEntityId,
     },
@@ -70,7 +88,10 @@ pub enum ExpressionSlot {
 impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
+            Self::SketchCount { .. }
+            | Self::SketchRows { .. }
+            | Self::PatternCount
+            | Self::HelixTurns => Dimension::Scalar,
             Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::MoveAngle
@@ -78,6 +99,7 @@ impl ExpressionSlot {
             | Self::DatumAngle
             | Self::PatternAngle
             | Self::RevolveAngle
+            | Self::SketchStepAngle { .. }
             | Self::DirectedAngle { .. } => Dimension::Angle,
             _ => Dimension::Length,
         }
@@ -113,6 +135,12 @@ impl std::fmt::Display for ExpressionSlot {
             Self::MoveFacesDistance => ("move_faces_distance", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
+            Self::SketchCount { constraint } => ("sketch_count", Some(constraint)),
+            Self::SketchRows { constraint } => ("sketch_rows", Some(constraint)),
+            Self::SketchStepX { constraint } => ("sketch_step_x", Some(constraint)),
+            Self::SketchStepY { constraint } => ("sketch_step_y", Some(constraint)),
+            Self::SketchStepAngle { constraint } => ("sketch_step_angle", Some(constraint)),
+            Self::BoltDiameter { constraint } => ("bolt_diameter", Some(constraint)),
             Self::Distance { constraint } => ("distance", Some(constraint)),
             Self::Radius { constraint } => ("radius", Some(constraint)),
             Self::DirectedAngle { constraint } => ("directed_angle", Some(constraint)),
@@ -1543,6 +1571,32 @@ macro_rules! visit_slots {
                 for crate::SketchConstraint { id, rule } in constraints {
                     let constraint = *id;
                     match rule {
+                        SketchConstraintRule::Pattern { pattern } => match pattern {
+                            crate::SketchPattern::Rectangular {
+                                columns,
+                                rows,
+                                x_step,
+                                y_step,
+                                ..
+                            } => {
+                                $visit(S::SketchCount { constraint }, columns);
+                                $visit(S::SketchRows { constraint }, rows);
+                                $visit(S::SketchStepX { constraint }, x_step);
+                                $visit(S::SketchStepY { constraint }, y_step);
+                            }
+                            crate::SketchPattern::Circular { count, step, .. } => {
+                                $visit(S::SketchCount { constraint }, count);
+                                if let Some(step) = step {
+                                    $visit(S::SketchStepAngle { constraint }, step);
+                                }
+                            }
+                            crate::SketchPattern::BoltCircle {
+                                count, diameter, ..
+                            } => {
+                                $visit(S::SketchCount { constraint }, count);
+                                $visit(S::BoltDiameter { constraint }, diameter);
+                            }
+                        },
                         SketchConstraintRule::Distance { distance, .. }
                         | SketchConstraintRule::RadiusDifference { distance, .. }
                         | SketchConstraintRule::PointLineDistance { distance, .. } => {
