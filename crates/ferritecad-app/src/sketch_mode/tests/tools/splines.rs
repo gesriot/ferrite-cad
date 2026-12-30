@@ -58,8 +58,8 @@ fn open_spline_enter_insert_delete_and_history_match_cli() {
     let root = tempfile::tempdir().expect("open");
     let (mut w, mut ui) = new_sketch(&root);
     w.creates.sketch.viewport.snapping.grid = crate::sketch::grid::Snap::One;
-    let out = ui.settle(&mut w);
-    let tool_y = |name| super::super::widgets::rect(&out, name, false).center().y;
+    ui.settle(&mut w);
+    let tool_y = |name| ui.command_rect(name).center().y;
     assert!((tool_y("Spline") - tool_y("Rectangle")).abs() < 3.);
     assert!((tool_y("Point") - tool_y("Offset")).abs() < 3.);
     ui.press(&mut w, "Spline", false);
@@ -82,8 +82,10 @@ fn open_spline_enter_insert_delete_and_history_match_cli() {
     assert_eq!(&points(&w, false)[2..], &initial[1..]);
     let inserted = points(&w, false)[1];
     assert!(!initial.iter().any(|p| p.id == inserted.id));
-    let undo =
-        |ui: &mut Ui, w: &mut Window| super::super::widgets::rect(&ui.settle(w), "Undo", true);
+    let undo = |ui: &mut Ui, w: &mut Window| {
+        ui.settle(w);
+        ui.command_rect("Undo")
+    };
     let before = undo(&mut ui, &mut w);
     ui.press(&mut w, "Delete point", false);
     assert_eq!(undo(&mut ui, &mut w), before);

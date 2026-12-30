@@ -484,6 +484,31 @@ pub(super) fn native_contract() {
         "two distinct geometries, not two serializer calls"
     );
 
+    let together = root.path().join("both.stl");
+    let pair = |path: &Path| {
+        let mut cmd = export(&source, path, Some(&first.to_string()), true);
+        cmd.args(["--solid", &second.to_string()]);
+        cmd
+    };
+    assert!(!run(&mut pair(&together)).status.success());
+    assert!(!together.exists());
+    let json = reply(&run(pair(&together).arg("--combined")), "export-stl", 0);
+    assert_eq!(json["result"]["triangles"], 24);
+    assert_eq!(
+        json["result"]["bodies"][1]["body_id"],
+        serde_json::json!(second)
+    );
+    assert_eq!(json["result"]["files"], serde_json::json!([together]));
+    let json = reply(&run(pair(root.path()).arg("--separate")), "export-stl", 0);
+    let paths = json["result"]["files"].as_array().expect("two paths");
+    assert_eq!(paths.len(), 2);
+    for (path, expected) in paths.iter().zip([&first_bytes, &second_bytes]) {
+        assert_eq!(
+            &std::fs::read(path.as_str().expect("file name")).expect("published file"),
+            expected
+        );
+    }
+
     rename(&source, second, Some(&first.to_string()), -10);
     let changed = inspect(&source);
     assert_eq!(body_ids(&changed), [second, first]);

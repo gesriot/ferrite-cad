@@ -481,7 +481,6 @@ fn boss_form_applies_edits_and_replays_one_history_step() -> Result<()> {
         w.tabs.model_navigation(w.sessions.tab()),
         (id(6), None, None),
     );
-    ui.press(&mut w, "Profiles", false);
     assert_eq!(ui.press(&mut w, "Boss…", false).tool_refusal, None);
     ui.press(&mut w, "Apply", true);
     let request = w.creates.sketch.boss.take_request().expect("add");
@@ -553,7 +552,6 @@ fn boss_form_limits_the_whole_set_to_one_named_face() -> Result<()> {
         w.tabs.model_navigation(w.sessions.tab()),
         (id(6), None, None),
     );
-    ui.press(&mut w, "Profiles", false);
     ui.press(&mut w, "Boss…", false);
     ui.press(&mut w, "Choose body…", true);
     ui.press(&mut w, "body", true);

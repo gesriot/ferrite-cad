@@ -954,3 +954,64 @@ fn native_step_part_uses_tree_rollback_suppression_deletion_and_undo()
     assert_eq!(history(&mut w, true), before);
     Ok(())
 }
+
+#[test]
+fn clear_documents_18_delete_names_dependents_and_a_new_sketch_dismisses_the_refusal() {
+    let (_root, path, source) = crate::cuts::tests::session_apply::fixture(1);
+    let cut = crate::cuts::tests::session_apply::selected(&source, 0);
+    let mut w = Window::new(Drawn::Mock, None);
+    w.open(&path);
+    let launch = ask(&mut w, cut.tool_sketch, Command::Delete);
+    let tab = w.sessions.tab();
+    let nav = w.tabs.model_navigation(tab);
+    let action = Action {
+        tab: tab.key(),
+        epoch: nav.epoch,
+        row: nav.selected.expect("sketch"),
+        edit: Command::Delete,
+    };
+    let Launch::Confirm(refusal) =
+        commands::Confirmation::check_delete(action, launch, &w.sessions).expect("dependencies")
+    else {
+        panic!("direct deletion should be refused");
+    };
+    let ctx = egui::Context::default();
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        assert!(refusal.draw(ui).is_none());
+    });
+    out.textures_delta.clear();
+    let text = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let facts = w.scene.edit_source.as_ref().expect("source");
+    assert!(text.contains(facts.object_name(cut.feature)), "{text}");
+    assert!(text.contains("Delete with dependents…"));
+    assert!(!text.contains("invalid input") && !text.contains(&cut.tool_sketch.to_string()));
+    assert!(
+        refusal
+            .finish(
+                false,
+                Some(facts),
+                &w.sessions,
+                &w.tabs,
+                Ok(commands::Access::Idle)
+            )
+            .expect("cancel")
+            .is_none()
+    );
+    w.sessions.status = "Earlier refusal".into();
+    let was_editing = crate::form_open(&w.creates.sketch);
+    assert!(w.creates.sketch.viewport.begin_new(&path, facts, None));
+    crate::clear_previous_status(
+        &mut w.sessions.status,
+        was_editing,
+        crate::form_open(&w.creates.sketch),
+    );
+    assert!(w.sessions.status.is_empty(), "old message under new form");
+}

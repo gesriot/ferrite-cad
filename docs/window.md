@@ -4,6 +4,11 @@ With no document open, choose **New**, **Open** or **Import STEP…**. Select
 **Plate**, **Washer** or **Angle bracket** to start with a fresh, unsaved
 copy. Save it under your own name.
 
+New documents have numbered names such as **Untitled 1**. Hover over a
+tab to check its Body and sketch counts, last operation in rebuild order
+and how long ago this version was loaded. The recovery list also shows
+the contents and age of each copy.
+
 **Recent files** shows the last ten documents opened or saved, their folders
 and the date of last use in UTC. Hover over a row for the full path. The
 same list is available under **File** while you work. Selecting a file that
@@ -52,6 +57,12 @@ With no open document the import starts a new tab. Choose **Browse…** or type
 a path and click **Read file**. Check **Reader notes** for any findings.
 **Cancel** discards the reading, even if the reader needs time to finish.
 **Apply** embeds the file. The original file can then move or disappear.
+
+You can also click a planar face and choose **New sketch…**. In **Make body**,
+choose **Apply** to convert just that placement and start on **Selected face**.
+For **Hole…**, place the centres on the face and finish the sketch to open
+the hole settings. Cancelling before conversion leaves the import unchanged.
+If the face cannot be identified, select it again on the converted body.
 
 1. Expand the STEP entry above the model tree. Search by part name or click
    the required copy in the viewport. **Make body** and **Apply** convert that
@@ -113,7 +124,9 @@ Check the count and choose the target in the form if several bodies qualify.
 
 Operation forms open in **Actions** beside the model. Scroll the fields to see
 more options. The preview controls, message and buttons stay below the fields.
-Use Tab to move between fields. Press Enter to apply a valid change or Escape
+An amber outline marks the active text field. Use Tab to move between fields.
+Press Enter or click the model to leave a number before using a view key.
+With focus out of the fields, press Enter to apply a valid change. Press Escape
 to cancel after closing any open menu. A draft stays with its tab when you
 switch documents. **Parameters…** opens a separate table.
 
@@ -159,12 +172,15 @@ a counter. Use Left and Right to browse the original geometry and Enter or
 Space to choose. For a list, choosing the same item again removes it. For a
 start vertex or pattern axis, choosing another item replaces the previous one.
 
-When editing Shell, Draft, Fillet or Pattern, wait for the body just before
-that operation. You can still edit the fields while it loads. Later features
-are hidden in the form. Clear **Preview** to see the input body, or leave it
-on to see the changed operation. Pick on the original edges, vertices and
-faces in either view. If the input cannot be built, use the list controls
-to remove references. **Apply** rebuilds the complete history. **Cancel**
+In a fillet preview, hover a numbered edge to highlight the rounded surface
+it creates. Hover the round to find the corresponding row.
+
+When editing an earlier operation, choose **This step** to pick on its input.
+Wait for that body to load. Clear **Preview** to see it, or leave **Preview**
+on to see the changed operation. Choose **Whole part** to check how later
+features respond while you change dimensions. Return to **This step** to
+select geometry. If the input cannot be built, use the list controls to
+remove references. **Apply** rebuilds the complete history. **Cancel**
 restores the previous view. Neither changes the rollback position.
 
 Only the original body supplies names. To see it without the preview, clear
@@ -214,7 +230,7 @@ focused field edit its text.
 | Key | Action |
 | --- | --- |
 | F | Frame the selected entity in its placements, preserving the viewing direction. |
-| A | Frame all visible geometry. |
+| A | Frame visible geometry. With no solid geometry, include sketches and plane origins. |
 | H | Hide the selected definition in every placement. |
 | I | Isolate the selected definition without revealing anything already hidden. |
 | U | Show all definitions. |
@@ -342,7 +358,7 @@ selection as the top buttons. Click elsewhere or press Escape to dismiss.
 | Command | Result |
 | --- | --- |
 | **Delete** | Removes the object if the remaining document builds. Delete and Backspace work when a text field does not own them. |
-| **Delete with dependents…** | Lists the names and kinds to remove. Confirmation sends one explicit batch and makes one Undo step. Cancel sends nothing. |
+| **Delete with dependents…** | Also offered when Delete is blocked by other operations. Lists the names and kinds to remove. Confirmation sends one explicit batch and makes one Undo step. Cancel sends nothing. |
 | **Suppress** / **Unsuppress** | Changes one history feature and rebuilds its affected successors. Dependents keep their own suppression settings. |
 | **Roll back to here** / **Roll to end** | Shows an earlier result or returns to the tip. The marker is part of the document. Later features remain in history and continue to evaluate. |
 

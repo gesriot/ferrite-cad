@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Choosing one durable Body and tessellation settings. No document or kernel.
+//! Choosing durable bodies and tessellation settings. No document or kernel.
 
 use ferritecad_types::ObjectId;
 
@@ -23,7 +23,9 @@ pub struct StlExportForm {
     pub length_unit: ferritecad_types::Unit,
     pub angle_unit: ferritecad_types::Unit,
     pub bodies: Vec<StlBodyRow>,
-    pub selected: Option<ObjectId>,
+    pub selected: Vec<ObjectId>,
+    pub hovered: Option<ObjectId>,
+    pub separate: bool,
     pub linear_mm: String,
     pub angular_rad: String,
     pub error: Option<String>,
@@ -35,22 +37,33 @@ pub fn stl_export_form(ui: &mut egui::Ui, form: Option<&mut StlExportForm>) -> S
     };
     let mut choice = StlChoice::Waiting;
     ui.group(|ui| {
-        ui.strong("Export STL – one native body");
-        ui.label("Choose the body to export:");
+        ui.strong("Export STL");
+        ui.label("Choose bodies");
+        form.hovered = None;
         egui::ScrollArea::vertical()
             .id_salt("stl bodies")
             .max_height(150.0)
             .show(ui, |ui| {
                 for body in &form.bodies {
-                    if ui
-                        .selectable_label(form.selected == Some(body.id), &body.label)
-                        .clicked()
-                    {
-                        form.selected = Some(body.id);
+                    let mut checked = form.selected.contains(&body.id);
+                    let response = ui.checkbox(&mut checked, &body.label);
+                    if response.hovered() {
+                        form.hovered = Some(body.id);
+                    }
+                    if response.changed() {
+                        if checked {
+                            form.selected.push(body.id);
+                        } else {
+                            form.selected.retain(|id| *id != body.id);
+                        }
                         form.error = None;
                     }
                 }
             });
+        if form.selected.len() > 1 {
+            ui.radio_value(&mut form.separate, true, "Separate files by body name");
+            ui.radio_value(&mut form.separate, false, "One combined STL");
+        }
         ui.small("Numbers only");
         egui::Grid::new("stl tessellation").show(ui, |ui| {
             ui.label(format!("Linear deflection ({})", form.length_unit));
@@ -61,14 +74,21 @@ pub fn stl_export_form(ui: &mut egui::Ui, form: Option<&mut StlExportForm>) -> S
             ui.end_row();
         });
         ui.label(
-            "Exports the current model's whole chosen body, including hidden geometry and unsaved changes.",
+            "Exports the current model's selected bodies, including hidden geometry and unsaved changes.",
         );
         if let Some(error) = &form.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(form.selected.is_some(), egui::Button::new("Save STL…"))
+                .add_enabled(
+                    !form.selected.is_empty(),
+                    egui::Button::new(if form.selected.len() > 1 && form.separate {
+                        "Choose folder…"
+                    } else {
+                        "Save STL…"
+                    }),
+                )
                 .clicked()
             {
                 choice = StlChoice::Save;

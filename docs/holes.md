@@ -183,7 +183,7 @@ with tempfile.TemporaryDirectory() as directory:
 
 Sketch the centres on the supporting face. Mark layout points as
 construction to exclude them. Select the sketch in Model, then choose
-**Profiles → Boss…**. Select the target body if needed. Set the outside
+**Boss…** in the Create group. Select the target body if needed. Set the outside
 and bore diameters and choose **Height** or **Up to face**. For the latter,
 pick a planar face on the selected limit body. Its plane trims each rim,
 including on an incline. **Reversed** builds along the opposite normal.

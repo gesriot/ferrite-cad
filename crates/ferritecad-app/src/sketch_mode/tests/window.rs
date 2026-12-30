@@ -173,6 +173,88 @@ pub(crate) fn apply_checking_scene(
 }
 
 #[test]
+fn each_draft_command_has_its_own_hit_area_at_both_scales() {
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    for width in [988., 1280., 1920.] {
+        for scale in [1., 2.] {
+            let mut ui = Ui::new(&mut w);
+            ui.size.x = width;
+            ui.ctx.set_pixels_per_point(scale);
+            ui.settle(&mut w);
+            let mut areas = Vec::<egui::Rect>::new();
+            for name in [
+                "Select",
+                "Project",
+                "Point",
+                "Line",
+                "Rectangle",
+                "Circle",
+                "3-point arc",
+                "Center arc",
+                "Spline",
+                "Slot",
+                "Polygon",
+                "Trim",
+                "Extend",
+                "Offset",
+                "Fillet",
+                "Chamfer",
+                "Mirror",
+                "Patterns",
+                "Delete",
+                "Construction",
+                "Undo",
+                "Redo",
+                "Icons",
+                "Look at sketch",
+                "Finish",
+                "Cancel",
+            ]
+            .into_iter()
+            .chain(rules::Button::ALL.map(|b| b.label()))
+            {
+                let area = ui.command_rect(name);
+                assert!(
+                    area.left() >= 0.
+                        && area.right() <= width
+                        && area.bottom() < 95.
+                        && area.width() >= 20.
+                        && area.height() >= 20.
+                        && areas
+                            .iter()
+                            .all(|other| !other.intersects(area.shrink(0.5))),
+                    "{name} at {width} x {scale}: {area:?}"
+                );
+                areas.push(area);
+            }
+        }
+    }
+}
+
+#[test]
+fn opening_a_saved_sketch_and_returning_to_the_view_tab() {
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    let visible =
+        |ui: &mut Ui, w: &mut Window, name: &str| text(&ui.settle(w)).iter().any(|t| t == name);
+    ui.press(&mut w, "View", false);
+    assert!(visible(&mut ui, &mut w, "Front"));
+    for leave in ["Cancel", "Finish"] {
+        enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+        assert!(visible(&mut ui, &mut w, "Finish"));
+        ui.press(&mut w, "Inspect", false);
+        assert!(visible(&mut ui, &mut w, "Measure"));
+        ui.press(&mut w, "Sketch", false);
+        ui.press(&mut w, leave, false);
+        assert!(!w.creates.sketch.viewport.active());
+        assert!(visible(&mut ui, &mut w, "Front"));
+    }
+}
+
+#[test]
 fn widgets_finish_empty_difference_and_cancel_leave_version_and_file_unchanged() {
     let f = fixtures::Drawing::new(vec![], false);
     let bytes = std::fs::read(&f.path).expect("bytes");
@@ -191,6 +273,14 @@ fn widgets_finish_empty_difference_and_cancel_leave_version_and_file_unchanged()
         "Undo",
         "Redo",
         "Look at sketch",
+    ] {
+        let r = ui.command_rect(label);
+        assert!(
+            r.top() >= 0. && r.bottom() < 95. && r.left() >= 0. && r.right() <= 988.,
+            "{label} {r:?}"
+        );
+    }
+    for label in [
         "Finish",
         "Cancel",
         "Plane: XY",

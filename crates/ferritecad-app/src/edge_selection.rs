@@ -93,10 +93,19 @@ pub(crate) fn update(
         &scene.catalogue,
         scene.hovered.definition(scene.prepared.snapshot()),
     );
-    if let Some(picker) = editor.picker()
-        && picker.blocked.is_none()
-    {
-        picker.bind(scene, sessions.export_source().map(|s| s.version()));
+    let fillet = editor.fillets.feature();
+    let whole = editor.preview.whole;
+    if let Some(picker) = editor.picker() {
+        picker.view_only = whole;
+        if whole {
+            picker.pending.clear();
+            picker.pointer = Hovered::Nothing;
+        } else if picker.blocked.is_none() {
+            picker.bind(scene, sessions.export_source().map(|s| s.version()));
+            if let Some(feature) = fillet {
+                picker.bind_rounds(feature, sessions.displayed_trial());
+            }
+        }
     }
     editor.fillets.set_session(can_begin, apply[0]);
     editor.chamfers.set_session(can_begin, apply[1]);
@@ -159,9 +168,108 @@ pub(crate) struct Picker {
     hot: Option<Marked>,
     marks: Vec<Marked>,
     stale: bool,
+    view_only: bool,
+    rounds: Option<Rounds>,
+}
+
+/// Only names cross the boundary between the picker and a preview.
+/// The two pictures have independent, transient pick IDs.
+#[derive(Clone, Debug)]
+struct Rounds {
+    picture: Option<PickId>,
+    faces: Vec<(
+        ferritecad_viewport::EdgePickId,
+        ferritecad_viewport::FacePickId,
+    )>,
 }
 
 impl Picker {
+    pub(crate) fn bind_rounds(
+        &mut self,
+        feature: ObjectId,
+        trial: Option<&ferritecad_scene::LoadedScene>,
+    ) {
+        let Some(trial) = trial else {
+            self.rounds = None;
+            return;
+        };
+        let snapshot = &trial.snapshot;
+        let picture = snapshot.pick_of(0);
+        if self.rounds.as_ref().is_some_and(|r| r.picture == picture) {
+            return;
+        }
+        let mut faces = Vec::new();
+        if let Some(index) = trial.catalogue.iter().position(
+            |row| matches!(row.item, ferritecad_scene::SceneItem::Body(id) if id == self.body),
+        ) {
+            let inputs: BTreeMap<_, _> = self
+                .names
+                .iter()
+                .filter_map(|(meaning, mark)| {
+                    let Marked::Edge(edge) = mark else {
+                        return None;
+                    };
+                    Some((
+                        ferritecad_scene::fillet_face_digest(feature, meaning.digest),
+                        *edge,
+                    ))
+                })
+                .collect();
+            for ordinal in 0..snapshot.meshes()[index].face_count() {
+                if let Some(face) = snapshot.face_of(index, ordinal)
+                    && let [name] = trial.faces.of(face, snapshot)
+                    && let Some(&edge) = inputs.get(&name.digest)
+                {
+                    faces.push((edge, face));
+                }
+            }
+        }
+        self.rounds = Some(Rounds { picture, faces });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn highlighted(&self) -> Option<Marked> {
+        self.hot
+    }
+
+    #[cfg(test)]
+    pub(crate) fn round_for_test(
+        &self,
+        meaning: ReferenceMeaning,
+    ) -> Option<(
+        ferritecad_viewport::EdgePickId,
+        ferritecad_viewport::FacePickId,
+    )> {
+        let mark = self.names.get(&meaning)?;
+        self.rounds
+            .as_ref()?
+            .faces
+            .iter()
+            .copied()
+            .find(|(edge, _)| *mark == Marked::Edge(*edge))
+    }
+
+    pub(crate) fn round_input(
+        &self,
+        snapshot: &RenderSnapshot,
+        hit: crate::Hit,
+    ) -> Option<Hovered> {
+        let rounds = self
+            .rounds
+            .as_ref()
+            .filter(|r| !self.view_only && r.picture == snapshot.pick_of(0))?;
+        let mut adjacent = None;
+        for &(edge, face) in &rounds.faces {
+            if hit.face() == face {
+                return Some(Hovered::Edge(edge));
+            }
+            if snapshot.edge_bounds_face(hit.edge(), face) {
+                adjacent = Some(Hovered::Edge(edge));
+            }
+        }
+        adjacent
+    }
+
     pub(crate) fn new(version: DocumentVersion, body: ObjectId, primary: Kind) -> Self {
         Self {
             version,
@@ -180,6 +288,8 @@ impl Picker {
             hot: None,
             marks: Vec::new(),
             stale: false,
+            view_only: false,
+            rounds: None,
         }
     }
 
@@ -202,6 +312,9 @@ impl Picker {
     }
 
     pub(crate) fn status(&self, ui: &mut egui::Ui) {
+        if self.view_only {
+            return;
+        }
         if let Some(target) = self.target {
             ui.small(target.hint());
         }
@@ -221,6 +334,7 @@ impl Picker {
             || scene.edit_source.as_ref().map(|s| s.version) != current;
         let picture = snapshot.pick_of(0);
         if self.stale || self.picture != picture {
+            self.rounds = None;
             if !self.pending.is_empty() {
                 self.pending = vec![(self.primary, Err(Self::STALE.into()))];
             }
@@ -293,7 +407,7 @@ impl Picker {
     ) {
         let snapshot = scene.prepared.snapshot();
         let shown = scene.edit_source.as_ref().map(|s| s.version);
-        if self.blocked.is_some() {
+        if self.view_only || self.blocked.is_some() {
             return;
         }
         let mut kind = self.primary;
@@ -342,7 +456,7 @@ impl Picker {
 
     /// Tab focuses this hint. Browse the accepted names with the arrows.
     pub(crate) fn input(&mut self, ui: &mut egui::Ui, kind: Kind) -> Vec<Choice> {
-        if self.blocked.is_some() {
+        if self.view_only || self.blocked.is_some() {
             return Vec::new();
         }
         use egui::{Key, Modifiers};
@@ -411,7 +525,11 @@ impl Picker {
     }
 
     pub(crate) fn row(&mut self, ui: &mut egui::Ui, item: &PickedEntity, text: String) {
-        let mark = self.names.get(&item.reference.meaning).copied();
+        let mark = self
+            .names
+            .get(&item.reference.meaning)
+            .copied()
+            .filter(|_| !self.view_only);
         let pointer = match self.pointer {
             Hovered::Edge(id) => Some(Marked::Edge(id)),
             Hovered::Face(id) => Some(Marked::Face(id)),
@@ -463,7 +581,13 @@ pub(crate) fn draw(
             if button.clicked() {
                 removed = Some(index);
             }
-            picker.row(ui, entry, labels.describe(entry));
+            let text = labels.describe(entry);
+            let text = if kind == Kind::Edge {
+                format!("{}. {text}", index + 1)
+            } else {
+                text
+            };
+            picker.row(ui, entry, text);
             if button.hovered() {
                 picker.hot = picker.names.get(&entry.reference.meaning).copied();
             }

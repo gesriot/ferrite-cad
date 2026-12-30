@@ -24,6 +24,7 @@ impl Task {
             Self::SaveAs(_) => Action::SaveAs,
             Self::Model(exports::ModelFormat::Fbx) => Action::ExportFbx,
             Self::Model(exports::ModelFormat::Step) => Action::ExportStep,
+            Self::Stl(intent) if intent.separate => Action::StlFolder,
             Self::Stl(_) => Action::ExportStl,
         }
     }
@@ -77,7 +78,11 @@ impl Entry {
             if let Some(reason) = failure {
                 ui.colored_label(ui.visuals().error_fg_color, reason);
             }
-            ui.label("File path");
+            ui.label(if matches!(self.task.action(), Action::StlFolder) {
+                "Folder path"
+            } else {
+                "File path"
+            });
             let field =
                 ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(f32::INFINITY));
             if std::mem::take(&mut self.focus) {
@@ -192,6 +197,13 @@ impl App {
             suggestion,
             installed(),
             std::panic::AssertUnwindSafe(|| {
+                if matches!(action, Action::StlFolder) {
+                    return rfd::FileDialog::new()
+                        .set_directory(dir)
+                        .set_parent(window)
+                        .set_title(action.title())
+                        .pick_folder();
+                }
                 let mut panel = rfd::FileDialog::new()
                     .add_filter(
                         kind,

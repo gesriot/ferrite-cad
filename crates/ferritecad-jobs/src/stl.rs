@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! One native Body, one cold read, one binary STL and one atomic publication.
+//! One cold read and rebuild, atomic publication per binary STL.
 
 use std::path::{Path, PathBuf};
 
@@ -56,7 +56,10 @@ pub struct StlExport {
     pub omissions: Vec<StlBody>,
     pub rebuild: ferritecad_eval::RebuildReport,
     pub destination: PathBuf,
+    /// First selected body, retained for the single-body API.
     pub body: StlBody,
+    pub bodies: Vec<StlBody>,
+    pub files: Vec<PathBuf>,
     pub triangles: usize,
     pub bytes: usize,
 }
@@ -69,15 +72,58 @@ pub fn export_document_as_stl<K: GeometryKernel>(
     open_kernel: impl FnOnce() -> Result<K>,
     context: &OperationContext,
 ) -> Result<StlExport> {
+    export_selected_stl(request, &[], false, open_kernel, context)
+}
+
+/// The first selection is in the request. Separate files go in an existing
+/// directory. Resolve every name and check every output before rebuilding.
+pub fn export_selected_stl<K: GeometryKernel>(
+    request: StlExportRequest<'_>,
+    additional: &[BodySelection<'_>],
+    separate: bool,
+    open_kernel: impl FnOnce() -> Result<K>,
+    context: &OperationContext,
+) -> Result<StlExport> {
     context.check_cancelled()?;
-    crate::publish::check_export_paths(
-        request.document,
-        request.destination,
-        request.existing,
-        STL_SOURCE_IS_DESTINATION,
-    )?;
+    if separate {
+        if !request.destination.is_dir() {
+            return Err(CadError::input(
+                "Choose an existing folder for separate STL files.",
+            ));
+        }
+    } else {
+        crate::publish::check_export_paths(
+            request.document,
+            request.destination,
+            request.existing,
+            STL_SOURCE_IS_DESTINATION,
+        )?;
+    }
     let document = Document::open_read_only(request.document)?;
-    let body = choose(&document, request.body)?;
+    let available = stl_bodies(&document)?;
+    let mut bodies = Vec::new();
+    for selection in std::iter::once(request.body).chain(additional.iter().copied()) {
+        let body = choose(&document, &available, selection)?;
+        if bodies.contains(&body) {
+            return Err(CadError::input("Select each body only once."));
+        }
+        bodies.push(body);
+    }
+    let files = if separate {
+        let files = body_paths(request.destination, &available, &bodies);
+        for path in &files {
+            crate::publish::check_export_paths(
+                request.document,
+                path,
+                request.existing,
+                STL_SOURCE_IS_DESTINATION,
+            )?;
+        }
+        files
+    } else {
+        vec![request.destination.to_owned()]
+    };
+    let body = bodies[0].clone();
     context.check_cancelled()?;
     let mut kernel = open_kernel()?;
     // The outer 0.95/1.0 boundaries mean scratch closed / published. A rebuild's
@@ -90,12 +136,22 @@ pub fn export_document_as_stl<K: GeometryKernel>(
         }));
     let built = rebuild_cold(&document, &mut kernel, &building)?;
     let rebuild = built.report();
-    if rebuild.degraded_bodies.iter().any(|b| b.id == body.id) || built.shape(body.id).is_none() {
+    let omissions: Vec<_> = bodies
+        .iter()
+        .filter(|body| {
+            rebuild.degraded_bodies.iter().any(|b| b.id == body.id)
+                || built.shape(body.id).is_none()
+        })
+        .cloned()
+        .collect();
+    if !omissions.is_empty() {
         built.release_all(&mut kernel);
         context.check_cancelled()?;
         return Ok(StlExport {
             destination: request.destination.to_path_buf(),
-            omissions: vec![body.clone()],
+            omissions,
+            bodies,
+            files: Vec::new(),
             body,
             complete: false,
             rebuild,
@@ -104,21 +160,69 @@ pub fn export_document_as_stl<K: GeometryKernel>(
         });
     }
     let serialized: Result<_> = (|| {
-        let shape = built.shape(body.id).ok_or_else(|| {
-            CadError::input(format!("{} produced no geometry to export", body.label()))
-        })?;
-        let mesh = kernel.tessellate(shape, &request.params, &building)?;
-        context.check_cancelled()?;
-        let triangles = mesh.triangle_count();
-        let bytes = binary_stl(&mesh)?;
-        Ok((triangles, bytes))
+        let mut payloads: Vec<Vec<u8>> = Vec::new();
+        let mut triangles = 0usize;
+        for body in &bodies {
+            context.check_cancelled()?;
+            let mesh = kernel.tessellate(
+                built.shape(body.id).expect("checked above"),
+                &request.params,
+                &building,
+            )?;
+            let bytes = binary_stl(&mesh)?;
+            triangles = triangles
+                .checked_add(mesh.triangle_count())
+                .ok_or_else(|| CadError::input("Too many STL triangles."))?;
+            if !separate && let Some(combined) = payloads.first_mut() {
+                // Binary STL has an 80-byte header and a little-endian count.
+                let count = u32::try_from(triangles)
+                    .map_err(|_| CadError::input("Too many triangles for one STL file."))?;
+                combined[80..84].copy_from_slice(&count.to_le_bytes());
+                combined.extend_from_slice(&bytes[84..]);
+            } else {
+                payloads.push(bytes);
+            }
+        }
+        Ok((triangles, payloads))
     })();
     // Includes tessellation, serialization and cancellation failures. A failed
     // rebuild releases its partial results itself; after success we own them.
     built.release_all(&mut kernel);
-    let (triangles, bytes) = serialized?;
+    let (triangles, payloads) = serialized?;
     document.close()?;
-    write_and_publish(&request, &bytes, context)?;
+    let bytes = payloads.iter().map(Vec::len).sum();
+    for (i, (path, data)) in files.iter().zip(payloads).enumerate() {
+        let progress = context.progress().clone();
+        let total = files.len() as f64;
+        let writing = if files.len() == 1 {
+            context.clone()
+        } else {
+            context
+                .clone()
+                .with_progress(ProgressSink::new(move |fraction| {
+                    progress.report(0.8 + 0.2 * (i as f64 + fraction) / total);
+                }))
+        };
+        if let Err(error) = write_and_publish(
+            &StlExportRequest {
+                destination: path,
+                ..request
+            },
+            &data,
+            &writing,
+        ) {
+            if i == 0 {
+                return Err(error);
+            }
+            return Err(CadError::io(
+                format!(
+                    "Published {i} STL files before stopping at {}",
+                    path.display()
+                ),
+                error,
+            ));
+        }
+    }
     Ok(StlExport {
         complete: true,
         omissions: Vec::new(),
@@ -126,7 +230,9 @@ pub fn export_document_as_stl<K: GeometryKernel>(
         destination: request.destination.to_path_buf(),
         body,
         triangles,
-        bytes: bytes.len(),
+        bytes,
+        bodies,
+        files,
     })
 }
 
@@ -163,15 +269,64 @@ pub fn stl_bodies(document: &Document) -> Result<Vec<StlBody>> {
         .collect())
 }
 
+fn body_paths(folder: &Path, available: &[StlBody], selected: &[StlBody]) -> Vec<PathBuf> {
+    let mut used = std::collections::HashSet::new();
+    selected
+        .iter()
+        .map(|body| {
+            let index = available
+                .iter()
+                .position(|b| b.id == body.id)
+                .expect("selected body")
+                + 1;
+            let raw: String = body
+                .name
+                .as_deref()
+                .unwrap_or("")
+                .chars()
+                .take(55)
+                .map(|c| {
+                    if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
+                        '_'
+                    } else {
+                        c
+                    }
+                })
+                .collect();
+            let stem = raw.trim_matches([' ', '.']);
+            let reserved = stem.split('.').next().unwrap_or("").to_ascii_uppercase();
+            let stem = if stem.is_empty() {
+                format!("Body {index}")
+            } else if matches!(reserved.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                || ((reserved.starts_with("COM") || reserved.starts_with("LPT"))
+                    && reserved.len() == 4)
+            {
+                format!("_{stem}")
+            } else {
+                stem.to_owned()
+            };
+            let mut unique = stem.clone();
+            let mut n = 1;
+            while !used.insert(unique.to_lowercase()) {
+                n += 1;
+                unique = format!("{stem} ({n})");
+            }
+            folder.join(format!("{unique}.stl"))
+        })
+        .collect()
+}
+
 /// Which solid to export, and what to call it in messages.
 ///
 /// With one body in the document the choice is obvious and is made. With
 /// several it is not made: picking the first would be picking whichever
 /// happened to sort first, and the user would have no way of knowing that a
 /// different part was meant.
-fn choose(document: &Document, selection: BodySelection<'_>) -> Result<StlBody> {
-    let bodies = stl_bodies(document)?;
-
+fn choose(
+    document: &Document,
+    bodies: &[StlBody],
+    selection: BodySelection<'_>,
+) -> Result<StlBody> {
     if bodies.is_empty() {
         return Err(CadError::input(format!(
             "{} contains no bodies to export",
@@ -188,7 +343,7 @@ fn choose(document: &Document, selection: BodySelection<'_>) -> Result<StlBody> 
                 "{} contains {} bodies; {advice}:\n{}",
                 document.path().display(),
                 bodies.len(),
-                list(&bodies)
+                list(bodies)
             )));
         }
         BodySelection::Id(id) => {
@@ -200,7 +355,7 @@ fn choose(document: &Document, selection: BodySelection<'_>) -> Result<StlBody> 
                     CadError::input(format!(
                         "no body with identifier {id} in {}; this document holds:\n{}",
                         document.path().display(),
-                        list(&bodies)
+                        list(bodies)
                     ))
                 });
         }
@@ -219,7 +374,7 @@ fn choose(document: &Document, selection: BodySelection<'_>) -> Result<StlBody> 
                 CadError::input(format!(
                     "no body with identifier {wanted} in {}; this document holds:\n{}",
                     document.path().display(),
-                    list(&bodies)
+                    list(bodies)
                 ))
             });
     }
@@ -234,12 +389,12 @@ fn choose(document: &Document, selection: BodySelection<'_>) -> Result<StlBody> 
         [] => Err(CadError::input(format!(
             "no body called {wanted} in {}; this document holds:\n{}",
             document.path().display(),
-            list(&bodies)
+            list(bodies)
         ))),
         several => Err(CadError::input(format!(
             "{} bodies are called {wanted}; name one by its identifier instead:\n{}",
             several.len(),
-            list(&bodies)
+            list(bodies)
         ))),
     }
 }

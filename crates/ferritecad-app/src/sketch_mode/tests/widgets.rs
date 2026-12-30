@@ -8,7 +8,7 @@ pub(crate) struct Ui {
     pub(crate) picture: Option<std::sync::Arc<ferritecad_viewport::RenderSnapshot>>,
     pub(crate) menu: Option<commands::Menu>,
     confirmation: Option<commands::Confirmation>,
-    size: egui::Vec2,
+    pub(super) size: egui::Vec2,
 }
 
 impl Ui {
@@ -117,7 +117,17 @@ impl Ui {
                 events,
                 ..Default::default()
             },
-            |ui| answers = crate::workspace::compose(ui, &mut view),
+            |ui| {
+                answers = crate::workspace::compose(ui, &mut view);
+                if let Err(reason) = view
+                    .sections
+                    .sketch
+                    .step
+                    .offer(ui.ctx(), view.scene.edit_source)
+                {
+                    answers.chosen.tool_refusal = Some(reason);
+                }
+            },
         );
         output.textures_delta.clear();
         self.preview = answers.preview;
@@ -162,9 +172,24 @@ impl Ui {
         self.frame(w, vec![]).0
     }
 
+    pub(crate) fn command_rect(&self, label: &str) -> egui::Rect {
+        self.ctx
+            .data(|d| d.get_temp(egui::Id::new(("top button", label))))
+            .expect("command in strip")
+    }
+
     pub(crate) fn press(&mut self, w: &mut Window, label: &str, last: bool) -> commands::Chosen {
         let output = self.settle(w);
-        let at = rect(&output, label, last).center();
+        let sketch = w.creates.sketch.viewport.active();
+        let has_text = text(&output).iter().any(|s| s == label);
+        let at = if (!has_text && (sketch || label.ends_with('…')))
+            || (sketch && (matches!(label, "Undo" | "Redo") || (last && label == "Construction")))
+        {
+            self.command_rect(label)
+        } else {
+            rect(&output, label, last)
+        }
+        .center();
         self.frame(w, clicks(at)).1
     }
 

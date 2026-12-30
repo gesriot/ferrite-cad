@@ -80,12 +80,26 @@ or host name. See [the STEP export decision](decisions/0042-step-export.md).
 
 ```sh
 ferritecad export-stl assembly.fcad --solid BODY_ID -o part.stl --json
+ferritecad export-stl box.fcad --solid Box --solid Lid --separate -o .
+ferritecad export-stl box.fcad --solid Box --solid Lid --combined -o kit.stl
 ```
 
-Select one native Body by UUID or unambiguous name. A single Body can be
-selected implicitly. Use STEP or FBX for an imported hierarchy. In the
-window use **Export STL…**, choose from the native Bodies and select a path.
-The window confirms replacement of an existing file. Window exports use an
+Select native Bodies by UUID or unambiguous name. A single Body can be
+selected implicitly. Repeat `--solid` and choose a layout for several Bodies.
+Use STEP or FBX for an imported hierarchy.
+
+In **Export STL…**, hover over a row to locate a Body, then check the
+Bodies to include. **Separate files by body name** writes to an existing
+folder. Unsafe filename characters become underscores and repeated names
+get suffixes such as `Lid (2).stl`. Choose a folder with unused names.
+The CLI can replace files with `--force`. Each file is published atomically.
+A later write failure or cancellation can leave earlier files in place.
+
+**One combined STL** writes all selected triangles to one file in their
+model positions, without joining solids. The window asks before replacing
+that file. For multiple Bodies, JSON lists the selected `bodies` and published `files`. The
+original `body_id` and `body_name` identify the first selection. Triangle
+and byte counts cover the entire export. Window exports use an
 accepted snapshot from the active tab, including edits still awaiting Save.
 The [document session decision](decisions/0005-document-session.md) describes
 how the export keeps that version available while the user continues editing.

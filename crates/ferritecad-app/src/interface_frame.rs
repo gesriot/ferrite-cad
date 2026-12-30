@@ -109,6 +109,14 @@ pub(super) fn layout(
             &mut input.section,
             Some(preview.unwrap_or((snapshot, visibility))),
         );
+        if let Err(reason) = view
+            .sections
+            .sketch
+            .step
+            .offer(egui, view.scene.edit_source)
+        {
+            answers.chosen.tool_refusal = Some(reason);
+        }
         let region =
             workspace::region_of(answers.central, ui.ctx().pixels_per_point(), surface_size);
         placement = workspace::place_view(input, region, bounds, viewport_ready);
@@ -153,15 +161,27 @@ pub(super) fn layout(
                 visibility,
                 input.section.map(|view| view.plane()),
             );
+            let fillet = view.sections.sketch.fillets.active();
             if let Some(picker) = view.sections.sketch.picker() {
-                picker.paint(
-                    ui.ctx(),
-                    input.camera(),
-                    region,
-                    snapshot,
-                    visibility,
-                    input.section.map(|view| view.plane()),
-                );
+                if fillet && let Some((shown, mask)) = preview {
+                    picker.paint_rounds(
+                        ui.ctx(),
+                        input.camera(),
+                        region,
+                        shown,
+                        mask,
+                        input.section.map(|v| v.plane()),
+                    );
+                } else {
+                    picker.paint(
+                        ui.ctx(),
+                        input.camera(),
+                        region,
+                        snapshot,
+                        visibility,
+                        input.section.map(|view| view.plane()),
+                    );
+                }
             }
             view.sections
                 .sketch

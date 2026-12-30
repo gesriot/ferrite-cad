@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use super::{
     draft::{Draft, dimension},
-    rules::{Button, Selection},
+    rules::Selection,
 };
 use ferritecad_document::ExpressionSlot;
 use ferritecad_types::StableEntityId;
@@ -12,19 +12,6 @@ pub(super) fn controls(
     field: &mut Option<(StableEntityId, f64, String)>,
 ) {
     let available = ferritecad_eval::solver_available();
-    ui.horizontal_wrapped(|ui| {
-        for button in Button::ALL {
-            let answer = button.rule(&draft.state.curves, &draft.state.selected, available);
-            let response = ui.add_enabled(answer.is_ok(), egui::Button::new(button.label()));
-            match answer {
-                Ok(rule) if response.clicked() => draft.add_rule(rule, button),
-                Ok(_) => {}
-                Err(why) => {
-                    response.on_disabled_hover_text(why);
-                }
-            }
-        }
-    });
     if let Some(report) = &draft.state.report {
         let n = report.degrees_of_freedom();
         ui.label(match n {

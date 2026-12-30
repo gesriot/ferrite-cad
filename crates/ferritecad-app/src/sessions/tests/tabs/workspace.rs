@@ -128,6 +128,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
     let labels: Vec<TabLabel<'_>> = tab_rows
         .iter()
         .map(|(tab, name, dirty, active)| TabLabel {
+            description: "",
             key: tab.key(),
             name,
             dirty: *dirty,
@@ -320,7 +321,7 @@ fn actions_on_a_document_with_both_sweeps_offer_no_separate_numeric_editor() {
     let out = settle(&mut w, &ctx, (1280., 1400.), 1., QUIET).out;
     let labels = crate::sketch_mode::tests::widgets::text(&out);
     assert!(
-        labels.iter().any(|label| label == "Parameters…"),
+        labels.iter().any(|label| label == "Parameters"),
         "{labels:?}"
     );
     let retired: Vec<_> = labels
@@ -402,11 +403,8 @@ fn long_messages_and_long_lists_cannot_move_the_viewport_or_paint_over_it() {
         painted_over(&quiet.out, central)
     );
 
-    // At an ordinary width every button of the top strip is in view, the last
-    // of the views as much as Open…: the strip wraps before it scrolls.
-    let (view, name, key) = ferritecad_ui::VIEWS.last().expect("views");
-    let _ = view;
-    for label in ["Open…".to_owned(), format!("{name} ({key})")] {
+    // The top strip and all command tabs fit without scrolling.
+    for label in ["Open…", "Inspect", "View"] {
         let shown: Vec<_> = quiet
             .out
             .shapes
@@ -1052,7 +1050,10 @@ fn operation_fields_and_footer_stay_beside_the_viewport() {
         for command in ["Fillet…", "Chamfer…", "Cut…", "Pattern…", "Mirror…"] {
             w.sessions.status = "Previous action".into();
             let idle = settle(&mut w, &ctx, screen, 1., QUIET);
-            let at = texts(&idle.out, command)[0].center();
+            let at = ctx
+                .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("top button", command))))
+                .expect("visible command")
+                .center();
             for pressed in [None, Some(true), Some(false)] {
                 frame(&mut w, &ctx, screen, 1., pointer(at, pressed), QUIET);
             }
