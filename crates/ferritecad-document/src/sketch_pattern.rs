@@ -239,6 +239,11 @@ impl SketchPattern {
                     copy.projection = None;
                     match &mut copy.geometry {
                         G::Point { at } => *at = transform(*at)?,
+                        G::Bezier { poles } => {
+                            for p in poles {
+                                *p = transform(*p)?;
+                            }
+                        }
                         G::Text { at, text } => {
                             *at = transform(*at)?;
                             text.angle = Expression::constant(text.angle.value() + angle)?;

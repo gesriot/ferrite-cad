@@ -199,7 +199,8 @@ fn evaluation_of(
                     segments.push(Ok(ProfileSegment::new(curve.id, geometry)));
                 }
             }
-            SketchGeometry::Point { .. }
+            SketchGeometry::Bezier { .. }
+            | SketchGeometry::Point { .. }
             | SketchGeometry::Line { .. }
             | SketchGeometry::Arc { .. }
             | SketchGeometry::Ellipse { .. }
@@ -351,8 +352,12 @@ pub(crate) fn through_all_request(
     Ok(ExtrudeRequest::new(profile, extent, reversed))
 }
 
-pub(crate) fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
+/// Convert a single independent analytic sketch edge for contour checks.
+pub fn segment_geometry(curve: &SketchCurve) -> Result<SegmentGeometry> {
     match &curve.geometry {
+        SketchGeometry::Bezier { .. } => {
+            fitted_spline_geometry(&curve.fit_spline(&[], &[], JOIN_TOLERANCE)?, false)
+        }
         SketchGeometry::Line { start, end } => {
             SegmentGeometry::line(planar(start.x, start.y)?, planar(end.x, end.y)?)
         }

@@ -119,7 +119,7 @@ fn contour(
                         };
                         paths.segment(at(start_angle), at(end_angle), end_angle - start_angle)?;
                     }
-                    G::Spline { .. } => {
+                    G::Bezier { .. } | G::Spline { .. } => {
                         let spline = c
                             .spline()
                             .ok_or_else(|| CadError::input("missing solved spline"))?;

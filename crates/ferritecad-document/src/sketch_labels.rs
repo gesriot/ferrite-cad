@@ -35,6 +35,7 @@ impl SketchLabels {
             let kind = match curve.geometry {
                 SketchGeometry::Text { .. } => "Text",
                 SketchGeometry::Point { .. } => "Point",
+                SketchGeometry::Bezier { .. } => "Bezier",
                 SketchGeometry::Line { .. } => "Line",
                 SketchGeometry::Ellipse { trim: None, .. } => "Ellipse",
                 SketchGeometry::Ellipse { .. } => "Elliptical arc",

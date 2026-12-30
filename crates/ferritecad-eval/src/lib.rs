@@ -39,6 +39,7 @@ pub use profile_mark::ProfileMark;
 mod datum;
 mod projection;
 mod regions;
+pub use regions::intersects_except_joints;
 mod text;
 pub use text::text_segments;
 
@@ -59,7 +60,7 @@ pub use cache::{
 pub use cold::{CacheEvent, CacheOutcome, LiveModel, RebuildResult, rebuild_cached, rebuild_cold};
 pub use convert::{
     SketchEvaluation, extrude_request, fitted_spline_geometry, plane_from_datum,
-    profile_from_sketch, revolve_request, spline_geometry,
+    profile_from_sketch, revolve_request, segment_geometry, spline_geometry,
 };
 pub use dirty::{DependentIndex, dirty_set};
 pub use document_graph::DocumentGraph;

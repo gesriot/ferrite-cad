@@ -58,6 +58,14 @@ impl SketchCurve {
         rules: &[SketchConstraint],
         eps: f64,
     ) -> Result<CubicSpline> {
+        if let G::Bezier { poles } = self.geometry {
+            self.geometry.validate()?;
+            return Ok(CubicSpline {
+                knots: vec![0., 1.],
+                poles: poles.to_vec(),
+                spans: vec![poles],
+            });
+        }
         let G::Spline { points, closed } = &self.geometry else {
             return Err(CadError::input("Select a spline"));
         };

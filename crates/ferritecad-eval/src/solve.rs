@@ -513,7 +513,7 @@ fn stored_points(geometry: &SketchGeometry) -> Vec<SketchPointSelector> {
     use SketchPointSelector::{At, Center, End, Start};
     match geometry {
         SketchGeometry::Point { .. } | SketchGeometry::Text { .. } => vec![At],
-        SketchGeometry::Line { .. } => vec![Start, End],
+        SketchGeometry::Bezier { .. } | SketchGeometry::Line { .. } => vec![Start, End],
         // A circle's centre is a point of the sketch like any other, so it is
         // solved for like any other and `Fixed` pins it with no second
         // vocabulary. Its radius is not a point and is carried separately; see
@@ -560,6 +560,14 @@ fn write_point(
             SketchGeometry::Point { at } | SketchGeometry::Text { at, .. },
         ) => {
             *at = value;
+            Ok(())
+        }
+        (SketchPointSelector::Start, SketchGeometry::Bezier { poles }) => {
+            poles[0] = value;
+            Ok(())
+        }
+        (SketchPointSelector::End, SketchGeometry::Bezier { poles }) => {
+            poles[3] = value;
             Ok(())
         }
         (SketchPointSelector::Start, SketchGeometry::Line { start, .. }) => {
@@ -1490,6 +1498,8 @@ fn stored_coordinate(geometry: &SketchGeometry, selector: SketchPointSelector) -
             SketchPointSelector::At,
             SketchGeometry::Point { at } | SketchGeometry::Text { at, .. },
         ) => Some(*at),
+        (SketchPointSelector::Start, SketchGeometry::Bezier { poles }) => Some(poles[0]),
+        (SketchPointSelector::End, SketchGeometry::Bezier { poles }) => Some(poles[3]),
         (SketchPointSelector::Start, SketchGeometry::Line { start, .. }) => Some(*start),
         (SketchPointSelector::End, SketchGeometry::Line { end, .. }) => Some(*end),
         (

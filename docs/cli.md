@@ -261,6 +261,19 @@ A single Body can be selected implicitly. For multiple selections, choose
 `--separate` with an existing folder or `--combined` with a file path.
 See [STL export](import-export.md#export-stl) for examples and file names.
 
+### Import a sketch outline
+
+`ferritecad import-outline FILE -o OUTPUT [--document SOURCE [--sketch UUID]] [--layer NAME] [--scale FACTOR] [--rotate DEGREES] [--at X Y] [--json]`
+
+Start a new XY sketch from a text DXF or SVG file. With `--document`,
+add the sketch to a copy of SOURCE. Supply a sketch ID from `inspect`
+to append to that sketch instead. OUTPUT must be a new file.
+For example, `ferritecad import-outline seal.svg --scale 2 --rotate 90 --at 15 -3 -o seal.fcad`
+doubles the drawing, turns it counterclockwise and places its origin at
+(15, -3) mm. Open the sketch to repair any reported crossings before
+extruding. Repeating the command inserts a separate copy.
+See [outline units and limits](decisions/0059-sketch-outline-import.md).
+
 ### Export DXF
 
 `ferritecad export-dxf SOURCE --sketch UUID -o CONTOUR.dxf [--force] [--json]`

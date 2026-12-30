@@ -51,6 +51,7 @@ pub use polygon::{
 mod edit;
 mod fbx;
 mod import;
+pub mod outline;
 mod parts;
 pub use parts::{PartEdits, PartRefusal, add_step, make_step_bodies, part_body};
 mod replacement;
