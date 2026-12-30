@@ -173,7 +173,7 @@ fn first_size_double_click_edits_a_driving_label_in_place() {
     let cam = camera(SketchPlane::world_xy(), Projection::Orthographic);
     let ctx = egui::Context::default();
     let frame = |editor: &mut Editor, events: Vec<egui::Event>| {
-        let _ = ctx.run_ui(
+        let mut out = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -190,6 +190,7 @@ fn first_size_double_click_edits_a_driving_label_in_place() {
                 )
             },
         );
+        out.textures_delta.clear();
     };
     frame(&mut editor, vec![]);
     let [a, b] = editor
@@ -227,4 +228,26 @@ fn first_size_double_click_edits_a_driving_label_in_place() {
         d.message
     );
     assert!(editor.inline.is_none());
+}
+
+#[test]
+fn first_size_box_from_start_page_with_eight_clicks() {
+    if !native() {
+        return;
+    }
+    let mut w = Window::new(Drawn::Native, None);
+    w.click_new_and_create(&egui::Context::default());
+    let mut ui = Ui::new(&mut w);
+    // New sketch, rectangle shortcut, origin and Finish.
+    start_new(&mut w, &mut ui);
+    crate::ribbon::keys::send(&ui.ctx, 'r');
+    ui.frame(&mut w, vec![]);
+    assert_eq!(draft(&w).tool, Tool::Rectangle);
+    click(&mut w, point(0., 0.), false);
+    entry(&mut w, &mut ui, &["40", "30"]);
+    let request = finish(&mut w, &mut ui);
+    parity(&mut w, request);
+    // Extrude, height field and Apply.
+    extrude(&mut w, &mut ui, "20");
+    volume(&w, 24000.);
 }

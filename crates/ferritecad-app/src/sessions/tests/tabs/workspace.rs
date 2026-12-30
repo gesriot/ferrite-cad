@@ -685,6 +685,37 @@ fn deliver(
 }
 
 impl Window {
+    pub(crate) fn click_new_and_create(&mut self, ctx: &egui::Context) {
+        let screen = (988., 768.);
+        for label in ["New", ferritecad_ui::CREATE_DOCUMENT] {
+            let laid = settle(self, ctx, screen, 1., QUIET);
+            let at = texts(&laid.out, label)[0].center();
+            let mut fired = false;
+            for down in [None, Some(true), Some(false)] {
+                let answer = frame(self, ctx, screen, 1., pointer(at, down), QUIET).answers;
+                fired |= if label == "New" {
+                    answer.chosen.new_document
+                } else {
+                    answer.asked == ferritecad_ui::NewChoice::Create
+                };
+            }
+            assert!(fired, "{label}");
+            if label == "New" {
+                assert!(self.begin_new());
+                self.creates.set_can_create(crate::can_create(
+                    &self.creates,
+                    &Loads::default(),
+                    &Exports::default(),
+                    &self.sessions,
+                ));
+            }
+        }
+        let request = self
+            .answer_new(ferritecad_ui::NewChoice::Create)
+            .expect("empty document");
+        self.create_from_new(request, Ok(())).expect("create");
+    }
+
     /// A real frame between press and release can invalidate the pending click.
     pub(crate) fn viewport_click(&mut self, ctx: &egui::Context, offset: egui::Vec2) -> [f32; 2] {
         let laid = settle(self, ctx, SCREEN, 1., QUIET);
