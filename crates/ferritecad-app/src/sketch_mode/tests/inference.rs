@@ -144,26 +144,30 @@ fn a_grid_length_is_a_round_number_in_the_units_of_the_document() {
     }
     let cam = camera(SketchPlane::world_xy(), Projection::Orthographic);
     let dir = tempfile::tempdir().expect("directory");
-    for unit in [Unit::Millimeter, Unit::Inch] {
+    for (unit, from, to, length) in [
+        // Neither difference is exact in binary.
+        (Unit::Millimeter, 10.1, 21.3, "11.2"),
+        (Unit::Inch, 1.1, 2.3, "1.2"),
+    ] {
         let path = dir.path().join(format!("{unit}.fcad"));
         let doc = ferritecad_document::Document::create_with(path, unit, Unit::Radian);
         let mut e = editor();
         let units = ferritecad_document::SketchUnits::from(doc.expect("document").meta());
         e.draft.as_mut().expect("draft").units = units;
+        e.snapping.units = units;
         e.snapping.grid = crate::sketch::grid::Snap::Tenth;
-        let at = |x: f64| point(x * unit.per_base_unit(), 0.);
-        // 0.3 – 0.1 is 0.19999999999999998 in binary.
-        draw(&mut e, &cam, at(0.1), true);
-        draw(&mut e, &cam, at(0.3), false);
+        let at = |x: f64| point(x * unit.per_base_unit(), 12.);
+        draw(&mut e, &cam, at(from), true);
+        draw(&mut e, &cam, at(to), false);
         let label = e.inference.label(units);
-        assert!(label.ends_with(&format!("0.2 {unit}")), "{label}");
-        draw(&mut e, &cam, at(0.3), true);
+        assert!(label.ends_with(&format!("{length} {unit}")), "{label}");
+        draw(&mut e, &cam, at(to), true);
         let d = e.draft.as_ref().expect("draft");
-        let length = d.state.constraints.iter().find_map(|c| match &c.rule {
+        let saved = d.state.constraints.iter().find_map(|c| match &c.rule {
             R::Distance { distance, .. } => Some(crate::quantity::text(distance, unit)),
             _ => None,
         });
-        assert_eq!(length.as_deref(), Some("0.2"), "{unit}");
+        assert_eq!(saved.as_deref(), Some(length), "{unit}");
     }
 }
 
