@@ -20,6 +20,8 @@ mod rename;
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     rename: Option<rename::Form>,
+    pub(crate) region: Option<(ferritecad_types::ObjectId, ferritecad_types::StableEntityId)>,
+    pub(crate) target: Option<crate::commands::bar::Target>,
     pub(crate) preview: Preview,
     pub(crate) material: crate::material::Editor,
     /// The viewport drawing form travels with this same tab-owned editor.
@@ -139,6 +141,7 @@ impl Editor {
         source: Option<&ExtrudeEditSource>,
         navigation: &mut ferritecad_ui::ModelNavigation,
     ) {
+        self.region = None;
         if let Some(source) = source {
             self.viewport.select_created(source, navigation);
             self.planes.select_created(source, navigation);
@@ -157,7 +160,8 @@ impl Editor {
     /// A form about a saved object of the open document is open: what a hidden
     /// tab keeps (§30P).
     pub(crate) fn saved_object_open(&self) -> bool {
-        self.rename.is_some()
+        self.target.is_some()
+            || self.rename.is_some()
             || self.keep_solids.editing()
             || self.cuts.active()
             || self.fillets.active()

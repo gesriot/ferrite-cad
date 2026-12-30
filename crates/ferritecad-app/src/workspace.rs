@@ -489,6 +489,10 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         navigation,
         |row| {
             if !view.sections.creating {
+                view.sections.sketch.region = None;
+                if let Some(target) = &mut view.sections.sketch.target {
+                    target.row(row);
+                }
                 view.sections.sketch.sweeps.choose_sketch(row.0);
                 view.sections.sketch.combine.choose(row.0);
                 view.sections.sketch.placement.row(row.0);
@@ -546,6 +550,10 @@ fn editors(
     let sections = &mut view.sections;
     let forms_scope = sections.forms_scope;
     let scene = &view.scene;
+    if sections.sketch.target.is_some() {
+        commands::bar::Target::form(ui, scene, sections.sketch, sections.creating);
+        return;
+    }
     in_tab_scope(ui, "tab-forms", forms_scope, |ui| {
         let outcome = if sections.sketch.operation_open() {
             sections

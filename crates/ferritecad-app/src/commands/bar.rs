@@ -3,6 +3,7 @@
 #[cfg(test)]
 pub(crate) mod tests;
 
+mod target;
 use super::Availability;
 use crate::{
     edge_selection::Kind,
@@ -16,6 +17,7 @@ use ferritecad_scene::{CatalogueEntry, EntityMeaning, SceneItem, Selection};
 use ferritecad_types::ObjectId;
 use ferritecad_ui::{ModelEdit, ModelKey, ModelNavigation};
 use ferritecad_viewport::RenderSnapshot;
+pub(crate) use target::Target;
 
 use crate::ribbon::{self, Command, Group, Icon, Tile};
 use crate::step_import::Next;
@@ -115,6 +117,7 @@ pub(crate) struct Context<'frame, 'a> {
 
 #[derive(Debug, PartialEq)]
 enum Start<'a> {
+    Choose(Tool),
     Drawing(Option<ObjectId>),
     Plane,
     Face(&'a EntityMeaning, SketchPlane),
@@ -175,6 +178,9 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 .map(|(id, _)| id)
                 .ok_or("Select a body, a feature or geometry on the body.")?,
         };
+        if self.scene.hidden(body) {
+            return Err("Show this body or choose a visible body.".into());
+        }
         Ok(body)
     }
 
@@ -189,7 +195,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
         super::editing_available(source, self.idle)?;
         match tool {
             NewSketch => {
-                if let Pick::Face(_, names, frame) = self.pick {
+                if let Pick::Face(id, names, frame) = self.pick {
+                    if self.scene.hidden(id) {
+                        return Err("Show this body or click a visible face.".into());
+                    }
                     let name = Kind::Face.unique(names)?;
                     return Ok(Start::Face(
                         name,
@@ -400,7 +409,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             }
             return;
         }
-        let answer = self.resolve(tool);
+        let answer = self.start(tool);
         let body = match &answer {
             Ok(
                 Start::Fillet(id, _)
@@ -457,6 +466,10 @@ impl Press<'_> {
         let path = scene.document.expect("resolved path");
         let source = scene.edit_source.expect("resolved document");
         let opened = match start {
+            Start::Choose(tool) => {
+                editor.target = Some(Target::new(tool));
+                true
+            }
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
             Start::Face(name, frame) => editor.viewport.begin_face(
                 path,
@@ -472,9 +485,20 @@ impl Press<'_> {
             }
             Start::Hole(id) => editor.holes.begin(path, source, id),
             Start::Sweep(id, kind) => {
-                editor
-                    .sweeps
-                    .begin_with(path, source, scene.sketches.expect("drawing"), id, kind)
+                let opened = editor.sweeps.begin_with(
+                    path,
+                    source,
+                    scene.sketches.expect("drawing"),
+                    id,
+                    kind,
+                );
+                if opened
+                    && let Some((_, curve)) =
+                        editor.region.take().filter(|(sketch, _)| *sketch == id)
+                {
+                    editor.sweeps.region(curve);
+                }
+                opened
             }
             Start::Fillet(body, edge) => editor.fillets.begin_selected(
                 path,

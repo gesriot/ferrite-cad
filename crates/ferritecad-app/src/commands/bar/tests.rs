@@ -454,23 +454,88 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
 }
 
 #[test]
-fn unavailable_shell_explains_itself_on_hover_and_on_press() {
+fn shell_starts_with_a_prompt_then_accepts_a_body_row() {
     let (_root, path, _) = fixture(0);
     let mut w = open(&path, Drawn::Mock);
+    let body = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
     let mut ui = Ui::new(&mut w);
-    ui.ctx.global_style_mut(|s| {
-        s.interaction.tooltip_delay = 0.;
-        s.interaction.tooltip_grace_time = 0.;
-    });
-    rectangles(&mut w, &mut ui);
-    let at = ui.command_rect("Shell…").center();
-    ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
-    assert!(text(&ui.settle(&mut w)).iter().any(|s| s == SOLID));
-    assert_eq!(
-        ui.press(&mut w, "Shell…", false).tool_refusal.as_deref(),
-        Some(SOLID)
+    assert_eq!(ui.press(&mut w, "Shell…", false).tool_refusal, None);
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s == "Click faces on one body.")
     );
-    assert!(!w.creates.sketch.saved_object_open());
+    w.creates
+        .sketch
+        .target
+        .as_mut()
+        .expect("pick")
+        .row((body, None, None));
+    ui.settle(&mut w);
+    assert!(w.creates.sketch.shells.active());
+    assert!(w.creates.sketch.target.is_none());
+}
+
+#[test]
+fn hidden_body_cannot_seed_a_command_from_either_surface() {
+    let (_root, path, _) = fixture(0);
+    let w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_ref().expect("source");
+    let body = source.fillet_bodies[0].body;
+    let id = body.to_string();
+    let mut shown = scene(&path, source);
+    let items = [ferritecad_ui::Selected::Body {
+        name: None,
+        object: &id,
+    }];
+    shown.definitions = &items;
+    shown.offers = &[ferritecad_ui::RowVisibility::Show(crate::PickId::NOTHING)];
+    shown.pick = Pick::Body(body);
+    for picture in [false, true] {
+        let nav = ModelNavigation {
+            selected: Some((body, None, None)),
+            picture,
+            ..Default::default()
+        };
+        let context = Context::new(&shown, Some(&nav), Ok(Access::Idle));
+        assert_eq!(context.start(Fillet), Ok(Start::Choose(Fillet)));
+        assert_eq!(context.start(Move), Ok(Start::Choose(Move)));
+    }
+}
+
+#[test]
+fn choose_a_profile_after_starting_or_cancel_without_changing_the_document() {
+    let (_root, path, _) = fixture(1);
+    let mut w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_ref().expect("source");
+    let id = source.built_sketches[0];
+    let version = source.version;
+    let mut ui = Ui::new(&mut w);
+    for cancel in [true, false] {
+        assert_eq!(ui.press(&mut w, "Extrude…", false).tool_refusal, None);
+        assert!(
+            text(&ui.settle(&mut w))
+                .iter()
+                .any(|s| s == "Click a sketch.")
+        );
+        if cancel {
+            ui.press(&mut w, "Cancel", false);
+            assert!(!w.creates.sketch.active());
+        } else {
+            w.creates
+                .sketch
+                .target
+                .as_mut()
+                .expect("pick")
+                .drawing(Some(id));
+            ui.settle(&mut w);
+            assert!(w.creates.sketch.sweeps.active());
+        }
+        assert_eq!(
+            w.scene.edit_source.as_ref().expect("source").version,
+            version
+        );
+    }
 }
 
 // A menu over a real egui Area. Click a button at its painted location and

@@ -870,6 +870,21 @@ impl crate::App {
             return;
         };
         let can_pick = !self.sessions.busy() && !self.creates.running();
+        if let Some(target) = &mut self.creates.sketch.target
+            && target.sketch()
+        {
+            if !context && can_pick {
+                let id = live.scene.sketches.pick(
+                    self.input.camera(),
+                    [x.into(), y.into()],
+                    live.egui.pixels_per_point(),
+                );
+                self.creates.sketch.region = id.and_then(|(id, curve)| curve.map(|c| (id, c)));
+                target.drawing(id.map(|(id, _)| id));
+                self.input.request_redraw();
+            }
+            return;
+        }
         if self.creates.sketch.sweeps.choosing_path() {
             if !context && can_pick {
                 self.creates.sketch.sweeps.pick(
@@ -951,6 +966,45 @@ impl crate::App {
                 return;
             }
         };
+        if !context
+            && can_pick
+            && !shift
+            && idle
+            && hit.definition() == crate::PickId::NOTHING
+            && let Some(source) = &live.scene.edit_source
+            && let Some((id, curve)) = live.scene.sketches.pick(
+                self.input.camera(),
+                [x.into(), y.into()],
+                live.egui.pixels_per_point(),
+            )
+        {
+            let nav = self.tabs.model_navigation(self.sessions.tab());
+            self.creates.sketch.region = curve.map(|c| (id, c));
+            select_row(source, nav, (id, None, None));
+            nav.picture = false;
+            nav.clear_measurement = true;
+            live.scene.selection = ferritecad_scene::Selection::Nothing;
+            self.input.request_redraw();
+            return;
+        }
+        if let Some(target) = &mut self.creates.sketch.target {
+            if !context && can_pick {
+                let scene = &mut live.scene;
+                scene.selection = crate::selection_at(
+                    hit,
+                    scene.prepared.snapshot(),
+                    &scene.faces,
+                    &scene.edges,
+                    &scene.vertices,
+                );
+                target.picture();
+                let nav = self.tabs.model_navigation(self.sessions.tab());
+                nav.picture = true;
+                nav.clear_measurement = true;
+                self.input.request_redraw();
+            }
+            return;
+        }
         if splitting {
             let model = live.feature_input.scene(&live.scene);
             let hit = crate::hovered_at(hit);
