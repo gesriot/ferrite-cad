@@ -916,6 +916,15 @@ fn part_sizes_copy_paste_navigate_and_apply_together() {
         .expect("created");
     assert_eq!(table.rows.len(), 1);
     assert_eq!(table.columns.len(), 2);
+    let feature = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("source")
+        .object_name(f.feature)
+        .to_owned();
+    ui.press(&mut w, "Add column", true);
+    ui.press(&mut w, &format!("{feature} enabled"), true);
     ui.press(&mut w, "Copy", true);
     let out = ui.settle(&mut w);
     rect(&out, "Size 2", true);
@@ -928,7 +937,7 @@ fn part_sizes_copy_paste_navigate_and_apply_together() {
     ui.frame(
         &mut w,
         vec![egui::Event::Paste(
-            "Small\t3,2 mm\tstock + 3 mm\r\nLarge\t6 mm\t2 * stock".into(),
+            "Small\t3,2 mm\tstock + 3 mm\ttrue\r\nLarge\t6 mm\t2 * stock\tfalse".into(),
         )],
     );
     assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(0, 0)), "paste");
@@ -943,6 +952,8 @@ fn part_sizes_copy_paste_navigate_and_apply_together() {
         ui.frame(&mut w, vec![key(k, egui::Modifiers::NONE)]);
         assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(r, c)), "{k:?}");
     }
+    ui.frame(&mut w, vec![key(egui::Key::Tab, egui::Modifiers::SHIFT)]);
+    assert_eq!(ui.ctx.memory(|m| m.focused()), Some(cell(1, 0)));
     let edit = ui
         .press(&mut w, "Apply sizes", true)
         .parameter
@@ -953,6 +964,8 @@ fn part_sizes_copy_paste_navigate_and_apply_together() {
     assert_eq!(saved.active, "Small");
     assert_eq!(saved.rows[1].name, "Large");
     assert_eq!(saved.rows[0].cells[0], "3.2 mm");
+    assert_eq!(saved.column(f.feature), Some(2));
+    assert_eq!(saved.rows[1].cells[2], "false");
     assert_eq!(
         parameter(source, f.stock)
             .expect("stock")
