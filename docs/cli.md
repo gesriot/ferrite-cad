@@ -220,14 +220,12 @@ convert selected occurrences later.
 
 ### Export STL
 
-`ferritecad export-stl SOURCE -o MESH [--solid BODY] [--linear-deflection MM] [--angular-deflection RAD] [--force] [--json]`
+`ferritecad export-stl SOURCE -o OUTPUT [--solid BODY]... [--separate | --combined] [--linear-deflection MM] [--angular-deflection RAD] [--force] [--json]`
 
-Write binary STL in millimetres for one native Body. An unambiguous body
-name or UUID selects it. With multiple bodies a selection is required.
-The default chord error is 0.01 mm and angular deflection is 0.5 rad.
-A missing or ambiguous selection refuses export. A shapeless or degraded
-selection is reported as omitted and publishes no mesh. The window's
-Export STL command also selects a body and confirms replacement.
+Write binary STL in millimetres. Select by unambiguous name or UUID.
+A single Body can be selected implicitly. For multiple selections, choose
+`--separate` with an existing folder or `--combined` with a file path.
+See [STL export](import-export.md#export-stl) for examples and file names.
 
 ### Export STEP
 

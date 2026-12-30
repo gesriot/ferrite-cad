@@ -12,6 +12,7 @@ use ferritecad_scene::SketchPresentation;
 /// handed a drawing only when the two versions are equal.
 #[derive(Debug, Default)]
 pub(crate) struct Accepted {
+    pub(crate) bounds: Option<([f32; 3], [f32; 3])>,
     version: Option<DocumentVersion>,
     presentations: Vec<SketchPresentation>,
     /// The last drawing filter uploaded for this scene, not a per-frame upload.
@@ -24,6 +25,7 @@ impl Accepted {
         presentations: Vec<SketchPresentation>,
     ) -> Self {
         Self {
+            bounds: None,
             version,
             presentations,
             mode_filter: None,

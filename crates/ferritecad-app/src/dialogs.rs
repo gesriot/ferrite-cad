@@ -16,6 +16,7 @@ pub(crate) enum Action {
     ExportFbx,
     ExportStep,
     ExportStl,
+    StlFolder,
 }
 
 impl Action {
@@ -27,13 +28,16 @@ impl Action {
             Self::ExportFbx => "Export FBX",
             Self::ExportStep => "Export STEP",
             Self::ExportStl => "Export STL",
+            Self::StlFolder => "Choose STL folder",
         }
     }
 
     #[cfg(target_os = "macos")]
     fn null_constructor(self) -> &'static str {
         match self {
-            Self::Open | Self::Step => "unexpected NULL returned from +[NSOpenPanel openPanel]",
+            Self::Open | Self::Step | Self::StlFolder => {
+                "unexpected NULL returned from +[NSOpenPanel openPanel]"
+            }
             _ => "unexpected NULL returned from +[NSSavePanel savePanel]",
         }
     }

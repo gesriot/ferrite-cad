@@ -4,6 +4,11 @@ With no document open, choose **New**, **Open** or **Import STEP…**. Select
 **Plate**, **Washer** or **Angle bracket** to start with a fresh, unsaved
 copy. Save it under your own name.
 
+New documents have numbered names such as **Untitled 1**. Hover over a
+tab to check its Body and sketch counts, last operation in rebuild order
+and how long ago this version was loaded. The recovery list also shows
+the contents and age of each copy.
+
 **Recent files** shows the last ten documents opened or saved, their folders
 and the date of last use in UTC. Hover over a row for the full path. The
 same list is available under **File** while you work. Selecting a file that
@@ -214,7 +219,7 @@ focused field edit its text.
 | Key | Action |
 | --- | --- |
 | F | Frame the selected entity in its placements, preserving the viewing direction. |
-| A | Frame all visible geometry. |
+| A | Frame visible geometry. With no solid geometry, include sketches and plane origins. |
 | H | Hide the selected definition in every placement. |
 | I | Isolate the selected definition without revealing anything already hidden. |
 | U | Show all definitions. |
@@ -342,7 +347,7 @@ selection as the top buttons. Click elsewhere or press Escape to dismiss.
 | Command | Result |
 | --- | --- |
 | **Delete** | Removes the object if the remaining document builds. Delete and Backspace work when a text field does not own them. |
-| **Delete with dependents…** | Lists the names and kinds to remove. Confirmation sends one explicit batch and makes one Undo step. Cancel sends nothing. |
+| **Delete with dependents…** | Also offered when Delete is blocked by other operations. Lists the names and kinds to remove. Confirmation sends one explicit batch and makes one Undo step. Cancel sends nothing. |
 | **Suppress** / **Unsuppress** | Changes one history feature and rebuilds its affected successors. Dependents keep their own suppression settings. |
 | **Roll back to here** / **Roll to end** | Shows an earlier result or returns to the tip. The marker is part of the document. Later features remain in history and continue to evaluate. |
 

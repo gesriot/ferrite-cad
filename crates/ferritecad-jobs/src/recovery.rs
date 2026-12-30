@@ -197,6 +197,7 @@ impl FromStr for RecordId {
 /// What a recoverable record holds, as its validated manifest says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoverySummary {
+    pub contents: String,
     pub record: RecordId,
     /// What the document was called: a file name or [`UNTITLED`]. Never a path.
     pub name: String,
@@ -1278,6 +1279,7 @@ fn verify(
     let id = document.meta().document_id;
     let content = document.content_version();
     let model = document.model_version();
+    let contents = crate::session::describe_contents(&document);
     let _ = document.close();
     let (content, model) = match (content, model) {
         (Ok(content), Ok(model)) => (content, model),
@@ -1298,6 +1300,7 @@ fn verify(
         ));
     }
     Ok(RecoverySummary {
+        contents,
         record,
         name: manifest.name,
         written_unix_ms: manifest.written_unix_ms,

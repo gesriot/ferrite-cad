@@ -128,6 +128,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
     let labels: Vec<TabLabel<'_>> = tab_rows
         .iter()
         .map(|(tab, name, dirty, active)| TabLabel {
+            description: "",
             key: tab.key(),
             name,
             dirty: *dirty,
