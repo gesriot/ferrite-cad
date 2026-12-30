@@ -5,11 +5,7 @@ use super::*;
 pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
 impl Lesson {
-    pub(super) fn capture(&mut self, name: &str) {
-        let Some(dir) = std::env::var_os("FCAD_FIRST_PARTS") else {
-            return;
-        };
-        assert!(name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'));
+    pub(super) fn draw_frame(&mut self, size: (u32, u32)) -> wgpu::Texture {
         let r = &mut self.renderer;
         let f = &self.frame;
         let w = &f.window;
@@ -23,7 +19,7 @@ impl Lesson {
         let model = r
             .prepare_sketches(model, &drawings)
             .expect("prepare drawings");
-        let (width, height) = SIZE;
+        let (width, height) = size;
         let size = wgpu::Extent3d {
             width,
             height,
@@ -57,7 +53,7 @@ impl Lesson {
             w.input.region(),
         )
         .expect("draw model");
-        let primitives = ctx.tessellate(std::mem::take(&mut self.output.shapes), 1.);
+        let primitives = ctx.tessellate(self.output.shapes.clone(), 1.);
         paint(
             &mut self.interface,
             r.device(),
@@ -70,6 +66,18 @@ impl Lesson {
             &primitives,
             &mut self.output.textures_delta,
         );
+        texture
+    }
+
+    pub(super) fn capture(&mut self, name: &str) {
+        let Some(dir) = std::env::var_os("FCAD_FIRST_PARTS") else {
+            return;
+        };
+        assert!(name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'));
+        let window = self.frame.ctx.viewport_rect();
+        let (width, height) = (window.width() as u32, window.height() as u32);
+        let texture = self.draw_frame((width, height));
+        let r = &mut self.renderer;
         // Read just the viewport detail for intermediate steps. Keep the
         // full command strip and both panels for each finished part.
         let (x, y, width, height) = match name {
@@ -102,7 +110,7 @@ impl Lesson {
             wgpu::Extent3d {
                 width,
                 height,
-                ..size
+                depth_or_array_layers: 1,
             },
         );
         r.queue().submit([enc.finish()]);

@@ -8,6 +8,7 @@ use std::fs;
 mod capture;
 mod drawing;
 mod geometry;
+mod random_hands;
 
 const SIZE: (u32, u32) = (1792, 960);
 
@@ -78,14 +79,19 @@ impl Lesson {
         })
     }
 
-    fn send(&mut self, events: Vec<Event>) {
+    fn compose(
+        &mut self,
+        events: Vec<Event>,
+        size: (u32, u32),
+        confirmation: Option<&commands::Confirmation>,
+    ) -> workspace::Answers {
         let w = &mut self.frame.window;
         let loads = Loads::default();
         w.creates
             .set_can_create(can_create(&w.creates, &loads, &self.exports, &w.sessions));
         let apply = numeric::can_apply(&w.creates, &loads, &self.exports, &w.sessions);
         w.creates.sketch.set_model_apply(apply);
-        w.creates.sketch.sheet.inspect(&w.sessions, &self.frame.ctx);
+        w.creates.sketch.inspect(&w.sessions, &self.frame.ctx);
         if w.creates.sketch.viewport.needs_face_extent() {
             w.creates
                 .sketch
@@ -98,10 +104,17 @@ impl Lesson {
             .initial_view(&mut w.input)
             .expect("shape view");
         w.creates.sketch.viewport.look(&mut w.input);
-        let (mut output, answers, ..) = self.frame.compose(events, SIZE, 1., &mut self.exports);
+        let (mut output, answers, ..) =
+            self.frame
+                .compose(events, size, 1., &mut self.exports, confirmation);
         self.output.textures_delta.append(output.textures_delta);
         output.textures_delta = std::mem::take(&mut self.output.textures_delta);
         self.output = output;
+        answers
+    }
+
+    fn send(&mut self, events: Vec<Event>) {
+        let answers = self.compose(events, SIZE, None);
         let w = &mut self.frame.window;
         let c = answers.chosen;
         assert_eq!(c.tool_refusal, None);
@@ -157,7 +170,7 @@ impl Lesson {
                 &mut w.creates,
                 &w.sessions,
                 &w.tabs,
-                &loads,
+                &Loads::default(),
                 &self.exports,
                 &w.input,
                 false,
