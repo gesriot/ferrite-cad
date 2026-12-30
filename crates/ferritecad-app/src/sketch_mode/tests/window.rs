@@ -173,6 +173,66 @@ pub(crate) fn apply_checking_scene(
 }
 
 #[test]
+fn each_draft_command_has_its_own_hit_area_at_both_scales() {
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+    for width in [988., 1280., 1920.] {
+        for scale in [1., 2.] {
+            let mut ui = Ui::new(&mut w);
+            ui.size.x = width;
+            ui.ctx.set_pixels_per_point(scale);
+            ui.settle(&mut w);
+            let mut areas = Vec::<egui::Rect>::new();
+            for name in [
+                "Select",
+                "Project",
+                "Point",
+                "Line",
+                "Rectangle",
+                "Circle",
+                "3-point arc",
+                "Center arc",
+                "Spline",
+                "Slot",
+                "Polygon",
+                "Trim",
+                "Extend",
+                "Offset",
+                "Fillet",
+                "Chamfer",
+                "Mirror",
+                "Delete",
+                "Construction",
+                "Undo",
+                "Redo",
+                "Icons",
+                "Look at sketch",
+                "Finish",
+                "Cancel",
+            ]
+            .into_iter()
+            .chain(rules::Button::ALL.map(|b| b.label()))
+            {
+                let area = ui.command_rect(name);
+                assert!(
+                    area.left() >= 0.
+                        && area.right() <= width
+                        && area.bottom() < 95.
+                        && area.width() >= 20.
+                        && area.height() >= 20.
+                        && areas
+                            .iter()
+                            .all(|other| !other.intersects(area.shrink(0.5))),
+                    "{name} at {width} x {scale}: {area:?}"
+                );
+                areas.push(area);
+            }
+        }
+    }
+}
+
+#[test]
 fn opening_a_saved_sketch_and_returning_to_the_view_tab() {
     let f = fixtures::Drawing::new(vec![], false);
     let mut w = open(&f.path, Drawn::Mock);

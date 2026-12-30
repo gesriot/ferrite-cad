@@ -272,8 +272,8 @@ fn half_flange_in_the_window_matches_the_cli_and_drag_moves_the_other_hole() {
     enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
     let mut ui = Ui::new(&mut w);
     let original = draft(&w).state.clone();
-    let out = ui.settle(&mut w);
-    let rect = |s| super::super::widgets::rect(&out, s, false);
+    ui.settle(&mut w);
+    let rect = |s| ui.command_rect(s);
     assert!(
         (rect("Mirror").center().y - rect("Trim").center().y).abs() < 3.,
         "{:?}",
