@@ -57,6 +57,7 @@ pub struct OcctKernel {
     identity: KernelIdentity,
     session: ffi::Session,
     session_id: SessionId,
+    bosses: BTreeMap<ShapeHandle, Vec<ferritecad_types::StableEntityId>>,
     holes: BTreeMap<ShapeHandle, HoleTool>,
     section_planes: BTreeMap<ShapeHandle, Vec<ferritecad_types::ObjectId>>,
     naming_curves: BTreeMap<ShapeHandle, Vec<ferritecad_kernel::ProfileSegment>>,
@@ -187,6 +188,7 @@ impl OcctKernel {
             identity: KernelIdentity::new("occt", version, env!("FERRITECAD_BRIDGE_BUILD"))?,
             session: ffi::Session::new()?,
             session_id: SessionId::new(),
+            bosses: BTreeMap::new(),
             holes: BTreeMap::new(),
             section_planes: BTreeMap::new(),
             naming_curves: BTreeMap::new(),
@@ -745,6 +747,19 @@ impl GeometryKernel for OcctKernel {
                 continue;
             }
             let input = match row[2] {
+                tag @ 8..=12 if row[0] == 0 => {
+                    let point = self
+                        .bosses
+                        .get(&shape)
+                        .and_then(|points| usize::try_from(row[1]).ok().and_then(|i| points.get(i)))
+                        .ok_or_else(|| CadError::kernel("unknown boss point"))?;
+                    let section = ferritecad_kernel::BossSection::from_tag((tag - 8) as u8)
+                        .ok_or_else(|| CadError::kernel("unknown boss section"))?;
+                    NamingInput::Boss {
+                        point: *point,
+                        section,
+                    }
+                }
                 packed if (1..=999).contains(&(packed >> 8)) => NamingInput::Instance {
                     source: SubShapeHandle::new(
                         ShapeHandle::new(self.session_id, row[0]),
@@ -1258,6 +1273,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Split) => "split",
             Some(NamingOperation::Move) => "move",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
+            Some(NamingOperation::Boss) => "Boss",
             Some(NamingOperation::Hole) => "hole",
             Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
@@ -1566,6 +1582,33 @@ impl GeometryKernel for OcctKernel {
         }
     }
 
+    fn boss(
+        &mut self,
+        request: &ferritecad_kernel::BossRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target)?;
+        let plane = plane_of(&request.plane);
+        let raw = self
+            .session
+            .boss(target, &plane, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.bosses
+            .insert(shape, request.centres.iter().map(|p| p.0).collect());
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Boss);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
     fn split(
         &mut self,
         target: ShapeHandle,
@@ -1820,6 +1863,7 @@ impl GeometryKernel for OcctKernel {
     }
 
     fn release(&mut self, shape: ShapeHandle) {
+        self.bosses.remove(&shape);
         self.holes.remove(&shape);
         self.section_planes.remove(&shape);
         self.naming_curves.remove(&shape);

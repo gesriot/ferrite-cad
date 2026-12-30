@@ -73,3 +73,36 @@ pub use naming::{
     HoleRequest, HoleSection, NamingHistory, NamingInput, NamingOperation, NamingRelation,
     ShapeTopology, SolidWitness,
 };
+
+/// Meridian faces at one persistent sketch point. Tags are part of the name archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum BossSection {
+    Foot = 0,
+    Outer = 1,
+    Root = 2,
+    Rim = 3,
+    Bore = 4,
+}
+impl BossSection {
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        use BossSection::*;
+        [Foot, Outer, Root, Rim, Bore]
+            .get(usize::from(tag))
+            .copied()
+    }
+}
+
+/// One set of annular posts. Axes start in the solved sketch plane.
+#[derive(Debug, Clone)]
+pub struct BossRequest {
+    pub target: ShapeHandle,
+    pub plane: SketchPlane,
+    pub centres: Vec<(ferritecad_types::StableEntityId, PlanarPoint)>,
+    pub reversed: bool,
+    pub diameter: f64,
+    pub bore: f64,
+    pub fillet: f64,
+    pub draft: f64,
+    pub limit: FacePlane,
+}

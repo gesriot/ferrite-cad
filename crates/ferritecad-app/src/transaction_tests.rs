@@ -80,6 +80,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetFilletVariable { .. }
             | EditChange::SetHoleExtent { .. }
             | EditChange::SetHoleHead { .. }
+            | EditChange::SetBoss { .. }
             | EditChange::SetHoleDirection { .. }
             | EditChange::SetDraftDirection { .. }
             | EditChange::SetDraftPlane { .. }
@@ -246,6 +247,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetFilletVariable { .. }
             | EditChange::SetHoleExtent { .. }
             | EditChange::SetHoleHead { .. }
+            | EditChange::SetBoss { .. }
             | EditChange::SetHoleDirection { .. }
             | EditChange::SetDraftDirection { .. }
             | EditChange::SetDraftPlane { .. }
@@ -388,6 +390,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
+                    | EditChange::SetBoss { .. }
                     | EditChange::SetHoleDirection { .. }
                     | EditChange::SetDraftDirection { .. }
                     | EditChange::SetDraftPlane { .. }
@@ -498,6 +501,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
+                    | EditChange::SetBoss { .. }
                     | EditChange::SetHoleDirection { .. }
                     | EditChange::SetDraftDirection { .. }
                     | EditChange::SetDraftPlane { .. }

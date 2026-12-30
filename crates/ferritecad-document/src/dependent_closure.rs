@@ -112,6 +112,11 @@ impl ObjectPayload {
             ),
             Self::DatumPlane(DatumPlane::Face { result, face, .. }) => items.push((*result, *face)),
             Self::DatumPlane(p) => p.inputs().into_iter().for_each(|(r, _)| datum(r)),
+            Self::Boss(h) => {
+                if let crate::BossExtent::UpToFace { result, face } = h.extent {
+                    items.push((result, face))
+                }
+            }
             Self::Extrude(e) => match e.end_condition {
                 EndCondition::UpToFace { result, face, .. } => items.push((result, face)),
                 EndCondition::UpToVertex { result, vertex } => items.push((result, vertex)),

@@ -117,6 +117,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Sweep(_)) => out.push(ModelEdit::EditSweep),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::KeepSolids(_)) => out.push(ModelEdit::EditKeepSolids),
+        Some(ObjectPayload::Boss(_)) => out.push(ModelEdit::EditBoss),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
@@ -220,6 +221,7 @@ fn open_editor(
             .sweeps
             .begin_edit(path, source, accepted, asked.row),
         ModelEdit::EditKeepSolids => creates.sketch.keep_solids.begin(id),
+        ModelEdit::EditBoss => creates.sketch.boss.edit(path, source, asked.row),
         ModelEdit::EditHole => creates.sketch.holes.edit(path, source, asked.row),
         ModelEdit::Shell | ModelEdit::EditShell | ModelEdit::Draft | ModelEdit::EditDraft => {
             creates
@@ -612,6 +614,7 @@ pub(crate) fn offers(
                     | ModelEdit::EditPattern
                     | ModelEdit::EditMirror
                     | ModelEdit::EditKeepSolids
+                    | ModelEdit::EditBoss
                     | ModelEdit::EditHole
                     | ModelEdit::EditShell
                     | ModelEdit::EditDraft

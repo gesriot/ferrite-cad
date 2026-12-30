@@ -282,6 +282,7 @@ fn set_previous(payload: &mut ObjectPayload, previous: Option<ObjectId>) {
         ObjectPayload::Helix(feature) => feature.previous = previous,
         ObjectPayload::Fillet(feature) => feature.previous = previous.expect("predecessor"),
         ObjectPayload::Chamfer(feature) => feature.previous = previous.expect("predecessor"),
+        ObjectPayload::Boss(h) => h.previous = previous.expect("predecessor"),
         ObjectPayload::Hole(hole) => hole.previous = previous.expect("predecessor"),
         ObjectPayload::Pattern(p) => p.previous = previous.expect("predecessor"),
         ObjectPayload::MoveFaces(feature) => feature.previous = previous.expect("predecessor"),

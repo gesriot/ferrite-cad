@@ -2,8 +2,8 @@
 //! A versioned drilling profile. Only dimensions of the selected profile participate in Apply.
 use crate::sketch_facts::Source;
 use ferritecad_document::{
-    DocumentVersion, EditChange, Expression, ExpressionSlot, FeatureAddition, Hole, HoleExtent,
-    HoleHead, HoleTip, ObjectPayload, ObjectRecord,
+    DocumentVersion, EditChange, ExpressionSlot, FeatureAddition, Hole, HoleExtent, HoleHead,
+    HoleTip, ObjectPayload, ObjectRecord,
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::{CadError, ObjectId, Result};
@@ -19,12 +19,7 @@ fn centres(object: &ObjectRecord) -> usize {
     }
 }
 
-fn targets(source: &Source) -> impl Iterator<Item = ObjectId> + '_ {
-    source.model_tree.rows.iter().filter_map(|row| {
-        (row.solid_count.is_some_and(|n| n > 0) && row.id.1.is_none()).then_some(row.id.0)
-    })
-}
-
+use crate::feature_field::{Field, targets};
 pub(crate) fn available(source: &Source, object: &ObjectRecord) -> std::result::Result<(), String> {
     match centres(object) {
         0 => Err("Select a sketch with a non-construction point.".into()),
@@ -69,49 +64,6 @@ impl Profile {
             },
             reversed: hole.reversed,
         }
-    }
-}
-
-#[derive(Debug)]
-struct Field {
-    slot: ExpressionSlot,
-    text: String,
-    saved: Option<Expression>,
-    unit: ferritecad_types::Unit,
-    inputs: crate::quantity::Inputs,
-}
-impl Field {
-    fn new(
-        inputs: &crate::quantity::Inputs,
-        source: &Source,
-        id: Option<ObjectId>,
-        slot: ExpressionSlot,
-        default: f64,
-    ) -> Self {
-        let unit = crate::quantity::unit(source.sketch_units, slot.dimension());
-        let saved = id
-            .and_then(|id| source.expression_slot(id, slot))
-            .map(|s| s.expression.clone());
-        let base = if slot.dimension() == ferritecad_types::Dimension::Angle {
-            default.to_radians()
-        } else {
-            default
-        };
-        let text = saved.as_ref().map_or_else(
-            || crate::quantity::shown(base, unit),
-            |e| crate::quantity::text(e, unit),
-        );
-        Self {
-            slot,
-            text,
-            saved,
-            unit,
-            inputs: inputs.clone(),
-        }
-    }
-    fn expression(&self) -> Result<Expression> {
-        self.inputs
-            .value(&self.text, self.unit, self.saved.as_ref())
     }
 }
 

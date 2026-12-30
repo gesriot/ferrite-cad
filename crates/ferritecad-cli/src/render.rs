@@ -276,6 +276,7 @@ fn describe(
         ObjectPayload::DeleteFaces(d) => face_count(d.faces.len()),
         ObjectPayload::MoveFaces(d) => motion_detail(d, meta),
         ObjectPayload::Draft(d) => draft_detail(d, meta),
+        ObjectPayload::Boss(h) => boss_detail(h, meta),
         ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
         ObjectPayload::Pattern(p) => {
             use ferritecad_document::PatternTransform as T;
@@ -544,5 +545,28 @@ pub(super) fn hole_detail(
         measure(&h.diameter, length),
         h.sketch,
         if h.reversed { ", reversed" } else { "" }
+    )
+}
+
+pub(super) fn boss_detail(
+    h: &ferritecad_document::Boss,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let units = ferritecad_document::SketchUnits::from(meta);
+    let extent = match &h.extent {
+        ferritecad_document::BossExtent::Height { height } => {
+            format!("height {}", units.length(height.value()))
+        }
+        ferritecad_document::BossExtent::UpToFace { result, .. } => {
+            format!("up to face on {result}")
+        }
+    };
+    format!(
+        "sketch {}, outside {}, bore {}, {extent}, draft {}, root radius {}",
+        h.sketch,
+        units.length(h.diameter.value()),
+        units.length(h.bore.value()),
+        units.angle(h.draft.value()),
+        units.length(h.fillet.value())
     )
 }

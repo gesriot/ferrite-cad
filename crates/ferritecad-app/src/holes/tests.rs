@@ -8,6 +8,7 @@ use crate::{
         window::{apply, click, enter, finish, open, start_new, version},
     },
 };
+use ferritecad_document::Expression;
 use ferritecad_document::Point2;
 use ferritecad_document::{Document, SketchGeometry};
 use ferritecad_jobs::SaveTarget;

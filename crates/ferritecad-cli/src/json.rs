@@ -151,6 +151,8 @@ pub struct Inspection {
     helices: Vec<serde_json::Value>,
     /// Point counts and common hole dimensions.
     holes: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    bosses: Vec<serde_json::Value>,
     /// Source tools, placement, expressions and values in display units.
     patterns: Vec<serde_json::Value>,
     /// Saved Shell openings, direction and wall thickness.
@@ -863,6 +865,17 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         helices: helix_rows(&document, &source.objects),
         lofts: loft_rows(&source.objects),
         holes: hole_rows(&document, &source.objects),
+        bosses: source
+            .objects
+            .iter()
+            .filter_map(|obj| {
+                if let ferritecad_document::ObjectPayload::Boss(feature) = &obj.payload {
+                    Some(serde_json::json!({"object":obj.id,"definition":feature}))
+                } else {
+                    None
+                }
+            })
+            .collect(),
         patterns,
         shells: shell_rows(&document, &source.objects),
         datum_planes,

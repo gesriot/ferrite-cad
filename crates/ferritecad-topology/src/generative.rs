@@ -82,6 +82,7 @@ pub struct ModelNaming {
     pub(crate) planes: BTreeMap<ObjectId, ObjectId>,
     loft_planes: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) parts: BTreeMap<ObjectId, (ContentHash, ferritecad_document::StepBody)>,
+    boss_points: BTreeMap<ObjectId, BTreeSet<ferritecad_types::StableEntityId>>,
     hole_points: BTreeMap<ObjectId, BTreeSet<ferritecad_types::StableEntityId>>,
     pattern_indices: BTreeMap<ObjectId, Vec<u16>>,
     sweeps: BTreeMap<ObjectId, NamingOperation>,
@@ -273,6 +274,15 @@ impl ModelNaming {
                 ObjectPayload::Revolve(_) => NamingOperation::Revolve,
                 ObjectPayload::Fillet(_) => NamingOperation::Fillet,
                 ObjectPayload::Chamfer(_) => NamingOperation::Chamfer,
+                ObjectPayload::Boss(h) => {
+                    if let Some(ObjectPayload::Sketch(s)) =
+                        objects.get(&h.sketch).map(|o| &o.payload)
+                    {
+                        self.boss_points
+                            .insert(object.id, s.hole_points().collect());
+                    }
+                    NamingOperation::Boss
+                }
                 ObjectPayload::Hole(h) => {
                     if let Some(ObjectPayload::Sketch(s)) =
                         objects.get(&h.sketch).map(|o| &o.payload)
@@ -694,6 +704,13 @@ impl ModelNaming {
                                 || part.retained.values().any(|v| *v == (*hash, *number))
                         })
                 }
+                Derivation::Boss(owner, point, _) => {
+                    self.in_history(producer, *owner)
+                        && self
+                            .boss_points
+                            .get(owner)
+                            .is_some_and(|points| points.contains(point))
+                }
                 Derivation::Hole(owner, point, _) => {
                     self.in_history(producer, *owner)
                         && self
@@ -1009,6 +1026,14 @@ fn derive(
                 let node = Derivation::Instance(owner, instance(*index)?, root);
                 (derivation::intern(&mut derivations, inherited, node)?, None)
             }
+            NamingInput::Boss { point, section } => (
+                derivation::intern(
+                    &mut derivations,
+                    inherited,
+                    Derivation::Boss(owner, *point, *section),
+                )?,
+                None,
+            ),
             NamingInput::Hole { point, section } => (
                 derivation::intern(
                     &mut derivations,
@@ -1438,6 +1463,13 @@ fn validate_history(
                 || *relation != NamingRelation::Generated
                 || inputs.len() != 1
                 || !count.is_some_and(|n| (1..n).contains(index))
+            {
+                return Err(bad());
+            }
+        } else if matches!(input, NamingInput::Boss { .. }) {
+            if history.operation != Some(NamingOperation::Boss)
+                || *relation != NamingRelation::Generated
+                || inputs.len() != 1
             {
                 return Err(bad());
             }

@@ -27,6 +27,7 @@ enum Tool {
     Extrude,
     Revolve,
     Helix,
+    Boss,
     Hole,
     Fillet,
     Chamfer,
@@ -44,7 +45,7 @@ enum Tool {
 
 use Tool::*;
 
-const PROFILES: &[Tool] = &[Loft, Sweep, Helix];
+const PROFILES: &[Tool] = &[Loft, Sweep, Helix, Boss];
 const BODIES: &[Tool] = &[Combine, Move, Copy, Split];
 const GROUPS: &[&[Tool]] = &[
     &[NewSketch, Sketch, Plane],
@@ -67,6 +68,7 @@ impl Tool {
             Sweep => ModelEdit::Sweep.label(),
             Loft => ModelEdit::Loft.label(),
             Helix => ModelEdit::Helix.label(),
+            Boss => "Boss…",
             Hole => "Hole…",
             Fillet => "Fillet…",
             Chamfer => "Chamfer…",
@@ -133,6 +135,7 @@ enum Start<'a> {
     Face(&'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
+    Boss(ObjectId),
     Hole(ObjectId),
     Fillet(ObjectId, Option<&'a EntityMeaning>),
     Chamfer(ObjectId, Option<&'a EntityMeaning>),
@@ -238,7 +241,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
             }
             Combine => Ok(Start::Combine(self.body(source).ok())),
-            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Hole => {
+            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Boss | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
                 if !accepted.matches_version(source.version) {
@@ -259,6 +262,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .iter()
                     .find(|o| o.id == id)
                     .expect("selected sketch");
+                if tool == Boss {
+                    crate::boss::available(source, object)?;
+                    return Ok(Start::Boss(id));
+                }
                 if tool == Hole {
                     crate::holes::available(source, object)?;
                     return Ok(Start::Hole(id));
@@ -356,7 +363,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             for (i, group) in GROUPS.iter().enumerate() {
                 if *group == PROFILES || *group == BODIES {
                     let (label, hint) = if *group == PROFILES {
-                        ("Profiles", "Loft, Sweep or Helix")
+                        ("Profiles", "Loft, Sweep, Helix or Boss")
                     } else {
                         ("Bodies", "Combine, Move, Copy or Split")
                     };
@@ -463,6 +470,7 @@ impl Press<'_> {
                     .viewport
                     .begin_with(path, source, scene.sketches.expect("drawing"), id)
             }
+            Start::Boss(id) => editor.boss.begin(path, source, id),
             Start::Hole(id) => editor.holes.begin(path, source, id),
             Start::Sweep(id, kind) => {
                 editor

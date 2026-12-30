@@ -80,6 +80,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
@@ -174,6 +175,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
@@ -254,6 +256,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
@@ -334,6 +337,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
@@ -403,6 +407,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }

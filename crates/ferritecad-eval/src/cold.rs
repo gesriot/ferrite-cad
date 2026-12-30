@@ -29,6 +29,7 @@
 
 use std::collections::BTreeMap;
 
+mod boss;
 mod combine;
 mod helix;
 mod hole;
@@ -1198,6 +1199,25 @@ fn run<K: GeometryKernel + ?Sized>(
                     state.imports.push(*id);
                 }
 
+                ObjectPayload::Boss(feature) => {
+                    let (request, key) = boss::resolve(*id, feature, state, &scoped, kernel)?;
+                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                        let shape = kernel.boss(&request, &scoped)?.shape;
+                        state.owned.push(shape);
+                        context.check_cancelled()?;
+                        let previous = &state.topology.features[&feature.previous];
+                        let names =
+                            state
+                                .topology
+                                .name_operation(*id, shape, &[previous], kernel)?;
+                        state.topology.insert_feature(*id, names)?;
+                        state.shapes.insert(*id, shape);
+                        if let Source::Sidecar(cache) = &mut source {
+                            store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    state.keys.insert(*id, key);
+                }
                 ObjectPayload::Hole(h) => {
                     let (mut request, key) = hole::resolve(*id, h, state, &scoped)?;
                     let restored = source.feature(kernel, &scoped, key, *id, state, events)?;

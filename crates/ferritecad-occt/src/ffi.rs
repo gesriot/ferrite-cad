@@ -372,6 +372,23 @@ unsafe extern "C" {
         null_shape: *mut i32,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_boss(
+        session: *mut RawSession,
+        target: u64,
+        plane: *const Plane,
+        points: *const [f64; 2],
+        count: usize,
+        reversed: i32,
+        diameter: f64,
+        bore: f64,
+        fillet: f64,
+        draft: f64,
+        limit: *const f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_split(
         session: *mut RawSession,
         target: u64,
@@ -1210,6 +1227,48 @@ impl Session {
         };
         interpret(status, &error, "checking every solid in a result")?;
         Ok((count, volume, valid != 0, free != 0, null != 0))
+    }
+
+    pub(crate) fn boss(
+        &mut self,
+        target: u64,
+        plane: &Plane,
+        request: &ferritecad_kernel::BossRequest,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let points = request
+            .centres
+            .iter()
+            .map(|(_, p)| [p.x, p.y])
+            .collect::<Vec<_>>();
+        let p = request.limit.point();
+        let n = request.limit.normal();
+        let limit = [p.x, p.y, p.z, n.x, n.y, n.z];
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the points, limit, plane, cancellation token and output storage
+        // all outlive this synchronous call.
+        let status = unsafe {
+            fc_occt_boss(
+                self.raw,
+                target,
+                plane,
+                points.as_ptr(),
+                points.len(),
+                i32::from(request.reversed),
+                request.diameter,
+                request.bore,
+                request.fillet,
+                request.draft,
+                limit.as_ptr(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building bosses")?;
+        Ok(shape)
     }
 
     pub(crate) fn split(

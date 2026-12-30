@@ -13,6 +13,11 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetBoss {
+        object: ObjectId,
+        extent: BossEnd,
+        reversed: bool,
+    },
     SetMaterial {
         object: ObjectId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -466,6 +471,15 @@ impl Change {
             Self::SetHoleHead { object, head } => EditChange::SetHoleHead {
                 object,
                 head: hole_head(head)?,
+            },
+            Self::SetBoss {
+                object,
+                extent,
+                reversed,
+            } => EditChange::SetBoss {
+                object,
+                reversed,
+                extent: extent.read()?,
             },
             Self::SetHoleDirection { object, reversed } => {
                 EditChange::SetHoleDirection { object, reversed }
@@ -1309,6 +1323,15 @@ pub(super) enum Feature {
         edges: Vec<Reference>,
         distance: Number,
     },
+    Boss {
+        sketch: ObjectId,
+        diameter: Measure,
+        bore: Measure,
+        draft: Measure,
+        fillet: Measure,
+        extent: BossEnd,
+        reversed: bool,
+    },
     Hole {
         sketch: ObjectId,
         #[serde(default)]
@@ -1465,6 +1488,23 @@ impl Feature {
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
                 distance_mm: distance.expression(Dimension::Length)?,
+            },
+            Self::Boss {
+                sketch,
+                diameter,
+                bore,
+                draft,
+                fillet,
+                extent,
+                reversed,
+            } => F::Boss {
+                sketch,
+                diameter: diameter.read(Dimension::Length)?,
+                bore: bore.read(Dimension::Length)?,
+                draft: draft.read(Dimension::Angle)?,
+                fillet: fillet.read(Dimension::Length)?,
+                reversed,
+                extent: extent.read()?,
             },
             Self::Hole {
                 sketch,
@@ -1905,6 +1945,27 @@ impl MotionInput {
             Self::Align { from, to } => Motion::Align {
                 from: from.read()?,
                 to: to.read()?,
+            },
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum BossEnd {
+    Height { height: Measure },
+    UpToFace { result: ObjectId, face: Reference },
+}
+impl BossEnd {
+    fn read(self) -> Result<ferritecad_document::BossExtent> {
+        use ferritecad_document::BossExtent;
+        Ok(match self {
+            Self::Height { height } => BossExtent::Height {
+                height: height.read(Dimension::Length)?,
+            },
+            Self::UpToFace { result, face } => BossExtent::UpToFace {
+                result,
+                face: face.into_reference()?,
             },
         })
     }

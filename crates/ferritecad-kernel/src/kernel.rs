@@ -178,6 +178,17 @@ pub trait GeometryKernel {
         )))
     }
 
+    fn boss(
+        &mut self,
+        request: &crate::BossRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not build bosss",
+        ))
+    }
+
     /// Tight bounds of the shape projected on a model-space unit direction.
     fn projected_bounds(
         &mut self,

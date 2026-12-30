@@ -404,7 +404,8 @@ impl Candidate {
             if edge.role == DependencyRole::Profile
                 && matches!(
                     self.objects[&edge.dependent].payload,
-                    ObjectPayload::Hole(_)
+                    ObjectPayload::Boss(_)
+                        | ObjectPayload::Hole(_)
                         | ObjectPayload::Loft(_)
                         | ObjectPayload::Sweep(_)
                         | ObjectPayload::Helix(_)
@@ -566,7 +567,8 @@ impl Candidate {
             o.payload.validate().map_err(|error| {
                 if matches!(
                     o.payload,
-                    ObjectPayload::Hole(_)
+                    ObjectPayload::Boss(_)
+                        | ObjectPayload::Hole(_)
                         | ObjectPayload::MoveFaces(_)
                         | ObjectPayload::DeleteFaces(_)
                         | ObjectPayload::Draft(_)
