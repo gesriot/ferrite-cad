@@ -166,8 +166,9 @@ fn only_a_version_shown_with_its_picture_is_copied_and_saved_or_undone_states_ha
     assert_eq!(kept.len(), 1);
     assert_eq!(content(&kept[0]), content(&accepted));
     assert!(
-        s.recovery_line()
-            .is_some_and(|line| line.starts_with("Recovery copy written ")),
+        s.recovery_line().is_some_and(
+            |(line, time)| line.starts_with("Recovery copy written ") && time.is_some()
+        ),
         "{:?}",
         s.recovery_line()
     );

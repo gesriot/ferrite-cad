@@ -59,10 +59,13 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::SetFilletVariable { .. }
             | crate::EditChange::SetHoleExtent { .. }
             | crate::EditChange::SetHoleHead { .. }
+            | crate::EditChange::SetRib { .. }
+            | crate::EditChange::SetBoss { .. }
             | crate::EditChange::SetHoleDirection { .. }
             | crate::EditChange::SetDraftDirection { .. }
             | crate::EditChange::SetDraftPlane { .. }
             | crate::EditChange::SetPatternSource { .. }
+            | crate::EditChange::SetPatternSecond { .. }
             | crate::EditChange::SetPatternGeometry { .. }
             | crate::EditChange::SetShellDirection { .. }
             | crate::EditChange::SetFaces { .. }
@@ -80,6 +83,7 @@ pub fn added_constraints(changes: &[crate::EditChange]) -> Vec<&crate::SketchCon
             | crate::EditChange::RemoveCurve { .. }
             | crate::EditChange::SetConstruction { .. }
             | crate::EditChange::SetCurveGeometry { .. }
+            | crate::EditChange::SetReference { .. }
             | crate::EditChange::RemoveConstraint { .. } => None,
         })
         .collect()

@@ -65,7 +65,6 @@ fn begin(w: &mut Window, ui: &mut Ui, n: usize) {
     let nav = w.tabs.model_navigation(w.sessions.tab());
     nav.picture = false;
     nav.selected = Some((id(n), None, None));
-    ui.press(w, "Bodies", false);
     ui.press(w, "Split…", false);
     w.creates.sketch.split.row(id(30));
 }

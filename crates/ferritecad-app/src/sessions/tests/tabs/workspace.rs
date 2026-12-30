@@ -128,6 +128,7 @@ pub(in crate::sessions::tests::tabs) fn frame(
     let labels: Vec<TabLabel<'_>> = tab_rows
         .iter()
         .map(|(tab, name, dirty, active)| TabLabel {
+            description: "",
             key: tab.key(),
             name,
             dirty: *dirty,
@@ -155,7 +156,15 @@ pub(in crate::sessions::tests::tabs) fn frame(
         0
     };
     let (form, sketch) = w.creates.forms();
+    let recent = w
+        .sessions
+        .logical_path()
+        .map(|path| crate::last_tabs::recent::Entry {
+            path: path.with_file_name("other.fcad"),
+            used_ms: 0,
+        });
     let sections = Sections {
+        recent: recent.as_slice(),
         path_entry: None,
         dialog_failure: (content.loud || content.outcomes).then_some(token.as_str()),
         sketch,
@@ -312,7 +321,7 @@ fn actions_on_a_document_with_both_sweeps_offer_no_separate_numeric_editor() {
     let out = settle(&mut w, &ctx, (1280., 1400.), 1., QUIET).out;
     let labels = crate::sketch_mode::tests::widgets::text(&out);
     assert!(
-        labels.iter().any(|label| label == "Parameters…"),
+        labels.iter().any(|label| label == "Parameters"),
         "{labels:?}"
     );
     let retired: Vec<_> = labels
@@ -394,11 +403,8 @@ fn long_messages_and_long_lists_cannot_move_the_viewport_or_paint_over_it() {
         painted_over(&quiet.out, central)
     );
 
-    // At an ordinary width every button of the top strip is in view, the last
-    // of the views as much as Open…: the strip wraps before it scrolls.
-    let (view, name, key) = ferritecad_ui::VIEWS.last().expect("views");
-    let _ = view;
-    for label in ["Open…".to_owned(), format!("{name} ({key})")] {
+    // The top strip and all command tabs fit without scrolling.
+    for label in ["Open…", "Inspect", "View"] {
         let shown: Vec<_> = quiet
             .out
             .shapes
@@ -485,6 +491,67 @@ fn the_same_layout_at_two_pixels_per_point_is_the_same_rectangle_twice_as_large(
     assert_eq!(near.take_hover(), Hover::At(30.0, 20.0));
     assert_eq!(sharp.take_hover(), Hover::At(60.0, 40.0));
     assert_eq!(near.camera().aspect(), sharp.camera().aspect());
+}
+
+#[test]
+fn start_page_buttons_reach_their_commands_at_988_points() {
+    use crate::start_page::Example;
+
+    let screen = (988., 768.);
+    let ctx = egui::Context::default();
+    let mut w = Window::new(Drawn::Mock, None);
+    for label in [
+        "New",
+        "Open",
+        "Plate",
+        "Washer",
+        "Angle bracket",
+        "Import STEP…",
+    ] {
+        let laid = settle(&mut w, &ctx, screen, 1., QUIET);
+        let buttons = texts(&laid.out, label);
+        assert_eq!(buttons.len(), 1, "{label}");
+        let at = buttons[0].center();
+        let mut clicked = false;
+        for down in [None, Some(true), Some(false)] {
+            let press = frame(&mut w, &ctx, screen, 1., pointer(at, down), QUIET);
+            let chosen = press.answers.chosen;
+            clicked |= match label {
+                "New" => chosen.new_document,
+                "Open" => chosen.open,
+                "Plate" => chosen.example == Some(Example::Plate),
+                "Washer" => chosen.example == Some(Example::Washer),
+                "Angle bracket" => chosen.example == Some(Example::Angle),
+                _ => w.creates.sketch.step.active(),
+            };
+        }
+        assert!(clicked, "{label}");
+    }
+}
+
+#[test]
+fn the_file_menu_opens_a_recent_path_with_a_document_on_screen() {
+    let ctx = egui::Context::default();
+    let mut w = Window::new(Drawn::Mock, None);
+    let (_root, paths) = open_plates(&mut w, &[12.0]);
+    let screen = (988., 768.);
+    let mut click = |label| {
+        let laid = settle(&mut w, &ctx, screen, 1., QUIET);
+        let buttons = texts(&laid.out, label);
+        assert_eq!(buttons.len(), 1, "{label}");
+        let at = buttons[0].center();
+        let mut answer = None;
+        for down in [None, Some(true), Some(false)] {
+            let frame = frame(&mut w, &ctx, screen, 1., pointer(at, down), QUIET);
+            answer = answer.or(frame.answers.chosen.recent);
+        }
+        answer
+    };
+    assert_eq!(click("File"), None);
+    assert_eq!(
+        click("other.fcad"),
+        Some(paths[0].with_file_name("other.fcad"))
+    );
 }
 
 #[test]
@@ -961,13 +1028,16 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
         repeat: false,
         modifiers: Default::default(),
     };
+    frame(&mut w, &ctx, SCREEN, 1., vec![enter.clone()], QUIET);
+    assert!(w.creates.sketch.sweeps.take_request().is_none());
+    assert_eq!(ctx.memory(|memory| memory.focused()), None);
     frame(&mut w, &ctx, SCREEN, 1., vec![enter], QUIET);
     let request = w
         .creates
         .sketch
         .sweeps
         .take_request()
-        .expect("Enter applies the focused field");
+        .expect("Enter applies the form once the number is left");
     assert_eq!(request.expected, preview.expected);
     assert_eq!(request.changes, preview.changes);
 }
@@ -983,7 +1053,10 @@ fn operation_fields_and_footer_stay_beside_the_viewport() {
         for command in ["Fillet…", "Chamfer…", "Cut…", "Pattern…", "Mirror…"] {
             w.sessions.status = "Previous action".into();
             let idle = settle(&mut w, &ctx, screen, 1., QUIET);
-            let at = texts(&idle.out, command)[0].center();
+            let at = ctx
+                .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("top button", command))))
+                .expect("visible command")
+                .center();
             for pressed in [None, Some(true), Some(false)] {
                 frame(&mut w, &ctx, screen, 1., pointer(at, pressed), QUIET);
             }

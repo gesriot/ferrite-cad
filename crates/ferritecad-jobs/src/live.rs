@@ -200,7 +200,7 @@ where
         context: &OperationContext,
     ) -> Result<LoadedScene> {
         let document = Document::open_read_only(target.path())?;
-        let (scene, meshes) = evaluate(
+        let (mut scene, meshes) = evaluate(
             &document,
             &mut self.model,
             &mut self.kernel,
@@ -210,6 +210,10 @@ where
             &self.accepted,
             None,
         )?;
+        if let (Some(saved), Some(current)) = (target.rebuild_facts(), scene.rebuild_facts.as_mut())
+        {
+            current.compare_cuts(saved);
+        }
         self.stage(target, &scene, meshes)?;
         Ok(scene)
     }

@@ -92,13 +92,13 @@ impl Draft {
             self.solve(s)
                 .map(|result| result.map(|(answer, _)| answer))
                 .map_err(|error| {
-                    let message = error.to_string();
-                    refusal = Some(error);
+                    let message = units.error(&error);
+                    refusal = Some((error, message.clone()));
                     message
                 })
         });
-        if let Some(error) = refusal {
-            self.refused(error);
+        if let Some((error, message)) = refusal {
+            self.refused_with_message(error, message);
         }
         let seed = seed?;
         // The last solve performed by edit_curve is the checked result. Keep

@@ -9,6 +9,7 @@ use ferritecad_document::{
 use ferritecad_kernel::{
     FacePlane, GeometryKernel, OperationContext, PlanarPoint, SketchPlane, SubShapeHandle,
 };
+use ferritecad_types::Refusal;
 use ferritecad_types::{CadError, ObjectId, Point3, Result, StableEntityId, Transform, Vec3};
 
 fn vector(a: Point3, b: Point3) -> Result<Vec3> {
@@ -266,6 +267,16 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
     fn frame(&mut self, datum: &DatumPlane) -> Result<SketchPlane> {
         let tol = self.context.tolerance();
         match *datum {
+            DatumPlane::Tangent {
+                surface,
+                base,
+                ref angle,
+            } => {
+                let face = self.entity(surface, EntityKind::Face)?;
+                let reference = self.plane(base)?.normal();
+                self.kernel
+                    .tangent_plane(face, reference, angle.value(), self.context)
+            }
             DatumPlane::Angle {
                 base,
                 line,
@@ -280,16 +291,19 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
                 // coordinates. The far end lies in the base plane as well
                 // as the near one if it is within the linear tolerance.
                 if tilt > tol.angular() && tilt * axis.length > tol.linear() {
-                    return Err(CadError::input(format!(
-                        "the axis is {}° out of parallel with the base plane",
-                        tilt.to_degrees()
-                    )));
+                    return Err(CadError::invalid(
+                        Refusal::new("the axis is ")
+                            .degrees(tilt.to_degrees())
+                            .then(" out of parallel with the base plane"),
+                    ));
                 }
                 let gap = vector(base.origin(), axis.origin)?.dot(n).abs();
                 if gap > tol.linear() {
-                    return Err(CadError::input(format!(
-                        "the axis is {gap} mm from the base plane – choose a line in it"
-                    )));
+                    return Err(CadError::invalid(
+                        Refusal::new("the axis is ")
+                            .mm(gap)
+                            .then(" from the base plane – choose a line in it"),
+                    ));
                 }
                 let normal = Transform::from_rotation(x, angle.value())?.apply_to_vector(n)?;
                 SketchPlane::new(axis.origin, x, normal)
@@ -299,18 +313,20 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
                 let a = self.point(a)?;
                 let ab = vector(a, self.point(b)?)?;
                 if ab.length() <= tol.linear() {
-                    return Err(CadError::input(format!(
-                        "the first two points are {} mm apart",
-                        ab.length()
-                    )));
+                    return Err(CadError::invalid(
+                        Refusal::new("the first two points are ")
+                            .mm(ab.length())
+                            .then(" apart"),
+                    ));
                 }
                 let x = ab.normalized()?;
                 let n = x.cross(vector(a, self.point(c)?)?)?;
                 if n.length() <= tol.linear() {
-                    return Err(CadError::input(format!(
-                        "the three points are collinear (third point {} mm from the line)",
-                        n.length()
-                    )));
+                    return Err(CadError::invalid(
+                        Refusal::new("the three points are collinear (third point ")
+                            .mm(n.length())
+                            .then(" from the line)"),
+                    ));
                 }
                 SketchPlane::new(a, x, n)
             }

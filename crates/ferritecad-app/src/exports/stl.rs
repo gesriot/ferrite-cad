@@ -4,7 +4,7 @@
 use super::*;
 use ferritecad_jobs::{
     BodySelection, STL_SOURCE_IS_DESTINATION, StlBody, StlExport, StlExportRequest,
-    export_document_as_stl,
+    export_selected_stl,
 };
 use ferritecad_types::{CadError, ObjectId};
 use ferritecad_ui::{StlBodyRow, StlExportForm};
@@ -18,7 +18,8 @@ pub(crate) struct StlIntent {
     /// the file an export must never be written over. The same as `document`
     /// unless an open document session keeps the model in a private file.
     pub alias: PathBuf,
-    pub body: ObjectId,
+    pub bodies: Vec<ObjectId>,
+    pub separate: bool,
     pub params: TessellationParams,
     /// Keeps the working copy `document` names alive for as long as this intent, or
     /// any worker started from a clone of it, exists.
@@ -33,6 +34,10 @@ pub(super) struct StlForm {
 }
 
 impl Exports {
+    pub(crate) fn hovered_body(&self) -> Option<ObjectId> {
+        self.stl_form.as_ref()?.shown.hovered
+    }
+
     pub(crate) fn configuring_stl(&self) -> bool {
         self.stl_form.is_some()
     }
@@ -81,15 +86,27 @@ impl Exports {
                 length_unit: units.length_unit(),
                 angle_unit: units.angle_unit(),
                 selected: if bodies.len() == 1 {
-                    Some(bodies[0].id)
+                    vec![bodies[0].id]
                 } else {
-                    None
+                    Vec::new()
                 },
+                hovered: None,
+                separate: true,
                 bodies: bodies
-                    .into_iter()
-                    .map(|body| StlBodyRow {
-                        id: body.id,
-                        label: body.label(),
+                    .iter()
+                    .enumerate()
+                    .map(|(i, body)| {
+                        let label = match &body.name {
+                            Some(name) if !name.is_empty() && name.parse::<ObjectId>().is_err() => {
+                                if bodies.iter().filter(|b| b.name == body.name).count() > 1 {
+                                    format!("{name} · {}", i + 1)
+                                } else {
+                                    name.clone()
+                                }
+                            }
+                            _ => format!("Body {}", i + 1),
+                        };
+                        StlBodyRow { id: body.id, label }
                     })
                     .collect(),
                 linear_mm: crate::quantity::shown(
@@ -109,11 +126,14 @@ impl Exports {
     pub(crate) fn stl_intent(&mut self) -> Option<StlIntent> {
         let form = self.stl_form.as_mut()?;
         let parsed: Result<_> = (|| {
-            let body = form
-                .shown
-                .selected
-                .filter(|id| form.shown.bodies.iter().any(|b| b.id == *id))
-                .ok_or_else(|| CadError::input("choose one body"))?;
+            let bodies = &form.shown.selected;
+            if bodies.is_empty()
+                || bodies
+                    .iter()
+                    .any(|id| !form.shown.bodies.iter().any(|b| b.id == *id))
+            {
+                return Err(CadError::input("Choose at least one body."));
+            }
             let read = |s: &str, u, default| {
                 if crate::quantity::shown(default, u) == s {
                     Ok(default)
@@ -134,7 +154,8 @@ impl Exports {
             Ok(StlIntent {
                 document: form.document.clone(),
                 alias: form.alias.clone(),
-                body,
+                bodies: bodies.clone(),
+                separate: bodies.len() > 1 && form.shown.separate,
                 params: TessellationParams::new(linear, angular, false)?,
                 lease: form.lease.clone(),
             })
@@ -164,6 +185,12 @@ pub(crate) fn begin_stl_export(
     {
         super::refuse_working_folder(exports, input, destination);
         return None;
+    }
+    if intent.separate {
+        let folder = chosen?;
+        let generation = exports.start(&folder, false, spawn);
+        input.request_redraw();
+        return Some(generation);
     }
     let was_chosen = chosen.is_some();
     let started = begin_export_for(
@@ -210,7 +237,15 @@ pub(crate) fn finish_stl_export(
         result.map(|exported| ExportStatus::WroteStl {
             complete: exported.complete,
             destination: display(&exported.destination),
-            body: exported.body.label(),
+            body: if exported.bodies.len() > 1 {
+                format!(
+                    "{} bodies · {} files",
+                    exported.bodies.len(),
+                    exported.files.len()
+                )
+            } else {
+                exported.body.name.unwrap_or_else(|| "Body".into())
+            },
             triangles: exported.triangles,
             bytes: exported.bytes,
         }),
@@ -223,14 +258,21 @@ pub(crate) fn run_stl_export(
     replace: bool,
     context: &OperationContext,
 ) -> Result<StlExport> {
-    export_document_as_stl(
+    let (first, rest) = intent
+        .bodies
+        .split_first()
+        .ok_or_else(|| CadError::input("Choose at least one body."))?;
+    let additional: Vec<_> = rest.iter().copied().map(BodySelection::Id).collect();
+    export_selected_stl(
         StlExportRequest {
             document: &intent.document,
             destination,
-            body: BodySelection::Id(intent.body),
+            body: BodySelection::Id(*first),
             params: intent.params,
             existing: existing(replace),
         },
+        &additional,
+        intent.separate,
         OcctKernel::new,
         context,
     )

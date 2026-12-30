@@ -193,6 +193,7 @@ impl WindowFrame {
         let labels: Vec<_> = tab_rows
             .iter()
             .map(|(tab, name, dirty, active)| ferritecad_ui::TabLabel {
+                description: "",
                 key: tab.key(),
                 name,
                 dirty: *dirty,
@@ -202,6 +203,7 @@ impl WindowFrame {
         let dirty = w.sessions.dirty();
         let (form, sketch) = w.creates.forms();
         let sections = Sections {
+            recent: &[],
             path_entry: None,
             dialog_failure: None,
             sketch,
@@ -266,6 +268,8 @@ impl WindowFrame {
                     scene,
                 },
                 Viewport {
+                    hovered: w.scene.hovered,
+                    drawing: None,
                     size,
                     input: &mut w.input,
                     ready: &mut self.viewport_ready,

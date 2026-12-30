@@ -1,6 +1,26 @@
 # Navigate the window
 
-The toolbar, modelling commands and document tabs run across the top. **Model**
+With no document open, choose **New**, **Open** or **Import STEP…**. Select
+**Plate**, **Washer** or **Angle bracket** to start with a fresh, unsaved
+copy. Save it under your own name.
+
+New documents have numbered names such as **Untitled 1**. Hover over a
+tab to check its Body and sketch counts, last operation in rebuild order
+and how long ago this version was loaded. The recovery list also shows
+the contents and age of each copy.
+
+**Recent files** shows the last ten documents opened or saved, their folders
+and when they were last used. Hover over a row for the full path or over the
+date for the exact time. The
+same list is available under **File** while you work. Selecting a file that
+has moved or been deleted removes just that entry and shows its name. The
+list is separate from the tabs offered by **Reopen** and from crash recovery.
+
+The top row holds **File**, the quick document commands and the document tabs.
+Under it, **Model**, **Inspect** and **View** switch the row of commands.
+**Sketch** appears and opens by itself while you edit a drawing. Hover over an
+icon for its name, purpose and key. A narrow window shows some groups as icons
+only. In the panels, **Model**
 on the left lists stored objects and Body history. On the right, **Actions**
 contains saved feature fields, questions and results. **Details** contains
 definitions, selection and sketch solve reports. Progress, cancellation and the
@@ -29,10 +49,33 @@ choose a different unit for a single entry. You can also enter `90 deg` or
 `1.5 rad` in an angle field. Reopening an operation shows its value in the
 current units and keeps the original precision until you change the field.
 
+If a dimension is refused, read the value in the document units. For
+example, enter `-6.35 mm` as a fillet radius in an inch document and the
+message shows `-0.25 in`. Names such as `Plate 25 mm` keep their spelling.
+
 For a dimension that stores an expression, enter a parameter name or a
 formula such as `wall / 2`. Use explicit units on lengths inside formulas,
 as in `wall + 1 mm`. A number used as a multiplier has no unit.
 See [expressions and parameters](expressions.md).
+
+## Export a drawing
+
+1. Choose **File** → **Drawing…**. The sheet uses the accepted model,
+   including unsaved changes. Camera position and temporary visibility have
+   no effect. Keep **All** or select bodies and STEP imports from the list.
+2. Choose views and a landscape sheet from A4 to A2. Set **Scale** to
+   `1:2` for half size or `2:1` for double size. Turn off **Hidden edges**
+   to remove dashed lines or **Tangent edges** to remove blend boundaries.
+3. Choose **Preview**. The top view sits above the front view. Long and
+   short dashes mark cylinder axes. If the views do not fit, reduce the
+   scale, select fewer views or choose a larger sheet. If STEP geometry
+   is missing, hover over the warning for the list of missing parts.
+4. Choose **Save SVG…** to write the sheet you previewed. After changing
+   a setting, choose **Preview** again before saving. **Stop calculation**
+   keeps the settings. **Cancel** closes the drawing without writing a file.
+
+Print at 100% to keep the specified scale. See the [drawing command](cli.md#export-a-drawing)
+for the same options on the command line.
 
 ## Import a STEP part
 
@@ -42,6 +85,12 @@ With no open document the import starts a new tab. Choose **Browse…** or type
 a path and click **Read file**. Check **Reader notes** for any findings.
 **Cancel** discards the reading, even if the reader needs time to finish.
 **Apply** embeds the file. The original file can then move or disappear.
+
+You can also click a planar face and choose **New sketch…**. In **Make body**,
+choose **Apply** to convert just that placement and start on **Selected face**.
+For **Hole…**, place the centres on the face and finish the sketch to open
+the hole settings. Cancelling before conversion leaves the import unchanged.
+If the face cannot be identified, select it again on the converted body.
 
 1. Expand the STEP entry above the model tree. Search by part name or click
    the required copy in the viewport. **Make body** and **Apply** convert that
@@ -54,9 +103,10 @@ a path and click **Read file**. Check **Reader notes** for any findings.
    diameter and direction, choose **Through all** and click **Apply**.
 3. When the supplier sends a revision, expand the STEP entry and choose
    **Replace source…**. Read the new file and check the preview. If a fillet
-   or chamfer has lost an edge, choose a replacement under **Lost references**.
-   The coordinates refer to the revised input of that operation. Review the
-   new result before applying. An unresolved reference can stop the edit.
+   or chamfer has lost an edge, select its row under **Lost references**.
+   Click an edge on the revised part or search the list by coordinates.
+   Check the new result before applying. An unresolved reference can stop
+   the edit.
 
 Each **Apply** makes one Undo step. A source revision and its replacement
 edges go together. **Cancel** keeps the previous source. Use
@@ -65,10 +115,27 @@ edges go together. **Cancel** keeps the previous source. Use
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
-the parameter table from the top row. Open **Profiles** for Loft, Sweep
-and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md), and [Split](split-bodies.md).
-Hover over a disabled button to see what it needs. Press it to read the same
-reason in the status strip.
+the parameter table from the **Model** tab. Combine, [Move and Copy](move-bodies.md) and
+[Split](split-bodies.md) are in **Bodies**, [Move and delete faces](direct-edits.md)
+in **Faces**.
+
+Select the input first or choose the command first. Without a suitable
+selection the form says what to click, and matching geometry lights up under
+the pointer. For Extrude and Revolve, click inside a closed region to use that
+region or click a line to use the whole sketch. Hover over a disabled button to
+see why it cannot run. Press it to read the same reason in the status strip.
+
+Choose **Box**, **Cylinder**, **Sphere**, **Cone** or **Torus** in **Shapes**.
+Select a datum plane or a flat face first to work on that support. With
+neither selected, the shape starts on XY. Click in the view to move the
+base corner of a box or the centre of a round shape. **Snap** sets the
+spacing in document units and **Origin** returns to the plane origin.
+On a face, choose **New body**, **Add** or **Cut**.
+
+Enter sizes or formulas and check the preview. **Apply** creates the sketch,
+its driving dimensions and the extrusion or revolution in one undo step.
+Edit those features in Model to change the result later. Revolutions on a
+selected support also use a construction line and a perpendicular plane.
 
 Choose a Body or one of its features in Model, or pick a face, edge or vertex
 in the viewport. Commands use the current result of that Body, including
@@ -82,7 +149,7 @@ edge, check **Variable radius**, click the start vertex.
 Set **End radius** at the other end. The same controls
 appear in **Edit Fillet radius…**.
 
-With a single sketch and nothing selected, **Extrude…**, **Revolve…** and
+With a single sketch and no bodies yet, **Extrude…**, **Revolve…** and
 [**Helix…**](helix.md) use that sketch directly. For a Helix, set the axis,
 pitch, turns and direction in the form.
 
@@ -92,7 +159,7 @@ in the tree or the form, then check their order before applying.
 For [**Sweep…**](sweep-path.md), select the section sketch, then pick a
 different sketch for the path in the tree, the list or the view.
 
-Use **Bodies** → [**Combine…**](combine-bodies.md) to add, cut or intersect existing
+Use [**Combine…**](combine-bodies.md) to add, cut or intersect existing
 bodies. Pick the blue target and orange tools in the viewport, Model or the
 form. Click a tool again to remove it. Model lists the operations
 that consumed each tool. Select the tool and follow **Consumed by** to find
@@ -103,7 +170,9 @@ Check the count and choose the target in the form if several bodies qualify.
 
 Operation forms open in **Actions** beside the model. Scroll the fields to see
 more options. The preview controls, message and buttons stay below the fields.
-Use Tab to move between fields. Press Enter to apply a valid change or Escape
+An amber outline marks the active text field. Use Tab to move between fields.
+Press Enter or click the model to leave a number before using a view key.
+With focus out of the fields, press Enter to apply a valid change. Press Escape
 to cancel after closing any open menu. A draft stays with its tab when you
 switch documents. **Parameters…** opens a separate table.
 
@@ -137,24 +206,27 @@ Change a value and pause briefly. During **Calculating preview…** the window
 keeps the last successful preview on screen, or the original model if this
 is the first change. **Preview shown** means the picture matches the form.
 
-Keep **Preview** on while choosing edges for Fillet or Chamfer and faces for
-Shell or Draft. Click an edge or face to add it. Click it again to remove it,
-even if the preview has rounded the edge or opened the face. The blue marks
-show your list on the original body. Point to a row to highlight its geometry
-in amber, or point to the geometry to find its row. You can also use **Remove
-edge** or **Remove face**.
+Keep **Preview** on while choosing edges for Fillet or Chamfer and faces
+for Shell, Draft, Delete faces or Move faces. Click an edge or face to add
+it. Click it again to remove it, even if the preview has rounded the edge
+or opened the face. The blue marks show your list on the original body.
+Point to a row to highlight its geometry in amber, or point to the geometry
+to find its row. You can also use **Remove edge** or **Remove face**.
 
 To choose with the keyboard, press Tab until the picking instruction shows
 a counter. Use Left and Right to browse the original geometry and Enter or
 Space to choose. For a list, choosing the same item again removes it. For a
 start vertex or pattern axis, choosing another item replaces the previous one.
 
-When editing Shell, Draft, Fillet or Pattern, wait for the body just before
-that operation. You can still edit the fields while it loads. Later features
-are hidden in the form. Clear **Preview** to see the input body, or leave it
-on to see the changed operation. Pick on the original edges, vertices and
-faces in either view. If the input cannot be built, use the list controls
-to remove references. **Apply** rebuilds the complete history. **Cancel**
+In a fillet preview, hover a numbered edge to highlight the rounded surface
+it creates. Hover the round to find the corresponding row.
+
+When editing an earlier operation, choose **This step** to pick on its input.
+Wait for that body to load. Clear **Preview** to see it, or leave **Preview**
+on to see the changed operation. Choose **Whole part** to check how later
+features respond while you change dimensions. Return to **This step** to
+select geometry. If the input cannot be built, use the list controls to
+remove references. **Apply** rebuilds the complete history. **Cancel**
 restores the previous view. Neither changes the rollback position.
 
 Only the original body supplies names. To see it without the preview, clear
@@ -191,6 +263,20 @@ double tap can restore the previous camera until another view action or resize.
 The reference grid and drawn outlines guide the eye and supply no pickable
 topology.
 
+Press **S** to find a command. Type part of its name, for example **fil**,
+and press Enter to run the first match. An unavailable command explains
+what it needs. Press Esc to dismiss the search. Open **File → Keyboard
+shortcuts** or press **?** for the list.
+
+| Context | Keys |
+| --- | --- |
+| Model | E Extrude, R Revolve, F Fillet, H Hole, M Move, C Chamfer |
+| Sketch | L Line, R Rectangle, C Circle, A three-point arc, D Distance, T Trim, O Offset, X Construction |
+
+Select the same geometry you would use with the corresponding button.
+While sketching, A and O operate on the sketch. Shift+A and Shift+O
+still frame the model and switch projection.
+
 View shortcuts work with Shift, but not with Ctrl, Cmd (Super), or Alt (Option),
 while typing in a field, or while a close, quit, or delete question is open.
 Shortcuts use the layout's ASCII letter or digit when available and otherwise
@@ -203,9 +289,9 @@ focused field edit its text.
 
 | Key | Action |
 | --- | --- |
-| F | Frame the selected entity in its placements, preserving the viewing direction. |
-| A | Frame all visible geometry. |
-| H | Hide the selected definition in every placement. |
+| Shift+F | Frame the selected entity in its placements, preserving the viewing direction. |
+| A | Frame visible geometry. With no solid geometry, include sketches and plane origins. |
+| V | Hide the selected definition in every placement. |
 | I | Isolate the selected definition without revealing anything already hidden. |
 | U | Show all definitions. |
 | O | Switch between perspective and orthographic projection. |
@@ -325,14 +411,15 @@ the definition. A unique producer selects its tree row and expands its ancestors
 An absent or ambiguous producer leaves the tree selection alone and explains why.
 Imported entities use their stored import object. Right-click a picked entity for
 the commands of its tree row. A named edge also offers **Fillet…** and **Chamfer…**.
-A named face offers **Shell…**, [**Draft…**](draft.md) and, on a planar face,
+A named face offers **Shell…**, [**Draft…**](draft.md),
+[**Delete faces…** and **Move faces…**](direct-edits.md) and, on a planar face,
 [**New sketch…**](datum-planes.md). These open the same forms with the same
 selection as the top buttons. Click elsewhere or press Escape to dismiss.
 
 | Command | Result |
 | --- | --- |
 | **Delete** | Removes the object if the remaining document builds. Delete and Backspace work when a text field does not own them. |
-| **Delete with dependents…** | Lists the names and kinds to remove. Confirmation sends one explicit batch and makes one Undo step. Cancel sends nothing. |
+| **Delete with dependents…** | Also offered when Delete is blocked by other operations. Lists the names and kinds to remove. Confirmation sends one explicit batch and makes one Undo step. Cancel sends nothing. |
 | **Suppress** / **Unsuppress** | Changes one history feature and rebuilds its affected successors. Dependents keep their own suppression settings. |
 | **Roll back to here** / **Roll to end** | Shows an earlier result or returns to the tip. The marker is part of the document. Later features remain in history and continue to evaluate. |
 
@@ -397,7 +484,7 @@ The window checks the portal descriptors in XDG_DATA_DIRS (by default
 `/usr/local/share:/usr/share`) and looks for an executable `zenity` in PATH.
 If neither is installed, the window explains the missing chooser and opens
 a path field with the suggested directory and filename. This works for Open,
-Save As (including the first Save), STEP, FBX and STL.
+Save As (including the first Save), STEP, FBX, STL and SVG.
 
 An installed chooser can return no file after cancellation or a startup
 failure. No operation starts. Click **Type a path…** in the status strip to

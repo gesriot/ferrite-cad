@@ -67,6 +67,7 @@ struct Body {
 }
 #[derive(Debug)]
 struct Form {
+    warning: Option<String>,
     end_input: Option<(ferritecad_document::DatumReference, String)>,
     path: PathBuf,
     version: DocumentVersion,
@@ -91,6 +92,15 @@ impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
+    pub(crate) fn region(&mut self, curve: ferritecad_types::StableEntityId) {
+        if let Some(form) = &mut self.form
+            && matches!(form.draft.kind, Kind::Extrude | Kind::Revolve)
+            && form.draft.saved.is_none()
+        {
+            form.draft.region = Some(curve);
+        }
+    }
+
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
@@ -137,6 +147,7 @@ impl Editor {
         self.form = Some(Form {
             path: path.to_owned(),
             version: source.version,
+            warning: None,
             links: None,
             end_input: None,
             profiles: loft::choices(source, kind),
@@ -201,6 +212,7 @@ impl Editor {
             path: path.to_owned(),
             version: source.version,
             objects: Vec::new(),
+            warning: source.cut_warning(object.id),
             heading: format!("Edit {}", object_label(source, object)),
             profiles: loft::choices(source, draft.kind),
             route: path::Chooser::new(source, accepted, draft.kind),
@@ -234,6 +246,9 @@ impl Editor {
         let Some(form) = &mut self.form else { return };
         use crate::operation::{Action, Panel, message};
         let panel = Panel::fields(ui, &form.heading, running, |ui| {
+            if let Some(warning) = &form.warning {
+                ui.colored_label(ui.visuals().warn_fg_color, warning);
+            }
             let draft = &mut form.draft;
             if let Some((profile, body)) = &form.links {
                 if let Some(profile) = profile {
@@ -391,6 +406,12 @@ impl Editor {
                 _ if draft.kind == Kind::Helix => {
                     ui.label("Use one region on one side of the axis.");
                 }
+                _ if draft.region.is_some() => {
+                    ui.label("One closed region selected.");
+                    if ui.button("Use all regions").clicked() {
+                        draft.region = None;
+                    }
+                }
                 0 => {
                     ui.label("All closed regions of the sketch are used.");
                 }
@@ -428,7 +449,7 @@ impl Editor {
                 {
                     ui.label(format!(
                         "Preview unavailable: {}",
-                        crate::quantity::refusal(&error.to_string(), form.draft.inputs.units)
+                        form.draft.inputs.units.error(error)
                     ));
                 }
                 message(ui, problem, Some(&outcome));
@@ -446,10 +467,7 @@ impl Editor {
                         destination: PathBuf::new(),
                     });
                 }
-                Err(error) => {
-                    form.problem =
-                        crate::quantity::refusal(&error.to_string(), form.draft.inputs.units)
-                }
+                Err(error) => form.problem = form.draft.inputs.units.error(&error),
             },
             Action::Cancel => *self = Self::default(),
             Action::None => {}

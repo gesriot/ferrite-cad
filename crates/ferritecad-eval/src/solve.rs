@@ -101,11 +101,15 @@ pub fn solve_cancellable(
     cancel: &ferritecad_kernel::CancelToken,
 ) -> Result<Option<(Sketch, SketchSolveReport)>> {
     cancel.check()?;
-    if sketch.constraints.is_empty() {
+    if !sketch.has_driving_constraints() {
         return Ok(None);
     }
 
     let translation = Translation::read_at(sketch, tolerance, units)?;
+    if translation.constraint_ref.is_empty() {
+        // Pattern placements need only the defining strokes.
+        return Ok(None);
+    }
     let outcome =
         solver::solve(translation.stated()).map_err(|error| translation.refusal(&error))?;
     // A diagnosed conflict must keep its list of named rules. Only a
@@ -217,6 +221,7 @@ impl SketchDrag {
             .interpret(&self.sketch, self.id, outcome)
             .ok()
             .map(|(sketch, _)| sketch)
+            .filter(|shown| polygon::retry(&self.sketch, Some(shown)).is_none())
     }
 
     /// Confirm only a drawing from this gesture, preserving its original
@@ -729,8 +734,19 @@ impl Translation {
             constraint_ref: BTreeMap::new(),
         };
 
-        for (index, constraint) in sketch.constraints.iter().enumerate() {
+        for (index, constraint) in sketch
+            .constraints
+            .iter()
+            .filter(|c| !c.rule.is_reference())
+            .enumerate()
+        {
             let id = solver::ConstraintId(index as u64);
+            if matches!(
+                constraint.rule,
+                ferritecad_document::SketchConstraintRule::Pattern { .. }
+            ) {
+                continue;
+            }
             let stated = translation.constraint(constraint)?;
             translation.constraint_ref.insert(id, constraint.id);
             translation.stated.add_constraint(id, stated);
@@ -789,7 +805,13 @@ impl Translation {
     }
 
     fn pin(&mut self, rule: solver::Constraint) {
-        let id = solver::ConstraintId((self.constraint_ref.len() + self.pins.len()) as u64);
+        // The indices of dependent patterns leave gaps in the equation IDs.
+        let first = self
+            .constraint_ref
+            .keys()
+            .next_back()
+            .map_or(0, |id| id.0 + 1);
+        let id = solver::ConstraintId(first + self.pins.len() as u64);
         self.pins.insert(id);
         self.stated.add_constraint(id, rule);
     }

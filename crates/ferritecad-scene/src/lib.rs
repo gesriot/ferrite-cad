@@ -37,6 +37,7 @@ mod drawing;
 mod export;
 mod live;
 pub use prepare::between::{ElementRef, inspect_elements, measure_between};
+pub use prepare::world_placements;
 mod prepare;
 use live::{BodyDrawing, BodyNames};
 pub use live::{BodyMeshes, snapshot_from_revision};
@@ -326,6 +327,23 @@ pub struct EntityMeaning {
     pub digest: ContentHash,
     /// [`ferritecad_topology::ModelNaming::describe`] of the name.
     pub description: String,
+}
+
+/// The name a fillet gives the face generated from an input edge.
+/// A caller still needs to check that this name exists in the shown result.
+pub fn fillet_face_digest(feature: ObjectId, edge: ContentHash) -> ContentHash {
+    use ferritecad_kernel::{NamingOperation, SubShapeKind};
+    use ferritecad_topology::generative::{Name, generated};
+    generated(
+        feature,
+        NamingOperation::Fillet,
+        Name {
+            kind: SubShapeKind::Edge,
+            digest: edge,
+        },
+        SubShapeKind::Face,
+    )
+    .digest
 }
 
 /// What the rebuilt model calls one face. See [`EntityMeaning`].

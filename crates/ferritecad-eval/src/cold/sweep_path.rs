@@ -5,6 +5,7 @@ use ferritecad_kernel::{
     PlanarPoint as P, Profile, ProfileSegment as Edge, SegmentGeometry as G, SketchPlane,
     SweepPathRequest,
 };
+use ferritecad_types::Refusal;
 use ferritecad_types::{CadError, Result, Tolerance, Vec3};
 mod clearance;
 mod seam;
@@ -206,11 +207,15 @@ fn order(
             .map(|(_, _, q)| length(delta(*q, p)))
             .filter(|d| *d > tol.linear())
             .fold(f64::INFINITY, f64::min);
-        return Err(CadError::input(format!(
-            "{} has a gap of {gap} mm to the nearest free end, join the {} free ends into one chain",
-            name(&edges[i]),
-            loose.len()
-        )));
+        return Err(CadError::invalid(
+            Refusal::new(name(&edges[i]))
+                .then(" has a gap of ")
+                .mm(gap)
+                .then(format!(
+                    " to the nearest free end, join the {} free ends into one chain",
+                    loose.len()
+                )),
+        ));
     }
     let mut candidates = Vec::new();
     let mut closest = (f64::INFINITY, 0);
@@ -276,30 +281,38 @@ fn order(
     if candidates.is_empty() {
         let curve = name(&edges[closest.1]);
         if angle.is_finite() {
-            return Err(CadError::input(format!(
-                "{curve} misses perpendicular by {}°, make the profile normal to the path",
-                angle.to_degrees()
-            )));
+            return Err(CadError::invalid(
+                Refusal::new(curve)
+                    .then(" misses perpendicular by ")
+                    .degrees(angle.to_degrees())
+                    .then(", make the profile normal to the path"),
+            ));
         }
         if closed {
-            return Err(CadError::input(format!(
-                "The nearest joint on {curve} is {} mm from the profile plane, put a path joint \
-                 on it or cross it at 90° with a line or arc",
-                closest.0
-            )));
+            return Err(CadError::invalid(
+                Refusal::new(format!("The nearest joint on {curve} is "))
+                    .mm(closest.0)
+                    .then(" from the profile plane, put a path joint on it or cross it at ")
+                    .degrees(90.)
+                    .then(" with a line or arc"),
+            ));
         }
-        return Err(CadError::input(format!(
-            "{curve} is {} mm from the profile plane, put a path end on it",
-            closest.0
-        )));
+        return Err(CadError::invalid(
+            Refusal::new(curve)
+                .then(" is ")
+                .mm(closest.0)
+                .then(" from the profile plane, put a path end on it"),
+        ));
     }
     if reversed && candidates.len() < 2 {
         if closed {
-            return Err(CadError::input(format!(
-                "Only {} leaves the joint at 90° to the section, Reverse needs both sides \
-                 perpendicular to the section",
-                name(&edges[candidates[0].0])
-            )));
+            return Err(CadError::invalid(
+                Refusal::new("Only ")
+                    .then(name(&edges[candidates[0].0]))
+                    .then(" leaves the joint at ")
+                    .degrees(90.)
+                    .then(" to the section, Reverse needs both sides perpendicular to the section"),
+            ));
         }
         return Err(CadError::input(format!(
             "{} is the only valid start, Reverse needs 2 directions",

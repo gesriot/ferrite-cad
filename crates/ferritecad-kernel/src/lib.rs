@@ -32,6 +32,47 @@
 //! converts between them explicitly, where the conversion can be read and
 //! tested.
 
+/// One instance of a shape. Repeated occurrences can share a triangulation.
+#[derive(Clone, Copy, Debug)]
+pub struct DrawingPart {
+    pub shape: ShapeHandle,
+    pub placement: ferritecad_types::Transform,
+}
+
+#[derive(Debug)]
+pub struct DrawingLines {
+    pub views: Vec<Vec<DrawingLine>>,
+    /// Input indices with incomplete face tessellation. The caller decides
+    /// whether a partial drawing may be published.
+    pub omitted: Vec<usize>,
+}
+
+/// Orthographic view in model coordinates, with the vertical axis pointing up.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum DrawingView {
+    Front,
+    Top,
+    Right,
+    Isometric,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum LineKind {
+    Visible,
+    Hidden,
+    Smooth,
+    SmoothHidden,
+    Center,
+}
+
+/// A segment on the projection plane, before sheet placement. Coordinates in mm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawingLine {
+    pub kind: LineKind,
+    pub start: [f64; 2],
+    pub end: [f64; 2],
+}
+
 mod context;
 mod handle;
 mod identity;
@@ -73,3 +114,47 @@ pub use naming::{
     HoleRequest, HoleSection, NamingHistory, NamingInput, NamingOperation, NamingRelation,
     ShapeTopology, SolidWitness,
 };
+
+/// A connected open chain in sketch coordinates. Offsets are measured
+/// from the sketch towards the negative and positive normals.
+#[derive(Debug, Clone)]
+pub struct RibRequest {
+    pub target: ShapeHandle,
+    pub plane: SketchPlane,
+    pub lines: Vec<ProfileSegment>,
+    pub offsets: [f64; 2],
+    pub draft: f64,
+}
+
+/// Meridian faces at one persistent sketch point. Tags are part of the name archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum BossSection {
+    Foot = 0,
+    Outer = 1,
+    Root = 2,
+    Rim = 3,
+    Bore = 4,
+}
+impl BossSection {
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        use BossSection::*;
+        [Foot, Outer, Root, Rim, Bore]
+            .get(usize::from(tag))
+            .copied()
+    }
+}
+
+/// One set of annular posts. Axes start in the solved sketch plane.
+#[derive(Debug, Clone)]
+pub struct BossRequest {
+    pub target: ShapeHandle,
+    pub plane: SketchPlane,
+    pub centres: Vec<(ferritecad_types::StableEntityId, PlanarPoint)>,
+    pub reversed: bool,
+    pub diameter: f64,
+    pub bore: f64,
+    pub fillet: f64,
+    pub draft: f64,
+    pub limit: FacePlane,
+}

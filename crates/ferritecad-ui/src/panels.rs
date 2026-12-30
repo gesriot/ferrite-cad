@@ -12,7 +12,7 @@
 
 use ferritecad_viewport::{PickId, StandardView};
 
-/// What the toolbar was asked for while it was on screen.
+/// What the command row was asked for while it was on screen.
 ///
 /// A record of what was pressed, applied by nobody here. Two fields rather
 /// than one enum because a frame in which the user pressed a view button is
@@ -66,6 +66,8 @@ pub struct Chosen {
     pub export: bool,
     /// Request an exact STEP file of the accepted model.
     pub export_step: bool,
+    pub export_dxf: Option<usize>,
+    pub drawing: bool,
     /// The user has stopped waiting for the document being read.
     pub cancel: bool,
     /// The user has stopped waiting for the export being written.
@@ -1259,7 +1261,7 @@ impl ReportLayout {
     }
 }
 
-/// What the window is doing, as far as the toolbar needs to know.
+/// What the window is doing, as far as the command row needs to know.
 ///
 /// `line` is a finished sentence and `progress` is how far through a reading
 /// it is. `None` there is not "nought per cent": it is nothing being read,
@@ -1297,6 +1299,7 @@ pub struct Activity<'a> {
     /// failed or was given up on leaves nothing to export.
     pub can_export: bool,
     pub can_export_stl: bool,
+    pub dxf_sources: &'a [&'a str],
     /// Whether an export is running and has not already been told to stop.
     pub can_cancel_export: bool,
     /// Whether the picture can say where what is chosen actually is.
@@ -1319,187 +1322,7 @@ pub struct Activity<'a> {
     pub orthographic: bool,
 }
 
-/// The toolbar: a document to open, the directions a drawing would name, what
-/// the window is doing, and a way to stop it.
-///
-/// Returns what was pressed. The order of the views is the one a drawing
-/// office reads in, and the keyboard shortcuts beside each name are the same
-/// ones the window binds, so the panel documents them rather than making the
-/// user find out.
-///
-/// [`Activity::line`] arrives as a finished sentence. What the states are and
-/// which one applies is decided where the loading happens; drawing it here
-/// rather than composing it here is what keeps one account of what is going
-/// on.
-pub fn toolbar(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
-    let mut chosen = toolbar_actions(ui, activity);
-    let lines = activity_lines(ui, activity);
-    chosen.cancel = lines.cancel;
-    chosen.cancel_create = lines.cancel_create;
-    chosen.cancel_document = lines.cancel_document;
-    chosen.cancel_export = lines.cancel_export;
-    chosen
-}
-
-/// The buttons of [`toolbar`], without the lines under them.
-///
-/// For a window that gives the two different places: these buttons are always
-/// the same ones, so the strip they stand in is always the same size, and the
-/// lines are what a person reads and may need room for. The buttons that stop
-/// something - which exist only while it runs - belong to [`activity_lines`],
-/// beside what is running; a button that came and went in this row would move
-/// everything under it each time an operation started.
-pub fn toolbar_actions(ui: &mut egui::Ui, activity: Activity<'_>) -> Chosen {
-    let mut chosen = Chosen::default();
-    ui.horizontal_wrapped(|ui| {
-        // First, and separated: opening replaces everything else on screen,
-        // where the buttons after it only change where it is seen from.
-        chosen.open = ui
-            .add_enabled(activity.can_open, egui::Button::new("Open…"))
-            .clicked();
-        // Beside it, because making a document and opening one are the two
-        // ways of arriving at the model this window shows. Disabled rather
-        // than hidden, on the same terms as every other action here, and
-        // disabled exactly while a document is being made: pressing it again
-        // would start a second one.
-        chosen.new_document = ui
-            .add_enabled(
-                activity.can_create_document,
-                egui::Button::new(NEW_DOCUMENT),
-            )
-            .clicked();
-        // The document's own actions, together: what is accepted is written by
-        // Save and by nothing else, and each accepted change is one step of
-        // Undo and Redo. Named plainly (the local Undo of a form is "Undo
-        // draft", and the picture's is "Undo visibility"), disabled rather than
-        // hidden, with the keys on the hover text.
-        chosen.save = ui
-            .add_enabled(activity.can_save, egui::Button::new(SAVE))
-            .on_hover_text(format!(
-                "Write the accepted changes to the file ({SHORTCUT_PRIMARY}+S)"
-            ))
-            .clicked();
-        chosen.save_as = ui
-            .add_enabled(activity.can_save_as, egui::Button::new(SAVE_AS))
-            .on_hover_text(format!(
-                "Write the accepted model to a new file ({SHORTCUT_PRIMARY}+Shift+S)"
-            ))
-            .clicked();
-        chosen.undo_document = ui
-            .add_enabled(activity.can_undo_document, egui::Button::new(UNDO_DOCUMENT))
-            .on_hover_text(format!(
-                "Take back the last accepted change ({SHORTCUT_PRIMARY}+Z)"
-            ))
-            .clicked();
-        chosen.redo_document = ui
-            .add_enabled(activity.can_redo_document, egui::Button::new(REDO_DOCUMENT))
-            .on_hover_text(format!(
-                "Bring back the change taken back ({SHORTCUT_PRIMARY}+Shift+Z)"
-            ))
-            .clicked();
-        // Beside it, because it is the other thing a person does to a whole
-        // document rather than to the view of one. Disabled rather than
-        // hidden, on the same terms as every other action here, and disabled
-        // exactly while there is no document that was accepted: an Open that
-        // failed or was given up on leaves nothing to write out.
-        chosen.export_step = ui
-            .add_enabled(activity.can_export, egui::Button::new("Export STEP…"))
-            .clicked();
-        chosen.export = ui
-            .add_enabled(activity.can_export, egui::Button::new(EXPORT_FBX))
-            .clicked();
-        if ui
-            .add_enabled(activity.can_export_stl, egui::Button::new("Export STL…"))
-            .clicked()
-        {
-            chosen.stl = crate::StlChoice::Begin;
-        }
-        ui.separator();
-
-        // Offered only when there is something to show, and disabled rather
-        // than hidden: a control that comes and goes is harder to find than
-        // one that is plainly not available yet.
-        chosen.frame = ui
-            .add_enabled(
-                activity.can_frame_selection,
-                egui::Button::new(format!("Frame selected ({FRAME_KEY})")),
-            )
-            .clicked();
-        // Beside it, because the two answer the same question about different
-        // things: show me this, and show me everything. Available whenever the
-        // picture has an extent, which is what makes it the way back from a
-        // camera that has wandered off the model.
-        chosen.frame_all = ui
-            .add_enabled(
-                activity.can_frame_scene,
-                egui::Button::new(format!("Frame all ({FRAME_ALL_KEY})")),
-            )
-            .clicked();
-        // Beside the framing buttons, because they are the same kind of
-        // thing: ways of seeing what is already there. Hiding removes a part
-        // from the picture and from what a click can reach, and putting it
-        // back is one press away and always says so.
-        chosen.hide = ui
-            .add_enabled(
-                activity.can_hide,
-                egui::Button::new(format!("Hide selected ({HIDE_KEY})")),
-            )
-            .clicked();
-        // Between them, because it is the other way of saying "this one":
-        // Hide removes what is chosen, Isolate removes everything else, and
-        // Show all is the way back from either.
-        chosen.isolate = ui
-            .add_enabled(
-                activity.can_isolate,
-                egui::Button::new(format!("Isolate selected ({ISOLATE_KEY})")),
-            )
-            .clicked();
-        chosen.show_all = ui
-            .add_enabled(
-                activity.can_show_all,
-                egui::Button::new(format!("Show all ({SHOW_ALL_KEY})")),
-            )
-            .clicked();
-        // Last of the four, and deliberately without a shortcut: this takes
-        // back a change to what is on screen and nothing else, and a key that
-        // people read as "undo" would promise to take back far more than that.
-        chosen.undo_visibility = ui
-            .add_enabled(
-                activity.can_undo_visibility,
-                egui::Button::new("Undo visibility"),
-            )
-            .clicked();
-        ui.separator();
-
-        // Named rather than toggled: a control that only said "projection"
-        // would leave a person to work out which one they are looking at from
-        // the picture, which is exactly what is hard about the two.
-        let projection = if activity.orthographic {
-            "Orthographic"
-        } else {
-            "Perspective"
-        };
-        chosen.projection = ui
-            .button(format!("{projection} ({PROJECTION_KEY})"))
-            .clicked();
-        ui.separator();
-
-        ui.label("View");
-        for (view, name, key) in VIEWS {
-            if ui.button(format!("{name} ({key})")).clicked() {
-                chosen.view = Some(*view);
-            }
-        }
-        chosen.section = ui
-            .button("Section")
-            .on_hover_text("Toggle a section through the model")
-            .clicked();
-    });
-    chosen
-}
-
-/// What the window is doing, in the lines [`toolbar`] draws under its buttons:
-/// the buttons that stop it, the reading's progress, the activity sentence, the
+/// Activity below the command row, including the buttons that stop it, the reading's progress, the activity sentence, the
 /// unsaved mark and the document's last outcome. Returns what was pressed, in
 /// [`Chosen::cancel`] (the reading), [`Chosen::cancel_create`],
 /// [`Chosen::cancel_document`] and [`Chosen::cancel_export`].
@@ -1559,16 +1382,7 @@ pub const SHORTCUT_PRIMARY: &str = "Cmd";
 #[cfg(not(target_os = "macos"))]
 pub const SHORTCUT_PRIMARY: &str = "Ctrl";
 
-/// Every standard view, with what to call it and the key that reaches it.
-///
-/// One list, used by the panel here and available to whatever binds the keys,
-/// so a shortcut cannot end up printed on a button that does something else.
-/// What the button that writes the document out is called.
-///
-/// One place, read by the panel and by whatever gates it, so a press can be
-/// aimed at the words the toolbar really draws. Deliberately without a
-/// keyboard shortcut: this is the only toolbar action that writes a file, and
-/// a key that starts one is a key that can be hit by accident.
+/// File menu label for FBX export.
 pub const EXPORT_FBX: &str = "Export FBX…";
 
 /// What the button that stops an export is called.
@@ -1579,7 +1393,7 @@ pub const CANCEL_EXPORT: &str = "Cancel export";
 /// One place, read by the panel and by whatever binds the keys, for the same
 /// reason [`VIEWS`] is one place: a shortcut printed on a button that does
 /// something else is worse than no shortcut at all.
-pub const FRAME_KEY: &str = "F";
+pub const FRAME_KEY: &str = "Shift+F";
 
 /// The key that shows the whole model, printed on its button.
 ///
@@ -1592,7 +1406,7 @@ pub const FRAME_ALL_KEY: &str = "A";
 ///
 /// One place, read by the panel and by whatever binds the keys, for the same
 /// reason [`FRAME_KEY`] is one place.
-pub const HIDE_KEY: &str = "H";
+pub const HIDE_KEY: &str = "V";
 
 /// The key that swaps the projection, printed on the button that names it.
 ///
@@ -1700,72 +1514,19 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_toolbar_asks_for_nothing_until_it_is_pressed() {
-        let context = egui::Context::default();
-        let mut chosen = Chosen::default();
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            chosen = toolbar(ui, Activity::default());
-        });
-        output.textures_delta.clear();
-
-        // A frame in which the user did nothing must ask for nothing. A
-        // toolbar that reported a press every frame would reopen the file
-        // dialog for as long as the window was on screen.
-        assert_eq!(chosen, Chosen::default());
-        assert!(!chosen.open);
-        assert!(chosen.view.is_none());
-    }
-
-    /// Runs the toolbar once, with a click delivered at `at`.
-    ///
-    /// A press and a release at one place, which is what a click is. Nothing
-    /// simulates the toolbar itself: the widget under that point is whichever
-    /// one really got laid out there.
-    fn click_at(context: &egui::Context, at: egui::Pos2) -> Chosen {
-        click_on(
-            context,
-            at,
-            Activity {
-                can_open: true,
-                can_create_document: true,
-                ..Default::default()
-            },
-        )
-    }
-
-    /// The action row's height and the words of the status lines, in a window
-    /// this many points wide.
-    fn action_row_and_lines(activity: Activity<'_>, width: f32) -> (f32, Vec<String>) {
-        let context = egui::Context::default();
-        let mut height = 0.0;
+    fn status_words(activity: Activity<'_>, width: f32) -> Vec<String> {
+        let output = activity_at_width(&egui::Context::default(), activity, width);
         let mut lines = Vec::new();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(width, 600.0),
-            )),
-            ..Default::default()
-        };
-        let mut output = context.run_ui(input, |ui| {
-            height = ui
-                .scope(|ui| toolbar_actions(ui, activity))
-                .response
-                .rect
-                .height();
-            ui.scope(|ui| activity_lines(ui, activity));
-        });
-        output.textures_delta.clear();
         for clipped in &output.shapes {
             if let egui::Shape::Text(text) = &clipped.shape {
                 lines.push(text.galley.text().to_owned());
             }
         }
-        (height, lines)
+        lines
     }
 
     #[test]
-    fn the_stop_buttons_stand_with_the_activity_and_never_resize_the_action_row() {
+    fn the_stop_buttons_stand_with_the_activity() {
         let idle = Activity {
             line: "Ready",
             can_open: true,
@@ -1779,12 +1540,9 @@ mod tests {
             progress: Some(0.25),
             ..idle
         };
-        // At any width: an operation starting must not move what is under the
-        // action row, or the picture under the panels would move with it.
         for width in [420.0, 700.0, 1000.0, 1600.0] {
-            let (quiet, lines) = action_row_and_lines(idle, width);
-            let (busy, words) = action_row_and_lines(running, width);
-            assert_eq!(quiet, busy, "the action row changed height at {width}");
+            let lines = status_words(idle, width);
+            let words = status_words(running, width);
             for stop in [
                 "Cancel",
                 "Cancel creation",
@@ -1826,87 +1584,10 @@ mod tests {
 
         let mut chosen = Chosen::default();
         let mut output = context.run_ui(input, |ui| {
-            chosen = toolbar(ui, activity);
+            chosen = activity_lines(ui, activity);
         });
         output.textures_delta.clear();
         chosen
-    }
-
-    #[test]
-    fn the_way_to_open_a_document_is_where_it_can_be_pressed() {
-        let context = egui::Context::default();
-
-        let activity = Activity {
-            can_open: true,
-            can_create_document: true,
-            ..Default::default()
-        };
-        let output = toolbar_at_width(&context, activity, 1600.0);
-        let open = visible_toolbar_text(&output, "Open…", 1600.0);
-        let centre = open.center();
-
-        assert!(
-            click_at(&context, centre).open,
-            "nothing at the front of the toolbar opens a document"
-        );
-
-        // Click the actual view labels, beyond Open's padded hit rectangle.
-        for (view, name, key) in VIEWS {
-            let at = visible_toolbar_text(&output, &format!("{name} ({key})"), 1600.0).center();
-            let chosen = click_at(&context, at);
-            assert!(!chosen.open, "a view opened a document");
-            assert_eq!(chosen.view, Some(*view));
-        }
-    }
-
-    /// §30A: the document's own commands are offered exactly when they would do
-    /// something, and pressing them reports exactly what was pressed.
-    #[test]
-    fn the_document_commands_are_offered_exactly_when_they_would_do_something() {
-        let context = egui::Context::default();
-        let all = Activity {
-            can_open: true,
-            can_create_document: true,
-            can_save: true,
-            can_save_as: true,
-            can_undo_document: true,
-            can_redo_document: true,
-            can_cancel_document: true,
-            dirty: true,
-            document_line: "Applied.",
-            ..Default::default()
-        };
-        let output = toolbar_at_width(&context, all, 1600.0);
-        let at = |label: &str| visible_toolbar_text(&output, label, 1600.0).center();
-
-        let chosen = click_on(&context, at(SAVE), all);
-        assert!(chosen.save && !chosen.save_as && !chosen.undo_document && !chosen.redo_document);
-        let chosen = click_on(&context, at(SAVE_AS), all);
-        assert!(chosen.save_as && !chosen.save);
-        let chosen = click_on(&context, at(UNDO_DOCUMENT), all);
-        assert!(chosen.undo_document && !chosen.redo_document && !chosen.undo_visibility);
-        let chosen = click_on(&context, at(REDO_DOCUMENT), all);
-        assert!(chosen.redo_document && !chosen.undo_document);
-        let chosen = click_on(&context, at("Cancel operation"), all);
-        assert!(chosen.cancel_document && !chosen.cancel && !chosen.cancel_export);
-
-        // Disabled means unavailable, not merely greyed: the same presses report
-        // nothing when the commands are not offered.
-        let none = Activity {
-            can_open: true,
-            can_create_document: true,
-            ..Default::default()
-        };
-        for label in [SAVE, SAVE_AS, UNDO_DOCUMENT, REDO_DOCUMENT] {
-            let chosen = click_on(&context, at(label), none);
-            assert!(
-                !(chosen.save || chosen.save_as || chosen.undo_document || chosen.redo_document),
-                "{label} reported a press while not offered"
-            );
-        }
-        // And the document's Undo is not the picture's, nor a form's.
-        assert_ne!(UNDO_DOCUMENT, "Undo visibility");
-        assert_ne!(UNDO_DOCUMENT, "Undo draft");
     }
 
     /// §30A: unsaved changes are said in words, with what that means for the file.
@@ -1915,7 +1596,7 @@ mod tests {
         let context = egui::Context::default();
         let show = |dirty, line| {
             let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-                toolbar(
+                activity_lines(
                     ui,
                     Activity {
                         dirty,
@@ -1971,15 +1652,15 @@ mod tests {
             ..Default::default()
         };
 
-        let output = toolbar_at_width(&context, running(true), 1600.0);
-        let centre = visible_toolbar_text(&output, CANCEL_EXPORT, 1600.0).center();
+        let output = activity_at_width(&context, running(true), 1600.0);
+        let centre = visible_text(&output, CANCEL_EXPORT, 1600.0).center();
 
         assert!(
             click_on(&context, centre, running(true)).cancel_export,
             "nothing there stops an export"
         );
         // With nothing running the button is not drawn, so the press lands on
-        // whatever the toolbar really has there — and that must not stop an
+        // whatever the status area has there – and that must not stop an
         // export or start one.
         let quiet = click_on(&context, centre, running(false));
         assert!(!quiet.cancel_export, "an export was stopped that never ran");
@@ -1990,82 +1671,7 @@ mod tests {
         assert!(!click_on(&context, centre, running(true)).cancel);
     }
 
-    /// Exporting is offered exactly when there is a document to export.
-    ///
-    /// The reference row is laid out the way the toolbar lays it out, so the
-    /// press below lands on whatever the toolbar really puts there. A toolbar
-    /// with no such button reports "not pressed" for ever, which is
-    /// indistinguishable from one whose button does nothing.
-    #[test]
-    fn the_way_to_export_is_offered_only_with_a_document_on_screen() {
-        let context = egui::Context::default();
-        let showing = |can_export| Activity {
-            can_create_document: true,
-            can_open: true,
-            can_cancel_create: false,
-            line: "part.fcad",
-            progress: None,
-            can_export,
-            can_export_stl: false,
-            can_cancel_export: false,
-            can_frame_selection: false,
-            can_frame_scene: false,
-            can_hide: false,
-            can_show_all: false,
-            can_isolate: false,
-            can_undo_visibility: false,
-            orthographic: false,
-            ..Default::default()
-        };
-
-        let output = toolbar_at_width(&context, showing(true), 1600.0);
-        let centre = visible_toolbar_text(&output, EXPORT_FBX, 1600.0).center();
-
-        assert!(
-            click_on(&context, centre, showing(true)).export,
-            "nothing beside Open asks for the document to be written out"
-        );
-
-        // And with nothing accepted there is nothing to write. The press must
-        // ask for nothing rather than start an export of no document.
-        assert!(
-            !click_on(&context, centre, showing(false)).export,
-            "an export was asked for with no document on screen"
-        );
-
-        // Pressing it is not pressing Open: one press is one request.
-        assert!(!click_on(&context, centre, showing(true)).open);
-
-        let mut quiet = Chosen::default();
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            quiet = toolbar(ui, showing(true));
-        });
-        output.textures_delta.clear();
-        assert!(!quiet.export, "an untouched toolbar asked for an export");
-    }
-
-    #[test]
-    fn step_is_beside_the_mesh_exports_and_requires_an_accepted_scene() {
-        let context = egui::Context::default();
-        let activity = Activity {
-            can_export: true,
-            can_export_stl: true,
-            ..Default::default()
-        };
-        let output = toolbar_at_width(&context, activity, 988.);
-        let centre = visible_toolbar_text(&output, "Export STEP…", 988.).center();
-        for label in [EXPORT_FBX, "Export STL…"] {
-            let neighbour = visible_toolbar_text(&output, label, 988.).center();
-            assert!((centre.y - neighbour.y).abs() < 1.);
-            assert!(centre.x < neighbour.x);
-        }
-        let press = click_on(&context, centre, activity);
-        assert!(press.export_step);
-        assert!(!press.export && !press.open && press.stl == crate::StlChoice::default());
-        assert!(!click_on(&context, centre, Activity::default()).export_step);
-    }
-
-    fn toolbar_at_width(
+    fn activity_at_width(
         context: &egui::Context,
         activity: Activity<'_>,
         width: f32,
@@ -2078,13 +1684,13 @@ mod tests {
             ..Default::default()
         };
         let mut output = context.run_ui(input, |ui| {
-            let _ = toolbar(ui, activity);
+            let _ = activity_lines(ui, activity);
         });
         output.textures_delta.clear();
         output
     }
 
-    fn visible_toolbar_text(output: &egui::FullOutput, label: &str, width: f32) -> egui::Rect {
+    fn visible_text(output: &egui::FullOutput, label: &str, width: f32) -> egui::Rect {
         let (clipped, text) = output
             .shapes
             .iter()
@@ -2092,27 +1698,27 @@ mod tests {
                 egui::Shape::Text(text) if text.galley.text() == label => Some((clipped, text)),
                 _ => None,
             })
-            .expect("toolbar did not paint the expected label");
+            .expect("status area did not paint the expected label");
         // Text meshes include a one-pixel antialiasing fringe.
         let bounds = text.visual_bounding_rect();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 768.0));
         assert!(
             !text.galley.elided,
-            "toolbar truncated {label:?} at width {width}"
+            "status area truncated {label:?} at width {width}"
         );
         assert!(
             screen
                 .intersect(clipped.clip_rect)
                 .expand(1.0)
                 .contains_rect(bounds),
-            "toolbar clipped {label:?} at width {width}: {bounds:?} in {:?}",
+            "status area clipped {label:?} at width {width}: {bounds:?} in {:?}",
             clipped.clip_rect,
         );
         bounds
     }
 
     #[test]
-    fn toolbar_status_and_controls_remain_visible_in_an_ordinary_window() {
+    fn activity_status_and_controls_remain_visible_in_an_ordinary_window() {
         let failure = "Could not open /Users/example/Models/a-long-document-name.fcad: invalid document header";
         for width in [988.0, 800.0, 360.0] {
             for (line, progress) in [
@@ -2130,16 +1736,11 @@ mod tests {
                     can_cancel_export: true,
                     ..Default::default()
                 };
-                let output = toolbar_at_width(&context, activity, width);
-                visible_toolbar_text(&output, line, width);
-                for label in ["Open…", EXPORT_FBX, CANCEL_EXPORT, "Undo visibility"] {
-                    visible_toolbar_text(&output, label, width);
-                }
-                for (_, name, key) in VIEWS {
-                    visible_toolbar_text(&output, &format!("{name} ({key})"), width);
-                }
+                let output = activity_at_width(&context, activity, width);
+                visible_text(&output, line, width);
+                visible_text(&output, CANCEL_EXPORT, width);
                 if progress.is_some() {
-                    let cancel = visible_toolbar_text(&output, "Cancel", width).center();
+                    let cancel = visible_text(&output, "Cancel", width).center();
                     assert_eq!(
                         click_on(&context, cancel, activity),
                         Chosen {
@@ -2176,9 +1777,9 @@ mod tests {
         };
 
         // Locate the real button's painted label; do not reconstruct the
-        // toolbar in a second layout that could drift away from it.
-        let output = toolbar_at_width(&context, reading, 988.0);
-        let centre = visible_toolbar_text(&output, "Cancel", 988.0).center();
+        // status area in a second layout that could drift away from it.
+        let output = activity_at_width(&context, reading, 988.0);
+        let centre = visible_text(&output, "Cancel", 988.0).center();
 
         assert!(
             click_on(&context, centre, reading).cancel,
@@ -2596,76 +2197,6 @@ mod tests {
     }
 
     #[test]
-    fn hiding_and_showing_are_offered_exactly_when_they_would_do_something() {
-        let context = egui::Context::default();
-        let state = |can_hide, can_show_all| Activity {
-            can_create_document: true,
-            can_open: true,
-            can_cancel_create: false,
-            line: "part.fcad",
-            progress: None,
-            can_export: false,
-            can_export_stl: false,
-            can_cancel_export: false,
-            can_frame_selection: false,
-            can_frame_scene: false,
-            can_hide,
-            can_show_all,
-            can_isolate: false,
-            can_undo_visibility: false,
-            orthographic: false,
-            ..Default::default()
-        };
-
-        // Found by pressing along the real toolbar rather than by rebuilding
-        // its layout here: a gate that assumed where a button sits would pass
-        // while pressing empty space.
-        let row = 12.0;
-        let mut hide = None;
-        let mut show = None;
-        for step in 0..200 {
-            let at = egui::Pos2::new(step as f32 * 8.0, row);
-            let chosen = click_on(&context, at, state(true, true));
-            if chosen.hide && hide.is_none() {
-                hide = Some(at);
-            }
-            if chosen.show_all && show.is_none() {
-                show = Some(at);
-            }
-        }
-        let hide = hide.expect("the toolbar offers no way to hide what is chosen");
-        let show = show.expect("the toolbar offers no way to show everything");
-        assert_ne!(hide, show, "one button asked for both things");
-
-        // A frame with the pointer away from the toolbar before each press.
-        // egui decides a click from the frame before as well as this one, so
-        // consecutive probes at different places would otherwise report what
-        // the previous probe left behind – and a context that has never laid
-        // the row out lays it out differently the first time.
-        let press = |at, activity| {
-            let _ = click_on(&context, egui::Pos2::new(2000.0, 2000.0), activity);
-            click_on(&context, at, activity)
-        };
-
-        // Available exactly when there is something to do: a button that
-        // reports a press with nothing to act on is a button that lies about
-        // what the window can do.
-        assert!(press(hide, state(true, false)).hide);
-        assert!(!press(hide, state(false, false)).hide);
-        assert!(press(show, state(false, true)).show_all);
-        assert!(!press(show, state(false, false)).show_all);
-
-        // And neither is the other.
-        let pressed_hide = press(hide, state(true, true));
-        assert!(pressed_hide.hide && !pressed_hide.show_all);
-        let pressed_show = press(show, state(true, true));
-        assert!(pressed_show.show_all && !pressed_show.hide);
-        // Nor is either of them a view or a way to open a document.
-        assert!(pressed_hide.view.is_none() && !pressed_hide.open);
-        assert!(pressed_show.view.is_none() && !pressed_show.open);
-    }
-
-    #[test]
     fn a_hidden_row_is_shown_as_hidden_and_answers_nothing() {
         let context = egui::Context::default();
         let definitions = [body(), imported()];
@@ -2792,114 +2323,6 @@ mod tests {
     }
 
     #[test]
-    fn isolating_is_offered_exactly_when_something_else_is_still_drawn() {
-        let context = egui::Context::default();
-        let state = |can_isolate| Activity {
-            can_create_document: true,
-            can_open: true,
-            can_cancel_create: false,
-            line: "part.fcad",
-            progress: None,
-            can_export: false,
-            can_export_stl: false,
-            can_cancel_export: false,
-            can_frame_selection: false,
-            can_frame_scene: false,
-            can_hide: true,
-            can_show_all: true,
-            can_isolate,
-            can_undo_visibility: false,
-            orthographic: false,
-            ..Default::default()
-        };
-
-        // Found by pressing along the real toolbar rather than by rebuilding
-        // its layout here.
-        let mut isolate = None;
-        for step in 0..200 {
-            let at = egui::Pos2::new(step as f32 * 8.0, 12.0);
-            if click_on(&context, at, state(true)).isolate {
-                isolate = Some(at);
-                break;
-            }
-        }
-        let isolate = isolate.expect("the toolbar offers no way to isolate what is chosen");
-
-        // A frame with the pointer away before each press: egui decides a
-        // click from the frame before as well as this one.
-        let press = |activity| {
-            let _ = click_on(&context, egui::Pos2::new(2000.0, 2000.0), activity);
-            click_on(&context, isolate, activity)
-        };
-
-        let pressed = press(state(true));
-        assert!(pressed.isolate);
-        // One press, one request: the button beside it must not fire too.
-        assert!(!pressed.hide && !pressed.show_all);
-        assert!(pressed.view.is_none() && !pressed.open && !pressed.frame);
-
-        assert!(
-            !press(state(false)).isolate,
-            "a button with nothing to isolate reported a press"
-        );
-    }
-
-    #[test]
-    fn the_isolate_button_prints_the_key_that_reaches_it() {
-        // The panel prints `ISOLATE_KEY`, and whatever binds the keyboard
-        // reads the same constant. A shortcut that drifts from its label is a
-        // shortcut nobody can trust.
-        assert!(!ISOLATE_KEY.is_empty());
-        assert_ne!(ISOLATE_KEY, HIDE_KEY);
-        assert_ne!(ISOLATE_KEY, SHOW_ALL_KEY);
-        assert_ne!(ISOLATE_KEY, FRAME_KEY);
-        assert_ne!(ISOLATE_KEY, FRAME_ALL_KEY);
-        assert!(
-            VIEWS.iter().all(|(_, _, key)| *key != ISOLATE_KEY),
-            "the isolate key is also a view key"
-        );
-
-        let context = egui::Context::default();
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            let _ = toolbar(
-                ui,
-                Activity {
-                    can_create_document: true,
-                    can_open: true,
-                    can_cancel_create: false,
-                    line: "part.fcad",
-                    progress: None,
-                    can_export: false,
-                    can_export_stl: false,
-                    can_cancel_export: false,
-                    can_frame_selection: false,
-                    can_frame_scene: false,
-                    can_hide: false,
-                    can_show_all: false,
-                    can_isolate: true,
-                    can_undo_visibility: false,
-                    orthographic: false,
-                    ..Default::default()
-                },
-            );
-        });
-        let printed = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-        output.textures_delta.clear();
-        assert!(
-            printed.contains(&format!("Isolate selected ({ISOLATE_KEY})")),
-            "the button does not print the key that reaches it: {printed}"
-        );
-    }
-
-    #[test]
     fn a_row_offers_exactly_one_way_to_change_what_is_drawn() {
         let context = egui::Context::default();
         let definitions = [body(), imported()];
@@ -2973,140 +2396,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn taking_a_change_back_is_offered_only_when_there_is_one() {
-        let context = egui::Context::default();
-        let state = |can_undo_visibility| Activity {
-            can_create_document: true,
-            can_open: true,
-            can_cancel_create: false,
-            line: "part.fcad",
-            progress: None,
-            can_export: false,
-            can_export_stl: false,
-            can_cancel_export: false,
-            can_frame_selection: false,
-            can_frame_scene: false,
-            can_hide: true,
-            can_show_all: true,
-            can_isolate: true,
-            can_undo_visibility,
-            orthographic: false,
-            ..Default::default()
-        };
-
-        // Found by pressing along the real toolbar rather than by rebuilding
-        // its layout here.
-        let mut undo = None;
-        for step in 0..200 {
-            let at = egui::Pos2::new(step as f32 * 8.0, 12.0);
-            if click_on(&context, at, state(true)).undo_visibility {
-                undo = Some(at);
-                break;
-            }
-        }
-        let undo = undo.expect("the toolbar offers no way to take a change back");
-
-        let press = |activity| {
-            let _ = click_on(&context, egui::Pos2::new(2000.0, 2000.0), activity);
-            click_on(&context, undo, activity)
-        };
-
-        // One press, one request, and nothing else asked for.
-        let pressed = press(state(true));
-        assert!(pressed.undo_visibility);
-        assert!(!pressed.hide && !pressed.show_all && !pressed.isolate);
-        assert!(pressed.view.is_none() && !pressed.open && !pressed.frame);
-
-        // With nothing to take back, the same place reports nothing: a button
-        // that answered anyway would be claiming a change nobody can see.
-        assert!(
-            !press(state(false)).undo_visibility,
-            "a button with nothing to take back reported a press"
-        );
-    }
-
-    #[test]
-    fn the_projection_control_says_which_one_is_in_use() {
-        let context = egui::Context::default();
-        let state = |orthographic| Activity {
-            can_create_document: true,
-            can_open: true,
-            can_cancel_create: false,
-            line: "part.fcad",
-            progress: None,
-            can_export: false,
-            can_export_stl: false,
-            can_cancel_export: false,
-            can_frame_selection: false,
-            can_frame_scene: false,
-            can_hide: false,
-            can_show_all: false,
-            can_isolate: false,
-            can_undo_visibility: false,
-            orthographic,
-            ..Default::default()
-        };
-
-        // What the toolbar draws in each state. A control that only said
-        // "projection" would leave a person to work out which one they are
-        // looking at from the picture, which is the hard part.
-        let printed = |orthographic| {
-            let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-                let _ = toolbar(ui, state(orthographic));
-            });
-            let text = output
-                .shapes
-                .iter()
-                .filter_map(|shape| match &shape.shape {
-                    egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            output.textures_delta.clear();
-            text
-        };
-
-        let seen = printed(false);
-        assert!(
-            seen.contains(&format!("Perspective ({PROJECTION_KEY})")),
-            "the toolbar does not say it is drawing as an eye sees: {seen}"
-        );
-        assert!(!seen.contains("Orthographic"));
-        let drawn = printed(true);
-        assert!(
-            drawn.contains(&format!("Orthographic ({PROJECTION_KEY})")),
-            "the toolbar does not say it is drawing as a drawing shows: {drawn}"
-        );
-        assert!(!drawn.contains("Perspective"));
-
-        // And the key it prints is not one another action already answers.
-        assert_ne!(PROJECTION_KEY, FRAME_KEY);
-        assert_ne!(PROJECTION_KEY, FRAME_ALL_KEY);
-        assert_ne!(PROJECTION_KEY, HIDE_KEY);
-        assert_ne!(PROJECTION_KEY, SHOW_ALL_KEY);
-        assert_ne!(PROJECTION_KEY, ISOLATE_KEY);
-        assert!(VIEWS.iter().all(|(_, _, key)| *key != PROJECTION_KEY));
-
-        // Pressing it asks for the projection and for nothing else.
-        let mut at = None;
-        for step in 0..200 {
-            let point = egui::Pos2::new(step as f32 * 8.0, 12.0);
-            if click_on(&context, point, state(false)).projection {
-                at = Some(point);
-                break;
-            }
-        }
-        let at = at.expect("the toolbar offers no way to change projection");
-        let _ = click_on(&context, egui::Pos2::new(2000.0, 2000.0), state(false));
-        let pressed = click_on(&context, at, state(false));
-        assert!(pressed.projection);
-        assert!(!pressed.hide && !pressed.show_all && !pressed.isolate);
-        assert!(!pressed.undo_visibility && !pressed.frame && !pressed.frame_all);
-        assert!(pressed.view.is_none() && !pressed.open);
     }
 
     /// Runs the list once, with a click delivered at `at`.
@@ -3383,104 +2672,6 @@ mod tests {
                 definition.summary()
             );
         }
-    }
-
-    #[test]
-    fn showing_what_is_chosen_is_offered_only_when_there_is_somewhere_to_go() {
-        let context = egui::Context::default();
-        let can = |can_frame_selection| Activity {
-            can_create_document: true,
-            can_open: true,
-            can_cancel_create: false,
-            line: "part.fcad",
-            progress: None,
-            can_export: false,
-            can_export_stl: false,
-            can_cancel_export: false,
-            can_frame_selection,
-            can_frame_scene: false,
-            can_hide: false,
-            can_show_all: false,
-            can_isolate: false,
-            can_undo_visibility: false,
-            orthographic: false,
-            ..Default::default()
-        };
-
-        let output = toolbar_at_width(&context, can(true), 1600.0);
-        let centre =
-            visible_toolbar_text(&output, &format!("Frame selected ({FRAME_KEY})"), 1600.0)
-                .center();
-
-        assert!(
-            click_on(&context, centre, can(true)).frame,
-            "nothing there asks to see what is chosen"
-        );
-
-        // With nothing to show, the same press asks for nothing: an action
-        // that cannot be carried out must not report that it was.
-        assert!(
-            !click_on(&context, centre, can(false)).frame,
-            "an unavailable action reported that it happened"
-        );
-
-        // And an untouched toolbar asks for nothing either way.
-        let mut quiet = Chosen::default();
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            quiet = toolbar(ui, can(true));
-        });
-        output.textures_delta.clear();
-        assert!(!quiet.frame);
-    }
-
-    #[test]
-    fn showing_everything_is_offered_only_when_there_is_anything_to_show() {
-        let context = egui::Context::default();
-        let with = |can_frame_scene| Activity {
-            can_create_document: true,
-            can_open: true,
-            can_cancel_create: false,
-            line: "part.fcad",
-            progress: None,
-            can_export: false,
-            can_export_stl: false,
-            can_cancel_export: false,
-            can_frame_selection: false,
-            can_frame_scene,
-            can_hide: false,
-            can_show_all: false,
-            can_isolate: false,
-            can_undo_visibility: false,
-            orthographic: false,
-            ..Default::default()
-        };
-
-        let output = toolbar_at_width(&context, with(true), 1600.0);
-        let centre =
-            visible_toolbar_text(&output, &format!("Frame all ({FRAME_ALL_KEY})"), 1600.0).center();
-
-        assert!(
-            click_on(&context, centre, with(true)).frame_all,
-            "nothing there asks to see the whole model"
-        );
-
-        // A picture with nothing in it has nowhere to point a camera, and
-        // pressing where the button is must not pretend otherwise.
-        assert!(
-            !click_on(&context, centre, with(false)).frame_all,
-            "an empty picture offered somewhere to go"
-        );
-
-        // Showing everything is not showing what is chosen: one press is one
-        // request, and not both.
-        assert!(!click_on(&context, centre, with(true)).frame);
-
-        let mut quiet = Chosen::default();
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            quiet = toolbar(ui, with(true));
-        });
-        output.textures_delta.clear();
-        assert!(!quiet.frame_all, "an untouched toolbar asked to reframe");
     }
 
     #[test]
@@ -3950,7 +3141,7 @@ mod tests {
     }
 
     #[test]
-    fn new_controls_follow_creation_availability() {
+    fn cancel_creation_only_while_creating() {
         let context = egui::Context::default();
         let ready = Activity {
             can_open: true,
@@ -3964,18 +3155,11 @@ mod tests {
             ..Default::default()
         };
         for width in [360.0, 988.0] {
-            let output = toolbar_at_width(&context, ready, width);
-            let new = visible_toolbar_text(&output, NEW_DOCUMENT, width).center();
-            assert!(click_on(&context, new, ready).new_document);
-            let output = toolbar_at_width(&context, busy, width);
-            let new = visible_toolbar_text(&output, NEW_DOCUMENT, width).center();
-            let open = visible_toolbar_text(&output, "Open…", width).center();
-            let export = visible_toolbar_text(&output, EXPORT_FBX, width).center();
-            let cancel = visible_toolbar_text(&output, "Cancel creation", width).center();
-            assert!(!click_on(&context, new, busy).new_document);
-            assert!(!click_on(&context, open, busy).open);
-            assert!(!click_on(&context, export, busy).export);
+            let output = activity_at_width(&context, busy, width);
+            let cancel = visible_text(&output, "Cancel creation", width).center();
             assert!(click_on(&context, cancel, busy).cancel_create);
+            let _ = activity_at_width(&context, ready, width);
+            assert!(!click_on(&context, cancel, ready).cancel_create);
         }
     }
 
@@ -3999,7 +3183,7 @@ mod tests {
                 new_document_form(ui, Some(&mut form));
             });
             output.textures_delta.clear();
-            let at = visible_toolbar_text(&output, CREATE_DOCUMENT, 10000.0).center();
+            let at = visible_text(&output, CREATE_DOCUMENT, 10000.0).center();
             let raw = egui::RawInput {
                 events: vec![
                     egui::Event::PointerMoved(at),
@@ -4053,7 +3237,7 @@ mod tests {
             output.textures_delta.clear();
             let units = output.shapes.iter().filter(|clipped| matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == LENGTH_UNIT)).count();
             assert_eq!(units, 3);
-            let at = visible_toolbar_text(&output, label, 10000.0).center();
+            let at = visible_text(&output, label, 10000.0).center();
             let raw = egui::RawInput {
                 events: vec![
                     egui::Event::PointerMoved(at),

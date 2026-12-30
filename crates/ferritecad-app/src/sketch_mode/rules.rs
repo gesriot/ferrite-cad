@@ -117,6 +117,7 @@ pub(super) const NO_SOLVER: &str =
     "This build has no sketch solver, so constraints cannot be added.";
 
 impl Button {
+    #[cfg(test)]
     pub const ALL: [Self; 16] = [
         Self::Coincident,
         Self::Horizontal,

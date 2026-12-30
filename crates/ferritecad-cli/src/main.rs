@@ -14,6 +14,8 @@ mod command_reference;
 mod edit;
 mod edit_input;
 mod export;
+mod export_drawing;
+mod export_dxf;
 mod export_fbx;
 mod export_step;
 mod import;
@@ -23,6 +25,7 @@ mod rebuild;
 mod recovery;
 mod render;
 mod revolve;
+mod shape;
 mod sketch;
 mod topology;
 
@@ -98,6 +101,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Create a box, cylinder, sphere, cone or torus with driving dimensions.
+    CreateShape(shape::Args),
     /// Create a new document.
     Create(CreateArgs),
     /// Create an XY Line polygon with a positive Blind extrusion from JSON request v1.
@@ -140,6 +145,10 @@ enum Command {
     /// Write shown bodies and imported assemblies as exact STEP geometry.
     /// If any bodies are omitted, list them and exit 6 after publishing the file.
     ExportStep(ModelExportArgs),
+    /// Write one sketch or a planar face as a cutting contour in document units.
+    ExportDxf(export_dxf::Args),
+    /// Draw selected bodies as a scaled SVG sheet.
+    ExportDrawing(export_drawing::Args),
     /// Rebuild a document from scratch and report what it produced.
     Rebuild(RebuildArgs),
     /// Measure two elements using references from rebuild --cold --json.
@@ -244,10 +253,17 @@ struct ExportStlArgs {
 
     /// Which body to export, by name or identifier.
     ///
-    /// Optional only while a document holds exactly one body. With several,
-    /// this is required rather than guessed.
+    /// Repeat to export several bodies with --separate or --combined.
     #[arg(long)]
-    solid: Option<String>,
+    solid: Vec<String>,
+
+    /// Write one named STL per body in the existing output folder.
+    #[arg(long, conflicts_with = "combined")]
+    separate: bool,
+
+    /// Write all selected bodies into one STL file.
+    #[arg(long)]
+    combined: bool,
 
     /// Millimetres of chord error allowed between the mesh and the surface.
     #[arg(long, default_value_t = TessellationParams::DEFAULT_LINEAR)]
@@ -350,6 +366,7 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
+        Command::CreateShape(args) => shape::run(args),
         Command::CreateSketchExtrude(args) => sketch::run(args),
         Command::CreateSketchRevolve(args) => revolve::run(args),
         Command::CreateCircleExtrude(args) => circle::run(args),
@@ -407,6 +424,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         )),
         Command::ExportFbx(args) => export_fbx::export_fbx(args),
         Command::ExportStep(args) => export_step::run(args),
+        Command::ExportDxf(args) => export_dxf::run(args),
+        Command::ExportDrawing(args) => export_drawing::run(args),
         Command::Measure(args) => measure::run(args),
         Command::Rebuild(args) if args.json => {
             Ok(json::emit(json::Operation::Rebuild, rebuild::json(args)))

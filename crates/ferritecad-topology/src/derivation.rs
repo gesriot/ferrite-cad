@@ -14,6 +14,7 @@ pub enum Derivation {
     Curve(ObjectId, StableEntityId, Option<ObjectId>),
     Cap(ObjectId, bool, Option<ObjectId>),
     /// Source face of one hole tool, independent of placement order.
+    Boss(ObjectId, StableEntityId, ferritecad_kernel::BossSection),
     Hole(ObjectId, StableEntityId, ferritecad_kernel::HoleSection),
     /// A copy of an input meaning, qualified by producer and instance.
     Instance(ObjectId, u16, Name),
@@ -48,6 +49,16 @@ impl Derivation {
                 h.bytes(&owner.to_bytes())
                     .hash(hash)
                     .u64(u64::from(*number));
+                Name {
+                    kind: SubShapeKind::Face,
+                    digest: h.finish(),
+                }
+            }
+            Self::Boss(owner, point, section) => {
+                let mut h = ferritecad_types::CanonicalHasher::new("naming.boss");
+                h.bytes(&owner.to_bytes())
+                    .bytes(&point.to_bytes())
+                    .bytes(&[*section as u8]);
                 Name {
                     kind: SubShapeKind::Face,
                     digest: h.finish(),
@@ -89,7 +100,7 @@ impl Derivation {
         match self {
             Self::Instance(_, _, name) => name.kind,
             Self::Curve(..) => SubShapeKind::Edge,
-            Self::Step(..) | Self::Cap(..) | Self::Hole(..) => SubShapeKind::Face,
+            Self::Step(..) | Self::Cap(..) | Self::Hole(..) | Self::Boss(..) => SubShapeKind::Face,
             Self::Expression { kind, .. } => *kind,
         }
     }
@@ -170,8 +181,11 @@ pub(crate) fn validate_node(
 ) -> Result<()> {
     let valid = match node {
         Derivation::Step(_, _, number) => *number != 0,
-        Derivation::Instance(_, index, _) => (1..=999).contains(index),
-        Derivation::Curve(..) | Derivation::Cap(..) | Derivation::Hole(..) => true,
+        Derivation::Instance(_, index, _) => (1..=7482).contains(index),
+        Derivation::Curve(..)
+        | Derivation::Cap(..)
+        | Derivation::Hole(..)
+        | Derivation::Boss(..) => true,
         Derivation::Expression {
             kind,
             tag,

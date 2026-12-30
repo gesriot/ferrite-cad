@@ -4,18 +4,20 @@
 //! implements only the did-launch/will-terminate notifications: the latter is
 //! too late to keep an unsaved document open.
 //!
-//! Add the optional NSApplicationDelegate decision method, without replacing
+//! Add the optional Quit and Open methods of NSApplicationDelegate without replacing
 //! the delegate or any winit method. Decline AppKit's immediate termination and
 //! queue a normal event instead. The event loop then owns Save/Discard/Cancel
 //! and its ordinary exit/worker cleanup. No document or UI borrow crosses the
 //! Objective-C callback, including when AppKit is running a modal dialog.
 
 // A single small, macOS-only runtime boundary. No Objective-C object is retained,
-// released, subclassed or otherwise modified; only a previously absent method is
+// released, subclassed or otherwise modified; only previously absent methods are
 // registered. The SDK declares NSApplicationTerminateReply as NSUInteger (usize).
 #![allow(unsafe_code)]
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{OsStr, c_char, c_void};
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use ferritecad_types::{CadError, Result};
@@ -25,7 +27,17 @@ use crate::AppEvent;
 
 static EVENTS: OnceLock<EventLoopProxy<AppEvent>> = OnceLock::new();
 
-type TerminateMethod = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> usize;
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFArrayGetCount(array: *const c_void) -> isize;
+    fn CFArrayGetValueAtIndex(array: *const c_void, index: isize) -> *const c_void;
+    fn CFURLGetFileSystemRepresentation(
+        url: *const c_void,
+        resolve: u8,
+        buffer: *mut u8,
+        size: isize,
+    ) -> u8;
+}
 
 #[link(name = "objc")]
 unsafe extern "C" {
@@ -36,7 +48,7 @@ unsafe extern "C" {
     fn class_addMethod(
         class: *mut c_void,
         selector: *mut c_void,
-        implementation: TerminateMethod,
+        implementation: *const c_void,
         encoding: *const c_char,
     ) -> bool;
     // This declaration is used only for the two no-argument, object-returning
@@ -48,11 +60,11 @@ unsafe extern "C" {
 /// Called on the main thread immediately after winit constructs its event loop
 /// and installs its application delegate, before any window is opened.
 pub(crate) fn install(events: EventLoopProxy<AppEvent>) -> Result<()> {
-    let failure = || CadError::rendering("could not install the macOS unsaved-document Quit guard");
+    let failure = || CadError::rendering("could not install the macOS Open and Quit handlers");
     // SAFETY: The event-loop constructor guarantees the main thread and a live
     // AppKit application. The selectors are standard object-returning methods;
     // every returned pointer is checked before use. The registered implementation
-    // and type encoding match the SDK's applicationShouldTerminate: declaration.
+    // and type encodings match the two NSApplicationDelegate declarations.
     unsafe {
         let app_class = objc_getClass(c"NSApplication".as_ptr());
         if app_class.is_null() {
@@ -68,16 +80,52 @@ pub(crate) fn install(events: EventLoopProxy<AppEvent>) -> Result<()> {
         }
         let class = object_getClass(delegate);
         let selector = sel_registerName(c"applicationShouldTerminate:".as_ptr());
-        if class.is_null() || !class_getInstanceMethod(class, selector).is_null() {
+        let open = sel_registerName(c"application:openURLs:".as_ptr());
+        if class.is_null()
+            || !class_getInstanceMethod(class, selector).is_null()
+            || !class_getInstanceMethod(class, open).is_null()
+        {
             // Never overwrite a policy introduced by a future winit version.
             return Err(failure());
         }
         EVENTS.set(events).map_err(|_| failure())?;
-        if !class_addMethod(class, selector, should_terminate, c"Q@:@".as_ptr()) {
+        if !class_addMethod(
+            class,
+            selector,
+            should_terminate as *const c_void,
+            c"Q@:@".as_ptr(),
+        ) || !class_addMethod(class, open, open_urls as *const c_void, c"v@:@@".as_ptr())
+        {
             return Err(failure());
         }
     }
     Ok(())
+}
+
+unsafe extern "C" fn open_urls(
+    _delegate: *mut c_void,
+    _selector: *mut c_void,
+    _application: *mut c_void,
+    urls: *const c_void,
+) {
+    let Some(events) = EVENTS.get() else { return };
+    let mut paths = Vec::new();
+    // SAFETY: AppKit lends an NSArray<NSURL *> for this call. Both types are
+    // toll-free bridged. Index only within its count and copy the native bytes
+    // into Rust storage before returning, including at a cold launch.
+    unsafe {
+        for index in 0..CFArrayGetCount(urls) {
+            let url = CFArrayGetValueAtIndex(urls, index);
+            let mut buffer = [0u8; 4096];
+            if CFURLGetFileSystemRepresentation(url, 1, buffer.as_mut_ptr(), buffer.len() as isize)
+                != 0
+                && let Some(end) = buffer.iter().position(|byte| *byte == 0)
+            {
+                paths.push(PathBuf::from(OsStr::from_bytes(&buffer[..end])));
+            }
+        }
+    }
+    let _ = events.send_event(AppEvent::OpenFiles(paths));
 }
 
 unsafe extern "C" fn should_terminate(

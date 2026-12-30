@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+//! Hold only a keystroke or query between frames. Resolve against the visible
+//! document on each pass so a stale search result can never open a form.
+use super::Command;
+use egui::{Context, Id, Key, Modal, TextEdit, Ui};
+
+#[derive(Clone)]
+enum Popup {
+    Help,
+    Search(String),
+}
+
+fn popup() -> Id {
+    Id::new("command lookup")
+}
+
+pub(crate) fn open(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<Popup>(popup()).is_some())
+}
+
+pub(crate) fn send(ctx: &Context, c: char) {
+    ctx.data_mut(|d| match c {
+        '?' => d.insert_temp(popup(), Popup::Help),
+        's' => d.insert_temp(popup(), Popup::Search(String::new())),
+        _ => d.insert_temp(popup().with("letter"), c),
+    });
+    ctx.request_repaint();
+}
+
+pub(crate) fn take(ctx: &Context) -> Option<char> {
+    ctx.data_mut(|d| d.remove_temp::<char>(popup().with("letter")))
+}
+
+pub(crate) fn searching(ctx: &Context) -> bool {
+    ctx.data(|d| matches!(d.get_temp::<Popup>(popup()), Some(Popup::Search(_))))
+}
+
+pub(crate) fn dismiss(ctx: &Context) {
+    ctx.data_mut(|d| {
+        d.remove::<Popup>(popup());
+        d.remove::<char>(popup().with("letter"));
+    });
+}
+
+fn chord(key: &str) -> String {
+    key.replace("Primary", ferritecad_ui::SHORTCUT_PRIMARY)
+}
+
+pub(super) fn help(ctx: &Context, groups: &[(&str, Vec<(&str, &str)>)]) {
+    if !ctx.data(|d| matches!(d.get_temp::<Popup>(popup()), Some(Popup::Help))) {
+        return;
+    }
+    let modal = Modal::new(popup()).show(ctx, |ui| {
+        ui.set_width(380.);
+        ui.heading("Keyboard shortcuts");
+        egui::ScrollArea::vertical()
+            .max_height(430.)
+            .show(ui, |ui| {
+                for &(title, ref commands) in groups {
+                    ui.separator();
+                    ui.strong(title);
+                    egui::Grid::new(title).min_col_width(132.).show(ui, |ui| {
+                        for &(key, name) in commands {
+                            if !key.is_empty() {
+                                ui.monospace(chord(key));
+                                ui.label(name.trim_end_matches('…'));
+                                ui.end_row();
+                            }
+                        }
+                    });
+                }
+            });
+        ui.button("Close").clicked()
+    });
+    if modal.inner || modal.should_close() {
+        dismiss(ctx);
+    }
+}
+
+pub(crate) fn search<T: Copy>(
+    ui: &Ui,
+    entries: impl Iterator<Item = (T, Command, Option<String>)>,
+) -> Option<T> {
+    let ctx = ui.ctx();
+    let Some(Popup::Search(mut query)) = ctx.data(|d| d.get_temp(popup())) else {
+        return None;
+    };
+    let mut selected = None;
+    let modal = Modal::new(popup()).show(ctx, |ui| {
+        ui.set_width(400.);
+        ui.heading("Find a command");
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        let input = ui.add(
+            TextEdit::singleline(&mut query)
+                .hint_text("Type a command name")
+                .desired_width(f32::INFINITY),
+        );
+        let needle = query.trim().to_lowercase();
+        let mut rows: Vec<_> = entries
+            .filter(|(_, c, _)| c.name.to_lowercase().contains(&needle))
+            .collect();
+        rows.sort_by_key(|(_, c, _)| !c.name.to_lowercase().starts_with(&needle));
+        if rows.is_empty() {
+            ui.label("No matching commands.");
+        }
+        egui::ScrollArea::vertical()
+            .max_height(320.)
+            .show(ui, |ui| {
+                for (index, (id, command, reason)) in rows.into_iter().enumerate() {
+                    let first = index == 0;
+                    let button =
+                        command.button(ui, super::Tile::Menu, reason.as_deref(), first, None);
+                    if reason.is_none() && (button.clicked() || (first && enter)) {
+                        selected = Some(id);
+                    }
+                    if let Some(why) = reason {
+                        ui.indent(command.name, |ui| ui.weak(why));
+                    }
+                    if first && input.changed() {
+                        button.scroll_to_me(Some(egui::Align::TOP));
+                    }
+                }
+            });
+        if selected.is_none() {
+            input.request_focus();
+        }
+        ui.button("Cancel").clicked()
+    });
+    if selected.is_some() || modal.inner || modal.should_close() {
+        dismiss(ctx);
+    } else {
+        ctx.data_mut(|d| d.insert_temp(popup(), Popup::Search(query)));
+    }
+    selected
+}
+
+pub(super) fn letter_pending(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<char>(popup().with("letter")).is_some())
+}

@@ -236,10 +236,10 @@ fn matrix() {
         // Untitled, unsaved, named without its private folder.
         assert_eq!(s.logical_path(), None, "{name}");
         assert!(s.untitled() && s.dirty() && s.can_save(), "{name}");
-        assert_eq!(s.name().as_deref(), Some("Untitled"));
-        assert_eq!(s.title(), "*Untitled – FerriteCAD");
+        assert_eq!(s.name().as_deref(), Some("Untitled 1"));
+        assert_eq!(s.title(), "*Untitled 1 – FerriteCAD");
         let private = s.private_directory().expect("private").to_path_buf();
-        assert_eq!(s.name().as_deref(), Some("Untitled"));
+        assert_eq!(s.name().as_deref(), Some("Untitled 1"));
         let created = s.export_path().expect("current");
 
         // The same model as the command line's, under the new-identity bijection.
@@ -273,7 +273,10 @@ fn matrix() {
                 !alias.starts_with(&private),
                 "{name}: suggested the private folder"
             );
-            assert_eq!(alias.file_name().and_then(|n| n.to_str()), Some("Untitled"));
+            assert_eq!(
+                alias.file_name().and_then(|n| n.to_str()),
+                Some("Untitled 1")
+            );
             let (stl, fbx) =
                 export_bytes(&current, &alias, root.path(), &format!("{name}-unsaved"));
             let (peer_stl, peer_fbx) = peer_bytes(&theirs, root.path(), &format!("{name}-peer"));

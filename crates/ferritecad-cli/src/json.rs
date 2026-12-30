@@ -38,6 +38,7 @@ pub enum Operation {
     Inspect,
     Edit,
     Create,
+    CreateShape,
     CreateSketchExtrude,
     CreateSketchRevolve,
     CreateCircleExtrude,
@@ -45,6 +46,8 @@ pub enum Operation {
     ExportStl,
     ExportFbx,
     ExportStep,
+    ExportDxf,
+    ExportDrawing,
     ImportStep,
     Validate,
     ListRecovery,
@@ -151,6 +154,10 @@ pub struct Inspection {
     helices: Vec<serde_json::Value>,
     /// Point counts and common hole dimensions.
     holes: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ribs: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    bosses: Vec<serde_json::Value>,
     /// Source tools, placement, expressions and values in display units.
     patterns: Vec<serde_json::Value>,
     /// Saved Shell openings, direction and wall thickness.
@@ -328,8 +335,12 @@ pub(crate) fn request_version(bytes: &[u8], what: &str) -> Result<u32> {
 
 #[derive(Serialize)]
 pub struct ExportedStl {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bodies: Option<Vec<StlBody>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files: Option<Vec<PathBuf>>,
     complete: bool,
-    omissions: Vec<StlOmission>,
+    omissions: Vec<StlBody>,
     rebuild: ferritecad_eval::RebuildReport,
     destination: PathBuf,
     body_id: ObjectId,
@@ -340,20 +351,36 @@ pub struct ExportedStl {
 }
 
 #[derive(Serialize)]
-struct StlOmission {
+struct StlBody {
     body_id: ObjectId,
     body_name: Option<String>,
 }
 
 impl From<ferritecad_jobs::StlExport> for ExportedStl {
     fn from(exported: ferritecad_jobs::StlExport) -> Self {
+        let multiple = exported.bodies.len() > 1
+            || exported
+                .files
+                .first()
+                .is_some_and(|path| path != &exported.destination);
         Self {
+            files: multiple.then_some(exported.files),
+            bodies: multiple.then(|| {
+                exported
+                    .bodies
+                    .into_iter()
+                    .map(|b| StlBody {
+                        body_id: b.id,
+                        body_name: b.name,
+                    })
+                    .collect()
+            }),
             destination: exported.destination,
             complete: exported.complete,
             omissions: exported
                 .omissions
                 .into_iter()
-                .map(|b| StlOmission {
+                .map(|b| StlBody {
                     body_id: b.id,
                     body_name: b.name,
                 })
@@ -442,6 +469,8 @@ impl From<ferritecad_document::CurveEditReport> for CurveEdit {
 #[derive(Serialize)]
 pub struct Edited {
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    closed_cuts: Vec<ferritecad_types::ObjectId>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     remaining_parts: Vec<serde_json::Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     step_diagnostics: Vec<String>,
@@ -455,6 +484,7 @@ pub struct Edited {
 impl From<crate::edit::Completed> for Edited {
     fn from((edited, issues): crate::edit::Completed) -> Self {
         Self {
+            closed_cuts: edited.closed_cuts.into_iter().collect(),
             remaining_parts: import::remaining(issues.remaining),
             step_diagnostics: issues.readings,
             curve_edits: edited
@@ -545,6 +575,8 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
     // One pinned read, one catalog and one content hash. In particular, do not
     // call read_extrude_source(path) or the text renderer beside this reading.
     let source = ExtrudeEditSource::read(&document)?;
+    let objects = document.objects()?;
+    let mut measured = std::collections::BTreeMap::new();
     let mut planes = std::collections::BTreeMap::new();
     let mut feature_results = Vec::new();
     let (rebuild, rebuild_error) = if ferritecad_occt::is_available() {
@@ -566,6 +598,14 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                         "feature_id": id, "solid_count":
                         ferritecad_kernel::GeometryKernel::solid_count(&mut kernel, shape)?,
                     }));
+                }
+            }
+            for o in &objects {
+                if let ferritecad_document::ObjectPayload::Sketch(s) = &o.payload
+                    && s.constraints.iter().any(|c| c.rule.is_reference())
+                    && let Some(curves) = crate::render::measurement_curves(s, o.id, Some(&built))
+                {
+                    measured.insert(o.id, curves);
                 }
             }
             let report = built.report();
@@ -631,6 +671,9 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 return None;
             };
             let definition = match datum {
+                D::Tangent { surface, base, angle } => serde_json::json!({
+                    "kind":"tangent", "surface":datum_input(surface), "base":datum_input(base), "angle":angle
+                }),
                 D::Angle { base, line, angle } => {
                     serde_json::json!({
                         "kind": "angle", "base": datum_input(base),
@@ -735,14 +778,16 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 }
             })
             .collect(),
-        sketches: document
-            .objects()?
+        sketches: objects
             .into_iter()
             .filter_map(|object| {
                 let ferritecad_document::ObjectPayload::Sketch(sketch) = object.payload else {
                     return None;
                 };
                 let labels = ferritecad_document::SketchLabels::new(&sketch, source.sketch_units);
+                let shown = measured
+                    .remove(&object.id)
+                    .or_else(|| crate::render::measurement_curves(&sketch, object.id, None));
                 Some(Sketch {
                     sketch_id: object.id,
                     plane_id: sketch.plane,
@@ -758,6 +803,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                         .map(|c| {
                             constraints::Constraint::display(
                                 c,
+                                shown.as_deref(),
                                 labels.constraint(c.id),
                                 document.meta().display_length_unit,
                                 document.meta().display_angle_unit,
@@ -863,6 +909,28 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         helices: helix_rows(&document, &source.objects),
         lofts: loft_rows(&source.objects),
         holes: hole_rows(&document, &source.objects),
+        ribs: source
+            .objects
+            .iter()
+            .filter_map(|obj| {
+                if let ferritecad_document::ObjectPayload::Rib(feature) = &obj.payload {
+                    Some(serde_json::json!({"object":obj.id,"definition":feature}))
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        bosses: source
+            .objects
+            .iter()
+            .filter_map(|obj| {
+                if let ferritecad_document::ObjectPayload::Boss(feature) = &obj.payload {
+                    Some(serde_json::json!({"object":obj.id,"definition":feature}))
+                } else {
+                    None
+                }
+            })
+            .collect(),
         patterns,
         shells: shell_rows(&document, &source.objects),
         datum_planes,

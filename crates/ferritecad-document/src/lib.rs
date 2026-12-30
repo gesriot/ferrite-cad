@@ -40,8 +40,12 @@ pub use curve_edit::{CurveEditItem, CurveEditReport, OffsetChain, OffsetSide};
 mod document;
 mod edit;
 mod expression_edit;
+mod reference_dimension;
+pub use reference_dimension::ReferenceDimension;
 mod sketch_labels;
+mod sketch_pattern;
 mod sketch_profile;
+pub use sketch_pattern::{ExpandedSketch, PatternCopies, SketchPattern};
 pub use sketch_profile::SketchProfile;
 mod sketch_units;
 pub use expression_edit::{EditChange, ExpressionSlot, ExpressionSlotValue, FeatureAddition};
@@ -67,10 +71,14 @@ mod dependent_closure;
 mod graph;
 mod hole;
 pub use hole::{Hole, HoleExtent, HoleHead, HoleTip};
+mod rib;
+pub use rib::{Rib, RibSide};
+mod boss;
+pub use boss::{Boss, BossExtent};
 mod pattern;
 pub use pattern::{
-    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternSource,
-    PatternTransform,
+    Pattern, PatternAxis, PatternDirection, PatternGeometry, PatternPlane, PatternRows,
+    PatternSource, PatternTransform,
 };
 mod model;
 mod model_tree;

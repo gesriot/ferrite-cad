@@ -223,13 +223,29 @@ struct RawPattern {
     translations: *const [f64; 3],
     missing: *mut usize,
     entry_face: u64,
+    columns: u32,
+    row_step: [f64; 3],
+    centres: u32,
 }
 
 impl From<ferritecad_kernel::PatternLayout> for RawPattern {
     fn from(layout: ferritecad_kernel::PatternLayout) -> Self {
         use ferritecad_kernel::PatternLayout::*;
         use ferritecad_types::Point3;
+        let mut width = 0;
+        let mut offset = [0.; 3];
         let (kind, count, o, d, step) = match layout {
+            Grid {
+                direction,
+                pitch,
+                columns,
+                count,
+                row_step,
+            } => {
+                width = columns.into();
+                offset = [row_step.x, row_step.y, row_step.z];
+                (0, count, Point3::ORIGIN, direction, pitch)
+            }
             Linear {
                 count,
                 direction,
@@ -259,6 +275,9 @@ impl From<ferritecad_kernel::PatternLayout> for RawPattern {
             translations: std::ptr::null(),
             missing: std::ptr::null_mut(),
             entry_face: 0,
+            columns: width,
+            row_step: offset,
+            centres: 0,
         }
     }
 }
@@ -291,6 +310,12 @@ impl Properties {
     }
 }
 
+#[repr(C)]
+pub(crate) struct DrawingPart {
+    pub shape: u64,
+    pub rows: [[f64; 4]; 3],
+}
+
 type CancelFn = extern "C" fn(*mut c_void) -> i32;
 
 unsafe extern "C" {
@@ -302,6 +327,20 @@ unsafe extern "C" {
         linear: f64,
         angular: f64,
         out_plane: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_drawing(
+        session: *mut RawSession,
+        parts: *const DrawingPart,
+        count: usize,
+        omitted: *mut u8,
+        views: *const i32,
+        view_count: usize,
+        scale: f64,
+        emit: extern "C" fn(*mut c_void, usize, i32, f64, f64, f64, f64),
+        output: *mut c_void,
+        cancel: Option<CancelFn>,
+        token: *mut c_void,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_projected_bounds(
@@ -351,6 +390,37 @@ unsafe extern "C" {
         valid: *mut i32,
         free_shapes: *mut i32,
         null_shape: *mut i32,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_rib(
+        session: *mut RawSession,
+        target: u64,
+        plane: *const Plane,
+        lines: *const Segment,
+        count: usize,
+        negative: f64,
+        positive: f64,
+        draft: f64,
+        cancel: Option<CancelFn>,
+        context: *mut c_void,
+        shape: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_boss(
+        session: *mut RawSession,
+        target: u64,
+        plane: *const Plane,
+        points: *const [f64; 2],
+        count: usize,
+        reversed: i32,
+        diameter: f64,
+        bore: f64,
+        fillet: f64,
+        draft: f64,
+        limit: *const f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out: *mut u64,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_split(
@@ -412,6 +482,16 @@ unsafe extern "C" {
         edge: u64,
         vertices: *mut u64,
         data: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_edge_polyline(
+        session: *mut RawSession,
+        shape: u64,
+        edge: u64,
+        deflection: f64,
+        points: *mut f64,
+        capacity: usize,
+        count: *mut usize,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_vertex_point(
@@ -544,6 +624,23 @@ unsafe extern "C" {
         out_normal: *mut f64,
         out_area: *mut f64,
         out_error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_turn_section(
+        session: *mut RawSession,
+        shape: u64,
+        face: u64,
+        out: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_outer_faces(
+        session: *mut RawSession,
+        shape: u64,
+        faces: *const u64,
+        count: usize,
+        cancel: Option<CancelFn>,
+        context: *mut c_void,
+        out: *mut i32,
+        error: *mut RawError,
     ) -> i32;
     fn fc_occt_surface_axis(
         session: *mut RawSession,
@@ -1193,6 +1290,78 @@ impl Session {
         Ok((count, volume, valid != 0, free != 0, null != 0))
     }
 
+    pub(crate) fn rib(
+        &mut self,
+        target: u64,
+        plane: &Plane,
+        lines: &[Segment],
+        request: &ferritecad_kernel::RibRequest,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: all arrays and the cancellation token outlive the synchronous call.
+        let status = unsafe {
+            fc_occt_rib(
+                self.raw,
+                target,
+                plane,
+                lines.as_ptr(),
+                lines.len(),
+                request.offsets[0],
+                request.offsets[1],
+                request.draft,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building a rib")?;
+        Ok(shape)
+    }
+    pub(crate) fn boss(
+        &mut self,
+        target: u64,
+        plane: &Plane,
+        request: &ferritecad_kernel::BossRequest,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let points = request
+            .centres
+            .iter()
+            .map(|(_, p)| [p.x, p.y])
+            .collect::<Vec<_>>();
+        let p = request.limit.point();
+        let n = request.limit.normal();
+        let limit = [p.x, p.y, p.z, n.x, n.y, n.z];
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the points, limit, plane, cancellation token and output storage
+        // all outlive this synchronous call.
+        let status = unsafe {
+            fc_occt_boss(
+                self.raw,
+                target,
+                plane,
+                points.as_ptr(),
+                points.len(),
+                i32::from(request.reversed),
+                request.diameter,
+                request.bore,
+                request.fillet,
+                request.draft,
+                limit.as_ptr(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building bosses")?;
+        Ok(shape)
+    }
+
     pub(crate) fn split(
         &mut self,
         target: u64,
@@ -1294,6 +1463,45 @@ impl Session {
         };
         interpret(status, &error, "reading an analytic edge")?;
         Ok((ends, data))
+    }
+
+    pub(crate) fn edge_polyline(
+        &mut self,
+        shape: u64,
+        edge: u64,
+        deflection: f64,
+    ) -> Result<Vec<[f64; 3]>> {
+        let read = |points: &mut [[f64; 3]]| -> Result<usize> {
+            let mut count = 0;
+            let mut error = RawError::empty();
+            let data = if points.is_empty() {
+                std::ptr::null_mut()
+            } else {
+                points.as_mut_ptr().cast()
+            };
+            // SAFETY: null counts only. The bridge checks capacity in triples
+            // before each write and never retains these stack or slice pointers.
+            let status = unsafe {
+                fc_occt_edge_polyline(
+                    self.raw,
+                    shape,
+                    edge,
+                    deflection,
+                    data,
+                    points.len(),
+                    &mut count,
+                    &mut error,
+                )
+            };
+            interpret(status, &error, "sampling a contour edge")?;
+            Ok(count)
+        };
+        let count = read(&mut [])?;
+        let mut points = vec![[0.; 3]; count];
+        if read(&mut points)? != count {
+            return Err(CadError::kernel("contour edge changed while reading it"));
+        }
+        Ok(points)
     }
 
     pub(crate) fn vertex_point(&mut self, shape: u64, vertex: u64) -> Result<[f64; 3]> {
@@ -1648,6 +1856,42 @@ impl Session {
         Ok((origin, normal, area))
     }
 
+    pub(crate) fn turn_section(&mut self, shape: u64, face: u64) -> Result<[f64; 8]> {
+        let mut section = [0.; 8];
+        let mut error = RawError::empty();
+        // SAFETY: the output holds eight doubles for this synchronous call.
+        let status = unsafe {
+            fc_occt_turn_section(self.raw, shape, face, section.as_mut_ptr(), &mut error)
+        };
+        interpret(status, &error, "reading the section of a turned face")?;
+        Ok(section)
+    }
+
+    pub(crate) fn outer_faces(
+        &mut self,
+        shape: u64,
+        faces: &[u64],
+        cancel: &CancelToken,
+    ) -> Result<bool> {
+        let mut outer = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the face buffer and token remain live until the call returns.
+        let status = unsafe {
+            fc_occt_outer_faces(
+                self.raw,
+                shape,
+                faces.as_ptr(),
+                faces.len(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut outer,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "checking exterior cut faces")?;
+        Ok(outer != 0)
+    }
+
     /// The analytic axis of one named cylindrical or conical face.
     pub(crate) fn surface_axis(&mut self, shape: u64, face: u64) -> Result<([f64; 3], [f64; 3])> {
         let mut origin = [0.; 3];
@@ -1732,16 +1976,26 @@ impl Session {
             .collect::<Result<Vec<_>>>()?;
         let mut missing = 0;
         // Both buffers live until the synchronous boolean has returned.
-        let layout = RawPattern {
-            kind: 3,
-            count: translations.len() as u32 + 1,
-            origin: [0.; 3],
-            direction: [0., 0., 1.],
-            step: 1.,
-            translations: translations.as_ptr(),
-            missing: &mut missing,
-            entry_face,
-        };
+        let mut layout = request
+            .pattern
+            .map(|(_, p)| RawPattern::from(p))
+            .unwrap_or(RawPattern {
+                kind: 3,
+                count: 2,
+                origin: [0.; 3],
+                direction: [0., 0., 1.],
+                step: 1.,
+                translations: std::ptr::null(),
+                missing: std::ptr::null_mut(),
+                entry_face: 0,
+                columns: 0,
+                row_step: [0.; 3],
+                centres: 0,
+            });
+        layout.translations = translations.as_ptr();
+        layout.missing = &mut missing;
+        layout.entry_face = entry_face;
+        layout.centres = translations.len() as u32;
         let result = self.combine(
             ferritecad_kernel::BooleanKind::Cut,
             target,
@@ -1751,7 +2005,13 @@ impl Session {
             cancel,
         );
         if missing != 0 {
-            let id = request.centres[missing - 1].0;
+            let id = request.centres[(missing - 1) % request.centres.len()].0;
+            if request.pattern.is_some() {
+                let copy = (missing - 1) / request.centres.len() + 1;
+                return Err(CadError::kernel(format!(
+                    "instance {copy} of hole at point {id} leaves no face in the result"
+                )));
+            }
             return Err(CadError::kernel(format!(
                 "hole at point {id} leaves no face in the result"
             )));
@@ -1844,6 +2104,104 @@ impl Session {
             "reading the outward plane of the selected faces",
         )?;
         Ok(plane)
+    }
+
+    pub(crate) fn drawing(
+        &mut self,
+        parts: &[DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        cancel: &CancelToken,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        use ferritecad_kernel::{DrawingLine, DrawingView, LineKind};
+        #[derive(Default)]
+        struct Output {
+            lines: Vec<Vec<DrawingLine>>,
+            failed: bool,
+        }
+        extern "C" fn emit(
+            output: *mut c_void,
+            index: usize,
+            style: i32,
+            x: f64,
+            y: f64,
+            u: f64,
+            v: f64,
+        ) {
+            // SAFETY: the bridge calls this synchronously, on this thread only.
+            let output = unsafe { &mut *output.cast::<Output>() };
+            if output.failed {
+                return;
+            }
+            let kind = match style {
+                0 => LineKind::Visible,
+                1 => LineKind::Hidden,
+                2 => LineKind::Smooth,
+                3 => LineKind::SmoothHidden,
+                4 => LineKind::Center,
+                _ => {
+                    output.failed = true;
+                    return;
+                }
+            };
+            let Some(lines) = output.lines.get_mut(index) else {
+                output.failed = true;
+                return;
+            };
+            if ![x, y, u, v].into_iter().all(f64::is_finite) || lines.try_reserve(1).is_err() {
+                output.failed = true;
+                return;
+            }
+            lines.push(DrawingLine {
+                kind,
+                start: [x, y],
+                end: [u, v],
+            });
+        }
+        let codes: Vec<_> = views
+            .iter()
+            .map(|view| match view {
+                DrawingView::Front => 0,
+                DrawingView::Top => 1,
+                DrawingView::Right => 2,
+                DrawingView::Isometric => 3,
+            })
+            .collect();
+        let mut output = Output {
+            lines: vec![Vec::new(); views.len()],
+            failed: false,
+        };
+        let mut error = RawError::empty();
+        let mut omitted = vec![0u8; parts.len()];
+        // SAFETY: the input handles, callback data and token outlive the call.
+        let status = unsafe {
+            fc_occt_drawing(
+                self.raw,
+                parts.as_ptr(),
+                parts.len(),
+                omitted.as_mut_ptr(),
+                codes.as_ptr(),
+                codes.len(),
+                scale,
+                emit,
+                (&raw mut output).cast(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "drawing a projection")?;
+        if output.failed {
+            return Err(CadError::kernel("invalid or oversized drawing"));
+        }
+        Ok(ferritecad_kernel::DrawingLines {
+            views: output.lines,
+            omitted: omitted
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &n)| (n != 0).then_some(i))
+                .collect(),
+        })
     }
 
     pub(crate) fn projected_bounds(&mut self, shape: u64, direction: [f64; 3]) -> Result<[f64; 2]> {

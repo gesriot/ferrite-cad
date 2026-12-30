@@ -78,7 +78,7 @@ fn height(w: &Window, plane: ObjectId) -> f64 {
 fn sweep(w: &mut Window, ui: &mut Ui, cut: bool) {
     assert_eq!(ui.press(w, "Extrude…", false).tool_refusal, None);
     if cut {
-        ui.press(w, "Cut", false);
+        ui.press(w, "Cut", true);
         ui.press(w, "Reversed", true);
     }
     ui.type_value(w, "10", "5");
@@ -243,7 +243,7 @@ fn native_signed_offsets_start_from_standard_and_saved_planes() -> Result<()> {
 }
 
 #[test]
-fn native_cylinder_side_refuses_a_sketch_without_opening_a_standard_plane() -> Result<()> {
+fn native_cylinder_side_asks_for_a_flat_face_without_opening_a_standard_plane() -> Result<()> {
     if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
         return Ok(());
     }
@@ -283,13 +283,9 @@ fn native_cylinder_side_refuses_a_sketch_without_opening_a_standard_plane() -> R
     w.tabs.model_navigation(w.sessions.tab()).picture = true;
     w.scene.selection = selection;
     ui.picture = Some(snapshot);
-    assert_eq!(
-        ui.press(&mut w, "New sketch…", false)
-            .tool_refusal
-            .as_deref(),
-        Some("Select a planar face for a sketch.")
-    );
-    assert!(!w.creates.sketch.viewport.active());
+    assert_eq!(ui.press(&mut w, "New sketch…", false).tool_refusal, None);
+    assert!(text(&ui.settle(&mut w)).contains(&"Click a planar face.".to_owned()));
+    assert!(w.creates.sketch.target.is_some() && !w.creates.sketch.viewport.active());
     assert_eq!(version(&w), before);
     Ok(())
 }

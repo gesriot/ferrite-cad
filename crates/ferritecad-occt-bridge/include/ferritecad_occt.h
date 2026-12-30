@@ -229,6 +229,18 @@ FcOcctStatus fc_occt_check_solid_properties(size_t count, double minimum_volume,
 FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t shape,
     FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Connect an open chain to the first enclosing walls of the target. */
+FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
+    const FcOcctSegment *lines, size_t count, double negative, double positive,
+    double draft, FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
+/* Fuse one hollow post per sketch point. The limit contains a point followed
+ * by a unit normal. The five face roles use the sketch point's input index. */
+FcOcctStatus fc_occt_boss(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
+    const double (*points)[2], size_t count, int reversed, double diameter, double bore,
+    double fillet, double draft, const double *limit, FcOcctCancelFn cancel, void *context,
+    uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Split solids with an infinite oriented plane. Side -1 keeps the negative
  * half, +1 the positive half, and zero both with separate interfaces. */
 FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,
@@ -311,6 +323,11 @@ FcOcctStatus fc_occt_extrude(FcOcctSession *session, const FcOcctPlane *plane,
 FcOcctStatus fc_occt_analytic_edge(FcOcctSession *session, uint64_t shape,
     uint64_t edge, uint64_t *vertices, double *data, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Count first with a null buffer, then fill capacity xyz triples. */
+FcOcctStatus fc_occt_edge_polyline(FcOcctSession *session, uint64_t shape,
+    uint64_t edge, double deflection, double *points, size_t capacity,
+    size_t *count, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Returns the point of the exact vertex occurrence. */
 FcOcctStatus fc_occt_vertex_point(FcOcctSession *session, uint64_t shape,
     uint64_t vertex, double *point, FcOcctError *error) FC_OCCT_NOEXCEPT;
@@ -377,11 +394,14 @@ FcOcctStatus fc_occt_revolve(FcOcctSession *session, const FcOcctPlane *plane,
 typedef struct FcOcctPattern {
   uint32_t kind, count;
   double origin[3], direction[3], step;
-  /* Kind 3 uses count - 1 explicit translations. Report the first missing
-   * copy (one-based) for the caller to identify by its sketch point. */
+  /* Apply the centres' translations before each placement. Kind 3
+   * places the original drill only. Missing is a one-based tool index. */
   const double (*translations)[3];
   size_t *missing;
   uint64_t entry_face; /* Closing disk of a drill tool, never proof of penetration. */
+  uint32_t columns; /* Zero for a single row. */
+  double row_step[3];
+  uint32_t centres;
 } FcOcctPattern;
 
 /* Write the line origin and unit direction in six doubles. When rotation
@@ -423,6 +443,14 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
 FcOcctStatus fc_occt_support_plane(FcOcctSession *session, uint64_t shape,
     const uint64_t *faces, size_t count, double linear, double angular,
     double *out_plane, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
+/* View: front, top, right, isometric. Synchronous callback, model mm.
+ * Style: 0 visible, 1 hidden, 2 smooth, 3 hidden smooth, 4 centre. */
+typedef struct { uint64_t shape; double rows[12]; } FcOcctDrawingPart;
+typedef void (*FcOcctLineFn)(void *, size_t, int32_t, double, double, double, double);
+FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
+    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
+    void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /* Tight extrema along direction; both arrays have three and two doubles respectively. */
 FcOcctStatus fc_occt_projected_bounds(FcOcctSession *session, uint64_t shape,
@@ -491,6 +519,16 @@ FcOcctStatus fc_occt_face_plane(FcOcctSession *session, uint64_t shape,
                                 uint64_t face, double *out_origin,
                                 double *out_normal, double *out_area,
                                 FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
+/* Centre, axis, radius and signed semi-angle at mid-span. Eight doubles. */
+FcOcctStatus fc_occt_turn_section(FcOcctSession *session, uint64_t shape,
+                                  uint64_t face, double *out, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
+/* Whether any selected face lies on an exterior shell. */
+FcOcctStatus fc_occt_outer_faces(FcOcctSession *session, uint64_t shape,
+                                 const uint64_t *faces, size_t count,
+                                 FcOcctCancelFn cancel, void *context,
+                                 int32_t *out, FcOcctError *error) FC_OCCT_NOEXCEPT;
 
 /* Analytic axis of the exact named cylindrical or conical face; arrays have
  * length 3. Diagnostic only, like fc_occt_cylinder_axis: never searches for a

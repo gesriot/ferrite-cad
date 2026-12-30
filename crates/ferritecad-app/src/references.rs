@@ -127,7 +127,7 @@ pub(crate) fn row(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Response
 #[derive(Clone, Copy)]
 enum Focus {
     Drawing(ferritecad_types::ObjectId, bool),
-    Inputs(ferritecad_types::ObjectId),
+    Inputs(ferritecad_types::ObjectId, bool),
     Reference(Ref, bool),
     Pick(Marked),
     Selection(ReferenceMeaning, bool),
@@ -198,10 +198,34 @@ pub(crate) fn focus(
     };
     let lookup = |m| view.edit_source?.index.get(snapshot, m);
     let (mark, click) = match focus {
-        Focus::Inputs(id) => {
+        Focus::Inputs(id, zoom) => {
             if let Some(source) = view.edit_source
                 && let Some((sketch, curves)) = source.model_tree.labels.profile_problem(id)
             {
+                if let Some(drawing) = view.sketches.and_then(|s| s.presentation(source, sketch))
+                    && let Some(mark) = drawing.repair()
+                {
+                    let plane = drawing.plane();
+                    if zoom {
+                        crate::sketch_mode::repairs::zoom(input, plane, mark);
+                    }
+                    let scale = ctx.pixels_per_point();
+                    let at = |p: [f64; 2]| {
+                        let (x, y) = region.window((p[0] as f32, p[1] as f32));
+                        egui::pos2(x, y) / scale
+                    };
+                    let clip = egui::Rect::from_min_max(
+                        at([0., 0.]),
+                        at([region.width().into(), region.height().into()]),
+                    );
+                    let painter = ctx
+                        .layer_painter(egui::LayerId::background())
+                        .with_clip_rect(clip);
+                    crate::sketch_mode::repairs::paint(&painter, mark, source.sketch_units, |p| {
+                        crate::sketch_mode::screen(input.camera(), plane, p).map(at)
+                    });
+                    return Ok(());
+                }
                 for &curve in curves {
                     crate::planes::focus(
                         ctx,
@@ -341,7 +365,24 @@ pub(crate) fn plane_choice(
 }
 
 pub(crate) fn tree(ui: &egui::Ui, id: ferritecad_types::ObjectId) {
-    send(ui, Focus::Inputs(id));
+    send(ui, Focus::Inputs(id, false));
+}
+
+pub(crate) fn repair_link(
+    ui: &mut egui::Ui,
+    scene: &crate::workspace::Scene<'_>,
+    id: ferritecad_types::ObjectId,
+) {
+    if let Some(source) = scene.edit_source
+        && let Some((sketch, _)) = source.model_tree.labels.profile_problem(id)
+        && let Some(drawing) = scene.sketches.and_then(|s| s.presentation(source, sketch))
+        && let Some(mark) = drawing.repair()
+    {
+        let zoom = crate::sketch_mode::repairs::link(ui, mark, source.sketch_units);
+        if zoom || ui.ctx().data(|d| d.get_temp::<Focus>(key()).is_none()) {
+            send(ui, Focus::Inputs(id, zoom));
+        }
+    }
 }
 
 pub(crate) fn problem(ui: &egui::Ui, sketch: ferritecad_types::ObjectId) {

@@ -6,8 +6,7 @@
 //! frame and that the tests run with real widgets, so that "where the picture
 //! is" is not a number two layouts could disagree about.
 //!
-//! * **Top**: the file and view actions, wrapping into two rows and scrolling
-//!   beyond that, a horizontal strip of modelling commands, then the tabs.
+//! * **Top**: file actions and documents, then the active command tab.
 //! * **Left**: the Model tree, scrolling.
 //! * **Right**: Actions and Details, scrolling: the questions that need an
 //!   answer and what the last operations said, recovery and checkpoints, the
@@ -21,7 +20,8 @@
 //! viewport. [`compose`] returns that rectangle in logical points, and the one
 //! conversion to physical pixels is `PixelRect::from_points`: the rectangle is
 //! not a panel egui draws, because egui treats whatever no panel covers as not
-//! its own, which is what lets a press there reach the camera.
+//! its own, which is what lets a press there reach the camera. The start
+//! page alone fills that rectangle with clickable rows instead.
 //!
 //! A question that has to be answered first (Close with an unfinished form,
 //! Quit) takes the right panel, and everything else is drawn but disabled, so
@@ -37,18 +37,6 @@ use ferritecad_ui::{
 use ferritecad_viewport::PixelRect;
 
 use crate::{Sections, commands, in_tab_scope};
-
-/// The most room the action buttons and the tabs may take at the top, each, in
-/// points: two rows. The buttons wrap into them at ordinary widths so that all
-/// of them can be seen, and a window narrower than that scrolls them instead
-/// of growing the strip over the picture.
-const TOOLBAR_MAX_HEIGHT: f32 = 56.0;
-const TABS_MAX_HEIGHT: f32 = 66.0;
-
-/// The tab strip is at least one row tall even with no tab in it, so that the
-/// first document opening - which gives the window its first tab - does not take
-/// a row from the viewport after the model has been framed for it.
-const TABS_ROW_HEIGHT: f32 = 32.0;
 
 /// How tall the strip of status lines is, in points: three lines. Always this
 /// tall, whether there is one short sentence or a page of them, because a strip
@@ -99,6 +87,16 @@ pub(crate) struct View<'a> {
     pub(crate) activity: Activity<'a>,
     pub(crate) sections: Sections<'a>,
     pub(crate) scene: Scene<'a>,
+}
+
+impl View<'_> {
+    pub(crate) fn start_page(&self) -> bool {
+        self.scene.document.is_none()
+            && !self.sections.sketch.active()
+            && self.sections.form.is_none()
+            && !self.sections.creating
+            && !self.sections.closing_form
+    }
 }
 
 /// What the person asked for in this frame, and where the picture is.
@@ -225,7 +223,7 @@ fn width_range(
 /// Lays the whole interface out and draws it, and returns what was asked for.
 #[cfg(test)]
 pub(crate) fn compose(ui: &mut egui::Ui, view: &mut View<'_>) -> Answers {
-    compose_view(ui, view, &mut None, None)
+    compose_view(ui, view, &mut None, None, None)
 }
 
 pub(crate) fn compose_view(
@@ -233,9 +231,11 @@ pub(crate) fn compose_view(
     view: &mut View<'_>,
     section: &mut Option<ferritecad_ui::SectionView>,
     display: Option<crate::section::Display<'_>>,
+    drawing: Option<&mut crate::exports::drawing::Form>,
 ) -> Answers {
     let mut answers = Answers::default();
-    let modal = view.sections.closing_form
+    let modal = drawing.is_some()
+        || view.sections.closing_form
         || view.sections.model_confirmation.is_some()
         || view
             .sections
@@ -243,8 +243,10 @@ pub(crate) fn compose_view(
             .as_deref()
             .is_some_and(crate::dialogs::Entry::active);
     let activity = view.activity;
+    let start = view.start_page();
     let window = ui.available_width();
     let mut pressed = None;
+    let mut sketch_strip = None;
 
     // The order panels are added in is the order they are nested in: the first
     // is outermost. The strips span the window; the sides share what is left.
@@ -252,13 +254,13 @@ pub(crate) fn compose_view(
         .resizable(false)
         .show(ui, |ui| {
             ui.add_enabled_ui(!modal, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("ferritecad toolbar rows")
-                    .max_height(TOOLBAR_MAX_HEIGHT)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        answers.chosen.window = ferritecad_ui::toolbar_actions(ui, activity);
-                    });
+                pressed = crate::ribbon::top(
+                    ui,
+                    view,
+                    &mut answers.chosen,
+                    section.is_some(),
+                    &mut sketch_strip,
+                );
                 let tab = view.sections.model.as_ref().map(|(tab, _)| *tab);
                 crate::section::controls(
                     ui,
@@ -269,21 +271,6 @@ pub(crate) fn compose_view(
                     answers.chosen.window.section,
                     view.sections.model.as_ref().and_then(|(_, n)| n.step_plane),
                 );
-                pressed = commands::bar::Context::new(
-                    &view.scene,
-                    view.sections.model.as_ref().map(|(_, nav)| &**nav),
-                    view.sections.model_available,
-                )
-                .bar(ui);
-                let tabs = view.sections.tabs;
-                egui::ScrollArea::vertical()
-                    .id_salt("ferritecad tab rows")
-                    .max_height(TABS_MAX_HEIGHT)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.set_min_height(TABS_ROW_HEIGHT);
-                        answers.chosen.tab = ferritecad_ui::tab_strip(ui, tabs);
-                    });
             });
         });
 
@@ -326,7 +313,22 @@ pub(crate) fn compose_view(
         .show(ui, |ui| {
             ui.add_enabled_ui(!modal, |ui| {
                 scrolled(ui, "ferritecad model scroll", |ui| {
-                    model(ui, view, &mut answers);
+                    if start {
+                        crate::start_page::welcome(ui, activity, &mut answers.chosen);
+                        ui.scope(|ui| {
+                            ui.spacing_mut().interact_size = egui::vec2(ui.available_width(), 32.);
+                            view.sections
+                                .sketch
+                                .step
+                                .model(ui, None, activity.can_create_document);
+                        });
+                        if let Some(message) = view.sections.dialog_failure {
+                            ui.colored_label(ui.visuals().error_fg_color, message);
+                        }
+                        ferritecad_ui::create_panel(ui, view.sections.created);
+                    } else {
+                        model(ui, view, &mut answers);
+                    }
                 });
             });
         });
@@ -349,7 +351,7 @@ pub(crate) fn compose_view(
                     if measuring {
                         ui.set_max_height((ui.available_height() - 125.).max(265.));
                     }
-                    editors(ui, view, &mut answers);
+                    editors(ui, view, &mut answers, None);
                 });
                 if measuring && let Some((_, nav)) = &mut view.sections.model {
                     scrolled(ui, "measurement", |ui| {
@@ -359,17 +361,39 @@ pub(crate) fn compose_view(
                 }
             } else {
                 scrolled(ui, "ferritecad actions scroll", |ui| {
-                    actions(ui, view, &mut answers);
+                    if start {
+                        ui.add_enabled_ui(!modal, |ui| {
+                            crate::start_page::examples(
+                                ui,
+                                activity.can_create_document,
+                                &mut answers.chosen,
+                            );
+                            recovery(ui, &mut view.sections, &mut answers);
+                        });
+                    } else {
+                        actions(ui, view, &mut answers, sketch_strip.as_mut());
+                    }
                 });
             }
         });
 
+    if !modal {
+        view.sections.sketch.form_groups(ui.ctx());
+    }
     if !modal
         && let Some(menu) = view.sections.model_menu.as_ref()
         && let Some(source) = view.scene.edit_source
     {
+        let mut other = false;
         let idle = view.sections.model_available;
+        let mut grouped = false;
         let (asked, close) = menu.draw(ui.ctx(), source, idle, |ui| {
+            if let Some((tab, nav)) = &view.sections.model
+                && menu.current(*tab, nav)
+                && nav.picture
+            {
+                grouped = view.sections.sketch.group_menu(ui);
+            }
             if let Some((tab, nav)) = &view.sections.model
                 && menu.current(*tab, nav)
                 && let Some(command) =
@@ -377,25 +401,50 @@ pub(crate) fn compose_view(
             {
                 pressed = Some(command);
             }
+            if let Some((tab, nav)) = &view.sections.model
+                && nav.picture
+                && menu.current(*tab, nav)
+            {
+                other = view.sections.sketch.other.menu(ui);
+            }
         });
+        let close = close || other;
         if let Some(action) = asked {
             answers.chosen.model = Some(action);
         }
-        if close || asked.is_some() || pressed.is_some() {
+        if close || grouped || asked.is_some() || pressed.is_some() {
             *view.sections.model_menu = None;
         }
     }
 
     if let Some(command) = pressed {
         answers.chosen.tool_refusal = command.open(&view.scene, view.sections.sketch).err();
+        if answers.chosen.tool_refusal.is_none() {
+            view.sections.sketch.adopt_group(&view.scene);
+        }
         ui.ctx().request_repaint();
     }
 
     // What no panel covers. Deliberately not a panel of its own: see the module
     // documentation.
     answers.central = ui.available_rect_before_wrap();
+    if start {
+        egui::CentralPanel::default().show(ui, |ui| {
+            ui.add_enabled_ui(!modal, |ui| {
+                crate::start_page::recent_files(
+                    ui,
+                    view.sections.recent,
+                    activity.can_open,
+                    &mut answers.chosen,
+                );
+            });
+        });
+    }
     ui.ctx()
         .data_mut(|data| data.insert_temp(central_id(), answers.central));
+    if let Some(form) = drawing {
+        form.show(ui.ctx());
+    }
     if let Some(entry) = view.sections.path_entry.as_deref_mut() {
         entry.show(ui.ctx(), view.sections.dialog_failure);
     }
@@ -466,11 +515,16 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         navigation,
         |row| {
             if !view.sections.creating {
+                view.sections.sketch.region = None;
+                if let Some(target) = &mut view.sections.sketch.target {
+                    target.row(row);
+                }
                 view.sections.sketch.sweeps.choose_sketch(row.0);
                 view.sections.sketch.combine.choose(row.0);
                 view.sections.sketch.placement.row(row.0);
                 view.sections.sketch.split.row(row.0);
                 view.sections.sketch.planes.row(row.0);
+                view.sections.sketch.chains = Default::default();
             }
         },
         |key| {
@@ -514,10 +568,19 @@ pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>
 }
 
 /// The Actions and Details panel's contents.
-fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+fn editors(
+    ui: &mut egui::Ui,
+    view: &mut View<'_>,
+    answers: &mut Answers,
+    strip: Option<&mut egui::Ui>,
+) {
     let sections = &mut view.sections;
     let forms_scope = sections.forms_scope;
     let scene = &view.scene;
+    if sections.sketch.target.is_some() {
+        commands::bar::Target::form(ui, scene, sections.sketch, sections.creating);
+        return;
+    }
     in_tab_scope(ui, "tab-forms", forms_scope, |ui| {
         let outcome = if sections.sketch.operation_open() {
             sections
@@ -526,13 +589,6 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 .form_outcome(sections.document_outcome, sections.creating)
         } else {
             sections.document_outcome
-        };
-        let wording = crate::quantity::Wording::new(scene.edit_source);
-        let shown = wording.refusal(outcome.text);
-        sections.sketch.preview.wording = wording;
-        let outcome = crate::sessions::Outcome {
-            text: &*shown,
-            ..outcome
         };
         if let Some(source) = scene.edit_source
             && let Some((tab, navigation)) = &mut sections.model
@@ -558,15 +614,32 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             .sketch
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
-        sections.sketch.draw(ui, running, outcome);
-        answers.editing_input = sections.sketch.input_target().is_some();
+        sections.sketch.draw_with_strip(ui, strip, running, outcome);
+        answers.editing_input =
+            sections.sketch.input_target().is_some() || sections.sketch.step.repair().is_some();
         answers.preview = sections
             .sketch
             .take_preview(!running && !sections.closing_form);
     });
 }
 
-fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+fn recovery(ui: &mut egui::Ui, sections: &mut Sections<'_>, answers: &mut Answers) {
+    // Getting work back: the last window's files, crash copies, checkpoints.
+    group(ui, "recovery", |ui| {
+        answers.chosen.reopen = ferritecad_ui::reopen_panel(ui, sections.reopen);
+        answers.chosen.recovery = ferritecad_ui::recovery_panel(ui, sections.recovery);
+        if let Some((panel, name)) = &mut sections.checkpoints {
+            answers.chosen.checkpoint = ferritecad_ui::checkpoint_panel(ui, *panel, name);
+        }
+    });
+}
+
+fn actions(
+    ui: &mut egui::Ui,
+    view: &mut View<'_>,
+    answers: &mut Answers,
+    strip: Option<&mut egui::Ui>,
+) {
     let activity = view.activity;
     let sections = &mut view.sections;
 
@@ -613,16 +686,9 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         ferritecad_ui::export_panel(ui, sections.export);
     });
 
-    // Getting work back: the last window's files, crash copies, checkpoints.
-    group(ui, "recovery", |ui| {
-        answers.chosen.reopen = ferritecad_ui::reopen_panel(ui, sections.reopen);
-        answers.chosen.recovery = ferritecad_ui::recovery_panel(ui, sections.recovery);
-        if let Some((panel, name)) = &mut sections.checkpoints {
-            answers.chosen.checkpoint = ferritecad_ui::checkpoint_panel(ui, *panel, name);
-        }
-    });
+    recovery(ui, sections, answers);
 
-    editors(ui, view, answers);
+    editors(ui, view, answers, strip);
     let sections = &mut view.sections;
     // What is in the picture and what is chosen in it.
     ui.separator();
@@ -661,9 +727,20 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
                     matches!(sections.model_available, Ok(commands::Access::Idle)),
                 );
             }
+            // The draft has its own mark. A saved mark would leave stale
+            // geometry and a second zoom target while editing the sketch.
+            if !sections.sketch.viewport.active() {
+                crate::references::repair_link(ui, scene, key.0);
+            }
             crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
         }
+    } else if !sections.sketch.viewport.active()
+        && let Some(source) = scene.edit_source
+        && let [sketch] = source.built_sketches.as_slice()
+        && scene.definitions.is_empty()
+    {
+        crate::references::repair_link(ui, scene, *sketch);
     }
     group(ui, "details", |ui| {
         // Every definition in the picture, whether or not any of it is on
@@ -711,6 +788,7 @@ pub(crate) fn quiet_layout(
     let mut creates = crate::creates::Creates::default();
     let (form, sketch) = creates.forms();
     let sections = Sections {
+        recent: &[],
         path_entry: None,
         dialog_failure: None,
         sketch,

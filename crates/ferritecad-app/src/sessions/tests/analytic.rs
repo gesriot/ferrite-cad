@@ -1275,10 +1275,13 @@ fn requested_circles(
                     | ferritecad_document::EditChange::SetFilletVariable { .. }
                     | ferritecad_document::EditChange::SetHoleExtent { .. }
                     | ferritecad_document::EditChange::SetHoleHead { .. }
+                    | ferritecad_document::EditChange::SetRib { .. }
+                    | ferritecad_document::EditChange::SetBoss { .. }
                     | ferritecad_document::EditChange::SetHoleDirection { .. }
                     | ferritecad_document::EditChange::SetDraftDirection { .. }
                     | ferritecad_document::EditChange::SetDraftPlane { .. }
                     | ferritecad_document::EditChange::SetPatternSource { .. }
+                    | ferritecad_document::EditChange::SetPatternSecond { .. }
                     | ferritecad_document::EditChange::SetPatternGeometry { .. }
                     | ferritecad_document::EditChange::SetShellDirection { .. }
                     | ferritecad_document::EditChange::SetFaces { .. }
@@ -1297,6 +1300,7 @@ fn requested_circles(
                     | ferritecad_document::EditChange::SetConstruction { .. }
                     | ferritecad_document::EditChange::SetCurveGeometry { .. }
                     | ferritecad_document::EditChange::AddConstraint { .. }
+                    | ferritecad_document::EditChange::SetReference { .. }
                     | ferritecad_document::EditChange::RemoveConstraint { .. } => None,
                 })
                 .unwrap_or((center, radius));

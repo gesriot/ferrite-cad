@@ -78,7 +78,7 @@ pub(crate) fn add_draft_state(e: &crate::sketch::Editor) -> String {
 }
 
 #[test]
-fn enter_activates_the_focused_control_and_only_submits_from_text_or_no_focus() {
+fn enter_activates_the_focused_control_and_submits_only_after_leaving_a_number() {
     use egui::{Event, Key};
     let (_root, path, reading) = plate();
     let session = opened(&path);
@@ -121,10 +121,10 @@ fn enter_activates_the_focused_control_and_only_submits_from_text_or_no_focus() 
                 },
             );
             out.textures_delta.clear();
-            out
+            (out, editor.chamfers.take_add_request().is_some())
         };
         draw(None);
-        let out = draw(None);
+        let (out, _) = draw(None);
         if target == "unfocused" {
             assert!(!ctx.egui_wants_keyboard_input());
         } else {
@@ -142,8 +142,12 @@ fn enter_activates_the_focused_control_and_only_submits_from_text_or_no_focus() 
             }
             assert!(focused(), "Tab did not reach {target}");
         }
-        draw(Some(Key::Enter));
-        let applied = editor.chamfers.take_add_request().is_some();
+        let (_, mut applied) = draw(Some(Key::Enter));
+        if target == "1.0625" {
+            // The first Enter leaves the number, so a view key cannot extend it.
+            assert!(!applied && !ctx.egui_wants_keyboard_input());
+            (_, applied) = draw(Some(Key::Enter));
+        }
         assert_eq!(
             applied,
             matches!(target, "1.0625" | "unfocused"),
@@ -328,7 +332,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
     let current = s.export_path().expect("current");
     let reading = crate::sketch_facts::read(&current).expect("reading");
     let choice = &reading.chamfer_bodies[0];
-    let label = "Chamfer…".to_owned();
+    let label = "Chamfer".to_owned();
     // Opens on a dirty document only when the window says the session is idle;
     // the form is on the accepted snapshot, not the user's file.
     for (session_idle, opens) in [(false, false), (true, true)] {

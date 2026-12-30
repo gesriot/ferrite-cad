@@ -12,6 +12,8 @@ or **Mirror…** in the top bar. Select a feature in Model and choose
 to copy the preceding result instead.
 
 For **Linear**, choose **X**, **Y** or **Z** and enter the spacing in the displayed unit.
+For a grid, enable **Second direction**. Choose a nonparallel row axis,
+enter **Rows** and **Row spacing**, and use **Reverse rows** if needed.
 For **Circular**, choose an axis through a point and enter the angle
 in the displayed units. To use an edge instead, choose **Selected edge** and click the
 edge in the viewport. Set **Count**, including
@@ -28,8 +30,10 @@ of transform, delete the feature and create a new one. **Save** writes the file.
 ## Sources
 
 Use `{"kind":"features","features":["<Cut UUID>"]}` to repeat the **tool**
-of an earlier [Extrude or Revolve](extrude-and-revolve.md). List one or more
-distinct Add, Cut or Intersect features in the same Body. Each source applies
+of an earlier [Extrude or Revolve](extrude-and-revolve.md) or [Hole](holes.md).
+Choose distinct Add, Cut, Intersect or Hole features in the same Body.
+Each Hole repeats all its drill points and preserves the entrance and tip.
+Fillet and Chamfer need result edges. Apply them to the rims after patterning. Each source applies
 its own operation with all its copies at once. The next source acts on the
 result of that operation. Source order matters.
 
@@ -55,6 +59,23 @@ direction. Set `reversed` to move in the opposite direction.
 {"kind":"linear","direction":{"kind":"vector","x":1,"y":0,"z":0},
  "reversed":false,"count":5,"spacing":{"value":10,"unit":"mm"}}
 ```
+
+For a grid, add a `second` object to the linear transform. Its direction is
+a vector. The counts include the original column and row. The product must
+be at most 1000. A Hole can place up to 1000 additional drills per source.
+This example places four columns and three rows.
+
+```json
+{"kind":"linear","direction":{"kind":"vector","x":1,"y":0,"z":0},
+ "reversed":false,"count":4,"spacing":{"value":16,"unit":"mm"},
+ "second":{"direction":{"x":0,"y":1,"z":0},"reversed":false,
+           "count":3,"spacing":{"value":0.5,"unit":"in"}}}
+```
+
+Use `set_pattern_second` with `object` and `second` to replace the row
+settings. Supply `null` to return to a single row. The expression slots
+are `pattern_row_count` and `pattern_row_spacing`. Widening a grid keeps
+the names of copies at existing row and column coordinates.
 
 **Circular.** Supply a point in millimetres and a nonzero direction. A full
 turn places six instances at 60° intervals for a count of six. A shorter

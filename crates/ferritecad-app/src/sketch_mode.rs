@@ -12,12 +12,16 @@ mod issues;
 mod mirror;
 mod offset;
 mod paint;
+mod patterns;
 mod point_line;
 mod prediction;
 mod projections;
+pub(crate) mod repairs;
 mod rules;
-pub(crate) use geometry::{curve_distance, projected, screen, trace};
+mod strip;
+pub(crate) use geometry::{curve_distance, point_on_plane, projected, screen, trace};
 pub(crate) use rules::handles;
+pub(crate) use strip::{has_key, shortcuts};
 mod profiles;
 mod shapes;
 mod snapping;
@@ -44,10 +48,13 @@ use std::path::{Path, PathBuf};
 pub(crate) struct Editor {
     links: projections::Links,
     draft: Option<Draft>,
+    pub(crate) resume: Option<crate::step_import::Resume>,
     source: PathBuf,
     version: Option<DocumentVersion>,
     pending: Option<EditRequest>,
     look: bool,
+    repair: repairs::Cache,
+    zoom_repair: Option<ferritecad_eval::ProfileMark>,
     gesture: Option<drag::Gesture>,
     deferred: std::collections::VecDeque<drag::Input>,
     snapping: snapping::Snapping,
@@ -61,6 +68,7 @@ pub(crate) struct Editor {
     hide_icons: bool,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
     profiles: profiles::Fields,
+    patterns: patterns::Fields,
     rectangle_fields: Option<[String; 2]>,
     value_field: Option<(StableEntityId, f64, String)>,
     status: String,
@@ -68,6 +76,18 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn after_face(&mut self, next: crate::step_import::Next, body: ObjectId) {
+        let draft = self.draft.as_mut().expect("started face sketch");
+        if matches!(next, crate::step_import::Next::Hole) {
+            draft.tool = Tool::Point;
+        }
+        self.resume = Some(crate::step_import::Resume::Drawing {
+            next,
+            body,
+            sketch: draft.sketch,
+        });
+    }
+
     pub(crate) fn projection_panel(&self) -> bool {
         self.draft.as_ref().is_some_and(|draft| {
             draft.tool == Tool::Project || draft.state.curves.iter().any(|c| c.projection.is_some())
@@ -87,6 +107,19 @@ impl Editor {
             Selection::Constraint(id) => (labels.constraint(id).to_owned(), id),
         };
         ui.label(label);
+        if let Some(c) = state.constraints.iter().find(|c| c.id == id)
+            && let ferritecad_document::SketchConstraintRule::Reference { measurement } = c.rule
+            && let Ok((mut value, unit)) = measurement.display_value(
+                &state.curves,
+                draft.units.length_unit(),
+                draft.units.angle_unit(),
+            )
+        {
+            if state.diameters.contains(&id) {
+                value *= 2.;
+            }
+            ui.label(format!("({value} {})", unit.symbol()));
+        }
         ui.collapsing("Identifiers", |ui| {
             ui.monospace(id.to_string());
         });
@@ -184,8 +217,8 @@ impl Editor {
         draft.sketch = id;
         draft.state.report = report;
         if let Some(error) = error {
-            draft.state.conflict = issues::Diagnosis::from_error(&error);
-            draft.message = error.to_string();
+            draft.message = draft.units.error(&error);
+            draft.state.conflict = issues::Diagnosis::from_error(&error, &draft.message);
         }
         draft.state.constraints = stored.constraints.clone();
         draft.original = Some(stored.clone());
@@ -278,6 +311,11 @@ impl Editor {
     }
 
     pub(crate) fn look(&mut self, input: &mut ferritecad_ui::ViewportInput) {
+        if let Some(mark) = self.zoom_repair.take()
+            && let Some(plane) = self.draft.as_ref().and_then(Draft::frame)
+        {
+            repairs::zoom(input, plane, mark);
+        }
         if !std::mem::take(&mut self.look) {
             return;
         }
@@ -410,9 +448,23 @@ impl Editor {
         self.hovered = None;
     }
 
+    #[cfg(test)]
     pub(crate) fn draw(
         &mut self,
         ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.), egui::Sense::hover());
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        self.draw_with_strip(ui, Some(&mut row), running, outcome);
+    }
+
+    pub(crate) fn draw_with_strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        mut strip: Option<&mut egui::Ui>,
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
@@ -435,43 +487,41 @@ impl Editor {
             self.snapping.held = None;
         }
         let waiting = self.links.busy();
-        let panel_enabled =
-            !running && self.gesture.is_none() && !waiting && !solving && completed.is_none();
+        let blocked = if running {
+            Some("Wait for the current operation to finish.")
+        } else if self.gesture.is_some() {
+            Some("Release the sketch handle first.")
+        } else {
+            None
+        };
+        let paused = blocked.or(if waiting {
+            Some("Wait for model geometry.")
+        } else if solving || completed.is_some() {
+            Some("Wait for the sketch solve to finish.")
+        } else {
+            None
+        });
+        let panel_enabled = paused.is_none();
         let previous_tool = draft.tool;
-        // Keep two tool rows even with a redundant dimension shown at 768 pt.
-        ui.horizontal(|ui| {
-            ui.heading("Sketch drawing");
-            ui.add_enabled_ui(panel_enabled, |ui| {
-                ui.selectable_value(&mut draft.tool, Tool::Select, Tool::Select.label());
-            });
-            if ui
-                .add_enabled(
-                    panel_enabled,
-                    egui::Button::selectable(draft.tool == Tool::Project, Tool::Project.label()),
-                )
-                .on_hover_text("Use an edge or vertex of the model in this sketch.")
-                .clicked()
-            {
-                draft.tool = Tool::Project;
+        use strip::Action;
+        let action = strip.as_deref_mut().and_then(|row| {
+            strip::commands(row, draft, !self.hide_icons, self.patterns.open, paused)
+        });
+        match action {
+            Some(Action::Pick(tool)) => draft.tool = tool,
+            Some(Action::Patterns) => {
+                draft.tool = Tool::Select;
+                self.patterns.open = !self.patterns.open;
             }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(&draft.name);
-            ui.add_enabled_ui(panel_enabled, |ui| {
-                for tool in [Tool::Slot, Tool::Polygon] {
-                    ui.selectable_value(&mut draft.tool, tool, tool.label());
-                }
-                if ui
-                    .selectable_label(!self.hide_icons, "Icons")
-                    .on_hover_text("Show rule icons. Conflicts and redundant rules stay visible.")
-                    .clicked()
-                {
-                    self.hide_icons = !self.hide_icons;
-                    self.labels.clear();
-                    self.hovered = None;
-                }
-            });
-        });
+            Some(Action::Icons) => {
+                self.hide_icons = !self.hide_icons;
+                self.labels.clear();
+                self.hovered = None;
+            }
+            _ => {}
+        }
+        ui.heading("Sketch drawing");
+        ui.label(&draft.name);
         let mut ready = false;
         ui.add_enabled_ui(panel_enabled, |ui| {
             if draft.original.is_none() {
@@ -482,42 +532,9 @@ impl Editor {
             } else {
                 ui.label(format!("Plane: {}", draft.planes[draft.plane].name));
             }
-            ui.horizontal_wrapped(|ui| {
-                // Keep the tool rows and the selected rule's details visible at 768 pt.
-                ui.style_mut().override_font_id = Some(egui::FontId::proportional(12.));
-                ui.spacing_mut().item_spacing.x = 2.;
-                ui.spacing_mut().button_padding.x = 1.;
-                for tool in [
-                    Tool::Line,
-                    Tool::Circle,
-                    Tool::Rectangle,
-                    Tool::Spline,
-                    Tool::ThreePointArc,
-                    Tool::CenterArc,
-                    Tool::Point,
-                    Tool::Trim,
-                    Tool::Extend,
-                    Tool::Offset,
-                    Tool::Fillet,
-                    Tool::Chamfer,
-                    Tool::Mirror,
-                ] {
-                    if tool != Tool::Mirror && tool.curve_tool() && draft.selected_spline() {
-                        ui.add_enabled(false, egui::Button::selectable(false, tool.label()))
-                            .on_disabled_hover_text(format!(
-                                "{} cannot use a spline. Clear the selection to edit other curves.",
-                                tool.label()
-                            ));
-                        continue;
-                    }
-                    if tool == Tool::Offset && !ferritecad_eval::solver_available() {
-                        ui.add_enabled(false, egui::Button::selectable(false, tool.label()))
-                            .on_disabled_hover_text("Offset needs a sketch solver.");
-                        continue;
-                    }
-                    ui.selectable_value(&mut draft.tool, tool, tool.label());
-                }
-            });
+            if draft.tool != Tool::Select {
+                self.patterns.open = false;
+            }
             if draft.tool != previous_tool {
                 self.links.interrupt();
                 self.hovered = None;
@@ -576,6 +593,10 @@ impl Editor {
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);
                 draft.pending.is_some()
+            } else if draft.tool == Tool::Select && self.patterns.open {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                self.patterns.panel(ui, draft)
             } else if draft.tool == Tool::Mirror {
                 self.rectangle_fields = None;
                 self.value_field = None;
@@ -595,6 +616,21 @@ impl Editor {
                 self.rectangle_fields = None;
                 if let Some(prompt) = draft.prompt() {
                     ui.label(prompt);
+                }
+                if draft.tool == Tool::Select
+                    && let Some(mark) = self.repair.locate(&draft.state.curves)
+                    && repairs::link(ui, mark, draft.units)
+                {
+                    self.zoom_repair = Some(mark);
+                }
+                if let Some(Action::Rule(button)) = action
+                    && let Ok(rule) = button.rule(
+                        &draft.state.curves,
+                        &draft.state.selected,
+                        ferritecad_eval::solver_available(),
+                    )
+                {
+                    draft.add_rule(rule, button);
                 }
                 constraint_panel::controls(ui, draft, &mut self.value_field);
                 false
@@ -626,94 +662,30 @@ impl Editor {
                 } else {
                     ui.checkbox(&mut draft.construction, "Construction");
                 }
-                if ui.button("Look at sketch").clicked() {
-                    self.look = true;
-                }
             });
-            ui.horizontal_wrapped(|ui| {
-                // Keep Undo and Redo in place when a spline point is deselected.
-                let spline = draft.state.curves.iter().any(|c| {
-                    matches!(
-                        c.geometry,
-                        ferritecad_document::SketchGeometry::Spline { .. }
-                    )
-                });
-                let button = |text, width| {
-                    let b = egui::Button::new(text);
-                    if spline {
-                        b.min_size(egui::vec2(width, 0.))
+            match action {
+                Some(Action::Look) => self.look = true,
+                Some(Action::Convert) if draft.spline_insert_label().is_some() => {
+                    draft.edit_spline_point(true)
+                }
+                Some(edit @ (Action::Delete | Action::Convert | Action::Undo | Action::Redo)) => {
+                    self.offset_tool.reset();
+                    self.corners.first = None;
+                    self.mirror = Default::default();
+                    if edit == Action::Convert {
+                        draft.toggle();
                     } else {
-                        b
+                        self.links.interrupt();
+                        if edit == Action::Delete {
+                            draft.delete();
+                        } else {
+                            self.status.clear();
+                            draft.history(edit == Action::Undo);
+                        }
                     }
-                };
-                let label = if draft.selected_spline_point().is_some() {
-                    "Delete point"
-                } else {
-                    "Delete"
-                };
-                if ui
-                    .add_enabled(!draft.state.selected.is_empty(), button(label, 82.))
-                    .clicked()
-                {
-                    self.offset_tool.reset();
-                    self.corners.first = None;
-                    self.mirror = Default::default();
-                    self.links.interrupt();
-                    draft.delete();
                 }
-                if let Some(label) = draft.spline_insert_label() {
-                    if ui
-                        .add(button(label, 88.))
-                        .on_hover_text(
-                            "Insert a point halfway through the span, then drag it into place.",
-                        )
-                        .clicked()
-                    {
-                        draft.edit_spline_point(true);
-                    }
-                } else if draft.tool != Tool::Project
-                    && ui
-                        .add_enabled(
-                            draft.state.selected.iter().any(|s| s.whole().is_some()),
-                            button("Construction", 88.),
-                        )
-                        .clicked()
-                {
-                    self.offset_tool.reset();
-                    self.corners.first = None;
-                    self.mirror = Default::default();
-                    draft.toggle();
-                }
-                if ui
-                    .add_enabled(
-                        !draft.undo.is_empty() || matches!(draft.pending, Some(Pending::Spline(_))),
-                        egui::Button::new("Undo"),
-                    )
-                    .clicked()
-                {
-                    self.offset_tool.reset();
-                    self.corners.first = None;
-                    self.mirror = Default::default();
-                    self.status.clear();
-                    self.links.interrupt();
-                    draft.history(true);
-                }
-                if ui
-                    .add_enabled(
-                        !draft.redo.is_empty()
-                            && !matches!(draft.pending, Some(Pending::Spline(_))),
-                        egui::Button::new("Redo"),
-                    )
-                    .clicked()
-                {
-                    self.offset_tool.reset();
-                    self.corners.first = None;
-                    self.mirror = Default::default();
-                    self.status.clear();
-                    self.links.interrupt();
-                    draft.history(false);
-                }
-            });
+                _ => {}
+            }
             // Raw keyboard events reach a disabled egui panel.
             if panel_enabled && !ui.ctx().egui_wants_keyboard_input() {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -783,32 +755,30 @@ impl Editor {
             }
             ready = !lost && !placing && !self.links.replacing();
         });
-        ui.add_enabled_ui(!running && self.gesture.is_none(), |ui| {
+        let incomplete = if !self.can_apply {
+            Some("Finish the current operation before applying this sketch.")
+        } else if waiting || !ready || matches!(draft.pending, Some(Pending::Arc { .. })) {
+            Some("Finish placing geometry and resolve any lost projections.")
+        } else if draft.original.is_none() && draft.distance().is_err() {
+            Some("Enter a valid plane offset.")
+        } else {
+            None
+        };
+        if let Some(row) = strip {
+            let (submit, discard) = strip::completion(row, draft.busy(), blocked, incomplete);
+            if submit && draft.busy() {
+                draft.interrupt();
+            } else {
+                finish = submit;
+            }
+            cancel = discard;
+        }
+        if draft.busy() {
             ui.horizontal(|ui| {
-                if draft.busy() {
-                    if ui.button("Stop").clicked() {
-                        draft.interrupt();
-                    }
-                } else {
-                    finish = ui
-                        .add_enabled(
-                            self.can_apply
-                                && !draft.busy()
-                                && !waiting
-                                && ready
-                                && (draft.original.is_some() || draft.distance().is_ok())
-                                && !matches!(draft.pending, Some(Pending::Arc { .. })),
-                            egui::Button::new("Finish"),
-                        )
-                        .clicked();
-                }
-                cancel = ui.button("Cancel").clicked();
-                if draft.busy() {
-                    ui.spinner();
-                    ui.label("Solving sketch…");
-                }
+                ui.spinner();
+                ui.label("Solving sketch…");
             });
-        });
+        }
         if waiting {
             ui.label("Reading model geometry…");
             if !self.links.recovering
@@ -830,10 +800,10 @@ impl Editor {
             if let Some(message) = draft.other_message()
                 && (!linked || !message.is_empty())
             {
-                ui.label(crate::quantity::refusal(message, draft.units));
+                ui.label(message);
             }
             if !linked || !self.status.is_empty() {
-                ui.label(crate::quantity::refusal(&self.status, draft.units));
+                ui.label(&self.status);
             }
         }
         if !linked || !outcome.text.is_empty() || outcome.details.is_some() {

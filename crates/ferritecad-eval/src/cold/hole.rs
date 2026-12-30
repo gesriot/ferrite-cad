@@ -70,6 +70,7 @@ pub(super) fn resolve(
     }
     Ok((
         HoleRequest {
+            pattern: None,
             plane,
             centres,
             target: state.shapes[&hole.previous],
@@ -80,12 +81,9 @@ pub(super) fn resolve(
     ))
 }
 
-pub(super) fn cut(
-    id: ObjectId,
+pub(super) fn profile(
     hole: &Hole,
     request: &mut HoleRequest,
-    state: &mut RebuildResult,
-    context: &OperationContext,
     kernel: &mut (impl GeometryKernel + ?Sized),
 ) -> Result<()> {
     let r = hole.diameter.value() / 2.;
@@ -129,13 +127,24 @@ pub(super) fn cut(
     } else {
         path.push((S::Bottom, 0., depth));
     }
+    Ok(())
+}
+
+pub(super) fn cut(
+    id: ObjectId,
+    hole: &Hole,
+    request: &mut HoleRequest,
+    state: &mut RebuildResult,
+    context: &OperationContext,
+    kernel: &mut (impl GeometryKernel + ?Sized),
+) -> Result<()> {
     let shape = kernel
         .hole(request, context)
         .map_err(|error| {
             if error.kind() == ErrorKind::Kernel {
                 CadError::Context {
                     kind: ErrorKind::Kernel,
-                    message: format!("Hole {id}: {error}"),
+                    message: format!("Hole {id}: {error}").into(),
                     source: Box::new(error),
                 }
             } else {

@@ -24,7 +24,8 @@ pub(crate) fn live_scene(
     let loaded = snapshot(path);
     let picture = std::sync::Arc::new(loaded.snapshot);
     crate::LiveScene {
-        edit_source: Some(crate::sketch_facts::read(path).expect("facts")),
+        // Preserve the accepted body counts and geometry labels used by the window.
+        edit_source: loaded.edit_source.map(Into::into),
         document: Some(path.to_owned()),
         prepared: renderer.prepare(picture.clone()).expect("upload"),
         catalogue: loaded.catalogue,
@@ -265,4 +266,163 @@ fn four_picks_remove_the_second_during_preview_and_apply_the_visible_list() {
     let b = snapshot(&peer).snapshot;
     assert_eq!(a.meshes()[0].vertices(), b.meshes()[0].vertices());
     assert_eq!(a.meshes()[0].indices(), b.meshes()[0].indices());
+}
+
+#[test]
+fn clear_forms_19_three_rows_find_their_own_rounded_faces_in_both_directions() {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return;
+    }
+    let Some(mut renderer) = crate::feature_input::tests::renderer() else {
+        return;
+    };
+    let root = tempfile::tempdir().expect("directory");
+    let path = root.path().join("plate.fcad");
+    ferritecad_fixtures::write_plate(&path).expect("plate");
+    let mut sessions = crate::cuts::tests::add_session::opened(&path);
+    let mut scene = live_scene(&mut renderer, &path);
+    let reading = scene.edit_source.as_ref().expect("model");
+    let mut editor = crate::sketch::Editor::default();
+    assert!(
+        editor
+            .fillets
+            .begin(&path, reading, reading.fillet_bodies[0].body)
+    );
+    crate::edge_selection::update(
+        &mut editor,
+        &scene,
+        &sessions,
+        true,
+        false,
+        [false; 2],
+        [true; 2],
+    );
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        frame(&ctx, &mut editor.fillets, false);
+    }
+    let mut inputs = Vec::new();
+    for (i, xy) in [[0., 0.], [60., 0.], [60., 40.]].into_iter().enumerate() {
+        let corner = crate::feature_tests::fixture_corner(reading, xy);
+        inputs.push(corner.reference.meaning);
+        editor.picker().expect("picker").receive(
+            crate::edge_selection::Kind::Edge,
+            Ok(crate::feature_facts::PickedEdge {
+                reference: corner.reference,
+                description: String::new(),
+            }),
+        );
+        frame(&ctx, &mut editor.fillets, false);
+        if i == 1 {
+            radius(&ctx, &mut editor.fillets, "100");
+            let (id, reply) =
+                crate::sessions::preview::tests::receive(&mut sessions, preview(&ctx, &mut editor));
+            assert!(sessions.finish_preview(id, reply, |_| Ok(())).is_none());
+            radius(&ctx, &mut editor.fillets, "5");
+        }
+    }
+    let (_id, reply) =
+        crate::sessions::preview::tests::receive(&mut sessions, preview(&ctx, &mut editor));
+    let trial = reply.as_ref().expect("preview").scene().expect("geometry");
+    let feature = editor.fillets.feature().expect("fillet");
+    let picker = editor.picker().expect("picker");
+    picker.bind_rounds(feature, Some(trial));
+    let snap = &trial.snapshot;
+    let prepared = renderer
+        .prepare(std::sync::Arc::new(snap.clone()))
+        .expect("upload trial");
+    let mut camera = Camera::new();
+    camera.resize(480, 480);
+    camera.frame(snap.bounds().expect("part")).expect("camera");
+    camera.look_from(StandardView::Isometric);
+    let image = renderer
+        .render(
+            &prepared,
+            &camera,
+            Marked::Nothing,
+            Hovered::Nothing,
+            &Visibility::new(snap),
+        )
+        .expect("trial pixels");
+    for (i, meaning) in inputs.iter().enumerate() {
+        let xy = [[0., 0.], [60., 0.], [60., 40.]][i];
+        let (edge, face) = editor
+            .picker()
+            .expect("picker")
+            .round_for_test(*meaning)
+            .expect("visible round");
+        let (lo, hi) = snap.bounds_of_face(face).expect("patch");
+        for axis in 0..2 {
+            assert!(
+                lo[axis] <= xy[axis] + 0.01 && hi[axis] >= xy[axis] - 0.01,
+                "mark on a different corner"
+            );
+        }
+        let name = trial.faces.of(face, snap);
+        assert_eq!(
+            name[0].digest,
+            ferritecad_scene::fillet_face_digest(feature, meaning.digest)
+        );
+        let input = scene.prepared.snapshot();
+        assert_eq!(scene.edges.of(edge, input)[0].digest, meaning.digest);
+        let hit = (0..image.height())
+            .flat_map(|y| (0..image.width()).map(move |x| (x, y)))
+            .map(|(x, y)| image.hit_at(x, y))
+            .find(|hit| hit.face() == face)
+            .expect("round on screen");
+        let hover = editor.picker().expect("picker").round_input(snap, hit);
+        assert_eq!(hover, Some(Hovered::Edge(edge)));
+        let row = format!("{}. ", i + 1);
+        let out = frame(&ctx, &mut editor.fillets, false);
+        assert!(!painted(&out, "– missing"));
+        let at = crate::fillets::tests::find(&out, &row).expect("numbered row");
+        crate::fillets::tests::run(
+            &ctx,
+            &mut editor.fillets,
+            vec![egui::Event::PointerMoved(at)],
+            false,
+        );
+        assert_eq!(
+            editor.picker().expect("picker").highlighted(),
+            Some(Marked::Edge(edge))
+        );
+        scene.hovered = hover.expect("preview hover");
+        crate::edge_selection::update(
+            &mut editor,
+            &scene,
+            &sessions,
+            true,
+            false,
+            [false; 2],
+            [true; 2],
+        );
+        editor
+            .picker()
+            .expect("picker")
+            .bind_rounds(feature, Some(trial));
+        crate::fillets::tests::run(
+            &ctx,
+            &mut editor.fillets,
+            vec![egui::Event::PointerGone],
+            false,
+        );
+        assert_eq!(
+            editor.picker().expect("picker").highlighted(),
+            Some(Marked::Edge(edge))
+        );
+        scene.hovered = Hovered::Nothing;
+        crate::edge_selection::update(
+            &mut editor,
+            &scene,
+            &sessions,
+            true,
+            false,
+            [false; 2],
+            [true; 2],
+        );
+        editor
+            .picker()
+            .expect("picker")
+            .bind_rounds(feature, Some(trial));
+    }
 }

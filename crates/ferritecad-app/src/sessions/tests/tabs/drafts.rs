@@ -313,8 +313,8 @@ fn the_canvas_zoom_and_pan_follow_their_tab_and_a_held_pan_holds_the_window() {
     enter(&mut w);
     assert_eq!(
         *w.input.camera(),
-        a_view,
-        "opening a form preserves the current view"
+        fitted,
+        "a drawing without a solid arrives in full view, whatever the other tab shows"
     );
     navigate(&mut w, -3., 378., 309.);
     let b_view = *w.input.camera();

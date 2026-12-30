@@ -142,8 +142,8 @@ impl Draft {
         self.edit_later(move |copy| match copy.solve(&stored) {
             Ok(result) => copy.state.report = result.map(|(_, report)| report),
             Err(error) => {
-                copy.state.conflict = super::issues::Diagnosis::from_error(&error);
-                copy.message = error.to_string();
+                copy.message = copy.units.error(&error);
+                copy.state.conflict = super::issues::Diagnosis::from_error(&error, &copy.message);
             }
         });
     }

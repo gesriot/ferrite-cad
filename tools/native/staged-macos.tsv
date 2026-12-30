@@ -32,6 +32,7 @@
 ferritecad	FerriteCAD.app/Contents/MacOS/ferritecad
 ferritecad-viewer	FerriteCAD.app/Contents/Info.plist
 ferritecad-viewer	FerriteCAD.app/Contents/MacOS/ferritecad-viewer
+ferritecad-viewer	FerriteCAD.app/Contents/Resources/FerriteCAD.icns
 ferritecad-viewer	FerriteCAD.app/Contents/_CodeSignature/CodeResources
 occt	licenses/occt/LICENSE_LGPL_21.txt
 occt	licenses/occt/OCCT_LGPL_EXCEPTION.txt

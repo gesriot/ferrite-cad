@@ -25,7 +25,7 @@ fn refused(path: &Path, w: &mut Window, ui: &mut Ui, button: &str) -> Result<()>
 }
 
 #[test]
-fn native_fillet_source_reaches_the_same_refusal_as_cli() -> Result<()> {
+fn native_fillet_source_is_refused_before_apply() -> Result<()> {
     if !native() {
         return Ok(());
     }
@@ -66,8 +66,24 @@ fn native_fillet_source_reaches_the_same_refusal_as_cli() -> Result<()> {
             .unbuilt_features,
         0
     );
+    add_source(&mut w, &mut ui, id(6));
     add_source(&mut w, &mut ui, id(7));
-    refused(&path, &mut w, &mut ui, "Apply")
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("need result edges"))
+    );
+    assert_eq!(
+        w.creates
+            .sketch
+            .patterns
+            .form
+            .as_ref()
+            .expect("form")
+            .source(),
+        hole()
+    );
+    Ok(())
 }
 
 #[test]
@@ -107,7 +123,8 @@ fn native_copies_outside_the_plate_keep_the_cli_instance_indices() -> Result<()>
 }
 
 #[test]
-fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Result<()> {
+fn native_model_selection_checks_sources_and_preserves_the_list_while_copying_the_body()
+-> Result<()> {
     if !native() {
         return Ok(());
     }
@@ -118,15 +135,20 @@ fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Resu
     w.tabs.model_navigation(w.sessions.tab()).selected = None;
     ui.press(&mut w, "Add selected feature", true);
     assert!(text(&ui.settle(&mut w)).contains(&"select a feature in Model first".into()));
-    ui.press(&mut w, "Extrude", false);
+    ui.press(&mut w, "Extrude", true);
     assert_eq!(
         w.tabs.model_navigation(w.sessions.tab()).selected,
         Some((id(3), Some(id(2)), None))
     );
     ui.press(&mut w, "Add selected feature", true);
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s.contains("cannot use NewBody"))
+    );
+    add_source(&mut w, &mut ui, id(6));
     ui.press(&mut w, "Add selected feature", true);
     assert!(text(&ui.settle(&mut w)).contains(&"this feature is already a source".into()));
-    add_source(&mut w, &mut ui, id(6));
     let draft = |w: &Window| {
         w.creates
             .sketch
@@ -137,7 +159,7 @@ fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Resu
             .source()
     };
     let ordered = PatternSource::Features {
-        features: vec![id(3), id(6)],
+        features: vec![id(6)],
     };
     assert_eq!(draft(&w), ordered);
     assert!(text(&ui.settle(&mut w)).contains(&"Cut".into()));
@@ -148,7 +170,7 @@ fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Resu
     ui.press(&mut w, "Whole body", true);
     assert_eq!(draft(&w), ordered);
     ui.press(&mut w, "Remove feature", false);
-    assert_eq!(draft(&w), hole());
+    assert_eq!(draft(&w), PatternSource::Features { features: vec![] });
     Ok(())
 }
 
@@ -281,9 +303,14 @@ fn native_long_source_list_keeps_the_actions_visible_at_768_points() -> Result<(
     doc.close()?;
     let (mut w, mut ui) = open_form(&path, id(2), ModelEdit::Pattern);
     ui.press(&mut w, "Circular", true);
-    for n in 20..60 {
-        add_source(&mut w, &mut ui, id(n));
-    }
+    // Populate the draft directly to stress scrolling independently of eligibility.
+    w.creates
+        .sketch
+        .patterns
+        .form
+        .as_mut()
+        .expect("draft")
+        .features = (20..60).map(id).collect();
     let form = w.creates.sketch.patterns.form.as_ref().expect("draft");
     assert_eq!(form.features, (20..60).map(id).collect::<Vec<_>>());
     let frame = ui.settle(&mut w);

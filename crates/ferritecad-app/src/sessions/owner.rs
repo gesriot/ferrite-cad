@@ -89,6 +89,12 @@ pub(crate) struct OpenTab {
     pub(super) owner: Option<Owner>,
 }
 
+impl OpenTab {
+    pub(crate) fn number_untitled(&mut self, number: u64) {
+        self.session.number_untitled(number);
+    }
+}
+
 impl std::ops::Deref for OpenTab {
     type Target = DocumentSession;
 

@@ -8,6 +8,8 @@ use ferritecad_scene::EntityMeaning;
 use ferritecad_types::ObjectId;
 use ferritecad_viewport::{Hovered, Marked, PickId, RenderSnapshot};
 use std::collections::BTreeMap;
+pub(crate) mod chains;
+mod details;
 mod history;
 pub(crate) mod paint;
 pub(crate) use history::History;
@@ -93,10 +95,19 @@ pub(crate) fn update(
         &scene.catalogue,
         scene.hovered.definition(scene.prepared.snapshot()),
     );
-    if let Some(picker) = editor.picker()
-        && picker.blocked.is_none()
-    {
-        picker.bind(scene, sessions.export_source().map(|s| s.version()));
+    let fillet = editor.fillets.feature();
+    let whole = editor.preview.whole;
+    if let Some(picker) = editor.picker() {
+        picker.view_only = whole;
+        if whole {
+            picker.pending.clear();
+            picker.pointer = Hovered::Nothing;
+        } else if picker.blocked.is_none() {
+            picker.bind(scene, sessions.export_source().map(|s| s.version()));
+            if let Some(feature) = fillet {
+                picker.bind_rounds(feature, sessions.displayed_trial());
+            }
+        }
     }
     editor.fillets.set_session(can_begin, apply[0]);
     editor.chamfers.set_session(can_begin, apply[1]);
@@ -121,6 +132,7 @@ impl crate::sketch::Editor {
     pub(crate) fn input_picker(&mut self) -> Option<&mut Picker> {
         self.fillets
             .picker()
+            .or_else(|| self.boss.picker())
             .or_else(|| self.shells.picker())
             .or_else(|| self.patterns.input_picker())
     }
@@ -129,6 +141,8 @@ impl crate::sketch::Editor {
         self.fillets
             .picker()
             .or_else(|| self.chamfers.picker())
+            .or_else(|| self.boss.picker())
+            .or_else(|| self.step.picker())
             .or_else(|| self.shells.picker())
             .or_else(|| self.patterns.picker())
     }
@@ -147,19 +161,130 @@ pub(crate) struct Picker {
     primary: Kind,
     pub(crate) vertex: bool,
     picture: Option<PickId>,
+    suggestions: Option<Vec<Vec<ReferenceMeaning>>>,
     outlines: BTreeMap<u32, Vec<[u32; 2]>>,
     names: BTreeMap<ReferenceMeaning, Marked>,
     choices: [Vec<ReferenceMeaning>; 3],
     cursor: [usize; 3],
     /// Clicks since the last drawn frame, in order. A slow frame can bring several.
     pending: Vec<(Kind, Choice)>,
+    groups: Vec<(chains::Batch, Option<Marked>)>,
     pointer: Hovered,
     hot: Option<Marked>,
     marks: Vec<Marked>,
     stale: bool,
+    view_only: bool,
+    rounds: Option<Rounds>,
+}
+
+/// Only names cross the boundary between the picker and a preview.
+/// The two pictures have independent, transient pick IDs.
+#[derive(Clone, Debug)]
+struct Rounds {
+    picture: Option<PickId>,
+    faces: Vec<(
+        ferritecad_viewport::EdgePickId,
+        ferritecad_viewport::FacePickId,
+    )>,
 }
 
 impl Picker {
+    pub(crate) fn bind_rounds(
+        &mut self,
+        feature: ObjectId,
+        trial: Option<&ferritecad_scene::LoadedScene>,
+    ) {
+        let Some(trial) = trial else {
+            self.rounds = None;
+            return;
+        };
+        let snapshot = &trial.snapshot;
+        let picture = snapshot.pick_of(0);
+        if self.rounds.as_ref().is_some_and(|r| r.picture == picture) {
+            return;
+        }
+        let mut faces = Vec::new();
+        if let Some(index) = trial.catalogue.iter().position(
+            |row| matches!(row.item, ferritecad_scene::SceneItem::Body(id) if id == self.body),
+        ) {
+            let inputs: BTreeMap<_, _> = self
+                .names
+                .iter()
+                .filter_map(|(meaning, mark)| {
+                    let Marked::Edge(edge) = mark else {
+                        return None;
+                    };
+                    Some((
+                        ferritecad_scene::fillet_face_digest(feature, meaning.digest),
+                        *edge,
+                    ))
+                })
+                .collect();
+            for ordinal in 0..snapshot.meshes()[index].face_count() {
+                if let Some(face) = snapshot.face_of(index, ordinal)
+                    && let [name] = trial.faces.of(face, snapshot)
+                    && let Some(&edge) = inputs.get(&name.digest)
+                {
+                    faces.push((edge, face));
+                }
+            }
+        }
+        self.rounds = Some(Rounds { picture, faces });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn highlighted(&self) -> Option<Marked> {
+        self.hot
+    }
+
+    #[cfg(test)]
+    pub(crate) fn round_for_test(
+        &self,
+        meaning: ReferenceMeaning,
+    ) -> Option<(
+        ferritecad_viewport::EdgePickId,
+        ferritecad_viewport::FacePickId,
+    )> {
+        let mark = self.names.get(&meaning)?;
+        self.rounds
+            .as_ref()?
+            .faces
+            .iter()
+            .copied()
+            .find(|(edge, _)| *mark == Marked::Edge(*edge))
+    }
+
+    pub(crate) fn round_input(
+        &self,
+        snapshot: &RenderSnapshot,
+        hit: crate::Hit,
+    ) -> Option<Hovered> {
+        let rounds = self
+            .rounds
+            .as_ref()
+            .filter(|r| !self.view_only && r.picture == snapshot.pick_of(0))?;
+        let mut adjacent = None;
+        for &(edge, face) in &rounds.faces {
+            if hit.face() == face {
+                return Some(Hovered::Edge(edge));
+            }
+            if snapshot.edge_bounds_face(hit.edge(), face) {
+                adjacent = Some(Hovered::Edge(edge));
+            }
+        }
+        adjacent
+    }
+
+    pub(crate) fn body(&self) -> ObjectId {
+        self.body
+    }
+
+    pub(crate) fn mark(&mut self, meaning: ReferenceMeaning) {
+        if let Some(mark) = self.names.get(&meaning) {
+            self.marks.push(*mark);
+        }
+    }
+
     pub(crate) fn new(version: DocumentVersion, body: ObjectId, primary: Kind) -> Self {
         Self {
             version,
@@ -169,16 +294,25 @@ impl Picker {
             blocked: None,
             vertex: false,
             picture: None,
+            suggestions: None,
             outlines: Default::default(),
             names: Default::default(),
             choices: Default::default(),
             cursor: [0; 3],
             pending: Vec::new(),
+            groups: Vec::new(),
             pointer: Hovered::Nothing,
             hot: None,
             marks: Vec::new(),
             stale: false,
+            view_only: false,
+            rounds: None,
         }
+    }
+
+    pub(crate) fn suggest_details(mut self, enabled: bool) -> Self {
+        self.suggestions = enabled.then(Vec::new);
+        self
     }
 
     pub(crate) fn editing(
@@ -192,6 +326,9 @@ impl Picker {
 
     pub(crate) fn block(&mut self, reason: String) {
         self.blocked = Some(reason);
+        if let Some(groups) = &mut self.suggestions {
+            groups.clear();
+        }
         self.names.clear();
         self.choices.iter_mut().for_each(Vec::clear);
         self.outlines.clear();
@@ -200,6 +337,9 @@ impl Picker {
     }
 
     pub(crate) fn status(&self, ui: &mut egui::Ui) {
+        if self.view_only {
+            return;
+        }
         if let Some(target) = self.target {
             ui.small(target.hint());
         }
@@ -219,8 +359,12 @@ impl Picker {
             || scene.edit_source.as_ref().map(|s| s.version) != current;
         let picture = snapshot.pick_of(0);
         if self.stale || self.picture != picture {
+            self.rounds = None;
             if !self.pending.is_empty() {
                 self.pending = vec![(self.primary, Err(Self::STALE.into()))];
+            }
+            if let Some(groups) = &mut self.suggestions {
+                groups.clear();
             }
             self.names.clear();
             self.outlines.clear();
@@ -240,19 +384,7 @@ impl Picker {
                 continue;
             };
             if self.primary == Kind::Face {
-                // Boundary pairs already belong to one face in the packed mesh.
-                for pair in mesh.line_indices().as_chunks::<2>().0 {
-                    let face = mesh.faces_of_vertices()[pair[0] as usize];
-                    self.outlines
-                        .entry(face)
-                        .or_default()
-                        .push([pair[0], pair[1]]);
-                }
-                for i in 0..mesh.face_count() {
-                    if let Some(id) = snapshot.face_of(definition, i) {
-                        self.index(Kind::Face, Marked::Face(id), scene.faces.of(id, snapshot));
-                    }
-                }
+                self.index_faces(snapshot, definition, &scene.faces);
             } else {
                 for i in 0..mesh.edge_count().unwrap_or_default() {
                     if let Some(id) = snapshot.edge_of(definition, i) {
@@ -272,6 +404,45 @@ impl Picker {
         }
     }
 
+    pub(crate) fn index_faces(
+        &mut self,
+        snapshot: &RenderSnapshot,
+        definition: usize,
+        faces: &ferritecad_scene::FaceNames,
+    ) {
+        let mesh = &snapshot.meshes()[definition];
+        // Boundary pairs already belong to one face in the packed mesh.
+        for pair in mesh.line_indices().as_chunks::<2>().0 {
+            let face = mesh.faces_of_vertices()[pair[0] as usize];
+            self.outlines
+                .entry(face)
+                .or_default()
+                .push([pair[0], pair[1]]);
+        }
+        if let Some(groups) = &mut self.suggestions {
+            for group in details::groups(mesh) {
+                let names: Option<Vec<_>> = group
+                    .into_iter()
+                    .map(|i| {
+                        let id = snapshot.face_of(definition, i)?;
+                        Kind::Face
+                            .unique(faces.of(id, snapshot))
+                            .ok()
+                            .map(|name| Kind::Face.meaning(name))
+                    })
+                    .collect();
+                if let Some(names) = names {
+                    groups.push(names);
+                }
+            }
+        }
+        for i in 0..mesh.face_count() {
+            if let Some(id) = snapshot.face_of(definition, i) {
+                self.index(Kind::Face, Marked::Face(id), faces.of(id, snapshot));
+            }
+        }
+    }
+
     fn index(&mut self, kind: Kind, mark: Marked, names: &[EntityMeaning]) {
         if let [name] = names {
             let key = kind.meaning(name);
@@ -282,6 +453,38 @@ impl Picker {
 
     const STALE: &'static str = "The document changed. Reopen this form to pick geometry.";
 
+    pub(crate) fn owns(
+        &self,
+        hit: Hovered,
+        scene: &crate::LiveScene<crate::PreparedSnapshot>,
+    ) -> bool {
+        let snapshot = scene.prepared.snapshot();
+        let (kind, names, mark) = match hit {
+            Hovered::Edge(id) => (Kind::Edge, scene.edges.of(id, snapshot), Marked::Edge(id)),
+            Hovered::Face(id) => (Kind::Face, scene.faces.of(id, snapshot), Marked::Face(id)),
+            Hovered::Vertex(id) => (
+                Kind::Vertex,
+                scene.vertices.of(id, snapshot),
+                Marked::Vertex(id),
+            ),
+            _ => return false,
+        };
+        matches!(names,[name] if self.names.get(&kind.meaning(name)) == Some(&mark))
+    }
+
+    pub(crate) fn mismatch(&self, hit: Hovered) -> Option<&'static str> {
+        match (self.primary, hit) {
+            (Kind::Face, Hovered::Face(_))
+            | (Kind::Edge, Hovered::Edge(_))
+            | (Kind::Vertex, Hovered::Vertex(_)) => None,
+            (_, Hovered::Vertex(_)) if self.vertex => None,
+            (Kind::Edge, _) if self.vertex => Some("Click an edge or its start vertex."),
+            (Kind::Edge, _) => Some("Click edges on this body."),
+            (Kind::Face, _) => Some("Click faces on this body."),
+            (Kind::Vertex, _) => Some("Click a start vertex."),
+        }
+    }
+
     /// Called only for a completed primary click, never by hover or redraw.
     pub(crate) fn click(
         &mut self,
@@ -291,7 +494,7 @@ impl Picker {
     ) {
         let snapshot = scene.prepared.snapshot();
         let shown = scene.edit_source.as_ref().map(|s| s.version);
-        if self.blocked.is_some() {
+        if self.view_only || self.blocked.is_some() {
             return;
         }
         let mut kind = self.primary;
@@ -340,7 +543,7 @@ impl Picker {
 
     /// Tab focuses this hint. Browse the accepted names with the arrows.
     pub(crate) fn input(&mut self, ui: &mut egui::Ui, kind: Kind) -> Vec<Choice> {
-        if self.blocked.is_some() {
+        if self.view_only || self.blocked.is_some() {
             return Vec::new();
         }
         use egui::{Key, Modifiers};
@@ -408,8 +611,114 @@ impl Picker {
             .collect()
     }
 
+    #[cfg(test)]
+    pub(crate) fn highlight(&self) -> Option<Marked> {
+        self.hot
+    }
+
+    pub(crate) fn face(&self, face: ReferenceMeaning) -> Option<ferritecad_viewport::FacePickId> {
+        if self.stale || self.blocked.is_some() {
+            return None;
+        }
+        match self.names.get(&face)? {
+            Marked::Face(id) => Some(*id),
+            _ => None,
+        }
+    }
+
+    // Only highlight a unique, complete geometry label in this input picture.
+    // The part name alone can refer to several different faces.
+    pub(crate) fn obstruction(&mut self, labels: &Labels, message: &str) {
+        let Some((_, tail)) = message.split_once("cannot move past ") else {
+            return;
+        };
+        let mut matches = self.names.iter().filter_map(|(key, mark)| {
+            let name = labels.0.geometry(key.producer, key.kind, key.digest)?;
+            tail.strip_prefix(name)?.starts_with(':').then_some(*mark)
+        });
+        if let Some(one) = matches.next()
+            && matches.next().is_none()
+        {
+            self.hot = Some(one);
+        }
+    }
+
+    pub(crate) fn direct(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &mut Vec<PickedEntity>,
+        refusal: &mut Option<String>,
+        labels: &Labels,
+        page: &mut usize,
+    ) -> bool {
+        let mut changed = consume(ui, Kind::Face, entries, self, refusal);
+        if changed {
+            *page = entries.len().saturating_sub(1)
+        }
+        let picked = |key: &ReferenceMeaning| entries.iter().any(|e| e.reference.meaning == *key);
+        let suggestion = self
+            .suggestions
+            .iter()
+            .flatten()
+            .find(|g| g.iter().any(picked) && !g.iter().all(picked));
+        if let Some(group) = suggestion {
+            let suggest = ui.button(format!("Select group ({} faces)", group.len()));
+            if suggest.hovered() || suggest.has_focus() {
+                self.marks
+                    .extend(group.iter().filter_map(|m| self.names.get(m).copied()));
+            }
+            if suggest.clicked() {
+                for &meaning in group {
+                    if !entries.iter().any(|e| e.reference.meaning == meaning) {
+                        entries.push(PickedEntity {
+                            reference: EntityReference::new(meaning),
+                            description: String::new(),
+                        });
+                    }
+                }
+                changed = true;
+            }
+        }
+        if entries.is_empty() {
+            return changed;
+        }
+        *page = (*page).min(entries.len() - 1);
+        let mut remove = false;
+        ui.horizontal(|ui| {
+            if entries.len() > 1 {
+                if ui.button("‹").clicked() {
+                    *page = (*page + entries.len() - 1) % entries.len()
+                }
+                ui.label(format!("{} / {}", *page + 1, entries.len()));
+                if ui.button("›").clicked() {
+                    *page = (*page + 1) % entries.len()
+                }
+            }
+            remove = ui.button("Remove face").clicked();
+        });
+        if remove {
+            entries.remove(*page);
+            changed = true;
+        }
+        if changed {
+            *refusal = None
+        }
+        for (i, item) in entries.iter().enumerate() {
+            if i == (*page).min(entries.len() - 1) {
+                self.row(ui, item, labels.describe(item));
+            } else if let Some(mark) = self.names.get(&item.reference.meaning) {
+                self.marks.push(*mark)
+            }
+        }
+        changed
+    }
+
     pub(crate) fn row(&mut self, ui: &mut egui::Ui, item: &PickedEntity, text: String) {
-        let mark = self.names.get(&item.reference.meaning).copied();
+        let mark = self
+            .names
+            .get(&item.reference.meaning)
+            .copied()
+            .filter(|_| !self.view_only);
         let pointer = match self.pointer {
             Hovered::Edge(id) => Some(Marked::Edge(id)),
             Hovered::Face(id) => Some(Marked::Face(id)),
@@ -434,13 +743,12 @@ impl Picker {
 }
 
 /// Every click is consumed once, before both preview and Apply read the list.
-pub(crate) fn draw(
+fn consume(
     ui: &mut egui::Ui,
     kind: Kind,
     entries: &mut Vec<PickedEntity>,
     picker: &mut Picker,
     refusal: &mut Option<String>,
-    labels: &Labels,
 ) -> bool {
     let mut changed = false;
     for choice in picker.input(ui, kind) {
@@ -453,6 +761,30 @@ pub(crate) fn draw(
             Err(reason) => *refusal = Some(reason),
         }
     }
+    changed |= picker.expand(kind, entries, refusal);
+    ui.horizontal(|ui| {
+        ui.label(format!("{} selected", entries.len()));
+        if ui
+            .add_enabled(!entries.is_empty(), egui::Button::new("Clear"))
+            .clicked()
+        {
+            entries.clear();
+            *refusal = None;
+            changed = true;
+        }
+    });
+    changed
+}
+
+pub(crate) fn draw(
+    ui: &mut egui::Ui,
+    kind: Kind,
+    entries: &mut Vec<PickedEntity>,
+    picker: &mut Picker,
+    refusal: &mut Option<String>,
+    labels: &Labels,
+) -> bool {
+    let mut changed = consume(ui, kind, entries, picker, refusal);
     let mut removed = None;
     for (index, entry) in entries.iter().enumerate() {
         ui.horizontal(|ui| {
@@ -461,7 +793,13 @@ pub(crate) fn draw(
             if button.clicked() {
                 removed = Some(index);
             }
-            picker.row(ui, entry, labels.describe(entry));
+            let text = labels.describe(entry);
+            let text = if kind == Kind::Edge {
+                format!("{}. {text}", index + 1)
+            } else {
+                text
+            };
+            picker.row(ui, entry, text);
             if button.hovered() {
                 picker.hot = picker.names.get(&entry.reference.meaning).copied();
             }

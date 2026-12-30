@@ -260,7 +260,7 @@ fn native_gpu_rectangle_to_shell_and_fillet_without_a_tree_click() -> Result<()>
     assert_eq!(
         labels
             .iter()
-            .filter(|s| s.starts_with("Edge ") && !s.contains(&edge.digest.to_string()[..6]))
+            .filter(|s| s.starts_with("1. Edge ") && !s.contains(&edge.digest.to_string()[..6]))
             .count(),
         1,
         "{labels:?}"

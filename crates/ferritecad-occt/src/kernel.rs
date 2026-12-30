@@ -57,6 +57,7 @@ pub struct OcctKernel {
     identity: KernelIdentity,
     session: ffi::Session,
     session_id: SessionId,
+    bosses: BTreeMap<ShapeHandle, Vec<ferritecad_types::StableEntityId>>,
     holes: BTreeMap<ShapeHandle, HoleTool>,
     section_planes: BTreeMap<ShapeHandle, Vec<ferritecad_types::ObjectId>>,
     naming_curves: BTreeMap<ShapeHandle, Vec<ferritecad_kernel::ProfileSegment>>,
@@ -187,6 +188,7 @@ impl OcctKernel {
             identity: KernelIdentity::new("occt", version, env!("FERRITECAD_BRIDGE_BUILD"))?,
             session: ffi::Session::new()?,
             session_id: SessionId::new(),
+            bosses: BTreeMap::new(),
             holes: BTreeMap::new(),
             section_planes: BTreeMap::new(),
             naming_curves: BTreeMap::new(),
@@ -467,6 +469,7 @@ impl OcctKernel {
 /// Keep section identity across the transform even after releasing the temporary solid.
 #[derive(Debug)]
 struct HoleTool {
+    source: Option<ferritecad_types::ObjectId>,
     entry_face: u64,
     points: Vec<ferritecad_types::StableEntityId>,
     sections: BTreeMap<u64, std::collections::BTreeSet<ferritecad_kernel::HoleSection>>,
@@ -495,6 +498,7 @@ impl HoleTool {
         }
         // Edges and vertices inherit the sections of all incident faces.
         let mut result = Self {
+            source: request.pattern.map(|(source, _)| source),
             entry_face: faces
                 .iter()
                 .find_map(|(&face, &role)| {
@@ -522,6 +526,57 @@ impl HoleTool {
 impl GeometryKernel for OcctKernel {
     fn identity(&self) -> &KernelIdentity {
         &self.identity
+    }
+
+    fn tangent_plane(
+        &mut self,
+        face: SubShapeHandle,
+        reference: ferritecad_types::Vec3,
+        angle: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::SketchPlane> {
+        use ferritecad_types::{Point3, Transform, Vec3};
+        context.check_cancelled()?;
+        let raw = self.raw(face.shape())?;
+        let [x, y, z, a, b, c, r, slope] = self.session.turn_section(raw, face.index())?;
+        let axis = Vec3::new(a, b, c)?.normalized()?;
+        let cross = axis.cross(reference)?;
+        if cross.length() <= context.tolerance().angular() {
+            return Err(CadError::input(
+                "the base normal is parallel to the shaft axis – choose a different plane",
+            ));
+        }
+        let radial = Transform::from_rotation(axis, angle)?
+            .apply_to_vector(cross.cross(axis)?.normalized()?)?;
+        let origin = Point3::new(x + r * radial.x, y + r * radial.y, z + r * radial.z)?;
+        let (s, k) = slope.sin_cos();
+        let normal = Vec3::new(
+            k * radial.x - s * a,
+            k * radial.y - s * b,
+            k * radial.z - s * c,
+        )?;
+        ferritecad_kernel::SketchPlane::new(origin, axis.cross(radial)?, normal)
+    }
+
+    fn on_exterior(
+        &mut self,
+        faces: &[SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<Option<bool>> {
+        let Some(first) = faces.first() else {
+            return Ok(None);
+        };
+        if faces
+            .iter()
+            .any(|f| f.kind() != SubShapeKind::Face || f.shape() != first.shape())
+        {
+            return Err(CadError::input("cut faces must belong to one result"));
+        }
+        let raw = self.raw(first.shape())?;
+        let ids = faces.iter().map(|f| f.index()).collect::<Vec<_>>();
+        self.session
+            .outer_faces(raw, &ids, context.cancel())
+            .map(Some)
     }
 
     fn support_plane(
@@ -664,8 +719,14 @@ impl GeometryKernel for OcctKernel {
         }
         let shape = ShapeHandle::new(self.session_id, raw);
         self.holes.insert(shape, history);
-        self.naming_operations
-            .insert(shape, ferritecad_kernel::NamingOperation::Hole);
+        self.naming_operations.insert(
+            shape,
+            if request.pattern.is_some() {
+                ferritecad_kernel::NamingOperation::Pattern
+            } else {
+                ferritecad_kernel::NamingOperation::Hole
+            },
+        );
         Ok(OperationResult {
             shape,
             removed_volume,
@@ -708,9 +769,10 @@ impl GeometryKernel for OcctKernel {
                 && let Some(tool) = self.holes.get(&shape)
             {
                 if row[3] != 3 {
+                    let slot = (row[2] >> 8) as usize - 1;
                     let point = *tool
                         .points
-                        .get((row[2] >> 8) as usize - 1)
+                        .get(slot % tool.points.len())
                         .ok_or_else(|| CadError::kernel("unknown hole point"))?;
                     let sections = tool
                         .sections
@@ -719,7 +781,15 @@ impl GeometryKernel for OcctKernel {
                     let output = SubShapeHandle::new(shape, naming_kind(row[5])?, row[4]);
                     for &section in sections {
                         history.relations.insert((
-                            NamingInput::Hole { point, section },
+                            match tool.source {
+                                Some(source) => NamingInput::HoleInstance {
+                                    source,
+                                    point,
+                                    section,
+                                    index: (slot / tool.points.len() + 1) as u16,
+                                },
+                                None => NamingInput::Hole { point, section },
+                            },
                             NamingRelation::Generated,
                             Some(output),
                         ));
@@ -728,6 +798,19 @@ impl GeometryKernel for OcctKernel {
                 continue;
             }
             let input = match row[2] {
+                tag @ 8..=12 if row[0] == 0 => {
+                    let point = self
+                        .bosses
+                        .get(&shape)
+                        .and_then(|points| usize::try_from(row[1]).ok().and_then(|i| points.get(i)))
+                        .ok_or_else(|| CadError::kernel("unknown boss point"))?;
+                    let section = ferritecad_kernel::BossSection::from_tag((tag - 8) as u8)
+                        .ok_or_else(|| CadError::kernel("unknown boss section"))?;
+                    NamingInput::Boss {
+                        point: *point,
+                        section,
+                    }
+                }
                 packed if (1..=999).contains(&(packed >> 8)) => NamingInput::Instance {
                     source: SubShapeHandle::new(
                         ShapeHandle::new(self.session_id, row[0]),
@@ -1135,6 +1218,22 @@ impl GeometryKernel for OcctKernel {
         })
     }
 
+    fn edge_polyline(
+        &mut self,
+        edge: SubShapeHandle,
+        deflection_mm: f64,
+    ) -> Result<Vec<ferritecad_types::Point3>> {
+        if edge.kind() != SubShapeKind::Edge {
+            return Err(CadError::input("select a contour edge"));
+        }
+        let shape = self.raw(edge.shape())?;
+        self.session
+            .edge_polyline(shape, edge.index(), deflection_mm)?
+            .into_iter()
+            .map(|[x, y, z]| ferritecad_types::Point3::new(x, y, z))
+            .collect()
+    }
+
     fn analytic_edge(&mut self, edge: SubShapeHandle) -> Result<ferritecad_kernel::AnalyticEdge> {
         if edge.kind() != SubShapeKind::Edge {
             return Err(CadError::input("select an edge to project"));
@@ -1241,6 +1340,8 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Split) => "split",
             Some(NamingOperation::Move) => "move",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
+            Some(NamingOperation::Rib) => "Rib",
+            Some(NamingOperation::Boss) => "Boss",
             Some(NamingOperation::Hole) => "hole",
             Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
@@ -1292,6 +1393,26 @@ impl GeometryKernel for OcctKernel {
             shape,
             removed_volume: 0.,
         })
+    }
+
+    fn drawing(
+        &mut self,
+        shapes: &[ferritecad_kernel::DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        context.check_cancelled()?;
+        let parts = shapes
+            .iter()
+            .map(|s| {
+                Ok(crate::ffi::DrawingPart {
+                    shape: self.raw(s.shape)?,
+                    rows: *s.placement.rows(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.session.drawing(&parts, views, scale, context.cancel())
     }
 
     fn projected_bounds(
@@ -1549,6 +1670,64 @@ impl GeometryKernel for OcctKernel {
         }
     }
 
+    fn rib(
+        &mut self,
+        request: &ferritecad_kernel::RibRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target)?;
+        let plane = plane_of(&request.plane);
+        let segments = request
+            .lines
+            .iter()
+            .map(|s| segment_of(&s.geometry))
+            .collect::<Vec<_>>();
+        let raw = self
+            .session
+            .rib(target, &plane, &segments, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_curves.insert(shape, request.lines.clone());
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Rib);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
+    fn boss(
+        &mut self,
+        request: &ferritecad_kernel::BossRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target)?;
+        let plane = plane_of(&request.plane);
+        let raw = self
+            .session
+            .boss(target, &plane, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.bosses
+            .insert(shape, request.centres.iter().map(|p| p.0).collect());
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Boss);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
+    }
+
     fn split(
         &mut self,
         target: ShapeHandle,
@@ -1803,6 +1982,7 @@ impl GeometryKernel for OcctKernel {
     }
 
     fn release(&mut self, shape: ShapeHandle) {
+        self.bosses.remove(&shape);
         self.holes.remove(&shape);
         self.section_planes.remove(&shape);
         self.naming_curves.remove(&shape);

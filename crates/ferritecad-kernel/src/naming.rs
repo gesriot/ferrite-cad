@@ -50,8 +50,10 @@ impl HoleSection {
 }
 
 /// Meridian swept once and placed at each centre for a single Cut.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HoleRequest {
+    /// Apply only the non-seed placements of a prior drill.
+    pub pattern: Option<(ferritecad_types::ObjectId, crate::PatternLayout)>,
     /// Preceding solid set.
     pub target: crate::ShapeHandle,
     /// Evaluated sketch plane.
@@ -67,9 +69,20 @@ pub struct HoleRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NamingInput {
     /// A meridian section at one sketch point.
+    Boss {
+        point: StableEntityId,
+        section: crate::BossSection,
+    },
+    /// A meridian section at one sketch point.
     Hole {
         point: StableEntityId,
         section: HoleSection,
+    },
+    HoleInstance {
+        source: ferritecad_types::ObjectId,
+        point: StableEntityId,
+        section: HoleSection,
+        index: u16,
     },
     /// An original tool subshape used in one transformed copy.
     Instance {
@@ -121,6 +134,8 @@ pub enum NamingOperation {
     DeleteFaces,
     /// An offset along the material normal of each selected face.
     MoveFaces,
+    Rib,
+    Boss,
     /// Tapered faces about a neutral plane.
     Draft,
     /// A solid through ordered sketch sections.
@@ -157,6 +172,8 @@ impl NamingOperation {
             Self::Split => 16,
             Self::DeleteFaces => 17,
             Self::MoveFaces => 18,
+            Self::Rib => 19,
+            Self::Boss => 20,
         }
     }
 
@@ -182,6 +199,8 @@ impl NamingOperation {
             Self::Split,
             Self::DeleteFaces,
             Self::MoveFaces,
+            Self::Rib,
+            Self::Boss,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

@@ -98,6 +98,8 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Body(_)) if row.solid_count.is_some_and(|n| n > 0) => {
             out.extend([
                 ModelEdit::Shell,
+                ModelEdit::MoveFaces,
+                ModelEdit::DeleteFaces,
                 ModelEdit::Draft,
                 ModelEdit::Pattern,
                 ModelEdit::Mirror,
@@ -117,8 +119,12 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
         Some(ObjectPayload::Sweep(_)) => out.push(ModelEdit::EditSweep),
         Some(ObjectPayload::Helix(_)) => out.push(ModelEdit::EditHelix),
         Some(ObjectPayload::KeepSolids(_)) => out.push(ModelEdit::EditKeepSolids),
+        Some(ObjectPayload::Rib(_)) => out.push(ModelEdit::EditRib),
+        Some(ObjectPayload::Boss(_)) => out.push(ModelEdit::EditBoss),
         Some(ObjectPayload::Hole(_)) => out.push(ModelEdit::EditHole),
         Some(ObjectPayload::Shell(_)) => out.push(ModelEdit::EditShell),
+        Some(ObjectPayload::MoveFaces(_)) => out.push(ModelEdit::EditMoveFaces),
+        Some(ObjectPayload::DeleteFaces(_)) => out.push(ModelEdit::EditDeleteFaces),
         Some(ObjectPayload::Draft(_)) => out.push(ModelEdit::EditDraft),
         Some(ObjectPayload::Fillet(_)) => out.push(ModelEdit::Fillet),
         Some(ObjectPayload::Parameter(_)) => out.push(ModelEdit::Parameters),
@@ -168,7 +174,7 @@ fn open_editor(
     path: &std::path::Path,
 ) -> bool {
     let id = asked.row.0;
-    match asked.edit {
+    let opened = match asked.edit {
         ModelEdit::EditMove | ModelEdit::EditCopy => {
             creates.sketch.placement.edit(path, source, id)
         }
@@ -220,13 +226,20 @@ fn open_editor(
             .sweeps
             .begin_edit(path, source, accepted, asked.row),
         ModelEdit::EditKeepSolids => creates.sketch.keep_solids.begin(id),
+        ModelEdit::EditRib => creates.sketch.rib.edit(path, source, asked.row),
+        ModelEdit::EditBoss => creates.sketch.boss.edit(path, source, asked.row),
         ModelEdit::EditHole => creates.sketch.holes.edit(path, source, asked.row),
-        ModelEdit::Shell | ModelEdit::EditShell | ModelEdit::Draft | ModelEdit::EditDraft => {
-            creates
-                .sketch
-                .shells
-                .begin_selected(path, source, id, None, asked.edit)
-        }
+        ModelEdit::Shell
+        | ModelEdit::EditShell
+        | ModelEdit::Draft
+        | ModelEdit::EditDraft
+        | ModelEdit::DeleteFaces
+        | ModelEdit::EditDeleteFaces
+        | ModelEdit::MoveFaces
+        | ModelEdit::EditMoveFaces => creates
+            .sketch
+            .shells
+            .begin_selected(path, source, id, None, asked.edit),
         ModelEdit::Pattern | ModelEdit::Mirror | ModelEdit::EditPattern | ModelEdit::EditMirror => {
             creates.sketch.patterns.begin(path, source, id, asked.edit)
         }
@@ -235,7 +248,18 @@ fn open_editor(
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),
         ModelEdit::Fillet => creates.sketch.fillets.begin_radius(path, source, id),
         ModelEdit::Chamfer => creates.sketch.chamfers.begin_distance(path, source, id),
+    };
+    if opened
+        && !matches!(
+            asked.edit,
+            ModelEdit::Shell | ModelEdit::Draft | ModelEdit::Pattern | ModelEdit::Mirror
+        )
+        && let Some(body) = source.body_of(id)
+    {
+        let target = crate::feature_input::Target::new(source, body, id);
+        creates.sketch.preview.set_step(target);
     }
+    opened
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -399,6 +423,8 @@ pub(crate) fn select_row(
 
 #[derive(Debug, Default)]
 pub(crate) struct Chosen {
+    pub(crate) recent: Option<std::path::PathBuf>,
+    pub(crate) example: Option<crate::start_page::Example>,
     pub(crate) window: ferritecad_ui::Chosen,
     pub(crate) model: Option<Action>,
     /// One text field submitted by the Parameters form this frame.
@@ -610,8 +636,12 @@ pub(crate) fn offers(
                     | ModelEdit::EditPattern
                     | ModelEdit::EditMirror
                     | ModelEdit::EditKeepSolids
+                    | ModelEdit::EditRib
+                    | ModelEdit::EditBoss
                     | ModelEdit::EditHole
                     | ModelEdit::EditShell
+                    | ModelEdit::EditMoveFaces
+                    | ModelEdit::EditDeleteFaces
                     | ModelEdit::EditDraft
                     | ModelEdit::Cut
                     | ModelEdit::Fillet
@@ -645,6 +675,26 @@ pub(crate) struct Confirmation {
 }
 
 impl Confirmation {
+    // The dependency graph also supplies the names for the refusal. Only the
+    // explicit cascade command can ever submit more than one deletion.
+    pub(crate) fn check_delete(
+        asked: Action,
+        launch: Launch,
+        sessions: &Sessions,
+    ) -> std::result::Result<Launch, String> {
+        if asked.edit == Command::Delete
+            && let Launch::Apply(version, _) = &launch
+        {
+            let snapshot = sessions.export_source().ok_or("The document has closed.")?;
+            let confirmation =
+                Self::read(asked, snapshot.path(), *version).map_err(|e| e.to_string())?;
+            if confirmation.objects.len() > 1 {
+                return Ok(Launch::Confirm(confirmation));
+            }
+        }
+        Ok(launch)
+    }
+
     fn read(action: Action, path: &std::path::Path, version: DocumentVersion) -> Result<Self> {
         let doc = Document::open_read_only(path)?;
         let labels = ferritecad_document::ObjectLabels::new(&doc.objects()?);
@@ -667,6 +717,23 @@ impl Confirmation {
         })
     }
     pub(crate) fn draw(&self, ui: &mut egui::Ui) -> Option<bool> {
+        if self.action.edit == Command::Delete {
+            let target = self.action.row.0;
+            let name = self
+                .objects
+                .iter()
+                .find(|row| row.0 == target)
+                .map_or("this object", |row| row.1.as_str());
+            ui.heading(format!("Cannot delete {name}"));
+            ui.label("The following operations need it:");
+            for (_, label, _) in self.objects.iter().filter(|row| row.0 != target) {
+                ui.label(label);
+            }
+            if ui.button(Command::DeleteWithDependents.label()).clicked() {
+                return Some(true);
+            }
+            return ui.button("Cancel").clicked().then_some(false);
+        }
         ui.heading("Delete with dependents");
         let count = self.objects.len();
         let noun = if count == 1 { "object" } else { "objects" };
@@ -695,6 +762,9 @@ impl Confirmation {
     ) -> std::result::Result<Option<(DocumentVersion, Vec<EditChange>)>, String> {
         if !delete {
             return Ok(None);
+        }
+        if self.action.edit != Command::DeleteWithDependents {
+            return Err("Confirm deletion with dependents first.".into());
         }
         let source = source.ok_or("The deletion belongs to an older document view.")?;
         self.action.edit.available(source, self.action.row, idle)?;
@@ -810,6 +880,10 @@ impl crate::App {
     /// on every frame would be paying continuously for something wanted when
     /// somebody clicks.
     pub(crate) fn choose_at(&mut self, x: f32, y: f32, context: bool) {
+        let selected = self.creates.sketch.other.take();
+        if !context && selected.is_none() && self.creates.sketch.other.consume_release() {
+            return;
+        }
         if self.creates.sketch.viewport.active() {
             return;
         }
@@ -817,6 +891,21 @@ impl crate::App {
             return;
         };
         let can_pick = !self.sessions.busy() && !self.creates.running();
+        if let Some(target) = &mut self.creates.sketch.target
+            && target.sketch()
+        {
+            if !context && can_pick {
+                let id = live.scene.sketches.pick(
+                    self.input.camera(),
+                    [x.into(), y.into()],
+                    live.egui.pixels_per_point(),
+                );
+                self.creates.sketch.region = id.and_then(|(id, curve)| curve.map(|c| (id, c)));
+                target.drawing(id.map(|(id, _)| id));
+                self.input.request_redraw();
+            }
+            return;
+        }
         if self.creates.sketch.sweeps.choosing_path() {
             if !context && can_pick {
                 self.creates.sketch.sweeps.pick(
@@ -841,7 +930,7 @@ impl crate::App {
             planes || combining || placing || splitting || self.creates.sketch.picker().is_some();
         let input = live.feature_input.active();
         let measuring = !context && !picking && !input;
-        if (context && (live.preview.is_some() || input)) || (input && !picking) {
+        if (context && (live.preview.is_some() || input) && !picking) || (input && !picking) {
             return;
         }
         // Rounded rather than truncated, and refused outside the picture: a
@@ -871,7 +960,7 @@ impl crate::App {
                 return;
             };
             let target = crate::dimension::target(
-                hit,
+                self.creates.sketch.other.filter(hit),
                 draw,
                 picture.snapshot(),
                 &scene.catalogue,
@@ -885,19 +974,58 @@ impl crate::App {
             self.input.request_redraw();
             return;
         }
-        let (hit, draw) = match Self::sample_at(live, &self.input, x as f32, y as f32) {
-            Ok(hit) => hit,
-            // A failed pick chooses nothing and changes nothing. The model is
-            // still on screen and still correct; the click simply went
-            // unanswered.
-            Err(error) => {
-                crate::journal::report(format_args!("ferritecad: {error}"));
-                return;
+        if self.creates.sketch.preview.whole {
+            return;
+        }
+        let other = &mut self.creates.sketch.other;
+        if context {
+            let at = self.input.region().window((x as f32, y as f32));
+            other.context(egui::pos2(at.0, at.1) / live.egui.pixels_per_point());
+        }
+        let (hit, draw) = if let Some(chosen) = selected {
+            chosen
+        } else {
+            match Self::sample_at(live, &self.input, x as f32, y as f32) {
+                Ok((hit, draw)) => {
+                    let sample = other.filter(hit);
+                    if other.misses_filter(sample) {
+                        return;
+                    }
+                    (sample, draw)
+                }
+                // A failed pick chooses nothing and changes nothing. The model is
+                // still on screen and still correct; the click simply went
+                // unanswered.
+                Err(error) => {
+                    crate::journal::report(format_args!("ferritecad: {error}"));
+                    return;
+                }
             }
         };
+        if !context
+            && can_pick
+            && !shift
+            && idle
+            && hit.definition() == crate::PickId::NOTHING
+            && let Some(source) = &live.scene.edit_source
+            && let Some((id, curve)) = live.scene.sketches.pick(
+                self.input.camera(),
+                [x.into(), y.into()],
+                live.egui.pixels_per_point(),
+            )
+        {
+            let nav = self.tabs.model_navigation(self.sessions.tab());
+            self.creates.sketch.region = curve.map(|c| (id, c));
+            select_row(source, nav, (id, None, None));
+            nav.picture = false;
+            nav.clear_measurement = true;
+            live.scene.selection = ferritecad_scene::Selection::Nothing;
+            self.input.request_redraw();
+            return;
+        }
         if splitting {
             let model = live.feature_input.scene(&live.scene);
-            let hit = crate::hovered_at(hit);
+            let hit = hit.hovered();
             let extra = self.creates.sketch.planes.split_input(
                 egui::pos2(x as f32, y as f32),
                 hit,
@@ -912,7 +1040,7 @@ impl crate::App {
         }
         if placing {
             let model = live.feature_input.scene(&live.scene);
-            let hit = crate::hovered_at(hit);
+            let hit = hit.hovered();
             let extra = self.creates.sketch.planes.placement_input(
                 egui::pos2(x as f32, y as f32),
                 hit,
@@ -931,7 +1059,7 @@ impl crate::App {
             && self.creates.sketch.planes.click(
                 &live.scene,
                 live.scene.prepared.snapshot(),
-                crate::hovered_at(hit),
+                hit.hovered(),
                 egui::pos2(x as f32, y as f32),
                 self.modifiers.shift_key(),
                 self.tabs.model_navigation(self.sessions.tab()),
@@ -955,7 +1083,38 @@ impl crate::App {
                     .faces
                     .occurrence(index, live.scene.prepared.snapshot())
             });
-            self.creates.sketch.step.tree.pick(source, occurrence);
+            self.creates.sketch.step.pick(
+                source,
+                occurrence.filter(|_| hit.face() != ferritecad_viewport::FacePickId::NOTHING),
+                *self.input.camera(),
+                [x, y],
+                live.egui.pixels_per_point(),
+            );
+        }
+        let at = self.input.region().window((x as f32, y as f32));
+        let at = egui::pos2(at.0, at.1) / live.egui.pixels_per_point();
+        let model = live.feature_input.scene(&live.scene);
+        if can_pick
+            && self.creates.sketch.group_click(
+                model,
+                (
+                    crate::selection_at(
+                        hit,
+                        model.prepared.snapshot(),
+                        &model.faces,
+                        &model.edges,
+                        &model.vertices,
+                    )
+                    .marked(),
+                    hit.face(),
+                ),
+                at,
+                context,
+                shift,
+            )
+        {
+            self.input.request_redraw();
+            return;
         }
         let picker = self.creates.sketch.picker();
         if combining {
@@ -989,6 +1148,24 @@ impl crate::App {
             }
             return;
         }
+        if !context && let Some(target) = &mut self.creates.sketch.target {
+            if can_pick {
+                let scene = &mut live.scene;
+                scene.selection = crate::selection_at(
+                    hit,
+                    scene.prepared.snapshot(),
+                    &scene.faces,
+                    &scene.edges,
+                    &scene.vertices,
+                );
+                target.picture();
+                let nav = self.tabs.model_navigation(self.sessions.tab());
+                nav.picture = true;
+                nav.clear_measurement = true;
+                self.input.request_redraw();
+            }
+            return;
+        }
         let snapshot = live.scene.prepared.snapshot();
         let target = crate::dimension::target(
             hit,
@@ -1014,7 +1191,7 @@ impl crate::App {
         );
         self.input.request_redraw();
         if !context
-            && let Some(picker) = picker
+            && let Some(picker) = self.creates.sketch.picker()
             && can_pick
         {
             picker.click(
@@ -1029,9 +1206,7 @@ impl crate::App {
         self.tabs.model_navigation(self.sessions.tab()).picture = true;
         // The section identifies the body itself. It has no feature or
         // topology name to resolve through the normal producer lookup.
-        let body = if self.input.section.is_some()
-            && hit.face() == ferritecad_viewport::FacePickId::NOTHING
-        {
+        let body = if hit.face() == ferritecad_viewport::FacePickId::NOTHING {
             snapshot.definition(hit.definition()).and_then(|i| {
                 match live.scene.catalogue.get(i)?.item {
                     ferritecad_scene::SceneItem::Body(id) => Some((id, None, None)),
@@ -1096,12 +1271,17 @@ impl crate::App {
             &self.exports,
             &self.input,
             self.model_confirmation.is_some(),
-        ) {
-            Ok(Launch::Opened(true)) => {}
+        )
+        .and_then(|launch| Confirmation::check_delete(asked, launch, &self.sessions))
+        {
+            Ok(Launch::Opened(true)) => self.sessions.status.clear(),
             Ok(Launch::Opened(false)) => {
                 self.sessions.status = "The selected editor could not be opened.".into();
             }
-            Ok(Launch::Confirm(confirmation)) => self.model_confirmation = Some(confirmation),
+            Ok(Launch::Confirm(confirmation)) => {
+                self.sessions.status.clear();
+                self.model_confirmation = Some(confirmation);
+            }
             Ok(Launch::Apply(expected, changes)) => self.apply_model_changes(expected, changes),
             Err(reason) => self.sessions.status = reason,
         }
@@ -1118,9 +1298,15 @@ impl crate::App {
             });
     }
     pub(crate) fn confirm_model_deletion(&mut self, delete: bool) {
-        let Some(confirmation) = self.model_confirmation.take() else {
+        let Some(mut confirmation) = self.model_confirmation.take() else {
             return;
         };
+        if delete && confirmation.action.edit == Command::Delete {
+            confirmation.action.edit = Command::DeleteWithDependents;
+            self.model_confirmation = Some(confirmation);
+            self.input.request_redraw();
+            return;
+        }
         let source = self
             .live
             .as_ref()

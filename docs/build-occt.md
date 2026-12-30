@@ -122,7 +122,7 @@ The bridge loads these OCCT modules to discover their imported targets:
 Its direct link set is explicit in
 [`crates/ferritecad-occt-bridge/CMakeLists.txt`](../crates/ferritecad-occt-bridge/CMakeLists.txt):
 `TKernel`, `TKMath`, `TKG3d`, `TKGeomBase`, `TKBRep`, `TKTopAlgo`,
-`TKPrim`, `TKBO`, `TKFillet`, `TKOffset`, `TKMesh`, `TKLCAF`, `TKXSBase`,
+`TKPrim`, `TKBO`, `TKFillet`, `TKOffset`, `TKHLR`, `TKMesh`, `TKLCAF`, `TKXSBase`,
 `TKDESTEP` and `TKXCAF`. Configuration fails with the toolkit name when one
 of those targets is absent. The other toolkits in the discovered modules are
 not added to the direct link set.

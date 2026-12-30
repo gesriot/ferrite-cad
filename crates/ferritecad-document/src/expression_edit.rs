@@ -23,6 +23,13 @@ pub enum ExpressionSlot {
     /// Radius at the other end of a variable fillet.
     FilletEndRadius,
     ChamferDistance,
+    RibThickness,
+    RibDraft,
+    BossDiameter,
+    BossBore,
+    BossDraft,
+    BossFillet,
+    BossHeight,
     HoleDiameter,
     HoleDepth,
     HoleTipAngle,
@@ -35,6 +42,8 @@ pub enum ExpressionSlot {
     HelixTurns,
     PatternCount,
     PatternSpacing,
+    PatternRowCount,
+    PatternRowSpacing,
     PatternAngle,
     /// Taper in radians.
     DraftAngle,
@@ -50,6 +59,24 @@ pub enum ExpressionSlot {
     MoveFacesDistance,
     ShellThickness,
     RevolveAngle,
+    SketchCount {
+        constraint: StableEntityId,
+    },
+    SketchRows {
+        constraint: StableEntityId,
+    },
+    SketchStepX {
+        constraint: StableEntityId,
+    },
+    SketchStepY {
+        constraint: StableEntityId,
+    },
+    SketchStepAngle {
+        constraint: StableEntityId,
+    },
+    BoltDiameter {
+        constraint: StableEntityId,
+    },
     Distance {
         constraint: StableEntityId,
     },
@@ -70,15 +97,19 @@ pub enum ExpressionSlot {
 impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
-            Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
-            Self::HoleTipAngle
+            Self::PatternRowCount | Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
+            Self::RibDraft
+            | Self::BossDraft
+            | Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::MoveAngle
             | Self::DraftAngle
             | Self::DatumAngle
             | Self::PatternAngle
             | Self::RevolveAngle
+            | Self::SketchStepAngle { .. }
             | Self::DirectedAngle { .. } => Dimension::Angle,
+            Self::SketchCount { .. } | Self::SketchRows { .. } => Dimension::Scalar,
             _ => Dimension::Length,
         }
     }
@@ -94,6 +125,13 @@ impl std::fmt::Display for ExpressionSlot {
             Self::FilletRadius => ("fillet_radius", None),
             Self::FilletEndRadius => ("fillet_end_radius", None),
             Self::ChamferDistance => ("chamfer_distance", None),
+            Self::RibThickness => ("rib_thickness", None),
+            Self::RibDraft => ("rib_draft", None),
+            Self::BossDiameter => ("boss_diameter", None),
+            Self::BossBore => ("boss_bore", None),
+            Self::BossDraft => ("boss_draft", None),
+            Self::BossFillet => ("boss_fillet", None),
+            Self::BossHeight => ("boss_height", None),
             Self::HoleDiameter => ("hole_diameter", None),
             Self::HoleDepth => ("hole_depth", None),
             Self::HoleTipAngle => ("hole_tip_angle", None),
@@ -103,6 +141,8 @@ impl std::fmt::Display for ExpressionSlot {
             Self::HelixPitch => ("helix_pitch", None),
             Self::HelixTurns => ("helix_turns", None),
             Self::PatternCount => ("pattern_count", None),
+            Self::PatternRowCount => ("pattern_row_count", None),
+            Self::PatternRowSpacing => ("pattern_row_spacing", None),
             Self::PatternSpacing => ("pattern_spacing", None),
             Self::PatternAngle => ("pattern_angle", None),
             Self::MoveX => ("move_x", None),
@@ -113,6 +153,12 @@ impl std::fmt::Display for ExpressionSlot {
             Self::MoveFacesDistance => ("move_faces_distance", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
+            Self::SketchCount { constraint } => ("sketch_count", Some(constraint)),
+            Self::SketchRows { constraint } => ("sketch_rows", Some(constraint)),
+            Self::SketchStepX { constraint } => ("sketch_step_x", Some(constraint)),
+            Self::SketchStepY { constraint } => ("sketch_step_y", Some(constraint)),
+            Self::SketchStepAngle { constraint } => ("sketch_step_angle", Some(constraint)),
+            Self::BoltDiameter { constraint } => ("bolt_diameter", Some(constraint)),
             Self::Distance { constraint } => ("distance", Some(constraint)),
             Self::Radius { constraint } => ("radius", Some(constraint)),
             Self::DirectedAngle { constraint } => ("directed_angle", Some(constraint)),
@@ -129,6 +175,15 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    SetRib {
+        object: ObjectId,
+        side: crate::RibSide,
+    },
+    SetBoss {
+        object: ObjectId,
+        extent: crate::BossExtent,
+        reversed: bool,
+    },
     /// Insert an embedded STEP reading, claiming its bytes in this transaction.
     AddStep {
         /// Identity of this import, independent of the shared source.
@@ -327,6 +382,10 @@ pub enum EditChange {
         object: ObjectId,
         source: crate::PatternSource,
     },
+    SetPatternSecond {
+        object: ObjectId,
+        second: Option<Box<crate::PatternRows>>,
+    },
     SetPatternGeometry {
         object: ObjectId,
         geometry: crate::PatternGeometry,
@@ -447,6 +506,12 @@ pub enum EditChange {
         sketch: ObjectId,
         constraint: crate::SketchConstraint,
     },
+    /// Change mode at the currently solved value, preserving identity.
+    SetReference {
+        sketch: ObjectId,
+        constraint: StableEntityId,
+        reference: bool,
+    },
     RemoveConstraint {
         sketch: ObjectId,
         constraint: StableEntityId,
@@ -531,6 +596,21 @@ pub enum FeatureAddition {
     Chamfer {
         edges: Vec<crate::EntityReference>,
         distance_mm: Expression,
+    },
+    Rib {
+        sketch: ObjectId,
+        thickness: Expression,
+        draft: Expression,
+        side: crate::RibSide,
+    },
+    Boss {
+        sketch: ObjectId,
+        diameter: Expression,
+        bore: Expression,
+        draft: Expression,
+        fillet: Expression,
+        extent: crate::BossExtent,
+        reversed: bool,
     },
     /// Cut one common profile at all main points of the selected sketch.
     Hole {
@@ -702,6 +782,36 @@ impl FeatureAddition {
                 edges: edges.clone(),
                 distance_mm: distance_mm.clone(),
             }),
+            Self::Rib {
+                sketch,
+                thickness,
+                draft,
+                side,
+            } => ObjectPayload::Rib(crate::Rib {
+                previous: previous.ok_or_else(|| CadError::input("Rib needs a predecessor"))?,
+                sketch: *sketch,
+                thickness: thickness.clone(),
+                draft: draft.clone(),
+                side: *side,
+            }),
+            Self::Boss {
+                sketch,
+                diameter,
+                bore,
+                draft,
+                fillet,
+                extent,
+                reversed,
+            } => ObjectPayload::Boss(crate::Boss {
+                previous: previous.ok_or_else(|| CadError::input("Boss needs a predecessor"))?,
+                sketch: *sketch,
+                diameter: diameter.clone(),
+                bore: bore.clone(),
+                draft: draft.clone(),
+                fillet: fillet.clone(),
+                extent: extent.clone(),
+                reversed: *reversed,
+            }),
             Self::Hole {
                 sketch,
                 reversed,
@@ -800,10 +910,13 @@ impl EditChange {
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
+            | Self::SetRib { .. }
+            | Self::SetBoss { .. }
             | Self::SetHoleDirection { .. }
             | Self::SetDraftDirection { .. }
             | Self::SetDraftPlane { .. }
             | Self::SetPatternSource { .. }
+            | Self::SetPatternSecond { .. }
             | Self::SetPatternGeometry { .. }
             | Self::SetShellDirection { .. }
             | Self::SetFaces { .. }
@@ -821,6 +934,7 @@ impl EditChange {
             | Self::SetConstruction { .. }
             | Self::SetCurveGeometry { .. }
             | Self::AddConstraint { .. }
+            | Self::SetReference { .. }
             | Self::RemoveConstraint { .. } => None,
         }
     }
@@ -859,10 +973,13 @@ impl EditChange {
             | Self::SetFilletVariable { object, .. }
             | Self::SetHoleExtent { object, .. }
             | Self::SetHoleHead { object, .. }
+            | Self::SetRib { object, .. }
+            | Self::SetBoss { object, .. }
             | Self::SetHoleDirection { object, .. }
             | Self::SetDraftDirection { object, .. }
             | Self::SetDraftPlane { object, .. }
             | Self::SetPatternSource { object, .. }
+            | Self::SetPatternSecond { object, .. }
             | Self::SetPatternGeometry { object, .. }
             | Self::SetShellDirection { object, .. }
             | Self::SetFaces { object, .. }
@@ -894,6 +1011,7 @@ impl EditChange {
             | Self::SetConstruction { sketch, .. }
             | Self::SetCurveGeometry { sketch, .. }
             | Self::AddConstraint { sketch, .. }
+            | Self::SetReference { sketch, .. }
             | Self::RemoveConstraint { sketch, .. } => *sketch,
         }
     }
@@ -1043,6 +1161,23 @@ impl EditChange {
                 h.head = new;
                 return Ok(());
             }
+            Self::SetRib { side, .. } => {
+                let ObjectPayload::Rib(h) = payload else {
+                    return Err(CadError::input("select a rib feature"));
+                };
+                h.side = *side;
+                return Ok(());
+            }
+            Self::SetBoss {
+                extent, reversed, ..
+            } => {
+                let ObjectPayload::Boss(h) = payload else {
+                    return Err(CadError::input("select a boss feature"));
+                };
+                h.reversed = *reversed;
+                h.extent = extent.clone();
+                return Ok(());
+            }
             Self::SetHoleDirection { reversed, .. } => {
                 let ObjectPayload::Hole(h) = payload else {
                     return Err(CadError::input("only a Hole has a hole direction"));
@@ -1055,6 +1190,19 @@ impl EditChange {
                     return Err(CadError::input("only a pattern has a pattern source"));
                 };
                 p.source = source.clone();
+                return Ok(());
+            }
+            Self::SetPatternSecond { second, .. } => {
+                let ObjectPayload::Pattern(crate::Pattern {
+                    transform: crate::PatternTransform::Linear { second: rows, .. },
+                    ..
+                }) = payload
+                else {
+                    return Err(CadError::input(
+                        "only a linear pattern has a second direction",
+                    ));
+                };
+                rows.clone_from(second);
                 return Ok(());
             }
             Self::SetPatternGeometry { geometry, .. } => {
@@ -1245,6 +1393,7 @@ impl EditChange {
             | Self::SetConstruction { .. }
             | Self::SetCurveGeometry { .. }
             | Self::AddConstraint { .. }
+            | Self::SetReference { .. }
             | Self::RemoveConstraint { .. } => {}
         }
         let ObjectPayload::Sketch(sketch) = payload else {
@@ -1346,6 +1495,18 @@ impl EditChange {
                 }
                 sketch.constraints.push(constraint.clone());
             }
+            Self::SetReference {
+                constraint,
+                reference,
+                ..
+            } => {
+                let saved = sketch
+                    .constraints
+                    .iter_mut()
+                    .find(|c| c.id == *constraint)
+                    .ok_or_else(|| CadError::input("Select an existing dimension"))?;
+                saved.rule = saved.rule.convert(*reference, &sketch.curves)?;
+            }
             Self::RemoveConstraint { constraint, .. } => {
                 let index = sketch
                     .constraints
@@ -1386,10 +1547,13 @@ impl EditChange {
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
+            | Self::SetRib { .. }
+            | Self::SetBoss { .. }
             | Self::SetHoleDirection { .. }
             | Self::SetDraftDirection { .. }
             | Self::SetDraftPlane { .. }
             | Self::SetPatternSource { .. }
+            | Self::SetPatternSecond { .. }
             | Self::SetPatternGeometry { .. }
             | Self::SetShellDirection { .. }
             | Self::SetFaces { .. }
@@ -1439,12 +1603,12 @@ impl ExpressionSlotValue {
 
 // Keep the read and write traversals exhaustive over the same stored slots.
 macro_rules! visit_slots {
-    ($payload:ident, $visit:ident) => {{
+    ($payload:ident, $visit:ident $(, $mutable:ident)?) => {{
         use ExpressionSlot as S;
         match $payload {
-            ObjectPayload::DatumPlane(crate::DatumPlane::Angle { angle, .. }) => {
-                $visit(S::DatumAngle, angle)
-            }
+            ObjectPayload::DatumPlane(
+                crate::DatumPlane::Tangent { angle, .. } | crate::DatumPlane::Angle { angle, .. },
+            ) => $visit(S::DatumAngle, angle),
             ObjectPayload::DatumPlane(crate::DatumPlane::Offset { distance_mm, .. }) => {
                 $visit(S::DatumOffset, distance_mm)
             }
@@ -1473,6 +1637,19 @@ macro_rules! visit_slots {
             ObjectPayload::Chamfer(crate::Chamfer { distance_mm, .. }) => {
                 $visit(S::ChamferDistance, distance_mm)
             }
+            ObjectPayload::Rib(crate::Rib { thickness, draft, .. }) => {
+                $visit(S::RibThickness, thickness);
+                $visit(S::RibDraft, draft);
+            }
+            ObjectPayload::Boss(crate::Boss { diameter, bore, draft, fillet, extent, .. }) => {
+                $visit(S::BossDiameter, diameter);
+                $visit(S::BossBore, bore);
+                $visit(S::BossDraft, draft);
+                $visit(S::BossFillet, fillet);
+                if let crate::BossExtent::Height { height } = extent {
+                    $visit(S::BossHeight, height);
+                }
+            }
             ObjectPayload::Hole(crate::Hole {
                 diameter,
                 extent,
@@ -1500,10 +1677,14 @@ macro_rules! visit_slots {
             }
             ObjectPayload::Pattern(crate::Pattern { transform, .. }) => match transform {
                 crate::PatternTransform::Linear {
-                    count, spacing_mm, ..
+                    count, spacing_mm, second, ..
                 } => {
                     $visit(S::PatternCount, count);
                     $visit(S::PatternSpacing, spacing_mm);
+                    if let Some(rows) = second {
+                        $visit(S::PatternRowCount, & $($mutable)? rows.count);
+                        $visit(S::PatternRowSpacing, & $($mutable)? rows.spacing_mm);
+                    }
                 }
                 crate::PatternTransform::Circular { count, angle, .. } => {
                     $visit(S::PatternCount, count);
@@ -1543,6 +1724,32 @@ macro_rules! visit_slots {
                 for crate::SketchConstraint { id, rule } in constraints {
                     let constraint = *id;
                     match rule {
+                        SketchConstraintRule::Pattern { pattern } => match pattern {
+                            crate::SketchPattern::Rectangular {
+                                columns,
+                                rows,
+                                x_step,
+                                y_step,
+                                ..
+                            } => {
+                                $visit(S::SketchCount { constraint }, columns);
+                                $visit(S::SketchRows { constraint }, rows);
+                                $visit(S::SketchStepX { constraint }, x_step);
+                                $visit(S::SketchStepY { constraint }, y_step);
+                            }
+                            crate::SketchPattern::Circular { count, step, .. } => {
+                                $visit(S::SketchCount { constraint }, count);
+                                if let Some(step) = step {
+                                    $visit(S::SketchStepAngle { constraint }, step);
+                                }
+                            }
+                            crate::SketchPattern::BoltCircle {
+                                count, diameter, ..
+                            } => {
+                                $visit(S::SketchCount { constraint }, count);
+                                $visit(S::BoltDiameter { constraint }, diameter);
+                            }
+                        },
                         SketchConstraintRule::Distance { distance, .. }
                         | SketchConstraintRule::RadiusDifference { distance, .. }
                         | SketchConstraintRule::PointLineDistance { distance, .. } => {
@@ -1585,7 +1792,7 @@ pub(crate) fn expressions(
     payload: &mut ObjectPayload,
     mut visit: impl FnMut(ExpressionSlot, &mut Expression),
 ) {
-    visit_slots!(payload, visit);
+    visit_slots!(payload, visit, mut);
 }
 
 pub(crate) fn read_expressions(
@@ -1691,7 +1898,10 @@ impl Document {
                 let id = change.object();
                 let cannot_edit = |source: CadError| CadError::Context {
                     kind: source.kind(),
-                    message: format!("cannot edit object {id}: {source}"),
+                    message: ferritecad_types::Refusal::new("cannot edit object ")
+                        .object(id, None)
+                        .then(": ")
+                        .followed_by(&source),
                     source: Box::new(source),
                 };
                 match change {
@@ -1849,11 +2059,41 @@ impl Document {
                             )
                             .map_err(|source| CadError::Context {
                                 kind: source.kind(),
-                                message: format!("Sketch {name:?}: {source}"),
+                                message: ferritecad_types::Refusal::new(format!(
+                                    "Sketch {name:?}: "
+                                ))
+                                .followed_by(&source),
                                 source: Box::new(source),
                             })?;
                         reports.push(outcome);
                         *sketch = edited;
+                    }
+                    EditChange::SetReference {
+                        constraint,
+                        reference,
+                        ..
+                    } => {
+                        candidate.prepare_edits(tolerance.linear())?;
+                        let (_, sketch) = candidate.edit_sketch(id)?;
+                        let index = sketch
+                            .constraints
+                            .iter()
+                            .position(|c| c.id == *constraint)
+                            .ok_or_else(|| CadError::input("Select an existing dimension"))?;
+                        // When releasing the last driving value, the visible
+                        // position becomes the new free position.
+                        let solved = solve(id, sketch)?;
+                        let visible = solved.as_ref().map_or(&sketch.curves, |(s, _)| &s.curves);
+                        sketch.constraints[index].rule = sketch.constraints[index]
+                            .rule
+                            .convert(*reference, visible)?;
+                        if *reference && let Some((shown, _)) = solved {
+                            for (stored, drawn) in sketch.curves.iter_mut().zip(shown.curves) {
+                                if stored.projection.is_none() {
+                                    stored.geometry = drawn.geometry;
+                                }
+                            }
+                        }
                     }
                     EditChange::AddCurve { .. }
                     | EditChange::ReplaceProjection { .. }
@@ -1898,10 +2138,13 @@ impl Document {
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
+                    | EditChange::SetRib { .. }
+                    | EditChange::SetBoss { .. }
                     | EditChange::SetHoleDirection { .. }
                     | EditChange::SetDraftDirection { .. }
                     | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
+                    | EditChange::SetPatternSecond { .. }
                     | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetShellDirection { .. }
                     | EditChange::SetFaces { .. }

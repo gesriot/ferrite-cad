@@ -102,6 +102,25 @@ impl SketchLabels {
         let segment = |s: SketchSegmentRef| self.span(s.from, s.to);
         let pair = |kind: &str, a, b| format!("{kind} on {} and {}", segment(a), segment(b));
         match *rule {
+            Reference { measurement } => match measurement {
+                crate::ReferenceDimension::Distance { a, b } => {
+                    format!("Reference distance on {}", self.span(a, b))
+                }
+                crate::ReferenceDimension::Radius { curve } => {
+                    format!("Reference radius of {}", self.curve(curve))
+                }
+                crate::ReferenceDimension::DirectedAngle { a, b } => pair("Reference angle", a, b),
+                crate::ReferenceDimension::PointLineDistance { point, line } => format!(
+                    "Reference distance from {} to {}",
+                    self.point(point),
+                    self.curve(line)
+                ),
+                crate::ReferenceDimension::RadiusDifference { source, copy } => format!(
+                    "Reference radius difference on {} and {}",
+                    self.curve(source),
+                    self.curve(copy)
+                ),
+            },
             Coincident { a, b } => format!("Coincident: {}, {}", self.point(a), self.point(b)),
             Fixed {
                 point,
@@ -154,6 +173,7 @@ impl SketchLabels {
                     self.curve(curve)
                 )
             }
+            Pattern { ref pattern } => pattern.label(),
             DirectedAngle { a, b, ref angle } => format!(
                 "Directed angle {} from {} to {}",
                 self.units.angle(angle.value()),

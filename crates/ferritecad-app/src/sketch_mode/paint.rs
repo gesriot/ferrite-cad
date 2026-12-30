@@ -192,6 +192,34 @@ impl Editor {
                 paint(points, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
             }
         }
+        if let Ok(copies) = ferritecad_document::Sketch::pattern_geometry(
+            &draft.state.curves,
+            &draft.state.constraints,
+        ) {
+            for c in &copies.curves {
+                let rgb = if c.construction {
+                    SKETCH_CONSTRUCTION_COLOUR
+                } else {
+                    SKETCH_COLOUR
+                };
+                paint(
+                    if let Some(fit) = copies.splines.get(&c.id) {
+                        fit.polyline()
+                            .into_iter()
+                            .filter_map(|p| geometry::screen(camera, plane, p))
+                            .collect()
+                    } else {
+                        geometry::projected_curve(camera, plane, &draft.state, c)
+                    },
+                    colour(rgb),
+                    if c.construction {
+                        SKETCH_CONSTRUCTION_STROKE_PIXELS
+                    } else {
+                        SKETCH_STROKE_PIXELS
+                    },
+                );
+            }
+        }
         for curve in self.offset_tool.preview() {
             draw(curve, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
         }
@@ -217,6 +245,12 @@ impl Editor {
             }
         }
         let project = |p| geometry::screen(camera, plane, p).map(at);
+        if draft.tool == super::Tool::Select
+            && self.gesture.is_none()
+            && let Some(mark) = self.repair.locate(&draft.state.curves)
+        {
+            super::repairs::paint(&painter, mark, draft.units, project);
+        }
         if let Some((anchor, heading)) = self.snapping.held {
             let [x, y] = crate::sketch::guide::unit(heading);
             let next = ferritecad_document::Point2 {
@@ -229,17 +263,12 @@ impl Editor {
             }
         }
         let mut ordered: Vec<_> = constraints().collect();
-        ordered.sort_by_key(|c| {
-            (
-                super::draft::dimension(c).is_none(),
-                marks.rule(c.id).is_none(),
-            )
-        });
+        ordered.sort_by_key(|c| (c.rule.measurement().is_none(), marks.rule(c.id).is_none()));
         // Preserve the usual click target until the icons alone would
         // occupy more than a quarter of the viewport.
         let markers = ordered
             .iter()
-            .filter(|c| super::draft::dimension(c).is_none())
+            .filter(|c| c.rule.measurement().is_none())
             .count();
         let compact = markers as f32 * 16. * 16. > clip.area() / 4.;
         let mut dimensions = Vec::new();
@@ -547,6 +576,16 @@ fn caption(
 ) -> Option<(ferritecad_document::Point2, String, bool)> {
     use ferritecad_document::{Point2, SketchConstraintRule as R};
     let points = c.rule.points();
+    if let R::Reference { measurement } = c.rule {
+        let current = ferritecad_document::SketchConstraint {
+            id: c.id,
+            rule: measurement.measure(curves).ok()?,
+        };
+        let (anchor, text, _) = caption(&current, curves, diameter, units)?;
+        // Parentheses identify a measured readout. Use the same rounded
+        // precision as a dimension, with the full reading in Details.
+        return Some((anchor, format!("({})", text.replace('…', "")), false));
+    }
     let mut locations = points
         .into_iter()
         .filter_map(|p| rules::position(curves, p))
@@ -618,4 +657,30 @@ fn caption(
         _ => return None,
     };
     Some((anchor, mark.into(), true))
+}
+
+#[test]
+fn reference_caption_measures_the_latest_positions() {
+    use ferritecad_document::{
+        ReferenceDimension, SketchConstraint, SketchConstraintRule, SketchPointRef,
+        SketchPointSelector::*,
+    };
+    let mut edge = crate::curve_fixtures::line([0., 0.], [3., 4.]);
+    let c = SketchConstraint {
+        id: ferritecad_types::StableEntityId::new(),
+        rule: SketchConstraintRule::Reference {
+            measurement: ReferenceDimension::Distance {
+                a: SketchPointRef::new(edge.id, Start),
+                b: SketchPointRef::new(edge.id, End),
+            },
+        },
+    };
+    let text = |edge| {
+        caption(&c, &[edge], false, Default::default())
+            .expect("caption")
+            .1
+    };
+    assert_eq!(text(edge.clone()), "(5 mm)");
+    edge.geometry = crate::curve_fixtures::line([0., 0.], [0., 9.000000000000005]).geometry;
+    assert_eq!(text(edge), "(9 mm)");
 }

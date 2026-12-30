@@ -76,7 +76,7 @@ pub(crate) fn sweep(
         _ => unreachable!("sweep"),
     };
     Context::new(&scene, Some(&nav), idle)
-        .resolve(tool)
+        .resolve_input(tool)
         .map(drop)
 }
 
@@ -85,7 +85,8 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 21] = [
+const NOTHING: [&str; 25] = [
+    "",
     "",
     "",
     "",
@@ -95,28 +96,31 @@ const NOTHING: [&str; 21] = [
     "",
     "",
     "Select a sketch with a non-construction point.",
+    "Select a sketch with a non-construction point.",
     SOLID,
     SOLID,
-    SOLID,
-    SOLID,
-    SOLID,
-    "",
     SOLID,
     SOLID,
     SOLID,
     SOLID,
     SOLID,
     "",
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    SOLID,
+    "",
 ];
-const BODY: [&str; 21] = [
-    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "",
-    "", "", "", "", "", "",
+const BODY: [&str; 25] = [
+    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "",
+    "", "", "", "", "", "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 21] = [
-    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID,
-    SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
+const EMPTY: [&str; 25] = [
+    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
+    SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 21] = [
+const LABELS: [&str; 30] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -125,11 +129,15 @@ const LABELS: [&str; 21] = [
     "Loft…",
     "Sweep…",
     "Helix…",
+    "Rib…",
+    "Boss…",
     "Hole…",
     "Fillet…",
     "Chamfer…",
     "Shell…",
     "Draft…",
+    "Delete faces…",
+    "Move faces…",
     "Cut…",
     "Combine…",
     "Move…",
@@ -138,6 +146,11 @@ const LABELS: [&str; 21] = [
     "Pattern…",
     "Mirror…",
     "Parameters…",
+    "Box…",
+    "Cylinder…",
+    "Sphere…",
+    "Cone…",
+    "Torus…",
 ];
 
 use crate::commands::Menu;
@@ -195,10 +208,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 21],
+            [EDITING; 25],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 21]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 21]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 25]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 25]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -301,12 +314,8 @@ fn hover_and_form_name_the_selected_body_even_when_names_match() {
                     s.interaction.tooltip_delay = 0.;
                     s.interaction.tooltip_grace_time = 0.;
                 });
-                let at = crate::sketch_mode::tests::widgets::rect(
-                    &ui.settle(&mut w),
-                    tool.label(),
-                    false,
-                )
-                .center();
+                ui.settle(&mut w);
+                let at = ui.command_rect(tool.label()).center();
                 ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
                 let hover = text(&ui.settle(&mut w));
                 assert!(hover.contains(&expected), "{tool:?} {expected}: {hover:?}");
@@ -341,56 +350,136 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 21]) {
-    let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 25]) {
+    let tools = [
+        NewSketch,
+        Sketch,
+        Plane,
+        Extrude,
+        Revolve,
+        Loft,
+        Sweep,
+        Helix,
+        Rib,
+        Boss,
+        Hole,
+        Fillet,
+        Chamfer,
+        Shell,
+        Draft,
+        DeleteFaces,
+        MoveFaces,
+        Cut,
+        Combine,
+        Move,
+        Copy,
+        Split,
+        Pattern,
+        Mirror,
+        Parameters,
+        Block,
+        Cylinder,
+        Sphere,
+        Cone,
+        Torus,
+    ];
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
-    for (tool, reason) in tools.into_iter().zip(expected) {
+    let shape = match context.idle {
+        Err(reason) => reason,
+        Ok(_) if !ferritecad_eval::solver_available() => "Driving dimensions need a sketch solver.",
+        Ok(_) => "",
+    };
+    for (tool, reason) in tools
+        .into_iter()
+        .zip(expected.into_iter().chain([shape; 5]))
+    {
         let answer = context.resolve(tool).map(drop);
         let want = if reason.is_empty() {
             Ok(())
         } else {
             Err(reason.to_owned())
         };
-        assert_eq!(answer, want, "{name} {}", tool.label());
+        assert_eq!(
+            context.resolve_input(tool).map(drop),
+            want,
+            "{name} {}",
+            tool.label()
+        );
+        if reason == SOLID
+            || context.scene.sketches.is_some()
+                && matches!(
+                    reason,
+                    DRAWING | "Select a sketch with a non-construction point."
+                )
+        {
+            assert_eq!(
+                context.resolve(tool),
+                Ok(Start::Choose(tool)),
+                "{name} {}",
+                tool.label()
+            );
+        } else {
+            assert_eq!(answer, want, "{name} {}", tool.label());
+        }
     }
 }
 
-const VISIBLE: [&str; 16] = [
-    "New sketch…",
-    "Edit sketch…",
-    "Plane…",
-    "Extrude…",
-    "Revolve…",
-    "Profiles",
-    "Hole…",
-    "Fillet…",
-    "Chamfer…",
-    "Shell…",
-    "Draft…",
-    "Cut…",
-    "Bodies",
-    "Pattern…",
-    "Mirror…",
-    "Parameters…",
-];
-
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 16] {
+fn rectangles(w: &mut Window, ui: &mut Ui) -> Vec<egui::Rect> {
     let labels = text(&ui.settle(w));
-    for name in VISIBLE {
-        assert_eq!(
-            labels.iter().filter(|s| s.as_str() == name).count(),
-            1,
-            "{name}"
-        );
-    }
     for old in ["Fillet edge of ", "Chamfer edge of ", "Cut circle into "] {
         assert!(!labels.iter().any(|l| l.starts_with(old)));
     }
-    VISIBLE.map(|label| {
-        ui.ctx
-            .data(|d| d.get_temp(egui::Id::new(("top button", label))))
-            .expect("rect")
-    })
+    GROUPS
+        .iter()
+        .flat_map(|g| g.1)
+        .map(|t| {
+            ui.ctx
+                .data(|d| d.get_temp(egui::Id::new(("top button", t.label()))))
+                .expect("command is present")
+        })
+        .collect()
+}
+
+#[test]
+fn every_model_command_has_a_group_a_name_an_icon_and_help() {
+    let mut names = Vec::new();
+    let mut icons = Vec::new();
+    let context = egui::Context::default();
+    for Group(title, items) in GROUPS {
+        assert!(!title.is_empty() && !items.is_empty());
+        for item in *items {
+            let cmd = item.command();
+            assert!(!cmd.help.is_empty() && !cmd.name.is_empty());
+            assert!(
+                !icons.contains(&cmd.icon),
+                "duplicate icon for {}",
+                cmd.name
+            );
+            let mut out = context.run_ui(egui::RawInput::default(), |ui| {
+                cmd.icon.paint(
+                    ui.painter(),
+                    egui::pos2(12., 12.),
+                    20.,
+                    egui::Color32::WHITE,
+                    egui::Color32::BLUE,
+                );
+            });
+            out.textures_delta.clear();
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| !matches!(s.shape, egui::Shape::Noop)),
+                "missing icon for {}",
+                cmd.name
+            );
+            icons.push(cmd.icon);
+            names.push(cmd.name);
+        }
+    }
+    names.sort();
+    let mut old = LABELS;
+    old.sort();
+    assert_eq!(names, old);
 }
 
 #[test]
@@ -415,19 +504,13 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
         assert!(
             buttons
                 .windows(2)
-                .all(|p| p[0].top() == p[1].top() && p[0].right() < p[1].left())
+                .all(|p| p[0].top() == p[1].top() && p[0].right() <= p[1].left())
         );
         // The panel keeps 8 points on the right. Past them a scroll bar appears.
         assert!(
             buttons.last().expect("parameters").right() <= 980.,
             "{buttons:?}"
         );
-        ui.press(&mut w, "Profiles", false);
-        let menu = text(&ui.settle(&mut w));
-        for name in ["Loft…", "Sweep…", "Helix…"] {
-            assert_eq!(menu.iter().filter(|s| s.as_str() == name).count(), 1);
-        }
-        ui.key(&mut w, egui::Key::Escape);
         let at = buttons[5].center();
         ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
         assert_eq!(rectangles(&mut w, &mut ui), buttons);
@@ -441,22 +524,88 @@ fn exactly_one_button_per_tool_and_no_motion_after_five_history_entries() {
 }
 
 #[test]
-fn unavailable_shell_explains_itself_on_hover_and_on_press() {
+fn shell_starts_with_a_prompt_then_accepts_a_body_row() {
     let (_root, path, _) = fixture(0);
     let mut w = open(&path, Drawn::Mock);
+    let body = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
     let mut ui = Ui::new(&mut w);
-    ui.ctx.global_style_mut(|s| {
-        s.interaction.tooltip_delay = 0.;
-        s.interaction.tooltip_grace_time = 0.;
-    });
-    let at = rectangles(&mut w, &mut ui)[8].center();
-    ui.frame(&mut w, vec![egui::Event::PointerMoved(at)]);
-    assert!(text(&ui.settle(&mut w)).iter().any(|s| s == SOLID));
-    assert_eq!(
-        ui.press(&mut w, "Shell…", false).tool_refusal.as_deref(),
-        Some(SOLID)
+    assert_eq!(ui.press(&mut w, "Shell…", false).tool_refusal, None);
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|s| s == "Click faces on one body.")
     );
-    assert!(!w.creates.sketch.saved_object_open());
+    w.creates
+        .sketch
+        .target
+        .as_mut()
+        .expect("pick")
+        .row((body, None, None));
+    ui.settle(&mut w);
+    assert!(w.creates.sketch.shells.active());
+    assert!(w.creates.sketch.target.is_none());
+}
+
+#[test]
+fn hidden_body_cannot_seed_a_command_from_either_surface() {
+    let (_root, path, _) = fixture(0);
+    let w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_ref().expect("source");
+    let body = source.fillet_bodies[0].body;
+    let id = body.to_string();
+    let mut shown = scene(&path, source);
+    let items = [ferritecad_ui::Selected::Body {
+        name: None,
+        object: &id,
+    }];
+    shown.definitions = &items;
+    shown.offers = &[ferritecad_ui::RowVisibility::Show(crate::PickId::NOTHING)];
+    shown.pick = Pick::Body(body);
+    for picture in [false, true] {
+        let nav = ModelNavigation {
+            selected: Some((body, None, None)),
+            picture,
+            ..Default::default()
+        };
+        let context = Context::new(&shown, Some(&nav), Ok(Access::Idle));
+        assert_eq!(context.resolve(Fillet), Ok(Start::Choose(Fillet)));
+        assert_eq!(context.resolve(Move), Ok(Start::Choose(Move)));
+    }
+}
+
+#[test]
+fn choose_a_profile_after_starting_or_cancel_without_changing_the_document() {
+    let (_root, path, _) = fixture(1);
+    let mut w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_ref().expect("source");
+    let id = source.built_sketches[0];
+    let version = source.version;
+    let mut ui = Ui::new(&mut w);
+    for cancel in [true, false] {
+        assert_eq!(ui.press(&mut w, "Extrude…", false).tool_refusal, None);
+        assert!(
+            text(&ui.settle(&mut w))
+                .iter()
+                .any(|s| s == "Click a sketch.")
+        );
+        if cancel {
+            ui.press(&mut w, "Cancel", false);
+            assert!(!w.creates.sketch.active());
+        } else {
+            w.creates
+                .sketch
+                .target
+                .as_mut()
+                .expect("pick")
+                .drawing(Some(id));
+            ui.settle(&mut w);
+            assert!(w.creates.sketch.sweeps.active());
+        }
+        assert_eq!(
+            w.scene.edit_source.as_ref().expect("source").version,
+            version
+        );
+    }
 }
 
 // A menu over a real egui Area. Click a button at its painted location and
@@ -501,17 +650,10 @@ fn press<'a>(context: &Context<'_, 'a>, tool: Tool, popup: bool) -> Press<'a> {
     for _ in 0..3 {
         frame(vec![]);
     }
-    let out = frame(vec![]).0;
-    let at = out
-        .shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == tool.label() => {
-                Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
-            }
-            _ => None,
-        })
-        .expect("visible command");
+    let at = ctx
+        .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("top button", tool.label()))))
+        .expect("visible command")
+        .center();
     let mut events = vec![egui::Event::PointerMoved(at)];
     for pressed in [true, false] {
         events.push(egui::Event::PointerButton {
@@ -549,8 +691,8 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
     let mut shown = scene(&path, source);
     let face = [meaning(producer, SubShapeKind::Face)];
     let edge = [meaning(producer, SubShapeKind::Edge)];
-    for tool in [Shell, Draft, Fillet, Chamfer] {
-        shown.pick = if matches!(tool, Shell | Draft) {
+    for tool in [Shell, Draft, DeleteFaces, MoveFaces, Fillet, Chamfer] {
+        shown.pick = if matches!(tool, Shell | Draft | DeleteFaces | MoveFaces) {
             Pick::Face(body, &face, None)
         } else {
             Pick::Edge(body, &edge)
@@ -579,10 +721,95 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
             second.open(&shown, &mut b).expect("menu");
             assert!(a.saved_object_open() && b.saved_object_open());
             for editor in [&a, &b] {
-                assert_eq!(editor.shells.active(), matches!(tool, Shell | Draft));
+                assert_eq!(
+                    editor.shells.active(),
+                    matches!(tool, Shell | Draft | DeleteFaces | MoveFaces)
+                );
                 assert_eq!(editor.chamfers.adding(), tool == Chamfer);
                 assert_eq!(editor.fillets.adding(), tool == Fillet);
             }
         }
     }
+}
+
+#[test]
+fn command_keys_use_the_visible_selection_and_never_accept_a_disabled_search_result() {
+    use crate::ribbon::keys;
+    let (_root, path, _) = fixture(0);
+    for (query, first, selected) in [
+        ("und", "Undo", false),
+        ("fil", "Fillet…", false),
+        ("fil", "Fillet…", true),
+    ] {
+        let mut w = open(&path, Drawn::Mock);
+        if selected {
+            let id = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
+            w.tabs.model_navigation(w.sessions.tab()).selected = Some((id, None, None));
+        }
+        let mut ui = Ui::new(&mut w);
+        keys::send(&ui.ctx, 's');
+        ui.settle(&mut w);
+        ui.frame(&mut w, vec![egui::Event::Text(query.into())]);
+        let out = ui.settle(&mut w);
+        let words = text(&out);
+        assert!(words.iter().any(|t| t == first), "{words:?}");
+        let refused = first == "Undo";
+        assert_eq!(
+            words
+                .iter()
+                .any(|t| t == "Finish editing and make a change to undo."),
+            refused,
+            "{words:?}"
+        );
+        assert!(!w.creates.sketch.fillets.active());
+        ui.key(&mut w, egui::Key::Enter);
+        assert_eq!(keys::open(&ui.ctx), refused);
+        assert_eq!(w.creates.sketch.fillets.adding(), selected);
+        // Without a selection the command waits for a click on the model.
+        assert_eq!(w.creates.sketch.target.is_some(), !refused && !selected);
+        if refused {
+            ui.key(&mut w, egui::Key::Escape);
+            assert!(!keys::open(&ui.ctx));
+        }
+    }
+}
+
+#[test]
+fn command_keys_use_the_button_routes_and_help() {
+    use crate::ribbon::keys;
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let id = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
+    w.tabs.model_navigation(w.sessions.tab()).selected = Some((id, None, None));
+    let mut ui = Ui::new(&mut w);
+    keys::send(&ui.ctx, '?');
+    let words = text(&ui.settle(&mut w));
+    for label in ["Keyboard shortcuts", "Fillet", "F", "S", "Rectangle"] {
+        assert!(words.iter().any(|w| w == label), "{label} in {words:?}");
+    }
+    ui.key(&mut w, egui::Key::Escape);
+    assert!(!keys::open(&ui.ctx));
+    let before = ui.command_rect("Fillet…");
+    keys::send(&ui.ctx, 'f');
+    ui.frame(&mut w, vec![]);
+    assert_eq!(ui.command_rect("Fillet…"), before);
+    assert!(w.creates.sketch.fillets.adding());
+}
+
+#[test]
+fn command_keys_find_inspection_tools_from_the_model_tab() {
+    use crate::ribbon::keys;
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    keys::send(&ui.ctx, 's');
+    ui.settle(&mut w);
+    ui.frame(&mut w, vec![egui::Event::Text("measure".into())]);
+    ui.key(&mut w, egui::Key::Enter);
+    let words = text(&ui.settle(&mut w));
+    assert!(!keys::open(&ui.ctx));
+    assert!(
+        words.iter().any(|t| t.contains("second item to measure")),
+        "{words:?}"
+    );
 }

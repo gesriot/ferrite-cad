@@ -20,7 +20,10 @@ mod rename;
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     rename: Option<rename::Form>,
+    pub(crate) region: Option<(ferritecad_types::ObjectId, ferritecad_types::StableEntityId)>,
+    pub(crate) target: Option<crate::commands::bar::Target>,
     pub(crate) preview: Preview,
+    pub(crate) other: crate::select_other::Other,
     pub(crate) material: crate::material::Editor,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
@@ -29,6 +32,9 @@ pub(crate) struct Editor {
     pub(crate) step: crate::step_import::Editor,
     pub(crate) combine: crate::combine::Editor,
     pub(crate) planes: crate::planes::Editor,
+    pub(crate) rib: crate::rib::Editor,
+    pub(crate) boss: crate::boss::Editor,
+    pub(crate) shapes: crate::basic_shapes::Editor,
     pub(crate) holes: crate::holes::Editor,
     /// Sweep drafts share saved-object ownership, tab parking and publication.
     pub(crate) sweeps: crate::sweeps::Editor,
@@ -44,6 +50,7 @@ pub(crate) struct Editor {
     /// §28A: the single-edge fillet form, beside the cut one for the same
     /// reason: it adds to a Body's history and reads its own catalogue.
     pub(crate) fillets: crate::fillets::Editor,
+    pub(crate) chains: crate::edge_selection::chains::Chains,
     pub(crate) keep_solids: crate::keep_solids::Commands,
     /// §29A: the single-edge chamfer forms, beside the fillet one for the same
     /// reason: they add to a Body's history (or change its one number) and read
@@ -64,6 +71,9 @@ impl Editor {
     /// Availability shared by forms which submit one change list to their owning session.
     pub(crate) fn set_model_apply(&mut self, available: bool) {
         self.viewport.set_apply(available);
+        self.rib.set_apply(available);
+        self.boss.set_apply(available);
+        self.shapes.can_apply = available;
         self.holes.set_apply(available);
         self.sweeps.set_apply(available);
         self.shells.set_apply(available);
@@ -80,6 +90,9 @@ impl Editor {
         self.viewport
             .take_request()
             .or_else(|| self.material.pending.take())
+            .or_else(|| self.rib.take_request())
+            .or_else(|| self.boss.take_request())
+            .or_else(|| self.shapes.pending.take())
             .or_else(|| self.holes.take_request())
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
@@ -139,11 +152,15 @@ impl Editor {
         source: Option<&ExtrudeEditSource>,
         navigation: &mut ferritecad_ui::ModelNavigation,
     ) {
+        self.region = None;
         if let Some(source) = source {
             self.viewport.select_created(source, navigation);
+            self.shapes.select_created(source, navigation);
             self.planes.select_created(source, navigation);
         }
+        self.chains = Default::default();
         self.parameters.document_arrived(source);
+        self.other = Default::default();
         self.finish_session_change();
     }
 
@@ -157,13 +174,17 @@ impl Editor {
     /// A form about a saved object of the open document is open: what a hidden
     /// tab keeps (§30P).
     pub(crate) fn saved_object_open(&self) -> bool {
-        self.rename.is_some()
+        self.target.is_some()
+            || self.rename.is_some()
             || self.keep_solids.editing()
             || self.cuts.active()
             || self.fillets.active()
             || self.chamfers.active()
             || self.parameters.active()
             || self.viewport.active()
+            || self.rib.active()
+            || self.boss.active()
+            || self.shapes.active()
             || self.holes.active()
             || self.sweeps.active()
             || self.shells.active()
@@ -174,10 +195,19 @@ impl Editor {
             || self.planes.active()
             || self.patterns.active()
     }
-    /// A captured sketch-mode handle holds window transitions
+    pub(crate) fn pointer(
+        &mut self,
+        input: &mut ferritecad_ui::ViewportInput,
+        event: &winit::event::WindowEvent,
+        available: bool,
+    ) -> bool {
+        self.placement.pointer(input, event, available)
+            || self.shells.pointer(input, event, available)
+    }
+    /// A captured handle holds window transitions
     /// until the pointer is released or the gesture is cancelled.
     pub(crate) fn gesturing(&self) -> bool {
-        self.viewport.gesturing() || self.placement.dragging()
+        self.viewport.gesturing() || self.placement.dragging() || self.shells.dragging()
     }
     pub(crate) fn draw_choices(
         &mut self,
@@ -201,11 +231,31 @@ impl Editor {
             return None;
         }
         let input = self.preview.input.take().filter(|_| idle)?;
-        Some(self.placement.frozen().cloned().unwrap_or(input))
+        Some(
+            self.placement
+                .frozen()
+                .cloned()
+                .unwrap_or_else(|| self.shells.sample(input, &self.preview.feedback)),
+        )
     }
+    #[cfg(test)]
     pub(crate) fn draw(
         &mut self,
         ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
+        if self.viewport.active() {
+            self.viewport.draw(ui, running, outcome);
+        } else {
+            self.draw_with_strip(ui, None, running, outcome);
+        }
+    }
+
+    pub(crate) fn draw_with_strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        strip: Option<&mut egui::Ui>,
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
@@ -240,6 +290,18 @@ impl Editor {
             self.shells.draw(ui, running, outcome, &mut self.preview);
             return;
         }
+        if self.rib.active() {
+            self.rib.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
+        if self.boss.active() {
+            self.boss.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
+        if self.shapes.active() {
+            self.shapes.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
         if self.holes.active() {
             self.holes.draw(ui, running, outcome, &mut self.preview);
             return;
@@ -249,7 +311,7 @@ impl Editor {
             return;
         }
         if self.viewport.active() {
-            self.viewport.draw(ui, running, outcome);
+            self.viewport.draw_with_strip(ui, strip, running, outcome);
             return;
         }
         if self.cuts.active() {
@@ -272,8 +334,9 @@ impl Editor {
 /// Only the active tab's form submits a preview.
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
-    pub(crate) wording: crate::quantity::Wording,
     pub(crate) limit: Vec<ferritecad_document::EditChange>,
+    pub(crate) step: Option<crate::feature_input::Target>,
+    pub(crate) whole: bool,
     pub(crate) off: bool,
     initial_status: Option<String>,
     dragging: bool,
@@ -281,6 +344,17 @@ pub(crate) struct Preview {
     input: Option<crate::sessions::preview::Request>,
 }
 impl Preview {
+    pub(crate) fn failure(&self) -> Option<&str> {
+        match &self.feedback {
+            crate::sessions::preview::Feedback::Failed(old, reason)
+                if self.input.as_ref() == Some(old.as_ref()) =>
+            {
+                Some(reason.details.as_deref().unwrap_or(&reason.text))
+            }
+            _ => None,
+        }
+    }
+
     /// The previous command's result belongs in the status strip. Once an
     /// operation starts, even a repeated refusal belongs to the current form.
     pub(crate) fn form_outcome<'a>(
@@ -298,7 +372,24 @@ impl Preview {
         outcome
     }
 
+    pub(crate) fn set_step(&mut self, target: crate::feature_input::Target) {
+        if self.step != Some(target) {
+            self.whole = false;
+            self.step = Some(target);
+            self.limit = target.limit().into_iter().collect();
+        }
+    }
+
     pub(crate) fn checkbox(&mut self, ui: &mut egui::Ui) {
+        if self.step.is_some_and(|target| target.limit().is_some()) {
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.whole, false, "This step");
+                ui.selectable_value(&mut self.whole, true, "Whole part");
+            });
+            if self.whole {
+                ui.strong("View only · Return to This step to pick faces or edges.");
+            }
+        }
         let mut enabled = !self.off;
         ui.checkbox(&mut enabled, "Preview");
         self.off = !enabled;
@@ -313,16 +404,20 @@ impl Preview {
     ) {
         if !self.off
             && let Ok(changes) = changes
-            && !changes.is_empty()
+            && (!changes.is_empty() || (!self.whole && !self.limit.is_empty()))
         {
             let input = crate::sessions::preview::Request {
                 expected,
-                changes: changes.iter().chain(self.limit.iter()).cloned().collect(),
+                changes: if self.whole {
+                    changes.clone()
+                } else {
+                    changes.iter().chain(self.limit.iter()).cloned().collect()
+                },
             };
             if self.dragging {
                 ui.label("Release to rebuild.");
             } else {
-                self.feedback.draw(ui, &input, &self.wording);
+                self.feedback.draw(ui, &input);
             }
             self.input = Some(input);
         }
@@ -438,7 +533,19 @@ pub(crate) mod tests {
     pub(crate) fn press_with(ctx: &egui::Context, e: &mut Editor, label: &str) {
         frame(ctx, e, vec![]);
         let out = frame(ctx, e, vec![]);
-        click(ctx, e, text_at(&out, label));
+        let at = if e.viewport.active() && !painted(&out, label) {
+            ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("top button", label))))
+                .expect("sketch command")
+                .center()
+        } else {
+            text_at(&out, label)
+        };
+        click(ctx, e, at);
+        if e.viewport.active() {
+            // This form-only harness skips viewport paint. Let the repair
+            // overlay observe the new geometry before comparing parked drafts.
+            frame(ctx, e, vec![]);
+        }
     }
 
     /// The visible sketch geometry and the depth of its draft Undo and Redo.

@@ -33,6 +33,7 @@ impl Ui {
         let mut view = crate::workspace::View {
             activity: ferritecad_ui::Activity::default(),
             sections: crate::Sections {
+                recent: &[],
                 path_entry: None,
                 dialog_failure: None,
                 sketch,
@@ -96,8 +97,13 @@ impl Ui {
 
     pub(super) fn press(&mut self, w: &mut Window, label: &str, last: bool) -> commands::Chosen {
         let output = self.settle(w);
-        let at = rect(&output, label, last).center();
-        self.frame(w, clicks(at)).1
+        // A ribbon command keeps its place when a narrow row drops its caption.
+        let command = egui::Id::new(("top button", label));
+        let at = match self.ctx.data(|d| d.get_temp::<egui::Rect>(command)) {
+            Some(rect) if label.ends_with('…') => rect,
+            _ => rect(&output, label, last),
+        };
+        self.frame(w, clicks(at.center())).1
     }
 
     pub(super) fn type_field(&mut self, w: &mut Window, label: &str, text: &str) {
@@ -176,11 +182,13 @@ pub(super) fn text(output: &egui::FullOutput) -> Vec<String> {
 }
 
 pub(super) fn form_text(output: &egui::FullOutput) -> Vec<String> {
-    text(output)
-        .into_iter()
-        .skip_while(|label| label != "Parameters")
-        .skip(1)
-        .collect()
+    // The command caption precedes the tree. Only count the editor's rows.
+    let mut labels = text(output);
+    let heading = labels
+        .iter()
+        .rposition(|label| label == "Parameters")
+        .expect("form heading");
+    labels.split_off(heading + 1)
 }
 
 pub(super) fn values_text(output: &egui::FullOutput) -> Vec<String> {
@@ -360,6 +368,7 @@ fn values_use_the_tree_sentence_for_skipped_and_geometry_failed_objects_without_
             "not built: depends on stock"
         } else {
             report.failed.push(ferritecad_eval::FailedFeature {
+                reason: None,
                 id: f.feature,
                 kind: "kernel".into(),
                 message: "boolean failed".into(),

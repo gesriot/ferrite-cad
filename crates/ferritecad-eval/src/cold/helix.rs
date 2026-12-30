@@ -16,7 +16,7 @@ pub(super) fn request(
 ) -> Result<HelixRequest> {
     let axis = crate::convert::sweep_axis(h.axis, drawing).map_err(|error| CadError::Context {
         kind: error.kind(),
-        message: format!("Helix {id}: {error}"),
+        message: format!("Helix {id}: {error}").into(),
         source: Box::new(error),
     })?;
     let (origin, dx, dy) = match axis {

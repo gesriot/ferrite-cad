@@ -71,7 +71,9 @@ pub(super) fn prepare<P, R>(
 
 /// The viewport state used by layout to place the model and the sketch overlay.
 pub(super) struct Viewport<'a> {
+    pub drawing: Option<&'a mut exports::drawing::Form>,
     pub size: (u32, u32),
+    pub hovered: Hovered,
     pub input: &'a mut ViewportInput,
     pub ready: &'a mut bool,
     pub visibility: &'a Visibility,
@@ -86,7 +88,9 @@ pub(super) fn layout(
     viewport: Viewport<'_>,
 ) -> (egui::FullOutput, workspace::Answers, Result<()>) {
     let Viewport {
+        mut drawing,
         size: surface_size,
+        hovered,
         input,
         ready: viewport_ready,
         visibility,
@@ -102,23 +106,33 @@ pub(super) fn layout(
         // apart.
         references::clear(ui.ctx());
         let bounds = visibility.bounds(snapshot);
+        let start = view.start_page();
         answers = workspace::compose_view(
             ui,
             &mut view,
             &mut input.section,
             Some(preview.unwrap_or((snapshot, visibility))),
+            drawing.as_deref_mut(),
         );
+        if let Err(reason) = view
+            .sections
+            .sketch
+            .step
+            .offer(egui, view.scene.edit_source)
+        {
+            answers.chosen.tool_refusal = Some(reason);
+        }
         let region =
             workspace::region_of(answers.central, ui.ctx().pixels_per_point(), surface_size);
         placement = workspace::place_view(input, region, bounds, viewport_ready);
         if placement.is_ok() && !region.is_empty() && snapshot.bounds().is_none() {
             placement = view.sections.sketch.sweeps.fit_inputs(input);
         }
-        if placement.is_ok() {
+        if placement.is_ok() && !start {
             placement =
                 references::focus(ui.ctx(), &view.scene, input, region, snapshot, visibility);
         }
-        if placement.is_ok() {
+        if placement.is_ok() && !start {
             if !view.sections.sketch.viewport.active()
                 && let Some((_, nav)) = &view.sections.model
             {
@@ -129,6 +143,21 @@ pub(super) fn layout(
                     bounds,
                     &view.scene,
                     nav,
+                );
+            }
+            if !view.sections.sketch.viewport.active()
+                && !view.sections.creating
+                && !view.sections.sketch.preview.whole
+                && !view.sections.sketch.sweeps.choosing_path()
+                && (preview.is_none() || view.sections.sketch.picker().is_some())
+            {
+                view.sections.sketch.other.show(
+                    ui.ctx(),
+                    input.camera(),
+                    region,
+                    snapshot,
+                    visibility,
+                    input.section.map(|v| v.plane()),
                 );
             }
             let (shown, visible) = preview.unwrap_or((snapshot, visibility));
@@ -152,16 +181,43 @@ pub(super) fn layout(
                 visibility,
                 input.section.map(|view| view.plane()),
             );
+            view.sections.sketch.chains.paint(
+                ui.ctx(),
+                input.camera(),
+                region,
+                snapshot,
+                visibility,
+                input.section.map(|v| v.plane()),
+            );
+            let fillet = view.sections.sketch.fillets.active();
             if let Some(picker) = view.sections.sketch.picker() {
-                picker.paint(
-                    ui.ctx(),
-                    input.camera(),
-                    region,
-                    snapshot,
-                    visibility,
-                    input.section.map(|view| view.plane()),
-                );
+                if fillet && let Some((shown, mask)) = preview {
+                    picker.paint_rounds(
+                        ui.ctx(),
+                        input.camera(),
+                        region,
+                        shown,
+                        mask,
+                        input.section.map(|v| v.plane()),
+                    );
+                } else {
+                    picker.paint(
+                        ui.ctx(),
+                        input.camera(),
+                        region,
+                        snapshot,
+                        visibility,
+                        input.section.map(|view| view.plane()),
+                    );
+                }
             }
+            view.sections.sketch.shells.paint(
+                ui.ctx(),
+                input.camera(),
+                region,
+                snapshot,
+                visibility,
+            );
             view.sections
                 .sketch
                 .sweeps
@@ -172,6 +228,13 @@ pub(super) fn layout(
             {
                 crate::dimension::paint(ui.ctx(), input.camera(), region, m);
             }
+            view.sections.sketch.paint_target(
+                ui.ctx(),
+                input.camera(),
+                region,
+                &view.scene,
+                hovered,
+            );
             axes::paint(ui.ctx(), input.camera(), region);
             view.sections
                 .sketch

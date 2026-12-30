@@ -534,6 +534,15 @@ impl<K: GeometryKernel + Occupancy> GeometryKernel for Counting<K> {
         }
         Ok(mesh)
     }
+    fn on_exterior(
+        &mut self,
+        faces: &[SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<Option<bool>> {
+        self.count(|c| c.queries += 1);
+        self.inner.on_exterior(faces, context)
+    }
+
     fn naming_history(&mut self, s: ShapeHandle) -> Result<NamingHistory> {
         self.count(|c| c.queries += 1);
         let history = self.inner.naming_history(s)?;

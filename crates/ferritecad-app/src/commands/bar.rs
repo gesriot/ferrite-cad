@@ -3,6 +3,7 @@
 #[cfg(test)]
 pub(crate) mod tests;
 
+mod target;
 use super::Availability;
 use crate::{
     edge_selection::Kind,
@@ -11,77 +12,88 @@ use crate::{
     workspace::Scene,
 };
 use ferritecad_document::ObjectPayload;
+use ferritecad_jobs::basic_shapes::{Shape, Support};
 use ferritecad_kernel::SketchPlane;
 use ferritecad_scene::{CatalogueEntry, EntityMeaning, SceneItem, Selection};
 use ferritecad_types::ObjectId;
 use ferritecad_ui::{ModelEdit, ModelKey, ModelNavigation};
 use ferritecad_viewport::RenderSnapshot;
+pub(crate) use target::Target;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tool {
-    NewSketch,
-    Plane,
-    Sketch,
-    Loft,
-    Sweep,
-    Extrude,
-    Revolve,
-    Helix,
-    Hole,
-    Fillet,
-    Chamfer,
-    Shell,
-    Draft,
-    Cut,
-    Combine,
-    Move,
-    Copy,
-    Split,
-    Pattern,
-    Mirror,
-    Parameters,
+use crate::ribbon::{self, Command, Group, Icon, Tile};
+use crate::step_import::Next;
+
+// One entry per command. Resolution stays exhaustive over the same variants.
+macro_rules! tools {
+    ($($group:literal => [$($tool:ident($name:expr, $icon:ident, $help:literal, $key:literal)),+ $(,)?]),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum Tool { $($($tool,)+)+ }
+        use Tool::*;
+        const GROUPS: &[Group<Tool>] = &[$(Group($group, &[$($tool,)+]),)+];
+        impl Tool {
+            pub(crate) fn command(self) -> Command {
+                match self { $($($tool => Command::new($name, Icon::$icon, $help, $key),)+)+ }
+            }
+            #[cfg(test)]
+            fn label(self) -> &'static str { self.command().name }
+        }
+    };
 }
 
-use Tool::*;
+tools! {
+    "Sketches" => [
+        NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", ""),
+        Sketch(ModelEdit::Sketch.label(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
+        Plane("Plane…", Plane, "Create a reference plane for a sketch or feature.", ""),
+    ],
+    "Create" => [
+        Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", "E"),
+        Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", "R"),
+        Rib("Rib…", Rib, "Make a reinforcing web from an open sketch between walls.", ""),
+        Boss("Boss…", Boss, "Build hollow posts at sketch points.", ""),
+        Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
+        Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
+        Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
+        Helix(ModelEdit::Helix.label(), Helix, "Sweep a section along a helix.", ""),
+    ],
+    "Modify" => [
+        Fillet("Fillet…", Fillet, "Round edges on a body.", "F"),
+        Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
+        Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", ""),
+        Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
+        Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
+    ],
+    "Repeat" => [
+        Pattern(ModelEdit::Pattern.label(), Pattern, "Repeat a feature or body in a pattern.", ""),
+        Mirror(ModelEdit::Mirror.label(), Mirror, "Reflect a feature or body across a plane.", ""),
+    ],
+    "Bodies" => [
+        Combine("Combine…", Combine, "Join, subtract or intersect bodies.", ""),
+        Move("Move…", Move, "Translate or rotate a body.", "M"),
+        Copy("Copy…", Copy, "Place a copy of a body or feature.", ""),
+        Split("Split…", Split, "Divide a body with a plane.", ""),
+    ],
+    "Faces" => [
+        MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
+        DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
+    ],
+    "Data" => [Parameters("Parameters…", Parameters, "View and edit named parameters.", "")],
+    // Last, so a narrow window drops the names of these self-evident icons first.
+    "Shapes" => [
+        Block("Box…", Block, "Set the length, width and height of a box.", ""),
+        Cylinder("Cylinder…", Cylinder, "Extrude a circle to a given height.", ""),
+        Sphere("Sphere…", Sphere, "Turn a semicircle about its diameter.", ""),
+        Cone("Cone…", Cone, "Set the base radius and height of a cone.", ""),
+        Torus("Torus…", Torus, "Set the major radius and tube radius of a ring.", ""),
+    ],
+}
 
-const PROFILES: &[Tool] = &[Loft, Sweep, Helix];
-const BODIES: &[Tool] = &[Combine, Move, Copy, Split];
-const GROUPS: &[&[Tool]] = &[
-    &[NewSketch, Sketch, Plane],
-    &[Extrude, Revolve],
-    PROFILES,
-    &[Hole, Fillet, Chamfer, Shell, Draft, Cut],
-    BODIES,
-    &[Pattern, Mirror],
-    &[Parameters],
-];
+pub(crate) fn tools() -> impl Iterator<Item = Tool> {
+    GROUPS.iter().flat_map(|group| group.1.iter().copied())
+}
 
-impl Tool {
-    fn label(self) -> &'static str {
-        match self {
-            NewSketch => ModelEdit::NewSketch.label(),
-            Plane => "Plane…",
-            Sketch => ModelEdit::Sketch.label(),
-            Extrude => ModelEdit::Extrude.label(),
-            Revolve => ModelEdit::Revolve.label(),
-            Sweep => ModelEdit::Sweep.label(),
-            Loft => ModelEdit::Loft.label(),
-            Helix => ModelEdit::Helix.label(),
-            Hole => "Hole…",
-            Fillet => "Fillet…",
-            Chamfer => "Chamfer…",
-            Shell => ModelEdit::Shell.label(),
-            Draft => ModelEdit::Draft.label(),
-            Cut => "Cut…",
-            Combine => "Combine…",
-            Move => "Move…",
-            Copy => "Copy…",
-            Split => "Split…",
-            Pattern => ModelEdit::Pattern.label(),
-            Mirror => ModelEdit::Mirror.label(),
-            Parameters => "Parameters…",
-        }
-    }
+pub(crate) fn has_key(c: char) -> bool {
+    tools().any(|tool| tool.command().matches_key(c))
 }
 
 /// The owner comes from the displayed definition, even for an older producer.
@@ -128,11 +140,14 @@ pub(crate) struct Context<'frame, 'a> {
 
 #[derive(Debug, PartialEq)]
 enum Start<'a> {
+    Basic(Shape, Support, SketchPlane),
     Drawing(Option<ObjectId>),
     Plane,
     Face(&'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
+    Rib(ObjectId),
+    Boss(ObjectId),
     Hole(ObjectId),
     Fillet(ObjectId, Option<&'a EntityMeaning>),
     Chamfer(ObjectId, Option<&'a EntityMeaning>),
@@ -143,6 +158,7 @@ enum Start<'a> {
     Split(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
+    Choose(Tool),
 }
 
 impl<'frame, 'a> Context<'frame, 'a> {
@@ -188,10 +204,13 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 .map(|(id, _)| id)
                 .ok_or("Select a body, a feature or geometry on the body.")?,
         };
+        if self.scene.hidden(body) {
+            return Err("Show this body or choose a visible body.".into());
+        }
         Ok(body)
     }
 
-    fn resolve(&self, tool: Tool) -> Result<Start<'a>, String> {
+    fn resolve_input(&self, tool: Tool) -> Result<Start<'a>, String> {
         let source = self
             .scene
             .edit_source
@@ -201,8 +220,51 @@ impl<'frame, 'a> Context<'frame, 'a> {
         }
         super::editing_available(source, self.idle)?;
         match tool {
+            Block | Cylinder | Sphere | Cone | Torus => {
+                if !ferritecad_eval::solver_available() {
+                    return Err("Driving dimensions need a sketch solver.".into());
+                }
+                let shape = match tool {
+                    Block => Shape::Box,
+                    Cylinder => Shape::Cylinder,
+                    Sphere => Shape::Sphere,
+                    Cone => Shape::Cone,
+                    _ => Shape::Torus,
+                };
+                if let Pick::Face(body, names, Some(frame)) = self.pick {
+                    let name = Kind::Face.unique(names)?;
+                    let face = Kind::Face.reference(name).reference;
+                    return Ok(Start::Basic(
+                        shape,
+                        Support::Face {
+                            body,
+                            result: name.feature,
+                            face,
+                        },
+                        frame,
+                    ));
+                }
+                if let Some((id, ..)) = self.row
+                    && source
+                        .objects
+                        .iter()
+                        .any(|o| o.id == id && matches!(o.payload, ObjectPayload::DatumPlane(_)))
+                {
+                    let frame = source
+                        .datum_planes
+                        .iter()
+                        .find(|p| p.0 == id)
+                        .ok_or("Select a built plane.")?
+                        .1;
+                    return Ok(Start::Basic(shape, Support::Plane(id), frame));
+                }
+                Ok(Start::Basic(shape, Support::XY, SketchPlane::world_xy()))
+            }
             NewSketch => {
-                if let Pick::Face(_, names, frame) = self.pick {
+                if let Pick::Face(id, names, frame) = self.pick {
+                    if self.scene.hidden(id) {
+                        return Err("Show this body or click a visible face.".into());
+                    }
                     let name = Kind::Face.unique(names)?;
                     return Ok(Start::Face(
                         name,
@@ -238,7 +300,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
             }
             Combine => Ok(Start::Combine(self.body(source).ok())),
-            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Hole => {
+            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Rib | Boss | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
                 if !accepted.matches_version(source.version) {
@@ -259,6 +321,14 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .iter()
                     .find(|o| o.id == id)
                     .expect("selected sketch");
+                if tool == Rib {
+                    crate::rib::available(source, object)?;
+                    return Ok(Start::Rib(id));
+                }
+                if tool == Boss {
+                    crate::boss::available(source, object)?;
+                    return Ok(Start::Boss(id));
+                }
                 if tool == Hole {
                     crate::holes::available(source, object)?;
                     return Ok(Start::Hole(id));
@@ -289,7 +359,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Cut(id))
             }
-            Fillet | Chamfer | Shell | Draft | Pattern | Mirror => {
+            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Pattern | Mirror => {
                 let id = self.body(source)?;
                 let choices = if tool == Chamfer {
                     &source.chamfer_bodies
@@ -322,7 +392,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             Start::Chamfer(id, edge)
                         })
                     }
-                    Shell | Draft => {
+                    Shell | Draft | DeleteFaces | MoveFaces => {
                         let face = match self.pick {
                             Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
                             _ => None,
@@ -330,10 +400,11 @@ impl<'frame, 'a> Context<'frame, 'a> {
                         Ok(Start::Faces(
                             id,
                             face,
-                            if tool == Draft {
-                                ModelEdit::Draft
-                            } else {
-                                ModelEdit::Shell
+                            match tool {
+                                DeleteFaces => ModelEdit::DeleteFaces,
+                                MoveFaces => ModelEdit::MoveFaces,
+                                Draft => ModelEdit::Draft,
+                                _ => ModelEdit::Shell,
                             },
                         ))
                     }
@@ -350,34 +421,26 @@ impl<'frame, 'a> Context<'frame, 'a> {
         }
     }
 
+    pub(crate) fn reason(&self, tool: Tool) -> Option<String> {
+        if self.after_make_body(tool).is_some() {
+            None
+        } else {
+            self.resolve(tool).err()
+        }
+    }
+
+    pub(crate) fn launch(&self, ui: &egui::Ui, tool: Tool) -> Option<Press<'a>> {
+        if let Some(next) = self.after_make_body(tool) {
+            next.choose(ui, tool.command().name);
+            return None;
+        }
+        Some(Press(self.resolve(tool)))
+    }
+
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let mut pressed = None;
-        ferritecad_ui::modelling_bar(ui, |ui| {
-            for (i, group) in GROUPS.iter().enumerate() {
-                if *group == PROFILES || *group == BODIES {
-                    let (label, hint) = if *group == PROFILES {
-                        ("Profiles", "Loft, Sweep or Helix")
-                    } else {
-                        ("Bodies", "Combine, Move, Copy or Split")
-                    };
-                    let menu = ui.menu_button(label, |ui| {
-                        self.buttons(ui, group, &mut pressed);
-                        if pressed.is_some() {
-                            ui.close();
-                        }
-                    });
-                    #[cfg(test)]
-                    ui.ctx().data_mut(|d| {
-                        d.insert_temp(egui::Id::new(("top button", label)), menu.response.rect)
-                    });
-                    menu.response.on_hover_text(hint);
-                    continue;
-                }
-                if i != 0 {
-                    ui.separator();
-                }
-                self.buttons(ui, group, &mut pressed);
-            }
+        ribbon::strip(ui, GROUPS, Tool::command, |ui, tool, tile| {
+            self.button(ui, tool, tile, &mut pressed);
         });
         pressed
     }
@@ -385,57 +448,105 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[NewSketch, Shell, Draft],
+            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces],
             _ => return None,
         };
         let mut pressed = None;
-        self.buttons(ui, tools, &mut pressed);
+        for &tool in tools {
+            self.button(ui, tool, Tile::Menu, &mut pressed);
+        }
         ui.separator();
         pressed
     }
 
-    fn buttons(&self, ui: &mut egui::Ui, tools: &[Tool], pressed: &mut Option<Press<'a>>) {
-        for &tool in tools {
-            let answer = self.resolve(tool);
-            let button = ui.add_enabled(
-                answer.is_ok(),
-                egui::Button::new(tool.label()).wrap_mode(egui::TextWrapMode::Extend),
-            );
-            #[cfg(test)]
-            ui.ctx().data_mut(|d| {
-                d.insert_temp(egui::Id::new(("top button", tool.label())), button.rect)
-            });
-            if answer.is_err()
-                && button.contains_pointer()
-                && matches!(tool, Extrude | Revolve | Sweep | Loft | Helix)
-                && let Some(source) = self.scene.edit_source
-                && let Ok(id) = self.sketch(source)
-            {
-                crate::references::problem(ui, id);
+    /// A command on a STEP part that is not a body yet makes the body first.
+    fn after_make_body(&self, tool: Tool) -> Option<Next> {
+        use crate::sweeps::Kind as Profile;
+        if !matches!(self.pick, Pick::Other)
+            || self.scene.document.is_none()
+            || super::editing_available(self.scene.edit_source?, self.idle).is_err()
+        {
+            return None;
+        }
+        Some(match tool {
+            NewSketch => Next::Sketch,
+            Hole => Next::Hole,
+            Extrude => Next::Profile(Profile::Extrude),
+            Revolve => Next::Profile(Profile::Revolve),
+            Loft => Next::Profile(Profile::Loft),
+            Sweep => Next::Profile(Profile::Sweep),
+            Helix => Next::Profile(Profile::Helix),
+            Shell => Next::Faces(ModelEdit::Shell),
+            Draft => Next::Faces(ModelEdit::Draft),
+            DeleteFaces => Next::Faces(ModelEdit::DeleteFaces),
+            MoveFaces => Next::Faces(ModelEdit::MoveFaces),
+            Fillet => Next::Fillet,
+            Chamfer => Next::Chamfer,
+            Pattern => Next::Repeat(ModelEdit::Pattern),
+            Mirror => Next::Repeat(ModelEdit::Mirror),
+            Move => Next::Move,
+            Copy => Next::Copy,
+            Split => Next::Split,
+            Combine => Next::Combine,
+            Cut => Next::Cut,
+            Plane | Sketch | Parameters | Rib | Boss | Block | Cylinder | Sphere | Cone | Torus => {
+                return None;
             }
-            let refused = answer.is_err()
-                && ui.is_enabled()
-                && button.contains_pointer()
-                && ui.input(|input| input.pointer.primary_clicked());
-            if refused && let Err(reason) = &answer {
-                button.show_tooltip_text(reason);
+        })
+    }
+
+    fn button(&self, ui: &mut egui::Ui, tool: Tool, tile: Tile, pressed: &mut Option<Press<'a>>) {
+        if let Some(next) = self.after_make_body(tool) {
+            let command = tool.command();
+            let detail = Some("Make a body first, then continue on this STEP part.");
+            if command.button(ui, tile, None, false, detail).clicked() {
+                next.choose(ui, command.name);
             }
-            if button.clicked() || refused {
-                *pressed = Some(Press(answer));
-            } else {
-                match answer {
-                    Err(reason) => {
-                        button.on_disabled_hover_text(reason);
-                    }
-                    Ok(Start::Fillet(id, _) | Start::Chamfer(id, _) | Start::Cut(id)) => {
-                        button.on_hover_ui(|ui| {
-                            if let Some(source) = self.scene.edit_source {
-                                ui.label(format!("Body {}", source.object_name(id)));
-                            }
-                        });
-                    }
-                    _ => {}
-                }
+            return;
+        }
+        let answer = self.resolve(tool);
+        let body = match &answer {
+            Ok(
+                Start::Fillet(id, _)
+                | Start::Chamfer(id, _)
+                | Start::Cut(id)
+                | Start::Faces(id, ..)
+                | Start::Place(id, _)
+                | Start::Combine(Some(id))
+                | Start::Split(id)
+                | Start::Repeat(id, _),
+            ) => Some(*id),
+            _ => None,
+        };
+        let detail = body
+            .zip(self.scene.edit_source)
+            .map(|(id, source)| format!("Body {}", source.object_name(id)));
+        let button = tool.command().button(
+            ui,
+            tile,
+            answer.as_ref().err().map(String::as_str),
+            false,
+            detail.as_deref(),
+        );
+        if answer.is_err()
+            && button.contains_pointer()
+            && matches!(tool, Extrude | Revolve | Sweep | Loft | Helix)
+            && let Some(source) = self.scene.edit_source
+            && let Ok(id) = self.sketch(source)
+        {
+            crate::references::problem(ui, id);
+        }
+        let refused = answer.is_err()
+            && ui.is_enabled()
+            && button.contains_pointer()
+            && ui.input(|input| input.pointer.primary_clicked());
+        if refused && let Err(reason) = &answer {
+            button.show_tooltip_text(reason);
+        }
+        if button.clicked() || refused {
+            *pressed = Some(Press(answer));
+            if matches!(tile, Tile::Menu) && button.clicked() {
+                ui.close_kind(egui::UiKind::Menu);
             }
         }
     }
@@ -450,6 +561,9 @@ impl Press<'_> {
         let path = scene.document.expect("resolved path");
         let source = scene.edit_source.expect("resolved document");
         let opened = match start {
+            Start::Basic(shape, support, frame) => {
+                editor.shapes.begin(path, source, shape, support, frame)
+            }
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
             Start::Face(name, frame) => editor.viewport.begin_face(
                 path,
@@ -463,11 +577,24 @@ impl Press<'_> {
                     .viewport
                     .begin_with(path, source, scene.sketches.expect("drawing"), id)
             }
+            Start::Rib(id) => editor.rib.begin(path, source, id),
+            Start::Boss(id) => editor.boss.begin(path, source, id),
             Start::Hole(id) => editor.holes.begin(path, source, id),
             Start::Sweep(id, kind) => {
-                editor
-                    .sweeps
-                    .begin_with(path, source, scene.sketches.expect("drawing"), id, kind)
+                let opened = editor.sweeps.begin_with(
+                    path,
+                    source,
+                    scene.sketches.expect("drawing"),
+                    id,
+                    kind,
+                );
+                if opened
+                    && let Some((_, curve)) =
+                        editor.region.take().filter(|(sketch, _)| *sketch == id)
+                {
+                    editor.sweeps.region(curve);
+                }
+                opened
             }
             Start::Fillet(body, edge) => editor.fillets.begin_selected(
                 path,
@@ -490,6 +617,10 @@ impl Press<'_> {
             ),
             Start::Cut(body) => editor.cuts.begin(path, source, body),
             Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),
+            Start::Choose(tool) => {
+                editor.target = Some(Target::new(tool));
+                true
+            }
             Start::Table => editor.parameters.begin(source),
             Start::Plane => editor.planes.begin(path, source, None),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),

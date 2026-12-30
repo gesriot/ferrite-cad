@@ -43,6 +43,7 @@ const X: PatternDirection = PatternDirection::Vector {
 
 fn linear(direction: PatternDirection, count: f64) -> PatternTransform {
     PatternTransform::Linear {
+        second: None,
         direction,
         reversed: false,
         count: constant(count),

@@ -80,10 +80,13 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -102,6 +105,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
                 | EditChange::AddConstraint { .. }
+                | EditChange::SetReference { .. }
                 | EditChange::RemoveConstraint { .. } => None,
             })
             .expect("feature addition")
@@ -173,10 +177,13 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -194,6 +201,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::AddConstraint { .. }
+                | EditChange::SetReference { .. }
                 | EditChange::RemoveConstraint { .. } => None,
             })
             .expect("circle geometry");
@@ -252,10 +260,13 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -273,6 +284,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
                 | EditChange::AddConstraint { .. }
+                | EditChange::SetReference { .. }
                 | EditChange::RemoveConstraint { .. } => None,
             })
             .expect("Cut end");
@@ -331,10 +343,13 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -352,6 +367,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetConstruction { .. }
                 | EditChange::SetCurveGeometry { .. }
                 | EditChange::AddConstraint { .. }
+                | EditChange::SetReference { .. }
                 | EditChange::RemoveConstraint { .. } => None,
             })
             .expect("Cut id")
@@ -399,10 +415,13 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
                 | EditChange::SetHoleHead { .. }
+                | EditChange::SetRib { .. }
+                | EditChange::SetBoss { .. }
                 | EditChange::SetHoleDirection { .. }
                 | EditChange::SetDraftDirection { .. }
                 | EditChange::SetDraftPlane { .. }
                 | EditChange::SetPatternSource { .. }
+                | EditChange::SetPatternSecond { .. }
                 | EditChange::SetPatternGeometry { .. }
                 | EditChange::SetShellDirection { .. }
                 | EditChange::SetFaces { .. }
@@ -420,6 +439,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::RemoveCurve { .. }
                 | EditChange::SetConstruction { .. }
                 | EditChange::AddConstraint { .. }
+                | EditChange::SetReference { .. }
                 | EditChange::RemoveConstraint { .. } => None,
             })
             .expect("curve id")

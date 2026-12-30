@@ -35,7 +35,9 @@
 //! is written: an export is a cold read of the stored document, so the file is
 //! a function of what was saved rather than of what a viewer happens to hold.
 
+pub mod basic_shapes;
 mod checkpoint;
+pub mod drawing;
 pub use checkpoint::{
     CheckpointCopy, CheckpointListing, CreateCheckpointRequest, DeleteCheckpointRequest,
     ExtractCheckpointRequest, create_checkpoint_copy, delete_checkpoint_copy, extract_checkpoint,
@@ -59,6 +61,8 @@ mod recovery;
 mod save;
 mod session;
 pub use live::{LiveDocument, LiveEvaluator, PendingRevision};
+mod dxf;
+pub use dxf::{DXF_EXPORT_SOURCE_IS_DESTINATION, DxfExport, DxfSource, export_document_as_dxf};
 mod step;
 mod stl;
 pub use step::{
@@ -97,5 +101,5 @@ pub use publish::{
 
 pub use stl::{
     BodySelection, STL_SOURCE_IS_DESTINATION, StlBody, StlExport, StlExportRequest,
-    export_document_as_stl, stl_bodies,
+    export_document_as_stl, export_selected_stl, stl_bodies,
 };

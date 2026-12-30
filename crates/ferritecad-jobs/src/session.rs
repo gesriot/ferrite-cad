@@ -126,6 +126,9 @@ impl Drop for SessionDir {
 /// One accepted version: an immutable private file and its kernel-free facts.
 #[derive(Debug)]
 pub struct Snapshot {
+    /// A short description of this immutable version, computed on the reader.
+    pub contents: String,
+    pub accepted_at: std::time::SystemTime,
     rebuild_facts: OnceLock<ferritecad_eval::RebuildFacts>,
     path: PathBuf,
     /// Document id and complete content version, exactly as a copy job pins them.
@@ -134,12 +137,42 @@ pub struct Snapshot {
     model: ContentHash,
     /// §30N: the model with the checkpoint catalog set aside: what is drawn.
     drawn: ContentHash,
+    units: ferritecad_document::SketchUnits,
     /// §30N: this version's checkpoints, or why they cannot be listed. Read once
     /// here, on the worker that made the version, so the window never runs SQL
     /// to show them; a damaged list does not stop the model from opening.
     checkpoints: std::result::Result<Vec<CheckpointEntry>, String>,
     bytes: u64,
     _directory: Arc<SessionDir>,
+}
+
+pub(crate) fn describe_contents(document: &Document) -> String {
+    use ferritecad_document::{ObjectLabels, ObjectPayload};
+    let Ok(objects) = document.objects() else {
+        return "Contents unavailable".into();
+    };
+    let consumed = ferritecad_document::consumed_bodies(&objects);
+    let bodies = objects
+        .iter()
+        .filter(|o| matches!(o.payload, ObjectPayload::Body(_)) && !consumed.contains(&o.id))
+        .count();
+    let sketches = objects
+        .iter()
+        .filter(|o| matches!(o.payload, ObjectPayload::Sketch(_)))
+        .count();
+    let labels = ObjectLabels::new(&objects);
+    let last = document.evaluation_order().ok().and_then(|order| {
+        let visible: std::collections::HashSet<_> = objects
+            .iter()
+            .filter(|o| !o.suppressed && !matches!(o.payload, ObjectPayload::Body(_)))
+            .map(|o| o.id)
+            .collect();
+        order.into_iter().rev().find(|id| visible.contains(id))
+    });
+    let last = last.map_or("No operations", |id| labels.get(id));
+    let body = if bodies == 1 { "body" } else { "bodies" };
+    let sketch = if sketches == 1 { "sketch" } else { "sketches" };
+    format!("{bodies} {body}, {sketches} {sketch} · {last}")
 }
 
 impl Snapshot {
@@ -152,21 +185,30 @@ impl Snapshot {
         };
         let model = document.model_version()?;
         let drawn = document.model_without_checkpoints()?;
+        let units = document.meta().into();
         let checkpoints = document.checkpoints().map_err(|error| error.to_string());
+        let contents = describe_contents(&document);
         document.close()?;
         let bytes = std::fs::metadata(&path)
             .map_err(|e| CadError::io(format!("measuring {}", path.display()), e))?
             .len();
         Ok(Arc::new(Self {
+            contents,
+            accepted_at: std::time::SystemTime::now(),
             rebuild_facts: OnceLock::new(),
             path,
             disk,
             model,
             drawn,
+            units,
             checkpoints,
             bytes,
             _directory: directory,
         }))
+    }
+
+    pub fn units(&self) -> ferritecad_document::SketchUnits {
+        self.units
     }
 
     pub fn rebuild_facts(&self) -> Option<&ferritecad_eval::RebuildFacts> {
@@ -274,6 +316,7 @@ pub struct DocumentSession {
     limits: HistoryLimits,
     /// §30M: what a recovered document was called, so it is named
     /// `<name> (recovered)`; `None` for every other session.
+    untitled: String,
     recovered: Option<String>,
     /// §30M: the record this session was recovered from, held until the window's
     /// recorder takes it over (dropping it lets the record go, unchanged).
@@ -363,6 +406,7 @@ impl DocumentSession {
             next_file: 1,
             generation: 0,
             limits,
+            untitled: UNTITLED.to_owned(),
             recovered: None,
             recovery: None,
         })
@@ -396,6 +440,7 @@ impl DocumentSession {
             next_file: 1,
             generation: 0,
             limits,
+            untitled: UNTITLED.to_owned(),
             recovered: None,
             recovery: None,
         })
@@ -451,7 +496,7 @@ impl DocumentSession {
         match (&self.logical, &self.recovered) {
             (Some(_), _) => self.display_name(),
             (None, Some(name)) => name.clone(),
-            (None, None) => UNTITLED.to_owned(),
+            (None, None) => self.untitled.clone(),
         }
     }
 
@@ -490,14 +535,22 @@ impl DocumentSession {
         self.logical.is_none()
     }
 
+    /// Assigned once when a new tab is accepted, before recording recovery.
+    pub fn number_untitled(&mut self, number: u64) {
+        if self.logical.is_none() && self.recovered.is_none() {
+            self.untitled = format!("{UNTITLED} {number}");
+        }
+    }
+
     /// The name the window shows: the file's name, `<name> (recovered)` for a
     /// recovered document that has not been saved, or [`UNTITLED`].
     pub fn display_name(&self) -> String {
         self.logical.as_ref().map_or_else(
             || {
-                self.recovered
-                    .as_ref()
-                    .map_or_else(|| UNTITLED.to_owned(), |name| format!("{name} (recovered)"))
+                self.recovered.as_ref().map_or_else(
+                    || self.untitled.clone(),
+                    |name| format!("{name} (recovered)"),
+                )
             },
             |logical| {
                 logical

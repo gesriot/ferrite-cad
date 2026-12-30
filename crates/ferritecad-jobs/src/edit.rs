@@ -23,6 +23,7 @@ pub struct EditRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditedDocument {
+    pub closed_cuts: BTreeSet<ObjectId>,
     /// Trims and extensions in request order.
     pub curve_edits: Vec<ferritecad_document::CurveEditReport>,
     pub rebuild: ferritecad_eval::RebuildReport,
@@ -55,6 +56,7 @@ pub(crate) fn edit_copy_with<K: GeometryKernel + ?Sized>(
         &request.changes,
         |checked, curve_edits| {
             Ok(EditedDocument {
+                closed_cuts: checked.closed_cuts,
                 curve_edits,
                 rebuild: checked.rebuild,
                 destination: request.destination.clone(),
@@ -185,7 +187,13 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
     )?;
     let evaluating = phase(context, 0.4, 0.9);
     let mut checked = if let Some(evaluate) = run.evaluate.as_deref_mut() {
-        let scene = evaluate(&document, kernel, &evaluating)?;
+        let mut scene = evaluate(&document, kernel, &evaluating)?;
+        let current = scene
+            .rebuild_facts
+            .as_mut()
+            .expect("rebuilt document scene");
+        current.compare_cuts(facts);
+        let closed_cuts = current.closed_cuts.clone();
         let snapshots = scene
             .edit_source
             .as_ref()
@@ -197,6 +205,7 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
             .unwrap_or_default();
         Checked {
             rebuild: scene.rebuild.clone(),
+            closed_cuts,
             snapshots,
             version: Some(DocumentVersion {
                 document_id: document.meta().document_id,
@@ -205,7 +214,11 @@ fn edit_object_copy<K: GeometryKernel + ?Sized, T>(
             scene: Some(scene),
         }
     } else {
-        checked_rebuild(&document, kernel, &evaluating, Some(baseline_unbuilt))?.1
+        let (mut current, mut checked) =
+            checked_rebuild(&document, kernel, &evaluating, Some(baseline_unbuilt))?;
+        current.compare_cuts(facts);
+        checked.closed_cuts = current.closed_cuts;
+        checked
     };
     if !checked.snapshots.is_empty() {
         document.write_changes(&checked.snapshots)?;
@@ -268,6 +281,7 @@ fn require_version(document: &Document, expected: DocumentVersion) -> Result<()>
 /// What the rebuild of a written copy found, for its completion.
 #[derive(Debug, Default)]
 struct Checked {
+    closed_cuts: BTreeSet<ObjectId>,
     snapshots: Vec<EditChange>,
     version: Option<DocumentVersion>,
     scene: Option<ferritecad_scene::LoadedScene>,
@@ -320,7 +334,6 @@ fn checked_rebuild<K: GeometryKernel + ?Sized>(
 ) -> Result<(ferritecad_eval::RebuildFacts, Checked)> {
     let built = rebuild_cold(document, kernel, context)?;
     let rebuild = built.report();
-    let unbuilt = rebuild.unbuilt();
     let built = match baseline_unbuilt {
         Some(baseline) => built
             .require_no_new_failures(document, baseline, kernel)
@@ -329,11 +342,9 @@ fn checked_rebuild<K: GeometryKernel + ?Sized>(
     };
     let result = (|| {
         Ok((
-            ferritecad_eval::RebuildFacts {
-                model: document.model_without_checkpoints()?,
-                unbuilt: unbuilt.clone(),
-            },
+            ferritecad_eval::RebuildFacts::of(document, &built)?,
             Checked {
+                closed_cuts: BTreeSet::new(),
                 snapshots: if has_support(document)? {
                     snapshots(&document.objects()?, |id| built.sketch_presentation(id))
                 } else {
@@ -373,7 +384,7 @@ pub(crate) fn describe_rebuild_refusal(document: &Document, error: CadError) -> 
     }
     CadError::Context {
         kind: error.kind(),
-        message: format!("{}: {error}", names.join(", ")),
+        message: format!("{}: {error}", names.join(", ")).into(),
         source: Box::new(error),
     }
 }

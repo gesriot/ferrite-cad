@@ -11,6 +11,7 @@ pub(crate) enum SketchStart {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Source {
+    pub closed_cuts: std::collections::BTreeSet<ObjectId>,
     facts: ferritecad_document::ExtrudeEditSource,
     pub mass: ferritecad_eval::MassReport,
     pub index: std::sync::Arc<crate::references::Index>,
@@ -41,6 +42,23 @@ impl std::ops::DerefMut for Source {
     }
 }
 impl Source {
+    pub(crate) fn cut_warning(&self, id: ObjectId) -> Option<String> {
+        self.closed_cuts.contains(&id).then(||format!("⚠ {} no longer opens to the outside. The cut now forms a closed cavity. Check the sketch plane and depth.",self.object_name(id)))
+    }
+    pub(crate) fn mark_closed_cuts(&mut self, ids: std::collections::BTreeSet<ObjectId>) {
+        self.closed_cuts = ids;
+        for id in &self.closed_cuts {
+            let warning = self.cut_warning(*id).expect("closed cut");
+            for row in &mut self.facts.model_tree.rows {
+                if row.id.0 == *id {
+                    row.name = format!("⚠ {}", row.name);
+                    let details = row.input_hint.as_deref().unwrap_or(&row.note);
+                    row.input_hint = Some(format!("{warning}\n{details}"));
+                }
+            }
+        }
+    }
+
     pub(crate) fn object_name(&self, id: ObjectId) -> &str {
         self.model_tree.labels.get(id)
     }
@@ -84,6 +102,7 @@ impl From<ferritecad_document::ExtrudeEditSource> for Source {
     fn from(mut facts: ferritecad_document::ExtrudeEditSource) -> Self {
         let (cut_bodies, cut_features, fillet_bodies) = crate::feature_facts::read(&facts.objects);
         Self {
+            closed_cuts: Default::default(),
             chamfer_bodies: fillet_bodies.clone(),
             cut_bodies,
             cut_features,

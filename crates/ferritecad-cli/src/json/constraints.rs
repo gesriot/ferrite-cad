@@ -35,6 +35,10 @@ impl From<ferritecad_document::SketchSegmentRef> for Segment {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Rule {
+    Reference {
+        measurement: ferritecad_document::ReferenceDimension,
+        value: Option<Number>,
+    },
     RadiusDifference {
         source: StableEntityId,
         copy: StableEntityId,
@@ -118,6 +122,9 @@ enum Rule {
     /// `b` in degrees, canonical in (-180, 180]. Each segment is a directed
     /// run `from -> to`, exactly as stored; unlike `parallel`/`perpendicular`
     /// the direction matters.
+    Pattern {
+        pattern: serde_json::Value,
+    },
     DirectedAngle {
         a: Segment,
         b: Segment,
@@ -138,6 +145,10 @@ impl Rule {
         angle_unit: ferritecad_types::Unit,
     ) -> Self {
         match r {
+            SketchConstraintRule::Reference { measurement } => Self::Reference {
+                measurement,
+                value: None,
+            },
             SketchConstraintRule::Tangent(SketchTangency::Curves { curve_a, curve_b }) => {
                 Self::TangentCurves { curve_a, curve_b }
             }
@@ -233,6 +244,43 @@ impl Rule {
                 b: b.into(),
                 angle: Number::display(angle.value(), angle_unit),
             },
+            SketchConstraintRule::Pattern { pattern } => {
+                use ferritecad_document::SketchPattern as P;
+                use serde_json::json;
+                let measure =
+                    |v: &ferritecad_document::Expression| Number::display(v.value(), length);
+                let xy = |p: ferritecad_document::Point2| json!({"x":Number::display(p.x,length),"y":Number::display(p.y,length)});
+                Self::Pattern {
+                    pattern: match pattern {
+                        P::Rectangular {
+                            sources,
+                            columns,
+                            rows,
+                            x_step,
+                            y_step,
+                        } => json!({
+                            "layout":"rectangular", "sources":sources, "columns":columns.value(), "rows":rows.value(),
+                            "x_step":measure(&x_step), "y_step":measure(&y_step)
+                        }),
+                        P::Circular {
+                            sources,
+                            center,
+                            count,
+                            step,
+                        } => json!({
+                            "layout":"circular","sources":sources,"center":xy(center),"count":count.value(),
+                            "step":step.map(|s| Number::display(s.value(),angle_unit))
+                        }),
+                        P::BoltCircle {
+                            center,
+                            count,
+                            diameter,
+                        } => json!({
+                            "layout":"bolt_circle","center":xy(center),"count":count.value(),"diameter":measure(&diameter)
+                        }),
+                    },
+                }
+            }
             _ => Self::Unknown,
         }
     }
@@ -273,6 +321,7 @@ impl From<&SketchConstraint> for Constraint {
 impl Constraint {
     pub(crate) fn display(
         c: &SketchConstraint,
+        curves: Option<&[ferritecad_document::SketchCurve]>,
         label: &str,
         length: ferritecad_types::Unit,
         angle: ferritecad_types::Unit,
@@ -280,7 +329,17 @@ impl Constraint {
         Self {
             constraint_id: c.id,
             label: Some(label.to_owned()),
-            rule: Rule::display(c.rule.clone(), length, angle),
+            rule: if let SketchConstraintRule::Reference { measurement } = c.rule {
+                let value = curves
+                    .and_then(|curves| measurement.display_value(curves, length, angle).ok())
+                    .map(|(value, unit)| Number {
+                        value,
+                        unit: unit.symbol(),
+                    });
+                Rule::Reference { measurement, value }
+            } else {
+                Rule::display(c.rule.clone(), length, angle)
+            },
         }
     }
 }

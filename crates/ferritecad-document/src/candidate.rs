@@ -404,7 +404,9 @@ impl Candidate {
             if edge.role == DependencyRole::Profile
                 && matches!(
                     self.objects[&edge.dependent].payload,
-                    ObjectPayload::Hole(_)
+                    ObjectPayload::Rib(_)
+                        | ObjectPayload::Boss(_)
+                        | ObjectPayload::Hole(_)
                         | ObjectPayload::Loft(_)
                         | ObjectPayload::Sweep(_)
                         | ObjectPayload::Helix(_)
@@ -497,12 +499,16 @@ impl Candidate {
             if let Err(e) = result {
                 failed.insert(id);
                 if dirty {
-                    reasons.push(e.to_string());
+                    reasons.push(e);
                 }
             }
         }
-        if !reasons.is_empty() {
-            return Err(CadError::input(reasons.join("; ")));
+        if let Some((first, rest)) = reasons.split_first() {
+            return Err(CadError::invalid(
+                rest.iter().fold(first.description(), |text, cause| {
+                    text.then("; ").followed_by(cause)
+                }),
+            ));
         }
         Ok(())
     }
@@ -566,7 +572,9 @@ impl Candidate {
             o.payload.validate().map_err(|error| {
                 if matches!(
                     o.payload,
-                    ObjectPayload::Hole(_)
+                    ObjectPayload::Rib(_)
+                        | ObjectPayload::Boss(_)
+                        | ObjectPayload::Hole(_)
                         | ObjectPayload::MoveFaces(_)
                         | ObjectPayload::DeleteFaces(_)
                         | ObjectPayload::Draft(_)
@@ -574,13 +582,23 @@ impl Candidate {
                         | ObjectPayload::Sweep(_)
                         | ObjectPayload::Helix(_)
                 ) {
+                    let mut records = self.objects.values().collect::<Vec<_>>();
+                    records.sort_by_key(|r| (r.parent, r.ordinal, r.id));
+                    let labels = crate::ObjectLabels::from_rows(
+                        records
+                            .into_iter()
+                            .map(|r| (r.id, r.name.as_deref(), &r.payload)),
+                    );
+                    let label = labels.get(o.id);
                     CadError::Context {
                         kind: error.kind(),
-                        message: format!(
-                            "{} {}: {error}",
-                            o.payload.kind().expect("feature kind").label(),
-                            o.id
-                        ),
+                        message: ferritecad_types::Refusal::new("")
+                            .object(
+                                o.id,
+                                Some((o.payload.kind().expect("feature kind").label(), label)),
+                            )
+                            .then(": ")
+                            .followed_by(&error),
                         source: Box::new(error),
                     }
                 } else {

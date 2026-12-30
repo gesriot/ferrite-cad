@@ -178,6 +178,42 @@ pub trait GeometryKernel {
         )))
     }
 
+    fn rib(
+        &mut self,
+        request: &crate::RibRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not build ribs",
+        ))
+    }
+
+    fn boss(
+        &mut self,
+        request: &crate::BossRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not build bosses",
+        ))
+    }
+
+    /// Project all selected bodies together so they can occlude one another.
+    fn drawing(
+        &mut self,
+        _shapes: &[crate::DrawingPart],
+        _views: &[crate::DrawingView],
+        _scale: f64,
+        context: &OperationContext,
+    ) -> Result<crate::DrawingLines> {
+        context.check_cancelled()?;
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot project drawing views",
+        ))
+    }
+
     /// Tight bounds of the shape projected on a model-space unit direction.
     fn projected_bounds(
         &mut self,
@@ -188,6 +224,30 @@ pub trait GeometryKernel {
         Err(ferritecad_types::CadError::unsupported(
             "this kernel does not report bounds",
         ))
+    }
+
+    /// Tangent at the requested azimuth from a reference plane normal.
+    fn tangent_plane(
+        &mut self,
+        face: SubShapeHandle,
+        reference: ferritecad_types::Vec3,
+        angle: f64,
+        context: &OperationContext,
+    ) -> Result<crate::SketchPlane> {
+        let _ = (face, reference, angle, context);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel has no tangent planes",
+        ))
+    }
+
+    /// Whether any of these faces is on an outer shell, when known.
+    fn on_exterior(
+        &mut self,
+        faces: &[SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<Option<bool>> {
+        let _ = (faces, context);
+        Ok(None)
     }
 
     /// Returns a point and outward normal common to all supplied planar faces.
@@ -248,6 +308,17 @@ pub trait GeometryKernel {
     ) -> Result<crate::Between> {
         Err(ferritecad_types::CadError::unsupported(
             "this kernel cannot measure between elements",
+        ))
+    }
+
+    /// Sample the trimmed edge in model coordinates, including its vertices.
+    fn edge_polyline(
+        &mut self,
+        _edge: SubShapeHandle,
+        _deflection_mm: f64,
+    ) -> Result<Vec<ferritecad_types::Point3>> {
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot sample contour edges",
         ))
     }
 

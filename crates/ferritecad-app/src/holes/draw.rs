@@ -2,20 +2,6 @@
 use super::*;
 use crate::operation::{Action, Panel, message};
 
-impl Field {
-    fn draw(&mut self, ui: &mut egui::Ui, label: &str) -> bool {
-        ui.push_id(label, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(format!("{label} ({})", self.unit));
-                ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(82.))
-                    .changed()
-            })
-            .inner
-        })
-        .inner
-    }
-}
-
 impl Form {
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
         let previous = (self.body, self.profile);
@@ -120,7 +106,7 @@ impl Editor {
                 {
                     ui.label(format!(
                         "Preview unavailable: {}",
-                        crate::quantity::refusal(&error.to_string(), form.diameter.inputs.units)
+                        form.diameter.inputs.units.error(error)
                     ));
                 }
                 message(ui, problem, form.dismissed.is_none().then_some(&outcome));
@@ -141,7 +127,7 @@ impl Editor {
                 Err(error) => {
                     form.refusal = Some(format!(
                         "Could not apply the change: {}",
-                        crate::quantity::refusal(&error.to_string(), form.diameter.inputs.units)
+                        form.diameter.inputs.units.error(&error)
                     ))
                 }
             },

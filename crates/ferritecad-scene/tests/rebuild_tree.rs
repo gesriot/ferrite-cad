@@ -12,6 +12,7 @@ fn tree_occurrences_show_errors_root_dependencies_and_body_fallback() {
     let report = RebuildReport {
         suppressed: Vec::new(),
         failed: vec![FailedFeature {
+            reason: None,
             id: chain.first,
             kind: "kernel".into(),
             message: "radius does not fit".into(),

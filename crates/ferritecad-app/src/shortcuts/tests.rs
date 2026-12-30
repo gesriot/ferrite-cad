@@ -10,7 +10,7 @@ fn view(key: &Key, code: KeyCode, modifiers: Mods, claimed: bool) -> Option<Shor
         modifiers,
         claimed,
     }
-    .view()
+    .plain(false)
 }
 
 #[test]
@@ -19,9 +19,8 @@ fn view_keys_accept_shift_but_no_command_modifier_or_text_focus() {
     use Shortcut::{Look, View};
     use StandardView::*;
     for (text, code, expected) in [
-        ("f", KeyF, View(FrameSelection)),
         ("a", KeyA, View(FrameScene)),
-        ("h", KeyH, View(Hide)),
+        ("v", KeyV, View(Hide)),
         ("i", KeyI, View(Isolate)),
         ("u", KeyU, View(ShowAll)),
         ("o", KeyO, View(Projection)),
@@ -57,7 +56,7 @@ fn view_keys_accept_shift_but_no_command_modifier_or_text_focus() {
 fn russian_letters_fall_back_to_their_positions() {
     assert_eq!(
         view(&Key::Character("а".into()), KeyF, Mods::empty(), false),
-        Some(Shortcut::View(Requested::FrameSelection))
+        Some(Shortcut::Command('f'))
     );
     let primary = if cfg!(target_os = "macos") {
         Mods::SUPER
@@ -113,5 +112,57 @@ fn azerty_uses_the_digit_position_for_an_ampersand() {
     assert_eq!(
         view(&Key::Character("2".into()), Digit1, Mods::empty(), false),
         Some(Shortcut::Look(StandardView::Back))
+    );
+}
+
+#[test]
+fn command_keys_obey_focus_modifiers_and_sketch_scope() {
+    for (letter, code, russian, sketch) in [
+        ('e', KeyE, "у", false),
+        ('r', KeyR, "к", false),
+        ('f', KeyF, "а", false),
+        ('h', KeyH, "р", false),
+        ('m', KeyM, "ь", false),
+        ('c', KeyC, "с", false),
+        ('s', KeyS, "ы", false),
+        ('s', KeyS, "ы", true),
+        ('l', KeyL, "д", true),
+        ('r', KeyR, "к", true),
+        ('c', KeyC, "с", true),
+        ('a', KeyA, "ф", true),
+        ('d', KeyD, "в", true),
+        ('t', KeyT, "е", true),
+        ('o', KeyO, "щ", true),
+        ('x', KeyX, "ч", true),
+    ] {
+        for text in [letter.to_string(), russian.to_owned()] {
+            let press = |modifiers, claimed| {
+                Stroke {
+                    logical: &Key::Character(text.as_str().into()),
+                    physical: code.into(),
+                    text: Some(&text),
+                    modifiers,
+                    claimed,
+                }
+                .plain(sketch)
+            };
+            assert_eq!(press(Mods::empty(), false), Some(Shortcut::Command(letter)));
+            assert_eq!(press(Mods::empty(), true), None);
+            for modifier in [Mods::CONTROL, Mods::ALT, Mods::SUPER] {
+                assert_eq!(press(modifier, false), None);
+            }
+        }
+    }
+    assert_eq!(
+        view(&Key::Character("F".into()), KeyF, Mods::SHIFT, false),
+        Some(Shortcut::View(Requested::FrameSelection))
+    );
+    assert_eq!(
+        view(&Key::Character(",".into()), Slash, Mods::SHIFT, false),
+        Some(Shortcut::Command('?'))
+    );
+    assert_eq!(
+        view(&Key::Character("?".into()), Slash, Mods::SHIFT, false),
+        Some(Shortcut::Command('?'))
     );
 }

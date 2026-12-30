@@ -82,8 +82,9 @@ pub struct ModelNaming {
     pub(crate) planes: BTreeMap<ObjectId, ObjectId>,
     loft_planes: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) parts: BTreeMap<ObjectId, (ContentHash, ferritecad_document::StepBody)>,
+    boss_points: BTreeMap<ObjectId, BTreeSet<ferritecad_types::StableEntityId>>,
     hole_points: BTreeMap<ObjectId, BTreeSet<ferritecad_types::StableEntityId>>,
-    pattern_counts: BTreeMap<ObjectId, u16>,
+    pattern_indices: BTreeMap<ObjectId, Vec<u16>>,
     sweeps: BTreeMap<ObjectId, NamingOperation>,
     roots: BTreeMap<ObjectId, BTreeSet<NamingInput>>,
     outer_curves: BTreeMap<ObjectId, BTreeSet<StableEntityId>>,
@@ -179,6 +180,7 @@ impl ModelNaming {
         for object in objects.values() {
             let pair;
             let sections: &[ObjectId] = match &object.payload {
+                ObjectPayload::Rib(r) => std::slice::from_ref(&r.sketch),
                 ObjectPayload::Extrude(e) => std::slice::from_ref(&e.profile),
                 ObjectPayload::Revolve(r) => std::slice::from_ref(&r.profile),
                 ObjectPayload::Sweep(s) => {
@@ -204,7 +206,16 @@ impl ModelNaming {
                     self.planes.insert(object.id, sketch.plane);
                 }
                 let roots = self.roots.entry(object.id).or_default();
-                for curve in sketch.curves.iter().filter(|curve| curve.bounds_profile()) {
+                let copies = ferritecad_document::Sketch::pattern_copies(
+                    &sketch.curves,
+                    &sketch.constraints,
+                )?;
+                for curve in sketch
+                    .curves
+                    .iter()
+                    .chain(&copies)
+                    .filter(|curve| curve.bounds_profile())
+                {
                     let root = |end| match end {
                         _ if multiple => NamingInput::Section {
                             plane: sketch.plane,
@@ -264,6 +275,16 @@ impl ModelNaming {
                 ObjectPayload::Revolve(_) => NamingOperation::Revolve,
                 ObjectPayload::Fillet(_) => NamingOperation::Fillet,
                 ObjectPayload::Chamfer(_) => NamingOperation::Chamfer,
+                ObjectPayload::Rib(_) => NamingOperation::Rib,
+                ObjectPayload::Boss(h) => {
+                    if let Some(ObjectPayload::Sketch(s)) =
+                        objects.get(&h.sketch).map(|o| &o.payload)
+                    {
+                        self.boss_points
+                            .insert(object.id, s.hole_points().collect());
+                    }
+                    NamingOperation::Boss
+                }
                 ObjectPayload::Hole(h) => {
                     if let Some(ObjectPayload::Sketch(s)) =
                         objects.get(&h.sketch).map(|o| &o.payload)
@@ -274,7 +295,21 @@ impl ModelNaming {
                     NamingOperation::Hole
                 }
                 ObjectPayload::Pattern(p) => {
-                    self.pattern_counts.insert(object.id, p.count() as u16);
+                    // Reserve the maximum possible width for each row under
+                    // the 1000-instance limit. Widening a grid never renumbers
+                    // later rows, and the original row keeps its old indices.
+                    let columns = p.columns() as u16;
+                    let rows = p.rows().map_or(1, |r| r.count.value() as u16);
+                    if columns < 2 || rows == 0 || columns.saturating_mul(rows) > 1000 {
+                        return Err(CadError::input("invalid pattern size"));
+                    }
+                    let mut indices = Vec::new();
+                    let mut offset = 0;
+                    for row in 1..=rows {
+                        indices.extend(offset..offset + columns);
+                        offset += 1000 / row;
+                    }
+                    self.pattern_indices.insert(object.id, indices);
                     NamingOperation::Pattern
                 }
                 ObjectPayload::MoveFaces(_) => NamingOperation::MoveFaces,
@@ -671,8 +706,15 @@ impl ModelNaming {
                                 || part.retained.values().any(|v| *v == (*hash, *number))
                         })
                 }
+                Derivation::Boss(owner, point, _) => {
+                    self.in_history(producer, *owner)
+                        && self
+                            .boss_points
+                            .get(owner)
+                            .is_some_and(|points| points.contains(point))
+                }
                 Derivation::Hole(owner, point, _) => {
-                    *owner == producer
+                    self.in_history(producer, *owner)
                         && self
                             .hole_points
                             .get(owner)
@@ -681,7 +723,10 @@ impl ModelNaming {
                 Derivation::Instance(owner, index, _) => {
                     *owner == producer
                         && *index > 0
-                        && (self.pattern_counts.get(owner).is_some_and(|n| index < n)
+                        && (self
+                            .pattern_indices
+                            .get(owner)
+                            .is_some_and(|v| v.binary_search(index).is_ok())
                             || (*index == 1
                                 && self.operations.get(owner) == Some(&NamingOperation::Move)
                                 && self.tool_sources.contains_key(owner)))
@@ -879,7 +924,7 @@ fn derive(
         &history,
         inputs,
         model.outer_curves.get(&owner),
-        model.pattern_counts.get(&owner).copied(),
+        model.pattern_indices.get(&owner).map(|v| v.len() as u16),
     )?;
     if matches!(
         operation,
@@ -907,6 +952,15 @@ fn derive(
         }
         return Ok(kept);
     }
+    let instance = |index: u16| -> Result<u16> {
+        model
+            .pattern_indices
+            .get(&owner)
+            .and_then(|v| v.get(index as usize))
+            .copied()
+            .filter(|&k| k > 0)
+            .ok_or_else(|| CadError::topology("unknown pattern instance"))
+    };
     let mut derivations = Derivations::new();
     for source in inputs {
         for (digest, node) in &source.derivations {
@@ -954,12 +1008,34 @@ fn derive(
                     .get(sub)
                     .ok_or_else(|| CadError::topology("history names an unknown input entity"))?;
                 if let NamingInput::Instance { index, .. } = input {
-                    let node = Derivation::Instance(owner, *index, root);
+                    let node = Derivation::Instance(owner, instance(*index)?, root);
                     (derivation::intern(&mut derivations, inherited, node)?, None)
                 } else {
                     (root, Some(sub))
                 }
             }
+            NamingInput::HoleInstance {
+                source,
+                point,
+                section,
+                index,
+            } => {
+                let root = derivation::intern(
+                    &mut derivations,
+                    inherited,
+                    Derivation::Hole(*source, *point, *section),
+                )?;
+                let node = Derivation::Instance(owner, instance(*index)?, root);
+                (derivation::intern(&mut derivations, inherited, node)?, None)
+            }
+            NamingInput::Boss { point, section } => (
+                derivation::intern(
+                    &mut derivations,
+                    inherited,
+                    Derivation::Boss(owner, *point, *section),
+                )?,
+                None,
+            ),
             NamingInput::Hole { point, section } => (
                 derivation::intern(
                     &mut derivations,
@@ -1331,7 +1407,9 @@ fn validate_history(
         }
     }
     let mut source = BTreeSet::new();
-    if let Some(n) = count {
+    if let Some(n) = count
+        && inputs.len() != 1
+    {
         let [target, tool] = inputs else {
             return Err(bad());
         };
@@ -1375,10 +1453,33 @@ fn validate_history(
                     .entry(*relation)
                     .or_default() += 1;
             }
+        } else if history.operation == Some(NamingOperation::Rib) {
+            if inputs.len() != 1
+                || !matches!(input, NamingInput::Curve(_) | NamingInput::Cap { .. })
+                || *relation != NamingRelation::Generated
+                || !output.is_some_and(|o| o.kind() == SubShapeKind::Face)
+            {
+                return Err(bad());
+            }
         } else if history.operation == Some(NamingOperation::Split) {
             if !matches!(input, NamingInput::Cap { .. })
                 || *relation != NamingRelation::Generated
                 || !output.is_some_and(|o| o.kind() == SubShapeKind::Face)
+            {
+                return Err(bad());
+            }
+        } else if let NamingInput::HoleInstance { index, .. } = input {
+            if history.operation != Some(NamingOperation::Pattern)
+                || *relation != NamingRelation::Generated
+                || inputs.len() != 1
+                || !count.is_some_and(|n| (1..n).contains(index))
+            {
+                return Err(bad());
+            }
+        } else if matches!(input, NamingInput::Boss { .. }) {
+            if history.operation != Some(NamingOperation::Boss)
+                || *relation != NamingRelation::Generated
+                || inputs.len() != 1
             {
                 return Err(bad());
             }

@@ -9,6 +9,37 @@ use ferritecad_document::{
 };
 use ferritecad_types::{ObjectId, Result};
 
+pub(crate) fn measurement_curves(
+    s: &ferritecad_document::Sketch,
+    id: ObjectId,
+    built: Option<&ferritecad_eval::RebuildResult>,
+) -> Option<Vec<ferritecad_document::SketchCurve>> {
+    if !s.constraints.iter().any(|c| c.rule.is_reference()) {
+        return None;
+    }
+    if let Some(view) = built.and_then(|b| b.sketch_presentation(id)) {
+        return Some(
+            view.curves()
+                .iter()
+                .map(|c| ferritecad_document::SketchCurve {
+                    id: c.id(),
+                    construction: c.is_construction(),
+                    projection: None,
+                    geometry: c.geometry().clone(),
+                })
+                .collect(),
+        );
+    }
+    if s.has_projections() {
+        return None;
+    }
+    Some(
+        ferritecad_eval::solve_sketch(s, id)
+            .ok()?
+            .map_or_else(|| s.curves.clone(), |(s, _)| s.curves),
+    )
+}
+
 pub fn inspect(document: &Document) -> Result<()> {
     let meta = document.meta();
 
@@ -217,6 +248,15 @@ pub(super) fn pattern_detail(
     if let Some((label, value, unit)) = pattern_measure(p, meta) {
         words.push_str(&format!(", {label} {value} {unit}"));
     }
+    if let Some(rows) = p.rows() {
+        let unit = meta.display_length_unit;
+        words.push_str(&format!(
+            ", {} rows at {} {}",
+            rows.count.value(),
+            crate::json::display_value(rows.spacing_mm.value(), unit),
+            unit.symbol()
+        ));
+    }
     words
 }
 
@@ -267,6 +307,8 @@ fn describe(
         ObjectPayload::DeleteFaces(d) => face_count(d.faces.len()),
         ObjectPayload::MoveFaces(d) => motion_detail(d, meta),
         ObjectPayload::Draft(d) => draft_detail(d, meta),
+        ObjectPayload::Rib(h) => rib_detail(h, meta),
+        ObjectPayload::Boss(h) => boss_detail(h, meta),
         ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
         ObjectPayload::Pattern(p) => {
             use ferritecad_document::PatternTransform as T;
@@ -535,5 +577,42 @@ pub(super) fn hole_detail(
         measure(&h.diameter, length),
         h.sketch,
         if h.reversed { ", reversed" } else { "" }
+    )
+}
+
+pub(super) fn rib_detail(
+    h: &ferritecad_document::Rib,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let units = ferritecad_document::SketchUnits::from(meta);
+    format!(
+        "sketch {}, thickness {}, {:?}, draft {}",
+        h.sketch,
+        units.length(h.thickness.value()),
+        h.side,
+        units.angle(h.draft.value())
+    )
+}
+
+pub(super) fn boss_detail(
+    h: &ferritecad_document::Boss,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let units = ferritecad_document::SketchUnits::from(meta);
+    let extent = match &h.extent {
+        ferritecad_document::BossExtent::Height { height } => {
+            format!("height {}", units.length(height.value()))
+        }
+        ferritecad_document::BossExtent::UpToFace { result, .. } => {
+            format!("up to face on {result}")
+        }
+    };
+    format!(
+        "sketch {}, outside {}, bore {}, {extent}, draft {}, root radius {}",
+        h.sketch,
+        units.length(h.diameter.value()),
+        units.length(h.bore.value()),
+        units.angle(h.draft.value()),
+        units.length(h.fillet.value())
     )
 }

@@ -215,12 +215,25 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetHoleHead { object, head } => {
             json!({"kind":"set_hole_head","object":object,"head":hole_dimensions(json!(head))})
         }
+        EditChange::SetRib { object, side } => {
+            json!({"kind":"set_rib","object":object,"side":side})
+        }
+        EditChange::SetBoss {
+            object,
+            extent,
+            reversed,
+        } => {
+            json!({"kind":"set_boss","object":object,"extent":boss_extent(extent),"reversed":reversed})
+        }
         EditChange::SetHoleDirection { object, reversed } => {
             json!({"kind":"set_hole_direction","object":object,"reversed":reversed})
         }
         EditChange::SetPatternSource { object, source } => {
             json!({"kind":"set_pattern_source","object":object,"source":source})
         }
+        EditChange::SetPatternSecond { object, second } => json!({
+            "kind":"set_pattern_second","object":object,"second":second.as_deref().map(rows)
+        }),
         EditChange::SetPatternGeometry { object, geometry } => {
             json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(*geometry)})
         }
@@ -344,6 +357,27 @@ fn change_json(change: &EditChange) -> Value {
         }
         EditChange::AddConstraint { sketch, constraint } => {
             let mut rule = serde_json::to_value(&constraint.rule).expect("fixture rule");
+            if let Some(pattern) = rule.get_mut("pattern") {
+                if let Some(center) = pattern.get_mut("center") {
+                    geometry_units(center, "mm");
+                }
+                for key in [
+                    "count", "columns", "rows", "diameter", "x_step", "y_step", "step",
+                ] {
+                    if let Some(e) = pattern.get_mut(key) {
+                        let value = e["value"].as_f64().expect("pattern value");
+                        *e = if e["source"].as_str().expect("expression source")
+                            != value.to_string()
+                        {
+                            json!({"expression": e["source"]})
+                        } else if matches!(key, "count" | "columns" | "rows") {
+                            json!(value)
+                        } else {
+                            json!({"value":value, "unit": if key=="step" {"rad"} else {"mm"}})
+                        };
+                    }
+                }
+            }
             let formula = matches!(
                 constraint.rule,
                 ferritecad_document::SketchConstraintRule::PointLineDistance { .. }
@@ -365,6 +399,13 @@ fn change_json(change: &EditChange) -> Value {
                 "kind":"add_constraint", "sketch":sketch,
                 "constraint":{"id":constraint.id,"rule":rule}
             })
+        }
+        EditChange::SetReference {
+            sketch,
+            constraint,
+            reference,
+        } => {
+            json!({"kind":"set_reference","sketch":sketch,"constraint":constraint,"reference":reference})
         }
         EditChange::RemoveConstraint { sketch, constraint } => json!({
             "kind":"remove_constraint", "sketch":sketch, "constraint":constraint,
@@ -508,6 +549,25 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             json!({"kind":"chamfer", "edges":references_json(edges),
             "distance":{"value":distance_mm.value(),"unit":"mm"}})
         }
+        F::Rib {
+            sketch,
+            thickness,
+            draft,
+            side,
+        } => {
+            json!({"kind":"rib","sketch":sketch,"thickness":{"expression":thickness.source},"draft":{"expression":draft.source},"side":side})
+        }
+        F::Boss {
+            sketch,
+            diameter,
+            bore,
+            draft,
+            fillet,
+            extent,
+            reversed,
+        } => {
+            json!({"kind":"boss","sketch":sketch,"diameter":{"expression":diameter.source},"bore":{"expression":bore.source},"draft":{"expression":draft.source},"fillet":{"expression":fillet.source},"extent":boss_extent(extent),"reversed":reversed})
+        }
         F::Hole {
             sketch,
             reversed,
@@ -526,6 +586,7 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
                     reversed,
                     ref count,
                     ref spacing_mm,
+                    ..
                 } => (
                     placement(G::Linear {
                         direction,
@@ -547,6 +608,13 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             if let Some((count, key, value)) = slots {
                 data["count"] = json!({"expression":count.source});
                 data[key] = json!({"expression":value.source});
+            }
+            if let T::Linear {
+                second: Some(second),
+                ..
+            } = transform
+            {
+                data["second"] = rows(second);
             }
             json!({"kind":"pattern","source":source,"transform":data})
         }
@@ -625,6 +693,11 @@ fn hole_dimensions(mut data: Value) -> Value {
     data
 }
 
+fn rows(r: &ferritecad_document::PatternRows) -> Value {
+    json!({"direction":r.direction, "reversed":r.reversed,
+        "count":{"expression":r.count.source}, "spacing":{"expression":r.spacing_mm.source}})
+}
+
 fn placement(g: ferritecad_document::PatternGeometry) -> Value {
     use ferritecad_document::{PatternAxis as A, PatternDirection as D, PatternGeometry as G};
     let (mut data, key, r) = match g {
@@ -668,6 +741,13 @@ fn datum_input(input: ferritecad_document::DatumReference) -> serde_json::Value 
 fn datum_plane(plane: &ferritecad_document::DatumPlane) -> Value {
     use ferritecad_document::DatumPlane as D;
     match plane {
+        D::Tangent {
+            surface,
+            base,
+            angle,
+        } => {
+            json!({"kind":"tangent","surface":datum_input(*surface),"base":datum_input(*base),"angle":{"expression":angle.source}})
+        }
         D::Angle { base, line, angle } => json!({"kind":"angle","base":datum_input(*base),
             "line":datum_input(*line),"angle":{"expression":angle.source}}),
         D::Points { points } => json!({"kind":"points","points":points.map(datum_input)}),
@@ -697,5 +777,17 @@ fn motion_json(m: &ferritecad_document::Motion) -> Value {
             "angle":{"expression":angle.source}}),
         Motion::Align { from, to } => json!({"kind":"align","from":datum_input(*from),
             "to":datum_input(*to)}),
+    }
+}
+
+fn boss_extent(extent: &ferritecad_document::BossExtent) -> Value {
+    use ferritecad_document::BossExtent;
+    match extent {
+        BossExtent::Height { height } => {
+            json!({"kind":"height","height":{"expression":height.source}})
+        }
+        BossExtent::UpToFace { result, face } => {
+            json!({"kind":"up_to_face","result":result,"face":references_json(&[*face])[0]})
+        }
     }
 }

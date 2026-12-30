@@ -264,6 +264,11 @@ pub fn run(args: EditArgs) -> Result<ExitCode> {
             edited.version.document_id,
             edited.version.content
         );
+        for id in &edited.closed_cuts {
+            println!(
+                "Warning – Cut {id} no longer opens to the outside. It now forms a closed cavity."
+            );
+        }
         for report in &edited.curve_edits {
             println!(
                 "Sketch {:?}, {} changed degrees of freedom from {} to {}",

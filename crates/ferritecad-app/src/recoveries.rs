@@ -6,9 +6,7 @@
 
 use std::thread::JoinHandle;
 
-use ferritecad_jobs::{
-    RecordId, RecoveryEntry, RecoveryListing, RecoveryStore, RecoverySummary, format_utc,
-};
+use ferritecad_jobs::{RecordId, RecoveryEntry, RecoveryListing, RecoveryStore, RecoverySummary};
 use ferritecad_kernel::CancelToken;
 use ferritecad_types::Result;
 
@@ -21,7 +19,6 @@ pub(crate) struct Recoveries {
     /// Why there are no crash copies at all, when there are none to be had.
     unavailable: Option<String>,
     offers: Vec<RecoverySummary>,
-    written: Vec<String>,
     refused: Vec<String>,
     /// Later was pressed: the list stays out of the way for this run.
     hidden: bool,
@@ -61,14 +58,12 @@ impl Recoveries {
     /// Later hid the list.
     pub(crate) fn listed(&mut self, listing: Result<RecoveryListing>) {
         self.offers.clear();
-        self.written.clear();
         self.refused.clear();
         match listing {
             Ok(listing) => {
                 for entry in listing.entries {
                     match entry {
                         RecoveryEntry::Recoverable(summary) => {
-                            self.written.push(format_utc(summary.written_unix_ms));
                             self.offers.push(summary);
                         }
                         RecoveryEntry::Refused(refusal) => self.refused.push(format!(
@@ -105,10 +100,13 @@ impl Recoveries {
         }
         self.offers
             .iter()
-            .zip(&self.written)
-            .map(|(summary, written)| ferritecad_ui::RecoveryOffer {
-                name: &summary.name,
-                written,
+            .map(|summary| {
+                let date = crate::dates::Date::new(summary.written_unix_ms, crate::dates::now());
+                ferritecad_ui::RecoveryOffer {
+                    name: &summary.name,
+                    written: format!("{} · {}", date.short, summary.contents),
+                    exact: date.exact,
+                }
             })
             .collect()
     }
@@ -168,7 +166,6 @@ impl Recoveries {
             Ok(()) => {
                 if let Some(index) = self.offers.iter().position(|offer| offer.record == record) {
                     let summary = self.offers.remove(index);
-                    self.written.remove(index);
                     self.outcome = Some(format!("Recovered {}.", summary.name));
                 }
             }

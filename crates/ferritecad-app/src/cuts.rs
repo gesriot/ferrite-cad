@@ -65,6 +65,7 @@ impl Subject {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    warning: Option<String>,
     inputs: crate::quantity::Inputs,
     names: ferritecad_document::ObjectLabels,
     body_label: String,
@@ -228,6 +229,10 @@ impl Editor {
             return false;
         }
         self.draft = Some(Draft {
+            warning: match &subject {
+                Subject::Edit(choice) => source.cut_warning(choice.feature),
+                Subject::Add { .. } => None,
+            },
             inputs: source.inputs(),
             names: source.model_tree.labels.clone(),
             source: path.to_path_buf(),
@@ -335,6 +340,9 @@ impl Editor {
                     }
                     Some(editing) => {
                         ui.label(draft.edit_label.as_deref().expect("saved cut"));
+                        if let Some(warning) = &draft.warning {
+                            ui.colored_label(ui.visuals().warn_fg_color, warning);
+                        }
                         ui.small(format!(
                             "Saved: circle ({}, {}) r{} {} – {}",
                             crate::quantity::shown(editing.center_mm[0], unit),
@@ -377,10 +385,7 @@ impl Editor {
             allowed && differs && valid.is_ok(),
             |ui| {
                 if let Err(error) = &valid {
-                    ui.colored_label(
-                        ui.visuals().error_fg_color,
-                        crate::quantity::refusal(&error.to_string(), draft.inputs.units),
-                    );
+                    ui.colored_label(ui.visuals().error_fg_color, draft.inputs.units.error(error));
                 } else if !differs {
                     ui.small("These are the stored numbers and end: there is nothing to apply.");
                 }

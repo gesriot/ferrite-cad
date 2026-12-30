@@ -175,110 +175,6 @@ pub(crate) fn source(input: &str, unit: Unit) -> String {
     }
 }
 
-/// Geometry errors arrive in internal units. Convert complete numeric tokens
-/// only at the presentation boundary. Identifiers and stored diagnostics stay intact.
-pub(crate) fn refusal(reason: &str, units: SketchUnits) -> String {
-    let mut result = reason.to_owned();
-    for (from, to, label) in [
-        (Unit::Millimeter, units.length_unit(), "mm"),
-        (Unit::Degree, units.angle_unit(), "degrees"),
-        (Unit::Degree, units.angle_unit(), "deg"),
-        (Unit::Radian, units.angle_unit(), "radians"),
-        (Unit::Radian, units.angle_unit(), "rad"),
-    ] {
-        if from == to {
-            continue;
-        }
-        let suffix = format!(" {label}");
-        let snapshot = result.clone();
-        let reason = &snapshot;
-        for (i, _) in reason
-            .match_indices(&suffix)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-        {
-            let end = i + suffix.len();
-            if reason[end..].starts_with(char::is_alphanumeric) {
-                continue;
-            }
-            let prefix = &reason[..i];
-            let start = prefix
-                .trim_end_matches(|c: char| c.is_ascii_digit() || ".eE+-".contains(c))
-                .len();
-            if start == i {
-                // "in in" would read as a slip.
-                if let Some(head) = prefix.strip_suffix(" in") {
-                    result.replace_range(head.len()..end, &format!(" ({to})"));
-                }
-            } else if !prefix[..start].ends_with(char::is_alphanumeric)
-                && let Ok(v) = prefix[start..].parse::<f64>()
-            {
-                result.replace_range(
-                    start..end,
-                    &format!("{} {to}", shown(v * from.per_base_unit(), to)),
-                );
-            }
-        }
-    }
-    if units.length_unit() != Unit::Millimeter
-        && let Some((head, n)) = result.rsplit_once(" must be positive, found ")
-        && [
-            "extrude distance",
-            "circle radius",
-            "constraint radius",
-            "constraint distance",
-            "arc radius",
-            "radius difference",
-        ]
-        .iter()
-        .any(|field| head.ends_with(field))
-        && let Ok(v) = n.parse::<f64>()
-    {
-        return format!("{head} must be positive, found {}", units.length(v));
-    }
-    result
-}
-
-/// Words for the refusals of one document. A part called "Plate 25 mm" keeps
-/// its name in an inch document.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Wording {
-    units: SketchUnits,
-    names: Vec<String>,
-}
-
-impl Wording {
-    pub(crate) fn new(source: Option<&Source>) -> Self {
-        let Some(source) = source else {
-            return Self::default();
-        };
-        let units = source.sketch_units;
-        let names = source
-            .objects
-            .iter()
-            .filter_map(|o| o.name.as_ref())
-            .filter(|name| [" mm", " deg", " rad"].iter().any(|u| name.contains(u)))
-            .cloned()
-            .collect();
-        Self { units, names }
-    }
-
-    pub(crate) fn refusal(&self, reason: &str) -> String {
-        // A private character cannot be a part of a number or of a unit.
-        let mark = |i: usize| format!("\u{e000}{i}\u{e001}");
-        let mut text = reason.to_owned();
-        for (i, name) in self.names.iter().enumerate() {
-            text = text.replace(name.as_str(), &mark(i));
-        }
-        let mut text = refusal(&text, self.units);
-        for (i, name) in self.names.iter().enumerate() {
-            text = text.replace(&mark(i), name);
-        }
-        text
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,39 +235,36 @@ mod tests {
                 assert_eq!(got.source, e.source);
                 assert_eq!(got.value().to_bits(), e.value().to_bits());
             }
-            if length == Inch {
-                assert_eq!(
-                    refusal(
-                        "a fillet radius must be positive, found -6.35 mm",
-                        inputs.units
-                    ),
-                    "a fillet radius must be positive, found -0.25 in"
-                );
-                assert_eq!(
-                    refusal("circle radius must be positive in mm", inputs.units),
-                    "circle radius must be positive (in)"
-                );
-                let words = Wording {
-                    units: inputs.units,
-                    names: vec!["Plate 25 mm".into()],
-                };
-                assert_eq!(
-                    words.refusal("Plate 25 mm: the wall is thinner than 2.54 mm"),
-                    "Plate 25 mm: the wall is thinner than 0.1 in"
-                );
-                assert_eq!(
-                    refusal(
-                        "extrude distance must be positive, found -25.4",
-                        inputs.units
-                    ),
-                    "extrude distance must be positive, found -1 in"
-                );
+            use ferritecad_types::{Refusal, Spelling};
+            let name = "Plate 25 mm";
+            let failure = CadError::invalid(
+                Refusal::new("")
+                    .object(ObjectId::new(), Some(("Plate", name)))
+                    .then(": offsets ")
+                    .mm(-6.35)
+                    .then(" to ")
+                    .mm(2.54)
+                    .then(", less than ")
+                    .number(90., Spelling::Degrees),
+            );
+            let (expected, dim) = if length == Inch {
+                (
+                    "invalid input: Plate 25 mm: offsets -0.25 in to 0.1 in, less than 90 degrees",
+                    " (in)",
+                )
             } else {
-                assert_eq!(
-                    refusal("less than 90 degrees", inputs.units),
-                    format!("less than {} rad", std::f64::consts::FRAC_PI_2)
-                );
-            }
+                (
+                    "invalid input: Plate 25 mm: offsets -6.35 mm to 2.54 mm, less than 1.5707963267948966 rad",
+                    " in mm",
+                )
+            };
+            assert_eq!(inputs.units.error(&failure), expected);
+            let failure =
+                CadError::invalid(Refusal::new("circle radius must be positive").in_length_unit());
+            assert_eq!(
+                inputs.units.error(&failure),
+                format!("invalid input: circle radius must be positive{dim}")
+            );
         }
         Ok(())
     }

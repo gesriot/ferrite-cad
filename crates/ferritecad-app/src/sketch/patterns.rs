@@ -85,6 +85,13 @@ struct Form {
     reversed: bool,
     count: Number,
     spacing: Number,
+    rows: bool,
+    row_axis: Vec3,
+    row_reversed: bool,
+    row_count: Number,
+    row_spacing: Number,
+    saved_rows: Option<Box<ferritecad_document::PatternRows>>,
+    previous: ObjectId,
     angle: Number,
     plane: Option<ObjectId>,
     refusal: Option<String>,
@@ -160,6 +167,18 @@ impl Form {
         })
     }
 
+    fn second(&self) -> Result<Option<Box<ferritecad_document::PatternRows>>> {
+        if !self.rows {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(ferritecad_document::PatternRows {
+            direction: self.row_axis,
+            reversed: self.row_reversed,
+            count: self.row_count.value(&self.inputs, Unit::Unitless)?,
+            spacing_mm: self.row_spacing.value(&self.inputs, self.inputs.length())?,
+        })))
+    }
+
     fn transform(&self) -> Result<PatternTransform> {
         let count = || self.count.value(&self.inputs, Unit::Unitless);
         Ok(match self.geometry()? {
@@ -167,6 +186,7 @@ impl Form {
                 direction,
                 reversed,
             } => PatternTransform::Linear {
+                second: self.second()?,
                 direction,
                 reversed,
                 count: count()?,
@@ -205,6 +225,12 @@ impl Form {
                 object,
                 geometry: next,
             });
+        }
+        if self.kind == Kind::Linear {
+            let second = self.second()?;
+            if self.saved_rows != second {
+                changes.push(EditChange::SetPatternSecond { object, second });
+            }
         }
         if self.kind != Kind::Mirror {
             let mut slot = |field: &Number, slot: ExpressionSlot| -> Result<()> {
@@ -342,6 +368,7 @@ impl Editor {
         let mut features = Vec::new();
         let mut whole = false;
         let mut edge = None;
+        let mut saved_rows = None;
         let target = match &record.payload {
             ObjectPayload::Body(_) => {
                 let Some(target) = source
@@ -367,7 +394,9 @@ impl Editor {
                         reversed: r,
                         count: n,
                         spacing_mm,
+                        second,
                     } => {
+                        saved_rows = second.clone();
                         kind = Kind::Linear;
                         reversed = *r;
                         count = Number::saved(n, Unit::Unitless);
@@ -426,7 +455,28 @@ impl Editor {
             Target::Edit { .. } => source.body_of(id).unwrap_or(id),
         };
         let editing = matches!(target, Target::Edit { .. }).then_some(id);
+        let previous = match &target {
+            Target::Add(t) => t.previous_feature,
+            Target::Edit { .. } => record
+                .payload
+                .previous_feature()
+                .expect("pattern predecessor"),
+        };
+        let unit = source.sketch_units.length_unit();
         self.form = Some(Box::new(Form {
+            previous,
+            rows: saved_rows.is_some(),
+            row_axis: saved_rows.as_ref().map_or(Vec3::Y, |r| r.direction),
+            row_reversed: saved_rows.as_ref().is_some_and(|r| r.reversed),
+            row_count: saved_rows.as_ref().map_or_else(
+                || Number::new("2"),
+                |r| Number::saved(&r.count, Unit::Unitless),
+            ),
+            row_spacing: saved_rows.as_ref().map_or_else(
+                || Number::new(&crate::quantity::shown(10., unit)),
+                |r| Number::saved(&r.spacing_mm, unit),
+            ),
+            saved_rows,
             inputs: source.inputs(),
             new_feature: ObjectId::new(),
             path: path.into(),

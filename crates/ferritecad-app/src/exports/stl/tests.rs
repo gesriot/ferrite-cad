@@ -257,7 +257,7 @@ fn native_stl_ui_and_cli_choose_the_same_body_and_write_identical_bytes() {
         );
         finish(&mut exports, &mut input, receive);
         let peer_path = root.path().join("cli.stl");
-        let report = peer(&source, &peer_path, intent.body, intent.params);
+        let report = peer(&source, &peer_path, intent.bodies[0], intent.params);
         assert!(
             String::from_utf8(report.stdout)
                 .expect("stdout")
@@ -286,7 +286,7 @@ fn native_stl_ui_and_cli_choose_the_same_body_and_write_identical_bytes() {
             "must explicitly choose among several bodies"
         );
         let shown = &mut exports.stl_form.as_mut().expect("form").shown;
-        shown.selected = Some(id);
+        shown.selected = vec![id];
         shown.linear_mm = "0.02".into();
         shown.angular_rad = "0.3".into();
         let intent = exports.stl_intent().expect("explicit UUID");
@@ -329,7 +329,7 @@ fn native_stl_ui_and_cli_choose_the_same_body_and_write_identical_bytes() {
     let mut exports = Exports::default();
     let mut input = ViewportInput::new();
     exports.ask_stl(&source, bodies, &mut input);
-    exports.stl_form.as_mut().expect("form").shown.selected = Some(second);
+    exports.stl_form.as_mut().expect("form").shown.selected = vec![second];
     let intent = exports.stl_intent().expect("same durable second ID");
     let out = root.path().join("after-rename.stl");
     let receive = start(
@@ -354,7 +354,7 @@ fn native_stl_ui_and_cli_choose_the_same_body_and_write_identical_bytes() {
     assert_eq!(row.label(), second.to_string());
     exports.ask_stl(&source, unnamed, &mut input);
     assert!(exports.stl_intent().is_none());
-    exports.stl_form.as_mut().expect("form").shown.selected = Some(second);
+    exports.stl_form.as_mut().expect("form").shown.selected = vec![second];
     let intent = exports.stl_intent().expect("unnamed UUID");
     let out = root.path().join("unnamed-ui.stl");
     let other = root.path().join("unnamed-cli.stl");
@@ -413,7 +413,7 @@ fn native_stl_refusals_and_saved_source_changes_are_honest() {
     let mut exports = Exports::default();
     let mut input = ViewportInput::new();
     exports.ask_stl(&source, crate::stl_bodies(&accepted), &mut input);
-    exports.stl_form.as_mut().expect("form").shown.selected = Some(first);
+    exports.stl_form.as_mut().expect("form").shown.selected = vec![first];
     exports.stl_form.as_mut().expect("form").shown.linear_mm = "NaN".into();
     assert!(exports.stl_intent().is_none());
     exports.stl_form.as_mut().expect("form").shown.linear_mm = "0.01".into();
@@ -817,8 +817,8 @@ fn native_stl_dialog_choices_and_unavailable_documents_do_no_unrequested_work() 
     );
     assert_eq!(exports.pending(), Some(output.as_path()));
     assert_eq!(
-        exports.pending_stl().expect("captured request").body,
-        intent.body
+        exports.pending_stl().expect("captured request").bodies[0],
+        intent.bodies[0]
     );
     confirm_stl_export(
         &mut exports,
@@ -932,7 +932,8 @@ fn no_native_stl_refuses_geometry_without_touching_files() {
         lease: None,
         document: source.clone(),
         alias: source.clone(),
-        body,
+        bodies: vec![body],
+        separate: false,
         params: TessellationParams::default(),
     };
     let output = root.path().join("keep.stl");
@@ -976,7 +977,8 @@ fn an_export_is_never_written_over_the_users_document_though_the_model_is_read_e
         lease: None,
         document: private.clone(),
         alias: users.clone(),
-        body: ObjectId::new(),
+        bodies: vec![ObjectId::new()],
+        separate: false,
         params: TessellationParams::default(),
     };
     let mut exports = Exports::default();
@@ -1006,4 +1008,123 @@ fn an_export_is_never_written_over_the_users_document_though_the_model_is_read_e
         std::fs::read(&private).expect("private"),
         b"the working model"
     );
+}
+
+#[test]
+fn clear_documents_20_check_two_rows_hover_and_compare_separate_and_combined_files() {
+    if !native() {
+        return;
+    }
+    let root = tempfile::tempdir().expect("root");
+    let source = root.path().join("twins.fcad");
+    let (a, b) = two_bodies(&source);
+    let mut exports = Exports::default();
+    let mut input = ViewportInput::new();
+    exports.ask_stl(&source, crate::stl_bodies(&scene(&source)), &mut input);
+    let ctx = egui::Context::default();
+    let mut frame = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                ferritecad_ui::stl_export_form(ui, exports.presentation().1);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let out = frame(vec![]);
+    let rows: Vec<_> = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => {
+                assert!(
+                    !t.galley.text().contains(&a.to_string())
+                        && !t.galley.text().contains(&b.to_string())
+                );
+                t.galley
+                    .text()
+                    .contains("Twin")
+                    .then(|| t.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for pos in rows {
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(vec![
+            egui::Event::PointerMoved(pos),
+            press(true),
+            press(false),
+        ]);
+    }
+    assert_eq!(exports.hovered_body(), Some(b));
+    let intent = exports.stl_intent().expect("selection");
+    assert_eq!(intent.bodies, [a, b]);
+    assert!(intent.separate);
+    let files = run_stl_export(&intent, root.path(), false, &OperationContext::default())
+        .expect("separate");
+    assert_eq!(files.files.len(), 2);
+    let mut joined = Vec::new();
+    for (name, height) in [("Twin.stl", 10.), ("Twin (2).stl", 23.)] {
+        let data = std::fs::read(root.path().join(name)).expect("named output");
+        assert_eq!(dimensions(&data)[2], height);
+        joined.extend_from_slice(&data[84..]);
+    }
+    assert!(run_stl_export(&intent, root.path(), false, &OperationContext::default()).is_err());
+    exports.presentation().1.expect("form").separate = false;
+    let output = root.path().join("both.stl");
+    let combined = run_stl_export(
+        &exports.stl_intent().expect("combined"),
+        &output,
+        false,
+        &OperationContext::default(),
+    )
+    .expect("combined file");
+    assert_eq!(combined.triangles, 24);
+    let data = std::fs::read(&output).expect("STL");
+    assert_eq!(&data[84..], joined);
+    let peer = root.path().join("cli.stl");
+    let mut command = cli();
+    command
+        .arg("export-stl")
+        .arg(&source)
+        .arg("--output")
+        .arg(&peer)
+        .args(["--solid", &a.to_string(), "--solid", &b.to_string()]);
+    assert!(!command.output().expect("explicit mode").status.success());
+    assert!(!peer.exists());
+    success(command.arg("--combined"));
+    assert_eq!(data, std::fs::read(peer).expect("CLI"));
+    let folder = tempfile::tempdir().expect("outputs");
+    success(
+        cli()
+            .arg("export-stl")
+            .arg(&source)
+            .arg("--output")
+            .arg(folder.path())
+            .args([
+                "--solid",
+                &a.to_string(),
+                "--solid",
+                &b.to_string(),
+                "--separate",
+                "--json",
+            ]),
+    );
+    for file in files.files {
+        assert_eq!(
+            std::fs::read(&file).expect("UI"),
+            std::fs::read(folder.path().join(file.file_name().expect("name"))).expect("CLI")
+        );
+    }
 }

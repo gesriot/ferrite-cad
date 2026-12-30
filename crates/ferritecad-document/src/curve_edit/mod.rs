@@ -62,7 +62,7 @@ fn solved_drawing(sketch: &Sketch, solved: Option<(Sketch, usize)>) -> Result<(S
     if let Some(result) = solved {
         return Ok(result);
     }
-    if !sketch.constraints.is_empty() {
+    if sketch.has_driving_constraints() {
         return Err(CadError::unsupported(
             "curve edits require a sketch solver for constrained geometry",
         ));

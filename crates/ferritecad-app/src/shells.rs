@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Shell and Draft share versioned face picks, list editing and a single Apply.
+//! Body operations share versioned face picks, list editing and a single Apply.
 use crate::{
     edge_selection::{self, Kind},
     feature_facts::{EdgeTarget, PickedEntity},
@@ -23,6 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod offset;
 mod pull;
 
 #[derive(Debug)]
@@ -35,7 +36,7 @@ enum Target {
     },
 }
 
-/// Settings beside the face list and the one dimension.
+/// Settings beside the face list and optional dimension.
 #[derive(Debug)]
 enum Settings {
     Shell {
@@ -43,9 +44,15 @@ enum Settings {
         direction: ShellDirection,
     },
     Draft(Pull),
+    Delete,
+    Move,
 }
 
 impl Settings {
+    fn direct(&self) -> bool {
+        matches!(self, Self::Delete | Self::Move)
+    }
+
     fn is_draft(&self) -> bool {
         matches!(self, Self::Draft(_))
     }
@@ -53,12 +60,14 @@ impl Settings {
         match self {
             Self::Shell { saved, direction } => saved == direction,
             Self::Draft(pull) => pull.unchanged(),
+            Self::Delete | Self::Move => true,
         }
     }
     fn draw(&mut self, ui: &mut egui::Ui, no_faces: bool) -> bool {
         let direction = match self {
             Self::Shell { direction, .. } => direction,
             Self::Draft(pull) => return pull.draw(ui),
+            Self::Delete | Self::Move => return false,
         };
         if no_faces {
             ui.label("No openings. The cavity will be closed.");
@@ -80,6 +89,7 @@ struct Form {
     path: PathBuf,
     version: DocumentVersion,
     target: Target,
+    page: usize,
     faces: Vec<PickedEntity>,
     dimension: String,
     settings: Settings,
@@ -95,9 +105,27 @@ impl Form {
     }
 
     fn changes(&self) -> Result<Vec<EditChange>> {
+        if self.settings.direct() && self.faces.is_empty() {
+            return Err(CadError::input("Choose at least one face."));
+        }
         let value = || self.inputs.value(&self.dimension, self.unit(), None);
         match &self.target {
             Target::Add(target) => match &self.settings {
+                Settings::Delete => target.addition_for(
+                    self.new_feature,
+                    FeatureAddition::DeleteFaces {
+                        faces: self.faces(),
+                    },
+                    "Delete faces",
+                ),
+                Settings::Move => target.addition_for(
+                    self.new_feature,
+                    FeatureAddition::MoveFaces {
+                        faces: self.faces(),
+                        distance_mm: value()?,
+                    },
+                    "Move faces",
+                ),
                 Settings::Draft(pull) => target.addition_for(
                     self.new_feature,
                     FeatureAddition::Draft {
@@ -146,6 +174,8 @@ impl Form {
                         *object,
                         if self.settings.is_draft() {
                             ExpressionSlot::DraftAngle
+                        } else if matches!(self.settings, Settings::Move) {
+                            ExpressionSlot::MoveFacesDistance
                         } else {
                             ExpressionSlot::ShellThickness
                         },
@@ -184,6 +214,7 @@ impl Form {
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
+    handle: offset::Handle,
     form: Option<Form>,
     pending: Option<EditRequest>,
     can_apply: bool,
@@ -215,7 +246,10 @@ impl Editor {
             return false;
         };
         let (target, faces, dimension, settings) = match (&object.payload, edit) {
-            (ObjectPayload::Body(_), ModelEdit::Shell | ModelEdit::Draft) => {
+            (
+                ObjectPayload::Body(_),
+                ModelEdit::Shell | ModelEdit::Draft | ModelEdit::MoveFaces | ModelEdit::DeleteFaces,
+            ) => {
                 let Some(target) = source
                     .fillet_bodies
                     .iter()
@@ -224,7 +258,11 @@ impl Editor {
                 else {
                     return false;
                 };
-                let settings = if edit == ModelEdit::Draft {
+                let settings = if edit == ModelEdit::DeleteFaces {
+                    Settings::Delete
+                } else if edit == ModelEdit::MoveFaces {
+                    Settings::Move
+                } else if edit == ModelEdit::Draft {
                     Settings::Draft(Pull::new(source, None))
                 } else {
                     let direction = ShellDirection::Inward;
@@ -249,27 +287,35 @@ impl Editor {
                             saved: shell.direction,
                             direction: shell.direction,
                         };
-                        (&shell.faces, &shell.thickness_mm, settings)
+                        (&shell.faces, Some(&shell.thickness_mm), settings)
                     }
                     (ObjectPayload::Draft(draft), ModelEdit::EditDraft) => (
                         &draft.faces,
-                        &draft.angle,
+                        Some(&draft.angle),
                         Settings::Draft(Pull::new(source, Some(draft))),
                     ),
+                    (ObjectPayload::DeleteFaces(op), ModelEdit::EditDeleteFaces) => {
+                        (&op.faces, None, Settings::Delete)
+                    }
+                    (ObjectPayload::MoveFaces(op), ModelEdit::EditMoveFaces) => {
+                        (&op.faces, Some(&op.distance_mm), Settings::Move)
+                    }
                     _ => return false,
                 };
-                let number = crate::quantity::text(
-                    expression,
-                    if settings.is_draft() {
-                        source.sketch_units.angle_unit()
-                    } else {
-                        source.sketch_units.length_unit()
-                    },
-                );
+                let number = expression.map_or_else(String::new, |expression| {
+                    crate::quantity::text(
+                        expression,
+                        if settings.is_draft() {
+                            source.sketch_units.angle_unit()
+                        } else {
+                            source.sketch_units.length_unit()
+                        },
+                    )
+                });
                 let target = Target::Edit {
                     object: id,
                     faces: saved.iter().map(|f| f.meaning).collect(),
-                    dimension: SavedNumber::new(Some(expression), number.clone()),
+                    dimension: SavedNumber::new(expression, number.clone()),
                 };
                 let faces = saved
                     .iter()
@@ -287,7 +333,9 @@ impl Editor {
         };
         self.form = Some(Form {
             inputs: source.inputs(),
+            page: 0,
             picker: edge_selection::Picker::new(source.version, body, Kind::Face)
+                .suggest_details(settings.direct())
                 .editing(source, matches!(target, Target::Edit { .. }).then_some(id)),
             edit_name: match &target {
                 Target::Add(_) => None,
@@ -327,11 +375,15 @@ impl Editor {
         }
         form.picker.begin_frame();
         let adding = matches!(form.target, Target::Add(_));
-        let (title, field, units) = match (form.settings.is_draft(), adding) {
-            (false, true) => ("Shell", "Thickness", form.unit()),
-            (false, false) => ("Edit Shell", "Thickness", form.unit()),
-            (true, true) => ("Draft", "Angle", form.unit()),
-            (true, false) => ("Edit Draft", "Angle", form.unit()),
+        let (title, field) = match (&form.settings, adding) {
+            (Settings::Shell { .. }, true) => ("Shell", "Thickness"),
+            (Settings::Shell { .. }, false) => ("Edit Shell", "Thickness"),
+            (Settings::Draft(_), true) => ("Draft", "Angle"),
+            (Settings::Draft(_), false) => ("Edit Draft", "Angle"),
+            (Settings::Delete, true) => ("Delete faces", ""),
+            (Settings::Delete, false) => ("Edit delete faces", ""),
+            (Settings::Move, true) => ("Move faces", "Distance"),
+            (Settings::Move, false) => ("Edit move faces", "Distance"),
         };
         use crate::operation::{Action, Panel, message};
         let panel = Panel::fields(ui, title, running, |ui| {
@@ -339,25 +391,38 @@ impl Editor {
                 ui.label(name);
             }
             form.picker.status(ui);
-            let changed = egui::ScrollArea::vertical()
-                .id_salt(("faces", title))
-                .max_height(160.)
-                .show(ui, |ui| {
-                    edge_selection::draw(
-                        ui,
-                        Kind::Face,
-                        &mut form.faces,
-                        &mut form.picker,
-                        &mut form.refusal,
-                        &form.labels,
-                    )
-                })
-                .inner;
+            let changed = if form.settings.direct() {
+                form.picker.direct(
+                    ui,
+                    &mut form.faces,
+                    &mut form.refusal,
+                    &form.labels,
+                    &mut form.page,
+                )
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt(("faces", title))
+                    .max_height(160.)
+                    .show(ui, |ui| {
+                        edge_selection::draw(
+                            ui,
+                            Kind::Face,
+                            &mut form.faces,
+                            &mut form.picker,
+                            &mut form.refusal,
+                            &form.labels,
+                        )
+                    })
+                    .inner
+            };
             if form.settings.draw(ui, form.faces.is_empty()) || changed {
                 form.refusal = None;
                 form.dismissed = Some(outcome.text.to_owned());
             }
-            ui.label(format!("{field} ({units})"));
+            if field.is_empty() {
+                return;
+            }
+            ui.label(format!("{field} ({})", form.unit()));
             if ui.text_edit_singleline(&mut form.dimension).changed() {
                 form.refusal = None;
                 form.dismissed = Some(outcome.text.to_owned());
@@ -369,7 +434,9 @@ impl Editor {
             preview,
             form.version,
             &changes,
-            self.can_apply && !form.unchanged(),
+            self.can_apply
+                && !form.unchanged()
+                && (!form.settings.direct() || !form.faces.is_empty()),
             |ui| {
                 let problem = form.refusal.as_deref();
                 if problem.is_none()
@@ -377,12 +444,24 @@ impl Editor {
                 {
                     ui.label(format!(
                         "Preview unavailable: {}",
-                        crate::quantity::refusal(&error.to_string(), form.inputs.units)
+                        form.inputs.units.error(error)
                     ));
                 }
                 message(ui, problem, form.dismissed.is_none().then_some(&outcome));
             },
         );
+        if matches!(form.settings, Settings::Move) {
+            let error = if let Some(problem) = preview.failure() {
+                Some(problem)
+            } else if form.dismissed.is_none() {
+                outcome.details.or(Some(outcome.text))
+            } else {
+                None
+            };
+            if let Some(text) = error {
+                form.picker.obstruction(&form.labels, text)
+            }
+        }
         match action {
             Action::Apply => match changes {
                 Ok(changes) => {
@@ -399,10 +478,10 @@ impl Editor {
                     form.refusal = Some(if form.settings.is_draft() {
                         format!(
                             "Could not apply the change: {}",
-                            crate::quantity::refusal(&error.to_string(), form.inputs.units)
+                            form.inputs.units.error(&error)
                         )
                     } else {
-                        crate::quantity::refusal(&error.to_string(), form.inputs.units)
+                        form.inputs.units.error(&error)
                     })
                 }
             },

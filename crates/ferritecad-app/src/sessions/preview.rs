@@ -39,18 +39,13 @@ pub(crate) enum Feedback {
 }
 
 impl Feedback {
-    pub(crate) fn draw(
-        &self,
-        ui: &mut egui::Ui,
-        input: &Request,
-        wording: &crate::quantity::Wording,
-    ) {
+    pub(crate) fn draw(&self, ui: &mut egui::Ui, input: &Request) {
         match self {
             Self::Ready(old) if **old == *input => {
                 ui.label("Preview shown.");
             }
             Self::Failed(old, reason) if **old == *input => {
-                ui.label(wording.refusal(&reason.text));
+                ui.label(&reason.text);
                 reason.disclosure(ui);
             }
             // Nothing was started, for example because the form is out of date.
@@ -208,7 +203,11 @@ impl Sessions {
                 Some(picture)
             }
             Err(error) => {
-                trial.phase = Phase::Failed(Arc::new(Outcome::failure(Kind::Apply, &error)));
+                trial.phase = Phase::Failed(Arc::new(Outcome::failure(
+                    Kind::Apply,
+                    &error,
+                    self.session.as_ref(),
+                )));
                 if let Some(owner) = &self.owner {
                     owner.port.discard(address);
                 }

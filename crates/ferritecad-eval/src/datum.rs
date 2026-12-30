@@ -14,7 +14,8 @@ pub(crate) fn evaluate(
     context: &OperationContext,
 ) -> Result<SketchPlane> {
     let (plane, offset) = match datum {
-        DatumPlane::Angle { .. }
+        DatumPlane::Tangent { .. }
+        | DatumPlane::Angle { .. }
         | DatumPlane::Points { .. }
         | DatumPlane::Midplane { .. }
         | DatumPlane::Normal { .. } => {
@@ -37,17 +38,19 @@ pub(crate) fn evaluate(
             let faces = state
                 .topology()
                 .resolve(EntityKind::Face, object, *result, &[*face])?;
-            let plane = kernel.support_plane(&faces, context).map_err(|source| {
-                CadError::Context {
-                    kind: source.kind(),
-                    message: format!(
-                        "datum plane {object}, face reference {} cannot support a sketch plane: \
-                         {source}",
-                        face.id
-                    ),
-                    source: Box::new(source),
-                }
-            })?;
+            let plane =
+                kernel
+                    .support_plane(&faces, context)
+                    .map_err(|source| CadError::Context {
+                        kind: source.kind(),
+                        message: ferritecad_types::Refusal::new("datum plane ")
+                            .object(object, None)
+                            .then(", face reference ")
+                            .face(face.id)
+                            .then(" cannot support a sketch plane: ")
+                            .followed_by(&source),
+                        source: Box::new(source),
+                    })?;
             (plane.sketch_plane(context.tolerance())?, offset_mm.value())
         }
     };

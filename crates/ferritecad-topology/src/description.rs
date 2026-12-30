@@ -42,6 +42,13 @@ impl ModelNaming {
                     write!(text, "STEP face #{number} in {hash}, producer {owner}")
                         .expect("writing to a String cannot fail");
                 }
+                Derivation::Boss(owner, point, section) => {
+                    write!(
+                        text,
+                        "boss at point {point}, section {section:?}, producer {owner}"
+                    )
+                    .expect("writing to a String cannot fail");
+                }
                 Derivation::Hole(owner, point, section) => {
                     write!(
                         text,

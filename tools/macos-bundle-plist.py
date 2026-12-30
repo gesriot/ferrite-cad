@@ -8,6 +8,7 @@ rejected instead of depending on a reader's first/last-value policy.
 """
 
 import json
+from pathlib import Path
 import plistlib
 import sys
 from xml.parsers.expat import ExpatError
@@ -44,6 +45,21 @@ def main():
             print(f"{path} has a control character in {key}", file=sys.stderr)
             return 1
         result[key] = value
+    try:
+        icon = properties.get("CFBundleIconFile")
+        if icon != "FerriteCAD.icns" or not (Path(path).parent / "Resources" / icon).stat().st_size:
+            raise ValueError("missing application icon")
+        uti = "io.github.ferrite-cad.fcad"
+        if not any(d.get("CFBundleTypeRole") == "Editor" and d.get("LSItemContentTypes") == [uti]
+                   for d in properties.get("CFBundleDocumentTypes", [])):
+            raise ValueError("missing document editor")
+        if not any(d.get("UTTypeIdentifier") == uti and
+                   d.get("UTTypeTagSpecification", {}).get("public.filename-extension") == ["fcad"]
+                   for d in properties.get("UTExportedTypeDeclarations", [])):
+            raise ValueError("missing fcad extension")
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        print(f"{path} has incomplete desktop metadata: {error}", file=sys.stderr)
+        return 1
     json.dump(result, sys.stdout, ensure_ascii=True)
     print()
     return 0

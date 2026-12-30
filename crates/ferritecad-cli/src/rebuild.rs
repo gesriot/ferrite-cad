@@ -48,7 +48,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         .map_err(|error| match error {
             CadError::Context { kind, source, .. } => CadError::Context {
                 kind,
-                message: format!("cold rebuild failed:\n{source}"),
+                message: format!("cold rebuild failed:\n{source}").into(),
                 source,
             },
             other => other,
@@ -373,6 +373,10 @@ fn report(
             }
             ObjectPayload::Draft(d) => {
                 line.push_str(&crate::render::draft_detail(d, document.meta()));
+            }
+            ObjectPayload::Rib(h) => line.push_str(&crate::render::rib_detail(h, document.meta())),
+            ObjectPayload::Boss(h) => {
+                line.push_str(&crate::render::boss_detail(h, document.meta()))
             }
             ObjectPayload::Hole(h) => {
                 line.push_str(&crate::render::hole_detail(h, &objects, document.meta()))

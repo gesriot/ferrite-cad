@@ -6,6 +6,7 @@ use Method::*;
 impl Method {
     pub(super) fn fields(self) -> &'static [(&'static str, Kind)] {
         match self {
+            Tangent => &[("Surface", Face), ("Base", Face)],
             Angle => &[("Base", Face), ("Axis", Edge)],
             Points => &[("Origin", Vertex), ("X point", Vertex), ("Y side", Vertex)],
             Midplane => &[("First", Face), ("Second", Face)],
@@ -16,6 +17,9 @@ impl Method {
 
     pub(super) fn hint(self) -> &'static str {
         match self {
+            Tangent => {
+                "Pick a cylinder or cone, then a plane or planar face. Zero follows the base normal."
+            }
             Angle => "Pick a plane or planar face, then a straight edge or line in it.",
             Points => "Pick three vertices or sketch points in order.",
             Midplane => "Pick two planes or planar faces.",
@@ -28,6 +32,15 @@ impl Method {
 impl Form {
     pub(super) fn restore(&mut self, plane: &Plane) -> bool {
         self.method = match plane {
+            Plane::Tangent {
+                surface,
+                base,
+                angle,
+            } => {
+                self.inputs = [Some(*surface), Some(*base), None];
+                self.number = self.text(angle, Angle);
+                Tangent
+            }
             Plane::Angle { base, line, angle } => {
                 self.inputs = [Some(*base), Some(*line), None];
                 self.number = self.text(angle, Angle);
@@ -85,18 +98,19 @@ impl Form {
     fn value(&self) -> Result<Expression> {
         let text = self.number.trim();
         let saved = match (&self.saved, self.method) {
+            (Some(Plane::Tangent { angle, .. }), Tangent) => Some(angle),
             (Some(Plane::Angle { angle, .. }), Angle) => Some(angle),
             (Some(Plane::Face { offset_mm, .. }), Offset) => Some(offset_mm),
             (Some(Plane::Offset { distance_mm, .. }), Offset) => Some(distance_mm),
             _ => None,
         };
-        let unit = if self.method == Angle {
+        let unit = if matches!(self.method, Angle | Tangent) {
             self.values.angle()
         } else {
             self.values.length()
         };
         let expr = self.values.value(text, unit, saved)?;
-        if self.method == Angle && expr.value().abs() > std::f64::consts::PI {
+        if matches!(self.method, Angle | Tangent) && expr.value().abs() > std::f64::consts::PI {
             let limit = crate::quantity::shown(std::f64::consts::PI, unit);
             return Err(CadError::input(format!(
                 "Use an angle from −{limit} to {limit} {unit}."
@@ -114,6 +128,11 @@ impl Form {
     pub(super) fn definition(&self) -> Result<Plane> {
         let input = |i: usize| self.inputs[i].ok_or_else(|| CadError::input(self.method.hint()));
         Ok(match self.method {
+            Tangent => Plane::Tangent {
+                surface: input(0)?,
+                base: input(1)?,
+                angle: self.value()?,
+            },
             Angle => Plane::Angle {
                 base: input(0)?,
                 line: input(1)?,
@@ -151,6 +170,7 @@ impl Form {
                 (Angle, "Angle"),
                 (Points, "Three points"),
                 (Midplane, "Midplane"),
+                (Tangent, "Tangent"),
                 (Normal, "Normal"),
                 (Offset, "Offset"),
             ] {
@@ -194,9 +214,9 @@ impl Form {
                     ui.radio_value(&mut self.end, DatumEnd::End, "End");
                 });
             }
-            Angle | Offset => {
+            Angle | Tangent | Offset => {
                 ui.horizontal(|ui| {
-                    ui.label(if self.method == Angle {
+                    ui.label(if matches!(self.method, Angle | Tangent) {
                         format!("Angle ({})", self.values.angle())
                     } else {
                         format!("Offset ({})", self.units.length_unit().symbol())
@@ -205,7 +225,7 @@ impl Form {
                         self.problem = None;
                     }
                 });
-                if self.method == Angle {
+                if matches!(self.method, Angle | Tangent) {
                     let value = self
                         .value()
                         .map(|e| self.units.angle(e.value()))
