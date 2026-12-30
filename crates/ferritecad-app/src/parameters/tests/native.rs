@@ -706,7 +706,7 @@ fn native_values_change_a_sweep_number_while_its_sketch_has_no_drawing() {
         );
         commands::select_row(facts, w.tabs.model_navigation(w.sessions.tab()), row);
         let mut ui = widgets::Ui::new(&mut w);
-        ui.press(&mut w, "Parameters", false);
+        ui.press(&mut w, "Parameters…", false);
         assert!(w.creates.sketch.parameters.active());
         ui.type_field(&mut w, field, text);
         let asked = ui
