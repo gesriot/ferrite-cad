@@ -3012,7 +3012,10 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       out->dimensions[2] = c - z;
       GProp_GProps material, area;
       const auto patches = smooth_patches(body);
-      BRepGProp::VolumeProperties(patches, material);
+      BRepGProp::VolumeProperties(patches, material, 1.e-12);
+      material.CentreOfMass().Coord(out->centre[0], out->centre[1], out->centre[2]);
+      const auto inertia = material.MatrixOfInertia();
+      for (int i = 0; i < 3; ++i) out->moments[i] = inertia.Value(i + 1, i + 1);
       BRepGProp::SurfaceProperties(patches, area);
       out->volume = material.Mass();
       out->area = area.Mass();
@@ -3387,7 +3390,7 @@ static FcOcctStatus read_step_document(
     encoded.push_back('C');
     encoded.push_back('S');
     encoded.push_back('I');
-    put<uint16_t>(encoded, 2);
+    put<uint16_t>(encoded, 3);
 
     // The reader wants a stream, and this is where the caller's bytes become
     // one. Nothing here touches the filesystem.
@@ -3395,6 +3398,7 @@ static FcOcctStatus read_step_document(
                               std::ios::in | std::ios::binary);
 
     STEPCAFControl_Reader reader;
+    reader.SetMatMode(true);
     reader.SetNameMode(Standard_True);
     reader.SetColorMode(Standard_True);
 
@@ -3714,6 +3718,21 @@ static FcOcctStatus read_step_document(
       put_text(encoded, label_name(definitions[i].label));
       put<uint32_t>(encoded, definitions[i].solids);
       put_text(encoded, keys[i]);
+      Handle(TDataStd_TreeNode) link;
+      Handle(TCollection_HAsciiString) name, description, densityName, densityType;
+      double density = 0;
+      const auto materials = XCAFDoc_DocumentTool::MaterialTool(doc->Main());
+      if (definitions[i].label.FindAttribute(XCAFDoc::MaterialRefGUID(), link) &&
+          link->HasFather() &&
+          materials->GetMaterial(link->Father()->Label(), name, description, density,
+                                 densityName, densityType) &&
+          !name.IsNull() && name->Length() && density > 0 && std::isfinite(density)) {
+        encoded.push_back(1);
+        put_text(encoded, name->ToCString());
+        put<double>(encoded, density * 1000.);
+      } else {
+        encoded.push_back(0);
+      }
     }
     put<uint32_t>(encoded, instance_count);
     encoded.insert(encoded.end(), instance_bytes.begin(), instance_bytes.end());

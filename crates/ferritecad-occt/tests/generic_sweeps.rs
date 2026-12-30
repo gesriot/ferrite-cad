@@ -159,6 +159,7 @@ fn boolean_sweep_provenance_and_cache() {
         put(
             &mut d,
             ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(tip),
                 rollback: None,
             }),

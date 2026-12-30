@@ -215,6 +215,7 @@ fn two_bodies(source: &Path) -> (ObjectId, ObjectId) {
             5,
             Some("Twin"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(feature),
                 rollback: None,
             }),

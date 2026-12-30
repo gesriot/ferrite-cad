@@ -158,6 +158,7 @@ fn body(d: &mut Document, tip: ObjectId) {
     put(
         d,
         ObjectPayload::Body(Body {
+            material: None,
             tip_feature: Some(tip),
             rollback: None,
         }),

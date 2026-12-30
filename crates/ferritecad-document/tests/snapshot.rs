@@ -232,6 +232,7 @@ fn backup_keeps_objects_extension_tables_and_the_pinned_reading() {
     let output = root.path().join("snapshot.fcad");
     let mut doc = Document::create(&source).expect("create");
     let payload = ferritecad_document::ObjectPayload::Body(ferritecad_document::Body {
+        material: None,
         tip_feature: None,
         rollback: None,
     });

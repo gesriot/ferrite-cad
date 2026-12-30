@@ -146,6 +146,7 @@ impl LoadSink for Export {
         _document: &ferritecad_document::Document,
         _objects: &[ferritecad_document::ObjectRecord],
         built: &ferritecad_eval::RebuildResult,
+        _kernel: &mut (impl ferritecad_kernel::GeometryKernel + ?Sized),
     ) -> Result<()> {
         self.rebuild = built.report();
         // An export needs neither the durable names of faces nor what a solve

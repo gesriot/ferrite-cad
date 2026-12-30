@@ -204,6 +204,7 @@ fn store_plate(
             3,
             Some("Plate"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(plate.extrude),
                 rollback: None,
             }),

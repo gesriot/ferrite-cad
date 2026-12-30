@@ -213,6 +213,7 @@ fn ordered_insertions_match_a_history_constructed_in_that_order() -> TestResult 
     assert_eq!(
         body(&doc, c.body)?,
         Body {
+            material: None,
             tip_feature: Some(c.tip),
             rollback: Some(first)
         }
@@ -253,6 +254,7 @@ fn ordered_insertions_match_a_history_constructed_in_that_order() -> TestResult 
             }
         }
         let payload = ObjectPayload::Body(Body {
+            material: None,
             tip_feature: Some(c.middle),
             rollback: None,
         });
@@ -376,6 +378,7 @@ fn removal_moves_or_clears_the_marker_and_tree_uses_full_chain_order() -> TestRe
                 assert_eq!(
                     body(&doc, c.body)?,
                     Body {
+                        material: None,
                         tip_feature: Some(c.middle),
                         rollback: None
                     }

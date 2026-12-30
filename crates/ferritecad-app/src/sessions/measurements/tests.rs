@@ -107,6 +107,7 @@ fn pair(solid: Solid, unit: Unit, mm: f64) -> Result<()> {
         solids,
         cavities,
         cavity_volume,
+        ..
     } = measured.geometry
     else {
         unreachable!()
@@ -233,6 +234,8 @@ fn native_closed_shell_reports_its_cavity_separately_in_both_readers() -> Result
 fn details_print_no_digits_beyond_the_measured_accuracy() {
     let print = |unit, geometry| lines(&Measured { unit, geometry });
     let body = |size: f64, volume, area| Measurement::Body {
+        centre: [0.; 3],
+        moments: [0.; 3],
         dimensions: [size, 20.000_000_03, 20.],
         volume,
         area,

@@ -13,6 +13,11 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetMaterial {
+        object: ObjectId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        material: Option<ferritecad_types::Material>,
+    },
     SetSplit {
         object: ObjectId,
         plane: PlaneInput,
@@ -381,6 +386,7 @@ impl Change {
                     )?,
                 );
             }
+            Self::SetMaterial { object, material } => EditChange::SetMaterial { object, material },
             Self::SetSplit {
                 object,
                 plane,

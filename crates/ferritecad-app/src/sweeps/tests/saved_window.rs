@@ -57,6 +57,7 @@ fn later(f: &mut Drawing, sketch: ObjectId, end_condition: EndCondition) -> Obje
                 role: tip,
             })?;
             let body = ObjectPayload::Body(StoredBody {
+                material: None,
                 tip_feature: Some(id),
                 rollback: None,
             });

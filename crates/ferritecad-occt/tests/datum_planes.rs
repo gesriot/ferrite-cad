@@ -463,6 +463,7 @@ fn partial_revolve_caps_support_planes_and_curved_faces_refuse() {
     put(
         &mut doc,
         ObjectPayload::Body(Body {
+            material: None,
             tip_feature: Some(feature),
             rollback: None,
         }),

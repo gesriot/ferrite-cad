@@ -66,6 +66,7 @@ pub(in crate::sessions::tests::tabs) fn facts_scene(path: &Path) -> Result<Loade
         sketch_conflicts: vec![],
         sketch_presentations: vec![],
         datum_planes: vec![],
+        mass: Default::default(),
         profile_failures: vec![],
     })
 }

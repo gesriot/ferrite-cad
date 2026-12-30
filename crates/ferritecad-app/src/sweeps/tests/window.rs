@@ -486,6 +486,7 @@ fn native_add_at_rollback_names_and_uses_the_shown_predecessor() {
         f.body,
         "Part",
         ObjectPayload::Body(ferritecad_document::Body {
+            material: None,
             tip_feature: Some(second),
             rollback: Some(f.feature),
         }),

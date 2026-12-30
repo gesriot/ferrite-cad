@@ -106,6 +106,7 @@ fn solid(kernel: &mut MockKernel) -> ShapeHandle {
 
 fn definition(kernel: &mut MockKernel, name: &str, solids: u32, key: &str) -> Definition {
     Definition {
+        material: None,
         shape: solid(kernel),
         name: name.to_owned(),
         solids,
@@ -384,6 +385,7 @@ fn several_bodies(path: &Path, count: usize) -> Vec<ObjectId> {
                     ordinal + 3,
                     Some("Plate"),
                     &ObjectPayload::Body(Body {
+                        material: None,
                         tip_feature: Some(extrude),
                         rollback: None,
                     }),
@@ -618,6 +620,7 @@ fn a_body_with_nothing_built_into_it_is_not_exported_and_is_not_a_failure() {
                 100,
                 Some("Not built yet"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: None,
                     rollback: None,
                 }),
@@ -1768,6 +1771,7 @@ fn one_export_solves_once_reads_each_source_once_and_meshes_each_definition_once
                     13,
                     Some("Native"),
                     &ObjectPayload::Body(Body {
+                        material: None,
                         tip_feature: Some(extrude),
                         rollback: None,
                     }),

@@ -115,6 +115,8 @@ pub struct LoadedScene {
     pub sketch_presentations: Vec<SketchPresentation>,
     /// Built datum placements from this same accepted rebuild, including unused planes.
     pub datum_planes: Vec<(ObjectId, ferritecad_kernel::SketchPlane)>,
+    /// Physical properties of independent bodies at this rebuild.
+    pub mass: ferritecad_eval::MassReport,
     /// Complete display reasons for built drawings without a profile, from this rebuild.
     pub profile_failures: Vec<(ObjectId, String)>,
 }
@@ -892,6 +894,7 @@ struct Picture<'a> {
     sketch_conflicts: Vec<SketchConflict>,
     sketch_presentations: Vec<SketchPresentation>,
     datum_planes: Vec<(ObjectId, ferritecad_kernel::SketchPlane)>,
+    mass: ferritecad_eval::MassReport,
     profile_failures: Vec<(ObjectId, String)>,
 }
 
@@ -917,6 +920,7 @@ impl Picture<'_> {
             sketch_conflicts: Vec::new(),
             sketch_presentations: Vec::new(),
             datum_planes: Vec::new(),
+            mass: Default::default(),
             profile_failures: Vec::new(),
         }
     }
@@ -1053,7 +1057,9 @@ impl prepare::LoadSink for Picture<'_> {
         document: &Document,
         objects: &[ObjectRecord],
         built: &ferritecad_eval::RebuildResult,
+        kernel: &mut (impl GeometryKernel + ?Sized),
     ) -> Result<()> {
+        self.mass = built.mass_properties(objects, kernel);
         self.rebuild_facts = Some(ferritecad_eval::RebuildFacts::of(document, built)?);
         self.rebuild = built.report();
         for object in objects {
@@ -1368,6 +1374,7 @@ impl prepare::LoadSink for Picture<'_> {
             sketch_conflicts: self.sketch_conflicts,
             sketch_presentations: self.sketch_presentations,
             datum_planes: self.datum_planes,
+            mass: self.mass,
             profile_failures: self.profile_failures,
         })
     }
@@ -3071,6 +3078,7 @@ mod tests {
                         ordinal + 3,
                         Some("Plate"),
                         &ObjectPayload::Body(Body {
+                            material: None,
                             tip_feature: Some(extrude),
                             rollback: None,
                         }),
@@ -3143,6 +3151,7 @@ mod tests {
 
     fn definition(kernel: &mut MockKernel, name: &str, solids: u32, key: &str) -> Definition {
         Definition {
+            material: None,
             shape: solid(kernel),
             name: name.to_owned(),
             solids,
@@ -5126,6 +5135,7 @@ mod tests {
                     1,
                     Some("Body1"),
                     &ObjectPayload::Body(Body {
+                        material: None,
                         tip_feature: None,
                         rollback: None,
                     }),
@@ -5535,6 +5545,7 @@ mod tests {
                     3,
                     Some("Plate"),
                     &ObjectPayload::Body(Body {
+                        material: None,
                         tip_feature: Some(extrude),
                         rollback: None,
                     }),

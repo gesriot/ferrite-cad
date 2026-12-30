@@ -301,6 +301,8 @@ struct Sketch {
 
 #[derive(Serialize)]
 struct Body {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    material: Option<ferritecad_types::Material>,
     body_id: ObjectId,
     name: Option<String>,
     history: Vec<ObjectId>,
@@ -822,6 +824,10 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
             .filter(|o| !consumed.contains(&o.id))
             .filter(|o| matches!(o.payload, ferritecad_document::ObjectPayload::Body(_)))
             .map(|o| Body {
+                material: match &o.payload {
+                    ferritecad_document::ObjectPayload::Body(body) => body.material.clone(),
+                    _ => None,
+                },
                 body_id: o.id,
                 name: o.name.clone(),
                 rollback: match &o.payload {

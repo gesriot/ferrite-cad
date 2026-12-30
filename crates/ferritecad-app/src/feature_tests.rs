@@ -52,6 +52,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
                 | EditChange::ReplaceStep { .. }
@@ -144,6 +145,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
                 | EditChange::ReplaceStep { .. }
@@ -222,6 +224,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
                 | EditChange::ReplaceStep { .. }
@@ -300,6 +303,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
                 | EditChange::ReplaceStep { .. }
@@ -367,6 +371,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetRollback { .. }
                 | EditChange::SetExpressionText { .. }
                 | EditChange::SetSplit { .. }
+                | EditChange::SetMaterial { .. }
                 | EditChange::SetMotion { .. }
                 | EditChange::AddStep { .. }
                 | EditChange::ReplaceStep { .. }
@@ -648,6 +653,7 @@ pub(crate) fn write_round(
             3,
             Some("Body"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),
@@ -1030,6 +1036,7 @@ pub(crate) fn write_sector(path: &std::path::Path, points: &[[f64; 2]], degrees:
             3,
             Some("Body"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(revolve),
                 rollback: None,
             }),

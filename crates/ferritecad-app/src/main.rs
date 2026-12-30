@@ -49,6 +49,7 @@ mod keep_solids;
 mod last_tabs;
 #[cfg(target_os = "macos")]
 mod macos_quit;
+mod material;
 mod numeric;
 mod operation;
 mod placement;
@@ -1457,6 +1458,7 @@ fn prepare_arrival<P>(
                 .collect();
             source.built_sketches = sketches.identities();
             source.datum_planes = loaded.datum_planes;
+            source.mass = loaded.mass;
             source.profile_failures = loaded.profile_failures;
             source.index = Arc::new(index);
             source
@@ -2052,6 +2054,7 @@ fn retarget_scene<P>(
     if let Some(old) = &mut scene.edit_source {
         edit_source.sketch_reports = std::mem::take(&mut old.sketch_reports);
         edit_source.datum_planes = std::mem::take(&mut old.datum_planes);
+        edit_source.mass = std::mem::take(&mut old.mass);
         edit_source.profile_failures = std::mem::take(&mut old.profile_failures);
         edit_source.index = old.index.clone();
         edit_source.model_tree.labels = old.model_tree.labels.clone();
@@ -6072,6 +6075,7 @@ mod tests {
             sketch_conflicts: Vec::new(),
             sketch_presentations: Vec::new(),
             datum_planes: Vec::new(),
+            mass: Default::default(),
             profile_failures: Vec::new(),
         }
     }
@@ -10819,6 +10823,7 @@ mod tests {
                         ordinal + 2,
                         Some("Bracket"),
                         &ObjectPayload::Body(Body {
+                            material: None,
                             tip_feature: Some(extrude),
                             rollback: None,
                         }),
@@ -16170,6 +16175,7 @@ mod tests {
                         order + 2,
                         Some("Plate"),
                         &ObjectPayload::Body(Body {
+                            material: None,
                             tip_feature: Some(extrude),
                             rollback: None,
                         }),

@@ -128,6 +128,17 @@ The `rebuild --cold --json` result contains `rebuild`, `feature_results`,
 as inspection. An incomplete rebuild exits 2 and carries the report in
 `error.rebuild`.
 
+### Mass
+
+When a Body has a material, its row in `inspect` includes `material.name`
+and `material.density_kg_m3`. In `rebuild --cold`, `mass.bodies` gives the
+Body ID, name, material and properties for each independent Body. The
+properties include `mass_kg`, `centre_mm` and `moments_kg_mm2`. Both triples
+are in X, Y, Z order. The moments refer to axes through the centre of mass.
+`mass.total` has the same fields, with the moments shifted to the combined
+centre. Missing material leaves the corresponding properties and the total
+null. JSON uses these fixed units in every document.
+
 ### Measurements
 
 A successful cold rebuild also returns `result.measurements`. Its `length_unit` is the

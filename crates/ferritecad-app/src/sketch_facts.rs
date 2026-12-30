@@ -12,6 +12,7 @@ pub(crate) enum SketchStart {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Source {
     facts: ferritecad_document::ExtrudeEditSource,
+    pub mass: ferritecad_eval::MassReport,
     pub index: std::sync::Arc<crate::references::Index>,
     pub consumers: crate::combine::Consumers,
     /// Sketch identities that have a drawing in the accepted scene.
@@ -93,6 +94,7 @@ impl From<ferritecad_document::ExtrudeEditSource> for Source {
             sketch_reports: Vec::new(),
             built_sketches: Vec::new(),
             datum_planes: Vec::new(),
+            mass: Default::default(),
             profile_failures: Vec::new(),
             index: Default::default(),
         }

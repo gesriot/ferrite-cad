@@ -125,6 +125,8 @@ struct RawSession {
 
 #[repr(C)]
 struct StepProduct {
+    material: *const c_char,
+    density_kg_m3: f64,
     shape: u64,
     name: *const c_char,
     instance: *const c_char,
@@ -266,6 +268,8 @@ impl From<ferritecad_kernel::PatternLayout> for RawPattern {
 #[repr(C)]
 pub(crate) struct Properties {
     pub dimensions: [f64; 3],
+    pub centre: [f64; 3],
+    pub moments: [f64; 3],
     pub volume: f64,
     pub area: f64,
     pub cavity_volume: f64,
@@ -1059,20 +1063,30 @@ impl Session {
         let names = model
             .products
             .iter()
-            .map(|p| Ok((text(&p.name)?, text(&p.instance)?)))
+            .map(|p| {
+                Ok((
+                    text(&p.name)?,
+                    text(&p.instance)?,
+                    text(p.material.as_ref().map_or("", |m| m.name()))?,
+                ))
+            })
             .collect::<Result<Vec<_>>>()?;
         let entries: Vec<_> = products
             .iter()
             .zip(&names)
             .zip(&model.products)
-            .map(|((shape, (name, instance)), product)| StepProduct {
-                shape: shape.unwrap_or(0),
-                name: name.as_ptr(),
-                instance: instance.as_ptr(),
-                parent: product.parent.unwrap_or(usize::MAX),
-                placement: product.placement,
-                colour: product.colour.unwrap_or([-1.; 3]),
-            })
+            .map(
+                |((shape, (name, instance, material)), product)| StepProduct {
+                    material: material.as_ptr(),
+                    density_kg_m3: product.material.as_ref().map_or(0., |m| m.density_kg_m3()),
+                    shape: shape.unwrap_or(0),
+                    name: name.as_ptr(),
+                    instance: instance.as_ptr(),
+                    parent: product.parent.unwrap_or(usize::MAX),
+                    placement: product.placement,
+                    colour: product.colour.unwrap_or([-1.; 3]),
+                },
+            )
             .collect();
         let sources: Vec<_> = model
             .sources
@@ -1973,6 +1987,7 @@ impl Session {
         if out
             .dimensions
             .into_iter()
+            .chain(out.moments)
             .chain([
                 out.volume,
                 out.area,
@@ -1981,6 +1996,7 @@ impl Session {
                 out.radius,
             ])
             .any(|n| !n.is_finite() || n < 0.)
+            || out.centre.iter().any(|n| !n.is_finite())
         {
             return Err(CadError::kernel("invalid geometric measurement"));
         }

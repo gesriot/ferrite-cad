@@ -140,6 +140,56 @@ impl Candidate {
         }
     }
 
+    pub(crate) fn initial_material(
+        &self,
+        feature: &crate::FeatureAddition,
+    ) -> Result<Option<crate::Material>> {
+        use crate::{CopySource, FeatureAddition};
+        match feature {
+            FeatureAddition::CopyBody { source, .. } => {
+                for row in self.objects.values() {
+                    let ObjectPayload::Body(body) = &row.payload else {
+                        continue;
+                    };
+                    match source {
+                        CopySource::Body(id) if *id == row.id => return Ok(body.material.clone()),
+                        CopySource::Feature(id) => {
+                            let mut next = body.tip_feature;
+                            let mut seen = BTreeSet::new();
+                            while let Some(current) = next
+                                && seen.insert(current)
+                            {
+                                if *id == current {
+                                    return Ok(body.material.clone());
+                                }
+                                next = self
+                                    .objects
+                                    .get(&current)
+                                    .and_then(|r| r.payload.previous_feature());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            FeatureAddition::StepBody { import, occurrence } => {
+                if let Some(ObjectPayload::ImportedStep(source)) =
+                    self.objects.get(import).map(|r| &r.payload)
+                {
+                    let leaf = source.part(*occurrence)?.0;
+                    return Ok(source
+                        .scene
+                        .definitions
+                        .iter()
+                        .find(|d| d.key == leaf.definition)
+                        .and_then(|d| d.material.clone()));
+                }
+            }
+            _ => {}
+        }
+        Ok(None)
+    }
+
     pub(crate) fn part_name(&self, feature: &crate::FeatureAddition) -> Result<Option<String>> {
         if let crate::FeatureAddition::StepBody { import, occurrence } = feature
             && let Some(ObjectPayload::ImportedStep(source)) =

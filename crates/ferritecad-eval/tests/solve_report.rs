@@ -404,6 +404,7 @@ fn write(
                 4,
                 Some("Plate"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(extrude),
                     rollback: None,
                 }),
@@ -1155,6 +1156,7 @@ fn store_import(
             source_unit: "MILLIMETRE".to_owned(),
             schema: "AP214".to_owned(),
             definitions: vec![Definition {
+                material: None,
                 shape,
                 name: "Plate".to_owned(),
                 solids: 1,

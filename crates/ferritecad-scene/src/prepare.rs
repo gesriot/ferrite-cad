@@ -393,6 +393,7 @@ pub(crate) trait LoadSink {
         document: &Document,
         objects: &[ObjectRecord],
         built: &RebuildResult,
+        kernel: &mut (impl GeometryKernel + ?Sized),
     ) -> Result<()>;
 
     /// Only a picture needs support planes. Exports issue no face queries.
@@ -493,7 +494,7 @@ where
         let objects = document.objects()?;
         let consumed = ferritecad_document::consumed_bodies(&objects);
         let usage = ferritecad_document::StepUse::of(&objects, |id| built.shape(id).is_some())?;
-        sink.opened(document, &objects, built)?;
+        sink.opened(document, &objects, built, kernel)?;
         sink.bind_supports(kernel, context)?;
 
         let mut registry = Registry::default();

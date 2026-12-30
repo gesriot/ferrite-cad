@@ -46,6 +46,7 @@ use serde::{Deserialize, Serialize};
 /// A shape the file describes, once, however often it is placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Definition {
+    pub material: Option<ferritecad_types::Material>,
     /// The geometry, in the kernel session that read it.
     pub shape: ShapeHandle,
     /// What the file called it, or empty when it called it nothing.

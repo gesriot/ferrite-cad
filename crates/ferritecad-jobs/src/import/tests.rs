@@ -54,6 +54,7 @@ impl CountingKernel {
                     .into_iter()
                     .enumerate()
                     .map(|(i, shape)| Definition {
+                        material: None,
                         shape,
                         name: format!("part {i} 零\"\n"),
                         solids: u32::from(i != 1),

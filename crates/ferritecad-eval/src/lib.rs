@@ -40,7 +40,9 @@ mod regions;
 
 mod dirty;
 mod document_graph;
+mod mass;
 mod measurement;
+pub use mass::{BodyMass, MassProperties, MassReport};
 mod plan;
 pub use measurement::{MeasureTarget, Measured};
 mod presentation;

@@ -511,7 +511,7 @@ FcOcctStatus fc_occt_cylinder_axis(FcOcctSession *session, uint64_t shape,
  * face or edge target. A zero radius denotes a noncircular edge or a face
  * other than a cylinder. Fields outside the requested kind are unused. */
 typedef struct {
-  double dimensions[3], volume, area, cavity_volume, length, radius;
+  double dimensions[3], centre[3], moments[3], volume, area, cavity_volume, length, radius;
   uint64_t solids, cavities;
   char surface[32];
 } FcOcctProperties;
@@ -601,6 +601,7 @@ FcOcctStatus fc_occt_decode_shape(FcOcctSession *session,
  *       name             length-prefixed UTF-8
  *       solids           u32
  *       key              length-prefixed UTF-8, never empty
+ *       material         u8, 0 = absent, 1 = UTF-8 name followed by f64 kg/m³
  *   instance count u32, then per instance:
  *       definition       u32
  *       parent           u32, or 0xFFFFFFFF for a root
@@ -653,6 +654,8 @@ FcOcctStatus fc_occt_part_faces(FcOcctSession *session, uint64_t shape, uint32_t
  * and source arrays to this call and owns the returned byte buffer. */
 /* A zero shape is an assembly. SIZE_MAX marks a root, negative red means no colour. */
 typedef struct {
+  const char *material;
+  double density_kg_m3;
   uint64_t shape;
   const char *name;
   const char *instance;

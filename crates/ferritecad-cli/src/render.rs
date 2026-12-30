@@ -315,11 +315,18 @@ fn describe(
         ObjectPayload::KeepSolids(keep) => {
             format!("keep {}, previous {}", keep.selection, keep.previous)
         }
-        ObjectPayload::Body(b) => match (b.tip_feature, b.rollback) {
-            (Some(tip), Some(marker)) => format!("tip feature {tip}, rollback {marker}"),
-            (Some(tip), None) => format!("tip feature {tip}"),
-            (None, _) => "empty".to_owned(),
-        },
+        ObjectPayload::Body(b) => {
+            let mut detail = match (b.tip_feature, b.rollback) {
+                (Some(tip), Some(marker)) => format!("tip feature {tip}, rollback {marker}"),
+                (Some(tip), None) => format!("tip feature {tip}"),
+                (None, _) => "empty".to_owned(),
+            };
+            if let Some(material) = &b.material {
+                detail.push_str(", ");
+                detail.push_str(&material.description(unit));
+            }
+            detail
+        }
         ObjectPayload::ImportedStep(i) => format!(
             "scene: {} definitions, {} placements, {} byte(s) of source ({}), read by {}{}",
             i.scene.definition_count(),

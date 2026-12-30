@@ -173,6 +173,9 @@ fn change_json(change: &EditChange) -> Value {
             side,
         } => json!({"kind":"set_split","object":object,
             "plane":datum_input(*plane),"side":side}),
+        EditChange::SetMaterial { object, material } => {
+            json!({"kind":"set_material","object":object,"material":material})
+        }
         EditChange::SetMotion { object, motion } => json!({"kind":"set_motion",
             "object":object,"motion":motion_json(motion)}),
         EditChange::AddStep {

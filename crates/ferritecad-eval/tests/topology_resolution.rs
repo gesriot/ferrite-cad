@@ -110,6 +110,7 @@ fn populate(document: &mut Document, height: f64, order: &[usize]) -> Result<Pla
             3,
             Some("Plate"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),

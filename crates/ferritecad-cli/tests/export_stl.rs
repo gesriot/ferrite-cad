@@ -363,6 +363,7 @@ fn several_bodies_are_listed_rather_than_guessed_between() {
                 5,
                 Some("Second"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(second_feature),
                     rollback: None,
                 }),
@@ -426,6 +427,7 @@ fn several_bodies_are_listed_rather_than_guessed_between() {
                 5,
                 Some(&first_text),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(second_feature),
                     rollback: None,
                 }),

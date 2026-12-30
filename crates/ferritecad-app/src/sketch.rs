@@ -21,6 +21,7 @@ mod rename;
 pub(crate) struct Editor {
     rename: Option<rename::Form>,
     pub(crate) preview: Preview,
+    pub(crate) material: crate::material::Editor,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) placement: crate::placement::Editor,
@@ -78,6 +79,7 @@ impl Editor {
     pub(crate) fn take_model_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
         self.viewport
             .take_request()
+            .or_else(|| self.material.pending.take())
             .or_else(|| self.holes.take_request())
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())

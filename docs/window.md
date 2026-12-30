@@ -354,6 +354,24 @@ row for [sketch editing](sketch-mode.md) and [parameters](expressions.md).
 An open form, gesture or pending operation can disable a command.
 The parameter form permits the two deletion commands for a selected parameter.
 
+## Material and mass
+
+Select a Body in Model and expand **Material** in **Details**. Choose a preset
+or select **Custom** and enter a name and a positive density. The presets
+are starting values. Check the density against the actual grade. Use g/cm³
+in metric documents or lb/in³ in inch and foot documents. Choose **Apply
+material** and save. **Clear** removes the assignment.
+
+Details shows the mass, centre of mass and moments about the X, Y and Z
+axes through the centre. Coordinates use the document length unit. Voids
+have no mass. The total includes independent bodies, including copies.
+Every contributing body needs a material and a valid result.
+
+A copy starts with its source material. You can give it a different one.
+Moving a body leaves its material alone. Combine uses the target material
+throughout the result. A consumed tool has no separate mass.
+See [material and mass of a Body](decisions/0051-body-material.md).
+
 ## Sketch drawings and solve reports
 
 Built sketches draw on their evaluated planes, including open drawings and

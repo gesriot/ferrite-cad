@@ -110,6 +110,7 @@ pub fn export_document_as_step<K: GeometryKernel>(
                     } else if let Some(shape) = built.shape(object.id) {
                         bodies += 1;
                         model.products.push(StepProduct {
+                            material: body.material.clone(),
                             shape: Some(shape),
                             name,
                             instance: String::new(),
@@ -163,6 +164,12 @@ pub fn export_document_as_step<K: GeometryKernel>(
                                 .then_some(node.colour);
                             model.products.push(StepProduct {
                                 shape,
+                                material: source
+                                    .scene
+                                    .definitions
+                                    .iter()
+                                    .find(|d| d.key == node.definition)
+                                    .and_then(|d| d.material.clone()),
                                 name: source.part_name(node).into(),
                                 instance: node.name.clone(),
                                 parent: node.parent.map(|p| base + p as usize),

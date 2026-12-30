@@ -673,6 +673,7 @@ pub(crate) mod tests {
                 3,
                 Some("Plate"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(extrude),
                     rollback: None,
                 }),
