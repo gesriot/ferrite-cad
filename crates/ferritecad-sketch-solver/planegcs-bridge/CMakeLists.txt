@@ -85,3 +85,7 @@ cxx_compiler_version=${CMAKE_CXX_COMPILER_VERSION}
 
 # Only the parameter_order integration test links the replacement allocator.
 add_library(parameter_order_test STATIC parameter_order_test.cpp)
+
+# Keep numerical derivative checks out of the product bridge.
+add_library(gesture_rows_test STATIC gesture_rows_test.cpp)
+target_include_directories(gesture_rows_test PRIVATE "${FCAD_EIGEN_INCLUDE}")

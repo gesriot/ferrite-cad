@@ -806,3 +806,111 @@ fn preview_is_disposable_and_only_used_for_reachable_large_drags() {
     let (x, y) = at(&result, P1);
     assert!((x - 10.).abs() < 1e-6 && y.abs() < 1e-6);
 }
+
+#[test]
+fn preview_keeps_internal_and_external_contact_and_their_radius_difference() {
+    solver_or_skip!();
+    use solver::{CircleId, CircularCurve::Circle};
+    for d in [3., 7.] {
+        for reverse in [true, false] {
+            let (a, b) = if reverse {
+                (Circle(CircleId(2)), Circle(CircleId(1)))
+            } else {
+                (Circle(CircleId(1)), Circle(CircleId(2)))
+            };
+            let mut sketch = Sketch::new();
+            sketch
+                .add_point(P0, 0., 0.)
+                .add_point(P1, d, 0.)
+                .add_circle(CircleId(1), P0, 5.)
+                .add_circle(CircleId(2), P1, 2.)
+                .add_constraint(
+                    ConstraintId(1),
+                    Constraint::Radius {
+                        circle: CircleId(1),
+                        radius: 5.,
+                    },
+                )
+                .add_constraint(
+                    ConstraintId(2),
+                    Constraint::RadiusDifference {
+                        a,
+                        b,
+                        signed_distance: if reverse { 3. } else { -3. },
+                    },
+                )
+                .add_constraint(ConstraintId(3), Constraint::TangentCircles { a, b });
+            for i in 0..30 {
+                sketch.add_point(PointId(1000 + i), 1., 2.);
+            }
+            let drag = solver::Drag::begin(&sketch, P0).expect("start");
+            for (x, y) in [(0.5, 0.2), (-2., 1.), (1., -1.)] {
+                let Some(Outcome::Solved(solution)) = drag.preview(x, y) else {
+                    panic!("missing preview at {d}")
+                };
+                let (u, v) = at(&solution, P1);
+                assert!(((x - u).hypot(y - v) - d).abs() < 1e-6);
+                assert!(solution.worst_residual() <= solver::RESIDUAL_LIMIT);
+            }
+        }
+    }
+}
+
+#[test]
+fn preview_drags_the_owners_of_each_new_line_equation() {
+    solver_or_skip!();
+    let a = (P0, P1);
+    let b = (P2, P3);
+    for rule in [
+        Constraint::EqualLength { a, b },
+        Constraint::Perpendicular { a, b },
+        Constraint::DirectedAngle {
+            a,
+            b,
+            angle: std::f64::consts::FRAC_PI_2,
+        },
+        Constraint::Collinear { a, b },
+        Constraint::Symmetric {
+            a: P0,
+            b: P1,
+            axis: b,
+        },
+        Constraint::Midpoint {
+            point: P0,
+            segment: b,
+        },
+        Constraint::PointOnCircle {
+            point: P0,
+            curve: solver::CircularCurve::Circle(solver::CircleId(1)),
+        },
+        Constraint::TangentLine {
+            line: a,
+            curve: solver::CircularCurve::Circle(solver::CircleId(1)),
+        },
+    ] {
+        let mut sketch = Sketch::new();
+        let (x, y, dx, dy) = match rule {
+            Constraint::Collinear { .. } => (8., 0., 4., 0.),
+            Constraint::Symmetric { .. } => (2., -2., 0., 4.),
+            Constraint::Midpoint { .. } => (0., -2., 0., 4.),
+            _ => (0., 2., 0., 4.),
+        };
+        sketch
+            .add_point(P0, 0., 0.)
+            .add_point(P1, 4., 0.)
+            .add_point(P2, x, y)
+            .add_point(P3, x + dx, y + dy)
+            .add_circle(solver::CircleId(1), P2, 2.);
+        for i in 0..30 {
+            sketch.add_point(PointId(1000 + i), 1., 2.);
+        }
+        sketch.add_constraint(ConstraintId(1), rule);
+        let drag = solver::Drag::begin(&sketch, P0).expect("start");
+        let Some(Outcome::Solved(solution)) = drag.preview(0.35, -0.5) else {
+            panic!("missing preview for {rule:?}")
+        };
+        let (u, v) = at(&solution, P0);
+        assert!((u - 0.35).hypot(v + 0.5) < 1e-6);
+        assert!(solution.worst_residual() <= solver::RESIDUAL_LIMIT);
+    }
+}
