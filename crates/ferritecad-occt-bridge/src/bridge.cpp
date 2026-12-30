@@ -3125,7 +3125,6 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
         tools.Append(copy.shape);
         // Preserve source slots through the transform, including reversed mirror faces.
         for (const auto &sub : tool_found->second.sub_shapes) {
-          if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
           const auto &mapped = transform.ModifiedShape(sub);
           if (mapped.IsNull() || mapped.ShapeType() != sub.ShapeType() ||
               copy.sub_shape_ids.Contains(mapped)) {
@@ -3133,6 +3132,10 @@ FcOcctStatus fc_occt_boolean(FcOcctSession *session, int32_t kind,
             return FC_OCCT_KERNEL;
           }
           copy.remember(mapped);
+          // A single compound can contain hundreds of posts. Small tools
+          // already poll once per transform before entering this loop.
+          if (copy.sub_shapes.size() % 1024 == 0 && cancelled(cancel, cancel_context))
+            return FC_OCCT_CANCELLED;
         }
       }
     }
