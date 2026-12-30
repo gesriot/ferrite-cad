@@ -11,9 +11,10 @@ use ferritecad_jobs::{
     EditRequest,
     drawing::{Ink, Label, Page, Pick, Sheet},
 };
-use ferritecad_kernel::{CancelToken, OperationContext};
+use ferritecad_kernel::{CancelToken, OperationContext, ProgressSink};
 use ferritecad_occt::OcctKernel;
 use ferritecad_types::Result;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{sync::Arc, thread::JoinHandle, time::Duration};
 
 mod controls;
@@ -28,7 +29,8 @@ struct Work {
     version: DocumentVersion,
     checking: bool,
     cancel: CancelToken,
-    worker: JoinHandle<Result<(Sheet, egui::ColorImage)>>,
+    percent: Arc<AtomicUsize>,
+    worker: JoinHandle<Result<(Sheet, Option<egui::ColorImage>)>>,
 }
 
 #[derive(Default, Debug)]
@@ -91,6 +93,16 @@ impl Drop for Editor {
 }
 
 impl Editor {
+    #[cfg(test)]
+    pub(crate) fn projection(&self) -> Arc<drawing::Drawing> {
+        self.ready
+            .as_ref()
+            .expect("sheet ready")
+            .sheet
+            .drawing
+            .clone()
+    }
+
     pub(crate) fn create(&mut self, options: Options) {
         self.clear();
         self.active = true;
@@ -173,7 +185,9 @@ impl Editor {
                         } else {
                             "Building drawing…"
                         };
-                        ui.label(crate::elapsed_line(ui.ctx(), label, work.started).as_ref());
+                        let percent = work.percent.load(Ordering::Relaxed);
+                        let status = format!("{label} {percent}%");
+                        ui.label(crate::elapsed_line(ui.ctx(), &status, work.started).as_ref());
                         if ui.button("Stop calculation").clicked() {
                             self.leave_sheet();
                             ui.ctx().request_repaint();
@@ -254,11 +268,14 @@ impl Editor {
                             sheet,
                             page,
                             changed,
-                            image: ctx.load_texture(
-                                "sheet views",
-                                image,
-                                egui::TextureOptions::LINEAR,
-                            ),
+                            image: match image {
+                                Some(image) => ctx.load_texture(
+                                    "sheet views",
+                                    image,
+                                    egui::TextureOptions::LINEAR,
+                                ),
+                                None => self.ready.as_ref().expect("reused views").image.clone(),
+                            },
                         });
                     }
                     Ok(Err(e)) => {
@@ -282,7 +299,13 @@ impl Editor {
         self.selected = None;
         self.drag = None;
         self.message.clear();
-        let context = OperationContext::default();
+        let percent = Arc::new(AtomicUsize::new(0));
+        let progress = percent.clone();
+        let context = OperationContext::default().with_progress(ProgressSink::new(move |f| {
+            progress.store((f * 100.) as usize, Ordering::Relaxed);
+        }));
+        let previous = self.ready.as_ref().map(|r| r.sheet.clone());
+        let owner = sessions.switch_picture().map(|(port, _)| port);
         // Undo of the first save restores the original unsaved layout.
         let options = self.initial.clone().unwrap_or_default();
         let proposal = self
@@ -301,14 +324,54 @@ impl Editor {
             let mut defaults = Sheet::defaults(&doc);
             defaults.auto_scale = auto_scale;
             defaults.auto_paper = auto_paper;
-            let sheet = Sheet::compose(&doc, &options, saved, defaults, OcctKernel::new, &context)?;
-            let image = preview::image(&sheet.drawing, &context)?;
+            context.check_cancelled()?;
+            if let (Some(previous), Some(plan)) = (previous, &saved)
+                && let Some(sheet) = previous.reannotate(&doc, plan)?
+            {
+                return Ok((sheet, None));
+            }
+            let sheet = if let Some(port) = owner {
+                // Read only the accepted revision. No kernel handle crosses
+                // the channel and no second model is rebuilt for a sheet.
+                let (send, receive) = std::sync::mpsc::channel();
+                let reading = context.clone();
+                port.inspect(
+                    version,
+                    move |built, kernel| {
+                        let _lease = snapshot;
+                        Sheet::compose_live(
+                            &doc, &options, saved, defaults, built, kernel, &reading,
+                        )
+                    },
+                    move |result| {
+                        let _ = send.send(result);
+                    },
+                );
+                // A cancelled tab must not wait for earlier owner commands
+                // or an uninterruptible kernel call when it is parked.
+                loop {
+                    context.check_cancelled()?;
+                    match receive.recv_timeout(Duration::from_millis(32)) {
+                        Ok(result) => break result?,
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(_) => return Err(ferritecad_types::CadError::Cancelled),
+                    }
+                }
+            } else {
+                Sheet::compose(&doc, &options, saved, defaults, OcctKernel::new, &context)?
+            };
+            let image = if checking {
+                None
+            } else {
+                Some(preview::image(&sheet.drawing, &context)?)
+            };
             Ok((sheet, image))
         });
         self.work = Some(Work {
             started: std::time::Instant::now(),
             version,
             checking,
+            percent,
             cancel,
             worker,
         });
@@ -800,7 +863,7 @@ impl Canvas {
         let mut depth = f64::NEG_INFINITY;
         let mut priority = 0;
         let mut found = None;
-        for (&key, p) in &sheet.picks {
+        for (&key, p) in sheet.picks.iter() {
             if picked.first().is_some_and(|s| s.0 != key.0 || *s == key) {
                 continue;
             }
@@ -891,6 +954,7 @@ fn leaving_a_busy_sheet_cancels_the_worker_before_reentry() {
         started: std::time::Instant::now(),
         version: version(&w),
         checking: true,
+        percent: Arc::default(),
         cancel: cancel.clone(),
         worker: std::thread::spawn(|| Err(ferritecad_types::CadError::input("late failure"))),
     });

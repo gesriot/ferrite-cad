@@ -351,6 +351,8 @@ unsafe extern "C" {
         views: *const i32,
         view_count: usize,
         scale: f64,
+        sheet: u8,
+        progress: extern "C" fn(*mut c_void, f64),
         emit: extern "C" fn(*mut c_void, usize, i32, f64, f64, f64, f64),
         output: *mut c_void,
         cancel: Option<CancelFn>,
@@ -2210,13 +2212,33 @@ impl Session {
         parts: &[DrawingPart],
         views: &[ferritecad_kernel::DrawingView],
         scale: f64,
-        cancel: &CancelToken,
+        sheet: bool,
+        context: &ferritecad_kernel::OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
         use ferritecad_kernel::{DrawingLine, DrawingView, LineKind};
         #[derive(Default)]
         struct Output {
+            progress: ferritecad_kernel::ProgressSink,
+            last_fraction: f64,
             lines: Vec<Vec<DrawingLine>>,
             failed: bool,
+        }
+        extern "C" fn progress(output: *mut c_void, fraction: f64) {
+            // SAFETY: OCCT serializes mesh reports. All workers finish
+            // before this output is accessed by the line emitter or caller.
+            let output = unsafe { &mut *output.cast::<Output>() };
+            // A fallback triangulation may revisit earlier mesh stages.
+            if fraction <= output.last_fraction || output.failed {
+                return;
+            }
+            output.last_fraction = fraction;
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                output.progress.report(fraction);
+            }))
+            .is_err()
+            {
+                output.failed = true;
+            }
         }
         extern "C" fn emit(
             output: *mut c_void,
@@ -2269,6 +2291,8 @@ impl Session {
         let mut output = Output {
             lines: vec![Vec::new(); views.len()],
             failed: false,
+            progress: context.progress().clone(),
+            last_fraction: 0.,
         };
         let mut error = RawError::empty();
         let mut omitted = vec![0u8; parts.len()];
@@ -2282,10 +2306,12 @@ impl Session {
                 codes.as_ptr(),
                 codes.len(),
                 scale,
+                u8::from(sheet),
+                progress,
                 emit,
                 (&raw mut output).cast(),
                 Some(cancel_trampoline),
-                cancel as *const CancelToken as *mut c_void,
+                context.cancel() as *const CancelToken as *mut c_void,
                 &mut error,
             )
         };

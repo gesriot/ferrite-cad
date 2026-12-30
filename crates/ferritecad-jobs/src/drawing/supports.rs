@@ -203,7 +203,7 @@ impl Model {
         object: &ObjectRecord,
         objects: &[ObjectRecord],
         built: &RebuildResult,
-        kernel: &mut impl GeometryKernel,
+        kernel: &mut dyn GeometryKernel,
         context: &OperationContext,
     ) -> Result<()> {
         let body = object.id;
@@ -313,7 +313,9 @@ impl Model {
                 } else {
                     continue;
                 };
-                if points.len() < 2 {
+                // A STEP pole can have a topological edge whose entire
+                // sampled path is one point. It has no measurable curve.
+                if points.len() < 2 || points.iter().all(|&p| p == points[0]) {
                     continue;
                 }
                 let Measurement::Edge { length, radius } = kernel.measure(shape, Some(*handle))?

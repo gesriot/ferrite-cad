@@ -2585,13 +2585,12 @@ FcOcctStatus fc_occt_analytic_edge_v2(FcOcctSession *session, uint64_t shape,
     TopoDS_Vertex ends[2];
     TopExp::Vertices(e, ends[0], ends[1], false);
     for (int i = 0; i < 2; ++i) {
-      const auto it = std::find_if(subs.begin(), subs.end(),
-          [&](const TopoDS_Shape &s) { return s.IsSame(ends[i]); });
-      if (it == subs.end()) {
+      const int index = found->second.sub_shape_ids.FindIndex(ends[i]);
+      if (!index) {
         write_error(error, "the edge has no named endpoint");
         return FC_OCCT_KERNEL;
       }
-      vertices[i] = static_cast<uint64_t>(it - subs.begin());
+      vertices[i] = static_cast<uint64_t>(index - 1);
     }
     return FC_OCCT_OK;
   });
@@ -3482,13 +3481,14 @@ FcOcctStatus fc_occt_section(FcOcctSession *session, const FcOcctDrawingPart *pa
 }
 
 FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
-    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
+    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale,
+    uint8_t sheet, FcOcctProgressFn progress, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
     void *token, FcOcctError *error) noexcept {
   return guarded(error, [&]() -> FcOcctStatus {
-    if (!session || !parts || !count || !omitted || !emit || !output || !views || !view_count ||
+    if (!session || !parts || !count || !omitted || !progress || !emit || !output || !views || !view_count ||
         !(scale > 0) || !std::isfinite(scale))
       return FC_OCCT_INVALID_INPUT;
-    return drawing_lines(session, parts, count, omitted, views, view_count, scale, emit, output, cancel, token, error);
+    return drawing_lines(session, parts, count, omitted, views, view_count, scale, sheet, progress, emit, output, cancel, token, error);
   });
 }
 
@@ -5571,14 +5571,23 @@ FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uin
     // bottom or a reducing shoulder has the rim on its outer wire.
     int openings = 0;
     if (wall.inside) {
-      for (const auto &rim : wall.rims) {
+      auto &inner = found->second.inner_edges;
+      if (!inner) {
+        // A perforated face can border hundreds of rims. Classify its
+        // wires once instead of searching the entire solid for every rim.
+        TopTools_IndexedMapOfShape edges;
         for (TopExp_Explorer it(found->second.shape, TopAbs_FACE); it.More(); it.Next()) {
           const auto &adjacent = TopoDS::Face(it.Current());
-          if (adjacent.IsSame(subs[face]) || !thread_wall::owns(adjacent, rim)) continue;
           const auto outer = BRepTools::OuterWire(adjacent);
-          if (!outer.IsNull() && !thread_wall::owns(outer, rim)) ++openings;
+          if (outer.IsNull()) continue;
+          for (TopExp_Explorer w(adjacent, TopAbs_WIRE); w.More(); w.Next()) {
+            if (!w.Current().IsSame(outer)) TopExp::MapShapes(w.Current(), TopAbs_EDGE, edges);
+          }
         }
+        inner.emplace(std::move(edges));
       }
+      for (const auto &rim : wall.rims)
+        if (inner->Contains(rim)) ++openings;
     }
     geometry[9] = openings == 2 ? 1. : 0.;
     return FC_OCCT_OK;

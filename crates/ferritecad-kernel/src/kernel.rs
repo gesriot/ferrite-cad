@@ -230,6 +230,17 @@ pub trait GeometryKernel {
         ))
     }
 
+    /// Document sheets have a paper tolerance independent of the quick SVG export.
+    fn sheet_drawing(
+        &mut self,
+        shapes: &[crate::DrawingPart],
+        views: &[crate::DrawingView],
+        scale: f64,
+        context: &OperationContext,
+    ) -> Result<crate::DrawingLines> {
+        self.drawing(shapes, views, scale, context)
+    }
+
     /// Tight bounds of the shape projected on a model-space unit direction.
     fn projected_bounds(
         &mut self,

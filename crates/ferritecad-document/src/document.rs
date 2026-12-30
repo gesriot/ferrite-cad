@@ -460,7 +460,7 @@ impl Document {
     /// are refused, rather than assigned an incomplete version.
     /// Read this from `open_read_only`, whose transaction pins the whole reading.
     pub fn content_version(&self) -> Result<ContentHash> {
-        self.logical_content("document.logical-content", false, false)
+        self.logical_content("document.logical-content", false, None)
     }
 
     /// The same logical content with only `meta.modified_at` set aside (read
@@ -474,19 +474,33 @@ impl Document {
     /// implicit row identities, still counts. `content_version` itself is
     /// unchanged byte for byte.
     pub fn model_version(&self) -> Result<ContentHash> {
-        self.logical_content("document.model-content", true, false)
+        self.logical_content("document.model-content", true, None)
     }
 
     /// Hashes model content with the checkpoint catalog excluded.
     pub fn model_without_checkpoints(&self) -> Result<ContentHash> {
-        self.logical_content("document.model-without-checkpoints", true, true)
+        self.logical_content(
+            "document.model-without-checkpoints",
+            true,
+            Some("checkpoints"),
+        )
+    }
+
+    /// A projection may survive an edit to the sheet alone. Include all
+    /// other tables, including STEP sources, units, materials and names.
+    pub fn model_without_drawing(&self) -> Result<ContentHash> {
+        self.logical_content(
+            "document.model-without-drawing",
+            true,
+            Some("drawing_sheet"),
+        )
     }
 
     fn logical_content(
         &self,
         domain: &str,
         ignore_modified_at: bool,
-        without_checkpoints: bool,
+        excluded_table: Option<&str>,
     ) -> Result<ContentHash> {
         fn quoted(name: &str) -> String {
             format!("\"{}\"", name.replace('"', "\"\""))
@@ -502,8 +516,8 @@ impl Document {
             let mut rows = schema.query([]).map_err(sql_error)?;
             let mut tables = Vec::new();
             while let Some(row) = rows.next().map_err(sql_error)? {
-                if without_checkpoints
-                    && row.get_ref(2).map_err(sql_error)?.as_str().ok() == Some("checkpoints")
+                if excluded_table.is_some()
+                    && row.get_ref(2).map_err(sql_error)?.as_str().ok() == excluded_table
                 {
                     continue;
                 }

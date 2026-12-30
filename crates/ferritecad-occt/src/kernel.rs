@@ -73,6 +73,27 @@ struct Wall {
 }
 
 impl OcctKernel {
+    fn project_drawing(
+        &mut self,
+        shapes: &[ferritecad_kernel::DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        sheet: bool,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        context.check_cancelled()?;
+        let parts = shapes
+            .iter()
+            .map(|s| {
+                Ok(crate::ffi::DrawingPart {
+                    shape: self.raw(s.shape)?,
+                    rows: *s.placement.rows(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.session.drawing(&parts, views, scale, sheet, context)
+    }
+
     fn reinforcement_result(
         &mut self,
         raw: u64,
@@ -1458,17 +1479,17 @@ impl GeometryKernel for OcctKernel {
         scale: f64,
         context: &OperationContext,
     ) -> Result<ferritecad_kernel::DrawingLines> {
-        context.check_cancelled()?;
-        let parts = shapes
-            .iter()
-            .map(|s| {
-                Ok(crate::ffi::DrawingPart {
-                    shape: self.raw(s.shape)?,
-                    rows: *s.placement.rows(),
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        self.session.drawing(&parts, views, scale, context.cancel())
+        self.project_drawing(shapes, views, scale, false, context)
+    }
+
+    fn sheet_drawing(
+        &mut self,
+        shapes: &[ferritecad_kernel::DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        self.project_drawing(shapes, views, scale, true, context)
     }
 
     fn projected_bounds(
