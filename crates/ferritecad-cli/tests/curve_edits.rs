@@ -373,6 +373,14 @@ fn ellipse_trim_mirror_and_pattern_keep_analytic_parameters() -> TestResult {
     let mut cutter = line([0., 0.], [20., 0.]);
     cutter.construction = true;
     let f = Drawing::new(vec![ellipse.clone(), axis.clone(), cutter], false);
+    let offset = OffsetChain::connected(&f.saved().curves, ellipse.id, 1e-7)?;
+    assert!(
+        offset
+            .preview(1., OffsetSide::Outward)
+            .expect_err("no parallel ellipse")
+            .to_string()
+            .contains("cannot be stored exactly")
+    );
     let trimmed = f.root.path().join("trim.fcad");
     accepted(
         &f.path,

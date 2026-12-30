@@ -1595,6 +1595,68 @@ mod tests {
     }
 
     #[test]
+    fn ellipse_arc_keeps_concentricity_and_both_axis_contacts_after_a_resize() -> Result<()> {
+        use ferritecad_document::{Expression, SketchConstraintRule as R, SketchPointSelector::*};
+        if !crate::solver_available() {
+            return Ok(());
+        }
+        let [id, circle, a, b] = [(); 4].map(|_| StableEntityId::new());
+        let center = Point2::new(0., 0.)?;
+        let arc = SketchCurve {
+            id,
+            projection: None,
+            construction: false,
+            geometry: SketchGeometry::Ellipse {
+                center,
+                semi_a: 7.,
+                semi_b: 4.,
+                angle: 0.,
+                trim: Some([1., -0.7]),
+            },
+        };
+        let ring = SketchCurve {
+            id: circle,
+            projection: None,
+            construction: false,
+            geometry: SketchGeometry::Circle { center, radius: 1. },
+        };
+        let mut s = sketch(
+            vec![arc, ring, point(a, (7., 0.)), point(b, (0., -4.))],
+            vec![],
+        );
+        let joins = [
+            (Center, at(circle, Center)),
+            (AxisA, at(a, At)),
+            (OppositeB, at(b, At)),
+        ];
+        for (tip, b) in joins {
+            s.constraints
+                .push(rule(R::Coincident { a: at(id, tip), b }));
+        }
+        s.constraints.push(rule(R::Distance {
+            a: at(id, Center),
+            b: at(id, AxisA),
+            distance: Expression::constant(5.)?,
+        }));
+        let (solved, _) = solved(&s, ObjectId::new())?.expect("rules");
+        let g = &solved.curves[0].geometry;
+        for ((tip, _), other) in joins.into_iter().zip(&solved.curves[1..]) {
+            let p = g.ellipse_point(tip).expect("handle");
+            let q = match other.geometry {
+                SketchGeometry::Circle { center, .. } => center,
+                SketchGeometry::Point { at } => at,
+                _ => unreachable!(),
+            };
+            assert!((p.x - q.x).hypot(p.y - q.y) < 1e-7);
+        }
+        let e = g.ellipse().expect("arc");
+        assert!((e.a - 5.).abs() < 1e-7);
+        let [start, end] = e.trim.expect("trim");
+        assert!(start > end && start - end < std::f64::consts::PI);
+        Ok(())
+    }
+
+    #[test]
     fn ellipse_tangents_stay_on_the_drawn_side_after_resizing() -> Result<()> {
         use ferritecad_document::{Expression, SketchConstraintRule as R, SketchPointSelector::*};
         if !crate::solver_available() {

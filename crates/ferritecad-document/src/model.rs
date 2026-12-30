@@ -1280,10 +1280,11 @@ impl Sketch {
                     }
                     SketchTangency::Ends { a, b } => {
                         check_pair(a.curve, b.curve)?;
-                        if [a, b]
-                            .iter()
-                            .any(|p| geometry_of[&p.curve].ellipse().is_some())
-                        {
+                        if [a, b].iter().any(|p| {
+                            geometry_of
+                                .get(&p.curve)
+                                .is_some_and(|g| g.ellipse().is_some())
+                        }) {
                             return Err(CadError::input(
                                 "Use a line tangent to the ellipse and a separate endpoint coincidence.",
                             ));
@@ -1295,7 +1296,7 @@ impl Sketch {
                 };
                 if !valid {
                     return Err(CadError::input(format!(
-                        "{}. For tangency, select a line and a circular curve, two circular curves, \
+                        "{}. For tangency, select a line and an ellipse or circular curve, two circular curves, \
                          or the ends of two different curves",
                         label()
                     )));

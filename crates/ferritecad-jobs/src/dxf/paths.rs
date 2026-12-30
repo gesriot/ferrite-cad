@@ -118,7 +118,7 @@ impl Paths {
                 return (path, true);
             }
             let next = &self.nodes[at].incident;
-            if next.len() != 2 {
+            if next.len() != 2 || self.nodes[at].elliptic_ends != 0 {
                 path.push((self.nodes[at].p, 0.));
                 return (path, false);
             }
@@ -167,7 +167,9 @@ impl Paths {
         }
         for loops in [false, true] {
             for start in 0..self.nodes.len() {
-                if (self.nodes[start].incident.len() == 2) != loops {
+                if (self.nodes[start].incident.len() == 2 && self.nodes[start].elliptic_ends == 0)
+                    != loops
+                {
                     continue;
                 }
                 for i in 0..self.nodes[start].incident.len() {

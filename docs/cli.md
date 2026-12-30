@@ -280,9 +280,11 @@ uses the projection of the world origin onto that plane and the projected
 world X direction (Y when X is normal to the plane). Holes are included.
 Construction geometry and isolated points are skipped.
 
-Each chain is one lightweight polyline with a shared vertex at each join,
+Each chain of lines and circular arcs is a lightweight polyline with a shared vertex at each join,
 including the closing segment. Circular arcs keep their signed bulge.
-Full circles use circle entities. Open sketch paths stay open. At a branch
+Full circles use circle entities. Each ellipse or elliptical arc uses
+an ELLIPSE entity with an axis vector, radius ratio and parameter range.
+Open sketch paths stay open. At a branch
 each arm ends at the joint. Face boundaries must close.
 
 Splines use chords within 0.01 mm for cutters that accept lines and arcs.

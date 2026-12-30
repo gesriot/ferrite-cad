@@ -239,7 +239,7 @@ fn ellipse_keeps_named_faces_through_equal_radii() -> ferritecad_types::Result<(
     let ctx = OperationContext::default();
     for a in [7., 5., 3.] {
         let tmp = tempfile::tempdir()?;
-        let mut d = Document::create(&tmp.path().join("ellipse.fcad"))?;
+        let mut d = Document::create(tmp.path().join("ellipse.fcad"))?;
         let placement = Transform::from_rotation(Vec3::X, 0.73)?;
         let plane = save(
             &mut d,
@@ -411,5 +411,69 @@ fn ellipse_from_oblique_cylinder_section_projects_without_fitting() -> ferriteca
         }
     }
     assert_eq!(found, 2);
+    Ok(())
+}
+
+#[test]
+fn ellipse_half_arcs_keep_trim_and_direction_in_a_profile() -> ferritecad_types::Result<()> {
+    use ferritecad_kernel::{
+        Ellipse, ExtrudeExtent, ExtrudeRequest, PlanarPoint, Profile, ProfileLoop, ProfileSegment,
+        SegmentGeometry, SketchPlane,
+    };
+    use std::f64::consts::PI;
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    for end in [PI, -PI] {
+        let arc = Ellipse {
+            center: PlanarPoint::ORIGIN,
+            a: 3.,
+            b: 8.,
+            angle: 0.31,
+            trim: Some([0., end]),
+        };
+        let profile = Profile::new(
+            SketchPlane::world_xy(),
+            ProfileLoop::new(vec![
+                ProfileSegment::new(StableEntityId::new(), SegmentGeometry::Ellipse(arc)),
+                ProfileSegment::new(
+                    StableEntityId::new(),
+                    SegmentGeometry::line(arc.point(end), arc.point(0.))?,
+                ),
+            ])?,
+            vec![],
+        )?;
+        let shape = k
+            .extrude(
+                &ExtrudeRequest::new(profile, ExtrudeExtent::blind(2.)?, false),
+                &OperationContext::default(),
+            )?
+            .shape;
+        assert!((k.shape_stats(shape)?.1 - 24. * PI).abs() < 1e-7);
+        let mut spans = 0;
+        for edge in k.shape_topology(shape)?.entities(SubShapeKind::Edge) {
+            let data = k.analytic_edge(edge)?;
+            if let Some(span) = data.ellipse {
+                let [a, b] = data.ends;
+                let start = k.vertex_point(a)?;
+                let el = span.project(
+                    SketchPlane::world_xy(),
+                    PlanarPoint::new(start.x, start.y)?,
+                    a == b,
+                    false,
+                )?;
+                let [u, v] = el.trim.expect("trim survives a solid round trip");
+                let mid = el.point(u.midpoint(v));
+                let expected = arc.point(end / 2.);
+                assert!(
+                    (mid.x - expected.x).hypot(mid.y - expected.y) < 1e-7,
+                    "{el:?}"
+                );
+                spans += 1;
+            }
+        }
+        assert_eq!(spans, 2);
+    }
     Ok(())
 }

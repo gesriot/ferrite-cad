@@ -216,7 +216,14 @@ Every curve has `curve_id`, `construction` and tagged `geometry`:
 | `line` | `start_mm`, `end_mm` |
 | `circle` | `center_mm`, `radius_mm` |
 | `arc` | `center_mm`, `radius_mm`, `start_angle_deg`, `end_angle_deg` |
+| `ellipse` | `center_mm`, `semi_a_mm`, `semi_b_mm`, `angle_deg`, `trim_deg` |
 | `spline` | `closed` and ordered `points`, each with `id` and `at_mm` |
+
+An ellipse keeps its semi-axes in input order. The first one is at
+`angle_deg` from sketch X. The trim is null for a full ellipse or a pair
+of parameters in degrees for an elliptical arc. The selectors are
+`center`, `axis_a`, `opposite_a`, `axis_b`, `opposite_b` and, on arcs,
+`start` and `end`. See [ellipse input and parameters](decisions/0058-sketch-ellipses.md).
 
 For any interpolation point of a spline, including either end, the
 selector's `at` is `{"spline_point":"<point UUID>"}`. Inserting a neighbour
@@ -288,7 +295,7 @@ bytes, and retains the requested destination even though no file was published.
 ## Export DXF
 
 `export-dxf` reports `destination`, `bytes`, `unit` (document length symbol)
-and `paths` (number of lightweight polylines and full circles). A missing or
+and `paths` (number of lightweight polylines, circles and ellipse entities). A missing or
 ambiguous selection and a non-planar face fail before publication.
 
 ## Export STEP
