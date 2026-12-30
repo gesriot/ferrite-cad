@@ -87,6 +87,19 @@ impl Editor {
             Selection::Constraint(id) => (labels.constraint(id).to_owned(), id),
         };
         ui.label(label);
+        if let Some(c) = state.constraints.iter().find(|c| c.id == id)
+            && let ferritecad_document::SketchConstraintRule::Reference { measurement } = c.rule
+            && let Ok((mut value, unit)) = measurement.display_value(
+                &state.curves,
+                draft.units.length_unit(),
+                draft.units.angle_unit(),
+            )
+        {
+            if state.diameters.contains(&id) {
+                value *= 2.;
+            }
+            ui.label(format!("({value} {})", unit.symbol()));
+        }
         ui.collapsing("Identifiers", |ui| {
             ui.monospace(id.to_string());
         });

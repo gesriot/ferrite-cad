@@ -545,7 +545,9 @@ fn caption(
             rule: measurement.measure(curves).ok()?,
         };
         let (anchor, text, _) = caption(&current, curves, diameter, units)?;
-        return Some((anchor, format!("({text})"), false));
+        // Parentheses identify a measured readout. Use the same rounded
+        // precision as a dimension, with the full reading in Details.
+        return Some((anchor, format!("({})", text.replace('…', "")), false));
     }
     let mut locations = points
         .into_iter()
@@ -642,6 +644,6 @@ fn reference_caption_measures_the_latest_positions() {
             .1
     };
     assert_eq!(text(edge.clone()), "(5 mm)");
-    edge.geometry = crate::curve_fixtures::line([0., 0.], [0., 9.]).geometry;
+    edge.geometry = crate::curve_fixtures::line([0., 0.], [0., 9.000000000000005]).geometry;
     assert_eq!(text(edge), "(9 mm)");
 }

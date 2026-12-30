@@ -58,6 +58,31 @@ impl Rule {
 }
 
 impl ReferenceDimension {
+    /// Return the unrounded number in the requested display units.
+    pub fn display_value(
+        self,
+        curves: &[SketchCurve],
+        length: ferritecad_types::Unit,
+        angle: ferritecad_types::Unit,
+    ) -> Result<(f64, ferritecad_types::Unit)> {
+        let mm = match self.measure(curves)? {
+            Rule::Distance { distance, .. }
+            | Rule::PointLineDistance { distance, .. }
+            | Rule::RadiusDifference { distance, .. } => distance.value(),
+            Rule::Radius { radius, .. } => radius.value(),
+            Rule::DirectedAngle { angle: expr, .. } => {
+                let value = if angle == ferritecad_types::Unit::Degree {
+                    ferritecad_types::display_degrees(expr.value())
+                } else {
+                    expr.value()
+                };
+                return Ok((value, angle));
+            }
+            _ => return Err(CadError::input("Expected a dimension")),
+        };
+        Ok((mm / length.per_base_unit(), length))
+    }
+
     /// Build a value for presentation or conversion. Validation of a driving
     /// value still applies on conversion, e.g. a reference distance can be zero.
     pub fn measure(self, curves: &[SketchCurve]) -> Result<Rule> {

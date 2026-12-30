@@ -291,14 +291,10 @@ impl Constraint {
             label: Some(label.to_owned()),
             rule: if let SketchConstraintRule::Reference { measurement } = c.rule {
                 let value = curves
-                    .and_then(|curves| measurement.measure(curves).ok())
-                    .and_then(|rule| match Rule::display(rule, length, angle) {
-                        Rule::Distance { distance, .. }
-                        | Rule::RadiusDifference { distance, .. }
-                        | Rule::PointLineDistance { distance, .. } => Some(distance),
-                        Rule::Radius { radius, .. } => Some(radius),
-                        Rule::DirectedAngle { angle, .. } => Some(angle),
-                        _ => None,
+                    .and_then(|curves| measurement.display_value(curves, length, angle).ok())
+                    .map(|(value, unit)| Number {
+                        value,
+                        unit: unit.symbol(),
                     });
                 Rule::Reference { measurement, value }
             } else {

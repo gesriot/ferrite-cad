@@ -59,21 +59,12 @@ fn reference_values(document: &Document, built: Option<&RebuildResult>) -> Resul
             if let SketchConstraintRule::Reference { measurement } = c.rule {
                 let value = curves
                     .as_deref()
-                    .and_then(|cs| measurement.measure(cs).ok())
-                    .and_then(|r| match r {
-                        SketchConstraintRule::Distance { distance, .. }
-                        | SketchConstraintRule::PointLineDistance { distance, .. }
-                        | SketchConstraintRule::RadiusDifference { distance, .. } => {
-                            Some(units.length(distance.value()))
-                        }
-                        SketchConstraintRule::Radius { radius, .. } => {
-                            Some(units.length(radius.value()))
-                        }
-                        SketchConstraintRule::DirectedAngle { angle, .. } => {
-                            Some(units.angle(angle.value()))
-                        }
-                        _ => None,
+                    .and_then(|cs| {
+                        measurement
+                            .display_value(cs, units.length_unit(), units.angle_unit())
+                            .ok()
                     })
+                    .map(|(value, unit)| format!("{value} {}", unit.symbol()))
                     .unwrap_or_else(|| "unavailable".into());
                 writeln!(text, "  {} {} ({value})", c.id, labels.constraint(c.id))
                     .expect("String write");
