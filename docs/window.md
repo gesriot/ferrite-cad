@@ -44,6 +44,10 @@ choose a different unit for a single entry. You can also enter `90 deg` or
 `1.5 rad` in an angle field. Reopening an operation shows its value in the
 current units and keeps the original precision until you change the field.
 
+If a dimension is refused, read the value in the document units. For
+example, enter `-6.35 mm` as a fillet radius in an inch document and the
+message shows `-0.25 in`. Names such as `Plate 25 mm` keep their spelling.
+
 For a dimension that stores an expression, enter a parameter name or a
 formula such as `wall / 2`. Use explicit units on lengths inside formulas,
 as in `wall + 1 mm`. A number used as a multiplier has no unit.

@@ -48,7 +48,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         .map_err(|error| match error {
             CadError::Context { kind, source, .. } => CadError::Context {
                 kind,
-                message: format!("cold rebuild failed:\n{source}"),
+                message: format!("cold rebuild failed:\n{source}").into(),
                 source,
             },
             other => other,

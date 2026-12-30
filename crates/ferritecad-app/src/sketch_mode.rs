@@ -217,8 +217,8 @@ impl Editor {
         draft.sketch = id;
         draft.state.report = report;
         if let Some(error) = error {
-            draft.state.conflict = issues::Diagnosis::from_error(&error);
-            draft.message = error.to_string();
+            draft.message = draft.units.error(&error);
+            draft.state.conflict = issues::Diagnosis::from_error(&error, &draft.message);
         }
         draft.state.constraints = stored.constraints.clone();
         draft.original = Some(stored.clone());
@@ -800,10 +800,10 @@ impl Editor {
             if let Some(message) = draft.other_message()
                 && (!linked || !message.is_empty())
             {
-                ui.label(crate::quantity::refusal(message, draft.units));
+                ui.label(message);
             }
             if !linked || !self.status.is_empty() {
-                ui.label(crate::quantity::refusal(&self.status, draft.units));
+                ui.label(&self.status);
             }
         }
         if !linked || !outcome.text.is_empty() || outcome.details.is_some() {

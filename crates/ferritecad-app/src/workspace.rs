@@ -585,13 +585,6 @@ fn editors(
         } else {
             sections.document_outcome
         };
-        let wording = crate::quantity::Wording::new(scene.edit_source);
-        let shown = wording.refusal(outcome.text);
-        sections.sketch.preview.wording = wording;
-        let outcome = crate::sessions::Outcome {
-            text: &*shown,
-            ..outcome
-        };
         if let Some(source) = scene.edit_source
             && let Some((tab, navigation)) = &mut sections.model
         {

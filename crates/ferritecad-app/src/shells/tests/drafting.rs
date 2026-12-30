@@ -128,8 +128,12 @@ fn native_saved_angle_refusal_and_direction_edit_preserve_the_transaction() -> R
     let req = request(&mut w, &mut ui, "Apply");
     let peer = cli(&path, &dir.path().join("failed.fcad"), &[angle(90.)?], 2)?;
     assert!(!apply(&mut w, req));
-    let reason = peer["error"]["message"].as_str().expect("refusal");
-    let shown = format!("Could not apply the change: {reason}");
+    let reason = "invalid input: draft angle must be greater than 0 and less than 90 degrees";
+    assert_eq!(
+        peer["error"]["message"],
+        format!("Draft {}: {reason}", id(7))
+    );
+    let shown = format!("Could not apply the change: Draft: {reason}");
     assert_eq!(w.sessions.status, shown);
     assert!(text(&ui.settle(&mut w)).contains(&shown));
     assert_eq!(version(&w), old);

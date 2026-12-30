@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 use crate::{Expression, Sketch, SketchGeometry};
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId};
+use ferritecad_types::{Refusal, Spelling};
 use serde::{Deserialize, Serialize};
 
 /// A common drill profile applied at the main points of one sketch.
@@ -97,9 +98,12 @@ impl Hole {
             if e.value() > 0. && e.value() < std::f64::consts::PI {
                 Ok(())
             } else {
-                Err(CadError::input(format!(
-                    "hole {what} angle must be greater than 0 and less than 180 degrees"
-                )))
+                Err(CadError::invalid(
+                    Refusal::new(format!(
+                        "hole {what} angle must be greater than 0 and less than "
+                    ))
+                    .number(180., Spelling::Degrees),
+                ))
             }
         };
         positive(&self.diameter, "diameter")?;

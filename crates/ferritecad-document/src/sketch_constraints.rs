@@ -4,6 +4,7 @@ use crate::{
     Sketch, SketchConstraint, SketchConstraintRule, SketchGeometry, SketchPointRef,
     SketchPointSelector, SketchSegmentRef,
 };
+use ferritecad_types::Refusal;
 use ferritecad_types::{CadError, ObjectId, Result, StableEntityId};
 
 /// A finite, strictly positive Euclidean Line length in millimetres.
@@ -13,8 +14,8 @@ pub struct LineLengthMm(u64);
 impl LineLengthMm {
     pub fn new(value: f64) -> Result<Self> {
         if !value.is_finite() || value <= 0. {
-            return Err(CadError::input(
-                "Line length must be finite and positive in mm",
+            return Err(CadError::invalid(
+                Refusal::new("Line length must be finite and positive").in_length_unit(),
             ));
         }
         Ok(Self(value.to_bits()))
@@ -31,7 +32,9 @@ pub struct SketchCoordinateMm(u64);
 impl SketchCoordinateMm {
     pub fn new(value: f64) -> Result<Self> {
         if !value.is_finite() {
-            return Err(CadError::input("sketch coordinate must be finite in mm"));
+            return Err(CadError::invalid(
+                Refusal::new("sketch coordinate must be finite").in_length_unit(),
+            ));
         }
         Ok(Self(if value == 0. {
             0f64.to_bits()
@@ -197,8 +200,8 @@ pub struct CircleRadiusMm(u64);
 impl CircleRadiusMm {
     pub fn new(value: f64) -> Result<Self> {
         if !value.is_finite() || value <= 0. {
-            return Err(CadError::input(
-                "circle radius must be finite and positive in mm",
+            return Err(CadError::invalid(
+                Refusal::new("circle radius must be finite and positive").in_length_unit(),
             ));
         }
         Ok(Self(value.to_bits()))
@@ -213,14 +216,15 @@ impl CircleRadiusMm {
     /// yields is refused rather than stored as a different circle.
     pub fn from_diameter_mm(diameter: f64) -> Result<Self> {
         if !diameter.is_finite() || diameter <= 0. {
-            return Err(CadError::input(
-                "circle diameter must be finite and positive in mm",
+            return Err(CadError::invalid(
+                Refusal::new("circle diameter must be finite and positive").in_length_unit(),
             ));
         }
         let radius = diameter / 2.;
         if radius * 2. != diameter {
-            return Err(CadError::input(
-                "circle diameter is too small to halve into a positive radius in mm",
+            return Err(CadError::invalid(
+                Refusal::new("circle diameter is too small to halve into a positive radius")
+                    .in_length_unit(),
             ));
         }
         Self::new(radius)

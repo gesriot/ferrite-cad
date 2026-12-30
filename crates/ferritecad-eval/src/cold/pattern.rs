@@ -218,7 +218,7 @@ pub(super) fn apply(
             if error.kind() == ErrorKind::Kernel {
                 CadError::Context {
                     kind: ErrorKind::Kernel,
-                    message: format!("Pattern {id}: {error}"),
+                    message: format!("Pattern {id}: {error}").into(),
                     source: Box::new(error),
                 }
             } else {

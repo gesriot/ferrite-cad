@@ -267,8 +267,12 @@ fn native_narrow_bore_shows_cli_refusal_and_can_be_corrected() -> Result<()> {
         2,
     )?;
     assert!(!apply(&mut w, req));
-    let reason = peer["error"]["message"].as_str().expect("refusal");
-    let shown = format!("Could not apply the change: {reason}");
+    let reason = "invalid input: hole head diameter must exceed the bore diameter";
+    assert_eq!(
+        peer["error"]["message"],
+        format!("Hole {}: {reason}", id(7))
+    );
+    let shown = format!("Could not apply the change: Hole: {reason}");
     assert_eq!(w.sessions.status, shown);
     assert!(text(&ui.settle(&mut w)).contains(&shown));
     assert_eq!(version(&w), old);

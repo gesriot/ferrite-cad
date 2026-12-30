@@ -12,6 +12,7 @@ use ferritecad_types::{
     CadError, CanonicalHasher, ContentHash, Dimension, ImportedSourceId, ObjectId, Result,
     StableEntityId, Transform, normalize_f64,
 };
+use ferritecad_types::{Refusal, Spelling};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -2439,13 +2440,25 @@ impl ObjectPayload {
                 | RevolveExtent::FullTurn => Ok(()),
             },
             Self::Fillet(f) => {
-                validate_amount(f.radius_mm.value(), "a fillet radius", " mm")?;
+                validate_amount(
+                    f.radius_mm.value(),
+                    "a fillet radius",
+                    Spelling::Millimeters,
+                )?;
                 if let Some(variable) = &f.variable {
-                    validate_amount(variable.end_radius_mm.value(), "a fillet end radius", " mm")?;
+                    validate_amount(
+                        variable.end_radius_mm.value(),
+                        "a fillet end radius",
+                        Spelling::Millimeters,
+                    )?;
                 }
                 Ok(())
             }
-            Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
+            Self::Chamfer(c) => validate_amount(
+                c.distance_mm.value(),
+                "a chamfer distance",
+                Spelling::Millimeters,
+            ),
             Self::MoveFaces(m) => {
                 let distance = m.distance_mm.value();
                 if !distance.is_finite() || distance == 0. {
@@ -2459,8 +2472,9 @@ impl ObjectPayload {
             Self::Draft(d) => {
                 let a = d.angle.value();
                 if !a.is_finite() || a <= 0. || a >= std::f64::consts::FRAC_PI_2 {
-                    return Err(CadError::input(
-                        "draft angle must be greater than 0 and less than 90 degrees",
+                    return Err(CadError::invalid(
+                        Refusal::new("draft angle must be greater than 0 and less than ")
+                            .number(90., Spelling::Degrees),
                     ));
                 }
                 Ok(())
@@ -2468,8 +2482,13 @@ impl ObjectPayload {
             Self::Sweep(_) => Ok(()),
             Self::Loft(_) => Ok(()),
             Self::Helix(h) => {
-                validate_amount(h.pitch.value(), "pitch", " mm")?;
-                validate_positive(h.turns.value(), "turns")?;
+                validate_amount(h.pitch.value(), "pitch", Spelling::Millimeters)?;
+                let turns = normalize_f64(h.turns.value())?;
+                if turns <= 0. {
+                    return Err(CadError::input(format!(
+                        "turns must be positive, found {turns}"
+                    )));
+                };
                 let limit = ferritecad_kernel::HelixRequest::MAX_TURNS;
                 if h.turns.value() > limit {
                     return Err(CadError::input(format!("turns must not exceed {limit}")));
@@ -2480,9 +2499,11 @@ impl ObjectPayload {
             Self::Rib(rib) => rib.dimensions(),
             Self::Boss(boss) => boss.dimensions(),
             Self::Pattern(p) => p.dimensions(),
-            Self::Shell(shell) => {
-                validate_amount(shell.thickness_mm.value(), "a wall thickness", " mm")
-            }
+            Self::Shell(shell) => validate_amount(
+                shell.thickness_mm.value(),
+                "a wall thickness",
+                Spelling::Millimeters,
+            ),
             Self::DatumPlane(
                 DatumPlane::Fixed { .. }
                 | DatumPlane::Normal { .. }
@@ -2683,15 +2704,15 @@ fn validate_sweep_history(operation: SolidOperation, previous: Option<ObjectId>)
 }
 
 fn validate_positive(value: f64, what: &str) -> Result<()> {
-    validate_amount(value, what, "")
+    validate_amount(value, what, Spelling::ImplicitMillimeters)
 }
 
-fn validate_amount(value: f64, what: &str, unit: &str) -> Result<()> {
+fn validate_amount(value: f64, what: &str, unit: Spelling) -> Result<()> {
     let value = normalize_f64(value)?;
     if value <= 0.0 {
-        return Err(CadError::input(format!(
-            "{what} must be positive, found {value}{unit}"
-        )));
+        return Err(CadError::invalid(
+            Refusal::new(format!("{what} must be positive, found ")).number(value, unit),
+        ));
     }
     Ok(())
 }

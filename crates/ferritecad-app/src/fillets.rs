@@ -390,7 +390,7 @@ impl Editor {
                     if draft.variable.complete() && !draft.typed.trim().is_empty() {
                         ui.colored_label(
                             ui.visuals().error_fg_color,
-                            crate::quantity::refusal(&error.to_string(), draft.inputs.units),
+                            draft.inputs.units.error(error),
                         );
                     }
                 } else if !differs {
@@ -475,10 +475,7 @@ impl Editor {
                     && draft.typed.variable.complete()
                     && let Err(error) = &valid
                 {
-                    ui.colored_label(
-                        ui.visuals().error_fg_color,
-                        crate::quantity::refusal(&error.to_string(), draft.inputs.units),
-                    );
+                    ui.colored_label(ui.visuals().error_fg_color, draft.inputs.units.error(error));
                 }
                 message(
                     ui,

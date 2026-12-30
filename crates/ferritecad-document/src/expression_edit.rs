@@ -1898,7 +1898,10 @@ impl Document {
                 let id = change.object();
                 let cannot_edit = |source: CadError| CadError::Context {
                     kind: source.kind(),
-                    message: format!("cannot edit object {id}: {source}"),
+                    message: ferritecad_types::Refusal::new("cannot edit object ")
+                        .object(id, None)
+                        .then(": ")
+                        .followed_by(&source),
                     source: Box::new(source),
                 };
                 match change {
@@ -2056,7 +2059,10 @@ impl Document {
                             )
                             .map_err(|source| CadError::Context {
                                 kind: source.kind(),
-                                message: format!("Sketch {name:?}: {source}"),
+                                message: ferritecad_types::Refusal::new(format!(
+                                    "Sketch {name:?}: "
+                                ))
+                                .followed_by(&source),
                                 source: Box::new(source),
                             })?;
                         reports.push(outcome);

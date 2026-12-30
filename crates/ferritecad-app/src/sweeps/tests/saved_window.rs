@@ -551,7 +551,7 @@ fn invalid_saved_sweep_numbers_show_the_full_refusal_after_apply_and_keep_the_dr
     let radial = [[2.75, -3.25], [7.5, -3.25], [7.5, 9.5], [2.75, 9.5]];
     let turn = crate::feature_tests::write_sector(&sector, &radial, 137.5);
     let distance_reason =
-        "Could not apply the change: invalid input: extrude distance must be positive, found -3";
+        "Could not apply the change: invalid input: extrude distance must be positive, found -3 mm";
     let angle_reason = "invalid input: the revolve angle is a full turn, which has no end faces: \
                         state a full turn instead of a partial angle";
     for (path, id, edit, old, typed, reason) in [
