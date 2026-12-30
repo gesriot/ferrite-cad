@@ -223,7 +223,9 @@ impl Form {
             .show(ui, |ui| {
                 let mut line = |label: &str, unit, value: &mut String| {
                     ui.label(format!("{label} ({unit})"));
-                    ui.add(egui::TextEdit::singleline(value).desired_width(95.));
+                    ui.add(ferritecad_ui::number(
+                        egui::TextEdit::singleline(value).desired_width(95.),
+                    ));
                     ui.end_row();
                 };
                 line("Height", u, &mut self.fields.height);
