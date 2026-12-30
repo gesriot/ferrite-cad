@@ -89,6 +89,7 @@ def main():
     compare(root, "helix", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "variable-fillet", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "move-faces", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
+    compare(root, "move-blended-faces", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "delete-faces", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "shell-offset", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))
     compare(root, "sketch-splines", ("case",), ("volume", "xmin", "xmax", "ymin", "ymax", "zmin", "zmax"))

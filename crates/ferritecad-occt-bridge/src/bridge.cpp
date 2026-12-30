@@ -4540,6 +4540,217 @@ static bool move_supports(const ShapeRecord &input, const TopTools_IndexedMapOfS
   return seen.Extent() == output.Extent();
 }
 
+// A round has two intersecting supports. An end of a slot has parallel
+// walls, even when its radius and tangency look just like a fillet.
+struct RollingRound {
+  size_t face, a, b;
+  double radius;
+};
+
+static size_t source_slot(const ShapeRecord &input, const TopoDS_Shape &face) {
+  return static_cast<size_t>(input.sub_shape_ids.FindIndex(face) - 1);
+}
+
+static TopTools_IndexedMapOfShape neighbours_of(const FaceNeighbours &adjacent,
+                                                const TopoDS_Face &face) {
+  TopTools_IndexedMapOfShape neighbours;
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next())
+    for (const auto &other : adjacent.FindFromKey(it.Current()))
+      if (!other.IsSame(face)) neighbours.Add(other);
+  return neighbours;
+}
+
+static TopTools_IndexedMapOfShape tangent_planes(const FaceNeighbours &adjacent,
+                                                const TopoDS_Face &face) {
+  TopTools_IndexedMapOfShape single, planes;
+  single.Add(face);
+  const auto tangent = tangent_neighbours(adjacent, single);
+  for (int i = 1; i <= tangent.Extent(); ++i)
+    if (BRepAdaptor_Surface(TopoDS::Face(tangent(i))).GetType() == GeomAbs_Plane)
+      planes.Add(tangent(i));
+  return planes;
+}
+
+static bool rolling_set(const ShapeRecord &input, const FaceNeighbours &adjacent,
+                        const TopTools_IndexedMapOfShape &selected,
+                        TopTools_IndexedMapOfShape &patch,
+                        std::vector<RollingRound> &rounds, uint64_t &problem,
+                        bool &parallel) {
+  // Follow the rim through its mitres and the spherical patch at a
+  // three-way corner. Never extend the selection across a flat face.
+  for (int i = 1; i <= patch.Extent(); ++i) {
+    const auto face = TopoDS::Face(patch(i));
+    problem = source_slot(input, face);
+    const BRepAdaptor_Surface surface(face);
+    const auto adjacent_faces = neighbours_of(adjacent, face);
+    if (surface.GetType() == GeomAbs_Cylinder) {
+      const auto planes = tangent_planes(adjacent, face);
+      if (planes.Extent() != 2) return false;
+      const auto p = BRepAdaptor_Surface(TopoDS::Face(planes(1))).Plane();
+      const auto q = BRepAdaptor_Surface(TopoDS::Face(planes(2))).Plane();
+      if (p.Axis().IsParallel(q.Axis(), 1.e-10)) {
+        parallel = true;
+        return false;
+      }
+      rounds.push_back({source_slot(input, face), source_slot(input, planes(1)),
+                        source_slot(input, planes(2)), surface.Cylinder().Radius()});
+    } else if (surface.GetType() != GeomAbs_Sphere || adjacent_faces.Extent() != 3) {
+      return false;
+    }
+    for (int j = 1; j <= adjacent_faces.Extent(); ++j) {
+      const auto &next = TopoDS::Face(adjacent_faces(j));
+      if (selected.Contains(next)) continue;
+      const auto type = BRepAdaptor_Surface(next).GetType();
+      if (type == GeomAbs_Sphere || type == GeomAbs_Cylinder) patch.Add(next);
+    }
+  }
+  return !rounds.empty();
+}
+
+// A support can stay or have a single trim. Refuse a split, a merge,
+// a disappearance or a generated patch with no unique edge witness.
+static TopoDS_Face unique_face(const TopTools_IndexedMapOfShape &output,
+                              const TopTools_ListOfShape &images,
+                              const TopoDS_Face &original = {}) {
+  int index = original.IsNull() ? 0 : output.FindIndex(original);
+  for (const auto &image : images) {
+    if (image.ShapeType() != TopAbs_FACE) continue;
+    const int next = output.FindIndex(image);
+    if (!next) continue;
+    if (index && next != index) return {};
+    index = next;
+  }
+  return index ? TopoDS::Face(output(index)) : TopoDS_Face{};
+}
+
+static TopoDS_Edge sharp_edge(const TopoDS_Face &a, const TopoDS_Face &b) {
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(a, TopAbs_EDGE, edges);
+  TopoDS_Edge found;
+  for (TopExp_Explorer it(b, TopAbs_EDGE); it.More(); it.Next()) {
+    if (!edges.Contains(it.Current())) continue;
+    if (!found.IsNull()) return {};
+    found = TopoDS::Edge(it.Current());
+  }
+  return found;
+}
+
+static bool roll_faces(const ShapeRecord &input, const FaceNeighbours &adjacent,
+                       const TopTools_IndexedMapOfShape &selected, double distance,
+                       TopTools_IndexedMapOfShape &patch, ShapeRecord &result,
+                       MovedFaces &links, uint64_t &problem,
+                       const Handle(CancelIndicator) &indicator, bool &parallel) {
+  std::vector<RollingRound> rounds;
+  if (!rolling_set(input, adjacent, selected, patch, rounds, problem, parallel)) return false;
+  problem = rounds.front().face;
+  BRepAlgoAPI_Defeaturing remove;
+  remove.SetShape(input.shape);
+  for (int i = 1; i <= patch.Extent(); ++i) remove.AddFaceToRemove(patch(i));
+  remove.Build(indicator->Start());
+  if (!remove.IsDone() || remove.HasErrors() || remove.Shape().IsNull()) return false;
+  for (int i = 1; i <= patch.Extent(); ++i)
+    if (!remove.IsDeleted(patch(i))) return false;
+
+  ShapeRecord sharp, moved;
+  sharp.replace_shape(remove.Shape());
+  TopTools_IndexedMapOfShape faces, to_move;
+  TopExp::MapShapes(sharp.shape, TopAbs_FACE, faces);
+  std::vector<size_t> roots;
+  for (size_t i = 0; i < input.sub_shapes.size(); ++i) {
+    const auto &sub = input.sub_shapes[i];
+    if (sub.ShapeType() != TopAbs_FACE || patch.Contains(sub)) continue;
+    const auto face = unique_face(faces, remove.Modified(sub), TopoDS::Face(sub));
+    if (face.IsNull() || !stationary_face(TopoDS::Face(sub), face)) return false;
+    if (selected.Contains(sub)) to_move.Add(face);
+    if (sharp.remember(face) != roots.size()) return false;
+    roots.push_back(i);
+  }
+  if (roots.size() != static_cast<size_t>(faces.Extent())) return false;
+  MovedFaces supports;
+  uint64_t issue = UINT64_MAX;
+  if (!move_supports(sharp, to_move, distance, moved, supports, issue, indicator)) {
+    if (issue < roots.size()) problem = roots[issue];
+    return false;
+  }
+  if (!direct_body(input.shape, moved.shape)) return false;
+  std::vector<TopoDS_Face> current(input.sub_shapes.size());
+  for (const auto &[index, face] : supports) current[roots[index]] = face;
+
+  BRepFilletAPI_MakeFillet blend(moved.shape);
+  std::vector<TopoDS_Edge> edges;
+  for (const auto &r : rounds) {
+    problem = r.face;
+    auto edge = sharp_edge(current[r.a], current[r.b]);
+    if (edge.IsNull()) return false;
+    blend.Add(r.radius, edge);
+    edges.push_back(edge);
+  }
+  blend.Build(indicator->Start());
+  if (!blend.IsDone() || blend.Shape().IsNull()) return false;
+  result.replace_shape(blend.Shape());
+  naming_inventory(result);
+  TopTools_IndexedMapOfShape final_faces, accounted;
+  TopExp::MapShapes(result.shape, TopAbs_FACE, final_faces);
+  for (const size_t index : roots) {
+    const auto &old = TopoDS::Face(input.sub_shapes[index]);
+    auto next = unique_face(final_faces, blend.Modified(current[index]), current[index]);
+    if (next.IsNull() || !offset_matches(old, next, selected.Contains(old) ? distance : 0.)) {
+      problem = index;
+      return false;
+    }
+    current[index] = next;
+    accounted.Add(next);
+  }
+  FaceNeighbours final_adjacency;
+  TopExp::MapShapesAndAncestors(result.shape, TopAbs_EDGE, TopAbs_FACE, final_adjacency);
+  for (size_t i = 0; i < rounds.size(); ++i) {
+    const auto &r = rounds[i];
+    problem = r.face;
+    auto next = unique_face(final_faces, blend.Generated(edges[i]));
+    if (next.IsNull()) return false;
+    const BRepAdaptor_Surface surface(next);
+    if (surface.GetType() != GeomAbs_Cylinder ||
+        std::abs(surface.Cylinder().Radius() - r.radius) > 1.e-7) return false;
+    const auto planes = tangent_planes(final_adjacency, next);
+    if (!planes.Contains(current[r.a]) || !planes.Contains(current[r.b])) return false;
+    current[r.face] = next;
+    accounted.Add(next);
+  }
+
+  // The three incident rounds identify a corner even when the builder
+  // does not report a vertex-to-sphere link.
+  for (int i = 1; i <= patch.Extent(); ++i) {
+    const auto &old = TopoDS::Face(patch(i));
+    const auto index = source_slot(input, old);
+    if (!current[index].IsNull()) continue;
+    problem = index;
+    const auto neighbours = neighbours_of(adjacent, old);
+    const auto radius = BRepAdaptor_Surface(old).Sphere().Radius();
+    for (int j = 1; j <= final_faces.Extent(); ++j) {
+      const auto &next = TopoDS::Face(final_faces(j));
+      const BRepAdaptor_Surface surface(next);
+      if (surface.GetType() != GeomAbs_Sphere ||
+          std::abs(surface.Sphere().Radius() - radius) > 1.e-7) continue;
+      TopTools_IndexedMapOfShape single;
+      single.Add(next);
+      const auto touch = tangent_neighbours(final_adjacency, single);
+      bool match = touch.Extent() == 3;
+      for (int n = 1; n <= neighbours.Extent(); ++n)
+        match = match && touch.Contains(current[source_slot(input, neighbours(n))]);
+      if (!match) continue;
+      if (!current[index].IsNull()) return false;
+      current[index] = next;
+    }
+    if (current[index].IsNull()) return false;
+    accounted.Add(current[index]);
+  }
+  if (accounted.Extent() != final_faces.Extent() ||
+      accounted.Extent() != faces.Extent() + patch.Extent()) return false;
+  for (size_t i = 0; i < current.size(); ++i)
+    if (!current[i].IsNull()) links.emplace_back(i, current[i]);
+  return true;
+}
+
 FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,
                                 const uint64_t *faces, size_t count, double distance,
                                 FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape,
@@ -4582,12 +4793,6 @@ FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,
     MovedFaces links;
     FaceNeighbours adjacent;
     TopExp::MapShapesAndUniqueAncestors(input.shape, TopAbs_EDGE, TopAbs_FACE, adjacent);
-    const auto tangent = tangent_neighbours(adjacent, selected);
-    if (!tangent.IsEmpty()) {
-      *out_problem_face = input.sub_shape_ids.FindIndex(tangent(1)) - 1;
-      write_error(out_error, "the adjoining face is tangent");
-      return FC_OCCT_KERNEL;
-    }
     // MakeOffset intersects the entire shell, including unchanged trims.
     // Rebuilding a spline intersection on a STEP part can fault in OCCT
     // while reconstructing its 3D curve. Reject it before entering the builder.
@@ -4598,12 +4803,31 @@ FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,
       if (uses.Size() < 2 || BRep_Tool::Degenerated(edge)) continue;
       const auto type = BRepAdaptor_Curve(edge).GetType();
       if (type != GeomAbs_BSplineCurve && type != GeomAbs_BezierCurve) continue;
-      *out_problem_face = input.sub_shape_ids.FindIndex(uses.First()) - 1;
+      // Name the curved neighbour, including a variable-radius blend,
+      // when it trims a plane.
+      *out_problem_face = source_slot(input, uses.First());
+      for (const auto &other : uses) {
+        if (selected.Contains(other)) continue;
+        *out_problem_face = source_slot(input, other);
+        if (BRepAdaptor_Surface(TopoDS::Face(other)).GetType() != GeomAbs_Plane) break;
+      }
       write_error(out_error, "cannot safely rebuild a spline intersection");
       return FC_OCCT_KERNEL;
     }
     Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
-    if (!move_supports(input, selected, distance, result, links, *out_problem_face, indicator)) {
+    auto tangent = tangent_neighbours(adjacent, selected);
+    if (!tangent.IsEmpty()) {
+      bool parallel = false;
+      if (!roll_faces(input, adjacent, selected, distance, tangent, result, links,
+                      *out_problem_face, indicator, parallel)) {
+        if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+        write_error(out_error, parallel ? "the parallel walls cannot meet at an edge"
+                                        : "cannot keep the radius and both tangencies");
+        return FC_OCCT_KERNEL;
+      }
+    } else if (!move_supports(input, selected, distance, result, links,
+                              *out_problem_face, indicator)) {
+      if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
       write_error(out_error, "the offset cannot keep the neighbouring surfaces in place");
       return FC_OCCT_KERNEL;
     }
