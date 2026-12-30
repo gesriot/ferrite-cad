@@ -3852,16 +3852,17 @@ impl ApplicationHandler<AppEvent> for App {
                         if chosen.projection {
                             self.swap_projection();
                         }
+                        // A popup row chooses its stored sample. Its own pointer
+                        // position must never select a second element behind it.
+                        if let Some(at) = self.creates.sketch.other.pending() {
+                            let _ = self.input.take_pick();
+                            self.choose_at(at.x, at.y, false);
+                        }
                         // Asked after the frame that was clicked has been
                         // published, and only when somebody clicked: answering
                         // means drawing the model again offscreen to read one
                         // pixel of it.
-                        let click = self.input.take_pick();
-                        if let Some(at) = self.creates.sketch.other.pending() {
-                            self.choose_at(at.x, at.y, false);
-                        } else if let Some((x, y)) = click
-                            && !self.creates.sketch.other.consume_release()
-                        {
+                        if let Some((x, y)) = self.input.take_pick() {
                             self.draw_or_pick(x, y);
                         }
                         if let Some((x, y)) = self.input.take_context_pick()

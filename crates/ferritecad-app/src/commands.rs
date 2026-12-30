@@ -864,6 +864,9 @@ impl crate::App {
     /// somebody clicks.
     pub(crate) fn choose_at(&mut self, x: f32, y: f32, context: bool) {
         let selected = self.creates.sketch.other.take();
+        if !context && selected.is_none() && self.creates.sketch.other.consume_release() {
+            return;
+        }
         if self.creates.sketch.viewport.active() {
             return;
         }
