@@ -702,25 +702,36 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
 fn command_keys_use_the_visible_selection_and_never_accept_a_disabled_search_result() {
     use crate::ribbon::keys;
     let (_root, path, _) = fixture(0);
-    for enabled in [false, true] {
+    for (query, first, selected) in [
+        ("und", "Undo", false),
+        ("fil", "Fillet…", false),
+        ("fil", "Fillet…", true),
+    ] {
         let mut w = open(&path, Drawn::Mock);
-        if enabled {
+        if selected {
             let id = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
             w.tabs.model_navigation(w.sessions.tab()).selected = Some((id, None, None));
         }
         let mut ui = Ui::new(&mut w);
         keys::send(&ui.ctx, 's');
         ui.settle(&mut w);
-        ui.frame(&mut w, vec![egui::Event::Text("fil".into())]);
+        ui.frame(&mut w, vec![egui::Event::Text(query.into())]);
         let out = ui.settle(&mut w);
         let words = text(&out);
-        assert!(words.iter().any(|t| t == "Fillet…"), "{words:?}");
-        assert_eq!(words.iter().any(|t| t == SOLID), !enabled, "{words:?}");
+        assert!(words.iter().any(|t| t == first), "{words:?}");
+        let refused = first == "Undo";
+        assert_eq!(
+            words.iter().any(|t| t == "Finish editing and make a change to undo."),
+            refused,
+            "{words:?}"
+        );
         assert!(!w.creates.sketch.fillets.active());
         ui.key(&mut w, egui::Key::Enter);
-        assert_eq!(keys::open(&ui.ctx), !enabled);
-        assert_eq!(w.creates.sketch.fillets.adding(), enabled);
-        if !enabled {
+        assert_eq!(keys::open(&ui.ctx), refused);
+        assert_eq!(w.creates.sketch.fillets.adding(), selected);
+        // Without a selection the command waits for a click on the model.
+        assert_eq!(w.creates.sketch.target.is_some(), !refused && !selected);
+        if refused {
             ui.key(&mut w, egui::Key::Escape);
             assert!(!keys::open(&ui.ctx));
         }

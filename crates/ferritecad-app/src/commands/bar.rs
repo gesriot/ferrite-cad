@@ -55,11 +55,6 @@ tools! {
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
         Helix(ModelEdit::Helix.label(), Helix, "Sweep a section along a helix.", ""),
-        Block("Box…", Block, "Set the length, width and height of a box.", ""),
-        Cylinder("Cylinder…", Cylinder, "Extrude a circle to a given height.", ""),
-        Sphere("Sphere…", Sphere, "Turn a semicircle about its diameter.", ""),
-        Cone("Cone…", Cone, "Set the base radius and height of a cone.", ""),
-        Torus("Torus…", Torus, "Set the major radius and tube radius of a ring.", ""),
     ],
     "Modify" => [
         Fillet("Fillet…", Fillet, "Round edges on a body.", "F"),
@@ -79,6 +74,14 @@ tools! {
         Split("Split…", Split, "Divide a body with a plane.", ""),
     ],
     "Data" => [Parameters("Parameters…", Parameters, "View and edit named parameters.", "")],
+    // Last, so a narrow window drops the names of these self-evident icons first.
+    "Shapes" => [
+        Block("Box…", Block, "Set the length, width and height of a box.", ""),
+        Cylinder("Cylinder…", Cylinder, "Extrude a circle to a given height.", ""),
+        Sphere("Sphere…", Sphere, "Turn a semicircle about its diameter.", ""),
+        Cone("Cone…", Cone, "Set the base radius and height of a cone.", ""),
+        Torus("Torus…", Torus, "Set the major radius and tube radius of a ring.", ""),
+    ],
 }
 
 pub(crate) fn tools() -> impl Iterator<Item = Tool> {

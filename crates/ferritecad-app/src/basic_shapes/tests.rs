@@ -286,7 +286,7 @@ fn cylinder_and_cone_add_and_cut_on_the_inclined_cap() -> Result<()> {
 }
 
 #[test]
-fn create_group_fits_the_row_and_keeps_captions_at_1280() {
+fn the_row_fits_and_shapes_are_the_first_to_lose_their_captions() {
     let root = tempfile::tempdir().expect("dir");
     let path = root.path().join("empty.fcad");
     Document::create(&path)
@@ -300,16 +300,18 @@ fn create_group_fits_the_row_and_keeps_captions_at_1280() {
             ui.size.x = width;
             ui.ctx.set_pixels_per_point(scale);
             let labels = text(&ui.settle(&mut w));
-            let mut end = ui.command_rect("Helix…").right();
+            let named = |name: &str| labels.iter().any(|t| t == name);
+            for name in ["Extrude", "Rib", "Boss", "Hole", "Fillet", "Split", "Parameters"] {
+                assert!(width < 1280. || named(name), "{width} {name}: {labels:?}");
+            }
+            let mut end = ui.command_rect("Parameters…").right();
             for label in ["Box", "Cylinder", "Sphere", "Cone", "Torus"] {
                 let rect = ui.command_rect(&format!("{label}…"));
                 assert!(rect.left() >= end && rect.right() < width && rect.width() >= 20.);
                 end = rect.right();
-                if width >= 1280. {
-                    assert!(labels.iter().any(|t| t == label), "{labels:?}");
-                }
+                assert!(width < 1920. || named(label), "{labels:?}");
             }
-            assert!(ui.command_rect("Parameters…").right() <= width - 8.);
+            assert!(end <= width - 8.);
         }
     }
 }

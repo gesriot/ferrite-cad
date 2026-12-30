@@ -17,13 +17,15 @@ impl Tool {
     fn sketch(self) -> bool {
         matches!(
             self,
-            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Hole
+            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Rib | Boss | Hole
         )
     }
 
     fn hint(self) -> &'static str {
         match self {
             Hole => "Click a sketch with hole centres.",
+            Boss => "Click a sketch with boss centres.",
+            Rib => "Click an open sketch between walls.",
             Fillet | Chamfer => "Click edges on one body.",
             Shell | Draft => "Click faces on one body.",
             NewSketch => "Click a planar face.",

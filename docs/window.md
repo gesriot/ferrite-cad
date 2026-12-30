@@ -91,7 +91,7 @@ and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md), and [Sp
 Hover over a disabled button to see what it needs. Press it to read the same
 reason in the status strip.
 
-Choose **Box**, **Cylinder**, **Sphere**, **Cone** or **Torus** in **Create**.
+Choose **Box**, **Cylinder**, **Sphere**, **Cone** or **Torus** in **Shapes**.
 Select a datum plane or a flat face first to work on that support. With
 neither selected, the shape starts on XY. Click in the view to move the
 base corner of a box or the centre of a round shape. **Snap** sets the
