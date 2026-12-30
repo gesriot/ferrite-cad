@@ -6,6 +6,7 @@ use ferritecad_kernel::{
 
 unsafe extern "C" {
     fn fc_test_planar_patch(lift: f64) -> i32;
+    fn fc_test_split_pcurve(trimmed: i32, at: *mut f64) -> i32;
     fn fc_test_closed_wall_offset(shells: i32, outward: i32, original: f64, offset: f64) -> i32;
     fn fc_test_shell_boundary(
         session: *const RawSession,
@@ -317,5 +318,15 @@ fn every_pole_must_be_within_the_linear_tolerance() {
     for (lift, expected) in [(5e-9, 1), (0.99e-7, 1), (1.01e-7, 0), (1e-6, 0)] {
         // SAFETY: the test passes a finite scalar and retains no native handles.
         assert_eq!(unsafe { fc_test_planar_patch(lift) }, expected, "{lift}");
+    }
+}
+
+#[test]
+fn a_pcurve_with_spare_knots_splits_only_at_its_real_break() {
+    for trimmed in [0, 1] {
+        let mut at = 0.;
+        // SAFETY: the result outlives the call, which retains no native handles.
+        let values = unsafe { fc_test_split_pcurve(trimmed, &mut at) };
+        assert_eq!((values, at), (3, 0.9), "trimmed {trimmed}");
     }
 }
