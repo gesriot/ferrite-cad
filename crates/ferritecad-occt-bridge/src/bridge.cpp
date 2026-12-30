@@ -2741,6 +2741,113 @@ FcOcctStatus fc_occt_extrude_to_next(FcOcctSession *session, const FcOcctPlane *
   });
 }
 
+FcOcctStatus fc_occt_pipe(FcOcctSession *session, const FcOcctPlane *plane,
+    const FcOcctSegment *section, size_t count, size_t width, const double *runs,
+    size_t length, int32_t closed, FcOcctCancelFn cancel, void *context,
+    uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !plane || !section || !width || width > count || !runs ||
+        !length || !out_shape || (closed != 0 && closed != 1)) return FC_OCCT_INVALID_INPUT;
+    gp_Ax3 frame;
+    std::vector<TopoDS_Wire> wires;
+    std::vector<TopoDS_Edge> edges;
+    auto status = profile_wires(plane, section, count, &width, 1, 0, frame,
+                                wires, edges, cancel, context, error);
+    if (status != FC_OCCT_OK) return status;
+    const auto face = BRepBuilderAPI_MakeFace(gp_Pln(frame), wires.front()).Face();
+    gp_Trsf placement;
+    TopoDS_Shape ring;
+    std::vector<mitre::Wall> walls;
+    std::vector<mitre::Witness> rails;
+    for (size_t i = 0; i < length; ++i) {
+      if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+      BRepBuilderAPI_Transform placed(face, placement, true);
+      // Carry each contour rigidly. Only the two external caps survive.
+      const auto collect = [&](const TopoDS_Shape &piece, auto sweep) {
+        TopTools_IndexedMapOfShape faces;
+        TopExp::MapShapes(piece, TopAbs_FACE, faces);
+        const auto remember = [&](const TopoDS_Shape &f, size_t run, size_t side, bool cap) {
+          const auto at = faces.FindIndex(f);
+          if (!at) return false;
+          walls.push_back({faces(at), run, side, cap});
+          return true;
+        };
+        for (size_t j = 0; j < width; ++j) {
+          const auto edge = placed.ModifiedShape(edges[j]);
+          if (!remember(sweep.Shape(edge), i, j, false)) return false;
+          rails.push_back({sweep.FirstShape(edge), width + i, false});
+          rails.push_back({sweep.LastShape(edge), width + i, true});
+          if (!TopExp::FirstVertex(edges[j]).IsSame(TopExp::LastVertex(edges[j]))) {
+            for (bool end : {false, true}) {
+              const auto v = end ? TopExp::LastVertex(edges[j], true)
+                                 : TopExp::FirstVertex(edges[j], true);
+              rails.push_back({sweep.Shape(placed.ModifiedShape(v)), j, end});
+            }
+          }
+        }
+        if (!closed && !i && !remember(sweep.FirstShape(), 0, 0, true)) return false;
+        if (!closed && i + 1 == length && !remember(sweep.LastShape(), 1, 0, true)) return false;
+        return true;
+      };
+      const double *r = runs + i * 10;
+      gp_Trsf step;
+      if (r[9] == 0.) {
+        const gp_Vec delta(r[0], r[1], r[2]);
+        BRepPrimAPI_MakePrism prism(placed.Shape(), delta);
+        if (!prism.IsDone() || !collect(prism.Shape(), prism.Prism())) return FC_OCCT_KERNEL;
+        step.SetTranslation(delta);
+      } else {
+        const gp_Ax1 axis(gp_Pnt(r[3], r[4], r[5]), gp_Dir(r[6], r[7], r[8]));
+        BRepPrimAPI_MakeRevol turn(placed.Shape(), axis, r[9]);
+        if (!turn.IsDone() || !collect(turn.Shape(), turn.Revol())) return FC_OCCT_KERNEL;
+        if (closed && length == 1 && std::abs(r[9] - 2 * std::acos(-1.)) < Precision::Angular())
+          ring = turn.Shape();
+        step.SetRotation(axis, r[9]);
+      }
+      placement.PreMultiply(step);
+    }
+    BRepBuilderAPI_Sewing sew(1.e-7);
+    ShapeRecord record;
+    if (!ring.IsNull()) {
+      // A full revolution already has shared seams. Sewing a single torus
+      // face would return a face instead of the original closed shell.
+      record.replace_shape(ring);
+    } else {
+      for (const auto &wall : walls) sew.Add(wall.face);
+      Handle(CancelIndicator) indicator = new CancelIndicator(cancel, context);
+      sew.Perform(indicator->Start());
+      if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+      const auto &shell = sew.SewedShape();
+      if (shell.IsNull() || shell.ShapeType() != TopAbs_SHELL || sew.NbFreeEdges()) {
+        write_error(error, "Pipe did not close – check the section at the seam");
+        return FC_OCCT_KERNEL;
+      }
+      record.replace_shape(BRepBuilderAPI_MakeSolid(TopoDS::Shell(shell)).Solid());
+    }
+    if (checked_result(record, "Pipe", true, error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
+    prepare_result(record, {}, [&] {
+      naming_inventory(record);
+      for (const auto &w : rails) {
+        const auto edge = ring.IsNull() ? sew.ModifiedSubShape(w.edge) : w.edge;
+        for (TopExp_Explorer it(edge, TopAbs_EDGE); it.More(); it.Next())
+          naming_link(record, 0, w.input, w.end ? 5 : 4, 2, it.Current());
+      }
+      for (const auto &w : walls) {
+        const auto f = ring.IsNull() && sew.IsModified(w.face) ? sew.Modified(w.face) : w.face;
+        if (w.cap) naming_link(record, 0, w.run, 6, 2, f);
+        else {
+          naming_link(record, 0, w.section, 3, 2, f);
+          naming_link(record, 0, width + w.run, 3, 2, f);
+        }
+      }
+    });
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(record));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_sweep_path(FcOcctSession *session, const FcOcctPlane *planes,
     const FcOcctSegment *section, size_t section_count, const FcOcctSegment *path,
     size_t path_count, const size_t *lengths, int32_t closed, const double *mitres,

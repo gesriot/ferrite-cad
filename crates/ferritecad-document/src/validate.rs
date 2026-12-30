@@ -728,6 +728,29 @@ fn check_semantic_references(
             edges,
             report,
         ),
+        ObjectPayload::Pipe(p) => {
+            check_sweep_predecessor(object, p.operation, p.previous, by_id, edges, report);
+            for dep in object.payload.dependencies(object.id) {
+                let id = dep.dependency;
+                match dep.role {
+                    DependencyRole::Profile => {
+                        require(id, dep.role, ObjectKind::Sketch, "Pipe", report)
+                    }
+                    DependencyRole::Support
+                        if !by_id.get(&id).is_some_and(|o| {
+                            o.payload.kind().is_some_and(ObjectKind::is_feature)
+                        }) || !edges.contains(&(object.id, id, dep.role)) =>
+                    {
+                        report.error(
+                            "pipe.support",
+                            Some(object.id),
+                            format!("Pipe needs a feature result at {id}"),
+                        )
+                    }
+                    _ => {}
+                }
+            }
+        }
         ObjectPayload::Sweep(s) => {
             check_sweep_predecessor(object, s.operation, s.previous, by_id, edges, report);
             for id in [s.profile, s.path] {
@@ -848,6 +871,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Loft(_)
             | ObjectPayload::Sweep(_)
+            | ObjectPayload::Pipe(_)
             | ObjectPayload::Helix(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
@@ -925,6 +949,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Loft(_)
             | ObjectPayload::Sweep(_)
+            | ObjectPayload::Pipe(_)
             | ObjectPayload::Helix(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)

@@ -447,3 +447,30 @@ pub(crate) fn motion(
         }
     }
 }
+
+pub(crate) fn path_point(
+    state: &RebuildResult,
+    object: ObjectId,
+    source: Source,
+    kernel: &mut (impl GeometryKernel + ?Sized),
+    context: &OperationContext,
+) -> Result<Point3> {
+    let mut inputs = Inputs {
+        state,
+        object,
+        kernel,
+        context,
+    };
+    if let Source::Model { entity, .. } = source
+        && entity.meaning.kind == EntityKind::Edge
+    {
+        let edge = inputs.entity(source, EntityKind::Edge)?;
+        return inputs
+            .kernel
+            .analytic_edge(edge)?
+            .circle
+            .map(|c| c.center)
+            .ok_or_else(|| CadError::input("Choose a circular edge for its centre"));
+    }
+    inputs.point(source)
+}

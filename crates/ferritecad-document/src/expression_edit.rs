@@ -36,6 +36,21 @@ pub enum ExpressionSlot {
     HoleHeadDiameter,
     HoleHeadDepth,
     HoleHeadAngle,
+    PipeDiameter,
+    PipeThickness,
+    BendRadius,
+    PointRadius {
+        point: StableEntityId,
+    },
+    PointX {
+        point: StableEntityId,
+    },
+    PointY {
+        point: StableEntityId,
+    },
+    PointZ {
+        point: StableEntityId,
+    },
     /// Axial travel in one turn.
     HelixPitch,
     /// Scalar turn count, possibly fractional.
@@ -145,6 +160,13 @@ impl std::fmt::Display for ExpressionSlot {
             Self::HoleHeadDiameter => ("hole_head_diameter", None),
             Self::HoleHeadDepth => ("hole_head_depth", None),
             Self::HoleHeadAngle => ("hole_head_angle", None),
+            Self::PipeDiameter => ("pipe_diameter", None),
+            Self::PipeThickness => ("pipe_thickness", None),
+            Self::BendRadius => ("bend_radius", None),
+            Self::PointRadius { point } => ("point_radius", Some(point)),
+            Self::PointX { point } => ("point_x", Some(point)),
+            Self::PointY { point } => ("point_y", Some(point)),
+            Self::PointZ { point } => ("point_z", Some(point)),
             Self::HelixPitch => ("helix_pitch", None),
             Self::HelixTurns => ("helix_turns", None),
             Self::PatternCount => ("pattern_count", None),
@@ -317,6 +339,11 @@ pub enum EditChange {
     SetLoftRuled {
         object: ObjectId,
         ruled: bool,
+    },
+    SetPipe {
+        object: ObjectId,
+        section: crate::PipeSection,
+        path: crate::SpacePath,
     },
     /// Replace the Sweep profile sketch.
     SetSweepProfile {
@@ -579,6 +606,11 @@ pub enum FeatureAddition {
         reversed: bool,
         operation: crate::SolidOperation,
     },
+    Pipe {
+        section: crate::PipeSection,
+        path: crate::SpacePath,
+        operation: crate::SolidOperation,
+    },
     /// Transport a section along another sketch.
     Sweep {
         profile: ObjectId,
@@ -741,6 +773,16 @@ impl FeatureAddition {
                 regions: regions.clone(),
                 end_condition: end_condition.clone(),
                 reversed: *reversed,
+                operation: *operation,
+                previous,
+            }),
+            Self::Pipe {
+                section,
+                path,
+                operation,
+            } => ObjectPayload::Pipe(crate::Pipe {
+                section: section.clone(),
+                path: path.clone(),
                 operation: *operation,
                 previous,
             }),
@@ -958,6 +1000,7 @@ impl EditChange {
             | Self::SetLoftRuled { .. }
             | Self::SetHelixHandedness { .. }
             | Self::SetSweepProfile { .. }
+            | Self::SetPipe { .. }
             | Self::SetSweepPath { .. }
             | Self::SetHelixAxis { .. }
             | Self::SetOperation { .. }
@@ -1054,6 +1097,7 @@ impl EditChange {
             | Self::SetLoftRuled { object, .. }
             | Self::SetHelixHandedness { object, .. }
             | Self::SetSweepProfile { object, .. }
+            | Self::SetPipe { object, .. }
             | Self::SetSweepPath { object, .. }
             | Self::SetHelixAxis { object, .. }
             | Self::SetOperation { object, .. }
@@ -1388,6 +1432,14 @@ impl EditChange {
                 s.profile = *profile;
                 return Ok(());
             }
+            Self::SetPipe { section, path, .. } => {
+                let ObjectPayload::Pipe(p) = payload else {
+                    return Err(CadError::input("This path belongs to a Pipe"));
+                };
+                p.section.clone_from(section);
+                p.path.clone_from(path);
+                return Ok(());
+            }
             Self::SetSweepPath { path, .. } => {
                 let ObjectPayload::Sweep(s) = payload else {
                     return Err(CadError::input("the path belongs to a Sweep"));
@@ -1415,6 +1467,7 @@ impl EditChange {
                     ObjectPayload::Revolve(r) => r.operation = *operation,
                     ObjectPayload::Loft(loft) => loft.operation = *operation,
                     ObjectPayload::Combine(c) => c.operation = *operation,
+                    ObjectPayload::Pipe(h) => h.operation = *operation,
                     ObjectPayload::Sweep(h) => h.operation = *operation,
                     ObjectPayload::Helix(h) => h.operation = *operation,
                     _ => {
@@ -1656,6 +1709,7 @@ impl EditChange {
             | Self::SetLoftRuled { .. }
             | Self::SetHelixHandedness { .. }
             | Self::SetSweepProfile { .. }
+            | Self::SetPipe { .. }
             | Self::SetSweepPath { .. }
             | Self::SetHelixAxis { .. }
             | Self::SetOperation { .. }
@@ -1786,6 +1840,22 @@ macro_rules! visit_slots {
                 }
                 crate::PatternTransform::Mirror { .. } => {}
             },
+            ObjectPayload::Pipe(crate::Pipe {section,path,..}) => {
+                if let crate::PipeSection::Round {diameter,thickness}=section {
+                    $visit(S::PipeDiameter,diameter);
+                    $visit(S::PipeThickness,thickness);
+                }
+                if let crate::SpacePath::Points {points,radius,..}=path {
+                    $visit(S::BendRadius,radius);
+                    for crate::PathPoint{id,xyz:[x,y,z],radius,..} in points {
+                        let point=*id;
+                        $visit(S::PointX{point},x);
+                        $visit(S::PointY{point},y);
+                        $visit(S::PointZ{point},z);
+                        if let Some(r)=radius { $visit(S::PointRadius{point},r); }
+                    }
+                }
+            }
             ObjectPayload::Helix(crate::Helix { pitch, turns, .. }) => {
                 $visit(S::HelixPitch, pitch);
                 $visit(S::HelixTurns, turns);
@@ -2240,6 +2310,7 @@ impl Document {
                     | EditChange::SetLoftRuled { .. }
                     | EditChange::SetHelixHandedness { .. }
                     | EditChange::SetSweepProfile { .. }
+                    | EditChange::SetPipe { .. }
                     | EditChange::SetSweepPath { .. }
                     | EditChange::SetHelixAxis { .. }
                     | EditChange::SetOperation { .. }

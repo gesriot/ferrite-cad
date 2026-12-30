@@ -83,6 +83,10 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
             "delete_faces":crate::json::deletion_rows(&objects),
             "drafts":crate::json::draft_rows(&document,&objects),
         });
+        let pipes = crate::json::pipe_rows(&objects, Some(&built));
+        if !pipes.is_empty() {
+            response["pipes"] = serde_json::json!(pipes);
+        }
         let threads = crate::json::thread_rows(&objects);
         if !threads.is_empty() {
             response["threads"] = serde_json::json!(threads);
@@ -365,6 +369,15 @@ fn report(
                 line.push_str(&format!("copy of {}", named(c.source.id())))
             }
             ObjectPayload::Combine(c) => line.push_str(&crate::render::combine_detail(c)),
+            ObjectPayload::Pipe(p) => {
+                line.push_str(&crate::render::pipe_detail(p));
+                if let Some(axis) = built.pipe_axis(*id) {
+                    line.push_str(&format!(", axis length {} mm", axis.length()));
+                    if axis.diameter.is_some() {
+                        line.push_str(&format!(", developed length {} mm", axis.length()));
+                    }
+                }
+            }
             ObjectPayload::Sweep(s) => line.push_str(&crate::render::sweep_detail(s)),
             ObjectPayload::Helix(h) => {
                 line.push_str(&crate::render::helix_detail(h, document.meta()));

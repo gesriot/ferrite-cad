@@ -270,6 +270,9 @@ impl ModelNaming {
                 ObjectPayload::Extrude(_) => {
                     self.sweeps.insert(object.id, NamingOperation::Extrude);
                 }
+                ObjectPayload::Pipe(_) => {
+                    self.sweeps.insert(object.id, NamingOperation::Sweep);
+                }
                 ObjectPayload::Sweep(_) => {
                     self.sweeps.insert(object.id, NamingOperation::Sweep);
                 }
@@ -290,6 +293,8 @@ impl ModelNaming {
                     boolean_operation(e.operation)?
                 }
                 ObjectPayload::Extrude(_) => NamingOperation::Extrude,
+                ObjectPayload::Pipe(h) if h.previous.is_some() => boolean_operation(h.operation)?,
+                ObjectPayload::Pipe(_) => NamingOperation::Sweep,
                 ObjectPayload::Sweep(h) if h.previous.is_some() => boolean_operation(h.operation)?,
                 ObjectPayload::Helix(h) if h.previous.is_some() => boolean_operation(h.operation)?,
                 ObjectPayload::Sweep(_) => NamingOperation::Sweep,
@@ -475,6 +480,35 @@ impl ModelNaming {
     /// The union of nodes owned by all currently published features.
     pub fn derivations(&self) -> &Derivations {
         &self.derivations
+    }
+
+    /// The evaluated path can include tangent neighbours of a single stored edge.
+    pub fn pipe_roots(&mut self, owner: ObjectId, request: &ferritecad_kernel::PipeRequest) {
+        self.loft_planes.insert(owner, request.planes.to_vec());
+        let mut roots = BTreeSet::new();
+        let mut add = |plane, curve, closed: bool| {
+            roots.insert(NamingInput::Section {
+                plane,
+                curve,
+                end: None,
+            });
+            if !closed {
+                for end in [false, true] {
+                    roots.insert(NamingInput::Section {
+                        plane,
+                        curve,
+                        end: Some(end),
+                    });
+                }
+            }
+        };
+        for s in request.profile.segments() {
+            add(request.planes[0], s.label, s.geometry.is_closed());
+        }
+        for r in &request.runs {
+            add(owner, r.label, false);
+        }
+        self.roots.insert(owner, roots);
     }
 
     /// Restrict sweep provenance to the geometrically resolved selection.

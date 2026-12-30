@@ -229,6 +229,7 @@ impl Pattern {
         let op = match get(id) {
             Some(ObjectPayload::Extrude(e)) => e.operation,
             Some(ObjectPayload::Revolve(r)) => r.operation,
+            Some(ObjectPayload::Pipe(p)) => p.operation,
             Some(ObjectPayload::Hole(_)) => SolidOperation::Cut,
             Some(ObjectPayload::Rib(_) | ObjectPayload::Boss(_)) => SolidOperation::Add,
             Some(ObjectPayload::Fillet(_) | ObjectPayload::Chamfer(_)) => {

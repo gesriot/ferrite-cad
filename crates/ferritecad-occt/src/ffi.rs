@@ -574,6 +574,20 @@ unsafe extern "C" {
         out_error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_pipe(
+        session: *mut RawSession,
+        plane: *const Plane,
+        section: *const Segment,
+        count: usize,
+        width: usize,
+        runs: *const f64,
+        length: usize,
+        closed: i32,
+        cancel: Option<CancelFn>,
+        context: *mut c_void,
+        out_shape: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_sweep_path(
         session: *mut RawSession,
         planes: *const Plane,
@@ -1743,6 +1757,39 @@ impl Session {
             )
         };
         interpret(status, &error, "building a helix")?;
+        Ok(shape)
+    }
+
+    pub(crate) fn pipe(
+        &mut self,
+        plane: Plane,
+        section: &[Segment],
+        width: usize,
+        runs: &[[f64; 10]],
+        closed: bool,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: lengths count live section records and ten-double run records.
+        // The token and both outputs live through the synchronous call.
+        let status = unsafe {
+            fc_occt_pipe(
+                self.raw,
+                &plane,
+                section.as_ptr(),
+                section.len(),
+                width,
+                runs.as_flattened().as_ptr(),
+                runs.len(),
+                i32::from(closed),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building a Pipe")?;
         Ok(shape)
     }
 

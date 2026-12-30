@@ -706,6 +706,7 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetLoftRuled { .. }
             | ferritecad_document::EditChange::SetHelixHandedness { .. }
             | ferritecad_document::EditChange::SetSweepProfile { .. }
+            | ferritecad_document::EditChange::SetPipe { .. }
             | ferritecad_document::EditChange::SetSweepPath { .. }
             | ferritecad_document::EditChange::SetHelixAxis { .. }
             | ferritecad_document::EditChange::SetOperation { .. }

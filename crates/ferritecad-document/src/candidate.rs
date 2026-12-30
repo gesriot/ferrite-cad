@@ -415,6 +415,7 @@ impl Candidate {
                         | ObjectPayload::Hole(_)
                         | ObjectPayload::Loft(_)
                         | ObjectPayload::Sweep(_)
+                        | ObjectPayload::Pipe(_)
                         | ObjectPayload::Helix(_)
                 )
             {
@@ -588,6 +589,7 @@ impl Candidate {
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)
                         | ObjectPayload::Sweep(_)
+                        | ObjectPayload::Pipe(_)
                         | ObjectPayload::Helix(_)
                 ) {
                     let mut records = self.objects.values().collect::<Vec<_>>();

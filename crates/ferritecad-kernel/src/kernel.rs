@@ -507,6 +507,17 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Translate and revolve a section along a tangent chain.
+    fn pipe(
+        &mut self,
+        _request: &crate::PipeRequest,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(
+            "This kernel cannot build a Pipe",
+        ))
+    }
+
     /// Sweep a section along a planar path.
     fn sweep_path(
         &mut self,
