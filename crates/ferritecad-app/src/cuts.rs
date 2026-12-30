@@ -377,10 +377,7 @@ impl Editor {
             allowed && differs && valid.is_ok(),
             |ui| {
                 if let Err(error) = &valid {
-                    ui.colored_label(
-                        ui.visuals().error_fg_color,
-                        crate::quantity::refusal(&error.to_string(), draft.inputs.units),
-                    );
+                    ui.colored_label(ui.visuals().error_fg_color, draft.inputs.units.error(error));
                 } else if !differs {
                     ui.small("These are the stored numbers and end: there is nothing to apply.");
                 }

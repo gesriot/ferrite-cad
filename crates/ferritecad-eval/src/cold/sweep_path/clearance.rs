@@ -5,6 +5,7 @@
 //! distant overlaps require a crossing or contact of the band boundary.
 use super::{CadError, Edge, G, P, Result, SketchLabels, delta, dot, left, length, unit};
 use crate::regions::cubic;
+use ferritecad_types::{Refusal, Spelling};
 use std::f64::consts::FRAC_PI_8;
 
 #[derive(Clone, Copy)]
@@ -186,11 +187,6 @@ fn touches(a: Side, b: Side, eps: f64, depth: u8) -> bool {
         .any(|h| touches(h, other, eps, depth + 1))
 }
 
-fn dimension(value: f64) -> String {
-    let fixed = format!("{value:.7}");
-    fixed.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
 // For a left turn through theta, the offset n meets the bisector
 // n tan(theta/2) before the joint. A negative cut extends the side.
 // Store both ends of each straight run, including the closed seam.
@@ -218,19 +214,22 @@ fn mitres(
         let names = || (labels.curve(a.label), labels.curve(b.label));
         if !turn.is_finite() || std::f64::consts::PI - turn.abs() <= tol.angular() {
             let (a, b) = names();
-            return Err(CadError::input(format!(
-                "{a} and {b} turn back through 180°, change the path direction"
-            )));
+            return Err(CadError::invalid(
+                Refusal::new(format!("{a} and {b} turn back through "))
+                    .degrees(180.)
+                    .then(", change the path direction"),
+            ));
         }
         if !matches!((&a.geometry, &b.geometry), (G::Line { .. }, G::Line { .. })) {
             if turn.abs() <= tangent {
                 continue;
             }
             let (a, b) = names();
-            return Err(CadError::input(format!(
-                "{a} and {b} meet at a {}° turn, insert a short tangent line or round the joint",
-                dimension(turn.abs().to_degrees())
-            )));
+            return Err(CadError::invalid(
+                Refusal::new(format!("{a} and {b} meet at a "))
+                    .number(turn.abs().to_degrees(), Spelling::ShortDegreeSign)
+                    .then(" turn, insert a short tangent line or round the joint"),
+            ));
         }
         if cuts.is_empty() {
             cuts.resize(path.len(), [0.; 2]);
@@ -256,13 +255,16 @@ pub(super) fn check(
         let mut parts = Vec::new();
         let mut add = |curve| {
             partition(curve, reach, eps, 0, &mut parts).map_err(|r| {
-                CadError::input(format!(
-                    "{} has insufficient bend radius ({r} mm) for offsets {} to {} mm, \
-                     increase the radius or reduce the profile",
-                    labels.curve(e.label),
-                    reach[0],
-                    reach[1]
-                ))
+                CadError::invalid(
+                    Refusal::new(labels.curve(e.label))
+                        .then(" has insufficient bend radius (")
+                        .mm(r)
+                        .then(") for offsets ")
+                        .number(reach[0], Spelling::ImplicitMillimeters)
+                        .then(" to ")
+                        .mm(reach[1])
+                        .then(", increase the radius or reduce the profile"),
+                )
             })
         };
         match &e.geometry {
@@ -273,12 +275,13 @@ pub(super) fn check(
                     let need = ((a + b) * reach[0]).max((a + b) * reach[1]);
                     let have = length(delta(*end, *start));
                     if have <= need + eps {
-                        return Err(CadError::input(format!(
-                            "{} is {} mm long, its corners need more than {} mm",
-                            labels.curve(e.label),
-                            dimension(have),
-                            dimension(need)
-                        )));
+                        return Err(CadError::invalid(
+                            Refusal::new(labels.curve(e.label))
+                                .then(" is ")
+                                .number(have, Spelling::ShortMillimeters)
+                                .then(" long, its corners need more than ")
+                                .number(need, Spelling::ShortMillimeters),
+                        ));
                     }
                 }
                 add(Piece::Line(*start, *end))?;
@@ -349,12 +352,14 @@ pub(super) fn check(
                 i == count - 1 || i == count
             };
             if !adjacent && touches(a, b, eps, 0) {
-                return Err(CadError::input(format!(
-                    "{} and {} overlap within {eps} mm along the swept profile, \
-                     separate the path sections",
-                    labels.curve(path[a.edge].label),
-                    labels.curve(path[b.edge].label)
-                )));
+                return Err(CadError::invalid(
+                    Refusal::new(labels.curve(path[a.edge].label))
+                        .then(" and ")
+                        .then(labels.curve(path[b.edge].label))
+                        .then(" overlap within ")
+                        .mm(eps)
+                        .then(" along the swept profile, separate the path sections"),
+                ));
             }
         }
     }

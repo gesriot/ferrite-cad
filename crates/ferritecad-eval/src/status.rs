@@ -29,6 +29,9 @@ pub struct FailedFeature {
     pub id: ObjectId,
     pub kind: String,
     pub message: String,
+    /// Quantities of the original failure, independent of the v1 JSON text.
+    #[serde(skip)]
+    pub reason: Option<ferritecad_types::Refusal>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SkippedFeature {
@@ -66,8 +69,7 @@ impl RebuildReport {
 /// Carries the complete refusal and retains the original evaluation errors.
 #[derive(Debug)]
 pub struct RebuildRefusal {
-    summary: Option<String>,
-    diagnostic: Option<String>,
+    presentation: Option<refusal::Presentation>,
     pub report: RebuildReport,
     pub errors: BTreeMap<ObjectId, CadError>,
 }

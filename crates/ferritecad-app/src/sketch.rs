@@ -272,7 +272,6 @@ impl Editor {
 /// Only the active tab's form submits a preview.
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
-    pub(crate) wording: crate::quantity::Wording,
     pub(crate) limit: Vec<ferritecad_document::EditChange>,
     pub(crate) off: bool,
     initial_status: Option<String>,
@@ -322,7 +321,7 @@ impl Preview {
             if self.dragging {
                 ui.label("Release to rebuild.");
             } else {
-                self.feedback.draw(ui, &input, &self.wording);
+                self.feedback.draw(ui, &input);
             }
             self.input = Some(input);
         }

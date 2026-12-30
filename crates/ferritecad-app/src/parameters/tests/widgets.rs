@@ -360,6 +360,7 @@ fn values_use_the_tree_sentence_for_skipped_and_geometry_failed_objects_without_
             "not built: depends on stock"
         } else {
             report.failed.push(ferritecad_eval::FailedFeature {
+                reason: None,
                 id: f.feature,
                 kind: "kernel".into(),
                 message: "boolean failed".into(),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 use crate::{EntityReference, Expression, ObjectPayload, SolidOperation};
 use ferritecad_types::{CadError, ObjectId, Point3, Result, Vec3};
+use ferritecad_types::{Refusal, Spelling};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -152,8 +153,9 @@ impl Pattern {
             PatternTransform::Circular { angle, .. }
                 if !(angle.value() > 0. && angle.value() <= std::f64::consts::TAU) =>
             {
-                Err(CadError::input(
-                    "pattern angle must be greater than 0 and at most 360 degrees",
+                Err(CadError::invalid(
+                    Refusal::new("pattern angle must be greater than 0 and at most ")
+                        .number(360., Spelling::Degrees),
                 ))
             }
             _ => Ok(()),
