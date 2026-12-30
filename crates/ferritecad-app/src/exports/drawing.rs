@@ -8,7 +8,7 @@ use crate::{App, AppEvent, SceneItem, dialogs};
 use ferritecad_jobs::drawing::{self, Drawing, Options, Paper, View};
 use ferritecad_types::{CadError, ObjectId};
 use std::time::Duration;
-pub(crate) use tab::Editor;
+pub(crate) use tab::{Editor, SheetView};
 use winit::event_loop::EventLoopProxy;
 
 #[derive(Clone, Debug)]

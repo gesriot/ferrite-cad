@@ -174,6 +174,8 @@ pub(super) fn layout(
             drawing.as_deref_mut(),
         );
         if view.sections.sketch.sheet.active && answers.central == egui::Rect::NOTHING {
+            // The previous model rectangle must not accept picks through the sheet.
+            input.set_region(ferritecad_viewport::PixelRect::new(0, 0, 0, 0));
             return;
         }
         if let Err(reason) = view

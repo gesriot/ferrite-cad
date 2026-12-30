@@ -554,18 +554,8 @@ fn repair_round(click: bool) -> Result<()> {
     Ok(())
 }
 
-// Hold a real owner read ahead of STEP, so Cancel cannot race the file system.
+// Start the real read, then cancel before the next poll can accept its reply.
 fn cancel_read(w: &mut Window, ui: &mut Ui) {
-    let (port, snapshot) = w.sessions.switch_picture().expect("owner");
-    let (send, receive) = std::sync::mpsc::channel();
-    port.inspect(
-        snapshot.version(),
-        move |_, _| {
-            let _ = receive.recv_timeout(Duration::from_secs(5));
-            Ok(())
-        },
-        |_| {},
-    );
     let step = &mut w.creates.sketch.step;
     step.chosen(file("canonical/02-flat-assembly.step"));
     step.inspect(&w.sessions, &ui.ctx);
@@ -581,7 +571,6 @@ fn cancel_read(w: &mut Window, ui: &mut Ui) {
     assert!(!token.is_cancelled());
     ui.press(w, "Cancel", true);
     assert!(token.is_cancelled());
-    send.send(()).expect("release owner");
     assert!(!w.creates.sketch.step.active());
 }
 

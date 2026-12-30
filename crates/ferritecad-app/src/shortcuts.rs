@@ -52,6 +52,18 @@ impl Stroke<'_> {
             };
             return enabled.then_some(Shortcut::Document(command));
         }
+        // egui-winit suppresses text for a primary-modifier chord. Only
+        // this exact modifier may look through a focused value field.
+        let primary = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        if self.modifiers == primary
+            && let Some(digit @ '1'..='7') = symbol(self.logical, self.physical)
+        {
+            return named_view(&Key::Character(digit.to_string().into())).map(Shortcut::Look);
+        }
         self.plain(sketch)
     }
 

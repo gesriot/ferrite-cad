@@ -7,7 +7,7 @@ use ferritecad_document::{
 };
 use ferritecad_eval::RebuildResult;
 use ferritecad_kernel::{
-    GeometryKernel, Measurement, OperationContext, SubShapeKind, ThreadCylinder,
+    FacePlane, GeometryKernel, Measurement, OperationContext, SubShapeKind, ThreadCylinder,
 };
 use ferritecad_types::{ObjectId, Point3, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,6 +34,7 @@ pub(super) enum Callout {
 #[derive(Debug)]
 pub(super) struct Support {
     pub points: Vec<World>,
+    plane: Option<FacePlane>,
     pub length: Option<f64>,
     pub center: Option<World>,
     pub axis: Option<World>,
@@ -43,32 +44,100 @@ pub(super) struct Support {
     pub full: bool,
 }
 
+fn dot(a: World, b: World) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: World, b: World) -> World {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn length(v: World) -> f64 {
+    dot(v, v).sqrt()
+}
+fn delta(a: World, b: World) -> World {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+
+fn depth(view: View, [x, y, z]: World) -> f64 {
+    match view {
+        View::Front => -y,
+        View::Right => x,
+        View::Top => z,
+        View::Isometric => (x - y + z) / 3_f64.sqrt(),
+    }
+}
+
 impl Support {
+    fn line(&self) -> Option<(World, World)> {
+        if let Some(axis) = self.axis {
+            return Some((self.center?, axis));
+        }
+        if !self.straight {
+            return None;
+        }
+        let v = delta(self.points[1], self.points[0]);
+        let d = length(v);
+        (d > 1e-9).then(|| (self.points[0], v.map(|x| x / d)))
+    }
+
+    fn edge_on(&self, view: View) -> Option<(World, World)> {
+        let (point, normal) = if let Some(plane) = self.plane {
+            let n = plane.normal();
+            (xyz(plane.point()), [n.x, n.y, n.z])
+        } else if self.full && self.length.is_some() {
+            (self.center?, self.axis?)
+        } else {
+            return None;
+        };
+        (depth(view, normal).abs() < 1e-8).then_some((point, normal))
+    }
+
+    pub fn separation(
+        &self,
+        other: &Self,
+        view: View,
+        same_body: bool,
+        end_on: bool,
+    ) -> Option<f64> {
+        match (self.edge_on(view), other.edge_on(view)) {
+            (Some((a, n)), Some((b, m))) => {
+                let d = delta(b, a);
+                if length(cross(n, m)) > 1e-8 {
+                    return None;
+                }
+                // A pair of rims must belong to one axis. Parallel rims
+                // of unrelated holes must never specify a thickness.
+                if self.plane.is_none()
+                    && other.plane.is_none()
+                    && (!same_body || length(cross(d, n)) > 1e-7)
+                {
+                    return None;
+                }
+                Some(dot(d, n).abs())
+            }
+            (Some((a, n)), None) | (None, Some((a, n))) => {
+                let line = if self.edge_on(view).is_some() {
+                    other
+                } else {
+                    self
+                };
+                let (b, v) = line.line()?;
+                (dot(n, v).abs() < 1e-8).then(|| dot(delta(a, b), n).abs())
+            }
+            (None, None) => {
+                let (angle, distance) = self.relation(other)?;
+                (end_on || angle <= 1e-8).then_some(distance)
+            }
+        }
+    }
+
     /// Acute angle and perpendicular separation of the two infinite
     /// supports, in model space. Circle seams never contribute a direction.
     pub fn relation(&self, other: &Self) -> Option<(f64, f64)> {
-        let dot = |a: World, b: World| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        let cross = |a: World, b: World| {
-            [
-                a[1] * b[2] - a[2] * b[1],
-                a[2] * b[0] - a[0] * b[2],
-                a[0] * b[1] - a[1] * b[0],
-            ]
-        };
-        let length = |v: World| dot(v, v).sqrt();
-        let delta = |a: World, b: World| std::array::from_fn(|i| a[i] - b[i]);
-        let line = |s: &Self| {
-            if let Some(axis) = s.axis {
-                return Some((s.center?, axis));
-            }
-            if !s.straight {
-                return None;
-            }
-            let v = delta(s.points[1], s.points[0]);
-            let d = length(v);
-            (d > 1e-9).then(|| (s.points[0], v.map(|x| x / d)))
-        };
-        let ((a, u), (b, v)) = (line(self)?, line(other)?);
+        let ((a, u), (b, v)) = (self.line()?, other.line()?);
         let n = cross(u, v);
         let sin = length(n);
         let d = delta(b, a);
@@ -82,6 +151,7 @@ impl Support {
 
     fn wall(wall: ThreadCylinder, callout: Option<Callout>) -> Self {
         Self {
+            plane: None,
             points: vec![
                 wall.origin,
                 std::array::from_fn(|i| wall.origin[i] + wall.axis[i] * wall.length),
@@ -156,6 +226,8 @@ impl Model {
             return Ok(());
         };
         self.results.insert(body, result);
+        let mut planes = BTreeMap::new();
+        let mut edges = BTreeMap::new();
         for (handle, name) in &named.entities {
             context.check_cancelled()?;
             if handle.kind() == SubShapeKind::Vertex || named.resolve(*name).ok() != Some(*handle) {
@@ -180,6 +252,9 @@ impl Model {
             };
             let support = if kind == EntityKind::Face {
                 let Ok(wall) = kernel.thread_cylinder(*handle) else {
+                    if let Ok(plane) = kernel.support_plane(&[*handle], context) {
+                        planes.insert(*handle, (target, plane, Vec::new()));
+                    }
                     continue;
                 };
                 let source = objects
@@ -207,9 +282,10 @@ impl Model {
                 });
                 Support::wall(wall, callout)
             } else {
+                edges.insert(*handle, target);
                 let analytic = kernel.analytic_edge(*handle).ok();
                 let circle = analytic.and_then(|e| e.circle);
-                let straight = analytic.is_some() && circle.is_none();
+                let straight = analytic.is_some_and(|e| e.circle.is_none() && e.ellipse.is_none());
                 let points = if let Some(edge) = analytic.filter(|_| straight) {
                     vec![
                         xyz(kernel.vertex_point(edge.ends[0])?),
@@ -228,6 +304,7 @@ impl Model {
                     continue;
                 };
                 Support {
+                    plane: None,
                     points,
                     length: Some(length),
                     radius,
@@ -239,6 +316,46 @@ impl Model {
                 }
             };
             self.members.insert(target, support);
+        }
+        // Only the hit area comes from the boundary. The support itself
+        // is the kernel plane of this exact named face.
+        for (edge, faces) in &named.topology.adjacent_faces {
+            if edge.kind() != SubShapeKind::Edge || !faces.iter().any(|f| planes.contains_key(f)) {
+                continue;
+            }
+            context.check_cancelled()?;
+            let sampled;
+            let points = if let Some(s) = edges.get(edge).and_then(|t| self.members.get(t)) {
+                &s.points
+            } else if let Ok(path) = kernel.edge_polyline(*edge, 0.01) {
+                sampled = path.into_iter().map(xyz).collect();
+                &sampled
+            } else {
+                continue;
+            };
+            for face in faces {
+                if let Some((_, _, boundary)) = planes.get_mut(face) {
+                    boundary.extend_from_slice(points);
+                }
+            }
+        }
+        for (target, plane, points) in planes.into_values() {
+            if points.len() >= 2 {
+                self.members.insert(
+                    target,
+                    Support {
+                        points,
+                        plane: Some(plane),
+                        length: None,
+                        center: None,
+                        axis: None,
+                        radius: None,
+                        callout: None,
+                        straight: false,
+                        full: false,
+                    },
+                );
+            }
         }
         Ok(())
     }
@@ -279,6 +396,7 @@ pub struct Pick {
     pub radius: Option<f64>,
     pub callout: bool,
     pub straight: bool,
+    pub(super) plane_direction: Option<[f64; 2]>,
 }
 
 impl Support {
@@ -288,7 +406,14 @@ impl Support {
         view: View,
         place: impl Fn([f64; 2]) -> [f64; 2],
         scale: f64,
-    ) -> Pick {
+    ) -> Option<Pick> {
+        let plane_direction = self.edge_on(view).map(|(_, n)| {
+            let [x, y] = project(view, n);
+            [y, x] // paper Y points down
+        });
+        if self.plane.is_some() && plane_direction.is_none() {
+            return None;
+        }
         let center = self.center.map(|c| place(project(view, c)));
         let radius = self.radius.filter(|_| {
             self.axis.is_some_and(|a| {
@@ -296,7 +421,16 @@ impl Support {
                 x.hypot(y) < 1e-7
             })
         });
-        let path = if let (Some([x, y]), Some(r), None) = (center, radius, self.length) {
+        let path = if let (Some(_), Some([x, y])) = (self.plane, plane_direction) {
+            let along = |p: &[f64; 2]| p[0] * x + p[1] * y;
+            let points = self.points.iter().map(|&p| place(project(view, p)));
+            vec![
+                points
+                    .clone()
+                    .min_by(|a, b| along(a).total_cmp(&along(b)))?,
+                points.max_by(|a, b| along(a).total_cmp(&along(b)))?,
+            ]
+        } else if let (Some([x, y]), Some(r), None) = (center, radius, self.length) {
             (0..=96)
                 .map(|i| {
                     let a = std::f64::consts::TAU * f64::from(i) / 96.;
@@ -309,24 +443,20 @@ impl Support {
                 .map(|&p| place(project(view, p)))
                 .collect()
         };
-        Pick {
+        Some(Pick {
+            plane_direction,
             target,
             view,
             depth: self
                 .points
                 .iter()
-                .map(|&[x, y, z]| match view {
-                    View::Front => -y,
-                    View::Right => x,
-                    View::Top => z,
-                    View::Isometric => (x - y + z) / 3_f64.sqrt(),
-                })
+                .map(|&p| depth(view, p))
                 .fold(f64::NEG_INFINITY, f64::max),
             path,
             center,
             radius: radius.map(|r| r * scale),
             callout: self.callout.is_some(),
             straight: self.straight,
-        }
+        })
     }
 }

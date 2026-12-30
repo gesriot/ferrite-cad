@@ -21,6 +21,7 @@ struct Lesson {
     clicks: usize,
     keys: usize,
     expect_refusal: bool,
+    defer_sheet: bool,
     save: bool,
     export: bool,
 }
@@ -71,6 +72,7 @@ impl Lesson {
             clicks: 0,
             keys: 0,
             expect_refusal: false,
+            defer_sheet: false,
             save: false,
             export: false,
         })
@@ -180,7 +182,9 @@ impl Lesson {
             ferritecad_ui::StlChoice::Save => self.export = true,
             _ => {}
         }
-        if let Some(request) = w.creates.sketch.take_model_request() {
+        if !self.defer_sheet
+            && let Some(request) = w.creates.sketch.take_model_request()
+        {
             if std::mem::take(&mut self.expect_refusal) {
                 assert!(!sketch_mode::tests::window::apply(w, request));
             } else {
@@ -651,4 +655,42 @@ fn drilling_away_from_a_face_offers_a_single_click_back_into_the_part() {
     l.click(l.rect("Apply"));
     l.settle();
     assert!(!l.frame.window.creates.sketch.holes.active());
+}
+
+#[test]
+fn slow_step_names_the_file_and_cancel_drops_the_pending_reply() {
+    let Some(mut l) = Lesson::new() else { return };
+    l.settle();
+    l.click(l.rect("Plate"));
+    l.settle();
+    let w = &mut l.frame.window;
+    let version = w.sessions.export_source().expect("plate").version();
+    let (token, reply) = w.creates.sketch.step.hold_file_read(version);
+    l.settle();
+    l.rect("Reading STEP…");
+    assert!(!l.visible().iter().any(|(s, _)| s.contains("permission")));
+    l.frame
+        .window
+        .creates
+        .sketch
+        .step
+        .advance_read(Duration::from_secs(2));
+    l.settle();
+    assert!(l.visible().iter().any(|(s, _)| s.contains("flange.step")));
+    assert!(l.visible().iter().any(|(s, _)| s.contains("permission")));
+    l.capture("waiting-for-step");
+    l.settle();
+    l.click(l.rect("Cancel"));
+    assert!(token.is_cancelled());
+    assert!(!reply());
+    assert!(!l.frame.window.creates.sketch.step.active());
+    assert_eq!(
+        l.frame
+            .window
+            .sessions
+            .export_source()
+            .expect("unchanged")
+            .version(),
+        version
+    );
 }

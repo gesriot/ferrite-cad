@@ -194,3 +194,128 @@ fn fifty_dimensions_use_document_units_and_true_angles() -> Result<()> {
     assert!(start.elapsed().as_secs_f64() < 1.);
     Ok(())
 }
+
+#[test]
+fn distance_uses_named_rim_planes_faces_and_axes_in_model_units() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let mut doc = Document::create(dir.path().join("bores.fcad"))?;
+    let plate = plate(&mut doc)?;
+    for x in [10., 35.] {
+        let tool = circular_tool(&doc, plate.body, [x, 15.], 3., EndCondition::ThroughAll)?;
+        doc.write_changes(&tool.changes)?;
+    }
+    // A transverse cylinder presents its axis as a point in Front.
+    let plane = ferritecad_types::ObjectId::new();
+    let sketch = ferritecad_types::ObjectId::new();
+    let pin = ferritecad_types::ObjectId::new();
+    doc.write_changes(&[
+        EditChange::AddDatumPlane {
+            object: plane,
+            name: None,
+            plane: DatumPlane::Fixed {
+                placement: ferritecad_types::Transform::from_rotation(
+                    ferritecad_types::Vec3::X,
+                    std::f64::consts::FRAC_PI_2,
+                )?,
+            },
+        },
+        EditChange::AddSketch {
+            object: sketch,
+            name: None,
+            sketch: ferritecad_fixtures::datum_planes::circle(plane, [20., 18.], 2.)?,
+        },
+        EditChange::AddBody {
+            object: pin,
+            name: None,
+            feature_object: ferritecad_types::ObjectId::new(),
+            feature_name: None,
+            feature: ferritecad_fixtures::result_sets::extrusion(
+                sketch,
+                SolidOperation::NewBody,
+                8.,
+            )?,
+        },
+    ])?;
+    let sheet = read(&doc)?;
+    let front = || {
+        sheet
+            .picks
+            .values()
+            .filter(|p| p.view == View::Front && p.target.body == plate.body)
+    };
+    let mut rims: Vec<_> = front()
+        .filter(|p| p.target.name.kind == EntityKind::Edge && p.center.is_some())
+        .collect();
+    rims.sort_by(|a, b| a.center.partial_cmp(&b.center).expect("finite"));
+    assert_eq!(rims.len(), 4);
+    let distance = |a, b| {
+        sheet
+            .measure(&SheetDimension {
+                view: View::Front,
+                kind: DimensionKind::Distance,
+                targets: vec![a, b],
+                at: [30., 30.],
+                automatic: false,
+                style: Default::default(),
+            })
+            .and_then(|d| d.value)
+    };
+    let check = |a, b, mm: f64| {
+        for (l, r) in [(a, b), (b, a)] {
+            let value = distance(l, r).expect("compatible supports");
+            assert!((value - mm).abs() < 1e-7, "{value} != {mm}");
+        }
+    };
+    let axis = sheet
+        .picks
+        .values()
+        .find(|p| {
+            p.view == View::Front
+                && p.target.body == pin
+                && p.target.name.kind == EntityKind::Face
+                && p.radius.is_some()
+        })
+        .expect("pin axis");
+    check(rims[0].target, axis.target, 8.);
+    check(rims[0].target, rims[1].target, 10.);
+    assert!(sheet.can_distance(Some(rims[0]), rims[1]));
+    assert!(!sheet.can_distance(Some(rims[0]), rims[3]));
+    assert_eq!(
+        distance(rims[0].target, rims[3].target),
+        None,
+        "different bores"
+    );
+    assert_eq!(distance(rims[0].target, rims[2].target), None, "same level");
+    let mut walls: Vec<_> = front().filter(|p| p.callout).collect();
+    walls.sort_by(|a, b| a.center.partial_cmp(&b.center).expect("finite"));
+    check(walls[0].target, walls[1].target, 25.);
+    assert_eq!(
+        distance(rims[0].target, walls[0].target),
+        None,
+        "piercing axis"
+    );
+    let planes = || {
+        front()
+            .filter(|p| p.target.name.kind == EntityKind::Face && !p.callout && !p.path.is_empty())
+    };
+    let sides = |i: usize| {
+        let mut sides: Vec<_> = planes()
+            .filter(|p| (p.path[0][i] - p.path.last().expect("end")[i]).abs() < 1e-7)
+            .collect();
+        sides.sort_by(|a, b| a.path[0][i].total_cmp(&b.path[0][i]));
+        assert_eq!(sides.len(), 2);
+        [sides[0].target, sides[1].target]
+    };
+    let [left, right] = sides(0);
+    let [top, bottom] = sides(1);
+    check(left, right, 60.);
+    check(top, bottom, 10.);
+    check(top, rims[1].target, 10.);
+    check(left, walls[0].target, 10.);
+    assert_eq!(distance(left, top), None);
+    assert_eq!(distance(left, rims[1].target), None);
+    Ok(())
+}

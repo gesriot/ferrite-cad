@@ -267,3 +267,194 @@ fn drawing_workshop_places_a_section_moves_linked_views_and_edits_a_tolerance() 
         lesson.capture("drawing-note");
     }
 }
+
+fn plate_sheet() -> Option<Lesson> {
+    let mut l = Lesson::new()?;
+    l.settle();
+    l.click(l.rect("Plate"));
+    l.settle();
+    l.frame
+        .window
+        .creates
+        .sketch
+        .sheet
+        .create(Options::default());
+    l.sheet_ready();
+    Some(l)
+}
+
+#[test]
+fn sheet_owns_the_busy_frame_and_the_second_click() {
+    let Some(mut l) = plate_sheet() else { return };
+    for label in ["Save sheet", "Auto"] {
+        let button = l.rect(label);
+        l.defer_sheet = true;
+        l.click(button);
+        let w = &mut l.frame.window;
+        let req = w.creates.sketch.take_model_request().expect("sheet edit");
+        let (tx, rx) = mpsc::channel();
+        let address = w
+            .sessions
+            .apply(req.expected, req.changes, move |_, reply| {
+                tx.send(reply).expect("reply");
+            })
+            .expect("start worker");
+        // Paint before delivering the reply, even on a very fast machine.
+        l.defer_sheet = false;
+        w.creates.sketch.sheet.paper = None;
+        l.settle();
+        l.rect("Auto");
+        let w = &mut l.frame.window;
+        assert!(w.creates.sketch.sheet.active);
+        let at = w
+            .creates
+            .sketch
+            .sheet
+            .paper
+            .expect("old sheet painted")
+            .center();
+        // Even a pointer event the UI leaves unclaimed has no model behind it.
+        for event in [
+            ViewportEvent::PointerMoved { x: at.x, y: at.y },
+            ViewportEvent::PointerPressed(PointerButton::Primary),
+            ViewportEvent::PointerReleased(PointerButton::Primary),
+        ] {
+            w.input.handle(event, false);
+        }
+        assert_eq!(w.input.take_pick(), None, "sheet click reached the model");
+        assert!(w.input.region().is_empty());
+        if label == "Auto" {
+            l.capture("sheet-applying");
+        }
+        l.click(button);
+        let w = &mut l.frame.window;
+        assert!(!w.creates.sketch.active());
+        assert!(w.creates.sketch.take_model_request().is_none());
+        let reply = rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("edit reply");
+        let sessions::Edited::Show(path) = w.sessions.finish_apply(address, reply) else {
+            panic!("sheet edit failed: {}", w.sessions.status);
+        };
+        w.show_staged(address, path);
+        l.sheet_ready();
+    }
+    assert_eq!(l.plan().dimensions.len(), 3);
+    l.undo_sheet();
+    assert!(l.plan().dimensions.is_empty());
+    l.click(l.rect("Redo"));
+    l.sheet_ready();
+    assert_eq!(l.plan().dimensions.len(), 3);
+    l.undo_sheet();
+    l.undo_sheet();
+    l.rect("Save sheet");
+    l.click(l.rect("Redo"));
+    l.sheet_ready();
+    assert!(l.plan().dimensions.is_empty());
+    l.click(l.rect("3D model"));
+    l.settle();
+    assert!(!l.frame.window.input.region().is_empty());
+}
+
+#[test]
+fn sheet_survives_a_worker_refusal_and_a_document_switch() {
+    let Some(mut l) = plate_sheet() else { return };
+    l.click(l.rect("Save sheet"));
+    l.sheet_ready();
+    let mut invalid = l.plan().clone();
+    invalid.title = "x".repeat(121);
+    let w = &mut l.frame.window;
+    let version = w.sessions.export_source().expect("sheet").version();
+    let (tx, rx) = mpsc::channel();
+    let address = w
+        .sessions
+        .apply(
+            version,
+            vec![EditChange::SetDrawing(Box::new(invalid))],
+            move |_, result| {
+                tx.send(result).expect("reply");
+            },
+        )
+        .expect("worker");
+    l.settle();
+    let w = &mut l.frame.window;
+    assert_eq!(
+        w.sessions.finish_apply(
+            address,
+            rx.recv_timeout(Duration::from_secs(30)).expect("reply")
+        ),
+        sessions::Edited::Failed
+    );
+    l.sheet_ready();
+    assert_ne!(l.plan().title.len(), 121);
+    let w = &mut l.frame.window;
+    let first = w.sessions.tab();
+    let other = l.files.path().join("another.fcad");
+    crate::sessions::tests::tabs::plate(&other, 12.);
+    w.open(&other);
+    assert!(!w.creates.sketch.sheet.active);
+    w.switch(first);
+    l.sheet_ready();
+    assert_eq!(
+        l.frame
+            .window
+            .sessions
+            .export_source()
+            .expect("same version")
+            .version(),
+        version
+    );
+}
+
+#[test]
+fn sheet_front_measures_a_flange_and_skips_an_incompatible_second_pick() {
+    let Some(mut l) = Lesson::new() else { return };
+    let w = &mut l.frame.window;
+    let flange = ferritecad_jobs::AnnularExtrusion::new([0., 0.], 40., 15., 10.).expect("flange");
+    let (scene, session) = sessions::create_for_view(
+        w.private.path(),
+        ferritecad_jobs::NewDocument::AnnularExtrude(flange),
+        &OperationContext::default(),
+    )
+    .expect("ring");
+    let path = session.current().path().to_owned();
+    l.frame.snapshot = install(w, &path, scene, sessions::Bind::Open(Box::new(session)));
+    l.settle();
+    l.frame.window.creates.sketch.sheet.create(Options {
+        views: [View::Front, View::Top].into(),
+        ..Default::default()
+    });
+    l.sheet_ready();
+    l.click(l.rect("Save sheet"));
+    l.sheet_ready();
+    let front = l
+        .plan()
+        .views
+        .iter()
+        .find(|v| v.view == View::Front)
+        .expect("front");
+    let [x, y] = front.center;
+    let scale = front.scale;
+    l.click(l.rect("Distance"));
+    l.mark(x - 30. * scale, y - 5. * scale);
+    l.mark(x, y);
+    l.settle();
+    assert!(
+        !l.visible()
+            .iter()
+            .any(|(s, _)| s.starts_with("Click to place"))
+    );
+    l.mark(x - 30. * scale, y + 5. * scale);
+    l.mark(x - 52. * scale, y);
+    l.sheet_ready();
+    assert_eq!(l.plan().dimensions.len(), 1);
+    assert_eq!(l.plan().dimensions[0].kind, DimensionKind::Distance);
+    assert!(
+        l.plan().dimensions[0]
+            .targets
+            .iter()
+            .all(|t| t.name.kind == ferritecad_document::EntityKind::Edge)
+    );
+    l.rect("10");
+    l.capture("flange-thickness");
+}

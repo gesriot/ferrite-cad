@@ -368,10 +368,9 @@ impl Sheet {
                 )
             };
             for (&target, s) in &model.members {
-                picks.insert(
-                    (v.view, target),
-                    s.pick(target, v.view, place, location.scale),
-                );
+                if let Some(pick) = s.pick(target, v.view, place, location.scale) {
+                    picks.insert((v.view, target), pick);
+                }
             }
         }
         let mut sheet = Self {
@@ -460,6 +459,57 @@ impl Sheet {
             _ => 4,
         };
         number(display_value(v, self.length), places)
+    }
+
+    /// Both hover and placement resolve the same named pair. A first
+    /// pick must have at least one measurable partner in this view.
+    pub fn can_distance(&self, first: Option<&Pick>, candidate: &Pick) -> bool {
+        if let Some(p) = first {
+            self.distance(p, candidate).is_some()
+        } else {
+            self.picks
+                .values()
+                .any(|q| self.distance(candidate, q).is_some())
+        }
+    }
+
+    fn distance(&self, p: &Pick, q: &Pick) -> Option<(P, P, P, f64)> {
+        if p.view != q.view || p.target == q.target {
+            return None;
+        }
+        let support = |p: &Pick| {
+            let at = p.path[0];
+            if let Some(direction) = p.plane_direction {
+                Some((p.center.unwrap_or(at), Some(direction)))
+            } else if p.radius.is_some() {
+                Some((p.center?, None))
+            } else if p.straight || p.target.name.kind == EntityKind::Face {
+                Some((at, Some(unit(sub(*p.path.last()?, at))?)))
+            } else {
+                None
+            }
+        };
+        let ((l, u), (r, v)) = (support(p)?, support(q)?);
+        if let (Some(u), Some(v)) = (u, v)
+            && dot(perp(u), v).abs() > 1e-8
+        {
+            return None;
+        }
+        let dir = if let Some(line) = u.or(v) {
+            perp(line)
+        } else {
+            unit(sub(r, l))?
+        };
+        if dot(dir, sub(r, l)).abs() <= 1e-8 {
+            return None;
+        }
+        let value = self.model.members.get(&p.target)?.separation(
+            self.model.members.get(&q.target)?,
+            p.view,
+            p.target.body == q.target.body,
+            u.is_none() || v.is_none(),
+        )?;
+        (value.is_finite() && value > 1e-8).then_some((l, r, dir, value))
     }
 
     pub fn measure(&self, d: &SheetDimension) -> Option<Annotation> {
@@ -570,39 +620,9 @@ impl Sheet {
                         angle
                     }
                     Kind::Distance => {
-                        let support = |p: &Pick| {
-                            if p.straight {
-                                Some((p.path[0], Some(ray(p)?)))
-                            } else {
-                                Some((
-                                    p.center?,
-                                    if p.radius.is_some() {
-                                        None
-                                    } else {
-                                        Some(ray(p)?)
-                                    },
-                                ))
-                            }
-                        };
-                        let ((l, u), (r, v)) = (support(p)?, support(q)?);
-                        if let (Some(u), Some(v)) = (u, v)
-                            && dot(perp(u), v).abs() > 1e-8
-                        {
-                            return None;
-                        }
-                        let dir = if let Some(u) = u.or(v) {
-                            perp(u)
-                        } else {
-                            unit(sub(r, l))?
-                        };
+                        let (l, r, dir, value) = self.distance(p, q)?;
                         a.linear(l, r, dir);
-                        let (angle, distance) = s.relation(self.model.members.get(&other)?)?;
-                        // An axis normal to the paper appears as a point.
-                        // Its true distance to a straight edge is well defined.
-                        if angle > 1e-8 && u.is_some() && v.is_some() {
-                            return None;
-                        }
-                        distance
+                        value
                     }
                     Kind::OffsetX | Kind::OffsetY => {
                         let i = usize::from(kind == Kind::OffsetY);

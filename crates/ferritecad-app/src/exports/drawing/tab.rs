@@ -36,7 +36,7 @@ pub(crate) struct Editor {
     pub(crate) can_edit: bool,
     pub(crate) pending: Option<EditRequest>,
     pub(super) export: Option<(Arc<Page>, usize, &'static str, DocumentVersion)>,
-    creating: Option<Options>,
+    initial: Option<Options>,
     pub(super) auto_size: bool,
     pub(super) auto_scale: bool,
     dialog: Option<Dialog>,
@@ -55,6 +55,14 @@ pub(crate) struct Editor {
     title: String,
     #[cfg(test)]
     pub(crate) paper: Option<Rect>,
+}
+
+pub(crate) struct SheetView {
+    active: bool,
+    initial: Option<Options>,
+    auto_size: bool,
+    auto_scale: bool,
+    zoom: usize,
 }
 
 struct Ready {
@@ -85,7 +93,7 @@ impl Editor {
     pub(crate) fn create(&mut self, options: Options) {
         self.clear();
         self.active = true;
-        self.creating = Some(options);
+        self.initial = Some(options);
         self.auto_size = true;
         self.auto_scale = true;
     }
@@ -97,18 +105,40 @@ impl Editor {
         self.can_edit = can_edit;
     }
 
+    /// Keep only the view choice. A hidden tab needs neither a texture
+    /// nor a running composition worker.
+    pub(crate) fn park(&mut self) -> SheetView {
+        let view = SheetView {
+            active: self.active,
+            initial: self.initial.take(),
+            auto_size: self.auto_size,
+            auto_scale: self.auto_scale,
+            zoom: self.zoom,
+        };
+        self.clear();
+        view
+    }
+
+    pub(crate) fn restore(&mut self, view: SheetView) {
+        self.active = view.active;
+        self.initial = view.initial;
+        self.auto_size = view.auto_size;
+        self.auto_scale = view.auto_scale;
+        self.zoom = view.zoom;
+    }
+
     pub(crate) fn tabs(&mut self, ui: &mut Ui, source: Option<&Source>, idle: bool) -> bool {
-        if source.is_none_or(|s| s.drawing.is_none()) && self.creating.is_none() {
-            self.active = false;
+        let Some(source) = source else {
+            self.clear();
             return false;
-        }
-        if !idle {
-            self.active = false
+        };
+        if source.drawing.is_none() && !self.active {
+            return false;
         }
         ui.horizontal(|ui| {
             if ui.selectable_label(!self.active, "3D model").clicked() {
                 self.active = false;
-                self.creating = None;
+                self.initial = None;
                 self.dialog = None;
                 self.placement = None;
                 self.proposal = None;
@@ -226,7 +256,8 @@ impl Editor {
         self.drag = None;
         self.message.clear();
         let context = OperationContext::default();
-        let options = self.creating.clone().unwrap_or_default();
+        // Undo of the first save restores the original unsaved layout.
+        let options = self.initial.clone().unwrap_or_default();
         let proposal = self
             .proposal
             .take()
@@ -265,12 +296,12 @@ impl Editor {
         });
     }
 
-    pub(crate) fn show(&mut self, ui: &mut Ui, source: &Source, can_export: bool) {
-        if self.version != Some(source.version)
-            || self.ready.is_none()
+    pub(crate) fn show(&mut self, ui: &mut Ui, source: &Source, can_export: bool, busy: bool) {
+        let updating = busy
+            || self.version != Some(source.version)
             || self.work.is_some()
-            || self.pending.is_some()
-        {
+            || self.pending.is_some();
+        if self.ready.is_none() {
             ui.centered_and_justified(|ui| {
                 if self.message.is_empty() {
                     ui.label("Building drawing…");
@@ -280,12 +311,9 @@ impl Editor {
             });
             return;
         }
-        let mut ready = self.ready.take().expect("current sheet");
-        let editable = self.can_edit && source.refusal.is_none();
-        if self.creating.is_some() && source.drawing.is_some() {
-            self.creating = None;
-        }
-        let creating = self.creating.is_some();
+        let mut ready = self.ready.take().expect("last composed sheet");
+        let editable = !updating && self.can_edit && source.refusal.is_none();
+        let creating = source.drawing.is_none();
         let mut change = None;
         let mut plan = ready.sheet.plan.clone();
         let missing = ready
@@ -331,7 +359,8 @@ impl Editor {
                 let delete = ui
                     .add_enabled(self.selected.is_some(), egui::Button::new("Delete"))
                     .clicked();
-                if let Some(i) = self.selected
+                if enabled
+                    && let Some(i) = self.selected
                     && (delete
                         || (!ui.ctx().egui_wants_keyboard_input()
                             && ui.input(|i| {
@@ -347,7 +376,10 @@ impl Editor {
             ui.separator();
             for (name, extension) in [("PDF…", "pdf"), ("SVG…", "svg")] {
                 if ui
-                    .add_enabled(!creating && can_export, egui::Button::new(name))
+                    .add_enabled(
+                        !updating && !creating && can_export,
+                        egui::Button::new(name),
+                    )
                     .clicked()
                 {
                     self.export = Some((
@@ -359,8 +391,11 @@ impl Editor {
                 }
             }
         });
-        if enabled && change.is_none() {
-            change = self.tools(ui, &mut plan);
+        if !creating {
+            let tool = ui
+                .add_enabled_ui(enabled && change.is_none(), |ui| self.tools(ui, &mut plan))
+                .inner;
+            change = change.or(tool);
         }
         ui.horizontal_wrapped(|ui| {
             ui.label("Title");
@@ -398,7 +433,11 @@ impl Editor {
             if changed > 0 {
                 ui.colored_label(ui.visuals().hyperlink_color, format!("{changed} changed"));
             }
-            if let Some(error) = source.refusal.as_ref() {
+            if busy {
+                ui.label("Applying the change…");
+            } else if updating {
+                ui.label("Building drawing…");
+            } else if let Some(error) = source.refusal.as_ref() {
                 ui.label(error);
             } else if !self.message.is_empty() {
                 ui.colored_label(ui.visuals().error_fg_color, &self.message);
@@ -415,6 +454,7 @@ impl Editor {
                         }
                         Some(Kind::Hole) => "Pick a bore or a threaded wall.",
                         Some(Kind::Radius | Kind::Diameter) => "Pick a circular edge.",
+                        Some(Kind::Distance) => "Pick an edge, an edge-on face or an axis.",
                         Some(_) => "Pick an edge or axis.",
                         None => "Drag a view or label. Double-click a dimension to edit it.",
                     }
@@ -559,7 +599,9 @@ impl Editor {
         };
         if hit.clicked() {
             self.selected = index(pos);
-            if hit.double_clicked()
+            // egui can count Auto followed by two quick label clicks as
+            // three clicks, even though the first was outside the paper.
+            if (hit.double_clicked() || hit.triple_clicked())
                 && let Some(i) = self.selected
             {
                 self.message.clear();
@@ -728,6 +770,7 @@ impl Canvas {
     ) -> Option<(Reference, &'a Pick)> {
         let mut best = 7.;
         let mut depth = f64::NEG_INFINITY;
+        let mut priority = 0;
         let mut found = None;
         for (&key, p) in &sheet.picks {
             if picked.first().is_some_and(|s| s.0 != key.0 || *s == key) {
@@ -737,7 +780,7 @@ impl Canvas {
                 Kind::Hole => p.callout,
                 Kind::Radius | Kind::Diameter => p.radius.is_some(),
                 Kind::Angle => p.straight,
-                Kind::Distance => p.straight || p.center.is_some(),
+                Kind::Distance => true,
                 _ => p.target.name.kind == ferritecad_document::EntityKind::Edge,
             };
             if !allowed {
@@ -758,13 +801,44 @@ impl Canvas {
                 let u = ((pos - a).dot(v) / v.length_sq()).clamp(0., 1.);
                 distance = distance.min(pos.distance(a + v * u));
             }
-            if distance < best - 1e-4 || ((distance - best).abs() <= 1e-4 && p.depth > depth) {
+            // At equal depth prefer the circular rim over its cap, and a
+            // planar face over a coincident straight edge at just one depth.
+            let rank = if kind != Kind::Distance {
+                0
+            } else if p.target.name.kind == ferritecad_document::EntityKind::Edge
+                && p.center.is_some()
+            {
+                2
+            } else {
+                u8::from(!p.straight)
+            };
+            if distance < best - 1e-4
+                || ((distance - best).abs() <= 1e-4
+                    && (p.depth > depth + 1e-7
+                        || ((p.depth - depth).abs() <= 1e-7 && rank > priority)))
+            {
+                priority = rank;
                 found = Some((key, p));
                 best = distance;
                 depth = p.depth;
             }
         }
-        found
+        // Test the nearest visible support, never a hidden substitute
+        // behind an incompatible rim or axis.
+        found.filter(|(_, pick)| match kind {
+            Kind::Distance => sheet.can_distance(picked.first().map(|key| &sheet.picks[key]), pick),
+            Kind::Angle if !picked.is_empty() => sheet
+                .measure(&SheetDimension {
+                    kind,
+                    view: pick.view,
+                    targets: vec![picked[0].1, pick.target],
+                    at: self.point(pos),
+                    automatic: false,
+                    style: Default::default(),
+                })
+                .is_some(),
+            _ => true,
+        })
     }
     fn highlight(&self, ui: &Ui, p: &Pick, color: Color32) {
         ui.painter().add(Shape::line(

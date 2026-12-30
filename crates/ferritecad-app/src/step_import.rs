@@ -97,8 +97,25 @@ impl Form {
             return;
         }
         if let Some(job) = &self.job {
-            ui.label("Reading STEP…");
-            ui.add(egui::ProgressBar::new(job.fraction()).animate(true));
+            let progress = job.fraction();
+            if matches!(self.operation, Operation::Import | Operation::Replace(_))
+                && job.started.elapsed() >= std::time::Duration::from_secs(2)
+            {
+                let name = std::path::Path::new(&self.file)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&self.file);
+                if progress == 0. {
+                    ui.label(format!("Waiting to read {name}…"))
+                        .on_hover_text(&self.file);
+                    ui.label("Check for a system prompt asking for permission to access the file or folder.");
+                } else {
+                    ui.label(format!("Processing STEP geometry from {name}…"));
+                }
+            } else {
+                ui.label("Reading STEP…");
+            }
+            ui.add(egui::ProgressBar::new(progress).animate(true));
             return;
         }
         let importing = matches!(self.operation, Operation::Import);

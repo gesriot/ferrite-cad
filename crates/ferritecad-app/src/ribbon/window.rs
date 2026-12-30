@@ -321,14 +321,34 @@ fn views() -> &'static [Group<Command>] {
                     "Iso",
                     Iso,
                     "Look along the isometric direction.",
-                    "7 / Home",
+                    "7 / Home / Primary+7",
                 ),
-                Command::new("Front", Front, "Look at the front of the model.", "1"),
-                Command::new("Back", Back, "Look at the back of the model.", "2"),
-                Command::new("Left", Left, "Look at the model from the left.", "3"),
-                Command::new("Right", Right, "Look at the model from the right.", "4"),
-                Command::new("Top", Top, "Look down on the model.", "5"),
-                Command::new("Bottom", Bottom, "Look up at the model.", "6"),
+                Command::new(
+                    "Front",
+                    Front,
+                    "Look at the front of the model.",
+                    "1 / Primary+1",
+                ),
+                Command::new(
+                    "Back",
+                    Back,
+                    "Look at the back of the model.",
+                    "2 / Primary+2",
+                ),
+                Command::new(
+                    "Left",
+                    Left,
+                    "Look at the model from the left.",
+                    "3 / Primary+3",
+                ),
+                Command::new(
+                    "Right",
+                    Right,
+                    "Look at the model from the right.",
+                    "4 / Primary+4",
+                ),
+                Command::new("Top", Top, "Look down on the model.", "5 / Primary+5"),
+                Command::new("Bottom", Bottom, "Look up at the model.", "6 / Primary+6"),
             ],
         ),
         Group(
@@ -633,11 +653,17 @@ pub(crate) fn top<'a>(
         keys::dismiss(ui.ctx());
     }
     choose_dxf(ui.ctx(), a, chosen);
-    if view.sections.sketch.sheet.tabs(
-        ui,
-        view.scene.edit_source,
-        !view.sections.sketch.active() && !view.sections.creating,
-    ) {
+    let model_form = view.sections.sketch.active();
+    if model_form {
+        view.sections.sketch.sheet.active = false;
+    }
+    if view.sections.form.is_none()
+        && view.sections.sketch.sheet.tabs(
+            ui,
+            view.scene.edit_source,
+            !model_form && !view.sections.creating,
+        )
+    {
         keys::dismiss(ui.ctx());
         return None;
     }
