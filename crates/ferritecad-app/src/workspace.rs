@@ -502,12 +502,12 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         navigation,
         |row| {
             if !view.sections.creating {
-                view.sections.sketch.chains = Default::default();
                 view.sections.sketch.sweeps.choose_sketch(row.0);
                 view.sections.sketch.combine.choose(row.0);
                 view.sections.sketch.placement.row(row.0);
                 view.sections.sketch.split.row(row.0);
                 view.sections.sketch.planes.row(row.0);
+                view.sections.sketch.chains = Default::default();
             }
         },
         |key| {

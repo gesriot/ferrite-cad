@@ -162,7 +162,10 @@ impl Chains {
                             _ => false,
                         }
                 }) {
-                    add("Same hole or pocket",topo.faces(seed,Group::Detail,|f|matches!(scene.faces.of(f,snapshot),[n] if n.producer==name.producer)));
+                    let faces = topo.faces(seed, Group::Detail, |f| {
+                        matches!(scene.faces.of(f, snapshot), [n] if n.producer == name.producer)
+                    });
+                    add("Same hole or pocket", faces);
                 }
             }
             _ => {}
@@ -220,6 +223,10 @@ impl crate::sketch::Editor {
     ) -> bool {
         let form = self.picker().is_some();
         if self.active() && !form {
+            // The first click can supply the input that opens an edge list.
+            // Keep the gesture across that transition, without expanding yet.
+            self.chains.last =
+                (!context && matches!(mark, Marked::Edge(_))).then(|| (Instant::now(), mark, at));
             return false;
         }
         let snapshot = scene.prepared.snapshot();
@@ -411,6 +418,65 @@ impl Picker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn double_click_across_opening_fillet_expands_the_rim_and_clear_removes_it() {
+        use crate::fillets::tests::{click, frame, painted, session_apply::fixture};
+        use crate::sessions::tests::add_fillet::form_picking::live_scene;
+        if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+            return;
+        }
+        let Some(mut gpu) = crate::feature_input::tests::renderer() else {
+            return;
+        };
+        let (_root, path, source) = fixture(4);
+        let scene = live_scene(&mut gpu, &path);
+        let snapshot = scene.prepared.snapshot();
+        let topo = topology::Topology::new(snapshot, 0);
+        let edge = (0..snapshot.edge_count())
+            .filter_map(|i| snapshot.edge_of(0, i))
+            .find(|&e| topo.edges(e, FacePickId::NOTHING, Group::Tangent).len() == 8)
+            .expect("rounded rim");
+        let hit = (Marked::Edge(edge), FacePickId::NOTHING);
+        let point = egui::pos2(300., 200.);
+        let seed = Kind::Edge.reference(
+            Kind::Edge
+                .unique(scene.edges.of(edge, snapshot))
+                .expect("name"),
+        );
+        let mut editor = crate::sketch::Editor::default();
+        assert!(!editor.group_click(&scene, hit, point, false, false));
+        assert!(editor.fillets.begin_selected(
+            &path,
+            &source,
+            source.fillet_bodies[0].body,
+            Some(seed)
+        ));
+        editor
+            .picker()
+            .expect("form")
+            .bind(&scene, Some(source.version));
+        editor.chains.last.as_mut().expect("first click").0 = Instant::now();
+        assert!(editor.group_click(&scene, hit, point, false, false));
+        let ctx = egui::Context::default();
+        frame(&ctx, &mut editor.fillets, false);
+        assert!(painted(
+            &frame(&ctx, &mut editor.fillets, false),
+            "8 selected"
+        ));
+        for count in ["7 selected", "8 selected"] {
+            editor
+                .picker()
+                .expect("form")
+                .click(&scene, Some(source.version), hit.0);
+            assert!(painted(&frame(&ctx, &mut editor.fillets, false), count));
+        }
+        click(&ctx, &mut editor.fillets, "Clear");
+        assert!(painted(
+            &frame(&ctx, &mut editor.fillets, false),
+            "0 selected"
+        ));
+    }
+
     #[test]
     fn only_a_second_nearby_click_on_the_same_edge_expands() {
         let mark = Marked::Edge(ferritecad_viewport::EdgePickId::NOTHING);
