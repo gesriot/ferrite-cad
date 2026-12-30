@@ -58,6 +58,7 @@ mod quantity;
 mod references;
 mod sketch_conflicts;
 mod split;
+mod start_page;
 mod step_import;
 use numeric::{
     can_add_chamfer, can_add_cut, can_add_fillet, can_apply_chamfer_distance, can_apply_cut,
@@ -1209,6 +1210,7 @@ fn can_create(
 /// again per frame.
 #[derive(Debug)]
 struct Sections<'a> {
+    recent: &'a [last_tabs::recent::Entry],
     dialog_failure: Option<&'a str>,
     path_entry: Option<&'a mut dialogs::Entry>,
     sketch: &'a mut sketch::Editor,
@@ -2619,6 +2621,7 @@ struct App {
     recoveries: recoveries::Recoveries,
     /// §30R: the last window's saved files offered at start, and their Reopen.
     restores: restores::Restores,
+    recent: last_tabs::recent::Recent,
     /// §30N: the name typed for the next checkpoint in the shown tab, kept between
     /// frames and cleared when a checkpoint made under it is accepted.
     checkpoint_name: String,
@@ -2791,6 +2794,7 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Saved { generation, result } => {
                 if let Some(report) = self.sessions.finish_save(generation, *result) {
                     if report.published {
+                        self.recent.remember(self.sessions.logical_path());
                         self.refresh_title();
                     }
                     match report.continuation {
@@ -2983,6 +2987,9 @@ impl ApplicationHandler<AppEvent> for App {
                     // removes its private files.
                     (None, _) => (*result).map(|_| ()),
                 };
+                if awaited && outcome.is_ok() {
+                    self.recent.remember(self.sessions.logical_path());
+                }
                 // §30R: a Reopen's reading is told its own answer only.
                 let shown =
                     awaited.then(|| outcome.as_ref().map(|_| ()).map_err(ToString::to_string));
@@ -3392,6 +3399,7 @@ impl ApplicationHandler<AppEvent> for App {
                     &feedback,
                     activity,
                     Sections {
+                        recent: &self.recent.entries,
                         model,
                         model_available,
                         model_confirmation: self.model_confirmation.as_ref(),
@@ -3526,6 +3534,21 @@ impl ApplicationHandler<AppEvent> for App {
                         // and opening one while this application held an
                         // acquired surface texture would keep that texture for
                         // as long as the user browsed.
+                        if let Some(path) = chosen.recent.take() {
+                            match self.recent.choose(path) {
+                                Ok(path) => self.open_chosen(path),
+                                Err(message) => {
+                                    self.sessions.status = message;
+                                    self.input.request_redraw();
+                                }
+                            }
+                        }
+                        if let Some(example) = chosen.example
+                            && !self.sessions.has_session()
+                            && self.can_leave_tab()
+                        {
+                            self.create_new(example.content());
+                        }
                         if chosen.open {
                             self.ask_for_a_document();
                         }
@@ -3836,6 +3859,7 @@ impl App {
             sessions: sessions::Sessions::default(),
             tabs: tabs::Tabs::new(recorder),
             recoveries,
+            recent: last_tabs::recent::Recent::new(restores.folder().cloned()),
             restores,
             checkpoint_name: String::new(),
             checkpoint_naming: None,

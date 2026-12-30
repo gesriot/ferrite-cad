@@ -24,6 +24,8 @@
 //! absolute paths are stored. A path is only ever handed to Open: nothing here
 //! runs, fetches, imports or migrates anything.
 
+pub(crate) mod recent;
+
 use std::fmt;
 use std::fs::File;
 use std::io::{Read as _, Write as _};
@@ -137,7 +139,7 @@ impl std::error::Error for LastTabsError {
 
 type Outcome<T> = std::result::Result<T, LastTabsError>;
 
-fn newer_layout(bytes: &[u8]) -> bool {
+fn newer_setting(bytes: &[u8]) -> bool {
     let Some(version) = bytes.strip_prefix(b"v") else {
         return false;
     };
@@ -203,20 +205,24 @@ impl Folder {
     }
 
     pub(crate) fn publish_layout(&self, bytes: &[u8]) -> Outcome<()> {
+        self.publish_setting("window-layout", bytes)
+    }
+
+    fn publish_setting(&self, name: &str, bytes: &[u8]) -> Outcome<()> {
         self.make_folder()?;
-        // Even oversized garbage can be repaired. Inspect just the version
-        // before replacing a regular file, preserving future formats.
+        let path = self.root.join(name);
+        // Repair damaged settings, but never replace a future format.
         if self
-            .read_file(self.root.join("window-layout"), Some(HEADER_LIMIT as u64))?
-            .is_some_and(|old| newer_layout(&old))
+            .read_file(path.clone(), Some(HEADER_LIMIT as u64))?
+            .is_some_and(|old| newer_setting(&old))
         {
-            return Err(LastTabsError::Foreign("newer window layout".to_owned()));
+            return Err(LastTabsError::Foreign(format!("newer {name}")));
         }
         let partial = self
             .root
-            .join(format!(".window-layout.{}.partial", ObjectId::new()));
-        replace_with_new(&partial, &self.root.join("window-layout"), bytes)?;
-        sync_folder(&self.root).map_err(|e| LastTabsError::io("syncing window layout", e))
+            .join(format!(".{name}.{}.partial", ObjectId::new()));
+        replace_with_new(&partial, &path, bytes)?;
+        sync_folder(&self.root).map_err(|e| LastTabsError::io(format!("syncing {name}"), e))
     }
 
     fn read_file(&self, path: PathBuf, prefix: Option<u64>) -> Outcome<Option<Vec<u8>>> {

@@ -155,7 +155,15 @@ pub(in crate::sessions::tests::tabs) fn frame(
         0
     };
     let (form, sketch) = w.creates.forms();
+    let recent = w
+        .sessions
+        .logical_path()
+        .map(|path| crate::last_tabs::recent::Entry {
+            path: path.with_file_name("other.fcad"),
+            used_ms: 0,
+        });
     let sections = Sections {
+        recent: recent.as_slice(),
         path_entry: None,
         dialog_failure: (content.loud || content.outcomes).then_some(token.as_str()),
         sketch,
@@ -485,6 +493,67 @@ fn the_same_layout_at_two_pixels_per_point_is_the_same_rectangle_twice_as_large(
     assert_eq!(near.take_hover(), Hover::At(30.0, 20.0));
     assert_eq!(sharp.take_hover(), Hover::At(60.0, 40.0));
     assert_eq!(near.camera().aspect(), sharp.camera().aspect());
+}
+
+#[test]
+fn start_page_buttons_reach_their_commands_at_988_points() {
+    use crate::start_page::Example;
+
+    let screen = (988., 768.);
+    let ctx = egui::Context::default();
+    let mut w = Window::new(Drawn::Mock, None);
+    for label in [
+        "New",
+        "Open",
+        "Plate",
+        "Washer",
+        "Angle bracket",
+        "Import STEP…",
+    ] {
+        let laid = settle(&mut w, &ctx, screen, 1., QUIET);
+        let buttons = texts(&laid.out, label);
+        assert_eq!(buttons.len(), 1, "{label}");
+        let at = buttons[0].center();
+        let mut clicked = false;
+        for down in [None, Some(true), Some(false)] {
+            let press = frame(&mut w, &ctx, screen, 1., pointer(at, down), QUIET);
+            let chosen = press.answers.chosen;
+            clicked |= match label {
+                "New" => chosen.new_document,
+                "Open" => chosen.open,
+                "Plate" => chosen.example == Some(Example::Plate),
+                "Washer" => chosen.example == Some(Example::Washer),
+                "Angle bracket" => chosen.example == Some(Example::Angle),
+                _ => w.creates.sketch.step.active(),
+            };
+        }
+        assert!(clicked, "{label}");
+    }
+}
+
+#[test]
+fn the_file_menu_opens_a_recent_path_with_a_document_on_screen() {
+    let ctx = egui::Context::default();
+    let mut w = Window::new(Drawn::Mock, None);
+    let (_root, paths) = open_plates(&mut w, &[12.0]);
+    let screen = (988., 768.);
+    let mut click = |label| {
+        let laid = settle(&mut w, &ctx, screen, 1., QUIET);
+        let buttons = texts(&laid.out, label);
+        assert_eq!(buttons.len(), 1, "{label}");
+        let at = buttons[0].center();
+        let mut answer = None;
+        for down in [None, Some(true), Some(false)] {
+            let frame = frame(&mut w, &ctx, screen, 1., pointer(at, down), QUIET);
+            answer = answer.or(frame.answers.chosen.recent);
+        }
+        answer
+    };
+    assert_eq!(click("File"), None);
+    assert_eq!(
+        click("other.fcad"),
+        Some(paths[0].with_file_name("other.fcad"))
+    );
 }
 
 #[test]
