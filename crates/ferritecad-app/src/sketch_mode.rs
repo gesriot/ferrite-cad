@@ -12,6 +12,7 @@ mod issues;
 mod mirror;
 mod offset;
 mod paint;
+mod patterns;
 mod point_line;
 mod prediction;
 mod projections;
@@ -61,6 +62,7 @@ pub(crate) struct Editor {
     hide_icons: bool,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
     profiles: profiles::Fields,
+    patterns: patterns::Fields,
     rectangle_fields: Option<[String; 2]>,
     value_field: Option<(StableEntityId, f64, String)>,
     status: String,
@@ -458,6 +460,14 @@ impl Editor {
         ui.horizontal_wrapped(|ui| {
             ui.label(&draft.name);
             ui.add_enabled_ui(panel_enabled, |ui| {
+                if ui
+                    .selectable_label(self.patterns.open, "Patterns")
+                    .on_hover_text("Repeat points and curves or create a bolt circle.")
+                    .clicked()
+                {
+                    draft.tool = Tool::Select;
+                    self.patterns.open = !self.patterns.open;
+                }
                 for tool in [Tool::Slot, Tool::Polygon] {
                     ui.selectable_value(&mut draft.tool, tool, tool.label());
                 }
@@ -518,6 +528,9 @@ impl Editor {
                     ui.selectable_value(&mut draft.tool, tool, tool.label());
                 }
             });
+            if draft.tool != Tool::Select {
+                self.patterns.open = false;
+            }
             if draft.tool != previous_tool {
                 self.links.interrupt();
                 self.hovered = None;
@@ -576,6 +589,10 @@ impl Editor {
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);
                 draft.pending.is_some()
+            } else if draft.tool == Tool::Select && self.patterns.open {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                self.patterns.panel(ui, draft)
             } else if draft.tool == Tool::Mirror {
                 self.rectangle_fields = None;
                 self.value_field = None;

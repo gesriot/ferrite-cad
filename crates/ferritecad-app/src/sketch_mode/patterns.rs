@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MIT
+//! The pattern owns its instances. Only the original strokes can be selected.
+use super::{Draft, Selection};
+use ferritecad_document::{
+    Point2, Sketch, SketchConstraint, SketchConstraintRule as Rule, SketchPattern,
+};
+use ferritecad_types::{Result, StableEntityId, Unit};
+
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
+enum Layout {
+    #[default]
+    Bolts,
+    Circular,
+    Rectangular,
+}
+
+#[derive(Debug)]
+pub(super) struct Fields {
+    pub open: bool,
+    kind: Layout,
+    x: String,
+    y: String,
+    diameter: String,
+    columns: String,
+    rows: String,
+    dx: String,
+    dy: String,
+    step: String,
+    count: String,
+}
+
+impl Default for Fields {
+    fn default() -> Self {
+        Self {
+            open: false,
+            kind: Layout::Bolts,
+            x: "0".into(),
+            y: "0".into(),
+            diameter: "44 mm".into(),
+            columns: "4".into(),
+            rows: "3".into(),
+            dx: "10 mm".into(),
+            dy: "10 mm".into(),
+            step: String::new(),
+            count: "6".into(),
+        }
+    }
+}
+
+fn sources(draft: &Draft) -> Vec<StableEntityId> {
+    let mut ids = Vec::new();
+    for selected in &draft.state.selected {
+        let id = match selected {
+            Selection::Point(p) => p.curve,
+            Selection::Curve(id) => *id,
+            Selection::Constraint(_) => continue,
+        };
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+impl Fields {
+    fn read(&self, draft: &Draft) -> Result<SketchPattern> {
+        let length = |s: &str| draft.inputs.value(s, draft.inputs.length(), None);
+        let count = |s: &str| draft.inputs.value(s, Unit::Unitless, None);
+        let center = || {
+            Point2::new(
+                crate::quantity::number(&self.x, draft.inputs.length())?,
+                crate::quantity::number(&self.y, draft.inputs.length())?,
+            )
+        };
+        Ok(match self.kind {
+            Layout::Rectangular => SketchPattern::Rectangular {
+                sources: sources(draft),
+                columns: count(&self.columns)?,
+                rows: count(&self.rows)?,
+                x_step: length(&self.dx)?,
+                y_step: length(&self.dy)?,
+            },
+            Layout::Circular => SketchPattern::Circular {
+                sources: sources(draft),
+                center: center()?,
+                count: count(&self.count)?,
+                step: if self.step.trim().is_empty() {
+                    None
+                } else {
+                    Some(draft.inputs.value(&self.step, draft.inputs.angle(), None)?)
+                },
+            },
+            Layout::Bolts => SketchPattern::BoltCircle {
+                center: center()?,
+                diameter: length(&self.diameter)?,
+                count: count(&self.count)?,
+            },
+        })
+    }
+
+    pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.kind, Layout::Bolts, "Bolt circle");
+            ui.selectable_value(&mut self.kind, Layout::Circular, "Circular");
+            ui.selectable_value(&mut self.kind, Layout::Rectangular, "Rectangular");
+        });
+        if self.kind != Layout::Bolts {
+            ui.small(format!(
+                "Shift-click points or curves · {} selected",
+                sources(draft).len()
+            ));
+        }
+        let pair = |ui: &mut egui::Ui, a: &str, x: &mut String, b: &str, y: &mut String| {
+            ui.horizontal_wrapped(|ui| {
+                for (name, text) in [(a, x), (b, y)] {
+                    ui.label(name);
+                    ui.add(egui::TextEdit::singleline(text).desired_width(65.));
+                }
+            });
+        };
+        let unit = draft.inputs.length();
+        if self.kind == Layout::Rectangular {
+            pair(ui, "Columns", &mut self.columns, "Rows", &mut self.rows);
+            pair(
+                ui,
+                &format!("X ({unit})"),
+                &mut self.dx,
+                &format!("Y ({unit})"),
+                &mut self.dy,
+            );
+        } else {
+            pair(
+                ui,
+                &format!("Center X ({unit})"),
+                &mut self.x,
+                "Y",
+                &mut self.y,
+            );
+            if self.kind == Layout::Bolts {
+                pair(
+                    ui,
+                    &format!("Diameter ({unit})"),
+                    &mut self.diameter,
+                    "Count",
+                    &mut self.count,
+                );
+            } else {
+                pair(
+                    ui,
+                    &format!("Step ({})", draft.inputs.angle()),
+                    &mut self.step,
+                    "Count",
+                    &mut self.count,
+                );
+                ui.small("Leave step empty for a full turn.");
+            }
+        }
+        let rule = self.read(draft).and_then(|p| {
+            p.validate()?;
+            Ok(p)
+        });
+        if let Err(e) = &rule {
+            ui.small(e.to_string());
+        }
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(rule.is_ok(), egui::Button::new("Add pattern"))
+                .clicked()
+                && let Ok(pattern) = rule
+            {
+                let mut next = draft.state.clone();
+                next.constraints.push(SketchConstraint {
+                    id: StableEntityId::new(),
+                    rule: Rule::Pattern { pattern },
+                });
+                next.selected.clear();
+                match Sketch::pattern_copies(&next.curves, &next.constraints) {
+                    Ok(_) => self.open = !draft.accept(next, false),
+                    Err(e) => draft.message = e.to_string(),
+                }
+            }
+            if ui.button("Close").clicked() {
+                self.open = false;
+            }
+        });
+        let mut remove = None;
+        for c in &draft.state.constraints {
+            if let Rule::Pattern { pattern } = &c.rule {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(pattern.label())
+                        .on_hover_text("Change dimensions in Parameters.");
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(c.id);
+                    }
+                });
+            }
+        }
+        if let Some(id) = remove {
+            let mut next = draft.state.clone();
+            next.constraints.retain(|c| c.id != id);
+            next.selected.clear();
+            draft.accept(next, false);
+            self.open = false;
+        }
+        self.open
+    }
+}

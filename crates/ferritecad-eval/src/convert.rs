@@ -178,6 +178,8 @@ fn evaluation_of(
     plane: SketchPlane,
     report: Option<SketchSolveReport>,
 ) -> Result<SketchEvaluation> {
+    let expanded = evaluated.expanded()?;
+    let evaluated = &expanded;
     let mut segments = Vec::new();
     let presentation = SketchPresentation::of(id, plane, evaluated)?;
     for (curve, shown) in evaluated.curves.iter().zip(presentation.curves()) {

@@ -60,6 +60,15 @@ impl Sketch {
             .iter()
             .filter(|c| !c.construction && matches!(c.geometry, SketchGeometry::Point { .. }))
             .map(|c| c.id)
+            .chain(
+                Self::pattern_copies(&self.curves, &self.constraints)
+                    .into_iter()
+                    .flatten()
+                    .filter(|c| {
+                        !c.construction && matches!(c.geometry, SketchGeometry::Point { .. })
+                    })
+                    .map(|c| c.id),
+            )
     }
 }
 

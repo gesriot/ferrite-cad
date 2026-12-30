@@ -347,6 +347,27 @@ fn change_json(change: &EditChange) -> Value {
         }
         EditChange::AddConstraint { sketch, constraint } => {
             let mut rule = serde_json::to_value(&constraint.rule).expect("fixture rule");
+            if let Some(pattern) = rule.get_mut("pattern") {
+                if let Some(center) = pattern.get_mut("center") {
+                    geometry_units(center, "mm");
+                }
+                for key in [
+                    "count", "columns", "rows", "diameter", "x_step", "y_step", "step",
+                ] {
+                    if let Some(e) = pattern.get_mut(key) {
+                        let value = e["value"].as_f64().expect("pattern value");
+                        *e = if e["source"].as_str().expect("expression source")
+                            != value.to_string()
+                        {
+                            json!({"expression": e["source"]})
+                        } else if matches!(key, "count" | "columns" | "rows") {
+                            json!(value)
+                        } else {
+                            json!({"value":value, "unit": if key=="step" {"rad"} else {"mm"}})
+                        };
+                    }
+                }
+            }
             let formula = matches!(
                 constraint.rule,
                 ferritecad_document::SketchConstraintRule::PointLineDistance { .. }
