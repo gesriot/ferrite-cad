@@ -372,6 +372,20 @@ unsafe extern "C" {
         null_shape: *mut i32,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_rib(
+        session: *mut RawSession,
+        target: u64,
+        plane: *const Plane,
+        lines: *const Segment,
+        count: usize,
+        negative: f64,
+        positive: f64,
+        draft: f64,
+        cancel: Option<CancelFn>,
+        context: *mut c_void,
+        shape: *mut u64,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_split(
         session: *mut RawSession,
         target: u64,
@@ -1212,6 +1226,36 @@ impl Session {
         Ok((count, volume, valid != 0, free != 0, null != 0))
     }
 
+    pub(crate) fn rib(
+        &mut self,
+        target: u64,
+        plane: &Plane,
+        lines: &[Segment],
+        request: &ferritecad_kernel::RibRequest,
+        cancel: &CancelToken,
+    ) -> Result<u64> {
+        let mut shape = 0;
+        let mut error = RawError::empty();
+        // SAFETY: all arrays and the cancellation token outlive the synchronous call.
+        let status = unsafe {
+            fc_occt_rib(
+                self.raw,
+                target,
+                plane,
+                lines.as_ptr(),
+                lines.len(),
+                request.offsets[0],
+                request.offsets[1],
+                request.draft,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut shape,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "building a rib")?;
+        Ok(shape)
+    }
     pub(crate) fn split(
         &mut self,
         target: u64,

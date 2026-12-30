@@ -276,6 +276,7 @@ fn describe(
         ObjectPayload::DeleteFaces(d) => face_count(d.faces.len()),
         ObjectPayload::MoveFaces(d) => motion_detail(d, meta),
         ObjectPayload::Draft(d) => draft_detail(d, meta),
+        ObjectPayload::Rib(h) => rib_detail(h, meta),
         ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
         ObjectPayload::Pattern(p) => {
             use ferritecad_document::PatternTransform as T;
@@ -544,5 +545,19 @@ pub(super) fn hole_detail(
         measure(&h.diameter, length),
         h.sketch,
         if h.reversed { ", reversed" } else { "" }
+    )
+}
+
+pub(super) fn rib_detail(
+    h: &ferritecad_document::Rib,
+    meta: &ferritecad_document::DocumentMeta,
+) -> String {
+    let units = ferritecad_document::SketchUnits::from(meta);
+    format!(
+        "sketch {}, thickness {}, {:?}, draft {}",
+        h.sketch,
+        units.length(h.thickness.value()),
+        h.side,
+        units.angle(h.draft.value())
     )
 }

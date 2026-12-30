@@ -374,6 +374,7 @@ fn report(
             ObjectPayload::Draft(d) => {
                 line.push_str(&crate::render::draft_detail(d, document.meta()));
             }
+            ObjectPayload::Rib(h) => line.push_str(&crate::render::rib_detail(h, document.meta())),
             ObjectPayload::Hole(h) => {
                 line.push_str(&crate::render::hole_detail(h, &objects, document.meta()))
             }

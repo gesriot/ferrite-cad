@@ -215,6 +215,9 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetHoleHead { object, head } => {
             json!({"kind":"set_hole_head","object":object,"head":hole_dimensions(json!(head))})
         }
+        EditChange::SetRib { object, side } => {
+            json!({"kind":"set_rib","object":object,"side":side})
+        }
         EditChange::SetHoleDirection { object, reversed } => {
             json!({"kind":"set_hole_direction","object":object,"reversed":reversed})
         }
@@ -531,6 +534,14 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
         F::Chamfer { edges, distance_mm } => {
             json!({"kind":"chamfer", "edges":references_json(edges),
             "distance":{"value":distance_mm.value(),"unit":"mm"}})
+        }
+        F::Rib {
+            sketch,
+            thickness,
+            draft,
+            side,
+        } => {
+            json!({"kind":"rib","sketch":sketch,"thickness":{"expression":thickness.source},"draft":{"expression":draft.source},"side":side})
         }
         F::Hole {
             sketch,

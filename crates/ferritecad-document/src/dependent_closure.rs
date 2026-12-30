@@ -142,6 +142,7 @@ impl ObjectPayload {
             Self::Body(_)
             | ObjectPayload::Parameter(_)
             | ObjectPayload::Combine(_)
+            | ObjectPayload::Rib(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::Revolve(_)
             | ObjectPayload::Loft(_)

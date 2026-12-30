@@ -85,7 +85,8 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 21] = [
+const NOTHING: [&str; 22] = [
+    "",
     "",
     "",
     "",
@@ -108,15 +109,15 @@ const NOTHING: [&str; 21] = [
     SOLID,
     "",
 ];
-const BODY: [&str; 21] = [
-    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "", "", "",
-    "", "", "", "", "", "",
+const BODY: [&str; 22] = [
+    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "", "", "", "",
+    "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 21] = [
-    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID, SOLID,
-    SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
+const EMPTY: [&str; 22] = [
+    "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID, SOLID,
+    SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
 ];
-const LABELS: [&str; 21] = [
+const LABELS: [&str; 22] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -125,6 +126,7 @@ const LABELS: [&str; 21] = [
     "Loft…",
     "Sweep…",
     "Helix…",
+    "Rib…",
     "Hole…",
     "Fillet…",
     "Chamfer…",
@@ -195,10 +197,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 21],
+            [EDITING; 22],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 21]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 21]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 22]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 22]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -341,7 +343,7 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 21]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 22]) {
     let tools: Vec<_> = GROUPS.iter().flat_map(|g| g.iter().copied()).collect();
     assert_eq!(tools.iter().map(|t| t.label()).collect::<Vec<_>>(), LABELS);
     for (tool, reason) in tools.into_iter().zip(expected) {
@@ -355,13 +357,14 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 21]) {
     }
 }
 
-const VISIBLE: [&str; 16] = [
+const VISIBLE: [&str; 17] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
     "Extrude…",
     "Revolve…",
     "Profiles",
+    "Rib…",
     "Hole…",
     "Fillet…",
     "Chamfer…",
@@ -374,7 +377,7 @@ const VISIBLE: [&str; 16] = [
     "Parameters…",
 ];
 
-fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 16] {
+fn rectangles(w: &mut Window, ui: &mut Ui) -> [egui::Rect; 17] {
     let labels = text(&ui.settle(w));
     for name in VISIBLE {
         assert_eq!(

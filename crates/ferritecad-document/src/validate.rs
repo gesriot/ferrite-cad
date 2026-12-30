@@ -459,6 +459,23 @@ fn check_semantic_references(
             edges,
             report,
         ),
+        ObjectPayload::Rib(h) => {
+            require(
+                h.sketch,
+                DependencyRole::Profile,
+                ObjectKind::Sketch,
+                "rib",
+                report,
+            );
+            check_sweep_predecessor(
+                object,
+                crate::SolidOperation::Add,
+                Some(h.previous),
+                by_id,
+                edges,
+                report,
+            );
+        }
         ObjectPayload::Hole(h) => {
             require(
                 h.sketch,
@@ -790,6 +807,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Helix(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
+            | ObjectPayload::Rib(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::MoveBody(_)
             | ObjectPayload::StepBody(_)
@@ -864,6 +882,7 @@ fn check_feature_history(objects: &[crate::document::ObjectRecord], report: &mut
             | ObjectPayload::Helix(_)
             | ObjectPayload::Fillet(_)
             | ObjectPayload::Chamfer(_)
+            | ObjectPayload::Rib(_)
             | ObjectPayload::Hole(_)
             | ObjectPayload::MoveBody(_)
             | ObjectPayload::StepBody(_)

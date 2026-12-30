@@ -129,6 +129,7 @@ pub enum NamingOperation {
     DeleteFaces,
     /// An offset along the material normal of each selected face.
     MoveFaces,
+    Rib,
     /// Tapered faces about a neutral plane.
     Draft,
     /// A solid through ordered sketch sections.
@@ -165,6 +166,7 @@ impl NamingOperation {
             Self::Split => 16,
             Self::DeleteFaces => 17,
             Self::MoveFaces => 18,
+            Self::Rib => 19,
         }
     }
 
@@ -190,6 +192,7 @@ impl NamingOperation {
             Self::Split,
             Self::DeleteFaces,
             Self::MoveFaces,
+            Self::Rib,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

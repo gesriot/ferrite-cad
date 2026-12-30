@@ -1258,6 +1258,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Split) => "split",
             Some(NamingOperation::Move) => "move",
             Some(NamingOperation::KeepSolids) => "KeepSolids",
+            Some(NamingOperation::Rib) => "Rib",
             Some(NamingOperation::Hole) => "hole",
             Some(NamingOperation::Pattern) => "pattern",
             Some(NamingOperation::Shell) => "Shell",
@@ -1564,6 +1565,37 @@ impl GeometryKernel for OcctKernel {
                 Err(error)
             }
         }
+    }
+
+    fn rib(
+        &mut self,
+        request: &ferritecad_kernel::RibRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target)?;
+        let plane = plane_of(&request.plane);
+        let segments = request
+            .lines
+            .iter()
+            .map(|s| segment_of(&s.geometry))
+            .collect::<Vec<_>>();
+        let raw = self
+            .session
+            .rib(target, &plane, &segments, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_curves.insert(shape, request.lines.clone());
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Rib);
+        context.progress().report(1.);
+        Ok(OperationResult {
+            shape,
+            removed_volume: 0.,
+        })
     }
 
     fn split(

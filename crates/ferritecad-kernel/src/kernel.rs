@@ -178,6 +178,17 @@ pub trait GeometryKernel {
         )))
     }
 
+    fn rib(
+        &mut self,
+        request: &crate::RibRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel does not build ribs",
+        ))
+    }
+
     /// Tight bounds of the shape projected on a model-space unit direction.
     fn projected_bounds(
         &mut self,

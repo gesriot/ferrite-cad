@@ -313,3 +313,24 @@ assert not invalid.exists()
 mode = "SOLVER" if os.environ.get("FCAD_EXPECT_SOLVER") == "1" else "NO_SOLVER"
 print("SWEEP_ENDS_" + mode + " face, offset, vertex and up to next")
 ```
+
+## Rib between existing walls
+
+On a section plane through the walls, sketch one straight line or an
+open chain of lines. Mark auxiliary curves as construction. Select the
+sketch in Model, choose **Rib…**, select the target body if needed, then
+set the total thickness. **Both sides** centres the rib. **Positive** and
+**Negative** put all material on one side of the sketch. Draft widens
+the web towards the foot. The preview shows the span between walls.
+Shorten a line spanning multiple enclosed gaps to identify a single span.
+
+In an edit request, use the following feature in `add_feature`.
+
+```json
+{"kind":"rib","sketch":"<sketch UUID>","side":"both",
+ "thickness":{"value":3,"unit":"mm"},"draft":{"value":2,"unit":"deg"}}
+```
+
+Use `set_rib` with `object` and `side` (`both`, `positive` or `negative`).
+The dimension slots are `rib_thickness` and `rib_draft`. See the
+[section and contact rules](decisions/0054-ribs-and-bosses.md).

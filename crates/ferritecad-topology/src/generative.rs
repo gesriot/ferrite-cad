@@ -179,6 +179,7 @@ impl ModelNaming {
         for object in objects.values() {
             let pair;
             let sections: &[ObjectId] = match &object.payload {
+                ObjectPayload::Rib(r) => std::slice::from_ref(&r.sketch),
                 ObjectPayload::Extrude(e) => std::slice::from_ref(&e.profile),
                 ObjectPayload::Revolve(r) => std::slice::from_ref(&r.profile),
                 ObjectPayload::Sweep(s) => {
@@ -273,6 +274,7 @@ impl ModelNaming {
                 ObjectPayload::Revolve(_) => NamingOperation::Revolve,
                 ObjectPayload::Fillet(_) => NamingOperation::Fillet,
                 ObjectPayload::Chamfer(_) => NamingOperation::Chamfer,
+                ObjectPayload::Rib(_) => NamingOperation::Rib,
                 ObjectPayload::Hole(h) => {
                     if let Some(ObjectPayload::Sketch(s)) =
                         objects.get(&h.sketch).map(|o| &o.payload)
@@ -1425,6 +1427,14 @@ fn validate_history(
                     .or_default()
                     .entry(*relation)
                     .or_default() += 1;
+            }
+        } else if history.operation == Some(NamingOperation::Rib) {
+            if inputs.len() != 1
+                || !matches!(input, NamingInput::Curve(_) | NamingInput::Cap { .. })
+                || *relation != NamingRelation::Generated
+                || !output.is_some_and(|o| o.kind() == SubShapeKind::Face)
+            {
+                return Err(bad());
             }
         } else if history.operation == Some(NamingOperation::Split) {
             if !matches!(input, NamingInput::Cap { .. })

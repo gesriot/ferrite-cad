@@ -1822,6 +1822,189 @@ FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t s
   });
 }
 
+FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
+    const FcOcctSegment *lines, size_t count, double negative, double positive,
+    double draft, FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !plane || !lines || !count || !out_shape || negative < 0 ||
+        positive < 0 || !std::isfinite(negative + positive) || negative + positive <= 0 ||
+        !std::isfinite(draft) || draft < 0 || draft >= 0.5 * std::acos(-1.))
+      return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(target);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    auto &source = found->second;
+    if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+    const auto *o = plane->origin, *x = plane->x_axis, *z = plane->normal;
+    const gp_Pnt origin(o[0], o[1], o[2]);
+    const gp_Vec u(x[0], x[1], x[2]), n(z[0], z[1], z[2]), v = n.Crossed(u);
+    auto point = [&](double a, double b) { return origin.Translated(u * a + v * b); };
+    std::vector<gp_Pnt> path{point(lines[0].start_x, lines[0].start_y)};
+    for (size_t i = 0; i < count; ++i) {
+      const auto &s = lines[i];
+      if (s.kind != 0 || path.back().Distance(point(s.start_x, s.start_y)) > Precision::Confusion())
+        return FC_OCCT_INVALID_INPUT;
+      path.push_back(point(s.end_x, s.end_y));
+    }
+    const gp_Vec along = gp_Vec(path.front(), path.back()).Normalized();
+    const gp_Vec first = gp_Vec(path.front(), path[1]).Normalized();
+    const gp_Vec last = gp_Vec(path[count - 1], path.back()).Normalized();
+    Bnd_Box bounds;
+    BRepBndLib::Add(source.shape, bounds, false);
+    for (const auto &p : path) bounds.Add(p);
+    const double reach = 2. * std::sqrt(bounds.SquareExtent()) + 1.;
+    const auto middle = path.front().Translated(gp_Vec(path.front(), path.back()) * 0.5);
+    path.front().Translate(first * -reach);
+    path.back().Translate(last * reach);
+    Handle(CancelIndicator) progress = new CancelIndicator(cancel, context);
+    auto run = [&](BRepAlgoAPI_BooleanOperation &op, const TopoDS_Shape &a,
+                   const TopoDS_Shape &b, BOPAlgo_Operation mode) {
+      TopTools_ListOfShape objects, tools;
+      objects.Append(a);
+      tools.Append(b);
+      op.SetArguments(objects);
+      op.SetTools(tools);
+      op.SetOperation(mode);
+      op.SetNonDestructive(true);
+      op.Build(progress->Start());
+      return op.IsDone() && !op.HasErrors();
+    };
+
+    // Cut each extended web by the complete stock. An open cell reaches
+    // an artificial end or the far side. Only a bounded cell touching
+    // the drawn span can be the rib. Keep the actual trimmed faces so a
+    // sloping or cylindrical wall limits the entire width.
+    TopoDS_Shape web;
+    std::vector<std::pair<size_t, TopoDS_Shape>> witnesses;
+    for (int sense : {-1, 1}) {
+      if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+      const auto down = n.Crossed(along) * sense;
+      auto outline = path;
+      for (const auto &end : {path.back(), path.front()}) {
+        const double depth = gp_Vec(middle, end).Dot(down);
+        outline.push_back(end.Translated(down * (2. * reach - depth)));
+      }
+      // The two broad sides are planes. Draft increases the width
+      // towards the foot, measured from the chord of the drawn chain.
+      const size_t size = outline.size();
+      std::vector<TopoDS_Vertex> vertices;
+      for (int side : {-1, 1}) {
+        const double offset = side > 0 ? positive : negative;
+        for (const auto &p : outline) {
+          const double depth = gp_Vec(middle, p).Dot(down);
+          const double width = offset > 0 ? offset + std::tan(draft) * depth : 0.;
+          vertices.push_back(BRepBuilderAPI_MakeVertex(p.Translated(n * (side * width))));
+        }
+      }
+      BRep_Builder builder;
+      TopoDS_Shell shell;
+      builder.MakeShell(shell);
+      std::map<std::pair<size_t, size_t>, TopoDS_Edge> edges;
+      std::vector<TopoDS_Face> faces;
+      auto face = [&](const std::vector<size_t> &corners) {
+        BRepBuilderAPI_MakeWire wire;
+        size_t a = corners.back();
+        for (size_t b : corners) {
+          const auto key = std::minmax(a, b);
+          auto &edge = edges[key];
+          if (edge.IsNull()) edge = BRepBuilderAPI_MakeEdge(vertices[key.first], vertices[key.second]);
+          wire.Add(a < b ? edge : TopoDS::Edge(edge.Reversed()));
+          a = b;
+        }
+        faces.push_back(BRepBuilderAPI_MakeFace(wire.Wire(), true).Face());
+        builder.Add(shell, faces.back());
+      };
+      std::vector<size_t> back, front;
+      for (size_t i = 0; i < size; ++i) {
+        const size_t j = (i + 1) % size;
+        face({i, j, j + size, i + size});
+        back.push_back(size - 1 - i);
+        front.push_back(i + size);
+      }
+      face(back);
+      face(front);
+      shell.Closed(true);
+      TopoDS_Solid blank = BRepBuilderAPI_MakeSolid(shell);
+      if (!BRepLib::OrientClosedSolid(blank) || !BRepCheck_Analyzer(blank).IsValid()) continue;
+      BRepAlgoAPI_BooleanOperation cut;
+      const bool done = run(cut, blank, source.shape, BOPAlgo_CUT);
+      if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+      if (!done) continue;
+      for (TopExp_Explorer it(cut.Shape(), TopAbs_SOLID); it.More(); it.Next()) {
+        TopTools_IndexedMapOfShape parts;
+        TopExp::MapShapes(it.Current(), TopAbs_FACE, parts);
+        std::vector<std::pair<size_t, TopoDS_Shape>> local;
+        bool open = false, touches = false;
+        for (size_t i = 0; i < faces.size(); ++i) {
+          if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+          auto inspect = [&](const TopoDS_Shape &f) {
+            if (!parts.Contains(f)) return;
+            if (i >= count && i < size) {
+              open = true;
+              return;
+            }
+            local.emplace_back(i, f);
+            if (i >= count) return;
+            const auto &s = lines[i];
+            const auto a = point(s.start_x, s.start_y), b = point(s.end_x, s.end_y);
+            const gp_Vec dir = gp_Vec(a, b).Normalized();
+            double lo = reach * 4., hi = -lo;
+            for (TopExp_Explorer vertex(f, TopAbs_VERTEX); vertex.More(); vertex.Next()) {
+              const auto p = BRep_Tool::Pnt(TopoDS::Vertex(vertex.Current()));
+              const double t = gp_Vec(a, p).Dot(dir);
+              lo = std::min(lo, t);
+              hi = std::max(hi, t);
+            }
+            if (lo < a.Distance(b) - Precision::Confusion() && hi > Precision::Confusion())
+              touches = true;
+          };
+          inspect(faces[i]);
+          for (const auto &f : cut.Modified(faces[i])) inspect(f);
+        }
+        if (open || !touches) continue;
+        if (!web.IsNull()) {
+          write_error(error, "more than one enclosed span touches the rib – shorten the sketch");
+          return FC_OCCT_INVALID_INPUT;
+        }
+        web = it.Current();
+        witnesses = std::move(local);
+      }
+    }
+    if (web.IsNull()) {
+      write_error(error, "extend the rib towards two walls that enclose it across its thickness");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    BRepAlgoAPI_BooleanOperation add;
+    const bool joined = run(add, source.shape, web, BOPAlgo_FUSE);
+    if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+    if (!joined) {
+      write_error(error, "the rib could not join the supporting walls");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord record;
+    record.replace_shape(add.Shape());
+    const auto status = checked_result(record, "Rib", true, error);
+    if (status != FC_OCCT_OK) return status;
+    naming_inventory(source);
+    prepare_result(record, {source.shape}, [&] {
+      naming_inventory(record);
+      naming_operation(record, add, target, source);
+      for (const auto &[i, face] : witnesses) {
+        auto link = [&](const TopoDS_Shape &f) {
+          if (i < count) naming_link(record, 0, i, 3, 2, f);
+          else naming_link(record, 0, i - count - 3, 6, 2, f);
+        };
+        link(face);
+        for (const auto &piece : add.Modified(face)) link(piece);
+      }
+    });
+    if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+    const uint64_t id = session->next_shape++;
+    session->shapes.emplace(id, std::move(record));
+    *out_shape = id;
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,
     const double *origin, const double *normal, int side, FcOcctCancelFn cancel,
     void *cancel_context, uint64_t *out_shape, FcOcctError *error) noexcept {
