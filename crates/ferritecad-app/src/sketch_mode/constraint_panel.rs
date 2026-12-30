@@ -24,6 +24,37 @@ pub(super) fn controls(
                 }
             }
         }
+    });
+    // The selection determines whether we can add or convert a dimension.
+    // Share one row so a redundancy notice still leaves Details visible.
+    ui.horizontal_wrapped(|ui| {
+        if let Some(report) = &draft.state.report {
+            let n = report.degrees_of_freedom();
+            ui.label(match n {
+                0 => "Fully constrained".into(),
+                1 => "1 degree of freedom".into(),
+                n => format!("{n} degrees of freedom"),
+            });
+        }
+        if let [Selection::Constraint(id)] = *draft.state.selected.as_slice()
+            && let Some(c) = draft.state.constraints.iter().find(|c| c.id == id)
+            && c.rule.measurement().is_some()
+        {
+            let reference = c.rule.is_reference();
+            let text = if reference {
+                "Make driving"
+            } else {
+                "Make reference"
+            };
+            if ui
+                .add_enabled(!reference || available, egui::Button::new(text))
+                .clicked()
+            {
+                draft.set_reference(id, !reference);
+                *field = None;
+            }
+            return;
+        }
         ui.menu_button("Reference", |ui| {
             for button in [
                 Button::Distance,
@@ -48,37 +79,11 @@ pub(super) fn controls(
             }
         });
     });
-    if let Some(report) = &draft.state.report {
-        let n = report.degrees_of_freedom();
-        ui.label(match n {
-            0 => "Fully constrained".into(),
-            1 => "1 degree of freedom".into(),
-            n => format!("{n} degrees of freedom"),
-        });
-    }
     draft.issues(ui);
     let [Selection::Constraint(id)] = *draft.state.selected.as_slice() else {
         *field = None;
         return;
     };
-    if let Some(c) = draft.state.constraints.iter().find(|c| c.id == id)
-        && c.rule.measurement().is_some()
-    {
-        let reference = c.rule.is_reference();
-        let text = if reference {
-            "Make driving"
-        } else {
-            "Make reference"
-        };
-        if ui
-            .add_enabled(!reference || available, egui::Button::new(text))
-            .clicked()
-        {
-            draft.set_reference(id, !reference);
-            *field = None;
-            return;
-        }
-    }
     let Some((slot, expr)) = draft
         .state
         .constraints
