@@ -1442,9 +1442,9 @@ macro_rules! visit_slots {
     ($payload:ident, $visit:ident) => {{
         use ExpressionSlot as S;
         match $payload {
-            ObjectPayload::DatumPlane(crate::DatumPlane::Angle { angle, .. }) => {
-                $visit(S::DatumAngle, angle)
-            }
+            ObjectPayload::DatumPlane(
+                crate::DatumPlane::Tangent { angle, .. } | crate::DatumPlane::Angle { angle, .. },
+            ) => $visit(S::DatumAngle, angle),
             ObjectPayload::DatumPlane(crate::DatumPlane::Offset { distance_mm, .. }) => {
                 $visit(S::DatumOffset, distance_mm)
             }

@@ -249,6 +249,11 @@ pub struct Parameter {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DatumPlane {
+    Tangent {
+        surface: crate::DatumReference,
+        base: crate::DatumReference,
+        angle: Expression,
+    },
     /// Rotate the base normal around an oriented straight line in that plane.
     Angle {
         base: crate::DatumReference,
@@ -285,6 +290,7 @@ pub enum DatumPlane {
 impl DatumPlane {
     pub fn kind_name(&self) -> &'static str {
         match self {
+            Self::Tangent { .. } => "tangent",
             Self::Angle { .. } => "angle",
             Self::Points { .. } => "points",
             Self::Midplane { .. } => "midplane",
@@ -2342,7 +2348,9 @@ impl ObjectPayload {
     pub(crate) fn validate_values(&self) -> Result<()> {
         match self {
             Self::Parameter(p) => p.expression.validate(),
-            Self::DatumPlane(DatumPlane::Angle { angle, .. }) => angle.validate(),
+            Self::DatumPlane(
+                DatumPlane::Tangent { angle, .. } | DatumPlane::Angle { angle, .. },
+            ) => angle.validate(),
             Self::DatumPlane(DatumPlane::Offset { distance_mm, .. }) => distance_mm.validate(),
             Self::DatumPlane(DatumPlane::Face { offset_mm, .. }) => offset_mm.validate(),
             Self::Sketch(s) => s
@@ -2440,7 +2448,8 @@ impl ObjectPayload {
                     }
                     Ok(())
                 }
-                DatumPlane::Angle { .. }
+                DatumPlane::Tangent { .. }
+                | DatumPlane::Angle { .. }
                 | DatumPlane::Points { .. }
                 | DatumPlane::Midplane { .. }
                 | DatumPlane::Normal { .. } => plane.validate_inputs(),

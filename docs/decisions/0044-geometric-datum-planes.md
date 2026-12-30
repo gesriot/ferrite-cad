@@ -69,3 +69,22 @@ A sketch on one of these planes stores the same local coordinates after
 an edit of its support. A further offset is an ordinary Offset datum.
 No extra offset fields, cached plane records or changes to existing
 definitions, archive keys or naming rules are required.
+
+### Tangent to a cylinder or cone
+
+Resolve one analytic face at its saved result, including a face made by
+Revolve. Use the middle of its trimmed axial span as the sketch station.
+Project the base plane normal perpendicular to the surface axis, then
+rotate this radial direction about that axis by the signed angle. Refuse
+a parallel base normal. Put the origin one local radius from the axis in
+the resulting direction. X is the axis crossed with that direction. Y
+follows the generator and N points away from the axis. For a cone, tilt
+N by the signed semi-angle towards decreasing radius.
+
+Classify a cut at its own history position. Exclude all descendants of
+the target faces and check the remaining faces against the outer shells
+of the result. Compare with the accepted revision. A transition from
+exposed to entirely internal merits a warning until reopened. A cold
+open establishes a baseline, so a deliberately enclosed pocket starts
+without a warning. This information belongs to the revision in memory.
+No shape archive or document payload stores it.

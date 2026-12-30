@@ -53,6 +53,7 @@ impl DatumPlane {
         use EntityKind::{Edge, Face, Vertex};
         match self {
             Self::Fixed { .. } | Self::Offset { .. } | Self::Face { .. } => Vec::new(),
+            Self::Tangent { surface, base, .. } => vec![(*surface, Face), (*base, Face)],
             Self::Angle { base, line, .. } => vec![(*base, Face), (*line, Edge)],
             Self::Points { points } => points.iter().map(|p| (*p, Vertex)).collect(),
             Self::Midplane { first, second } => vec![(*first, Face), (*second, Face)],
@@ -61,6 +62,13 @@ impl DatumPlane {
     }
 
     pub(crate) fn validate_inputs(&self) -> Result<()> {
+        if let Self::Tangent { surface, .. } = self
+            && !matches!(surface, DatumReference::Model { .. })
+        {
+            return Err(CadError::input(
+                "a tangent plane needs one cylindrical or conical face",
+            ));
+        }
         validate_inputs(self.inputs(), &format!("{} plane", self.kind_name()))
     }
 }

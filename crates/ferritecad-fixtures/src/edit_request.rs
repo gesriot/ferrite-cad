@@ -668,6 +668,13 @@ fn datum_input(input: ferritecad_document::DatumReference) -> serde_json::Value 
 fn datum_plane(plane: &ferritecad_document::DatumPlane) -> Value {
     use ferritecad_document::DatumPlane as D;
     match plane {
+        D::Tangent {
+            surface,
+            base,
+            angle,
+        } => {
+            json!({"kind":"tangent","surface":datum_input(*surface),"base":datum_input(*base),"angle":{"expression":angle.source}})
+        }
         D::Angle { base, line, angle } => json!({"kind":"angle","base":datum_input(*base),
             "line":datum_input(*line),"angle":{"expression":angle.source}}),
         D::Points { points } => json!({"kind":"points","points":points.map(datum_input)}),

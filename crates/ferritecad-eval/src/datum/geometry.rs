@@ -266,6 +266,16 @@ impl<K: GeometryKernel + ?Sized> Inputs<'_, K> {
     fn frame(&mut self, datum: &DatumPlane) -> Result<SketchPlane> {
         let tol = self.context.tolerance();
         match *datum {
+            DatumPlane::Tangent {
+                surface,
+                base,
+                ref angle,
+            } => {
+                let face = self.entity(surface, EntityKind::Face)?;
+                let reference = self.plane(base)?.normal();
+                self.kernel
+                    .tangent_plane(face, reference, angle.value(), self.context)
+            }
             DatumPlane::Angle {
                 base,
                 line,

@@ -14,7 +14,8 @@ pub(crate) fn evaluate(
     context: &OperationContext,
 ) -> Result<SketchPlane> {
     let (plane, offset) = match datum {
-        DatumPlane::Angle { .. }
+        DatumPlane::Tangent { .. }
+        | DatumPlane::Angle { .. }
         | DatumPlane::Points { .. }
         | DatumPlane::Midplane { .. }
         | DatumPlane::Normal { .. } => {

@@ -67,6 +67,7 @@ struct Body {
 }
 #[derive(Debug)]
 struct Form {
+    warning: Option<String>,
     end_input: Option<(ferritecad_document::DatumReference, String)>,
     path: PathBuf,
     version: DocumentVersion,
@@ -137,6 +138,7 @@ impl Editor {
         self.form = Some(Form {
             path: path.to_owned(),
             version: source.version,
+            warning: None,
             links: None,
             end_input: None,
             profiles: loft::choices(source, kind),
@@ -201,6 +203,7 @@ impl Editor {
             path: path.to_owned(),
             version: source.version,
             objects: Vec::new(),
+            warning: source.cut_warning(object.id),
             heading: format!("Edit {}", object_label(source, object)),
             profiles: loft::choices(source, draft.kind),
             route: path::Chooser::new(source, accepted, draft.kind),
@@ -234,6 +237,9 @@ impl Editor {
         let Some(form) = &mut self.form else { return };
         use crate::operation::{Action, Panel, message};
         let panel = Panel::fields(ui, &form.heading, running, |ui| {
+            if let Some(warning) = &form.warning {
+                ui.colored_label(ui.visuals().warn_fg_color, warning);
+            }
             let draft = &mut form.draft;
             if let Some((profile, body)) = &form.links {
                 if let Some(profile) = profile {

@@ -524,6 +524,57 @@ impl GeometryKernel for OcctKernel {
         &self.identity
     }
 
+    fn tangent_plane(
+        &mut self,
+        face: SubShapeHandle,
+        reference: ferritecad_types::Vec3,
+        angle: f64,
+        context: &OperationContext,
+    ) -> Result<ferritecad_kernel::SketchPlane> {
+        use ferritecad_types::{Point3, Transform, Vec3};
+        context.check_cancelled()?;
+        let raw = self.raw(face.shape())?;
+        let [x, y, z, a, b, c, r, slope] = self.session.turn_section(raw, face.index())?;
+        let axis = Vec3::new(a, b, c)?.normalized()?;
+        let cross = axis.cross(reference)?;
+        if cross.length() <= context.tolerance().angular() {
+            return Err(CadError::input(
+                "the base normal is parallel to the shaft axis – choose a different plane",
+            ));
+        }
+        let radial = Transform::from_rotation(axis, angle)?
+            .apply_to_vector(cross.cross(axis)?.normalized()?)?;
+        let origin = Point3::new(x + r * radial.x, y + r * radial.y, z + r * radial.z)?;
+        let (s, k) = slope.sin_cos();
+        let normal = Vec3::new(
+            k * radial.x - s * a,
+            k * radial.y - s * b,
+            k * radial.z - s * c,
+        )?;
+        ferritecad_kernel::SketchPlane::new(origin, axis.cross(radial)?, normal)
+    }
+
+    fn on_exterior(
+        &mut self,
+        faces: &[SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<Option<bool>> {
+        let Some(first) = faces.first() else {
+            return Ok(None);
+        };
+        if faces
+            .iter()
+            .any(|f| f.kind() != SubShapeKind::Face || f.shape() != first.shape())
+        {
+            return Err(CadError::input("cut faces must belong to one result"));
+        }
+        let raw = self.raw(first.shape())?;
+        let ids = faces.iter().map(|f| f.index()).collect::<Vec<_>>();
+        self.session
+            .outer_faces(raw, &ids, context.cancel())
+            .map(Some)
+    }
+
     fn support_plane(
         &mut self,
         faces: &[SubShapeHandle],

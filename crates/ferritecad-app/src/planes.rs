@@ -40,6 +40,7 @@ pub(crate) struct Editor {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Method {
+    Tangent,
     Angle,
     Points,
     Midplane,
