@@ -264,6 +264,7 @@ fn describe(
         ObjectPayload::Sweep(s) => sweep_detail(s),
         ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
+        ObjectPayload::DeleteFaces(d) => face_count(d.faces.len()),
         ObjectPayload::Draft(d) => draft_detail(d, meta),
         ObjectPayload::Hole(h) => hole_detail(h, objects, meta),
         ObjectPayload::Pattern(p) => {
@@ -448,6 +449,11 @@ pub(super) fn loft_detail(loft: &ferritecad_document::Loft) -> String {
         .map(|id| format!(", previous {id}"))
         .unwrap_or_default();
     format!("{mode}, {operation}, profiles {profiles}{previous}")
+}
+
+pub(super) fn face_count(count: usize) -> String {
+    let suffix = if count == 1 { "" } else { "s" };
+    format!("{count} face reference{suffix}")
 }
 
 pub(super) fn draft_detail(

@@ -130,6 +130,7 @@ impl ObjectPayload {
                 motion.inputs().into_iter().for_each(|(r, _)| datum(r))
             }
             Self::SplitBody(s) => datum(s.plane),
+            Self::DeleteFaces(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
             Self::Draft(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
             Self::Shell(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
             Self::KeepSolids(f) => {

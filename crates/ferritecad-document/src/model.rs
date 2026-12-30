@@ -45,6 +45,8 @@ pub enum ObjectKind {
     Chamfer,
     /// A solid set with an open or closed wall.
     Shell,
+    /// Removal of named faces by extending their neighbours.
+    DeleteFaces,
     /// A set of faces tapered about a neutral plane.
     Draft,
     /// A common bore profile at the main points of a sketch.
@@ -80,6 +82,7 @@ impl ObjectKind {
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
             Self::Hole => "feature.hole",
+            Self::DeleteFaces => "feature.delete_faces",
             Self::Draft => "feature.draft",
             Self::Pattern => "feature.pattern",
             Self::Shell => "feature.shell",
@@ -109,6 +112,7 @@ impl ObjectKind {
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
             "feature.hole" => Some(Self::Hole),
+            "feature.delete_faces" => Some(Self::DeleteFaces),
             "feature.draft" => Some(Self::Draft),
             "feature.pattern" => Some(Self::Pattern),
             "feature.shell" => Some(Self::Shell),
@@ -134,6 +138,7 @@ impl ObjectKind {
                 | Self::Fillet
                 | Self::Chamfer
                 | Self::Hole
+                | Self::DeleteFaces
                 | Self::Draft
                 | Self::Pattern
                 | Self::Shell
@@ -162,6 +167,7 @@ impl ObjectKind {
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
             Self::Hole => "Hole",
+            Self::DeleteFaces => "Delete faces",
             Self::Draft => "Draft",
             Self::Pattern => "Pattern",
             Self::Shell => "Shell",
@@ -1565,6 +1571,35 @@ impl Chamfer {
     }
 }
 
+/// Removes named faces by extending their neighbours.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteFaces {
+    /// Feature whose result supplies the faces.
+    pub previous: ObjectId,
+    /// Named faces resolved in the predecessor.
+    pub faces: Vec<crate::EntityReference>,
+}
+
+impl DeleteFaces {
+    /// Identity of the edit, apart from the predecessor and kernel.
+    pub fn cache_key(&self, tolerance: ferritecad_types::Tolerance) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.delete_faces");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        h.field("faces");
+        for meaning in self
+            .faces
+            .iter()
+            .map(|f| f.meaning)
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            meaning.feed(&mut h);
+        }
+        h.finish()
+    }
+}
+
 /// Tapers named faces about a neutral datum plane.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2022,6 +2057,8 @@ pub enum ObjectPayload {
     Chamfer(Chamfer),
     /// A wall with optional openings.
     Shell(Shell),
+    /// Removal of named faces by extending their neighbours.
+    DeleteFaces(DeleteFaces),
     /// A taper on named faces.
     Draft(Draft),
     /// A point-driven drilling operation.
@@ -2094,6 +2131,7 @@ impl ObjectPayload {
             Self::Parameter(_)
             | Self::Fillet(_)
             | Self::Chamfer(_)
+            | Self::DeleteFaces(_)
             | Self::Shell(_)
             | Self::KeepSolids(_)
             | Self::ImportedStep(_) => {}
@@ -2145,6 +2183,7 @@ impl ObjectPayload {
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
             Self::Hole(_) => ObjectKind::Hole.as_str(),
+            Self::DeleteFaces(_) => ObjectKind::DeleteFaces.as_str(),
             Self::Draft(_) => ObjectKind::Draft.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
             Self::Shell(_) => ObjectKind::Shell.as_str(),
@@ -2196,6 +2235,7 @@ impl ObjectPayload {
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
             Self::Hole(v) => Envelope::encode(name, v)?,
+            Self::DeleteFaces(v) => Envelope::encode(name, v)?,
             Self::Draft(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
             Self::Shell(v) => Envelope::encode(name, v)?,
@@ -2246,6 +2286,7 @@ impl ObjectPayload {
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
             ObjectKind::Hole => Self::Hole(envelope.decode()?),
+            ObjectKind::DeleteFaces => Self::DeleteFaces(envelope.decode()?),
             ObjectKind::Draft => Self::Draft(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
             ObjectKind::Shell => Self::Shell(envelope.decode()?),
@@ -2307,6 +2348,7 @@ impl ObjectPayload {
                 Ok(())
             }
             Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
+            Self::DeleteFaces(_) => Ok(()),
             Self::Draft(d) => {
                 let a = d.angle.value();
                 if !a.is_finite() || a <= 0. || a >= std::f64::consts::FRAC_PI_2 {
@@ -2456,6 +2498,9 @@ impl ObjectPayload {
                 crate::entity_reference::validate_edges(&f.edges)
             }
             Self::Chamfer(c) => crate::entity_reference::validate_edges(&c.edges),
+            Self::DeleteFaces(d) => {
+                crate::entity_reference::validate_direct_faces(&d.faces, "Delete faces")
+            }
             Self::Draft(d) => crate::entity_reference::validate_draft_faces(&d.faces),
             Self::Hole(_) => Ok(()),
             Self::Pattern(p) => p.structure(),
@@ -2488,6 +2533,7 @@ impl ObjectPayload {
             Self::Helix(helix) => helix.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
+            Self::DeleteFaces(d) => Some(d.previous),
             Self::Draft(d) => Some(d.previous),
             Self::Hole(hole) => Some(hole.previous),
             Self::Pattern(p) => Some(p.previous),

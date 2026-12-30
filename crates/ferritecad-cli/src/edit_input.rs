@@ -1245,6 +1245,9 @@ pub(super) enum Feature {
         source: PatternSource,
         transform: PatternInput,
     },
+    DeleteFaces {
+        faces: Vec<Reference>,
+    },
     Draft {
         faces: Vec<Reference>,
         plane: ObjectId,
@@ -1399,6 +1402,12 @@ impl Feature {
             Self::Pattern { source, transform } => F::Pattern {
                 source,
                 transform: transform.convert()?,
+            },
+            Self::DeleteFaces { faces } => F::DeleteFaces {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
             },
             Self::Draft {
                 faces,

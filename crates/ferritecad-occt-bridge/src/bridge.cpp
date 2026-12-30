@@ -59,6 +59,8 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Circ.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
+#include <BRepAlgoAPI_Check.hxx>
+#include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepAlgoAPI_Section.hxx>
@@ -4226,6 +4228,205 @@ FcOcctStatus fc_occt_check_shell_member(size_t solid_count, int32_t opening_kept
       write_error(error, "hollowing did not reduce the volume of the selected solid");
       return FC_OCCT_KERNEL;
     }
+    return FC_OCCT_OK;
+  });
+}
+
+// A trimmed neighbour may extend, but the support must stay put. Most
+// extensions share the original surface, including its location.
+static bool stationary_face(const TopoDS_Face &from, const TopoDS_Face &to) {
+  TopLoc_Location a, b;
+  if (BRep_Tool::Surface(from, a) == BRep_Tool::Surface(to, b) && a.IsEqual(b)) return true;
+  const BRepAdaptor_Surface first(from), second(to);
+  if (first.GetType() != second.GetType()) return false;
+  if (first.GetType() == GeomAbs_Plane) {
+    const auto p = first.Plane(), q = second.Plane();
+    return p.Axis().IsParallel(q.Axis(), 1.e-12) && p.Distance(q.Location()) <= 1.e-7;
+  }
+  if (first.GetType() == GeomAbs_Cylinder) {
+    const auto p = first.Cylinder(), q = second.Cylinder();
+    return p.Axis().IsParallel(q.Axis(), 1.e-12) &&
+           gp_Lin(p.Axis()).Distance(q.Location()) + std::abs(p.Radius() - q.Radius()) <= 1.e-7;
+  }
+  return false;
+}
+
+static bool direct_body(const TopoDS_Shape &input, const TopoDS_Shape &output) {
+  for (const auto kind : {TopAbs_SOLID, TopAbs_SHELL}) {
+    TopTools_IndexedMapOfShape before, after;
+    TopExp::MapShapes(input, kind, before);
+    TopExp::MapShapes(output, kind, after);
+    if (before.Extent() != after.Extent()) return false;
+  }
+  // Opposite walls can intersect even when each face and wire checks out.
+  return BRepAlgoAPI_Check(output, false, true).IsValid();
+}
+
+// Some STEP imports have no continuity flags. Test the two surface
+// normals along the shared trim instead of relying on those flags.
+static gp_Vec face_normal_at(const TopoDS_Face &face, const TopoDS_Edge &edge, double fraction) {
+  double first, last;
+  const auto curve = BRep_Tool::CurveOnSurface(edge, face, first, last);
+  if (curve.IsNull()) return {};
+  const auto uv = curve->Value(first + (last - first) * fraction);
+  gp_Pnt point;
+  gp_Vec u, v;
+  BRepAdaptor_Surface(face).D1(uv.X(), uv.Y(), point, u, v);
+  return u.Crossed(v);
+}
+
+static bool tangent_edge(const TopoDS_Face &left, const TopoDS_Face &right,
+                         const TopoDS_Edge &edge) {
+  if (BRep_Tool::Degenerated(edge)) return false;
+  for (double t : {0.25, 0.5, 0.75}) {
+    const auto a = face_normal_at(left, edge, t);
+    const auto b = face_normal_at(right, edge, t);
+    if (a.SquareMagnitude() == 0. || b.SquareMagnitude() == 0. || !a.IsParallel(b, 1.e-7))
+      return false;
+  }
+  return true;
+}
+
+using FaceNeighbours = TopTools_IndexedDataMapOfShapeListOfShape;
+
+static TopTools_IndexedMapOfShape tangent_neighbours(const FaceNeighbours &adjacent,
+                                                     const TopTools_IndexedMapOfShape &faces) {
+  TopTools_IndexedMapOfShape neighbours;
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    const auto &face = TopoDS::Face(faces(i));
+    for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+      const auto &edge = TopoDS::Edge(it.Current());
+      for (const auto &other : adjacent.FindFromKey(edge)) {
+        if (!faces.Contains(other) && tangent_edge(face, TopoDS::Face(other), edge))
+          neighbours.Add(other);
+      }
+    }
+  }
+  return neighbours;
+}
+
+// Extending a closed band of mutually tangent spline patches across
+// its end cap can strand FillGap in an edge/surface intersection. The
+// band has no sharp continuation to witness a repair. Keep the cap.
+static bool spline_band_end(const TopoDS_Face &face, const FaceNeighbours &adjacent,
+                            const TopTools_IndexedMapOfShape &selected) {
+  if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane) return false;
+  TopTools_IndexedMapOfShape band;
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    for (const auto &other : adjacent.FindFromKey(it.Current())) {
+      if (other.IsSame(face)) continue;
+      if (selected.Contains(other) ||
+          BRepAdaptor_Surface(TopoDS::Face(other)).GetType() != GeomAbs_BSplineSurface)
+        return false;
+      band.Add(other);
+    }
+  }
+  if (band.IsEmpty()) return false;
+  for (const auto &patch : band) {
+    TopTools_IndexedMapOfShape one;
+    one.Add(patch);
+    int joined = 0;
+    for (const auto &other : tangent_neighbours(adjacent, one))
+      if (band.Contains(other)) ++joined;
+    if (joined < 2) return false;
+  }
+  return true;
+}
+
+FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
+                                  const uint64_t *faces, size_t count, FcOcctCancelFn cancel,
+                                  void *cancel_context, uint64_t *out_shape,
+                                  double *out_removed_volume, FcOcctError *out_error) noexcept {
+  return guarded(out_error, [&]() -> FcOcctStatus {
+    if (!session || !faces || !count || !out_shape || !out_removed_volume) {
+      write_error(out_error, "invalid face removal input");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) {
+      write_error(out_error, "the input shape was released or never existed");
+      return FC_OCCT_UNKNOWN_HANDLE;
+    }
+    ShapeRecord &source = found->second;
+    naming_inventory(source);
+    BRepAlgoAPI_Defeaturing maker;
+    maker.SetShape(source.shape);
+    TopTools_IndexedMapOfShape selected;
+    for (size_t i = 0; i < count; ++i) {
+      const auto index = faces[i];
+      if (index >= source.sub_shapes.size() || source.sub_shapes[index].ShapeType() != TopAbs_FACE) {
+        write_error(out_error, "select faces of the input shape");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      const auto &face = source.sub_shapes[index];
+      selected.Add(face);
+      maker.AddFaceToRemove(face);
+    }
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    FaceNeighbours adjacent;
+    TopExp::MapShapesAndUniqueAncestors(source.shape, TopAbs_EDGE, TopAbs_FACE, adjacent);
+    for (const auto &face : selected) {
+      if (spline_band_end(TopoDS::Face(face), adjacent, selected)) {
+        write_error(out_error, "cannot close a smooth band of spline surfaces");
+        return FC_OCCT_KERNEL;
+      }
+    }
+    Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
+    maker.Build(indicator->Start());
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!maker.IsDone() || maker.HasErrors() || maker.Shape().IsNull()) {
+      write_error(out_error, "the neighbouring faces could not meet");
+      return FC_OCCT_KERNEL;
+    }
+    ShapeRecord result;
+    result.replace_shape(maker.Shape());
+    naming_inventory(result);
+    TopTools_IndexedMapOfShape accounted;
+    for (const auto &sub : source.sub_shapes) {
+      if (sub.ShapeType() != TopAbs_FACE) continue;
+      const auto &face = TopoDS::Face(sub);
+      const bool kept = naming_contains(result, face);
+      if (selected.Contains(face)) {
+        // Defeaturing can succeed on just a subset of the request.
+        if (kept || !maker.IsDeleted(face) || !maker.Modified(face).IsEmpty()) {
+          write_error(out_error, "a selected face remains");
+          return FC_OCCT_KERNEL;
+        }
+        continue;
+      }
+      if (kept) accounted.Add(face);
+      bool found_face = kept;
+      for (TopTools_ListOfShape::Iterator it(maker.Modified(face)); it.More(); it.Next()) {
+        const auto &next = it.Value();
+        if (next.ShapeType() != TopAbs_FACE || !naming_contains(result, next)) continue;
+        if (!stationary_face(face, TopoDS::Face(next))) {
+          write_error(out_error, "a neighbouring surface moved");
+          return FC_OCCT_KERNEL;
+        }
+        accounted.Add(next);
+        found_face = true;
+      }
+      if (!found_face) {
+        write_error(out_error, "an unselected face disappeared");
+        return FC_OCCT_KERNEL;
+      }
+    }
+    TopTools_IndexedMapOfShape output;
+    TopExp::MapShapes(result.shape, TopAbs_FACE, output);
+    if (accounted.Extent() != output.Extent() || !direct_body(source.shape, result.shape)) {
+      write_error(out_error, "closing the gap would change the solid structure");
+      return FC_OCCT_KERNEL;
+    }
+    if (checked_result(result, "face removal", true, out_error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
+    const double removed = input_volume(source, session->input_integral) - result.properties->volume;
+    prepare_result(result, {source.shape}, [&] {
+      naming_operation(result, maker, shape, source);
+    });
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    const auto id = session->next_shape++;
+    session->shapes.emplace(id, std::move(result));
+    *out_shape = id;
+    *out_removed_volume = removed;
     return FC_OCCT_OK;
   });
 }

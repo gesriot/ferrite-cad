@@ -448,6 +448,20 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Extend the surrounding faces to close every selected opening.
+    fn delete_faces(
+        &mut self,
+        target: ShapeHandle,
+        faces: &[crate::SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (target, faces, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not delete faces",
+            self.identity().id()
+        )))
+    }
+
     /// Taper selected faces while preserving their neutral section.
     fn draft_faces(
         &mut self,

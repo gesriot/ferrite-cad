@@ -152,9 +152,13 @@ pub(crate) fn validate_edges(edges: &[EntityReference]) -> Result<()> {
 }
 
 pub(crate) fn validate_draft_faces(faces: &[EntityReference]) -> Result<()> {
+    validate_direct_faces(faces, "a draft")
+}
+
+pub(crate) fn validate_direct_faces(faces: &[EntityReference], operation: &str) -> Result<()> {
     if !(1..=1000).contains(&faces.len()) {
         return Err(CadError::input(format!(
-            "a draft needs 1 to 1000 faces, found {}",
+            "{operation} needs 1 to 1000 faces, found {}",
             faces.len()
         )));
     }

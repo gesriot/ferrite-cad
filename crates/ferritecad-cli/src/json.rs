@@ -133,6 +133,9 @@ pub struct Inspection {
     fillets: Vec<serde_json::Value>,
     /// Saved Chamfer identity, edge and expression facts.
     chamfers: Vec<serde_json::Value>,
+    /// Face sets selected for removal.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    delete_faces: Vec<serde_json::Value>,
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
@@ -846,6 +849,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         revolves,
         fillets: fillet_rows(&document, &source.objects),
         chamfers,
+        delete_faces: deletion_rows(&source.objects),
         drafts: draft_rows(&document, &source.objects),
         step_parts: step_parts(&source.objects),
         splits: split_rows(&source.objects),
@@ -1069,6 +1073,23 @@ pub(super) fn shell_rows(
             "display_unit":unit.symbol(),
         }))
     }).collect()
+}
+
+pub(super) fn deletion_rows(
+    objects: &[ferritecad_document::ObjectRecord],
+) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|obj| {
+            let ferritecad_document::ObjectPayload::DeleteFaces(d) = &obj.payload else {
+                return None;
+            };
+            Some(serde_json::json!({
+                "feature_id":obj.id, "name":obj.name, "previous_feature_id":d.previous,
+                "faces":d.faces.iter().map(reference_json).collect::<Vec<_>>(),
+            }))
+        })
+        .collect()
 }
 
 pub(super) fn draft_rows(

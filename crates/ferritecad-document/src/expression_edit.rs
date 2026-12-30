@@ -541,6 +541,10 @@ pub enum FeatureAddition {
         source: crate::PatternSource,
         transform: crate::PatternTransform,
     },
+    /// Extend the neighbours of all selected faces.
+    DeleteFaces {
+        faces: Vec<crate::EntityReference>,
+    },
     /// Draft all selected faces at one angle.
     Draft {
         faces: Vec<crate::EntityReference>,
@@ -708,6 +712,11 @@ impl FeatureAddition {
                 previous: previous.ok_or_else(|| CadError::input("Pattern needs a predecessor"))?,
                 source: source.clone(),
                 transform: transform.clone(),
+            }),
+            Self::DeleteFaces { faces } => ObjectPayload::DeleteFaces(crate::DeleteFaces {
+                previous: previous
+                    .ok_or_else(|| CadError::input("Delete faces needs a predecessor"))?,
+                faces: faces.clone(),
             }),
             Self::Draft {
                 faces,
@@ -1062,6 +1071,11 @@ impl EditChange {
                 return Ok(());
             }
             Self::SetFaces { faces, .. } => {
+                if let ObjectPayload::DeleteFaces(edit) = payload {
+                    crate::entity_reference::validate_direct_faces(faces, "Delete faces")?;
+                    edit.faces.clone_from(faces);
+                    return Ok(());
+                }
                 if let ObjectPayload::Draft(d) = payload {
                     crate::entity_reference::validate_draft_faces(faces)?;
                     d.faces.clone_from(faces);
@@ -1492,6 +1506,7 @@ macro_rules! visit_slots {
                 crate::Motion::Rotate { angle, .. } => $visit(S::MoveAngle, angle),
                 crate::Motion::Align { .. } => {}
             },
+            ObjectPayload::DeleteFaces(_) => {}
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
                 $visit(S::ShellThickness, thickness_mm)

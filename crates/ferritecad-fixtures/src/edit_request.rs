@@ -550,6 +550,9 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             }
             json!({"kind":"pattern","source":source,"transform":data})
         }
+        F::DeleteFaces { faces } => json!({
+            "kind":"delete_faces","faces":references_json(faces)
+        }),
         F::Draft {
             faces,
             plane,
