@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: MIT
+//! The draft owns rule checks, history and completion in the same frame as the fields.
+use super::{Draft, Pending, Tool, rules::Button};
+use crate::ribbon::{Command, Group, Icon, Tile, strip};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Action {
+    Pick(Tool),
+    Rule(Button),
+    Delete,
+    Convert,
+    Undo,
+    Redo,
+    Icons,
+    Look,
+}
+use Action::*;
+
+const GROUPS: &[Group<Action>] = &[
+    Group(
+        "Draw",
+        &[
+            Pick(Tool::Select),
+            Pick(Tool::Project),
+            Pick(Tool::Point),
+            Pick(Tool::Line),
+            Pick(Tool::Rectangle),
+            Pick(Tool::Circle),
+            Pick(Tool::ThreePointArc),
+            Pick(Tool::CenterArc),
+            Pick(Tool::Spline),
+            Pick(Tool::Slot),
+            Pick(Tool::Polygon),
+        ],
+    ),
+    Group(
+        "Edit",
+        &[
+            Pick(Tool::Trim),
+            Pick(Tool::Extend),
+            Pick(Tool::Offset),
+            Pick(Tool::Fillet),
+            Pick(Tool::Chamfer),
+            Pick(Tool::Mirror),
+            Delete,
+            Convert,
+            Undo,
+            Redo,
+            Icons,
+            Look,
+        ],
+    ),
+    Group(
+        "Rules",
+        &[
+            Rule(Button::Coincident),
+            Rule(Button::Horizontal),
+            Rule(Button::Vertical),
+            Rule(Button::Parallel),
+            Rule(Button::Perpendicular),
+            Rule(Button::Equal),
+            Rule(Button::Collinear),
+            Rule(Button::Fix),
+            Rule(Button::Tangent),
+            Rule(Button::Symmetric),
+            Rule(Button::Midpoint),
+            Rule(Button::PointOnCurve),
+        ],
+    ),
+    Group(
+        "Dimensions",
+        &[
+            Rule(Button::Distance),
+            Rule(Button::Radius),
+            Rule(Button::Diameter),
+            Rule(Button::Angle),
+        ],
+    ),
+];
+
+impl Action {
+    fn command(self, draft: &Draft) -> Command {
+        match self {
+            Pick(tool) => {
+                let (icon, help) = match tool {
+                    Tool::Select => (Icon::Select, "Pick points, curves or constraints to edit."),
+                    Tool::Project => (
+                        Icon::Project,
+                        "Use an edge or vertex of the model in this sketch.",
+                    ),
+                    Tool::Line => (Icon::Line, "Draw connected straight segments."),
+                    Tool::Circle => (Icon::Circle, "Set a centre and a point on the circle."),
+                    Tool::Point => (Icon::Point, "Place a sketch point."),
+                    Tool::Rectangle => (Icon::Rectangle, "Draw a rectangle from opposite corners."),
+                    Tool::Slot => (Icon::Slot, "Draw a slot with round ends."),
+                    Tool::Polygon => (Icon::Polygon, "Draw a regular polygon."),
+                    Tool::ThreePointArc => (Icon::Arc, "Draw an arc through three points."),
+                    Tool::CenterArc => (Icon::CenterArc, "Set the centre and ends of an arc."),
+                    Tool::Spline => (Icon::Spline, "Draw a smooth curve through points."),
+                    Tool::Trim => (
+                        Icon::Trim,
+                        "Remove part of a curve up to its intersections.",
+                    ),
+                    Tool::Extend => (Icon::Extend, "Lengthen a curve to an intersection."),
+                    Tool::Offset => (Icon::Offset, "Copy a chain at a given distance."),
+                    Tool::Fillet => (Icon::Fillet, "Round a corner between two lines."),
+                    Tool::Chamfer => (Icon::Chamfer, "Bevel a corner between two lines."),
+                    Tool::Mirror => (Icon::Mirror, "Reflect selected curves across a line."),
+                };
+                Command::new(tool.label(), icon, help, "")
+            }
+            Rule(button) => {
+                let (icon, help) = match button {
+                    Button::Coincident => (Icon::Coincident, "Join two points."),
+                    Button::Horizontal => (Icon::Horizontal, "Keep a line horizontal."),
+                    Button::Vertical => (Icon::Vertical, "Keep a line vertical."),
+                    Button::Parallel => (Icon::Parallel, "Keep two lines parallel."),
+                    Button::Perpendicular => {
+                        (Icon::Perpendicular, "Hold two lines at a right angle.")
+                    }
+                    Button::Equal => (Icon::Equal, "Give two segments equal lengths."),
+                    Button::Collinear => (Icon::Collinear, "Align two segments on one line."),
+                    Button::Fix => (Icon::Fix, "Lock a point at its current position."),
+                    Button::Distance => (Icon::Distance, "Set a length or distance."),
+                    Button::Radius => (Icon::Radius, "Set the radius of a circle or arc."),
+                    Button::Diameter => (Icon::Diameter, "Set the diameter of a circle or arc."),
+                    Button::Angle => (Icon::Angle, "Set the angle between two lines."),
+                    Button::Tangent => (Icon::Tangent, "Make two curves meet tangentially."),
+                    Button::Symmetric => {
+                        (Icon::Symmetric, "Keep two points symmetric about a line.")
+                    }
+                    Button::Midpoint => (Icon::Midpoint, "Place a point halfway along a line."),
+                    Button::PointOnCurve => (Icon::PointOnCurve, "Keep a point on a curve."),
+                };
+                Command::new(button.label(), icon, help, "")
+            }
+            Delete => Command::new(
+                if draft.selected_spline_point().is_some() {
+                    "Delete point"
+                } else {
+                    "Delete"
+                },
+                Icon::Delete,
+                "Remove the selected sketch elements.",
+                "Delete",
+            ),
+            Convert => {
+                if let Some(label) = draft.spline_insert_label() {
+                    Command::new(
+                        label,
+                        Icon::Insert,
+                        "Insert a point halfway through the span.",
+                        "",
+                    )
+                } else {
+                    Command::new(
+                        "Construction",
+                        Icon::Construction,
+                        "Switch selected curves between regular and construction geometry.",
+                        "",
+                    )
+                }
+            }
+            Undo => Command::new(
+                "Undo",
+                Icon::Undo,
+                "Take back the last sketch edit.",
+                "Primary+Z",
+            ),
+            Redo => Command::new(
+                "Redo",
+                Icon::Redo,
+                "Restore the last sketch edit you undid.",
+                "Primary+Shift+Z",
+            ),
+            Icons => Command::new(
+                "Icons",
+                Icon::Icons,
+                "Show rule icons. Conflicts and redundant rules stay visible.",
+                "",
+            ),
+            Look => Command::new("Look at sketch", Icon::Look, "Face the sketch plane.", ""),
+        }
+    }
+
+    fn reason(self, draft: &Draft, solver: bool) -> Option<String> {
+        match self {
+            Pick(t) if t != Tool::Mirror && t.curve_tool() && draft.selected_spline() => {
+                Some(format!(
+                    "{} cannot use a spline. Clear the selection to edit other curves.",
+                    t.label()
+                ))
+            }
+            Pick(Tool::Offset) if !solver => Some("Offset needs a sketch solver.".into()),
+            Rule(_)
+                if draft.tool.corner()
+                    || matches!(
+                        draft.tool,
+                        Tool::Project
+                            | Tool::Slot
+                            | Tool::Polygon
+                            | Tool::Spline
+                            | Tool::Mirror
+                            | Tool::Offset
+                    )
+                    || matches!(draft.pending, Some(Pending::Rectangle(_))) =>
+            {
+                Some("Finish placing geometry and choose Select first.".into())
+            }
+            Rule(button) => button
+                .rule(&draft.state.curves, &draft.state.selected, solver)
+                .err(),
+            Delete if draft.state.selected.is_empty() => {
+                Some("Select a curve, point or rule.".into())
+            }
+            Convert
+                if draft.spline_insert_label().is_none()
+                    && (draft.tool == Tool::Project
+                        || !draft.state.selected.iter().any(|s| s.whole().is_some())) =>
+            {
+                Some("Choose Select and pick a curve.".into())
+            }
+            Undo if draft.undo.is_empty() && !matches!(draft.pending, Some(Pending::Spline(_))) => {
+                Some("Make a sketch edit first.".into())
+            }
+            Redo if draft.redo.is_empty() || matches!(draft.pending, Some(Pending::Spline(_))) => {
+                Some("Finish the spline and undo a sketch edit first.".into())
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Leave space for Finish and Cancel. Their eligibility depends on the fields
+/// and projection links which are processed later in this same pass.
+pub(super) fn commands(
+    ui: &mut egui::Ui,
+    draft: &Draft,
+    icons: bool,
+    blocked: Option<&str>,
+) -> Option<Action> {
+    let solver = ferritecad_eval::solver_available();
+    let mut pressed = None;
+    let mut rect = ui.available_rect_before_wrap();
+    rect.max.x -= 88.;
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    strip(
+        &mut row,
+        GROUPS,
+        |a| a.command(draft),
+        |ui, a, tile| {
+            let reason = a.reason(draft, solver);
+            let selected = a == Pick(draft.tool) || (a == Icons && icons);
+            let r =
+                a.command(draft)
+                    .button(ui, tile, blocked.or(reason.as_deref()), selected, None);
+            if r.clicked() {
+                pressed = Some(a);
+                if matches!(tile, Tile::Menu) {
+                    ui.close();
+                }
+            }
+        },
+    );
+    pressed
+}
+
+pub(super) fn completion(
+    ui: &mut egui::Ui,
+    busy: bool,
+    blocked: Option<&str>,
+    incomplete: Option<&str>,
+) -> (bool, bool) {
+    let mut rect = ui.available_rect_before_wrap();
+    rect.min.x = rect.max.x - 86.;
+    let mut row = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Min)),
+    );
+    row.spacing_mut().item_spacing.x = 0.;
+    let tile = Tile::Strip(43., true);
+    let primary = if busy {
+        Command::new("Stop", Icon::Stop, "Interrupt the current solve.", "Esc")
+    } else {
+        Command::new(
+            "Finish",
+            Icon::Finish,
+            "Accept this sketch and return to the previous tab.",
+            "",
+        )
+    };
+    let submit = primary
+        .button(
+            &mut row,
+            tile,
+            blocked.or(if busy { None } else { incomplete }),
+            false,
+            None,
+        )
+        .clicked();
+    let cancel = Command::new(
+        "Cancel",
+        Icon::Cancel,
+        "Discard this sketch draft and return to the previous tab.",
+        "",
+    )
+    .button(&mut row, tile, blocked, false, None)
+    .clicked();
+    (submit, cancel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_drawing_tools_and_rules_are_present_once() {
+        let actions = GROUPS.iter().flat_map(|g| g.1).copied().collect::<Vec<_>>();
+        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 17);
+        for button in Button::ALL {
+            assert!(actions.contains(&Rule(button)));
+        }
+        for (i, a) in actions.iter().enumerate() {
+            assert!(!actions[..i].contains(a));
+        }
+    }
+}

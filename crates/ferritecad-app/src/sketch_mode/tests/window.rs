@@ -173,6 +173,27 @@ pub(crate) fn apply_checking_scene(
 }
 
 #[test]
+fn opening_a_saved_sketch_and_returning_to_the_view_tab() {
+    let f = fixtures::Drawing::new(vec![], false);
+    let mut w = open(&f.path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    let visible =
+        |ui: &mut Ui, w: &mut Window, name: &str| text(&ui.settle(w)).iter().any(|t| t == name);
+    ui.press(&mut w, "View", false);
+    assert!(visible(&mut ui, &mut w, "Front"));
+    for leave in ["Cancel", "Finish"] {
+        enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
+        assert!(visible(&mut ui, &mut w, "Finish"));
+        ui.press(&mut w, "Inspect", false);
+        assert!(visible(&mut ui, &mut w, "Measure"));
+        ui.press(&mut w, "Sketch", false);
+        ui.press(&mut w, leave, false);
+        assert!(!w.creates.sketch.viewport.active());
+        assert!(visible(&mut ui, &mut w, "Front"));
+    }
+}
+
+#[test]
 fn widgets_finish_empty_difference_and_cancel_leave_version_and_file_unchanged() {
     let f = fixtures::Drawing::new(vec![], false);
     let bytes = std::fs::read(&f.path).expect("bytes");
@@ -191,6 +212,14 @@ fn widgets_finish_empty_difference_and_cancel_leave_version_and_file_unchanged()
         "Undo",
         "Redo",
         "Look at sketch",
+    ] {
+        let r = ui.command_rect(label);
+        assert!(
+            r.top() >= 0. && r.bottom() < 95. && r.left() >= 0. && r.right() <= 988.,
+            "{label} {r:?}"
+        );
+    }
+    for label in [
         "Finish",
         "Cancel",
         "Plane: XY",

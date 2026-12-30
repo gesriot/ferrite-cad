@@ -170,7 +170,11 @@ impl Ui {
 
     pub(crate) fn press(&mut self, w: &mut Window, label: &str, last: bool) -> commands::Chosen {
         let output = self.settle(w);
-        let at = if !text(&output).iter().any(|s| s == label) && label.ends_with('…') {
+        let sketch = w.creates.sketch.viewport.active();
+        let has_text = text(&output).iter().any(|s| s == label);
+        let at = if (!has_text && (sketch || label.ends_with('…')))
+            || (sketch && last && matches!(label, "Undo" | "Redo" | "Construction"))
+        {
             self.command_rect(label)
         } else {
             rect(&output, label, last)

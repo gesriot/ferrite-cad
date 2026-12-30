@@ -162,10 +162,26 @@ pub(crate) fn strip<T: Copy>(
         .flat_map(|g| g.1)
         .map(|&item| command(item).width(ui))
         .collect();
-    let full: f32 = widths.iter().sum();
-    let captions = full <= room;
-    let compact = room < count as f32 * 25.;
-    let extra = ((room - full) / count as f32).clamp(0., 12.).floor();
+    // Keep each group's captions together. Give spare room to the leftmost
+    // groups first so that drawing tools keep their names as long as possible.
+    let mut spare = room - count as f32 * 21.;
+    let compact = spare < 0.;
+    let mut offset = 0;
+    let captions: Vec<_> = groups
+        .iter()
+        .map(|g| {
+            let next = offset + g.1.len();
+            let cost = widths[offset..next].iter().sum::<f32>() - 21. * g.1.len() as f32;
+            offset = next;
+            if cost <= spare {
+                spare -= cost;
+                true
+            } else {
+                false
+            }
+        })
+        .collect();
+    let extra = (spare / count as f32).clamp(0., 12.).floor();
     let mut widths = widths.into_iter();
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing = vec2(0., 0.);
@@ -190,12 +206,8 @@ pub(crate) fn strip<T: Copy>(
             } else {
                 for &item in *items {
                     let natural = widths.next().expect("one width per command");
-                    let width = if captions {
-                        natural + extra
-                    } else {
-                        (room / count as f32).floor().min(42.)
-                    };
-                    draw(ui, item, Tile::Strip(width, captions));
+                    let width = if captions[i] { natural } else { 21. };
+                    draw(ui, item, Tile::Strip(width + extra, captions[i]));
                 }
                 let end = ui.next_widget_position();
                 ui.painter().text(

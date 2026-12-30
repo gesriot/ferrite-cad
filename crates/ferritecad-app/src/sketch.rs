@@ -203,9 +203,24 @@ impl Editor {
         let input = self.preview.input.take().filter(|_| idle)?;
         Some(self.placement.frozen().cloned().unwrap_or(input))
     }
+    #[cfg(test)]
     pub(crate) fn draw(
         &mut self,
         ui: &mut egui::Ui,
+        running: bool,
+        outcome: crate::sessions::Outcome<&str>,
+    ) {
+        if self.viewport.active() {
+            self.viewport.draw(ui, running, outcome);
+        } else {
+            self.draw_with_strip(ui, None, running, outcome);
+        }
+    }
+
+    pub(crate) fn draw_with_strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        strip: Option<&mut egui::Ui>,
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
@@ -249,7 +264,7 @@ impl Editor {
             return;
         }
         if self.viewport.active() {
-            self.viewport.draw(ui, running, outcome);
+            self.viewport.draw_with_strip(ui, strip, running, outcome);
             return;
         }
         if self.cuts.active() {
