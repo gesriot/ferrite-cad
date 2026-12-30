@@ -8,7 +8,7 @@ pub(crate) struct Ui {
     pub(crate) picture: Option<std::sync::Arc<ferritecad_viewport::RenderSnapshot>>,
     pub(crate) menu: Option<commands::Menu>,
     confirmation: Option<commands::Confirmation>,
-    pub(super) size: egui::Vec2,
+    pub(crate) size: egui::Vec2,
 }
 
 impl Ui {

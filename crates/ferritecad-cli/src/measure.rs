@@ -19,7 +19,7 @@ pub(crate) struct Args {
     json: bool,
 }
 
-fn reference(text: &str) -> Result<ElementRef> {
+pub(super) fn reference(text: &str) -> Result<ElementRef> {
     let invalid = || {
         CadError::input(format!(
             "invalid element reference '{text}' – use a reference from rebuild --cold --json"

@@ -23,6 +23,7 @@ mod rebuild;
 mod recovery;
 mod render;
 mod revolve;
+mod shape;
 mod sketch;
 mod topology;
 
@@ -98,6 +99,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Create a box, cylinder, sphere, cone or torus with driving dimensions.
+    CreateShape(shape::Args),
     /// Create a new document.
     Create(CreateArgs),
     /// Create an XY Line polygon with a positive Blind extrusion from JSON request v1.
@@ -357,6 +360,7 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<ExitCode> {
     match cli.command {
+        Command::CreateShape(args) => shape::run(args),
         Command::CreateSketchExtrude(args) => sketch::run(args),
         Command::CreateSketchRevolve(args) => revolve::run(args),
         Command::CreateCircleExtrude(args) => circle::run(args),

@@ -9,7 +9,7 @@ pub(super) const PICK_PIXELS: f64 = 8.0;
 pub(super) const SNAP_PIXELS: f64 = 10.0;
 pub(super) const EDGE_ON: &str = "The view is edge-on to the sketch plane.";
 
-pub(super) fn point_on_plane(
+pub(crate) fn point_on_plane(
     camera: &Camera,
     pixel: [f64; 2],
     plane: SketchPlane,

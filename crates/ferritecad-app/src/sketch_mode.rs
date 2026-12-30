@@ -19,7 +19,7 @@ mod projections;
 pub(crate) mod repairs;
 mod rules;
 mod strip;
-pub(crate) use geometry::{curve_distance, projected, screen, trace};
+pub(crate) use geometry::{curve_distance, point_on_plane, projected, screen, trace};
 pub(crate) use rules::handles;
 mod profiles;
 mod shapes;

@@ -35,6 +35,7 @@
 //! is written: an export is a cold read of the stored document, so the file is
 //! a function of what was saved rather than of what a viewer happens to hold.
 
+pub mod basic_shapes;
 mod checkpoint;
 pub use checkpoint::{
     CheckpointCopy, CheckpointListing, CreateCheckpointRequest, DeleteCheckpointRequest,
