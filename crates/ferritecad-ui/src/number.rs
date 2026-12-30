@@ -58,7 +58,9 @@ pub fn number(input: TextEdit<'_>) -> impl Widget + '_ {
         let response = out.response.response;
         if response.enabled() && response.sense.is_focusable() {
             let group = group_id(ui);
-            let lost = response.lost_focus();
+            // Enter leaves the number to nobody. After Tab another control has
+            // the focus, and a quick Enter belongs to that control alone.
+            let lost = response.lost_focus() && ui.memory(|m| m.focused()).is_none();
             let first = ui.data_mut(|d| {
                 d.get_temp_mut_or_default::<Order>(key)
                     .fields
