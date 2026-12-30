@@ -120,6 +120,8 @@ impl Sheet {
     }
 }
 
+/// The signs of ISO 5456-2, figures 4 and 7. The narrow end always points left.
+/// The first angle puts the circles right of the cone, the third angle left.
 pub(super) fn symbol(
     lines: &mut Vec<Ink>,
     labels: &mut Vec<Label>,
@@ -128,9 +130,9 @@ pub(super) fn symbol(
 ) {
     let first = angle == ProjectionAngle::First;
     let (cx, fx) = if first {
-        (x + 5., x + 11.)
-    } else {
         (x + 17., x + 1.)
+    } else {
+        (x + 5., x + 11.)
     };
     for r in [2., 4.] {
         let point = |i: f64| {
@@ -144,11 +146,11 @@ pub(super) fn symbol(
     }
     lines.push(Ink {
         points: vec![
-            [fx, y - 4.],
-            [fx + 9., y - 2.],
-            [fx + 9., y + 2.],
-            [fx, y + 4.],
-            [fx, y - 4.],
+            [fx, y - 2.],
+            [fx + 9., y - 4.],
+            [fx + 9., y + 4.],
+            [fx, y + 2.],
+            [fx, y - 2.],
         ],
         ..Ink::line([fx, y], [fx, y])
     });
@@ -164,6 +166,31 @@ pub(super) fn symbol(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_projection_sign_matches_the_standard() {
+        for (angle, letter, circles_right) in [
+            (ProjectionAngle::First, "E", true),
+            (ProjectionAngle::Third, "A", false),
+        ] {
+            let (mut lines, mut labels) = (vec![], vec![]);
+            symbol(&mut lines, &mut labels, [0., 0.], angle);
+            assert_eq!(labels[0].text, letter);
+            let cone = lines.iter().find(|l| l.points.len() == 5).expect("cone");
+            let circle = lines.iter().find(|l| l.points.len() > 5).expect("circle");
+            let half = |right: bool| {
+                let xs = cone.points.iter().map(|p| p[0]);
+                let end = xs.fold(None, |m: Option<f64>, x| {
+                    Some(m.map_or(x, |m| if right { m.max(x) } else { m.min(x) }))
+                });
+                cone.points
+                    .iter()
+                    .filter(|p| Some(p[0]) == end)
+                    .fold(0., |m: f64, p| m.max(p[1]))
+            };
+            assert!(half(false) < half(true), "the narrow end points left");
+            assert_eq!(circle.points[0][0] > cone.points[1][0], circles_right);
+        }
+    }
     #[test]
     fn hatch_area_excludes_the_inner_loop() {
         let mut edges = vec![];
