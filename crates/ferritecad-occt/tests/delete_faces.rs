@@ -6,7 +6,7 @@ mod measurement;
 use direct::{stock::id, *};
 use ferritecad_document::*;
 use ferritecad_eval::RebuildResult;
-use ferritecad_kernel::SubShapeKind as Kind;
+use ferritecad_kernel::{GeometryKernel, Measurement, OperationContext, SubShapeKind as Kind};
 use ferritecad_occt::OcctKernel;
 use ferritecad_types::{ObjectId, Result};
 use std::{collections::BTreeSet, fmt::Write, path::Path};
@@ -203,5 +203,57 @@ fn the_end_of_a_smooth_spline_band_refuses_before_extending_the_sides() -> Resul
         kernel.release(shape);
     }
     assert_eq!(ends, 2);
+    Ok(())
+}
+
+// OCCT took longer than nine minutes on each of these faces without a look at
+// the cancel request. It checked the spline faces of the first part against
+// themselves, and extended a spline patch of the second over a smooth joint.
+#[test]
+fn a_deletion_on_a_part_with_spline_faces_answers() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let mut k = OcctKernel::new()?;
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/step/interoperability/c3d-ap203-complex-assembly.stp"
+    );
+    let bytes = std::fs::read(file).map_err(|e| ferritecad_types::CadError::io("reading", e))?;
+    let (wire, session) = k.transfer_step(&bytes)?;
+    let ferritecad_exchange::Import::Imported { scene, .. } =
+        ferritecad_exchange::decode(&wire, session)?
+    else {
+        panic!("the assembly was read before");
+    };
+    for (product, kind) in [(1376, "torus"), (2646, "B-spline")] {
+        let part = scene
+            .definitions
+            .iter()
+            .find(|d| d.key == format!("step.product_definition#{product}"))
+            .expect("part with splines")
+            .shape;
+        let topology = k.shape_topology(part)?;
+        let mut selected = None;
+        for face in topology.entities(Kind::Face) {
+            if let Measurement::Face { surface, .. } = k.measure(part, Some(face))?
+                && surface == kind
+            {
+                selected = Some(face);
+                break;
+            }
+        }
+        let face = selected.expect("face of this kind");
+        let start = std::time::Instant::now();
+        let answer = k.delete_faces(part, &[face], &OperationContext::default());
+        assert!(start.elapsed() < std::time::Duration::from_secs(120));
+        if let Ok(result) = answer {
+            k.release(result.shape);
+        }
+    }
+    for shape in scene.shapes() {
+        k.release(shape);
+    }
+    assert_eq!(k.live_shape_count(), 0);
     Ok(())
 }

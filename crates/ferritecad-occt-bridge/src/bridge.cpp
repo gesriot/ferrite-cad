@@ -60,7 +60,10 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Circ.hxx>
 #include <BRepAlgoAPI_BooleanOperation.hxx>
-#include <BRepAlgoAPI_Check.hxx>
+#include <BOPAlgo_Alerts.hxx>
+#include <BOPAlgo_CheckerSI.hxx>
+#include <BOPDS_DS.hxx>
+#include <Message_ProgressScope.hxx>
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
@@ -4250,7 +4253,42 @@ static bool stationary_face(const TopoDS_Face &from, const TopoDS_Face &to) {
   return false;
 }
 
-static bool direct_body(const TopoDS_Shape &input, const TopoDS_Shape &output) {
+// Does any part of the result cross another one? BRepAlgoAPI_Check also looks
+// for a surface that crosses itself. A direct edit keeps the surfaces of the
+// input or offsets a plane or a cylinder, so there is none, and OCCT spends
+// minutes on a single spline face without a way to cancel.
+class CrossingWalls final : public BOPAlgo_CheckerSI {
+public:
+  void Perform(const Message_ProgressRange &range) override {
+    try {
+      Message_ProgressScope scope(range, "Checking the walls", 5);
+      BOPAlgo_PaveFiller::Perform(scope.Next());
+      if (UserBreak(scope) || HasErrors()) return;
+      // The filler leaves every pair it looked at. PostTreat adds the crossings.
+      const_cast<NCollection_Map<BOPDS_Pair> &>(myDS->Interferences()).Clear();
+      PerformVZ(scope.Next());
+      if (!HasErrors()) PerformEZ(scope.Next());
+      if (!HasErrors()) PerformFZ(scope.Next());
+      if (!HasErrors()) PerformZZ(scope.Next());
+      if (!HasErrors()) PostTreat();
+    } catch (const Standard_Failure &) {
+      AddError(new BOPAlgo_AlertIntersectionFailed);
+    }
+  }
+
+  bool found() const {
+    if (HasErrors()) return true;
+    for (const auto &pair : myDS->Interferences()) {
+      int first, second;
+      pair.Indices(first, second);
+      if (!myDS->IsNewShape(first) && !myDS->IsNewShape(second)) return true;
+    }
+    return false;
+  }
+};
+
+static bool direct_body(const TopoDS_Shape &input, const TopoDS_Shape &output,
+                        const Handle(CancelIndicator) &indicator) {
   for (const auto kind : {TopAbs_SOLID, TopAbs_SHELL}) {
     TopTools_IndexedMapOfShape before, after;
     TopExp::MapShapes(input, kind, before);
@@ -4258,7 +4296,13 @@ static bool direct_body(const TopoDS_Shape &input, const TopoDS_Shape &output) {
     if (before.Extent() != after.Extent()) return false;
   }
   // Opposite walls can intersect even when each face and wire checks out.
-  return BRepAlgoAPI_Check(output, false, true).IsValid();
+  TopTools_ListOfShape arguments;
+  arguments.Append(output);
+  CrossingWalls walls;
+  walls.SetArguments(arguments);
+  walls.SetNonDestructive(true);
+  walls.Perform(indicator->Start());
+  return !walls.found();
 }
 
 // Some STEP imports have no continuity flags. Test the two surface
@@ -4370,6 +4414,14 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
         return FC_OCCT_KERNEL;
       }
     }
+    // OCCT extends a spline over a smooth joint onto another surface, so the
+    // result is refused below in any case. On a supplier part it never came
+    // back from the intersection and could not be cancelled.
+    for (const auto &face : tangent_neighbours(adjacent, selected)) {
+      if (BRepAdaptor_Surface(TopoDS::Face(face)).GetType() != GeomAbs_BSplineSurface) continue;
+      write_error(out_error, "cannot extend a spline surface over a smooth joint");
+      return FC_OCCT_KERNEL;
+    }
     Handle(CancelIndicator) indicator = new CancelIndicator(cancel, cancel_context);
     maker.Build(indicator->Start());
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
@@ -4412,7 +4464,10 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
     }
     TopTools_IndexedMapOfShape output;
     TopExp::MapShapes(result.shape, TopAbs_FACE, output);
-    if (accounted.Extent() != output.Extent() || !direct_body(source.shape, result.shape)) {
+    const bool sound = accounted.Extent() == output.Extent() &&
+                       direct_body(source.shape, result.shape, indicator);
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!sound) {
       write_error(out_error, "closing the gap would change the solid structure");
       return FC_OCCT_KERNEL;
     }
@@ -4670,7 +4725,7 @@ static bool roll_faces(const ShapeRecord &input, const FaceNeighbours &adjacent,
     if (issue < roots.size()) problem = roots[issue];
     return false;
   }
-  if (!direct_body(input.shape, moved.shape)) return false;
+  if (!direct_body(input.shape, moved.shape, indicator)) return false;
   std::vector<TopoDS_Face> current(input.sub_shapes.size());
   for (const auto &[index, face] : supports) current[roots[index]] = face;
 
@@ -4830,7 +4885,9 @@ FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,
       return FC_OCCT_KERNEL;
     }
     if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
-    if (!direct_body(source.shape, result.shape)) {
+    const bool sound = direct_body(source.shape, result.shape, indicator);
+    if (cancelled(cancel, cancel_context)) return FC_OCCT_CANCELLED;
+    if (!sound) {
       write_error(out_error, "the offset would cross another wall or change the solid structure");
       return FC_OCCT_KERNEL;
     }

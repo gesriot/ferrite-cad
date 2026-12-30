@@ -58,6 +58,12 @@ a move. Deleting a boss and filling a pocket can cancel in volume, so use
 individual face checks for deletion. An unsuccessful edit leaves the
 previous version intact.
 
+The check for crossing walls follows the cancel request. It leaves out the
+test of a surface against itself, because an edit keeps the surfaces of its
+input. On a supplier part that test alone took more than nine minutes.
+Refuse to extend a spline surface over a smooth joint before calling the
+builder. It lands on another surface or does not return at all.
+
 ## Consequences
 
 Both imported and constructed solids use the same commands, cache and
