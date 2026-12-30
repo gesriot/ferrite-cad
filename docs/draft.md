@@ -13,11 +13,11 @@ You can also start from a named face in the viewport. That face is already
 in the list. Click each additional wall in the viewport. Click again or use
 **Remove face** to remove a wall from the list.
 
-Choose the neutral plane from the saved datums, set the angle in degrees
+Choose the neutral plane from the saved datums, set the angle in the displayed unit
 and check **Reversed** to pull against the normal. Choose **Apply**.
 To adjust or repair a saved feature, select it in Model, choose
 **Edit Draft…**, change the faces or settings and choose **Apply**.
-Use **Parameters…** to change an angle defined by a formula.
+Enter a formula directly or change it in **Parameters…**.
 
 ## Neutral plane and pull
 

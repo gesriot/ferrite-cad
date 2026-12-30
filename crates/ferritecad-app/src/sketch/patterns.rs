@@ -11,12 +11,10 @@ use ferritecad_document::{
     PatternTransform,
 };
 use ferritecad_jobs::EditRequest;
+use ferritecad_types::Unit;
 use ferritecad_types::{CadError, ObjectId, Point3, Result, Vec3};
 use ferritecad_ui::{ModelEdit, ModelKey};
-use std::{
-    convert::identity,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 mod draw;
 
@@ -44,22 +42,20 @@ impl Number {
         }
     }
 
-    fn saved(expression: &Expression, display: f64) -> Self {
-        let text = display.to_string();
+    fn saved(expression: &Expression, unit: Unit) -> Self {
+        let text = crate::quantity::text(expression, unit);
         Self {
             saved: Some(SavedNumber::new(Some(expression), text.clone())),
             text,
         }
     }
 
-    fn changed(&self, convert: fn(f64) -> f64) -> bool {
-        self.saved
-            .as_ref()
-            .is_none_or(|n| !n.matches(&self.text, convert))
-    }
-
-    fn value(&self, convert: fn(f64) -> f64) -> Result<f64> {
-        super::number(&self.text).map(convert)
+    fn value(&self, inputs: &crate::quantity::Inputs, unit: Unit) -> Result<Expression> {
+        inputs.value(
+            &self.text,
+            unit,
+            self.saved.as_ref().and_then(SavedNumber::expression),
+        )
     }
 }
 
@@ -72,6 +68,7 @@ enum Kind {
 
 #[derive(Debug)]
 struct Form {
+    inputs: crate::quantity::Inputs,
     new_feature: ObjectId,
     path: PathBuf,
     version: DocumentVersion,
@@ -126,9 +123,25 @@ impl Form {
             Kind::Circular => PatternGeometry::Circular {
                 axis: match self.direction {
                     Some(direction) => {
-                        let [x, y, z] = &self.origin;
-                        let origin =
-                            Point3::new(super::number(x)?, super::number(y)?, super::number(z)?)?;
+                        let field = |i: usize| {
+                            let unit = self.inputs.length();
+                            if let Target::Edit {
+                                geometry:
+                                    PatternGeometry::Circular {
+                                        axis: PatternAxis::Axis { origin, .. },
+                                        ..
+                                    },
+                                ..
+                            } = &self.target
+                            {
+                                let old = [origin.x, origin.y, origin.z][i];
+                                if self.origin[i] == crate::quantity::shown(old, unit) {
+                                    return Ok(old);
+                                }
+                            }
+                            crate::quantity::number(&self.origin[i], unit)
+                        };
+                        let origin = Point3::new(field(0)?, field(1)?, field(2)?)?;
                         PatternAxis::Axis { origin, direction }
                     }
                     None => PatternAxis::Edge {
@@ -148,7 +161,7 @@ impl Form {
     }
 
     fn transform(&self) -> Result<PatternTransform> {
-        let count = || Expression::constant(self.count.value(identity)?);
+        let count = || self.count.value(&self.inputs, Unit::Unitless);
         Ok(match self.geometry()? {
             PatternGeometry::Linear {
                 direction,
@@ -157,13 +170,13 @@ impl Form {
                 direction,
                 reversed,
                 count: count()?,
-                spacing_mm: Expression::constant(self.spacing.value(identity)?)?,
+                spacing_mm: self.spacing.value(&self.inputs, self.inputs.length())?,
             },
             PatternGeometry::Circular { axis, reversed } => PatternTransform::Circular {
                 axis,
                 reversed,
                 count: count()?,
-                angle: Expression::constant(self.angle.value(f64::to_radians)?)?,
+                angle: self.angle.value(&self.inputs, self.inputs.angle())?,
             },
             PatternGeometry::Mirror { plane } => PatternTransform::Mirror { plane },
         })
@@ -194,17 +207,26 @@ impl Form {
             });
         }
         if self.kind != Kind::Mirror {
-            let mut slot = |field: &Number, slot, convert| -> Result<()> {
-                if field.changed(convert) {
-                    changes.push(EditChange::constant(object, slot, field.value(convert)?)?);
+            let mut slot = |field: &Number, slot: ExpressionSlot| -> Result<()> {
+                let old = field
+                    .saved
+                    .as_ref()
+                    .and_then(SavedNumber::expression)
+                    .expect("stored pattern slot");
+                let new = field.value(
+                    &self.inputs,
+                    crate::quantity::unit(self.inputs.units, slot.dimension()),
+                )?;
+                if old != &new {
+                    changes.push(crate::quantity::change(object, slot, old, new));
                 }
                 Ok(())
             };
-            slot(&self.count, ExpressionSlot::PatternCount, identity)?;
+            slot(&self.count, ExpressionSlot::PatternCount)?;
             if self.kind == Kind::Linear {
-                slot(&self.spacing, ExpressionSlot::PatternSpacing, identity)?;
+                slot(&self.spacing, ExpressionSlot::PatternSpacing)?;
             } else {
-                slot(&self.angle, ExpressionSlot::PatternAngle, f64::to_radians)?;
+                slot(&self.angle, ExpressionSlot::PatternAngle)?;
             }
         }
         Ok(changes)
@@ -305,8 +327,14 @@ impl Editor {
             Kind::Linear
         };
         let mut count = Number::new("2");
-        let mut spacing = Number::new("10");
-        let mut angle = Number::new("360");
+        let mut spacing = Number::new(&crate::quantity::shown(
+            10.,
+            source.sketch_units.length_unit(),
+        ));
+        let mut angle = Number::new(&crate::quantity::shown(
+            std::f64::consts::TAU,
+            source.sketch_units.angle_unit(),
+        ));
         let mut direction = Some(Vec3::X);
         let mut origin = Point3::ORIGIN;
         let mut reversed = false;
@@ -342,8 +370,8 @@ impl Editor {
                     } => {
                         kind = Kind::Linear;
                         reversed = *r;
-                        count = Number::saved(n, n.value());
-                        spacing = Number::saved(spacing_mm, spacing_mm.value());
+                        count = Number::saved(n, Unit::Unitless);
+                        spacing = Number::saved(spacing_mm, source.sketch_units.length_unit());
                         direction = match *d {
                             PatternDirection::Vector { x, y, z } => Some(Vec3 { x, y, z }),
                             PatternDirection::Edge { .. } => None,
@@ -361,8 +389,8 @@ impl Editor {
                     } => {
                         kind = Kind::Circular;
                         reversed = *r;
-                        count = Number::saved(n, n.value());
-                        angle = Number::saved(a, a.value().to_degrees());
+                        count = Number::saved(n, Unit::Unitless);
+                        angle = Number::saved(a, source.sketch_units.angle_unit());
                         direction = match *axis {
                             PatternAxis::Axis {
                                 origin: point,
@@ -399,6 +427,7 @@ impl Editor {
         };
         let editing = matches!(target, Target::Edit { .. }).then_some(id);
         self.form = Some(Box::new(Form {
+            inputs: source.inputs(),
             new_feature: ObjectId::new(),
             path: path.into(),
             version: source.version,
@@ -415,7 +444,8 @@ impl Editor {
                 crate::edge_selection::Kind::Edge,
             )
             .editing(source, editing),
-            origin: [origin.x, origin.y, origin.z].map(|v| v.to_string()),
+            origin: [origin.x, origin.y, origin.z]
+                .map(|v| crate::quantity::shown(v, source.sketch_units.length_unit())),
             reversed,
             count,
             spacing,

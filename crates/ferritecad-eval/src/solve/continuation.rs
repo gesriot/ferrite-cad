@@ -69,6 +69,7 @@ impl Translation {
         sketch: &Sketch,
         id: ObjectId,
         cancel: &ferritecad_kernel::CancelToken,
+        folded: &dyn Fn(&Sketch) -> bool,
     ) -> Option<(Sketch, SketchSolveReport)> {
         // Bound the cost of an impossible dimension, including a sequence
         // of accepted steps converging on a collapse just short of the goal.
@@ -106,11 +107,12 @@ impl Translation {
             if next == 1. {
                 if let Ok(outcome) = answer
                     && let Ok(result) = self.interpret(sketch, id, outcome)
+                    && !folded(&result.0)
                 {
                     return Some(result);
                 }
             } else if let Ok(solver::Outcome::Solved(solution)) = answer
-                && self.apply(sketch, &solution).is_ok()
+                && self.apply(sketch, &solution).is_ok_and(|s| !folded(&s))
             {
                 prior = seed.replace(solution);
                 stride = step;

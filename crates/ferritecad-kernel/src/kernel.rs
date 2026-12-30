@@ -45,6 +45,7 @@ pub fn archive_error_fraction(fresh: f64, restored: f64, scale: f64) -> f64 {
 /// A STEP export node. Assemblies have no shape of their own.
 #[derive(Debug)]
 pub struct StepProduct {
+    pub material: Option<ferritecad_types::Material>,
     /// Native output or a local definition of the remaining assembly.
     pub shape: Option<ShapeHandle>,
     /// Definition name.
@@ -443,6 +444,33 @@ pub trait GeometryKernel {
         let _ = (request, context);
         Err(ferritecad_types::CadError::unsupported(format!(
             "the {} kernel does not build a Loft",
+            self.identity().id()
+        )))
+    }
+
+    /// Extend the surrounding faces to close every selected opening.
+    fn delete_faces(
+        &mut self,
+        target: ShapeHandle,
+        faces: &[crate::SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (target, faces, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not delete faces",
+            self.identity().id()
+        )))
+    }
+
+    /// Change the signed position of planes or cylindrical walls.
+    fn move_faces(
+        &mut self,
+        request: &crate::MoveFacesRequest<'_>,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not move faces",
             self.identity().id()
         )))
     }

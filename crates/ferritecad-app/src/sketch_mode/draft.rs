@@ -165,7 +165,7 @@ pub(super) enum Pending {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct State {
-    pub lengths: BTreeMap<String, (ObjectId, f64)>,
+    pub lengths: BTreeMap<String, (ObjectId, ferritecad_document::Expression)>,
     pub curves: Vec<SketchCurve>,
     pub constraints: Vec<SketchConstraint>,
     pub selected: Vec<Selection>,
@@ -180,8 +180,10 @@ pub(super) struct State {
 #[derive(Debug)]
 pub(super) struct Draft {
     pub(super) background: super::background::Background,
+    pub(super) exact_drag: bool,
     pub(super) worker_cancel: Option<ferritecad_kernel::CancelToken>,
     pub units: ferritecad_document::SketchUnits,
+    pub inputs: crate::quantity::Inputs,
     pub sketch: ObjectId,
     pub name: String,
     pub message: String,
@@ -218,8 +220,10 @@ impl Draft {
             .unwrap_or(0);
         Self {
             background: Default::default(),
+            exact_drag: false,
             worker_cancel: None,
             units: Default::default(),
+            inputs: Default::default(),
             sketch: ObjectId::new(),
             name,
             message: String::new(),
@@ -518,11 +522,12 @@ impl Draft {
         let Some((_, expr)) = dimension(c) else {
             return;
         };
-        if expr.numeric_form_refusal().is_some() {
-            self.message = super::rules::READ_ONLY.into();
+        let diameter = next.diameters.contains(&id);
+        if super::rules::text(expr, self.units, diameter, &c.rule) == value.trim() {
+            self.clear_message();
             return;
         }
-        if let Err(e) = super::rules::set_number(&mut c.rule, value, next.diameters.contains(&id)) {
+        if let Err(e) = super::rules::set_in(&mut c.rule, value, diameter, &self.inputs) {
             self.message = e.to_string();
             return;
         }
@@ -532,6 +537,8 @@ impl Draft {
             .iter()
             .flat_map(|s| &s.constraints)
             .find(|k| k.id == id)
+            && dimension(old).is_some_and(|(_, v)| v.numeric_form_refusal().is_none())
+            && dimension(c).is_some_and(|(_, v)| v.numeric_form_refusal().is_none())
             && dimension(old).map(|(_, v)| v.value()) == dimension(c).map(|(_, v)| v.value())
         {
             c.rule = old.rule.clone();
@@ -654,7 +661,7 @@ impl Draft {
     ) -> Result<Vec<EditChange>, String> {
         let sketch = self.sketch;
         let mut changes = Vec::new();
-        for (name, &(object, distance)) in &self.state.lengths {
+        for (name, (object, distance)) in &self.state.lengths {
             if self
                 .state
                 .constraints
@@ -663,10 +670,10 @@ impl Draft {
                 .any(|(_, e)| e.references_parameter(name))
             {
                 changes.push(EditChange::AddParameter {
-                    object,
+                    object: *object,
                     name: name.clone(),
                     dimension: ferritecad_types::Dimension::Length,
-                    expression: format!("{distance} mm"),
+                    expression: distance.source.clone(),
                 });
             }
         }
@@ -786,11 +793,10 @@ impl Draft {
         for c in &drawing.constraints {
             if let Some(old) = original.constraints.iter().find(|old| old.id == c.id)
                 && let Some((slot, expr)) = dimension(c)
-                && dimension(old).is_some_and(|(_, old)| old != expr)
+                && let Some((_, prior)) = dimension(old)
+                && prior != expr
             {
-                changes.push(
-                    EditChange::constant(sketch, slot, expr.value()).map_err(|e| e.to_string())?,
-                );
+                changes.push(crate::quantity::change(sketch, slot, prior, expr.clone()));
             }
         }
         Ok(changes)

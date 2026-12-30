@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Stored geometry the existing forms can draw; Apply decides whether it builds.
+#[cfg(test)]
+use ferritecad_document::Expression;
 use ferritecad_document::{
-    EditChange, EndCondition, EntityReference, Expression, FeatureAddition, ObjectPayload,
-    ObjectRecord, Point2, Sketch, SketchCurve, SketchGeometry,
+    EditChange, EndCondition, EntityReference, FeatureAddition, ObjectPayload, ObjectRecord,
+    Point2, Sketch, SketchCurve, SketchGeometry,
 };
 use ferritecad_types::{ObjectId, Result, StableEntityId};
 
@@ -18,6 +20,7 @@ impl CutExtent {
             Self::ThroughAll => None,
         }
     }
+    #[cfg(test)]
     pub fn end(self) -> Result<EndCondition> {
         Ok(match self {
             Self::Blind { depth_mm } => EndCondition::Blind {
@@ -31,6 +34,7 @@ impl CutExtent {
 pub(crate) struct CircularCut {
     pub center_mm: [f64; 2],
     pub radius_mm: f64,
+    #[cfg(test)]
     pub extent: CutExtent,
 }
 impl CircularCut {
@@ -44,6 +48,7 @@ impl CircularCut {
     pub fn additions(self, target: &CutTarget) -> Result<Vec<EditChange>> {
         self.additions_for(
             target,
+            self.extent.end()?,
             ObjectId::new(),
             StableEntityId::new(),
             ObjectId::new(),
@@ -52,6 +57,7 @@ impl CircularCut {
     pub fn additions_for(
         self,
         target: &CutTarget,
+        end_condition: EndCondition,
         sketch: ObjectId,
         circle: StableEntityId,
         feature_id: ObjectId,
@@ -71,7 +77,7 @@ impl CircularCut {
             regions: Vec::new(),
             operation: ferritecad_document::SolidOperation::Cut,
             profile: sketch,
-            end_condition: self.extent.end()?,
+            end_condition,
             reversed: false,
         };
         feature
@@ -91,7 +97,11 @@ impl CircularCut {
             },
         ])
     }
+    #[cfg(test)]
     pub fn changes(self, saved: &SavedCut) -> Result<Vec<EditChange>> {
+        self.edit(saved, self.extent.end()?)
+    }
+    pub fn edit(self, saved: &SavedCut, end_condition: EndCondition) -> Result<Vec<EditChange>> {
         let mut payload = saved.sketch.clone();
         let geometry = self.geometry()?;
         payload
@@ -101,7 +111,7 @@ impl CircularCut {
             .expect("displayed circle exists")
             .geometry = geometry.clone();
         ObjectPayload::Sketch(payload).to_storage_bytes()?;
-        let end_condition = self.extent.end()?;
+
         let mut cut = saved.cut.clone();
         cut.end_condition = end_condition.clone();
         ObjectPayload::Extrude(cut).to_storage_bytes()?;
@@ -145,7 +155,7 @@ pub(crate) struct SavedCut {
     pub target: CutTarget,
     pub previous_feature: ObjectId,
     sketch: Sketch,
-    cut: ferritecad_document::Extrude,
+    pub cut: ferritecad_document::Extrude,
 }
 impl std::ops::Deref for SavedCut {
     type Target = CutTarget;
@@ -215,6 +225,7 @@ pub(crate) struct EdgeFillet {
     pub edges: Vec<EntityReference>,
     pub radius_mm: f64,
 }
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub(crate) struct EdgeChamfer {
     pub edges: Vec<EntityReference>,
@@ -230,6 +241,7 @@ impl EdgeFillet {
         })
     }
 }
+#[cfg(test)]
 impl EdgeChamfer {
     pub fn feature(&self) -> Result<FeatureAddition> {
         Ok(FeatureAddition::Chamfer {
@@ -325,17 +337,6 @@ pub(crate) fn read(
                 continue;
             };
             if cut.operation != ferritecad_document::SolidOperation::Cut {
-                continue;
-            }
-            if let EndCondition::Blind { distance } = &cut.end_condition
-                && distance.numeric_form_refusal().is_some()
-            {
-                cuts.push(CutParameterChoice {
-                    feature: o.id,
-                    name: o.name.clone(),
-                    saved: None,
-                    refusal: Some(crate::numeric::EXPRESSION_REFUSAL.into()),
-                });
                 continue;
             }
             let extent = match &cut.end_condition {

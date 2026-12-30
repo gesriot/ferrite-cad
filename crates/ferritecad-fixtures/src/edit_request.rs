@@ -173,6 +173,9 @@ fn change_json(change: &EditChange) -> Value {
             side,
         } => json!({"kind":"set_split","object":object,
             "plane":datum_input(*plane),"side":side}),
+        EditChange::SetMaterial { object, material } => {
+            json!({"kind":"set_material","object":object,"material":material})
+        }
         EditChange::SetMotion { object, motion } => json!({"kind":"set_motion",
             "object":object,"motion":motion_json(motion)}),
         EditChange::AddStep {
@@ -547,6 +550,13 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             }
             json!({"kind":"pattern","source":source,"transform":data})
         }
+        F::DeleteFaces { faces } => json!({
+            "kind":"delete_faces","faces":references_json(faces)
+        }),
+        F::MoveFaces { faces, distance_mm } => json!({
+            "kind":"move_faces","faces":references_json(faces),
+            "distance":{"expression":distance_mm.source}
+        }),
         F::Draft {
             faces,
             plane,

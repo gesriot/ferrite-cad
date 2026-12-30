@@ -57,6 +57,7 @@ fn later(f: &mut Drawing, sketch: ObjectId, end_condition: EndCondition) -> Obje
                 role: tip,
             })?;
             let body = ObjectPayload::Body(StoredBody {
+                material: None,
                 tip_feature: Some(id),
                 rollback: None,
             });
@@ -225,7 +226,7 @@ fn native_saved_revolve_turn_and_axis_are_editable_and_saved_line_reopens() {
     let feature = feature_id(&added);
     assert!(apply(&mut w, added));
     enter(&mut w, feature, ModelEdit::EditRevolve);
-    ui.press(&mut w, "Angle (°)", true);
+    ui.press(&mut w, "Angle (deg)", true);
     let change = request(&mut w, &mut ui);
     let extent = RevolveExtent::Partial {
         angle: constant(std::f64::consts::FRAC_PI_2),
@@ -498,11 +499,7 @@ fn saved_region_counts_and_angle_formulas_are_displayed_in_the_same_form() {
         );
         let labels = text(&ui.settle(&mut w));
         assert!(labels.iter().any(|s| s == sentence));
-        assert!(
-            labels
-                .iter()
-                .any(|s| s == "Angle is the expression 'swing * 2'; change it in Parameters.")
-        );
+        assert!(labels.iter().any(|s| s == "swing * 2"));
         assert!(!labels.contains(&ferritecad_types::display_degrees(2.4).to_string()));
         ui.press(&mut w, "Cancel", true);
     }

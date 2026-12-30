@@ -98,6 +98,14 @@ Use [Combine](combine-bodies.md) to add, cut or intersect existing Bodies.
 Use [Sweep](sweep-path.md) to move a section along a planar chain.
 Use [Helix](helix.md#edit-requests) to turn a section while advancing along an axis.
 
+### Assign a material
+
+Send a change such as
+`{"kind":"set_material","object":"BODY_UUID","material":{"name":"Steel","density_kg_m3":7850}}`.
+Replace `BODY_UUID` with the Body ID from `inspect --json`.
+Use `"material":null` to clear the assignment. Run `rebuild SOURCE --cold`
+on the edited file for the mass, centre and moments of inertia.
+
 ## Read a document
 
 ### Inspect

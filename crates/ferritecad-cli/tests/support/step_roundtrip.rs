@@ -59,6 +59,7 @@ pub fn measured(k: &mut OcctKernel, shape: ShapeHandle) -> Result<Solid> {
         solids,
         cavities,
         cavity_volume,
+        ..
     } = k.measure(shape, None)?
     else {
         unreachable!()

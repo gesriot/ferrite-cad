@@ -253,6 +253,8 @@ A build without the solver adds only the outline, as in the sketch window.
 | [Variable fillet](fillets-and-chamfers.md#variable-radius) | Supply both `start` and `end_radius` with a single exact edge. Use `set_fillet_variable` with `variable` holding this pair or `null` for constant radius. Edit the lengths with `fillet_radius` and `fillet_end_radius`. |
 | [Patterns and mirrors](patterns.md) | Repeat earlier sweep tools or the preceding Body result. Use `set_pattern_source`, `set_pattern_geometry` and the `pattern_count`, `pattern_spacing` and `pattern_angle` expression slots. |
 | [Holes](holes.md#edit-requests) | Cut a common profile at sketch points. Use `set_hole_extent`, `set_hole_head`, `set_hole_direction` and the six hole expression slots. |
+| [Delete faces](#delete-faces) | Remove a set of faces together and extend their neighbours. Replace the selection with `set_faces`. |
+| [Move faces](#move-faces) | Offset named planes or cylinders. Use `set_faces` and the `move_faces_distance` length slot. |
 | [Draft](draft.md#edit-requests) | Taper named faces with one angle. Use `set_faces`, `set_draft_plane`, `set_draft_direction` and the `draft_angle` expression slot. |
 | [Shell](shell.md) | Use `direction` (`inward` by default or `outward`) on creation and `set_shell_direction` to change it. `set_faces` replaces the openings (empty for a closed cavity in one solid) and `set_expression` on `shell_thickness` changes the wall thickness. |
 | [Datum planes](datum-planes.md#edit-and-inspection) | `add_datum_plane` supplies a fixed, offset, face, angle, points, midplane or normal definition. `set_datum_plane` replaces the definition. Edit an angle with `datum_angle`. `set_datum_face` changes the witness on its support; the `datum_offset` expression slot changes its offset. |
@@ -263,6 +265,49 @@ For example, reduce a fillet radius and resize its input profile in one request 
 changing only the profile would invalidate the fillet. The kernel decides what fits.
 References must resolve against the consumed result; the transaction never picks a
 nearby edge or face. Lost or ambiguous consumed names identify their consumers.
+
+### Delete faces
+
+Use `add_feature` on a Body with a `delete_faces` feature. Supply 1 to 1000
+distinct entries in `faces` using the [same references as Draft](draft.md#choose-faces).
+For a [STEP part](step-bodies.md), first make the occurrence a Body. Pick
+faces on the result immediately before this operation.
+
+To fill a through hole, select its cylindrical wall. Include the cone of
+a countersink or the shoulder and outer wall of a counterbore. To remove
+a boss or pocket, select the end and all its sides. Select a whole chain
+of rounds in one request. The neighbours must extend to meet without
+losing a solid or a cavity. If even one selected face remains, the edit
+fails and the document stays as it was.
+
+Use `inspect --json` or `rebuild --json` to read the saved `delete_faces`
+list. If a change earlier in the history removes a face, replace the
+complete selection with `set_faces` on the deletion in the same request.
+See [direct face edits](decisions/0050-direct-face-edits.md).
+
+### Move faces
+
+Use `add_feature` with `kind: "move_faces"`, the same `faces` selection as
+[Delete faces](#delete-faces) and a signed `distance`. For example,
+`{"value":2,"unit":"mm"}` adds 2 mm of material at each selected face.
+On a bore this reduces the radius by 2 mm. Use a negative distance to
+deepen a pocket or widen a bore. A formula such as `{"expression":"2 * allowance"}`
+can refer to a length parameter.
+
+Each face moves along its own outward normal. Sloping neighbours keep
+their slope. A wall must stop short of the opposite wall. Replace the
+full selection with `set_faces` or change the distance with `set_expression`
+on the `move_faces_distance` slot.
+
+A constant-radius round between two planes can follow the moving face
+while staying tangent to both planes. The other plane stays in place.
+For example, move the side of a rounded plate out by 2 mm to widen it
+and keep the same corner radius. The edit fails if the round runs out
+of room, has a changing radius or ends a slot between parallel walls.
+
+The builder recomputes intersections throughout the part. A spline edge
+between two faces makes that step unsafe, even away from the selection.
+A periodic seam on one face is allowed.
 
 ## Rename an object
 

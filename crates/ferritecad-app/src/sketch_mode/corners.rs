@@ -24,11 +24,11 @@ impl Default for Corners {
     }
 }
 
-fn parameter(draft: &Draft, r: f64) -> String {
+fn parameter(draft: &Draft, r: &ferritecad_document::Expression) -> String {
     let lengths = &draft.state.lengths;
     if let Some((name, _)) = lengths
         .iter()
-        .find(|(name, (_, v))| name.starts_with("Fillet") && *v == r)
+        .find(|(name, (_, v))| name.starts_with("Fillet") && v == r)
     {
         return name.clone();
     }
@@ -43,30 +43,30 @@ impl Corners {
         let unit = draft.units.length_unit();
         let tool = draft.tool;
         let mut field = |ui: &mut egui::Ui, label: &str, value: &mut String| {
-            ui.label(label);
+            ui.label(format!("{label} ({unit})"));
             if ui
                 .add(egui::TextEdit::singleline(value).desired_width(70.))
                 .changed()
             {
                 draft.clear_message();
             }
-            ui.label(unit.symbol());
         };
         if tool == Tool::Fillet {
             ui.horizontal(|ui| field(ui, "Radius", &mut self.radius));
+            if !ferritecad_eval::solver_available() {
+                ui.small("Numbers only");
+            }
             if ferritecad_eval::solver_available()
-                && let Ok(r) = rules::parse_length(&self.radius)
+                && let Ok(r) = draft.inputs.value(&self.radius, unit, None)
             {
-                ui.label(format!(
-                    "{} · Edit in Parameters",
-                    parameter(draft, r.get() * unit.per_base_unit())
-                ));
+                ui.label(format!("{} · Edit in Parameters", parameter(draft, &r)));
             }
         } else {
             ui.horizontal(|ui| {
                 field(ui, "Distance", &mut self.distances[0]);
                 ui.checkbox(&mut self.unequal, "Two distances");
             });
+            ui.small("Numbers only");
             if self.unequal {
                 ui.horizontal(|ui| field(ui, "Second", &mut self.distances[1]));
             }
@@ -145,16 +145,28 @@ impl Corners {
         };
         let sketch = draft.sketch;
         let length = |text: &str| {
-            rules::parse_length(text).map(|n| n.get() * draft.units.length_unit().per_base_unit())
+            crate::quantity::number(text, draft.units.length_unit()).map_err(|e| e.to_string())
         };
+        let mut expression = None;
         let change = if draft.tool == Tool::Fillet {
-            let radius = length(&self.radius)?;
+            if ferritecad_eval::solver_available() {
+                expression = Some(
+                    draft
+                        .inputs
+                        .value(&self.radius, draft.units.length_unit(), None)
+                        .map_err(|e| e.to_string())?,
+                );
+            }
+            let radius = match &expression {
+                Some(e) => e.value(),
+                None => length(&self.radius)?,
+            };
             EditChange::FilletCorner {
                 sketch,
                 a,
                 b,
                 radius,
-                parameter: ferritecad_eval::solver_available().then(|| parameter(draft, radius)),
+                parameter: expression.as_ref().map(|e| parameter(draft, e)),
             }
         } else {
             EditChange::ChamferCorner {
@@ -174,7 +186,7 @@ impl Corners {
                 .map(Some)
                 .map_err(|e| e.to_string());
         }
-        draft.apply_curve(change)?;
+        draft.apply_with_length(change, expression)?;
         self.first = None;
         Ok(None)
     }

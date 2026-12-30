@@ -19,6 +19,16 @@ impl Snap {
         (Self::Five, "5 mm"),
         (Self::Ten, "10 mm"),
     ];
+    pub(crate) fn name(self, unit: ferritecad_types::Unit) -> String {
+        match self {
+            Self::Off => "Off".to_owned(),
+            Self::Tenth => format!("0.1 {unit}"),
+            Self::One => format!("1 {unit}"),
+            Self::Five => format!("5 {unit}"),
+            Self::Ten => format!("10 {unit}"),
+        }
+    }
+    #[cfg(test)]
     pub(crate) fn label(self) -> &'static str {
         Snap::CHOICES
             .iter()

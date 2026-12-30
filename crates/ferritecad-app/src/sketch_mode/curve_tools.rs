@@ -62,9 +62,16 @@ impl Draft {
     }
 
     pub(super) fn apply_curve(&mut self, edit: EditChange) -> Result<(), String> {
+        self.apply_with_length(edit, None)
+    }
+    pub(super) fn apply_with_length(
+        &mut self,
+        edit: EditChange,
+        expression: Option<ferritecad_document::Expression>,
+    ) -> Result<(), String> {
         if self.defer(self.state.curves.len(), self.state.constraints.len() + 1) {
             self.edit_later(move |copy| {
-                if let Err(message) = copy.apply_curve(edit) {
+                if let Err(message) = copy.apply_with_length(edit, expression) {
                     copy.message = message;
                 }
             });
@@ -137,13 +144,20 @@ impl Draft {
             cut: Some(Arc::new(edited)),
             ..Default::default()
         };
+        let parameter = |v: f64| {
+            expression.unwrap_or_else(|| {
+                ferritecad_document::Expression::new(format!("{v} mm"), v)
+                    .expect("validated distance")
+            })
+        };
         if let EditChange::OffsetCurves {
             keep_distance: Some(name),
             distance,
             ..
         } = edit
         {
-            next.lengths.insert(name, (ObjectId::new(), distance));
+            next.lengths
+                .insert(name, (ObjectId::new(), parameter(distance)));
         } else if let EditChange::FilletCorner {
             parameter: Some(name),
             radius,
@@ -153,7 +167,7 @@ impl Draft {
         {
             next.lengths
                 .entry(name)
-                .or_insert_with(|| (ObjectId::new(), radius));
+                .or_insert_with(|| (ObjectId::new(), parameter(radius)));
         }
         next.diameters.extend(
             self.state

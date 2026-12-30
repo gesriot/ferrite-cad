@@ -158,6 +158,7 @@ fn write(path: &Path, placement: Transform, curves: Vec<SketchCurve>, extruded: 
                     3,
                     Some("Plate"),
                     &ObjectPayload::Body(Body {
+                        material: None,
                         tip_feature: Some(extrude),
                         rollback: None,
                     }),

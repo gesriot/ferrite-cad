@@ -12,6 +12,7 @@ pub(crate) enum SketchStart {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Source {
     facts: ferritecad_document::ExtrudeEditSource,
+    pub mass: ferritecad_eval::MassReport,
     pub index: std::sync::Arc<crate::references::Index>,
     pub consumers: crate::combine::Consumers,
     /// Sketch identities that have a drawing in the accepted scene.
@@ -81,13 +82,6 @@ pub(crate) fn read(path: &std::path::Path) -> Result<Source> {
 
 impl From<ferritecad_document::ExtrudeEditSource> for Source {
     fn from(mut facts: ferritecad_document::ExtrudeEditSource) -> Self {
-        // The document's numeric_form_refusal remains the only literal check.
-        // A window offers its text editor; the document and CLI keep their wording.
-        for slot in &mut facts.expression_slots {
-            if slot.refusal.is_some() {
-                slot.refusal = Some(crate::numeric::EXPRESSION_REFUSAL.into());
-            }
-        }
         let (cut_bodies, cut_features, fillet_bodies) = crate::feature_facts::read(&facts.objects);
         Self {
             chamfer_bodies: fillet_bodies.clone(),
@@ -100,6 +94,7 @@ impl From<ferritecad_document::ExtrudeEditSource> for Source {
             sketch_reports: Vec::new(),
             built_sketches: Vec::new(),
             datum_planes: Vec::new(),
+            mass: Default::default(),
             profile_failures: Vec::new(),
             index: Default::default(),
         }

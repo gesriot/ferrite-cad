@@ -46,6 +46,8 @@ pub enum ExpressionSlot {
     MoveZ,
     /// Signed rotation, in radians.
     MoveAngle,
+    /// Offset of the selected faces along their outward normals.
+    MoveFacesDistance,
     ShellThickness,
     RevolveAngle,
     Distance {
@@ -108,6 +110,7 @@ impl std::fmt::Display for ExpressionSlot {
             Self::MoveZ => ("move_z", None),
             Self::MoveAngle => ("move_angle", None),
             Self::DraftAngle => ("draft_angle", None),
+            Self::MoveFacesDistance => ("move_faces_distance", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
             Self::Distance { constraint } => ("distance", Some(constraint)),
@@ -143,6 +146,11 @@ pub enum EditChange {
         replacement: Box<crate::StepReplacement>,
     },
 
+    /// Assign a uniform material or clear the assignment.
+    SetMaterial {
+        object: ObjectId,
+        material: Option<crate::Material>,
+    },
     /// Change the cutting reference and retained material together.
     SetSplit {
         object: ObjectId,
@@ -536,6 +544,15 @@ pub enum FeatureAddition {
         source: crate::PatternSource,
         transform: crate::PatternTransform,
     },
+    /// Extend the neighbours of all selected faces.
+    DeleteFaces {
+        faces: Vec<crate::EntityReference>,
+    },
+    /// Offset each selected face along its own outward normal.
+    MoveFaces {
+        faces: Vec<crate::EntityReference>,
+        distance_mm: Expression,
+    },
     /// Draft all selected faces at one angle.
     Draft {
         faces: Vec<crate::EntityReference>,
@@ -704,6 +721,17 @@ impl FeatureAddition {
                 source: source.clone(),
                 transform: transform.clone(),
             }),
+            Self::DeleteFaces { faces } => ObjectPayload::DeleteFaces(crate::DeleteFaces {
+                previous: previous
+                    .ok_or_else(|| CadError::input("Delete faces needs a predecessor"))?,
+                faces: faces.clone(),
+            }),
+            Self::MoveFaces { faces, distance_mm } => ObjectPayload::MoveFaces(crate::MoveFaces {
+                previous: previous
+                    .ok_or_else(|| CadError::input("Move faces needs a predecessor"))?,
+                faces: faces.clone(),
+                distance_mm: distance_mm.clone(),
+            }),
             Self::Draft {
                 faces,
                 plane,
@@ -743,6 +771,7 @@ impl EditChange {
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
             | Self::SetSplit { .. }
+            | Self::SetMaterial { .. }
             | Self::SetMotion { .. }
             | Self::SetCopySource { .. }
             | Self::SetCombineTools { .. }
@@ -814,6 +843,7 @@ impl EditChange {
             | Self::SetRollback { object, .. }
             | Self::SetExpressionText { object, .. }
             | Self::SetSplit { object, .. }
+            | Self::SetMaterial { object, .. }
             | Self::SetMotion { object, .. }
             | Self::SetCopySource { object, .. }
             | Self::SetCombineTools { object, .. }
@@ -919,6 +949,13 @@ impl EditChange {
                 };
                 saved.plane = *plane;
                 saved.side = *side;
+                return Ok(());
+            }
+            Self::SetMaterial { material, .. } => {
+                let ObjectPayload::Body(body) = payload else {
+                    return Err(CadError::input("Material requires a Body."));
+                };
+                body.material = material.clone();
                 return Ok(());
             }
             Self::SetMotion { motion, .. } => {
@@ -1048,6 +1085,16 @@ impl EditChange {
                 return Ok(());
             }
             Self::SetFaces { faces, .. } => {
+                if let ObjectPayload::DeleteFaces(edit) = payload {
+                    crate::entity_reference::validate_direct_faces(faces, "Delete faces")?;
+                    edit.faces.clone_from(faces);
+                    return Ok(());
+                }
+                if let ObjectPayload::MoveFaces(edit) = payload {
+                    crate::entity_reference::validate_direct_faces(faces, "Move faces")?;
+                    edit.faces.clone_from(faces);
+                    return Ok(());
+                }
                 if let ObjectPayload::Draft(d) = payload {
                     crate::entity_reference::validate_draft_faces(faces)?;
                     d.faces.clone_from(faces);
@@ -1327,6 +1374,7 @@ impl EditChange {
                 ));
             }
             Self::SetSplit { .. }
+            | Self::SetMaterial { .. }
             | Self::SetMotion { .. }
             | Self::SetCopySource { .. }
             | Self::SetCombineTools { .. }
@@ -1477,6 +1525,10 @@ macro_rules! visit_slots {
                 crate::Motion::Rotate { angle, .. } => $visit(S::MoveAngle, angle),
                 crate::Motion::Align { .. } => {}
             },
+            ObjectPayload::MoveFaces(crate::MoveFaces { distance_mm, .. }) => {
+                $visit(S::MoveFacesDistance, distance_mm)
+            }
+            ObjectPayload::DeleteFaces(_) => {}
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
                 $visit(S::ShellThickness, thickness_mm)
@@ -1710,6 +1762,7 @@ impl Document {
                             id,
                             &body_name,
                             ObjectPayload::Body(crate::Body {
+                                material: candidate.initial_material(feature)?,
                                 tip_feature: Some(*feature_object),
                                 rollback: None,
                             }),
@@ -1817,6 +1870,7 @@ impl Document {
                         change.apply(&mut object.payload).map_err(cannot_edit)?;
                     }
                     EditChange::SetSplit { .. }
+                    | EditChange::SetMaterial { .. }
                     | EditChange::SetMotion { .. }
                     | EditChange::SetCopySource { .. } => {
                         let object = candidate.edit(id)?;

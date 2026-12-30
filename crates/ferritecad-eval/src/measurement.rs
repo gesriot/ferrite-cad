@@ -69,6 +69,8 @@ impl RebuildResult {
         match &mut geometry {
             Measurement::Body {
                 dimensions,
+                centre,
+                moments,
                 volume,
                 area,
                 cavity_volume,
@@ -76,6 +78,12 @@ impl RebuildResult {
             } => {
                 for size in dimensions {
                     *size /= mm;
+                }
+                for value in centre {
+                    *value /= mm;
+                }
+                for value in moments {
+                    *value /= cube * square;
                 }
                 *volume /= cube;
                 *area /= square;

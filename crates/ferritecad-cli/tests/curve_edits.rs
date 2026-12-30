@@ -76,6 +76,7 @@ fn cli_adds_scrambled_rectangle_then_extrudes_rebuilds_and_exports_it() -> TestR
         f.body,
         "Part",
         ObjectPayload::Body(Body {
+            material: None,
             tip_feature: None,
             rollback: None,
         }),

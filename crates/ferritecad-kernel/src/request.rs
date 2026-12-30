@@ -709,6 +709,28 @@ impl FilletRequest {
     }
 }
 
+/// A signed normal offset on a named set of planes or cylinders.
+pub struct MoveFacesRequest<'a> {
+    /// Complete predecessor.
+    pub target: ShapeHandle,
+    /// Faces on that predecessor.
+    pub faces: &'a [SubShapeHandle],
+    /// Positive along the outward material normal.
+    pub distance_mm: f64,
+    /// Look up the interfering face only after a refusal.
+    pub face_name: &'a dyn Fn(SubShapeHandle) -> Option<String>,
+}
+
+impl std::fmt::Debug for MoveFacesRequest<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MoveFacesRequest")
+            .field("target", &self.target)
+            .field("faces", &self.faces)
+            .field("distance_mm", &self.distance_mm)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Face selection and neutral datum for a single taper operation.
 pub struct DraftRequest<'a> {
     /// Complete predecessor result.

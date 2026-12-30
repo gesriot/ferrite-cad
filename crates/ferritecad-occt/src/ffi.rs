@@ -125,6 +125,8 @@ struct RawSession {
 
 #[repr(C)]
 struct StepProduct {
+    material: *const c_char,
+    density_kg_m3: f64,
     shape: u64,
     name: *const c_char,
     instance: *const c_char,
@@ -266,6 +268,8 @@ impl From<ferritecad_kernel::PatternLayout> for RawPattern {
 #[repr(C)]
 pub(crate) struct Properties {
     pub dimensions: [f64; 3],
+    pub centre: [f64; 3],
+    pub moments: [f64; 3],
     pub volume: f64,
     pub area: f64,
     pub cavity_volume: f64,
@@ -714,6 +718,31 @@ unsafe extern "C" {
         error: *mut RawError,
     ) -> i32;
 
+    fn fc_occt_delete_faces(
+        session: *mut RawSession,
+        shape: u64,
+        faces: *const u64,
+        count: usize,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_removed_volume: *mut f64,
+        out_error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_move_faces(
+        session: *mut RawSession,
+        shape: u64,
+        faces: *const u64,
+        count: usize,
+        distance: f64,
+        cancel: Option<CancelFn>,
+        cancel_context: *mut c_void,
+        out_shape: *mut u64,
+        out_removed_volume: *mut f64,
+        out_problem_face: *mut u64,
+        out_error: *mut RawError,
+    ) -> i32;
+
     fn fc_occt_draft(
         session: *mut RawSession,
         shape: u64,
@@ -1059,20 +1088,30 @@ impl Session {
         let names = model
             .products
             .iter()
-            .map(|p| Ok((text(&p.name)?, text(&p.instance)?)))
+            .map(|p| {
+                Ok((
+                    text(&p.name)?,
+                    text(&p.instance)?,
+                    text(p.material.as_ref().map_or("", |m| m.name()))?,
+                ))
+            })
             .collect::<Result<Vec<_>>>()?;
         let entries: Vec<_> = products
             .iter()
             .zip(&names)
             .zip(&model.products)
-            .map(|((shape, (name, instance)), product)| StepProduct {
-                shape: shape.unwrap_or(0),
-                name: name.as_ptr(),
-                instance: instance.as_ptr(),
-                parent: product.parent.unwrap_or(usize::MAX),
-                placement: product.placement,
-                colour: product.colour.unwrap_or([-1.; 3]),
-            })
+            .map(
+                |((shape, (name, instance, material)), product)| StepProduct {
+                    material: material.as_ptr(),
+                    density_kg_m3: product.material.as_ref().map_or(0., |m| m.density_kg_m3()),
+                    shape: shape.unwrap_or(0),
+                    name: name.as_ptr(),
+                    instance: instance.as_ptr(),
+                    parent: product.parent.unwrap_or(usize::MAX),
+                    placement: product.placement,
+                    colour: product.colour.unwrap_or([-1.; 3]),
+                },
+            )
             .collect();
         let sources: Vec<_> = model
             .sources
@@ -1973,6 +2012,7 @@ impl Session {
         if out
             .dimensions
             .into_iter()
+            .chain(out.moments)
             .chain([
                 out.volume,
                 out.area,
@@ -1981,6 +2021,7 @@ impl Session {
                 out.radius,
             ])
             .any(|n| !n.is_finite() || n < 0.)
+            || out.centre.iter().any(|n| !n.is_finite())
         {
             return Err(CadError::kernel("invalid geometric measurement"));
         }
@@ -2195,6 +2236,84 @@ impl Session {
         Ok(out)
     }
 
+    pub(crate) fn delete_faces(
+        &mut self,
+        shape: u64,
+        faces: &[u64],
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        let mut out = 0;
+        let mut removed = 0.;
+        let mut error = RawError::empty();
+        // SAFETY: the face indices, cancellation token and outputs live through the call.
+        let status = unsafe {
+            fc_occt_delete_faces(
+                self.raw,
+                shape,
+                faces.as_ptr(),
+                faces.len(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "deleting faces")?;
+        Ok((out, removed))
+    }
+
+    pub(crate) fn move_faces(
+        &mut self,
+        shape: u64,
+        request: &ferritecad_kernel::MoveFacesRequest<'_>,
+        cancel: &CancelToken,
+    ) -> Result<(u64, f64)> {
+        use ferritecad_kernel::{SubShapeHandle, SubShapeKind};
+        let mut faces = Vec::with_capacity(request.faces.len());
+        for face in request.faces {
+            if face.shape() != request.target || face.kind() != SubShapeKind::Face {
+                return Err(CadError::input("select faces of the same result"));
+            }
+            faces.push(face.index());
+        }
+        let mut out = 0;
+        let mut removed = 0.;
+        let mut problem = u64::MAX;
+        let mut error = RawError::empty();
+        // SAFETY: the face slice, cancellation token and outputs
+        // live for the whole synchronous call.
+        let status = unsafe {
+            fc_occt_move_faces(
+                self.raw,
+                shape,
+                faces.as_ptr(),
+                faces.len(),
+                request.distance_mm,
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut out,
+                &mut removed,
+                &mut problem,
+                &mut error,
+            )
+        };
+        let action = if status == STATUS_OK || problem == u64::MAX {
+            None
+        } else {
+            let face = SubShapeHandle::new(request.target, SubShapeKind::Face, problem);
+            (request.face_name)(face).map(|name| format!("cannot move past {name}"))
+        };
+        interpret(
+            status,
+            &error,
+            action
+                .as_deref()
+                .unwrap_or("cannot move the selected faces"),
+        )?;
+        Ok((out, removed))
+    }
+
     pub(crate) fn draft(
         &mut self,
         shape: u64,
@@ -2233,7 +2352,7 @@ impl Session {
                 &mut error,
             )
         };
-        let action = if problem == u64::MAX {
+        let action = if status == STATUS_OK || problem == u64::MAX {
             None
         } else {
             let face = SubShapeHandle::new(request.target, SubShapeKind::Face, problem);

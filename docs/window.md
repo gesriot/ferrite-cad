@@ -21,6 +21,19 @@ On supported graphics adapters the viewport smooths outlines and sketch
 strokes with four samples per pixel. Picking uses the same pixel thresholds
 with or without smoothing.
 
+## Enter a size or angle
+
+The unit beside a field follows the active document. In an inch document,
+`0.25`, `0,25` and `1/4` all mean a quarter inch. Type `25 mm` or `1/4 in` to
+choose a different unit for a single entry. You can also enter `90 deg` or
+`1.5 rad` in an angle field. Reopening an operation shows its value in the
+current units and keeps the original precision until you change the field.
+
+For a dimension that stores an expression, enter a parameter name or a
+formula such as `wall / 2`. Use explicit units on lengths inside formulas,
+as in `wall + 1 mm`. A number used as a multiplier has no unit.
+See [expressions and parameters](expressions.md).
+
 ## Import a STEP part
 
 Choose **Import STEP…** above Model. With a document open, choose **Current model**
@@ -340,6 +353,24 @@ the face list empty for a closed cavity. Use the top
 row for [sketch editing](sketch-mode.md) and [parameters](expressions.md).
 An open form, gesture or pending operation can disable a command.
 The parameter form permits the two deletion commands for a selected parameter.
+
+## Material and mass
+
+Select a Body in Model and expand **Material** in **Details**. Choose a preset
+or select **Custom** and enter a name and a positive density. The presets
+are starting values. Check the density against the actual grade. Use g/cm³
+in metric documents or lb/in³ in inch and foot documents. Choose **Apply
+material** and save. **Clear** removes the assignment.
+
+Details shows the mass, centre of mass and moments about the X, Y and Z
+axes through the centre. Coordinates use the document length unit. Voids
+have no mass. The total includes independent bodies, including copies.
+Every contributing body needs a material and a valid result.
+
+A copy starts with its source material. You can give it a different one.
+Moving a body leaves its material alone. Combine uses the target material
+throughout the result. A consumed tool has no separate mass.
+See [material and mass of a Body](decisions/0051-body-material.md).
 
 ## Sketch drawings and solve reports
 

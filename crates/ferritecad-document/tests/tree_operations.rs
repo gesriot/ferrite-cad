@@ -619,6 +619,7 @@ fn a_presentation_parent_never_silently_deletes_its_child() -> TestResult {
             0,
             Some("Parent"),
             &ObjectPayload::Body(ferritecad_document::Body {
+                material: None,
                 tip_feature: None,
                 rollback: None,
             }),

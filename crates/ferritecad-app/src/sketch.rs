@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Tab-owned sketch, sweep and numeric forms, separate from the accepted scene.
 use crate::sketch_facts::Source as ExtrudeEditSource;
-use ferritecad_types::{CadError, Result};
+#[cfg(test)]
+use ferritecad_types::CadError;
+use ferritecad_types::Result;
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -19,6 +21,7 @@ mod rename;
 pub(crate) struct Editor {
     rename: Option<rename::Form>,
     pub(crate) preview: Preview,
+    pub(crate) material: crate::material::Editor,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) placement: crate::placement::Editor,
@@ -76,6 +79,7 @@ impl Editor {
     pub(crate) fn take_model_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
         self.viewport
             .take_request()
+            .or_else(|| self.material.pending.take())
             .or_else(|| self.holes.take_request())
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
@@ -268,6 +272,7 @@ impl Editor {
 /// Only the active tab's form submits a preview.
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
+    pub(crate) wording: crate::quantity::Wording,
     pub(crate) limit: Vec<ferritecad_document::EditChange>,
     pub(crate) off: bool,
     initial_status: Option<String>,
@@ -317,17 +322,11 @@ impl Preview {
             if self.dragging {
                 ui.label("Release to rebuild.");
             } else {
-                self.feedback.draw(ui, &input);
+                self.feedback.draw(ui, &input, &self.wording);
             }
             self.input = Some(input);
         }
     }
-}
-
-pub(crate) fn number(s: &str) -> Result<f64> {
-    s.trim()
-        .parse()
-        .map_err(|_| CadError::input(format!("Not a number: {s:?}")))
 }
 
 #[cfg(test)]

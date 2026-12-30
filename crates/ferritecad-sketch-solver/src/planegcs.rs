@@ -387,6 +387,13 @@ mod linked {
             x: f64,
             y: f64,
         ) -> i32;
+        pub(super) fn fc_gcs_session_preview(
+            session: *const c_void,
+            x: f64,
+            y: f64,
+            out: *mut f64,
+            count: usize,
+        ) -> i32;
         pub(super) fn fc_gcs_session_solve(session: *mut c_void) -> i32;
         pub(super) fn fc_gcs_session_state(
             session: *const c_void,
@@ -489,6 +496,10 @@ impl Drop for Session {
 #[cfg(planegcs_linked)]
 impl Session {
     fn new(prepared: Prepared) -> Result<Self, SolverError> {
+        Self::create(prepared, false)
+    }
+
+    fn create(prepared: Prepared, release: bool) -> Result<Self, SolverError> {
         // Checked before the first call of every session, so a layout that
         // drifted is caught by the gate that built the system rather than by a
         // coordinate that came back wrong.
@@ -508,7 +519,11 @@ impl Session {
                 arcs.len(),
                 encoded.as_ptr(),
                 encoded.len(),
-                i32::from(encoded.len() > prepared.caller_constraints().len()),
+                if release {
+                    2
+                } else {
+                    i32::from(encoded.len() > prepared.caller_constraints().len())
+                },
             )
         };
         if raw.is_null() {
@@ -643,8 +658,11 @@ impl Session {
             )
         };
         linked::ok(status, crate::NativeFailure::Refused)?;
-        Ok(self
-            .prepared
+        Ok(self.arc_values(&values))
+    }
+
+    fn arc_values(&self, values: &[[f64; 3]]) -> Vec<crate::Arc> {
+        self.prepared
             .arcs
             .iter()
             .zip(values)
@@ -654,7 +672,7 @@ impl Session {
                 end_angle: v[2],
                 ..arc
             })
-            .collect())
+            .collect()
     }
 
     /// Solves an already diagnosed and partitioned system, and judges it.
@@ -670,40 +688,47 @@ impl Session {
                 worst_residual: None,
             });
         }
-        let state = self.state()?;
-        let radii = self.radii()?;
+        Ok(self.judge(diagnosed, &self.state()?, &self.radii()?, self.arcs()?))
+    }
+
+    fn judge(
+        &self,
+        diagnosed: &Diagnosed,
+        state: &[f64],
+        radii: &[f64],
+        arcs: Vec<crate::Arc>,
+    ) -> Outcome {
         // A radius the solver moved to zero or below is refused here rather
         // than published: the residual would be satisfied by a circle of
         // negative radius on the way to one of positive radius, and nothing
         // downstream would know the difference until a kernel refused it.
         if radii.iter().any(|r| !r.is_finite() || *r <= 0.0) {
-            return Ok(Outcome::DidNotConverge {
+            return Outcome::DidNotConverge {
                 worst_residual: None,
-            });
+            };
         }
         // Measured against what the caller asked for, not against what the
         // solver says about itself. planegcs reports "minimised the error
         // function" for a sketch that has no solution, and that status alone
         // would call the 10-10-40 triangle solved.
-        let arcs = self.arcs()?;
-        let worst = crate::residual::worst(&self.prepared, &state, &radii, &arcs);
+        let worst = crate::residual::worst(&self.prepared, state, radii, &arcs);
         // Finiteness is tested by name rather than left to a negated
         // comparison: a state carrying NaN produces a NaN residual, which
         // compares false against every limit, and the reader should see that
         // case decided rather than infer it.
         if !worst.is_finite() || worst > crate::RESIDUAL_LIMIT {
-            return Ok(Outcome::DidNotConverge {
+            return Outcome::DidNotConverge {
                 worst_residual: Some(worst),
-            });
+            };
         }
-        Ok(Outcome::Solved(crate::Solution::new(
-            self.prepared.positions(&state),
-            self.prepared.solved_circles(&radii),
+        Outcome::Solved(crate::Solution::new(
+            self.prepared.positions(state),
+            self.prepared.solved_circles(radii),
             arcs,
             diagnosed.degrees_of_freedom,
             diagnosed.redundant.clone(),
             worst,
-        )))
+        ))
     }
 }
 
@@ -719,6 +744,9 @@ struct Session(std::convert::Infallible);
 
 #[cfg(not(planegcs_linked))]
 impl Session {
+    fn create(prepared: Prepared, _release: bool) -> Result<Self, SolverError> {
+        Self::new(prepared)
+    }
     fn new(_prepared: Prepared) -> Result<Self, SolverError> {
         Err(Unavailable::NotLinked.into())
     }
@@ -806,8 +834,11 @@ pub(crate) fn solve_from(
     sketch: &Sketch,
     start: Option<&[Position]>,
 ) -> Result<Outcome, SolverError> {
-    let prepared = Prepared::new(sketch, start)?;
-    let mut session = Session::new(prepared)?;
+    solve_prepared(Prepared::new(sketch, start)?, false)
+}
+
+fn solve_prepared(prepared: Prepared, release: bool) -> Result<Outcome, SolverError> {
+    let mut session = Session::create(prepared, release)?;
     let diagnosed = session.diagnose()?;
     // A system whose constraints cannot all hold is refused before it is
     // solved, and refused without positions.
@@ -901,6 +932,48 @@ impl Drag {
     /// Which point this gesture is moving.
     pub fn point(&self) -> PointId {
         self.point
+    }
+
+    /// The displayed solution already reaches both target coordinates.
+    /// Solve its real equations in PlaneGCS without a least-squares search.
+    /// A target that moved needs the ordinary soft drag instead.
+    pub fn confirm(&self, shown: &Sketch, x: f64, y: f64) -> Option<Outcome> {
+        let outcome = solve_prepared(Prepared::new(shown, None).ok()?, true).ok()?;
+        let point = outcome.solution()?.position(self.point)?;
+        ((point.x - x).hypot(point.y - y) <= crate::RESIDUAL_LIMIT).then_some(outcome)
+    }
+
+    /// Disposable preview for an independently movable handle. None means
+    /// the caller must use the soft drag. The session remains at its reference.
+    pub fn preview(&self, x: f64, y: f64) -> Option<Outcome> {
+        #[cfg(not(planegcs_linked))]
+        {
+            let _ = (x, y);
+            None
+        }
+        #[cfg(planegcs_linked)]
+        {
+            let session = &self.session;
+            let data = &session.prepared;
+            let coords = 2 * data.points();
+            let circles = data.circle_count();
+            let mut out = vec![0.; coords + circles + 3 * data.arcs.len()];
+            // SAFETY: the live session checks this length against its entire
+            // parameter block and only writes to the supplied output slice.
+            let status = unsafe {
+                linked::fc_gcs_session_preview(session.raw, x, y, out.as_mut_ptr(), out.len())
+            };
+            if status != linked::STATUS_SUCCESS {
+                return None;
+            }
+            let (state, rest) = out.split_at(coords);
+            let (radii, arcs) = rest.split_at(circles);
+            let arcs = session.arc_values(arcs.as_chunks::<3>().0);
+            match session.judge(&self.diagnosed, state, radii, arcs) {
+                solved @ Outcome::Solved(_) => Some(solved),
+                _ => None,
+            }
+        }
     }
 
     /// Moves the soft target to `(x, y)` and solves for the nearest reachable position.

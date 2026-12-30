@@ -2,7 +2,7 @@
 
 Choose **New sketch…** from the top bar or right-click a planar face and choose
 **New sketch…** there. While the draft is empty, choose a
-[plane and signed offset](datum-planes.md) in millimetres. **Finish** creates
+[plane and signed offset](datum-planes.md) in the displayed unit. **Finish** creates
 the sketch and any missing planes in one edit. To change a saved drawing,
 select its sketch in Model and choose **Edit sketch…**.
 
@@ -22,7 +22,7 @@ place a point. Other bodies and drawings remain visible while you edit.
   returns to **Select**. With PlaneGCS, each new side and its Coincident joints make one
   draft Undo step, including the closing joint. Without PlaneGCS the sides stay independent.
 - **Rectangle** takes two opposite corners. For exact sizes, pick the first corner,
-  type the width in millimetres, press Tab, type the height and press Enter or click
+  type the width in the displayed unit, press Tab, type the height and press Enter or click
   **Place rectangle**. Typed sizes extend from the first corner along positive X and Y.
   With PlaneGCS, the four sides share four Coincident joints, two Horizontal and two
   Vertical rules. Typed sizes add two Distance rules, leaving just the position free.
@@ -39,7 +39,7 @@ place a point. Other bodies and drawings remain visible while you edit.
   the first point or choose **Close spline** to make a smooth closed contour.
   **Back**, Backspace or Undo removes the last pick. Escape cancels the stroke.
   If the curve crosses itself, back up and choose a different point.
-- **Slot** takes two end centres and a width in millimetres. Set **Width** before
+- **Slot** takes two end centres and a width in the displayed unit. Set **Width** before
   the second pick. The straight length is the distance between centres. The
   overall length is that distance plus the width. Select either dimension to edit it.
 - **Polygon** takes a centre and a second point. Enter 3 to 255 sides.
@@ -48,6 +48,10 @@ place a point. Other bodies and drawings remain visible while you edit.
   distance from the centre to that side. The construction circle runs through the
   vertices in both cases. Select the dimension to change size. To change the
   number of sides, undo and place a new polygon.
+  When changing the centre-to-side distance, a regular polygon keeps
+  its winding. If the first solve folds a side back, the solver retries
+  from the same polygon scaled about its centre. No extra dimensions
+  are stored.
 - Both tools preview the outline after the first pick. Escape cancels it.
   Each finished outline is one undo step. With the solver, the automatic rules
   leave translation and rotation free. Without it, only the outline is added.
@@ -200,7 +204,7 @@ are independent. See [the CLI request](edit-transactions.md#mirror-sketch-curves
 
 ## Offset
 
-Choose **Offset** and enter a positive **Distance** in millimetres. Click
+Choose **Offset** and enter a positive **Distance** in the displayed unit. Click
 a line, arc or circle. The selected chain lights up. Offset follows shared
 endpoints in both directions and keeps construction geometry separate.
 A branch needs a more specific [CLI selection](edit-transactions.md#offset-a-chain).

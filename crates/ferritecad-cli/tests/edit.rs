@@ -217,6 +217,7 @@ fn native_feature_slots_round_trip_and_the_second_body_is_editable() {
                         21,
                         Some("Second body"),
                         &ObjectPayload::Body(Body {
+                            material: None,
                             tip_feature: Some(chosen),
                             rollback: None,
                         }),
@@ -380,6 +381,7 @@ fn polygon(path: &Path, constraints: bool, revolve: bool) {
             3,
             None,
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(feature),
                 rollback: None,
             }),

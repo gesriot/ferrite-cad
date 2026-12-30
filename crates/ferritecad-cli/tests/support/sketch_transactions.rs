@@ -229,6 +229,7 @@ fn native_single_vertex_of_the_second_body_moves_in_a_mixed_transaction() {
                 22,
                 Some("Second body"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(feature),
                     rollback: None,
                 }),

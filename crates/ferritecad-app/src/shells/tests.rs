@@ -517,7 +517,7 @@ fn native_editing_the_wall_sends_only_thickness() {
 }
 
 #[test]
-fn native_formula_is_read_only_and_survives_editing_the_openings() {
+fn native_formula_is_shown_and_survives_editing_the_openings() {
     if !native() {
         return;
     }
@@ -526,12 +526,8 @@ fn native_formula_is_read_only_and_survives_editing_the_openings() {
     let mut w = f.saved(f.top, formula.clone());
     let mut ui = Ui::new(&mut w);
     let labels = text(&ui.settle(&mut w));
-    assert!(
-        labels
-            .iter()
-            .any(|s| s == "Thickness is the expression '1 mm + 1 mm'; change it in Parameters.")
-    );
-    assert!(!labels.iter().any(|s| s == "Thickness (mm)"));
+    assert!(labels.iter().any(|s| s == "1 mm + 1 mm"));
+    assert!(labels.iter().any(|s| s == "Thickness (mm)"));
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.shells.take_request().is_none());
     pick(&mut w, &mut ui, f.bottom);

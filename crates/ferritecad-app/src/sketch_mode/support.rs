@@ -82,13 +82,10 @@ impl Draft {
     }
 
     pub(super) fn distance(&self) -> Result<f64, String> {
-        self.offset
-            .text
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|x| x.is_finite())
-            .ok_or_else(|| "Enter a finite offset in mm.".into())
+        self.inputs
+            .value(&self.offset.text, self.units.length_unit(), None)
+            .map(|e| e.value())
+            .map_err(|e| e.to_string())
     }
 
     pub(super) fn frame(&self) -> Option<SketchPlane> {
@@ -119,7 +116,7 @@ impl Draft {
                         }
                     }
                 });
-            ui.label("Offset (mm)");
+            ui.label(format!("Offset ({})", self.units.length_unit()));
             ui.add(egui::TextEdit::singleline(&mut self.offset.text).desired_width(55.));
         });
         if let Err(reason) = self.distance() {
@@ -129,8 +126,12 @@ impl Draft {
 
     pub(super) fn add_plane(&self, changes: &mut Vec<EditChange>) -> Result<ObjectId, String> {
         let base = &self.planes[self.plane];
-        let mm = self.distance()?;
-        let value = Expression::constant(mm).map_err(|e| e.to_string())?;
+        let value = self
+            .inputs
+            .value(&self.offset.text, self.units.length_unit(), None)
+            .map_err(|e| e.to_string())?;
+        let mm = value.value();
+        let numeric = value.numeric_form_refusal().is_none();
         let derived = if let Some(DatumPlane::Face { result, face, .. }) = &base.addition {
             DatumPlane::Face {
                 result: *result,
@@ -145,7 +146,7 @@ impl Draft {
                     plane: plane.clone(),
                 });
             }
-            if mm == 0. {
+            if numeric && mm == 0. {
                 return Ok(base.id);
             }
             DatumPlane::Offset {
@@ -154,8 +155,9 @@ impl Draft {
             }
         };
         // A plane driven by a formula can move away from the typed number.
-        let typed =
-            |saved: &Expression| saved.numeric_form_refusal().is_none() && saved.value() == mm;
+        let typed = |saved: &Expression| {
+            numeric && saved.numeric_form_refusal().is_none() && saved.value() == mm
+        };
         // The use UUID belongs to a reference, not to the face it denotes.
         for (id, existing) in &self.offset.stored {
             let same = match (&derived, existing) {

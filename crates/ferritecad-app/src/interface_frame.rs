@@ -3,6 +3,7 @@
 use super::*;
 
 mod axes;
+pub(crate) use axes::indicator_bounds;
 
 /// Keep the owned words and the rows borrowing them alive throughout the frame.
 pub(super) fn prepare<P, R>(

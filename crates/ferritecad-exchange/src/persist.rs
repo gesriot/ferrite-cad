@@ -61,6 +61,8 @@ use crate::{ColourSource, Scene};
 /// here and cannot be.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistedDefinition {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<ferritecad_types::Material>,
     /// What identifies this definition inside its source. Never empty.
     pub key: String,
     pub name: String,
@@ -184,6 +186,7 @@ impl Scene {
             .definitions
             .iter()
             .map(|definition| PersistedDefinition {
+                material: definition.material.clone(),
                 key: definition.key.clone(),
                 name: definition.name.clone(),
                 solids: definition.solids,
@@ -510,12 +513,14 @@ mod tests {
             schema: "AP242".to_owned(),
             definitions: vec![
                 Definition {
+                    material: None,
                     shape: ShapeHandle::new(session, 11),
                     name: "Plate".to_owned(),
                     solids: 1,
                     key: PLATE.to_owned(),
                 },
                 Definition {
+                    material: None,
                     shape: ShapeHandle::new(session, 12),
                     name: "Bolt".to_owned(),
                     solids: 2,
@@ -575,11 +580,13 @@ mod tests {
             persisted.definitions,
             vec![
                 PersistedDefinition {
+                    material: None,
                     key: PLATE.to_owned(),
                     name: "Plate".to_owned(),
                     solids: 1
                 },
                 PersistedDefinition {
+                    material: None,
                     key: BOLT.to_owned(),
                     name: "Bolt".to_owned(),
                     solids: 2

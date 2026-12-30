@@ -538,6 +538,7 @@ fn populate_profile(
             3,
             Some(body_name),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),
@@ -645,6 +646,7 @@ fn populate_revolve(
             3,
             Some("Body"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(revolve),
                 rollback: None,
             }),
@@ -725,6 +727,7 @@ fn populate_circle(
             3,
             Some(body_name),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),
@@ -841,6 +844,7 @@ fn populate_annulus(
             3,
             Some(body_name),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),

@@ -411,6 +411,7 @@ fn write_plate(
                 4,
                 Some("Plate"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(extrude),
                     rollback: None,
                 }),

@@ -30,7 +30,7 @@ selection. Reordering sketch curves does not retarget it.
 
 ## Extrude
 
-- **Blind** uses **Distance (mm)** along the plane normal. **Reversed** switches direction.
+- **Blind** uses **Distance** along the plane normal. **Reversed** switches direction.
 - **Symmetric** uses that distance on each side of the sketch plane.
 - **Through all** applies to Cut and Intersect. Bounds of every predecessor solid supply
   the forward distance and a 1 mm margin. A target entirely behind the plane refuses.
@@ -78,7 +78,7 @@ kernel operation also prevents publication.
 Choose **Sketch X**, **Sketch Y** or any line of the sketch, including construction
 lines. The line is an infinite axis directed from its stored start to its end. The
 selector shows solved coordinates. **Full turn** makes a complete revolution;
-**Angle (°)** accepts a partial turn from 0.01° through 359.99° with right-hand
+**Angle** accepts a partial turn from 0.01° through 359.99° with right-hand
 orientation. The kernel decides whether the profile can meet the axis. An edge
 that collapses onto it produces no face. Dimensioned profiles that touch the axis
 and profiles with a bore are illustrated in the [constraint examples](sketch-constraints.md#executable-examples).
@@ -93,7 +93,7 @@ The profile, Body and region selection are read-only in this form.
 A root sweep keeps New body. Later features can change between Add, Cut and Intersect.
 An extrusion opens at its stored end and direction, including a saved face or vertex
 end with its original reference and offset. A revolution opens at its stored axis and
-extent. A formula displays its source. Use Parameters to edit that expression.
+extent. Edit a formula directly in the field or in Parameters.
 Switching Blind and Symmetric retains the distance expression. Leaving a number alone
 or re-entering its exact value preserves the stored expression, including radian angles.
 

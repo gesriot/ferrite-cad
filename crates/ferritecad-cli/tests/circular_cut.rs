@@ -255,6 +255,7 @@ fn write_polygon_document(path: &Path, corners: &[[f64; 2]], height: f64) {
             3,
             Some("Body"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(extrude),
                 rollback: None,
             }),

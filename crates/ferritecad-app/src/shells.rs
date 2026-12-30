@@ -6,9 +6,11 @@ use crate::{
     sketch_facts::Source,
     sweeps::SavedNumber,
 };
+#[cfg(test)]
+use ferritecad_document::Expression;
 use ferritecad_document::{
-    DocumentVersion, EditChange, EntityReference, Expression, ExpressionSlot, FeatureAddition,
-    ObjectPayload, ReferenceMeaning, ShellDirection,
+    DocumentVersion, EditChange, EntityReference, ExpressionSlot, FeatureAddition, ObjectPayload,
+    ReferenceMeaning, ShellDirection,
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::{CadError, ObjectId, Result};
@@ -72,6 +74,7 @@ impl Settings {
 
 #[derive(Debug)]
 struct Form {
+    inputs: crate::quantity::Inputs,
     edit_name: Option<String>,
     new_feature: ObjectId,
     path: PathBuf,
@@ -92,15 +95,7 @@ impl Form {
     }
 
     fn changes(&self) -> Result<Vec<EditChange>> {
-        let value = || {
-            if self.settings.is_draft() {
-                return crate::sketch::number(&self.dimension).map(f64::to_radians);
-            }
-            self.dimension
-                .trim()
-                .parse::<f64>()
-                .map_err(|_| CadError::input("enter a finite wall thickness in mm"))
-        };
+        let value = || self.inputs.value(&self.dimension, self.unit(), None);
         match &self.target {
             Target::Add(target) => match &self.settings {
                 Settings::Draft(pull) => target.addition_for(
@@ -109,7 +104,7 @@ impl Form {
                         faces: self.faces(),
                         plane: pull.plane()?,
                         reversed: pull.reversed,
-                        angle: Expression::constant(value()?)?,
+                        angle: value()?,
                     },
                     "Draft",
                 ),
@@ -118,7 +113,7 @@ impl Form {
                     FeatureAddition::Shell {
                         direction: *direction,
                         faces: self.faces(),
-                        thickness_mm: Expression::constant(value()?)?,
+                        thickness_mm: value()?,
                     },
                     "Shell",
                 ),
@@ -147,15 +142,16 @@ impl Form {
                     pull.append_changes(*object, &mut changes)?;
                 }
                 if !self.same_dimension(dimension) {
-                    changes.push(EditChange::constant(
+                    changes.push(crate::quantity::change(
                         *object,
                         if self.settings.is_draft() {
                             ExpressionSlot::DraftAngle
                         } else {
                             ExpressionSlot::ShellThickness
                         },
+                        dimension.expression().expect("saved"),
                         value()?,
-                    )?);
+                    ));
                 }
                 Ok(changes)
             }
@@ -170,14 +166,15 @@ impl Form {
                 .all(|f| saved.contains(&f.reference.meaning))
     }
 
+    fn unit(&self) -> ferritecad_types::Unit {
+        if self.settings.is_draft() {
+            self.inputs.angle()
+        } else {
+            self.inputs.length()
+        }
+    }
     fn same_dimension(&self, saved: &SavedNumber) -> bool {
-        saved.matches(&self.dimension, |x| {
-            if self.settings.is_draft() {
-                x.to_radians()
-            } else {
-                x
-            }
-        })
+        saved.matches(&self.dimension, self.unit())
     }
     fn unchanged(&self) -> bool {
         matches!(&self.target, Target::Edit { faces, dimension, .. }
@@ -227,17 +224,21 @@ impl Editor {
                 else {
                     return false;
                 };
-                let (settings, dimension) = if edit == ModelEdit::Draft {
-                    (Settings::Draft(Pull::new(source, None)), "5")
+                let settings = if edit == ModelEdit::Draft {
+                    Settings::Draft(Pull::new(source, None))
                 } else {
                     let direction = ShellDirection::Inward;
                     let saved = direction;
-                    (Settings::Shell { saved, direction }, "1")
+                    Settings::Shell { saved, direction }
                 };
                 (
                     Target::Add(target.clone()),
                     face.into_iter().collect::<Vec<_>>(),
-                    dimension.to_owned(),
+                    if edit == ModelEdit::Draft {
+                        crate::quantity::shown(5f64.to_radians(), source.sketch_units.angle_unit())
+                    } else {
+                        crate::quantity::shown(1., source.sketch_units.length_unit())
+                    },
                     settings,
                 )
             }
@@ -257,11 +258,14 @@ impl Editor {
                     ),
                     _ => return false,
                 };
-                let number = if settings.is_draft() {
-                    ferritecad_types::display_degrees(expression.value()).to_string()
-                } else {
-                    expression.value().to_string()
-                };
+                let number = crate::quantity::text(
+                    expression,
+                    if settings.is_draft() {
+                        source.sketch_units.angle_unit()
+                    } else {
+                        source.sketch_units.length_unit()
+                    },
+                );
                 let target = Target::Edit {
                     object: id,
                     faces: saved.iter().map(|f| f.meaning).collect(),
@@ -282,6 +286,7 @@ impl Editor {
             Target::Edit { .. } => source.body_of(id).unwrap_or(id),
         };
         self.form = Some(Form {
+            inputs: source.inputs(),
             picker: edge_selection::Picker::new(source.version, body, Kind::Face)
                 .editing(source, matches!(target, Target::Edit { .. }).then_some(id)),
             edit_name: match &target {
@@ -323,10 +328,10 @@ impl Editor {
         form.picker.begin_frame();
         let adding = matches!(form.target, Target::Add(_));
         let (title, field, units) = match (form.settings.is_draft(), adding) {
-            (false, true) => ("Shell", "Thickness", "mm"),
-            (false, false) => ("Edit Shell", "Thickness", "mm"),
-            (true, true) => ("Draft", "Angle", "°"),
-            (true, false) => ("Edit Draft", "Angle", "°"),
+            (false, true) => ("Shell", "Thickness", form.unit()),
+            (false, false) => ("Edit Shell", "Thickness", form.unit()),
+            (true, true) => ("Draft", "Angle", form.unit()),
+            (true, false) => ("Edit Draft", "Angle", form.unit()),
         };
         use crate::operation::{Action, Panel, message};
         let panel = Panel::fields(ui, title, running, |ui| {
@@ -352,18 +357,10 @@ impl Editor {
                 form.refusal = None;
                 form.dismissed = Some(outcome.text.to_owned());
             }
-            if let Target::Edit { dimension, .. } = &form.target
-                && let Some(formula) = dimension.formula()
-            {
-                ui.label(format!(
-                    "{field} is the expression '{formula}'; change it in Parameters."
-                ));
-            } else {
-                ui.label(format!("{field} ({units})"));
-                if ui.text_edit_singleline(&mut form.dimension).changed() {
-                    form.refusal = None;
-                    form.dismissed = Some(outcome.text.to_owned());
-                }
+            ui.label(format!("{field} ({units})"));
+            if ui.text_edit_singleline(&mut form.dimension).changed() {
+                form.refusal = None;
+                form.dismissed = Some(outcome.text.to_owned());
             }
         });
         let changes = form.changes();
@@ -378,7 +375,10 @@ impl Editor {
                 if problem.is_none()
                     && let Err(error) = &changes
                 {
-                    ui.label(format!("Preview unavailable: {error}"));
+                    ui.label(format!(
+                        "Preview unavailable: {}",
+                        crate::quantity::refusal(&error.to_string(), form.inputs.units)
+                    ));
                 }
                 message(ui, problem, form.dismissed.is_none().then_some(&outcome));
             },
@@ -397,9 +397,12 @@ impl Editor {
                 }
                 Err(error) => {
                     form.refusal = Some(if form.settings.is_draft() {
-                        format!("Could not apply the change: {error}")
+                        format!(
+                            "Could not apply the change: {}",
+                            crate::quantity::refusal(&error.to_string(), form.inputs.units)
+                        )
                     } else {
-                        error.to_string()
+                        crate::quantity::refusal(&error.to_string(), form.inputs.units)
                     })
                 }
             },

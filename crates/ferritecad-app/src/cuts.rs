@@ -5,7 +5,9 @@ use crate::operation::{Action, Panel, message};
 use crate::sketch_facts::Source as ExtrudeEditSource;
 use ferritecad_document::DocumentVersion;
 use ferritecad_jobs::EditRequest;
-use ferritecad_types::{CadError, ObjectId, Result, StableEntityId};
+#[cfg(test)]
+use ferritecad_types::CadError;
+use ferritecad_types::{ObjectId, Result, StableEntityId};
 use std::path::{Path, PathBuf};
 
 /// What the form holds, as text, before any of it is a number.
@@ -38,7 +40,11 @@ enum Subject {
 }
 
 impl Subject {
-    fn changes(&self, cut: CircularCut) -> Result<Vec<ferritecad_document::EditChange>> {
+    fn changes(
+        &self,
+        cut: CircularCut,
+        end: ferritecad_document::EndCondition,
+    ) -> Result<Vec<ferritecad_document::EditChange>> {
         match self {
             Self::Add {
                 choice,
@@ -47,17 +53,19 @@ impl Subject {
                 feature,
             } => cut.additions_for(
                 choice.target.as_ref().expect("form has target"),
+                end,
                 *sketch,
                 *circle,
                 *feature,
             ),
-            Self::Edit(c) => cut.changes(c.saved.as_ref().expect("form has saved cut")),
+            Self::Edit(c) => cut.edit(c.saved.as_ref().expect("form has saved cut"), end),
         }
     }
 }
 
 #[derive(Debug, Clone)]
 struct Draft {
+    inputs: crate::quantity::Inputs,
     names: ferritecad_document::ObjectLabels,
     body_label: String,
     edit_label: Option<String>,
@@ -186,15 +194,17 @@ impl Editor {
         let Some(saved) = &choice.saved else {
             return false;
         };
+        let unit = source.sketch_units.length_unit();
         let typed = Numbers {
-            center_x: saved.center_mm[0].to_string(),
-            center_y: saved.center_mm[1].to_string(),
-            radius: saved.radius_mm.to_string(),
-            depth: saved
-                .extent
-                .blind_depth_mm()
-                .map(|d| d.to_string())
-                .unwrap_or_default(),
+            center_x: crate::quantity::shown(saved.center_mm[0], unit),
+            center_y: crate::quantity::shown(saved.center_mm[1], unit),
+            radius: crate::quantity::shown(saved.radius_mm, unit),
+            depth: match &saved.cut.end_condition {
+                ferritecad_document::EndCondition::Blind { distance } => {
+                    crate::quantity::text(distance, unit)
+                }
+                _ => String::new(),
+            },
             through_all: saved.extent == CutExtent::ThroughAll,
         };
         self.open(
@@ -218,6 +228,7 @@ impl Editor {
             return false;
         }
         self.draft = Some(Draft {
+            inputs: source.inputs(),
             names: source.model_tree.labels.clone(),
             source: path.to_path_buf(),
             version: source.version,
@@ -250,24 +261,25 @@ impl Editor {
         } else {
             "Add circular cut"
         };
+        let unit = draft.inputs.length();
         let panel = Panel::fields(ui, title, running, |ui| {
             ui.label(format!("Body {}", draft.body_label));
             ui.small(format!(
-                "Part {}, {} mm tall",
+                "Part {}, {} tall",
                 part_outline(&shown.boundary),
-                shown.height_mm
+                draft.inputs.units.length(shown.height_mm)
             ));
+            ui.small("Centre and radius take numbers only.");
             for (label, field) in [
-                ("Centre X (mm):", &mut draft.typed.center_x),
-                ("Centre Y (mm):", &mut draft.typed.center_y),
-                ("Radius (mm):", &mut draft.typed.radius),
+                (format!("Centre X ({unit}):"), &mut draft.typed.center_x),
+                (format!("Centre Y ({unit}):"), &mut draft.typed.center_y),
+                (format!("Radius ({unit}):"), &mut draft.typed.radius),
             ] {
                 ui.horizontal(|ui| {
-                    ui.label(label);
+                    ui.label(&label);
                     ui.add(
                         egui::TextEdit::singleline(field)
                             .id_salt(label)
-                            .char_limit(32)
                             .desired_width(110.),
                     );
                 });
@@ -278,12 +290,11 @@ impl Editor {
                 ui.radio_value(&mut draft.typed.through_all, true, "Through all");
             });
             ui.horizontal(|ui| {
-                ui.label("Depth (mm):");
+                ui.label(format!("Depth ({unit}):"));
                 ui.add_enabled(
                     !draft.typed.through_all,
                     egui::TextEdit::singleline(&mut draft.typed.depth)
-                        .id_salt("Depth (mm):")
-                        .char_limit(32)
+                        .id_salt(format!("Depth ({unit}):"))
                         .desired_width(110.),
                 );
             });
@@ -326,10 +337,10 @@ impl Editor {
                         ui.label(draft.edit_label.as_deref().expect("saved cut"));
                         ui.small(format!(
                             "Saved: circle ({}, {}) r{} {} – {}",
-                            editing.center_mm[0],
-                            editing.center_mm[1],
-                            editing.radius_mm,
-                            describe(editing.extent),
+                            crate::quantity::shown(editing.center_mm[0], unit),
+                            crate::quantity::shown(editing.center_mm[1], unit),
+                            crate::quantity::shown(editing.radius_mm, unit),
+                            describe(editing.extent, draft.inputs.units),
                             if editing.leaves_a_floor {
                                 "a pocket with a floor"
                             } else {
@@ -340,15 +351,19 @@ impl Editor {
                 }
             });
         });
-        let parsed = numbers(&draft.typed);
-        let differs = shown.editing.as_ref().is_none_or(|editing| {
-            parsed.as_ref().is_ok_and(|c| {
-                c.center_mm != editing.center_mm
-                    || c.radius_mm != editing.radius_mm
-                    || c.extent != editing.extent
+        let old = match &draft.subject {
+            Subject::Edit(c) => c.saved.as_ref(),
+            _ => None,
+        };
+        let parsed = numbers(&draft.typed, &draft.inputs, old);
+        let differs = old.is_none_or(|prior| {
+            parsed.as_ref().is_ok_and(|(cut, end)| {
+                cut.center_mm != prior.center_mm
+                    || cut.radius_mm != prior.radius_mm
+                    || *end != prior.cut.end_condition
             })
         });
-        let valid = parsed.and_then(|cut| draft.subject.changes(cut));
+        let valid = parsed.and_then(|(cut, end)| draft.subject.changes(cut, end));
         let allowed = if editing {
             self.can_apply
         } else {
@@ -362,7 +377,10 @@ impl Editor {
             allowed && differs && valid.is_ok(),
             |ui| {
                 if let Err(error) = &valid {
-                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        crate::quantity::refusal(&error.to_string(), draft.inputs.units),
+                    );
                 } else if !differs {
                     ui.small("These are the stored numbers and end: there is nothing to apply.");
                 }
@@ -461,9 +479,9 @@ impl Subject {
 }
 
 /// How a form names one Cut's end: a depth, or through all.
-fn describe(extent: CutExtent) -> String {
+fn describe(extent: CutExtent, units: ferritecad_document::SketchUnits) -> String {
     match extent {
-        CutExtent::Blind { depth_mm } => format!("cut {depth_mm} mm deep"),
+        CutExtent::Blind { depth_mm } => format!("cut {} deep", units.length(depth_mm)),
         CutExtent::ThroughAll => "cut through all".to_owned(),
     }
 }
@@ -473,28 +491,51 @@ fn describe(extent: CutExtent) -> String {
 /// Parsed here and judged nowhere else: what a number that parses may be is the
 /// document's rule, asked through `validate_cut`. The depth box is not read at
 /// all for Through all, so text left in it can neither refuse nor leak in.
-fn numbers(typed: &Numbers) -> Result<CircularCut> {
-    let read = |text: &str, what: &str| -> Result<f64> {
-        text.trim()
-            .parse::<f64>()
-            .map_err(|_| CadError::input(format!("enter a finite {what} in mm")))
+fn numbers(
+    typed: &Numbers,
+    inputs: &crate::quantity::Inputs,
+    saved: Option<&crate::feature_facts::SavedCut>,
+) -> Result<(CircularCut, ferritecad_document::EndCondition)> {
+    use ferritecad_document::EndCondition;
+    let unit = inputs.length();
+    let read = |text: &str, old: Option<f64>| {
+        if let Some(v) = old
+            && crate::quantity::shown(v, unit) == text
+        {
+            return Ok(v);
+        }
+        crate::quantity::number(text, unit)
     };
-    Ok(CircularCut {
-        center_mm: [
-            read(&typed.center_x, "centre X")?,
-            read(&typed.center_y, "centre Y")?,
-        ],
-        radius_mm: read(&typed.radius, "tool radius")?,
-        extent: if typed.through_all {
-            CutExtent::ThroughAll
-        } else {
-            CutExtent::Blind {
-                depth_mm: read(&typed.depth, "cut depth")?,
-            }
+    let end = if typed.through_all {
+        EndCondition::ThroughAll
+    } else {
+        let old = match saved.map(|s| &s.cut.end_condition) {
+            Some(EndCondition::Blind { distance }) => Some(distance),
+            _ => None,
+        };
+        EndCondition::Blind {
+            distance: inputs.value(&typed.depth, unit, old)?,
+        }
+    };
+    Ok((
+        CircularCut {
+            center_mm: [
+                read(&typed.center_x, saved.map(|s| s.center_mm[0]))?,
+                read(&typed.center_y, saved.map(|s| s.center_mm[1]))?,
+            ],
+            radius_mm: read(&typed.radius, saved.map(|s| s.radius_mm))?,
+            #[cfg(test)]
+            extent: if let EndCondition::Blind { distance } = &end {
+                CutExtent::Blind {
+                    depth_mm: distance.value(),
+                }
+            } else {
+                CutExtent::ThroughAll
+            },
         },
-    })
+        end,
+    ))
 }
-
 #[cfg(test)]
 #[allow(clippy::panic)]
 pub(crate) mod tests {

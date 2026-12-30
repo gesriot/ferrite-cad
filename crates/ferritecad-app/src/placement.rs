@@ -12,8 +12,8 @@ use crate::{
     sketch_facts::Source,
 };
 use ferritecad_document::{
-    CopySource, DatumReference as Ref, DocumentVersion, EditChange, Expression, FeatureAddition,
-    Motion, ObjectLabels, ObjectPayload, SketchLabels, SketchUnits,
+    CopySource, DatumReference as Ref, DocumentVersion, EditChange, FeatureAddition, Motion,
+    ObjectLabels, ObjectPayload, SketchLabels, SketchUnits,
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::{CadError, ObjectId, Result, Unit};
@@ -56,6 +56,7 @@ struct Form {
     planes: Vec<ObjectId>,
     sketches: HashMap<ObjectId, SketchLabels>,
     units: SketchUnits,
+    inputs: crate::quantity::Inputs,
     method: Method,
     xyz: [String; 3],
     angle: String,
@@ -105,9 +106,10 @@ impl Editor {
             planes: vec![],
             sketches: HashMap::new(),
             units: source.sketch_units,
+            inputs: source.inputs(),
             method: Method::Translate,
             xyz: std::array::from_fn(|_| "0".into()),
-            angle: "90".into(),
+            angle: crate::quantity::shown(90f64.to_radians(), source.sketch_units.angle_unit()),
             axis: None,
             planes_pair: [None; 2],
             slot: 0,
@@ -253,35 +255,9 @@ impl Editor {
     }
 }
 
-fn text(expr: &Expression, unit: Unit) -> String {
-    if expr.numeric_form_refusal().is_some() {
-        return expr.source.clone();
-    }
-    if unit == Unit::Degree {
-        ferritecad_types::display_degrees(expr.value()).to_string()
-    } else {
-        (expr.value() / unit.per_base_unit()).to_string()
-    }
-}
-
-// Keep untouched expressions byte for byte. The document evaluates formulas in
-// the same transaction as the operation, including parameter dependencies.
-fn value(input: &str, unit: Unit, saved: Option<&Expression>) -> Result<Expression> {
-    let s = input.trim();
-    if let Some(e) = saved
-        && text(e, unit) == s
-    {
-        return Ok(e.clone());
-    }
-    if s.is_empty() {
-        return Err(CadError::input("Enter a number, parameter or formula."));
-    }
-    match s.parse::<f64>() {
-        Ok(n) => Expression::constant(n * unit.per_base_unit()),
-        Err(_) => Expression::new(s, 0.),
-    }
-}
-
+use crate::quantity::text;
+#[cfg(test)]
+use ferritecad_document::Expression;
 impl Form {
     fn command(&self) -> &'static str {
         if self.link.is_some() { "Copy" } else { "Move" }
@@ -295,7 +271,10 @@ impl Form {
                     Some(Motion::Translate { x, y, z }) => [Some(x), Some(y), Some(z)],
                     _ => [None; 3],
                 };
-                let field = |i: usize| value(&self.xyz[i], self.units.length_unit(), old[i]);
+                let field = |i: usize| {
+                    self.inputs
+                        .value(&self.xyz[i], self.units.length_unit(), old[i])
+                };
                 Motion::Translate {
                     x: field(0)?,
                     y: field(1)?,
@@ -311,7 +290,9 @@ impl Form {
                     axis: self
                         .axis
                         .ok_or_else(|| CadError::input("Pick a straight edge or a sketch line."))?,
-                    angle: value(&self.angle, self.units.angle_unit(), old)?,
+                    angle: self
+                        .inputs
+                        .value(&self.angle, self.units.angle_unit(), old)?,
                 }
             }
             Method::Align => {
@@ -381,9 +362,10 @@ impl Form {
         });
         let field = |ui: &mut egui::Ui, label: &str, s: &mut String, unit: Unit| {
             ui.horizontal(|ui| {
-                ui.label(label);
-                ui.push_id(label, |ui| ui.text_edit_singleline(s));
-                ui.label(unit.symbol());
+                ui.label(format!("{label} ({unit})"));
+                ui.push_id(label, |ui| {
+                    ui.add(egui::TextEdit::singleline(s).desired_width(140.))
+                });
             });
         };
         match self.method {

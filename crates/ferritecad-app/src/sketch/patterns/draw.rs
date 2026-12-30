@@ -4,16 +4,10 @@ use crate::operation::{Action, Panel, message};
 
 impl Number {
     fn draw(&mut self, ui: &mut egui::Ui, label: &str, unit: &str) {
-        if let Some(source) = self.saved.as_ref().and_then(SavedNumber::formula) {
-            ui.label(format!(
-                "{label} is the expression '{source}'; change it in Parameters."
-            ));
-        } else {
-            ui.horizontal(|ui| {
-                ui.label(format!("{label}{unit}"));
-                ui.text_edit_singleline(&mut self.text);
-            });
-        }
+        ui.horizontal(|ui| {
+            ui.label(format!("{label}{unit}"));
+            ui.text_edit_singleline(&mut self.text);
+        });
     }
 }
 
@@ -115,7 +109,10 @@ impl Form {
                 self.picker.row(ui, edge, self.labels.describe(edge));
             }
         } else if self.kind == Kind::Circular {
-            ui.label("Axis point (mm)");
+            ui.label(format!(
+                "Axis point ({}) · numbers only",
+                self.inputs.length()
+            ));
             ui.horizontal(|ui| {
                 for (label, field) in ["x", "y", "z"].into_iter().zip(&mut self.origin) {
                     ui.label(label);
@@ -126,8 +123,13 @@ impl Form {
         ui.checkbox(&mut self.reversed, "Reversed");
         self.count.draw(ui, "Count", "");
         match self.kind {
-            Kind::Linear => self.spacing.draw(ui, "Spacing", " (mm)"),
-            Kind::Circular => self.angle.draw(ui, "Angle", " (deg)"),
+            Kind::Linear => {
+                self.spacing
+                    .draw(ui, "Spacing", &format!(" ({})", self.inputs.length()))
+            }
+            Kind::Circular => self
+                .angle
+                .draw(ui, "Angle", &format!(" ({})", self.inputs.angle())),
             Kind::Mirror => unreachable!("mirrors use the plane list"),
         }
     }
@@ -172,7 +174,10 @@ impl Editor {
                 if problem.is_none()
                     && let Err(error) = &changes
                 {
-                    ui.label(format!("Preview unavailable: {error}"));
+                    ui.label(format!(
+                        "Preview unavailable: {}",
+                        crate::quantity::refusal(&error.to_string(), form.inputs.units)
+                    ));
                 }
                 message(ui, problem, Some(&outcome));
             },
@@ -189,7 +194,12 @@ impl Editor {
                         destination: PathBuf::new(),
                     });
                 }
-                Err(error) => form.refusal = Some(error.to_string()),
+                Err(error) => {
+                    form.refusal = Some(crate::quantity::refusal(
+                        &error.to_string(),
+                        form.inputs.units,
+                    ))
+                }
             },
             Action::Cancel => *self = Self::default(),
             Action::None => {}

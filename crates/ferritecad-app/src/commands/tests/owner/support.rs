@@ -191,7 +191,7 @@ fn native_signed_offsets_start_from_standard_and_saved_planes() -> Result<()> {
     assert!(
         text(&ui.settle(&mut w))
             .iter()
-            .any(|s| s == "Enter a finite offset in mm.")
+            .any(|s| s.contains("must be finite") && s.contains("NaN"))
     );
     ui.press(&mut w, "Finish", true);
     assert!(w.creates.sketch.viewport.take_request().is_none());

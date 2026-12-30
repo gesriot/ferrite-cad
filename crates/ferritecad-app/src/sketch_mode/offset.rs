@@ -56,7 +56,7 @@ impl Tool {
 
     pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
         ui.horizontal(|ui| {
-            ui.label("Distance");
+            ui.label(format!("Distance ({})", draft.units.length_unit()));
             if ui
                 .add(egui::TextEdit::singleline(&mut self.distance).desired_width(80.))
                 .changed()
@@ -64,7 +64,6 @@ impl Tool {
                 self.clear_preview();
                 draft.clear_message();
             }
-            ui.label("mm");
         });
         ui.horizontal(|ui| {
             if ui
@@ -72,6 +71,9 @@ impl Tool {
                 .changed()
             {
                 draft.clear_message();
+            }
+            if !self.keep_distance {
+                ui.small("Numbers only");
             }
             if self.keep_distance {
                 if self.chain.is_some() {
@@ -119,11 +121,20 @@ impl Tool {
             self.clear_preview();
             return Err("Move to one side of the chain.".into());
         };
-        let amount = self
-            .distance
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| "Enter a positive offset distance in mm.")?;
+        let expression = self
+            .keep_distance
+            .then(|| {
+                draft
+                    .inputs
+                    .value(&self.distance, draft.units.length_unit(), None)
+            })
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let amount = match &expression {
+            Some(e) => e.value(),
+            None => crate::quantity::number(&self.distance, draft.units.length_unit())
+                .map_err(|e| e.to_string())?,
+        };
         // Moving on the same side needs neither a new intersection search
         // nor a solve. Changing the field or chain clears this cache.
         if self.preview.as_ref().is_none_or(|(old, _)| *old != side) {
@@ -136,7 +147,7 @@ impl Tool {
         if click {
             let name = self.keep_distance.then(|| next_parameter(draft));
             let change = chain.change(draft.sketch, amount, side, name);
-            draft.apply_curve(change)?;
+            draft.apply_with_length(change, expression)?;
             self.reset();
         }
         Ok(())

@@ -6,6 +6,11 @@
 #include <Quantity_Color.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
+#include <XCAFDoc_MaterialTool.hxx>
+#include <StepBasic_DerivedUnit.hxx>
+#include <StepBasic_DerivedUnitElement.hxx>
+#include <StepBasic_SiUnitAndLengthUnit.hxx>
+#include <StepBasic_SiUnitAndMassUnit.hxx>
 #include <StepData_StepModel.hxx>
 #include <StepRepr_NextAssemblyUsageOccurrence.hxx>
 #include <StepRepr_RepresentationContext.hxx>
@@ -49,6 +54,19 @@ static void stabilise_entities(const Handle(StepData_StepModel) &model) {
   int first = 0;
   int ordinal = 0;
   for (int i = 1; i <= model->NbEntities(); ++i) {
+    // OCCT 8.0.2 writes the g/cm³ density value with exponents 3 on
+    // grams and 2 on centimetres. Its own reader ignores the powers.
+    const auto derived = Handle(StepBasic_DerivedUnit)::DownCast(model->Value(i));
+    if (!derived.IsNull() && derived->NbElements() == 2) {
+      auto mass = derived->ElementsValue(1), length = derived->ElementsValue(2);
+      if (!mass.IsNull() && !length.IsNull() && !mass->Unit().IsNull() &&
+          !length->Unit().IsNull() && mass->Exponent() == 3 && length->Exponent() == 2 &&
+          mass->Unit()->IsKind(STANDARD_TYPE(StepBasic_SiUnitAndMassUnit)) &&
+          length->Unit()->IsKind(STANDARD_TYPE(StepBasic_SiUnitAndLengthUnit))) {
+        mass->SetExponent(1);
+        length->SetExponent(-3);
+      }
+    }
     // The default occurrence ID counts uses across the entire process.
     // Give each file its own sequence, without changing occurrence names.
     const auto usage = Handle(StepRepr_NextAssemblyUsageOccurrence)::DownCast(model->Value(i));
@@ -106,6 +124,12 @@ static std::vector<uint8_t> write_step(const FcOcctSession &session,
     }
     if (label.IsNull() || !part.name) throw std::runtime_error("missing STEP product");
     TDataStd_Name::Set(label, TCollection_ExtendedString(part.name, true));
+    if (part.material && part.density_kg_m3 > 0) {
+      auto materials = XCAFDoc_DocumentTool::MaterialTool(doc->Main());
+      materials->SetMaterial(label, new TCollection_HAsciiString(part.material),
+        new TCollection_HAsciiString(""), part.density_kg_m3 / 1000.,
+        new TCollection_HAsciiString("density"), new TCollection_HAsciiString("g/cm^3"));
+    }
     labels.push_back(label);
     if (part.parent != SIZE_MAX) {
       if (part.parent >= i || !part.instance) throw std::runtime_error("invalid STEP parent");
@@ -127,6 +151,7 @@ static std::vector<uint8_t> write_step(const FcOcctSession &session,
   parameters.WriteUnit = step_unit(unit);
   parameters.WriteTessellated = DESTEP_Parameters::RWMode_Tessellated_Off;
   STEPCAFControl_Writer writer;
+  writer.SetMaterialMode(true);
   if ((count || imports) && !writer.Transfer(doc, parameters))
     throw std::runtime_error("could not transfer the model to STEP");
   const auto model = writer.ChangeWriter().Model();

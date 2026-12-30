@@ -51,7 +51,8 @@ pub(crate) fn unpin_circle(
     let mut ui = Ui::new(&mut w);
     let editor = &mut w.creates.sketch.viewport;
     let words = text(&ui.paint(editor, w.input.camera(), w.input.region()));
-    assert!(words.iter().any(|s| s == "Fix"));
+    assert!(editor.labels.iter().any(|(id, _)| *id == pin));
+    assert!(words.iter().all(|s| s != "Fix"));
     assert!(words.iter().any(|s| s == "R 10 mm"));
     click_label(&mut w, &mut ui, pin);
     ui.press(&mut w, "Delete", true);

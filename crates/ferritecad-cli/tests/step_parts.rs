@@ -498,3 +498,170 @@ fn cancelling_after_transfer_releases_every_shape_and_returns_no_edit() -> Resul
     assert_eq!(kernel.live_shape_count(), 0);
     Ok(())
 }
+
+#[test]
+fn assigned_material_survives_step_export_import_and_conversion() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    for unit in [
+        ferritecad_types::Unit::Millimeter,
+        ferritecad_types::Unit::Inch,
+    ] {
+        let dir = tempfile::tempdir()?;
+        let p = |s: &str| dir.path().join(s);
+        let mut d = Document::create_with(p("plate.fcad"), unit, ferritecad_types::Unit::Degree)?;
+        let plate = ferritecad_fixtures::result_sets::plate(&mut d)?;
+        d.close()?;
+        let change = EditChange::SetMaterial {
+            object: plate.body,
+            material: Some(Material::new("Steel", 7850.)?),
+        };
+        edit(&p("plate.fcad"), &p("metal.fcad"), &[change], 0);
+        run("export-step", &p("metal.fcad"), &p("out.step"));
+        let step = fs::read_to_string(p("out.step"))?;
+        let powers: Vec<_> = step
+            .lines()
+            .filter(|line| line.contains("DERIVED_UNIT_ELEMENT("))
+            .map(|line| line.split_once(',').expect("unit power").1)
+            .collect();
+        assert_eq!(powers, ["1.);", "-3.);"]);
+        run("import-step", &p("out.step"), &p("import.fcad"));
+        promote(&p("import.fcad"), &p("part.fcad"), 0);
+        for file in ["metal.fcad", "part.fcad"] {
+            let path = p(file);
+            let material = &inspect(&path)["bodies"][0]["material"];
+            assert_eq!(material["name"], "Steel", "{file} {material}");
+            assert!((material["density_kg_m3"].as_f64().expect("density") - 7850.).abs() < 7850e-9);
+            let output = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+                .arg("rebuild")
+                .arg(&path)
+                .args(["--cold", "--json"])
+                .output()?;
+            assert!(output.status.success(), "{output:?}");
+            let json: Value = serde_json::from_slice(&output.stdout).expect("rebuild");
+            let total = &json["result"]["mass"]["total"];
+            let mass = 60. * 40. * 10. * 7850e-9;
+            let near = |actual: &Value, expected: f64| {
+                assert!(
+                    (actual.as_f64().expect("number") - expected).abs() <= 1e-9 * expected,
+                    "{total} vs {expected}"
+                )
+            };
+            near(&total["mass_kg"], mass);
+            for (i, (c, s)) in [(30., 1700.), (20., 3700.), (5., 5200.)]
+                .into_iter()
+                .enumerate()
+            {
+                near(&total["centre_mm"][i], c);
+                near(&total["moments_kg_mm2"][i], mass * s / 12.);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One part of a supplier with extra records on its product definition.
+fn with_records(records: &str) -> Result<Vec<u8>> {
+    let file = String::from_utf8(fs::read(source("01-single-part.step"))?).expect("ASCII");
+    let mark = "#350 = PRODUCT_RELATED";
+    assert!(file.contains(mark) && file.contains("#5 = PRODUCT_DEFINITION("));
+    Ok(file.replace(mark, &format!("{records}{mark}")).into_bytes())
+}
+
+#[test]
+fn a_supplier_material_needs_its_own_record_and_keeps_the_units_of_the_file() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let units = |mass: &str, length: &str| {
+        format!(
+            "{mass}{length}#902 = DERIVED_UNIT_ELEMENT(#900,1.);
+#903 = DERIVED_UNIT_ELEMENT(#901,-3.);
+#904 = DERIVED_UNIT((#902,#903));
+"
+        )
+    };
+    let si = |mass: &str, length: &str| {
+        units(
+            &format!("#900 = ( MASS_UNIT() NAMED_UNIT(*) SI_UNIT({mass},.GRAM.) );\n"),
+            &format!("#901 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT({length},.METRE.) );\n"),
+        )
+    };
+    let pounds = units(
+        "#905 = ( MASS_UNIT() NAMED_UNIT(*) SI_UNIT(.KILO.,.GRAM.) );
+#906 = MASS_MEASURE_WITH_UNIT(MASS_MEASURE(0.45359237),#905);
+#907 = DIMENSIONAL_EXPONENTS(0.,1.,0.,0.,0.,0.,0.);
+#900 = ( CONVERSION_BASED_UNIT('POUND',#906) MASS_UNIT() NAMED_UNIT(#907) );
+",
+        "#908 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#909 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#908);
+#910 = DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);
+#901 = ( CONVERSION_BASED_UNIT('INCH',#909) LENGTH_UNIT() NAMED_UNIT(#910) );
+",
+    );
+    let metal = |name: &str, density: &str| {
+        format!(
+            "#920 = PROPERTY_DEFINITION('material property','material name',#5);
+#921 = REPRESENTATION('material name',(#922),#345);
+#922 = DESCRIPTIVE_REPRESENTATION_ITEM('{name}','');
+#923 = PROPERTY_DEFINITION_REPRESENTATION(#920,#921);
+#924 = PROPERTY_DEFINITION('material property','density',#5);
+#925 = REPRESENTATION('density',(#926),#345);
+#926 = MEASURE_REPRESENTATION_ITEM('density measure',POSITIVE_RATIO_MEASURE({density}),#904);
+#927 = PROPERTY_DEFINITION_REPRESENTATION(#924,#925);
+"
+        )
+    };
+    // An author and a validation volume belong to the part, not to its metal.
+    let other = "#950 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#951 = DERIVED_UNIT_ELEMENT(#950,3.);
+#952 = DERIVED_UNIT((#951));
+#953 = PROPERTY_DEFINITION('geometric validation property','volume',#5);
+#954 = REPRESENTATION('volume',(#955),#345);
+#955 = MEASURE_REPRESENTATION_ITEM('volume measure',VOLUME_MEASURE(24000.),#952);
+#956 = PROPERTY_DEFINITION_REPRESENTATION(#953,#954);
+#960 = PROPERTY_DEFINITION('user defined attribute','',#5);
+#961 = REPRESENTATION('',(#962),#345);
+#962 = DESCRIPTIVE_REPRESENTATION_ITEM('Author','John');
+#963 = PROPERTY_DEFINITION_REPRESENTATION(#960,#961);
+";
+    let steel = Some(("Steel", 7850.));
+    for (records, expected) in [
+        (si(".KILO.", "$") + &metal("Steel", "7850."), steel),
+        (si("$", ".CENTI.") + &metal("Steel", "7.85"), steel),
+        (si(".KILO.", ".MILLI.") + &metal("Steel", "7.85E-06"), steel),
+        (
+            pounds + &metal("Steel", "0.1"),
+            Some(("Steel", 0.1 * 0.45359237 / 0.0254_f64.powi(3))),
+        ),
+        (si("$", ".CENTI.") + &metal("Steel", "7.85") + other, steel),
+        (other.to_owned(), None),
+        // No density without a unit, and no import lost to an odd name.
+        (metal("Steel", "7.85").replace("),#904)", "),#346)"), None),
+        (si("$", ".CENTI.") + &metal("Steel", "0."), None),
+        (si("$", ".CENTI.") + &metal(" ", "7.85"), None),
+        (
+            si("$", ".CENTI.") + &metal("Steel\\X\\0A304", "7.85"),
+            Some(("Steel 304", 7850.)),
+        ),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let p = |s: &str| dir.path().join(s);
+        fs::write(p("part.step"), with_records(&records)?)?;
+        run("import-step", &p("part.step"), &p("import.fcad"));
+        promote(&p("import.fcad"), &p("part.fcad"), 0);
+        let material = inspect(&p("part.fcad"))["bodies"][0]["material"].clone();
+        let Some((name, density)) = expected else {
+            assert!(material.is_null(), "{material}\n{records}");
+            continue;
+        };
+        assert_eq!(material["name"], name, "{records}");
+        let read = material["density_kg_m3"].as_f64().expect("density");
+        assert!(
+            (read / density - 1.).abs() < 1e-12,
+            "{read} vs {density}\n{records}"
+        );
+    }
+    Ok(())
+}

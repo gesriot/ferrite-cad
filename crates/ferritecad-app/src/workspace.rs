@@ -527,6 +527,13 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         } else {
             sections.document_outcome
         };
+        let wording = crate::quantity::Wording::new(scene.edit_source);
+        let shown = wording.refusal(outcome.text);
+        sections.sketch.preview.wording = wording;
+        let outcome = crate::sessions::Outcome {
+            text: &*shown,
+            ..outcome
+        };
         if let Some(source) = scene.edit_source
             && let Some((tab, navigation)) = &mut sections.model
         {
@@ -645,6 +652,15 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             crate::references::tree(ui, key.0);
         }
         if let Some(source) = scene.edit_source {
+            if let Some(path) = scene.document {
+                sections.sketch.material.draw(
+                    ui,
+                    source,
+                    path,
+                    key.0,
+                    matches!(sections.model_available, Ok(commands::Access::Idle)),
+                );
+            }
             crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
         }

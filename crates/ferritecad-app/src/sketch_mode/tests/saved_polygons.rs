@@ -119,6 +119,14 @@ pub(crate) fn set_on_tab(
 
 type Line = ([f64; 2], [f64; 2]);
 
+fn check_labels(editor: &Editor, drawing: &Sketch) {
+    let labels = &editor.labels;
+    assert_eq!(labels.len(), drawing.constraints.len());
+    for c in &drawing.constraints {
+        assert!(labels.iter().any(|(id, _)| *id == c.id));
+    }
+}
+
 pub(super) fn cold_polygon(path: &Path) -> (Sketch, Vec<Line>, Vec<String>) {
     let (id, saved) = stored(path);
     let mut w = open(path, Drawn::Native);
@@ -153,6 +161,7 @@ pub(super) fn cold_polygon(path: &Path) -> (Sketch, Vec<Line>, Vec<String>) {
         w.input.camera(),
         w.input.region(),
     ));
+    check_labels(&w.creates.sketch.viewport, &saved);
     (saved, lines, words)
 }
 
@@ -323,7 +332,8 @@ pub(crate) fn unequal_rectangle(
         w.input.camera(),
         w.input.region(),
     ));
-    for label in ["Eq", "Fix", "H", "Par", "V", "60 mm", "30 mm"] {
+    check_labels(&w.creates.sketch.viewport, &shown);
+    for label in ["60 mm", "30 mm"] {
         assert!(words.iter().any(|s| s == label), "{words:?}");
     }
     click_label(&mut w, &mut ui, parallel);
@@ -372,8 +382,7 @@ pub(crate) fn saved_unequal_rectangle(
             .iter()
             .any(|c| c.id == was.1 && matches!(c.rule, SketchConstraintRule::Parallel { .. }))
     );
-    assert!(words.iter().all(|s| s != "Eq"));
-    for label in ["Fix", "H", "Par", "V", "60 mm", "30 mm"] {
+    for label in ["60 mm", "30 mm"] {
         assert!(words.iter().any(|s| s == label), "{words:?}");
     }
     for ((p, _), [x, y]) in lines

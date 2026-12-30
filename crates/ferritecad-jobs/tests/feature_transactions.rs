@@ -91,6 +91,7 @@ fn ordered_additions_dependencies_names_and_end_transitions() {
     assert_eq!(
         added.object(b).expect("body").expect("row").payload,
         ObjectPayload::Body(Body {
+            material: None,
             tip_feature: Some(second.feature),
             rollback: None,
         })
@@ -595,6 +596,7 @@ fn stored_history_integrity_rejects_forks_and_shared_bodies() {
             ObjectPayload::Extrude(cut)
         } else {
             ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(if case == "shared-tip" {
                     tool.feature
                 } else {

@@ -58,6 +58,7 @@ pub(crate) struct Editor {
     mirror: mirror::Mirror,
     offset_tool: offset::Tool,
     highlight: Option<ferritecad_document::SketchGeometry>,
+    hide_icons: bool,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
     profiles: profiles::Fields,
     rectangle_fields: Option<[String; 2]>,
@@ -233,8 +234,13 @@ impl Editor {
                 _ => None,
             }));
         draft.units = source.sketch_units;
+        draft.inputs = source.inputs();
         let version = source.version;
         *self = Self {
+            snapping: snapping::Snapping {
+                units: draft.units,
+                ..Default::default()
+            },
             links: projections::Links::new(source, &draft),
             draft: Some(draft),
             source: path.to_path_buf(),
@@ -455,6 +461,15 @@ impl Editor {
                 for tool in [Tool::Slot, Tool::Polygon] {
                     ui.selectable_value(&mut draft.tool, tool, tool.label());
                 }
+                if ui
+                    .selectable_label(!self.hide_icons, "Icons")
+                    .on_hover_text("Show rule icons. Conflicts and redundant rules stay visible.")
+                    .clicked()
+                {
+                    self.hide_icons = !self.hide_icons;
+                    self.labels.clear();
+                    self.hovered = None;
+                }
             });
         });
         let mut ready = false;
@@ -530,9 +545,10 @@ impl Editor {
             ui.horizontal(|ui| {
                 egui::ComboBox::from_label("Grid")
                     .width(75.)
-                    .selected_text(self.snapping.grid.label())
+                    .selected_text(self.snapping.grid.name(draft.units.length_unit()))
                     .show_ui(ui, |ui| {
-                        for (value, label) in crate::sketch::grid::Snap::CHOICES {
+                        for (value, _) in crate::sketch::grid::Snap::CHOICES {
+                            let label = value.name(draft.units.length_unit());
                             ui.selectable_value(&mut self.snapping.grid, value, label);
                         }
                     });
@@ -803,16 +819,21 @@ impl Editor {
             }
         }
         if let Some(p) = self.cursor {
-            ui.label(format!("{:.6}, {:.6} mm", p.x, p.y));
+            let u = draft.units.length_unit();
+            ui.label(format!(
+                "{:.6}, {:.6} {u}",
+                p.x / u.per_base_unit(),
+                p.y / u.per_base_unit()
+            ));
         }
         if !draft.tool.curve_tool() {
             if let Some(message) = draft.other_message()
                 && (!linked || !message.is_empty())
             {
-                ui.label(message);
+                ui.label(crate::quantity::refusal(message, draft.units));
             }
             if !linked || !self.status.is_empty() {
-                ui.label(&self.status);
+                ui.label(crate::quantity::refusal(&self.status, draft.units));
             }
         }
         if !linked || !outcome.text.is_empty() || outcome.details.is_some() {

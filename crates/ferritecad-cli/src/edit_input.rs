@@ -13,6 +13,11 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetMaterial {
+        object: ObjectId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        material: Option<ferritecad_types::Material>,
+    },
     SetSplit {
         object: ObjectId,
         plane: PlaneInput,
@@ -381,6 +386,7 @@ impl Change {
                     )?,
                 );
             }
+            Self::SetMaterial { object, material } => EditChange::SetMaterial { object, material },
             Self::SetSplit {
                 object,
                 plane,
@@ -1239,6 +1245,13 @@ pub(super) enum Feature {
         source: PatternSource,
         transform: PatternInput,
     },
+    DeleteFaces {
+        faces: Vec<Reference>,
+    },
+    MoveFaces {
+        faces: Vec<Reference>,
+        distance: Measure,
+    },
     Draft {
         faces: Vec<Reference>,
         plane: ObjectId,
@@ -1393,6 +1406,19 @@ impl Feature {
             Self::Pattern { source, transform } => F::Pattern {
                 source,
                 transform: transform.convert()?,
+            },
+            Self::DeleteFaces { faces } => F::DeleteFaces {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+            },
+            Self::MoveFaces { faces, distance } => F::MoveFaces {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                distance_mm: distance.read(Dimension::Length)?,
             },
             Self::Draft {
                 faces,

@@ -3,9 +3,6 @@
 use crate::{App, AppEvent, Loads, creates::Creates, exports::Exports, sessions};
 use ferritecad_document::{DocumentVersion, EditChange};
 
-pub(crate) const EXPRESSION_REFUSAL: &str =
-    "This value is an expression; edit its text in Parameters → Values.";
-
 /// Window state checked by a form button and rechecked when it submits its request.
 pub(crate) type FormGuard = fn(&Creates, &Loads, &Exports, &sessions::Sessions) -> bool;
 
@@ -133,13 +130,4 @@ impl App {
             self.apply_expressions(can_keep_solids, request.expected, request.changes);
         }
     }
-}
-
-/// A length the way a drawing states one.
-///
-/// Millimetres, which is the only unit this document has, printed as the
-/// number that was stored rather than rounded to a house style: a size a
-/// person typed is a size they should be able to recognise.
-pub(crate) fn mm(value: f64) -> String {
-    value.to_string()
 }

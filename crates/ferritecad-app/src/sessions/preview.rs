@@ -39,12 +39,20 @@ pub(crate) enum Feedback {
 }
 
 impl Feedback {
-    pub(crate) fn draw(&self, ui: &mut egui::Ui, input: &Request) {
+    pub(crate) fn draw(
+        &self,
+        ui: &mut egui::Ui,
+        input: &Request,
+        wording: &crate::quantity::Wording,
+    ) {
         match self {
             Self::Ready(old) if **old == *input => {
                 ui.label("Preview shown.");
             }
-            Self::Failed(old, reason) if **old == *input => reason.draw(ui, ""),
+            Self::Failed(old, reason) if **old == *input => {
+                ui.label(wording.refusal(&reason.text));
+                reason.disclosure(ui);
+            }
             // Nothing was started, for example because the form is out of date.
             Self::Idle => {}
             _ => {

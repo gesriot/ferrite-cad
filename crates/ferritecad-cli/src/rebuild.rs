@@ -64,10 +64,11 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         }
         // Keep all feature histories, but report only independent Body instances.
         let mut objects = document.objects()?;
+        let mass = built.mass_properties(&objects, &mut kernel);
         let consumed = ferritecad_document::consumed_bodies(&objects);
         objects.retain(|o| !consumed.contains(&o.id));
         Ok(serde_json::json!({
-            "rebuild":built.report(),"feature_results":results,
+            "rebuild":built.report(),"feature_results":results, "mass":mass,
             "measurements":measurements::bodies(&document,&objects,&built,&mut kernel),
             "fillets":crate::json::fillet_rows(&document,&objects),
             "holes":crate::json::hole_rows(&document,&objects),
@@ -78,6 +79,8 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
             "helices":crate::json::helix_rows(&document,&objects),
             "lofts":crate::json::loft_rows(&objects),
             "shells":crate::json::shell_rows(&document,&objects),
+            "move_faces":crate::json::offset_face_rows(&objects),
+            "delete_faces":crate::json::deletion_rows(&objects),
             "drafts":crate::json::draft_rows(&document,&objects),
         }))
     })();
@@ -137,6 +140,42 @@ fn report(
     )
     .expect("writing to a String cannot fail");
     writeln!(out, "  kernel {}", kernel.identity()).expect("writing to a String cannot fail");
+
+    let mass = built.mass_properties(&objects, kernel);
+    for item in &mass.bodies {
+        if let Some(material) = &item.material {
+            writeln!(
+                out,
+                "  {} · {}",
+                item.name,
+                material.description(document.meta().display_length_unit)
+            )
+            .expect("String");
+            if let Some(properties) = item.properties {
+                writeln!(
+                    out,
+                    "{}",
+                    properties.description(document.meta().display_length_unit)
+                )
+                .expect("String");
+            } else {
+                out.push_str("  Mass unavailable\n");
+            }
+        }
+    }
+    if mass.bodies.len() > 1 && mass.bodies.iter().any(|b| b.material.is_some()) {
+        out.push_str("  Total\n");
+        if let Some(properties) = mass.total {
+            writeln!(
+                out,
+                "{}",
+                properties.description(document.meta().display_length_unit)
+            )
+            .expect("String");
+        } else {
+            out.push_str("  Mass unavailable. Each body needs a material and a valid result.\n");
+        }
+    }
 
     // Deliberately no elapsed time. It would be the only line that changed
     // between two runs of the same document, and it would change every one.
@@ -326,6 +365,12 @@ fn report(
                 line.push_str(&crate::render::helix_detail(h, document.meta()));
             }
             ObjectPayload::Loft(loft) => line.push_str(&crate::render::loft_detail(loft)),
+            ObjectPayload::DeleteFaces(d) => {
+                line.push_str(&crate::render::face_count(d.faces.len()))
+            }
+            ObjectPayload::MoveFaces(d) => {
+                line.push_str(&crate::render::motion_detail(d, document.meta()))
+            }
             ObjectPayload::Draft(d) => {
                 line.push_str(&crate::render::draft_detail(d, document.meta()));
             }

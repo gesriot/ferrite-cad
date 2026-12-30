@@ -116,6 +116,7 @@ fn populate(document: &mut Document, width: f64, depth: f64, height: f64) -> Res
             3,
             Some("Plate"),
             &ObjectPayload::Body(Body {
+                material: None,
                 tip_feature: Some(plate.extrude),
                 rollback: None,
             }),
@@ -723,6 +724,7 @@ fn a_failed_cut_releases_its_tool_and_keeps_the_last_built_predecessor() {
                 3,
                 Some("Plate"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(dependent),
                     rollback: None,
                 }),

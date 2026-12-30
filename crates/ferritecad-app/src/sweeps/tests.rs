@@ -212,7 +212,10 @@ fn partial_angle_uses_saved_angle_bounds_and_complete_errors() {
     let mut draft = Draft::new(Kind::Revolve, ObjectId::new(), None);
     draft.full_turn = false;
     for (text, error) in [
-        ("bad", "invalid input: Not a number: \"bad\""),
+        (
+            "bad",
+            "invalid input: expression at byte 1: unknown parameter 'bad'",
+        ),
         (
             "0",
             "invalid input: the revolve angle is not positive: a partial revolve turns \
@@ -268,7 +271,10 @@ fn line_axes_include_construction_in_document_order_with_exact_accepted_coordina
     );
     let scene = crate::sessions::tests::tabs::mock_scene(&f.path).expect("fixture operation");
     assert_eq!(
-        request::axes(&scene.sketch_presentations[0]),
+        request::axes_in(
+            &scene.sketch_presentations[0],
+            ferritecad_types::Unit::Millimeter
+        ),
         vec![
             (RevolveAxis::SketchX, "Sketch X".into()),
             (RevolveAxis::SketchY, "Sketch Y".into()),
@@ -290,7 +296,7 @@ fn invalid_distance_and_absent_body_refuse_without_creating_a_request() {
     draft.distance = "twelve".into();
     assert_eq!(
         draft.changes(&[]).expect_err("number").to_string(),
-        "invalid input: enter a finite distance in mm"
+        "invalid input: expression at byte 1: unknown parameter 'twelve'"
     );
     draft.distance = "NaN".into();
     assert_eq!(

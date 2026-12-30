@@ -62,6 +62,7 @@ fn fixture() -> (tempfile::TempDir, Document, ObjectId) {
                 body,
                 3,
                 ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(extrude),
                     rollback: None,
                 }),

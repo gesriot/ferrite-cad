@@ -10,6 +10,10 @@ pub enum Measurement {
         dimensions: [f64; 3],
         /// Material volume, excluding cavities.
         volume: f64,
+        /// Material centroid in the same frame as the dimensions.
+        centre: [f64; 3],
+        /// Centroidal second moments about X, Y, Z in length to the fifth power.
+        moments: [f64; 3],
         /// Sum of boundary areas, including inner shells.
         area: f64,
         /// Number of solids in the result.

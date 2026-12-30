@@ -1119,6 +1119,8 @@ impl GeometryKernel for OcctKernel {
                 area: props.area,
                 solids: props.solids,
                 cavities: props.cavities,
+                centre: props.centre,
+                moments: props.moments,
                 cavity_volume: props.cavity_volume,
             },
             Some(part) if part.kind() == SubShapeKind::Face => Measurement::Face {
@@ -1245,6 +1247,8 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Loft) => "Loft",
             Some(NamingOperation::Sweep) => "Sweep",
             Some(NamingOperation::Helix) => "Helix",
+            Some(NamingOperation::DeleteFaces) => "Delete faces",
+            Some(NamingOperation::MoveFaces) => "Move faces",
             Some(NamingOperation::Draft) => "Draft",
             None => "restored operation",
         };
@@ -1346,6 +1350,61 @@ impl GeometryKernel for OcctKernel {
         context: &OperationContext,
     ) -> Result<OperationResult> {
         self.combine(request, Some(layout), None, context)
+    }
+
+    fn delete_faces(
+        &mut self,
+        target: ShapeHandle,
+        faces: &[SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        if faces.is_empty()
+            || faces
+                .iter()
+                .any(|f| f.kind() != SubShapeKind::Face || f.shape() != target)
+        {
+            return Err(CadError::input("select faces of the same result"));
+        }
+        let target = self.raw(target)?;
+        let ids: Vec<_> = faces.iter().map(|f| f.index()).collect();
+        context.progress().report(0.0);
+        let (raw, removed_volume) = self.session.delete_faces(target, &ids, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.0);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::DeleteFaces);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
+    fn move_faces(
+        &mut self,
+        request: &ferritecad_kernel::MoveFacesRequest<'_>,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.target)?;
+        context.progress().report(0.0);
+        let (raw, removed_volume) = self.session.move_faces(target, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.0);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::MoveFaces);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
     }
 
     fn draft_faces(

@@ -88,6 +88,8 @@
   - [47. Sketch corners and mirror](decisions/0047-sketch-corners-and-mirror.md)
   - [48. A STEP occurrence as a Body root](decisions/0048-imported-body.md)
   - [49. Large sketch dimension changes](decisions/0049-large-sketch-dimensions.md)
+  - [50. Direct face edits on a Body](decisions/0050-direct-face-edits.md)
+  - [51. Material and mass of a Body](decisions/0051-body-material.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)

@@ -76,6 +76,7 @@ fn twins(path: &Path) -> [ObjectId; 2] {
                 5,
                 Some(TWIN),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(second_feature),
                     rollback: None,
                 }),
@@ -157,6 +158,7 @@ fn body_discovery_preserves_domains_order_nulls_and_the_pinned_reading() {
                 -100,
                 Some("No tip"),
                 &ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: None,
                     rollback: None,
                 }),

@@ -32,7 +32,13 @@ name: combined runtime layout
 
 on:
   workflow_dispatch:
-  push:
+  # Main holds the tree that its pull request has already measured. Once a
+  # week it runs anyway, to renew the caches and to notice a new runner image.
+  schedule:
+    - cron: '17 9 * * 1'
+  # A change is measured once, when its pull request is ready.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       # Any workspace input can change a product binary or its native runtime
       # closure. Keeping a hand-written subset of crates here would let a
@@ -105,6 +111,7 @@ concurrency:
 
 jobs:
   measure:
+    if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
@@ -437,7 +444,7 @@ jobs:
           from pathlib import Path
           for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix", "sweep-path", "combine", "projected-edges",
                          "datum-planes", "normal-sections", "hollow-sections", "move-body", "split-body", "import-body",
-                         "variable-fillet", "shell-offset", "sketch-splines"):
+                         "variable-fillet", "shell-offset", "delete-faces", "move-faces", "move-blended-faces", "sketch-splines"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-0-${{ matrix.name }}.tsv")
           PY
@@ -460,7 +467,7 @@ jobs:
           from pathlib import Path
           for corpus in ("through-all", "shell", "pattern", "hole", "draft", "loft", "helix", "sweep-path", "combine", "projected-edges",
                          "datum-planes", "normal-sections", "hollow-sections", "move-body", "split-body", "import-body",
-                         "variable-fillet", "shell-offset", "sketch-splines", "sketch-arcs"):
+                         "variable-fillet", "shell-offset", "delete-faces", "move-faces", "move-blended-faces", "sketch-splines", "sketch-arcs"):
               shutil.copyfile(Path(os.environ["FCAD_SWEEP_ARTIFACTS"]) / f"{corpus}.tsv",
                               f"{corpus}-1-${{ matrix.name }}.tsv")
           PY
@@ -482,6 +489,9 @@ jobs:
             hollow-sections-*-${{ matrix.name }}.tsv
             move-body-*-${{ matrix.name }}.tsv
             split-body-*-${{ matrix.name }}.tsv
+            delete-faces-*-${{ matrix.name }}.tsv
+            move-faces-*-${{ matrix.name }}.tsv
+            move-blended-faces-*-${{ matrix.name }}.tsv
             import-body-*-${{ matrix.name }}.tsv
             normal-sections-*-${{ matrix.name }}.tsv
             datum-planes-*-${{ matrix.name }}.tsv

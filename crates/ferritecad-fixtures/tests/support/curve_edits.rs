@@ -135,6 +135,7 @@ impl Drawing {
                 f.body,
                 "Part",
                 ObjectPayload::Body(Body {
+                    material: None,
                     tip_feature: Some(f.feature),
                     rollback: None,
                 }),

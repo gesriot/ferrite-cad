@@ -142,11 +142,18 @@ endpoint choose **Coincident** on the two handles instead.
 
 ## Values and solver feedback
 
+The drawing reserves space for the contour and dimensions first. Other
+rules appear as small geometric icons. Hover over an icon to read its
+name and highlight the geometry it connects. Hover over a curve to see
+its rules and related geometry. Click an icon to select its rule, then
+use **Delete** to remove it. Toggle **Icons** to hide ordinary icons.
+Dimensions of curves in view, conflicts and redundant rules stay visible.
+
 Dimension labels use the document’s display units. Select a label, enter **Value**
-in millimetres or degrees as marked and press **Set** or Enter. A new dimension
+in the displayed unit and press **Set** or Enter. A new dimension
 starts with the measured draft value. Submit the field before changing selection. **Diameter (Ø)** changes how a
 radius is displayed and entered. Reopening reads the stored radius in **Radius (R)**.
-A parameter expression is read-only here. Edit its source in [Parameters](expressions.md#in-the-window).
+Enter a formula here or change it in [Parameters](expressions.md#in-the-window).
 
 For a large sketch the panel shows **Solving sketch…** while a worker
 checks the change. The last accepted drawing stays visible. **Stop** or
@@ -191,7 +198,11 @@ does not. Dragging a line body or empty space moves the view.
 On a large constrained sketch one worker owns the drag session. If more
 pointer positions arrive during a solve, the worker takes the latest target
 next. The editor discards outdated answers. Release waits for that last
-target without blocking the window.
+target without blocking the window. For reachable points on large drawings
+the worker can show a fast preview while the button is down. Release
+confirms the displayed position in PlaneGCS. If confirmation would move
+it by more than half a pixel, the editor keeps the last exact drawing
+and switches to exact dragging until the sketch is closed.
 
 Nearby geometry has first priority for snapping. During a point drag, its own handle and
 the group that moves with it are excluded. Next come **Guides** (Orthogonal or Polar 45°),

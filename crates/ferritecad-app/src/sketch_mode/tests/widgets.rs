@@ -181,7 +181,11 @@ impl Ui {
     /// Focus the Value box by its label, including when the box contains only whitespace.
     pub(super) fn replace_dimension_text(&mut self, w: &mut Window, value: &str) {
         let out = self.settle(w);
-        let label = rect(&out, "Value", true);
+        let value_label = text(&out)
+            .into_iter()
+            .find(|t| t.starts_with("Value ("))
+            .expect("dimension with its unit");
+        let label = rect(&out, &value_label, true);
         self.frame(w, clicks(egui::pos2(label.right() + 18., label.center().y)));
         self.frame(w, vec![key(egui::Key::A, egui::Modifiers::COMMAND)]);
         self.key(w, egui::Key::Backspace);
