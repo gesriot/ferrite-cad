@@ -104,7 +104,7 @@ pub use model::{
     RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT, Shell, ShellDirection, Sketch,
     SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef,
     SketchPointSelector, SketchSegmentRef, SketchTangency, SolidOperation, SplinePoint, Sweep,
-    VariableFillet,
+    Thread, ThreadSpec, VariableFillet,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
 pub use sketch_labels::SketchLabels;

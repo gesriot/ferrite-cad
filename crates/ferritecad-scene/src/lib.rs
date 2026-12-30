@@ -1123,6 +1123,25 @@ impl prepare::LoadSink for Picture<'_> {
                 row.input_hint = Some(format!("{}\n{text}", row.note));
             }
         }
+        // The form only needs the wall behind a resolved face. Read its
+        // actual diameter and orientation before releasing the kernel session.
+        for object in objects {
+            let at = match &object.payload {
+                ObjectPayload::Body(body) => body.shown_feature(),
+                ObjectPayload::Thread(thread) => Some(thread.previous),
+                _ => None,
+            };
+            let Some(feature) = at.and_then(|id| built.topology().features.get(&id)) else {
+                continue;
+            };
+            for (&face, name) in &feature.entities {
+                if face.kind() == ferritecad_kernel::SubShapeKind::Face
+                    && let Ok(c) = kernel.thread_cylinder(face)
+                {
+                    source.cylinders.insert(name.digest, c);
+                }
+            }
+        }
         self.edit_source = Some(source);
         // The shapes `prepare` tessellates: each Body's shown result.
         let drawn = objects

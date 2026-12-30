@@ -92,6 +92,18 @@ pub fn prepare<K: GeometryKernel>(
         let report = built.report();
         let mut requested = options.bodies.clone();
         let mut shapes = Vec::new();
+        let mut marked = Vec::new();
+        let features = if objects
+            .iter()
+            .any(|o| matches!(o.payload, ObjectPayload::Thread(_)))
+        {
+            objects
+                .iter()
+                .map(|o| (o.id, o))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        } else {
+            Default::default()
+        };
         let mut imports = std::collections::BTreeMap::new();
         for object in &objects {
             context.check_cancelled()?;
@@ -99,13 +111,42 @@ pub fn prepare<K: GeometryKernel>(
                 continue;
             }
             match &object.payload {
-                ObjectPayload::Body(_) if !consumed.contains(&object.id) => {
+                ObjectPayload::Body(body) if !consumed.contains(&object.id) => {
                     if report.degraded_bodies.iter().any(|b| b.id == object.id) {
                         return Err(CadError::input(
                             "Repair the failed body or select other bodies to draw.",
                         ));
                     }
                     if let Some(shape) = built.shape(object.id) {
+                        let mut at = body.shown_feature();
+                        let mut placement = ferritecad_types::Transform::IDENTITY;
+                        while let Some(feature) = at.and_then(|id| features.get(&id)) {
+                            if let Some(motion) = built.motion(feature.id) {
+                                placement = motion.then(&placement)?;
+                            }
+                            if let ObjectPayload::Thread(t) = &feature.payload
+                                && !feature.suppressed
+                                && built.shape(feature.id).is_some()
+                            {
+                                let refs = built.topology().resolve(
+                                    ferritecad_document::EntityKind::Face,
+                                    feature.id,
+                                    t.previous,
+                                    &t.faces,
+                                )?;
+                                let mut wall = kernel.thread_cylinder(refs[0])?;
+                                let [x, y, z] = wall.origin;
+                                let origin = placement
+                                    .apply_to_point(ferritecad_types::Point3::new(x, y, z)?)?;
+                                wall.origin = [origin.x, origin.y, origin.z];
+                                let [x, y, z] = wall.axis;
+                                let axis = placement
+                                    .apply_to_vector(ferritecad_types::Vec3::new(x, y, z)?)?;
+                                wall.axis = [axis.x, axis.y, axis.z];
+                                marked.push((t.spec, wall));
+                            }
+                            at = feature.payload.previous_feature();
+                        }
                         shapes.push(DrawingPart {
                             shape,
                             placement: ferritecad_types::Transform::IDENTITY,
@@ -163,7 +204,7 @@ pub fn prepare<K: GeometryKernel>(
         }
         let views = options.views.iter().copied().collect::<Vec<_>>();
         context.progress().report(0.3);
-        let lines = kernel.drawing(&shapes, &views, options.scale, context)?;
+        let mut lines = kernel.drawing(&shapes, &views, options.scale, context)?;
         context.check_cancelled()?;
         if lines.views.len() != views.len() {
             return Err(CadError::kernel("drawing is missing a view"));
@@ -177,6 +218,11 @@ pub fn prepare<K: GeometryKernel>(
                 ));
             };
             omissions.insert(entry);
+        }
+        for (&view, segments) in views.iter().zip(&mut lines.views) {
+            for &(spec, wall) in &marked {
+                thread_lines(view, spec, wall, segments);
+            }
         }
         let mut drawing = Drawing::layout(
             options,
@@ -228,5 +274,49 @@ impl Drawing {
         let svg = self.svg(context)?;
         publish_bytes(source, destination, existing, SAME, svg.as_bytes(), context)?;
         Ok(svg.len())
+    }
+}
+
+// Same orthonormal frames as the kernel's orthographic projector.
+// Show the minor diameter in side views and a three-quarter arc end on.
+fn thread_lines(
+    view: View,
+    spec: ferritecad_document::ThreadSpec,
+    wall: ferritecad_kernel::ThreadCylinder,
+    out: &mut Vec<ferritecad_kernel::DrawingLine>,
+) {
+    let project = |[x, y, z]: [f64; 3]| match view {
+        View::Front => [x, z],
+        View::Right => [y, z],
+        View::Top => [x, y],
+        View::Isometric => [(x + y) / 2_f64.sqrt(), (2. * z - x + y) / 6_f64.sqrt()],
+    };
+    let mut draw = |start, end| {
+        out.push(ferritecad_kernel::DrawingLine {
+            start,
+            end,
+            kind: LineKind::Thread,
+        })
+    };
+    let [x, y] = project(wall.origin);
+    let [a, b] = project(wall.axis);
+    let norm = a.hypot(b);
+    let r = spec.minor_radius();
+    if norm < 1e-8 {
+        let arc = |i: f64| {
+            let t = std::f64::consts::TAU * i / 96.;
+            [x + r * t.cos(), y + r * t.sin()]
+        };
+        for i in 0..72 {
+            draw(arc(f64::from(i)), arc(f64::from(i + 1)));
+        }
+    } else {
+        for side in [-r, r] {
+            let at = |d| {
+                let h = if spec.reversed { wall.length - d } else { d };
+                [x + a * h - b * side / norm, y + b * h + a * side / norm]
+            };
+            draw(at(0.), at(spec.length_mm.unwrap_or(wall.length)));
+        }
     }
 }

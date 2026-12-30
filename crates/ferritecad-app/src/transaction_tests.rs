@@ -80,6 +80,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetEdges { .. }
             | EditChange::SetFilletVariable { .. }
             | EditChange::SetHoleExtent { .. }
+            | EditChange::SetThread { .. }
             | EditChange::SetHoleScrew { .. }
             | EditChange::SetHoleHead { .. }
             | EditChange::SetRib { .. }
@@ -250,6 +251,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetEdges { .. }
             | EditChange::SetFilletVariable { .. }
             | EditChange::SetHoleExtent { .. }
+            | EditChange::SetThread { .. }
             | EditChange::SetHoleScrew { .. }
             | EditChange::SetHoleHead { .. }
             | EditChange::SetRib { .. }
@@ -395,6 +397,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetEdges { .. }
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
+                    | EditChange::SetThread { .. }
                     | EditChange::SetHoleScrew { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetRib { .. }
@@ -509,6 +512,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetEdges { .. }
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
+                    | EditChange::SetThread { .. }
                     | EditChange::SetHoleScrew { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetRib { .. }

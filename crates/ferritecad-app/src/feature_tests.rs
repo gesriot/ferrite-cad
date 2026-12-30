@@ -79,6 +79,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
@@ -177,6 +178,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
@@ -261,6 +263,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
@@ -345,6 +348,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
@@ -418,6 +422,7 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
                 | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }

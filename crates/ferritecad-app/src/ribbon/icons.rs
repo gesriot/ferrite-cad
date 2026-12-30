@@ -35,6 +35,7 @@ pub(crate) enum Icon {
     Chamfer,
     Shell,
     Draft,
+    Thread,
     MoveFaces,
     DeleteFaces,
     Cut,
@@ -243,6 +244,12 @@ impl Icon {
                 line(&[(13, 6), (15, 6), (15, 10), (13, 10), (13, 6)]);
                 line(&[(5, 13), (10, 13)]);
                 line(&[(12, 17), (12, 14), (18, 14)]);
+            }
+            Thread => {
+                line(&[(5, 3), (15, 3), (15, 17), (5, 17), (5, 3)]);
+                for y in [6, 10, 14] {
+                    mark(&[(3, y + 1), (17, y - 1)]);
+                }
             }
             MoveFaces => {
                 line(&[(3, 8), (3, 18), (14, 18), (14, 8), (3, 8)]);

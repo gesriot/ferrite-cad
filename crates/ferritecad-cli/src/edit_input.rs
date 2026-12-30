@@ -99,6 +99,10 @@ pub(super) enum Change {
         object: ObjectId,
         extent: HoleExtent<Measure>,
     },
+    SetThread {
+        object: ObjectId,
+        spec: ferritecad_document::ThreadSpec,
+    },
     SetHoleScrew {
         object: ObjectId,
         screw: Option<ferritecad_document::Screw>,
@@ -483,6 +487,7 @@ impl Change {
                 object,
                 extent: hole_extent(extent)?,
             },
+            Self::SetThread { object, spec } => EditChange::SetThread { object, spec },
             Self::SetHoleScrew {
                 object,
                 screw,
@@ -1404,6 +1409,10 @@ pub(super) enum Feature {
         source: PatternSource,
         transform: PatternInput,
     },
+    Thread {
+        faces: Vec<Reference>,
+        spec: ferritecad_document::ThreadSpec,
+    },
     DeleteFaces {
         faces: Vec<Reference>,
     },
@@ -1606,6 +1615,13 @@ impl Feature {
             Self::Pattern { source, transform } => F::Pattern {
                 source,
                 transform: transform.convert()?,
+            },
+            Self::Thread { faces, spec } => F::Thread {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                spec,
             },
             Self::DeleteFaces { faces } => F::DeleteFaces {
                 faces: faces

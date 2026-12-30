@@ -821,6 +821,10 @@ impl GeometryKernel for OcctKernel {
                 continue;
             }
             let input = match row[2] {
+                13 if row[0] == 0 && row[1] < 6 => NamingInput::Thread(
+                    ferritecad_kernel::ThreadSection::from_tag(row[1] as u8)
+                        .ok_or_else(|| CadError::kernel("unknown thread section"))?,
+                ),
                 tag @ 8..=12 if row[0] == 0 => {
                     let point = self
                         .bosses
@@ -1372,6 +1376,7 @@ impl GeometryKernel for OcctKernel {
             Some(NamingOperation::Sweep) => "Sweep",
             Some(NamingOperation::Helix) => "Helix",
             Some(NamingOperation::DeleteFaces) => "Delete faces",
+            Some(NamingOperation::Thread) => "Thread",
             Some(NamingOperation::MoveFaces) => "Move faces",
             Some(NamingOperation::Draft) => "Draft",
             None => "restored operation",
@@ -1522,6 +1527,39 @@ impl GeometryKernel for OcctKernel {
         }
         self.naming_operations
             .insert(shape, ferritecad_kernel::NamingOperation::DeleteFaces);
+        Ok(OperationResult {
+            shape,
+            removed_volume,
+        })
+    }
+
+    fn thread_cylinder(
+        &mut self,
+        face: SubShapeHandle,
+    ) -> Result<ferritecad_kernel::ThreadCylinder> {
+        if face.kind() != SubShapeKind::Face {
+            return Err(CadError::input("Select a cylindrical face."));
+        }
+        self.session
+            .thread_cylinder(self.raw(face.shape())?, face.index())
+    }
+    fn thread(
+        &mut self,
+        request: &ferritecad_kernel::ThreadRequest,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        context.check_cancelled()?;
+        let target = self.raw(request.face.shape())?;
+        context.progress().report(0.);
+        let (raw, removed_volume) = self.session.thread(target, request, context.cancel())?;
+        let shape = ShapeHandle::new(self.session_id, raw);
+        context.progress().report(1.);
+        if let Err(error) = context.check_cancelled() {
+            self.release(shape);
+            return Err(error);
+        }
+        self.naming_operations
+            .insert(shape, ferritecad_kernel::NamingOperation::Thread);
         Ok(OperationResult {
             shape,
             removed_volume,

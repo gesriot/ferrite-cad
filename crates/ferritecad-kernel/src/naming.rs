@@ -68,6 +68,7 @@ pub struct HoleRequest {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NamingInput {
+    Thread(crate::ThreadSection),
     /// A meridian section at one sketch point.
     Boss {
         point: StableEntityId,
@@ -134,6 +135,7 @@ pub enum NamingOperation {
     DeleteFaces,
     /// An offset along the material normal of each selected face.
     MoveFaces,
+    Thread,
     Rib,
     Boss,
     /// Tapered faces about a neutral plane.
@@ -174,6 +176,7 @@ impl NamingOperation {
             Self::MoveFaces => 18,
             Self::Rib => 19,
             Self::Boss => 20,
+            Self::Thread => 21,
         }
     }
 
@@ -201,6 +204,7 @@ impl NamingOperation {
             Self::MoveFaces,
             Self::Rib,
             Self::Boss,
+            Self::Thread,
         ]
         .into_iter()
         .find(|operation| operation.tag() == tag)

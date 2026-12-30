@@ -258,3 +258,43 @@ Use `set_boss` with `object`, `reversed` and `extent` to replace the limit
 or direction. The dimension slots are `boss_diameter`, `boss_bore`,
 `boss_draft`, `boss_fillet` and, with an explicit height, `boss_height`.
 See [ADR 0054](decisions/0054-ribs-and-bosses.md) for naming and contact rules.
+
+## Thread a shaft or hole
+
+Select **Thread…** in Faces and click the cylindrical wall. The form
+distinguishes a shaft from a bore and suggests a metric size and pitch.
+For example, use a 5 mm shaft or a 4.2 mm tap drill for M5 × 0.8.
+Check the pitch when more than one tap uses the same drill.
+
+Choose **Full face** or enter a **Length**. The initial entry is the high
+end along the largest axis component. Use **Other end** to swap it and
+**Left-handed** to change the hand. For a modeled thread, **Entry chamfer**
+cuts a 45° lead. Start at a flat end. A full thread stops at the shoulder,
+opposite end or start of the drill point. Use a shorter length for more
+than 100 turns.
+
+**Gap per side** starts at zero. A 0.1 mm gap reduces the shaft radius
+by 0.1 mm or increases the bore radius by 0.1 mm. Setting it on both
+parts gives 0.2 mm radial clearance between matching flanks at the same
+angle and height. **Designation only** leaves the solid and STL unchanged.
+Both modes mark the minor diameter on drawings.
+
+Use the following feature in an `add_feature` request. Replace the face
+reference with the selected wall's producer and digest from
+`print-topology` and assign a new reference UUID.
+
+```json
+{"kind":"thread",
+ "faces":[{"id":"<reference UUID>","producer":"<producer UUID>",
+           "kind":"face","digest":"<face digest>","selection":"one"}],
+ "spec":{"size":5,"pitch":0.8,"length_mm":8,"left_handed":false,
+         "reversed":false,"chamfer":true,"clearance_mm":0.1,"cosmetic":false}}
+```
+
+Only `size` and `pitch` are required within `spec`. These and the optional
+length and clearance are in millimetres. Omit `length_mm` for the whole
+face. Use `cosmetic: true` for designation only. To change the specification,
+send `set_thread` with `object` and the complete replacement `spec`.
+Use `set_faces` to replace the wall. A diameter mismatch after a model
+edit requires changing the size or correcting the wall.
+See [ADR 0055](decisions/0055-threads.md) for the profile and limits.

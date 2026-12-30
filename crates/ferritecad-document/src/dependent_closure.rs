@@ -136,6 +136,7 @@ impl ObjectPayload {
             }
             Self::SplitBody(s) => datum(s.plane),
             Self::MoveFaces(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
+            Self::Thread(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
             Self::DeleteFaces(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
             Self::Draft(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),
             Self::Shell(f) => items.extend(f.faces.iter().map(|r| (f.previous, *r))),

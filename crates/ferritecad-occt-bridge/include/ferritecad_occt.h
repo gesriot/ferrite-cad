@@ -799,6 +799,15 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
                                   void *cancel_context, uint64_t *out_shape,
                                   double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Nine doubles: entry centre, inward axis, diameter, length and bore flag. */
+FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uint64_t face,
+                                     double *geometry, FcOcctError *error) FC_OCCT_NOEXCEPT;
+FcOcctStatus fc_occt_thread(FcOcctSession *session, uint64_t shape, uint64_t face,
+                            double size, double pitch, double length, double gap,
+                            int32_t left, int32_t reverse, int32_t chamfer, int32_t cosmetic,
+                            FcOcctCancelFn cancel, void *token, uint64_t *out_shape,
+                            double *removed, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Offset along each face normal. Report an interfering source face or UINT64_MAX. */
 FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,
                                 const uint64_t *faces, size_t count, double distance,

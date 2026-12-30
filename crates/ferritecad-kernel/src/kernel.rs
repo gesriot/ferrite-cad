@@ -535,6 +535,21 @@ pub trait GeometryKernel {
         )))
     }
 
+    fn thread_cylinder(&mut self, _face: crate::SubShapeHandle) -> Result<crate::ThreadCylinder> {
+        Err(ferritecad_types::CadError::unsupported(
+            "The kernel cannot read a cylindrical wall.",
+        ))
+    }
+    fn thread(
+        &mut self,
+        _request: &crate::ThreadRequest,
+        _context: &OperationContext,
+    ) -> Result<OperationResult> {
+        Err(ferritecad_types::CadError::unsupported(
+            "The kernel cannot build a thread.",
+        ))
+    }
+
     /// Change the signed position of planes or cylindrical walls.
     fn move_faces(
         &mut self,

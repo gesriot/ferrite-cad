@@ -368,12 +368,18 @@ pub enum EditChange {
         object: ObjectId,
         extent: crate::HoleExtent,
     },
-    /// Change the entrance style, retaining an existing recess diameter.
+    /// Change the thread specification on the same cylindrical face.
+    SetThread {
+        object: ObjectId,
+        spec: crate::ThreadSpec,
+    },
+    /// Replace the metric size and its dependent dimensions together.
     SetHoleScrew {
         object: ObjectId,
         screw: Option<crate::Screw>,
         recess: crate::Recess,
     },
+    /// Change the entrance style, retaining an existing recess diameter.
     SetHoleHead {
         object: ObjectId,
         head: crate::HoleHead,
@@ -636,6 +642,10 @@ pub enum FeatureAddition {
         source: crate::PatternSource,
         transform: crate::PatternTransform,
     },
+    Thread {
+        faces: Vec<crate::EntityReference>,
+        spec: crate::ThreadSpec,
+    },
     /// Extend the neighbours of all selected faces.
     DeleteFaces {
         faces: Vec<crate::EntityReference>,
@@ -863,6 +873,11 @@ impl FeatureAddition {
                 source: source.clone(),
                 transform: transform.clone(),
             }),
+            Self::Thread { faces, spec } => ObjectPayload::Thread(crate::Thread {
+                previous: previous.ok_or_else(|| CadError::input("Thread needs a predecessor"))?,
+                faces: faces.clone(),
+                spec: *spec,
+            }),
             Self::DeleteFaces { faces } => ObjectPayload::DeleteFaces(crate::DeleteFaces {
                 previous: previous
                     .ok_or_else(|| CadError::input("Delete faces needs a predecessor"))?,
@@ -941,6 +956,7 @@ impl EditChange {
             | Self::SetEdges { .. }
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
+            | Self::SetThread { .. }
             | Self::SetHoleScrew { .. }
             | Self::SetHoleHead { .. }
             | Self::SetRib { .. }
@@ -1005,6 +1021,7 @@ impl EditChange {
             | Self::SetEdges { object, .. }
             | Self::SetFilletVariable { object, .. }
             | Self::SetHoleExtent { object, .. }
+            | Self::SetThread { object, .. }
             | Self::SetHoleScrew { object, .. }
             | Self::SetHoleHead { object, .. }
             | Self::SetRib { object, .. }
@@ -1277,7 +1294,18 @@ impl EditChange {
                 shell.direction = *direction;
                 return Ok(());
             }
+            Self::SetThread { spec, .. } => {
+                let ObjectPayload::Thread(t) = payload else {
+                    return Err(CadError::input("Select a Thread to edit."));
+                };
+                t.spec = *spec;
+                return Ok(());
+            }
             Self::SetFaces { faces, .. } => {
+                if let ObjectPayload::Thread(t) = payload {
+                    t.faces.clone_from(faces);
+                    return Ok(());
+                }
                 if let ObjectPayload::DeleteFaces(edit) = payload {
                     crate::entity_reference::validate_direct_faces(faces, "Delete faces")?;
                     edit.faces.clone_from(faces);
@@ -1591,6 +1619,7 @@ impl EditChange {
             | Self::SetEdges { .. }
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
+            | Self::SetThread { .. }
             | Self::SetHoleScrew { .. }
             | Self::SetHoleHead { .. }
             | Self::SetRib { .. }
@@ -1755,7 +1784,7 @@ macro_rules! visit_slots {
             ObjectPayload::MoveFaces(crate::MoveFaces { distance_mm, .. }) => {
                 $visit(S::MoveFacesDistance, distance_mm)
             }
-            ObjectPayload::DeleteFaces(_) => {}
+            ObjectPayload::Thread(_) | ObjectPayload::DeleteFaces(_) => {}
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
                 $visit(S::ShellThickness, thickness_mm)
@@ -2194,6 +2223,7 @@ impl Document {
                     | EditChange::SetEdges { .. }
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
+                    | EditChange::SetThread { .. }
                     | EditChange::SetHoleScrew { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetRib { .. }

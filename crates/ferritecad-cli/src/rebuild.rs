@@ -67,7 +67,7 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
         let mass = built.mass_properties(&objects, &mut kernel);
         let consumed = ferritecad_document::consumed_bodies(&objects);
         objects.retain(|o| !consumed.contains(&o.id));
-        Ok(serde_json::json!({
+        let mut response = serde_json::json!({
             "rebuild":built.report(),"feature_results":results, "mass":mass,
             "measurements":measurements::bodies(&document,&objects,&built,&mut kernel),
             "fillets":crate::json::fillet_rows(&document,&objects),
@@ -82,7 +82,12 @@ pub fn json(args: RebuildArgs) -> Result<serde_json::Value> {
             "move_faces":crate::json::offset_face_rows(&objects),
             "delete_faces":crate::json::deletion_rows(&objects),
             "drafts":crate::json::draft_rows(&document,&objects),
-        }))
+        });
+        let threads = crate::json::thread_rows(&objects);
+        if !threads.is_empty() {
+            response["threads"] = serde_json::json!(threads);
+        }
+        Ok(response)
     })();
     built.release_all(&mut kernel);
     result
@@ -365,6 +370,7 @@ fn report(
                 line.push_str(&crate::render::helix_detail(h, document.meta()));
             }
             ObjectPayload::Loft(loft) => line.push_str(&crate::render::loft_detail(loft)),
+            ObjectPayload::Thread(t) => line.push_str(&t.spec.to_string()),
             ObjectPayload::DeleteFaces(d) => {
                 line.push_str(&crate::render::face_count(d.faces.len()))
             }

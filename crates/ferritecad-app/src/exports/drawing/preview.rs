@@ -17,10 +17,10 @@ pub(super) fn image(sheet: &Drawing, context: &OperationContext) -> Result<Color
         let pattern: &[f64] = match stroke.kind {
             Hidden | SmoothHidden => &[2., 1.],
             Center => &[6., 1., 1., 1.],
-            Visible | Smooth => &[],
+            Visible | Smooth | Thread => &[],
         };
         let ink = match stroke.kind {
-            Smooth | SmoothHidden => Color32::from_gray(110),
+            Smooth | SmoothHidden | Thread => Color32::from_gray(110),
             Center => Color32::from_gray(68),
             _ => Color32::from_rgb(20, 25, 28),
         };

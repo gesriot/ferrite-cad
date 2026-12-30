@@ -82,6 +82,8 @@ pub enum ModelEdit {
     /// Revise a saved Delete faces operation.
     EditDeleteFaces,
     /// Move selected faces along their outward normals.
+    Thread,
+    EditThread,
     MoveFaces,
     /// Revise a saved Move faces operation.
     EditMoveFaces,
@@ -136,6 +138,8 @@ impl ModelEdit {
             Self::EditDraft => "Edit Draft…",
             Self::DeleteFaces => "Delete faces…",
             Self::EditDeleteFaces => "Edit delete faces…",
+            Self::Thread => "Thread…",
+            Self::EditThread => "Edit Thread…",
             Self::MoveFaces => "Move faces…",
             Self::EditMoveFaces => "Edit move faces…",
             Self::Pattern => "Pattern…",

@@ -304,6 +304,7 @@ fn describe(
         ObjectPayload::Sweep(s) => sweep_detail(s),
         ObjectPayload::Helix(h) => helix_detail(h, meta),
         ObjectPayload::Loft(loft) => loft_detail(loft),
+        ObjectPayload::Thread(t) => t.spec.to_string(),
         ObjectPayload::DeleteFaces(d) => face_count(d.faces.len()),
         ObjectPayload::MoveFaces(d) => motion_detail(d, meta),
         ObjectPayload::Draft(d) => draft_detail(d, meta),

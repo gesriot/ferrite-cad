@@ -85,7 +85,7 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 26] = [
+const NOTHING: [&str; 27] = [
     "",
     "",
     "",
@@ -112,16 +112,17 @@ const NOTHING: [&str; 26] = [
     SOLID,
     SOLID,
     "",
+    SOLID,
 ];
-const BODY: [&str; 26] = [
+const BODY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "",
-    "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+    "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 26] = [
+const EMPTY: [&str; 27] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
-    SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "",
+    SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "", SOLID,
 ];
-const LABELS: [&str; 31] = [
+const LABELS: [&str; 32] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -148,6 +149,7 @@ const LABELS: [&str; 31] = [
     "Pattern…",
     "Mirror…",
     "Parameters…",
+    "Thread…",
     "Box…",
     "Cylinder…",
     "Sphere…",
@@ -210,10 +212,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 26],
+            [EDITING; 27],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 26]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 26]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 27]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 27]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -354,7 +356,7 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 26]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
     let tools = [
         NewSketch,
         Sketch,
@@ -382,6 +384,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 26]) {
         Pattern,
         Mirror,
         Parameters,
+        Thread,
         Block,
         Cylinder,
         Sphere,
