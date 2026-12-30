@@ -22,6 +22,7 @@ pub(crate) struct Editor {
     rename: Option<rename::Form>,
     pub(crate) region: Option<(ferritecad_types::ObjectId, ferritecad_types::StableEntityId)>,
     pub(crate) target: Option<crate::commands::bar::Target>,
+    pub(crate) handles: crate::size_handles::Handles,
     pub(crate) preview: Preview,
     pub(crate) other: crate::select_other::Other,
     pub(crate) material: crate::material::Editor,
@@ -195,19 +196,10 @@ impl Editor {
             || self.planes.active()
             || self.patterns.active()
     }
-    pub(crate) fn pointer(
-        &mut self,
-        input: &mut ferritecad_ui::ViewportInput,
-        event: &winit::event::WindowEvent,
-        available: bool,
-    ) -> bool {
-        self.placement.pointer(input, event, available)
-            || self.shells.pointer(input, event, available)
-    }
     /// A captured handle holds window transitions
     /// until the pointer is released or the gesture is cancelled.
     pub(crate) fn gesturing(&self) -> bool {
-        self.viewport.gesturing() || self.placement.dragging() || self.shells.dragging()
+        self.viewport.gesturing() || self.handles.dragging()
     }
     pub(crate) fn draw_choices(
         &mut self,
@@ -231,12 +223,7 @@ impl Editor {
             return None;
         }
         let input = self.preview.input.take().filter(|_| idle)?;
-        Some(
-            self.placement
-                .frozen()
-                .cloned()
-                .unwrap_or_else(|| self.shells.sample(input, &self.preview.feedback)),
-        )
+        Some(self.handles.sample(input, &self.preview.feedback))
     }
     #[cfg(test)]
     pub(crate) fn draw(
@@ -269,7 +256,14 @@ impl Editor {
             self.planes.draw(ui, running, outcome, &mut self.preview);
             return;
         }
-        self.preview.dragging = self.placement.dragging();
+        if self.handles.dragging() {
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                self.cancel_handle();
+            }
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        }
+        self.preview.dragging = self.handles.dragging();
+        self.preview.translating = self.handles.translating();
         if self.placement.active() {
             self.placement.draw(ui, running, outcome, &mut self.preview);
             return;
@@ -339,7 +333,8 @@ pub(crate) struct Preview {
     pub(crate) whole: bool,
     pub(crate) off: bool,
     initial_status: Option<String>,
-    dragging: bool,
+    pub(crate) dragging: bool,
+    translating: bool,
     pub(crate) feedback: crate::sessions::preview::Feedback,
     input: Option<crate::sessions::preview::Request>,
 }
@@ -414,7 +409,7 @@ impl Preview {
                     changes.iter().chain(self.limit.iter()).cloned().collect()
                 },
             };
-            if self.dragging {
+            if self.translating {
                 ui.label("Release to rebuild.");
             } else {
                 self.feedback.draw(ui, &input);

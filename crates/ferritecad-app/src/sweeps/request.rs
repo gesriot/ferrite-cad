@@ -55,7 +55,7 @@ pub(super) struct Saved {
     id: ObjectId,
     pub operation: SolidOperation,
     pub regions: usize,
-    number: SavedNumber,
+    pub(super) number: SavedNumber,
     fields: Fields,
 }
 

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 //! One form for a rigid history step or a link at a chosen branch point.
-mod handles;
 mod picking;
 
 use crate::{
@@ -29,7 +28,6 @@ pub(crate) struct Editor {
     pub(crate) blocked: Option<String>,
     pub(crate) can_apply: bool,
     references: Option<picking::Check>,
-    handles: handles::Handles,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -67,6 +65,24 @@ struct Form {
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self, slot: usize) -> Option<crate::size_handles::Field<'_>> {
+        let f = self.form.as_mut()?;
+        if f.method != Method::Translate || self.blocked.is_some() {
+            return None;
+        }
+        Some(crate::size_handles::Field {
+            label: ["X", "Y", "Z"][slot],
+            text: &mut f.xyz[slot],
+            saved: match &f.saved {
+                Some((_, Motion::Translate { x, y, z })) => Some([x, y, z][slot]),
+                _ => None,
+            },
+            unit: f.units.length_unit(),
+            anchor: crate::size_handles::Anchor::Move(f.body, slot),
+            refusal: Some(&mut f.problem),
+        })
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
@@ -201,9 +217,7 @@ impl Editor {
         } else {
             f.changes()
         };
-        let enabled = self.can_apply
-            && self.handles.frozen().is_none()
-            && matches!(&changes,Ok(c) if !c.is_empty());
+        let enabled = self.can_apply && matches!(&changes,Ok(c) if !c.is_empty());
         // Editing Move borrows its input scene. Show the saved displacement
         // even before a field changes, without allowing a no-op Apply.
         let unchanged;
@@ -373,7 +387,7 @@ impl Form {
                 for (label, s) in ["X", "Y", "Z"].into_iter().zip(&mut self.xyz) {
                     field(ui, label, s, self.units.length_unit());
                 }
-                ui.small("Drag an arrow, or enter a number or formula. Pick a face to align or a straight edge to rotate.");
+                ui.small("Drag a numeric arrow or edit a formula in its field. Pick a face to align or a straight edge to rotate.");
             }
             Method::Rotate => {
                 self.reference(ui, "Axis", 0, self.axis);

@@ -100,6 +100,7 @@ impl Panel {
                     message(ui);
                 }
             });
+        let enabled = enabled && !preview.dragging;
         let mut action = self.shortcut;
         ui.horizontal(|ui| {
             if ui

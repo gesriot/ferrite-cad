@@ -160,15 +160,6 @@ pub(super) fn layout(
                     input.section.map(|v| v.plane()),
                 );
             }
-            let (shown, visible) = preview.unwrap_or((snapshot, visibility));
-            answers.translation = view.sections.sketch.placement.paint(
-                ui.ctx(),
-                input.camera(),
-                region,
-                shown,
-                visible,
-                answers.preview.as_ref(),
-            );
             let sketch = &view.sections.sketch;
             answers.ghost = sketch
                 .split
@@ -211,12 +202,16 @@ pub(super) fn layout(
                     );
                 }
             }
-            view.sections.sketch.shells.paint(
+            answers.translation = view.sections.sketch.paint_sizes(
                 ui.ctx(),
-                input.camera(),
-                region,
-                snapshot,
-                visibility,
+                crate::size_handles::View {
+                    camera: input.camera(),
+                    region,
+                    scene: &view.scene,
+                    input: (snapshot, visibility),
+                    preview,
+                    request: answers.preview.as_ref(),
+                },
             );
             view.sections
                 .sketch

@@ -23,7 +23,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod offset;
 mod pull;
 
 #[derive(Debug)]
@@ -214,13 +213,52 @@ impl Form {
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
-    handle: offset::Handle,
     form: Option<Form>,
     pending: Option<EditRequest>,
     can_apply: bool,
 }
 
 impl Editor {
+    pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
+        use crate::size_handles::{Anchor, Field};
+        let f = self.form.as_mut()?;
+        let face = f
+            .faces
+            .get(f.page)
+            .or_else(|| f.faces.last())
+            .and_then(|item| f.picker.face(item.reference.meaning));
+        let (label, anchor) = match f.settings {
+            Settings::Move => ("Offset", Anchor::Offset(face?)),
+            Settings::Shell { direction, .. } => {
+                let sign = if direction == ShellDirection::Inward {
+                    -1.
+                } else {
+                    1.
+                };
+                (
+                    "Wall",
+                    if f.faces.is_empty() {
+                        Anchor::Body(f.picker.body(), sign)
+                    } else {
+                        Anchor::Face(face?, sign)
+                    },
+                )
+            }
+            _ => return None,
+        };
+        Some(Field {
+            label,
+            anchor,
+            unit: f.unit(),
+            text: &mut f.dimension,
+            saved: match &f.target {
+                Target::Edit { dimension, .. } => dimension.expression(),
+                Target::Add(_) => None,
+            },
+            refusal: Some(&mut f.refusal),
+        })
+    }
+
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
