@@ -8,7 +8,7 @@ pub(crate) struct Ui {
     pub(crate) picture: Option<std::sync::Arc<ferritecad_viewport::RenderSnapshot>>,
     pub(crate) menu: Option<commands::Menu>,
     confirmation: Option<commands::Confirmation>,
-    size: egui::Vec2,
+    pub(super) size: egui::Vec2,
 }
 
 impl Ui {
@@ -170,7 +170,11 @@ impl Ui {
 
     pub(crate) fn press(&mut self, w: &mut Window, label: &str, last: bool) -> commands::Chosen {
         let output = self.settle(w);
-        let at = if !text(&output).iter().any(|s| s == label) && label.ends_with('…') {
+        let sketch = w.creates.sketch.viewport.active();
+        let has_text = text(&output).iter().any(|s| s == label);
+        let at = if (!has_text && (sketch || label.ends_with('…')))
+            || (sketch && (matches!(label, "Undo" | "Redo") || (last && label == "Construction")))
+        {
             self.command_rect(label)
         } else {
             rect(&output, label, last)

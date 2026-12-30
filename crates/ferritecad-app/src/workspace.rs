@@ -244,6 +244,7 @@ pub(crate) fn compose_view(
     let start = view.start_page();
     let window = ui.available_width();
     let mut pressed = None;
+    let mut sketch_strip = None;
 
     // The order panels are added in is the order they are nested in: the first
     // is outermost. The strips span the window; the sides share what is left.
@@ -251,7 +252,13 @@ pub(crate) fn compose_view(
         .resizable(false)
         .show(ui, |ui| {
             ui.add_enabled_ui(!modal, |ui| {
-                pressed = crate::ribbon::top(ui, view, &mut answers.chosen, section.is_some());
+                pressed = crate::ribbon::top(
+                    ui,
+                    view,
+                    &mut answers.chosen,
+                    section.is_some(),
+                    &mut sketch_strip,
+                );
                 let tab = view.sections.model.as_ref().map(|(tab, _)| *tab);
                 crate::section::controls(
                     ui,
@@ -342,7 +349,7 @@ pub(crate) fn compose_view(
                     if measuring {
                         ui.set_max_height((ui.available_height() - 125.).max(265.));
                     }
-                    editors(ui, view, &mut answers);
+                    editors(ui, view, &mut answers, None);
                 });
                 if measuring && let Some((_, nav)) = &mut view.sections.model {
                     scrolled(ui, "measurement", |ui| {
@@ -362,7 +369,7 @@ pub(crate) fn compose_view(
                             recovery(ui, &mut view.sections, &mut answers);
                         });
                     } else {
-                        actions(ui, view, &mut answers);
+                        actions(ui, view, &mut answers, sketch_strip.as_mut());
                     }
                 });
             }
@@ -530,7 +537,12 @@ pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>
 }
 
 /// The Actions and Details panel's contents.
-fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+fn editors(
+    ui: &mut egui::Ui,
+    view: &mut View<'_>,
+    answers: &mut Answers,
+    strip: Option<&mut egui::Ui>,
+) {
     let sections = &mut view.sections;
     let forms_scope = sections.forms_scope;
     let scene = &view.scene;
@@ -574,7 +586,7 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
             .sketch
             .draw_choices(ui, sections.can_edit, scene.document, scene.edit_source);
         let running = sections.creating;
-        sections.sketch.draw(ui, running, outcome);
+        sections.sketch.draw_with_strip(ui, strip, running, outcome);
         answers.editing_input = sections.sketch.input_target().is_some();
         answers.preview = sections
             .sketch
@@ -593,7 +605,12 @@ fn recovery(ui: &mut egui::Ui, sections: &mut Sections<'_>, answers: &mut Answer
     });
 }
 
-fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
+fn actions(
+    ui: &mut egui::Ui,
+    view: &mut View<'_>,
+    answers: &mut Answers,
+    strip: Option<&mut egui::Ui>,
+) {
     let activity = view.activity;
     let sections = &mut view.sections;
 
@@ -642,7 +659,7 @@ fn actions(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
 
     recovery(ui, sections, answers);
 
-    editors(ui, view, answers);
+    editors(ui, view, answers, strip);
     let sections = &mut view.sections;
     // What is in the picture and what is chosen in it.
     ui.separator();

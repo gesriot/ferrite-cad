@@ -11,8 +11,28 @@ use ferritecad_ui::{self as panel, Activity, TabBlock, TabChoice, TabStrip};
 enum Tab {
     #[default]
     Model,
+    Sketch,
     Inspect,
     View,
+}
+
+/// Keep the user's last ordinary tab while a sketch owns the strip.
+/// A parked draft returning from a different document counts as an entry.
+#[derive(Clone, Copy, Debug, Default)]
+struct Tabs {
+    ordinary: Tab,
+    editing: Option<(u64, Tab)>,
+}
+impl Tabs {
+    fn active(&mut self, sketch: Option<u64>) -> &mut Tab {
+        if self.editing.map(|(owner, _)| owner) != sketch {
+            self.editing = sketch.map(|owner| (owner, Tab::Sketch));
+        }
+        match &mut self.editing {
+            Some((_, tab)) => tab,
+            None => &mut self.ordinary,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -439,6 +459,7 @@ pub(crate) fn top<'a>(
     view: &mut View<'a>,
     chosen: &mut Chosen,
     section: bool,
+    sketch_strip: &mut Option<Ui>,
 ) -> Option<bar::Press<'a>> {
     let a = view.activity;
     ui.spacing_mut().item_spacing = egui::vec2(3., 0.);
@@ -459,10 +480,17 @@ pub(crate) fn top<'a>(
         chosen.tab = documents(ui, view.sections.tabs);
     });
     let key = egui::Id::new("command tab");
-    let mut active = ui
+    let mut state = ui
         .ctx()
-        .data(|d| d.get_temp::<Tab>(key))
+        .data(|d| d.get_temp::<Tabs>(key))
         .unwrap_or_default();
+    let editing = view
+        .sections
+        .sketch
+        .viewport
+        .active()
+        .then_some(view.sections.forms_scope);
+    let active = state.active(editing);
     // In a wide window put the tab selector beside the groups, on the second
     // line. Leave the same viewport for an empty window and its first model.
     let wide = ui.available_width() >= 1380.;
@@ -485,17 +513,24 @@ pub(crate) fn top<'a>(
     selector.horizontal(|ui| {
         for (tab, label) in [
             (Tab::Model, "Model"),
+            (Tab::Sketch, "Sketch"),
             (Tab::Inspect, "Inspect"),
             (Tab::View, "View"),
         ] {
-            if ui.selectable_label(active == tab, label).clicked() {
-                active = tab;
-                ui.ctx().data_mut(|d| d.insert_temp(key, tab));
+            if tab == Tab::Sketch && editing.is_none() {
+                continue;
+            }
+            if ui.selectable_label(*active == tab, label).clicked() {
+                *active = tab;
             }
         }
     });
-    let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(row));
+    let active = *active;
+    ui.ctx().data_mut(|d| d.insert_temp(key, state));
+    let mut commands = ui.new_child(egui::UiBuilder::new().max_rect(row).id_salt(active as u8));
+    let ui = &mut commands;
     match active {
+        Tab::Sketch => *sketch_strip = Some(commands),
         Tab::Model => {
             return bar::Context::new(
                 &view.scene,
@@ -515,6 +550,19 @@ mod tests {
     use super::*;
     use crate::sketch_mode::tests::widgets::{clicks, rect};
     use egui::{Context, Event, Key, Modifiers, RawInput, Rect};
+
+    #[test]
+    fn entering_a_sketch_selects_its_tab_and_leaving_restores_the_previous_one() {
+        for previous in [Tab::View, Tab::Inspect, Tab::Model] {
+            let mut tabs = Tabs::default();
+            *tabs.active(None) = previous;
+            assert_eq!(*tabs.active(Some(1)), Tab::Sketch);
+            *tabs.active(Some(1)) = Tab::View;
+            assert_eq!(*tabs.active(Some(1)), Tab::View);
+            assert_eq!(*tabs.active(Some(2)), Tab::Sketch);
+            assert_eq!(*tabs.active(None), previous);
+        }
+    }
 
     #[test]
     fn file_actions_keep_their_gates_and_routes() {
