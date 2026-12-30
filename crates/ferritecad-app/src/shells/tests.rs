@@ -787,6 +787,14 @@ fn clear_forms_12_edit_wall_and_switch_between_step_and_whole_part() {
             .iter()
             .any(|label| label.contains("View only"))
     );
+    assert!(
+        !ui.preview
+            .as_ref()
+            .expect("whole model request")
+            .changes
+            .iter()
+            .any(|change| matches!(change, EditChange::SetRollback { .. }))
+    );
     let whole = crate::sessions::preview::tests::compute(&mut w, &mut ui).expect("whole preview");
     assert_eq!(
         whole.bounds().expect("whole").0[0] - step.bounds().expect("step").0[0],

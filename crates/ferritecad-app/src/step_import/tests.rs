@@ -850,6 +850,18 @@ fn clear_forms_05_make_body_and_continue_on_the_clicked_step_face() -> Result<()
             ),
             label == "Hole…"
         );
+        if let Some(after) = Resume::pending(&w.creates.sketch) {
+            use crate::sketch_mode::tests::window::{click, finish};
+            w.creates.sketch.viewport.look(&mut w.input);
+            click(&mut w, ferritecad_document::Point2::new(1., 1.)?, false);
+            let request = finish(&mut w, &mut ui);
+            assert!(apply(&mut w, request), "{}", w.sessions.status);
+            let mut with_sketch = live_scene(&mut renderer, current(&w).path());
+            after
+                .open(&mut renderer, &mut with_sketch, &mut w.creates.sketch)
+                .expect("continue with Hole");
+            assert!(w.creates.sketch.holes.active());
+        }
     }
     Ok(())
 }
