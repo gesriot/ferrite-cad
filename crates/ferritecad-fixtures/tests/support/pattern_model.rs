@@ -36,6 +36,7 @@ pub fn pattern(transform: PatternTransform, source: PatternSource) -> EditChange
 pub fn row(count: f64, pitch: f64) -> Result<EditChange> {
     Ok(pattern(
         PatternTransform::Linear {
+            second: None,
             direction: PatternDirection::Vector {
                 x: 2.,
                 y: 0.,
