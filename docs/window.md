@@ -10,12 +10,17 @@ and how long ago this version was loaded. The recovery list also shows
 the contents and age of each copy.
 
 **Recent files** shows the last ten documents opened or saved, their folders
-and the date of last use in UTC. Hover over a row for the full path. The
+and when they were last used. Hover over a row for the full path or over the
+date for the exact time. The
 same list is available under **File** while you work. Selecting a file that
 has moved or been deleted removes just that entry and shows its name. The
 list is separate from the tabs offered by **Reopen** and from crash recovery.
 
-The toolbar, modelling commands and document tabs run across the top. **Model**
+The top row holds **File**, the quick document commands and the document tabs.
+Under it, **Model**, **Inspect** and **View** switch the row of commands.
+**Sketch** appears and opens by itself while you edit a drawing. Hover over an
+icon for its name, purpose and key. A narrow window shows some groups as icons
+only. In the panels, **Model**
 on the left lists stored objects and Body history. On the right, **Actions**
 contains saved feature fields, questions and results. **Details** contains
 definitions, selection and sketch solve reports. Progress, cancellation and the
@@ -55,7 +60,7 @@ See [expressions and parameters](expressions.md).
 
 ## Export a drawing
 
-1. Choose **Drawing…** on the toolbar. The sheet uses the accepted model,
+1. Choose **File** → **Drawing…**. The sheet uses the accepted model,
    including unsaved changes. Camera position and temporary visibility have
    no effect. Keep **All** or select bodies and STEP imports from the list.
 2. Choose views and a landscape sheet from A4 to A2. Set **Scale** to
@@ -110,11 +115,15 @@ edges go together. **Cancel** keeps the previous source. Use
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
-the parameter table from the top row. Open **Profiles** for Loft, Sweep
-and Helix. Open **Bodies** for Combine, [Move and Copy](move-bodies.md),
-[Split](split-bodies.md) and [Delete and move faces](direct-edits.md).
-Hover over a disabled button to see what it needs. Press it to read the same
-reason in the status strip.
+the parameter table from the **Model** tab. [Delete and move faces](direct-edits.md)
+are in **Modify**, Combine, [Move and Copy](move-bodies.md) and
+[Split](split-bodies.md) in **Bodies**.
+
+Select the input first or choose the command first. Without a suitable
+selection the form says what to click, and matching geometry lights up under
+the pointer. For Extrude and Revolve, click inside a closed region to use that
+region or click a line to use the whole sketch. Hover over a disabled button to
+see why it cannot run. Press it to read the same reason in the status strip.
 
 Choose **Box**, **Cylinder**, **Sphere**, **Cone** or **Torus** in **Shapes**.
 Select a datum plane or a flat face first to work on that support. With
@@ -140,7 +149,7 @@ edge, check **Variable radius**, click the start vertex.
 Set **End radius** at the other end. The same controls
 appear in **Edit Fillet radius…**.
 
-With a single sketch and nothing selected, **Extrude…**, **Revolve…** and
+With a single sketch and no bodies yet, **Extrude…**, **Revolve…** and
 [**Helix…**](helix.md) use that sketch directly. For a Helix, set the axis,
 pitch, turns and direction in the form.
 
@@ -150,7 +159,7 @@ in the tree or the form, then check their order before applying.
 For [**Sweep…**](sweep-path.md), select the section sketch, then pick a
 different sketch for the path in the tree, the list or the view.
 
-Use **Bodies** → [**Combine…**](combine-bodies.md) to add, cut or intersect existing
+Use [**Combine…**](combine-bodies.md) to add, cut or intersect existing
 bodies. Pick the blue target and orange tools in the viewport, Model or the
 form. Click a tool again to remove it. Model lists the operations
 that consumed each tool. Select the tool and follow **Consumed by** to find

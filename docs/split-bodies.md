@@ -20,7 +20,7 @@ both `plane` and `side`. Check `splits` in `inspect --json`.
 
 ## In the window
 
-Select the Body and open **Bodies** → **Split…**. Select a datum plane
+Select the Body and choose **Split…**. Select a datum plane
 in Model, click its visible outline or pick a flat face. The face can
 belong to another Body. Its supporting plane extends beyond its edges.
 
@@ -37,14 +37,14 @@ To move the cut or change sides, use **Edit Split…** on the saved step.
    Select the Body. Choose **Shell…**, leave the openings empty and apply
    a 1 mm inward wall.
 2. Use **Plane…** → **Offset** to make a plane 7 mm above XY. Select
-   the Shell operation in Model. Choose **Bodies** → **Copy…** and
+   the Shell operation in Model. Choose **Copy…** and
    leave the three translations at zero. Check that the link follows
    the Shell operation. A link to the whole Body would follow the cut too.
-3. Select the original Body in Model, choose **Bodies** → **Split…**,
+3. Select the original Body in Model, choose **Split…**,
    select the offset plane and keep **Negative**. Apply. The two bodies
    overlap, so hide the copy to inspect the open box.
 4. Show the copy and hide the base. Split the copy with the same plane,
-   keeping **Positive**. Apply. Choose **Bodies** → **Move…** on the
+   keeping **Positive**. Apply. Choose **Move…** on the
    copy and translate it 30 mm along Z. Show both and frame all.
 5. The base spans Z = 0 to 7 mm and contains 536 mm³. The lid spans
    Z = 37 to 40 mm and contains 312 mm³. Their volumes add up to the

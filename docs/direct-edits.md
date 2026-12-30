@@ -12,7 +12,8 @@ occurrence you want. Click **Make body**, then **Apply**. The other copies
 keep their original geometry. A part left in the imported scene has no Body
 to edit. See [Machine a STEP part](step-bodies.md).
 
-Click a face and open **Bodies**, or right-click the face. You can also
+Click a face and choose **Delete faces…** or **Move faces…**, or right-click
+the face. You can also
 start from a Body in the tree and click faces with the form open.
 
 ## Fill a hole

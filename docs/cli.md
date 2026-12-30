@@ -262,7 +262,7 @@ Use a sketch ID from `inspect --json`. For a face, run
 `ferritecad print-topology SOURCE`. Take the UUID from the feature heading
 and the digest of a `kind=face` entry with `entities=1` under that heading.
 The entry's producer may be an earlier feature that created the face.
-In the window, open **Export DXF…** and choose a
+In the window, open **File** → **Export DXF** and choose a
 sketch or the selected face. Pick the face in the viewport first.
 
 The DXF uses the document length unit. Coordinates are local to the solved
