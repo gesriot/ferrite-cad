@@ -941,9 +941,11 @@ fn native_conflicting_constraints_fail_the_sketch_and_skip_its_dependents_atomic
 }
 
 #[test]
-fn reference_dimensions_follow_the_solved_copy_across_cli_edits() {
+fn reference_dimensions_follow_the_solved_copy_across_cli_edits()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ferritecad_jobs::{DocumentSession, HistoryLimits, LiveDocument};
     if !native() {
-        return;
+        return Ok(());
     }
     let f = Fixture::with_points([[0., 0.], [40., 0.], [40., 20.], [0., 20.]]);
     let rule = SketchConstraintRule::Distance {
@@ -991,4 +993,22 @@ fn reference_dimensions_follow_the_solved_copy_across_cli_edits() {
         }],
     );
     assert!(read(&removed).is_null());
+    let context = OperationContext::default();
+    let mut live = LiveDocument::open(
+        DocumentSession::open_in(f.root.path(), &saved, HistoryLimits::default())?,
+        ferritecad_occt::OcctKernel::new()?,
+        |_, _| unreachable!("no imports"),
+        Default::default(),
+        &context,
+    )?;
+    let prior = live.session().current().version();
+    live.apply(prior, vec![mode(false)], &context)?
+        .commit_step()?;
+    assert_eq!(read(live.session().current().path()), read(&fixed));
+    live.undo(&context)?.commit_step()?;
+    assert_eq!(live.session().current().version(), prior);
+    assert_eq!(read(live.session().current().path()), read(&saved));
+    live.redo(&context)?.commit_step()?;
+    assert_eq!(read(live.session().current().path()), read(&fixed));
+    Ok(())
 }
