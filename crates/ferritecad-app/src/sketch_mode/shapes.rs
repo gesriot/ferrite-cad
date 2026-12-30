@@ -31,7 +31,7 @@ pub(super) fn sides(first: Point2, opposite: Point2) -> [G; 4] {
     })
 }
 
-fn constraint(rule: Rule) -> SketchConstraint {
+pub(super) fn constraint(rule: Rule) -> SketchConstraint {
     SketchConstraint {
         id: Id::new(),
         rule,
@@ -58,30 +58,41 @@ impl Draft {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn sized_rectangle(&mut self, first: Point2, fields: &[String; 2]) {
-        let parse = |i: usize| {
-            let unit = self.units.length_unit();
-            let entry = if ferritecad_eval::solver_available() {
-                self.inputs.value(&fields[i], unit, None)
-            } else {
-                crate::quantity::number(&fields[i], unit).and_then(Expression::constant)
+        self.pending = Some(Pending::Rectangle(first));
+        self.enter_sizes(fields, first);
+    }
+
+    // Fix the actual picked point. A slot starts on the last cap and a
+    // polygon uses the construction circle, not the first visible side.
+    pub(super) fn placed(&mut self, mut next: super::draft::State, solve: bool) -> bool {
+        let mut pinned = false;
+        if self.pin_first && self.state.curves.is_empty() && ferritecad_eval::solver_available() {
+            let first = match self.tool {
+                Tool::Slot | Tool::Polygon => next.curves.last(),
+                _ => next.curves.first(),
             };
-            entry
-                .and_then(|e| ferritecad_document::LineLengthMm::new(e.value()).map(|_| e))
-                .map_err(|e| e.to_string())
-        };
-        let sizes = match (parse(0), parse(1)) {
-            (Ok(w), Ok(h)) => [w, h],
-            (Err(reason), _) | (_, Err(reason)) => {
-                self.message = reason;
-                return;
+            let handle = first.and_then(|c| {
+                let handles = rules::handles(c);
+                match self.tool {
+                    Tool::Slot | Tool::CenterArc => handles.last().copied(),
+                    _ => handles.first().copied(),
+                }
+            });
+            if let Some((point, at)) = handle
+                && at.x.hypot(at.y) < 1e-9
+            {
+                let zero = Expression::constant(0.).expect("finite");
+                next.constraints.push(constraint(Rule::Fixed {
+                    point,
+                    x: zero.clone(),
+                    y: zero,
+                }));
+                pinned = true;
             }
-        };
-        let opposite = Point2 {
-            x: first.x + sizes[0].value(),
-            y: first.y + sizes[1].value(),
-        };
-        self.rectangle(first, opposite, Some(sizes));
+        }
+        self.accept(next, solve || pinned)
     }
 
     pub(super) fn rectangle(
@@ -133,7 +144,7 @@ impl Draft {
             }
         }
         next.selected.clear();
-        self.accept(next, solve);
+        self.placed(next, solve);
     }
 
     pub(super) fn arc_click(&mut self, point: Point2) {
@@ -172,10 +183,18 @@ impl Draft {
                 return;
             }
         };
+        self.place_arc(geometry, ends, None);
+    }
+
+    pub(super) fn place_arc(&mut self, geometry: G, ends: [Point2; 2], radius: Option<Expression>) {
         let id = Id::new();
         let mut next = self.state.clone();
         let solve = ferritecad_eval::solver_available();
         if solve {
+            if let Some(radius) = radius {
+                next.constraints
+                    .push(constraint(Rule::Radius { curve: id, radius }));
+            }
             for (selector, target) in [Start, End].into_iter().zip(ends) {
                 if let Some((a, _)) = self
                     .state
@@ -198,7 +217,7 @@ impl Draft {
             construction: self.construction,
         });
         next.selected.clear();
-        self.accept(next, solve);
+        self.placed(next, solve);
     }
 }
 

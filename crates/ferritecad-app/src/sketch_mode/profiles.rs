@@ -23,13 +23,15 @@ impl Fields {
     pub(super) fn panel(&mut self, ui: &mut egui::Ui, draft: &Draft) {
         let placing = draft.pending.is_some();
         if draft.tool == Tool::Slot {
-            ui.horizontal(|ui| {
-                ui.label(format!(
-                    "Width ({}) · number only",
-                    draft.units.length_unit()
-                ));
-                ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(76.));
-            });
+            if !placing {
+                ui.horizontal(|ui| {
+                    ui.label(format!(
+                        "Width ({}) · number only",
+                        draft.units.length_unit()
+                    ));
+                    ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(76.));
+                });
+            }
             ui.label(if placing {
                 "Pick the second end center."
             } else {
@@ -91,6 +93,10 @@ impl Fields {
                 return;
             }
         };
+        Self::place(draft, profile);
+    }
+
+    pub(super) fn place(draft: &mut Draft, profile: SketchProfile) {
         let solve = ferritecad_eval::solver_available();
         let mut next = draft.state.clone();
         for mut curve in profile.curves {
@@ -104,6 +110,6 @@ impl Fields {
             next.constraints.extend(profile.constraints);
         }
         next.selected.clear();
-        draft.accept(next, solve);
+        draft.placed(next, solve);
     }
 }

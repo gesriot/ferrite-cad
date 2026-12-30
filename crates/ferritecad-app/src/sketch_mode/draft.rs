@@ -203,6 +203,7 @@ pub(super) struct Draft {
     pub tool: Tool,
     pub construction: bool,
     pub pending: Option<Pending>,
+    pub pin_first: bool,
 }
 
 impl Draft {
@@ -242,6 +243,7 @@ impl Draft {
             tool: Tool::Select,
             construction: false,
             pending: None,
+            pin_first: false,
         }
     }
 
@@ -283,13 +285,31 @@ impl Draft {
     }
 
     pub(super) fn add(&mut self, geometry: SketchGeometry) {
-        self.begin_step();
-        self.state.curves.push(SketchCurve {
+        self.add_sized(geometry, None);
+    }
+
+    pub(super) fn add_sized(
+        &mut self,
+        geometry: SketchGeometry,
+        radius: Option<ferritecad_document::Expression>,
+    ) {
+        let mut next = self.state.clone();
+        let id = StableEntityId::new();
+        next.curves.push(SketchCurve {
             projection: None,
-            id: StableEntityId::new(),
+            id,
             construction: self.construction,
             geometry,
         });
+        let solve = radius.is_some() && ferritecad_eval::solver_available();
+        if let Some(radius) = radius.filter(|_| solve) {
+            next.constraints
+                .push(super::shapes::constraint(SketchConstraintRule::Radius {
+                    curve: id,
+                    radius,
+                }));
+        }
+        self.placed(next, solve);
     }
 
     pub fn click(&mut self, point: Point2) {
@@ -315,44 +335,7 @@ impl Draft {
             | Tool::Chamfer => {}
             Tool::Spline => self.spline_click(point),
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
-            Tool::Line => match self.pending {
-                Some(Pending::Line { first, last, sides }) => {
-                    if point == last {
-                        self.pending = None;
-                        return;
-                    }
-                    let id = StableEntityId::new();
-                    let closing = point == first;
-                    let mut next = self.state.clone();
-                    next.curves.push(SketchCurve {
-                        projection: None,
-                        id,
-                        construction: self.construction,
-                        geometry: SketchGeometry::Line {
-                            start: last,
-                            end: point,
-                        },
-                    });
-                    next.constraints.extend(polyline_joints(sides, id, closing));
-                    if self.accept(next, ferritecad_eval::solver_available()) && !closing {
-                        self.pending = Some(Pending::Line {
-                            first,
-                            last: point,
-                            sides: Some(PolylineSides {
-                                first: sides.map_or(id, |s| s.first),
-                                last: id,
-                            }),
-                        });
-                    }
-                }
-                _ => {
-                    self.pending = Some(Pending::Line {
-                        first: point,
-                        last: point,
-                        sides: None,
-                    });
-                }
-            },
+            Tool::Line => self.line(point, None),
             Tool::Circle => match self.pending.take() {
                 Some(Pending::Circle(center)) => {
                     let radius = (point.x - center.x).hypot(point.y - center.y);
@@ -367,6 +350,57 @@ impl Draft {
                 _ => self.pending = Some(Pending::Rectangle(point)),
             },
             Tool::ThreePointArc | Tool::CenterArc => self.arc_click(point),
+        }
+    }
+
+    pub(super) fn line(&mut self, point: Point2, length: Option<ferritecad_document::Expression>) {
+        match self.pending {
+            Some(Pending::Line { first, last, sides }) => {
+                if point == last {
+                    self.pending = None;
+                    return;
+                }
+                let id = StableEntityId::new();
+                let closing = point == first;
+                let mut next = self.state.clone();
+                next.curves.push(SketchCurve {
+                    projection: None,
+                    id,
+                    construction: self.construction,
+                    geometry: SketchGeometry::Line {
+                        start: last,
+                        end: point,
+                    },
+                });
+                next.constraints.extend(polyline_joints(sides, id, closing));
+                let solve = ferritecad_eval::solver_available();
+                if let Some(distance) = length.filter(|_| solve) {
+                    next.constraints.push(super::shapes::constraint(
+                        SketchConstraintRule::Distance {
+                            a: SketchPointRef::new(id, SketchPointSelector::Start),
+                            b: SketchPointRef::new(id, SketchPointSelector::End),
+                            distance,
+                        },
+                    ));
+                }
+                if self.placed(next, solve) && !closing {
+                    self.pending = Some(Pending::Line {
+                        first,
+                        last: point,
+                        sides: Some(PolylineSides {
+                            first: sides.map_or(id, |s| s.first),
+                            last: id,
+                        }),
+                    });
+                }
+            }
+            _ => {
+                self.pending = Some(Pending::Line {
+                    first: point,
+                    last: point,
+                    sides: None,
+                });
+            }
         }
     }
 
