@@ -396,6 +396,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
 
     fn buttons(&self, ui: &mut egui::Ui, tools: &[Tool], pressed: &mut Option<Press<'a>>) {
         for &tool in tools {
+            step_part_button!(self, ui, tool);
             let answer = self.resolve(tool);
             let button = ui.add_enabled(
                 answer.is_ok(),

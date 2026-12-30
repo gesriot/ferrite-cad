@@ -2776,6 +2776,7 @@ impl ApplicationHandler<AppEvent> for App {
                         }
                         Ok(scene)
                     });
+                    let resume = step_import::Resume::pending(&self.creates.sketch);
                     let outcome = self.show(&staged, result, sessions::Bind::Staged);
                     let shown = outcome.is_ok();
                     if let Err(error) = &outcome {
@@ -2784,6 +2785,20 @@ impl ApplicationHandler<AppEvent> for App {
                     let accepted = self.sessions.finish_scene(generation, outcome) && shown;
                     self.finish_parameters(generation, accepted);
                     if accepted {
+                        if let Some(resume) = resume
+                            && let Some(live) = &mut self.live
+                        {
+                            match resume.open(
+                                &mut live.renderer,
+                                &mut live.scene,
+                                &mut self.creates.sketch,
+                            ) {
+                                Ok(()) => {
+                                    self.tabs.model_navigation(self.sessions.tab()).picture = true
+                                }
+                                Err(reason) => self.sessions.status = reason,
+                            }
+                        }
                         // The forms described the picture that was replaced.
                         self.refresh_title();
                     }
@@ -3016,6 +3031,20 @@ impl ApplicationHandler<AppEvent> for App {
         // wanted it. What that answer means is the reducer's business.
         let response = live.egui_state.on_window_event(&live.window, &event);
         request_interface_redraw(&mut self.input, &event, response.repaint);
+        if matches!(
+            event,
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            }
+        ) && !response.consumed
+            && self
+                .input
+                .pointer_position()
+                .is_some_and(|p| self.input.region().contains(p))
+        {
+            operation::leave_field(&live.egui);
+        }
         if self.dialogs.active()
             && matches!(
                 event,
@@ -5270,14 +5299,31 @@ impl App {
                 .pick_of(row)
                 .map(Hovered::Definition),
             HoverRequest::Pixel(x, y) => {
-                // One offscreen frame, and only because the pointer moved. A
-                // pixel is the only thing that knows which face, edge or
-                // vertex it came from.
-                match Self::hit_at(live, &self.input, x, y) {
-                    Ok(hit) => Some(hovered_at(hit)),
-                    Err(error) => {
-                        journal::report(format_args!("ferritecad: {error}"));
-                        return;
+                // A rounded patch belongs to the preview. Fall back to the
+                // picking picture for edges that have not been rounded.
+                let round = if let Some((picture, visible)) = &live.preview
+                    && let Some(picker) = self.creates.sketch.fillets.picker()
+                    && let Ok(hit) = live.renderer.pointer_hit(
+                        picture,
+                        self.input.camera(),
+                        visible,
+                        x.round() as u32,
+                        y.round() as u32,
+                        live.egui.pixels_per_point(),
+                    ) {
+                    picker.round_input(picture.snapshot(), hit)
+                } else {
+                    None
+                };
+                if round.is_some() {
+                    round
+                } else {
+                    match Self::hit_at(live, &self.input, x, y) {
+                        Ok(hit) => Some(hovered_at(hit)),
+                        Err(error) => {
+                            journal::report(format_args!("ferritecad: {error}"));
+                            return;
+                        }
                     }
                 }
             }
@@ -5360,6 +5406,7 @@ impl App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
+        self.creates.sketch.step.clear_pick();
         let nav = self.tabs.model_navigation(self.sessions.tab());
         nav.picture = true;
         let target = live.scene.catalogue.get(row).and_then(|e| match e.item {

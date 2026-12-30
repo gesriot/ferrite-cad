@@ -1,6 +1,44 @@
 // SPDX-License-Identifier: MIT
 //! One command catalogue for existing model objects.
 
+// Keep the toolbar's private tool names local to its button loop.
+macro_rules! step_part_button {
+    ($bar:expr, $ui:expr, $tool:expr) => {
+        if matches!($bar.pick, Pick::Other)
+            && $bar.scene.document.is_some()
+            && let Some(source) = $bar.scene.edit_source
+            && super::editing_available(source, $bar.idle).is_ok()
+        {
+            use crate::{step_import::Next, sweeps::Kind as Profile};
+            let next = match $tool {
+                NewSketch => Some(Next::Sketch),
+                Hole => Some(Next::Hole),
+                Extrude => Some(Next::Profile(Profile::Extrude)),
+                Revolve => Some(Next::Profile(Profile::Revolve)),
+                Loft => Some(Next::Profile(Profile::Loft)),
+                Sweep => Some(Next::Profile(Profile::Sweep)),
+                Helix => Some(Next::Profile(Profile::Helix)),
+                Shell => Some(Next::Faces(ModelEdit::Shell)),
+                Draft => Some(Next::Faces(ModelEdit::Draft)),
+                Fillet => Some(Next::Fillet),
+                Chamfer => Some(Next::Chamfer),
+                Pattern => Some(Next::Repeat(ModelEdit::Pattern)),
+                Mirror => Some(Next::Repeat(ModelEdit::Mirror)),
+                Move => Some(Next::Move),
+                Copy => Some(Next::Copy),
+                Split => Some(Next::Split),
+                Combine => Some(Next::Combine),
+                Cut => Some(Next::Cut),
+                Plane | Sketch | Parameters => None,
+            };
+            if let Some(next) = next {
+                next.button($ui, $tool.label());
+                continue;
+            }
+        }
+    };
+}
+
 pub(crate) mod bar;
 
 #[cfg(test)]
@@ -168,7 +206,7 @@ fn open_editor(
     path: &std::path::Path,
 ) -> bool {
     let id = asked.row.0;
-    match asked.edit {
+    let opened = match asked.edit {
         ModelEdit::EditMove | ModelEdit::EditCopy => {
             creates.sketch.placement.edit(path, source, id)
         }
@@ -235,7 +273,18 @@ fn open_editor(
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),
         ModelEdit::Fillet => creates.sketch.fillets.begin_radius(path, source, id),
         ModelEdit::Chamfer => creates.sketch.chamfers.begin_distance(path, source, id),
+    };
+    if opened
+        && !matches!(
+            asked.edit,
+            ModelEdit::Shell | ModelEdit::Draft | ModelEdit::Pattern | ModelEdit::Mirror
+        )
+        && let Some(body) = source.body_of(id)
+    {
+        let target = crate::feature_input::Target::new(source, body, id);
+        creates.sketch.preview.set_step(target);
     }
+    opened
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -887,6 +936,9 @@ impl crate::App {
             self.input.request_redraw();
             return;
         }
+        if self.creates.sketch.preview.whole {
+            return;
+        }
         let (hit, draw) = match Self::sample_at(live, &self.input, x as f32, y as f32) {
             Ok(hit) => hit,
             // A failed pick chooses nothing and changes nothing. The model is
@@ -957,7 +1009,13 @@ impl crate::App {
                     .faces
                     .occurrence(index, live.scene.prepared.snapshot())
             });
-            self.creates.sketch.step.tree.pick(source, occurrence);
+            self.creates.sketch.step.pick(
+                source,
+                occurrence.filter(|_| hit.face() != ferritecad_viewport::FacePickId::NOTHING),
+                *self.input.camera(),
+                [x, y],
+                live.egui.pixels_per_point(),
+            );
         }
         let picker = self.creates.sketch.picker();
         if combining {

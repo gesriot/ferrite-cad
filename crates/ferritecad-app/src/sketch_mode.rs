@@ -44,6 +44,7 @@ use std::path::{Path, PathBuf};
 pub(crate) struct Editor {
     links: projections::Links,
     draft: Option<Draft>,
+    pub(crate) resume: Option<crate::step_import::Resume>,
     source: PathBuf,
     version: Option<DocumentVersion>,
     pending: Option<EditRequest>,
@@ -68,6 +69,18 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn after_face(&mut self, next: crate::step_import::Next, body: ObjectId) {
+        let draft = self.draft.as_mut().expect("started face sketch");
+        if matches!(next, crate::step_import::Next::Hole) {
+            draft.tool = Tool::Point;
+        }
+        self.resume = Some(crate::step_import::Resume::Drawing {
+            next,
+            body,
+            sketch: draft.sketch,
+        });
+    }
+
     pub(crate) fn projection_panel(&self) -> bool {
         self.draft.as_ref().is_some_and(|draft| {
             draft.tool == Tool::Project || draft.state.curves.iter().any(|c| c.projection.is_some())

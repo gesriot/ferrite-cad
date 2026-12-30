@@ -1,11 +1,49 @@
 // SPDX-License-Identifier: MIT
-//! Marks use accepted geometry even when the preview no longer contains it.
+//! Use the generated round for a fillet preview and the input edge while picking.
 //! Project only the selected elements and the pointer target. No pick pass here.
 use super::*;
 use egui::{Color32, Pos2, Rect, Stroke, pos2, vec2};
 use ferritecad_viewport::{Camera, PixelRect, VERTEX_FLOATS, Visibility};
 
 impl Picker {
+    pub(crate) fn paint_rounds(
+        &self,
+        ctx: &egui::Context,
+        camera: &Camera,
+        region: PixelRect,
+        snapshot: &RenderSnapshot,
+        visibility: &Visibility,
+        plane: Option<ferritecad_viewport::SectionPlane>,
+    ) {
+        let Some(rounds) = self
+            .rounds
+            .as_ref()
+            .filter(|r| !self.view_only && !self.stale && r.picture == snapshot.pick_of(0))
+        else {
+            return;
+        };
+        let mut marks = Vec::new();
+        let mut hot = None;
+        for &(edge, face) in &rounds.faces {
+            let input = Marked::Edge(edge);
+            if self.marks.contains(&input) {
+                marks.push(Marked::Face(face));
+                if self.hot == Some(input) || self.pointer == Hovered::Edge(edge) {
+                    hot = Some(Marked::Face(face));
+                }
+            }
+        }
+        paint_marks(
+            ctx,
+            camera,
+            region,
+            snapshot,
+            visibility,
+            plane,
+            (&marks, hot, &BTreeMap::new()),
+        );
+    }
+
     pub(crate) fn paint(
         &self,
         ctx: &egui::Context,
@@ -15,7 +53,7 @@ impl Picker {
         visibility: &Visibility,
         plane: Option<ferritecad_viewport::SectionPlane>,
     ) {
-        if self.stale || self.picture != snapshot.pick_of(0) {
+        if self.view_only || self.stale || self.picture != snapshot.pick_of(0) {
             return;
         }
         let hot = self.hot.or(match self.pointer {

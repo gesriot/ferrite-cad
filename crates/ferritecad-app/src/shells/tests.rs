@@ -733,3 +733,74 @@ fn preview_shell_cancel() {
     ui.type_value(&mut w, "1", "2");
     crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
 }
+
+#[test]
+fn clear_forms_12_edit_wall_and_switch_between_step_and_whole_part() {
+    if !native() {
+        return;
+    }
+    let Some(mut gpu) = crate::feature_input::tests::renderer() else {
+        return;
+    };
+    let f = Fixture::new(Blank::Box);
+    let mut doc = Document::open(&f.path).expect("base");
+    doc.write_changes(&[
+        f.addition(id(20), vec![f.top], constant(2.), ShellDirection::Inward),
+        EditChange::AddFeature {
+            object: id(21),
+            body: f.body,
+            name: Some("Move".into()),
+            feature: FeatureAddition::MoveBody {
+                motion: ferritecad_document::Motion::Translate {
+                    x: constant(50.),
+                    y: constant(0.),
+                    z: constant(0.),
+                },
+            },
+        },
+    ])
+    .expect("later operation");
+    doc.close().expect("close");
+    let mut w = open(&f.path, Drawn::Native);
+    enter(&mut w, id(20), ModelEdit::EditShell);
+    let scene = crate::sessions::tests::add_fillet::form_picking::live_scene(&mut gpu, &f.path);
+    let mut input = crate::feature_input::tests::ready(&mut gpu, &mut w, &scene);
+    let mut ui = Ui::new(&mut w);
+    ui.type_value(&mut w, "2", "3");
+    let step = crate::sessions::preview::tests::compute(&mut w, &mut ui).expect("wall preview");
+    ui.press(&mut w, "Whole part", false);
+    input.sync(&mut w.creates.sketch, &mut w.sessions, &scene, |_, _| {
+        panic!("whole part needs no picking scene")
+    });
+    assert!(!input.active());
+    crate::edge_selection::update(
+        &mut w.creates.sketch,
+        &scene,
+        &w.sessions,
+        true,
+        false,
+        [true; 2],
+        [false; 2],
+    );
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|label| label.contains("View only"))
+    );
+    let whole = crate::sessions::preview::tests::compute(&mut w, &mut ui).expect("whole preview");
+    assert_eq!(
+        whole.bounds().expect("whole").0[0] - step.bounds().expect("step").0[0],
+        50.
+    );
+    assert!(!w.sessions.dirty());
+    ui.press(&mut w, "This step", false);
+    ui.settle(&mut w);
+    assert!(
+        ui.preview
+            .as_ref()
+            .expect("step again")
+            .changes
+            .iter()
+            .any(|c| matches!(c,EditChange::SetRollback{feature:Some(x),..} if *x == id(20)))
+    );
+}

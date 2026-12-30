@@ -943,3 +943,46 @@ fn preview_extrude_and_revolve_cancel() -> ferritecad_types::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn clear_forms_13_enter_or_a_model_click_releases_distance_before_the_view_key() {
+    if !native() {
+        return;
+    }
+    let mut f = Drawing::new(rectangle(), true);
+    let sketch = tool(
+        &mut f,
+        vec![curve(SketchGeometry::Circle {
+            center: point(5., 4.),
+            radius: 1.,
+        })],
+    );
+    for enter_key in [true, false] {
+        let mut w = open(&f.path, Drawn::Native);
+        enter(&mut w, sketch, ModelEdit::Extrude);
+        let mut ui = Ui::new(&mut w);
+        ui.press(&mut w, "Cut", true);
+        ui.press(&mut w, "Reversed", true);
+        ui.type_value(&mut w, "10", "4");
+        let active = ui.settle(&mut w);
+        assert!(ui.ctx.text_edit_focused());
+        assert!(active.shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Rect(r) if r.stroke.width == 3. && r.stroke.color == egui::Color32::from_rgb(255,185,52))));
+        if enter_key {
+            ui.key(&mut w, egui::Key::Enter);
+        } else {
+            crate::operation::leave_field(&ui.ctx);
+        }
+        assert!(!ui.ctx.egui_wants_keyboard_input());
+        ui.frame(&mut w, vec![egui::Event::Text("7".into())]);
+        assert_eq!(
+            crate::named_view(&winit::keyboard::Key::Character("7".into())),
+            Some(ferritecad_viewport::StandardView::Isometric)
+        );
+        let sweeps = &w.creates.sketch.sweeps;
+        assert!(sweeps.pending.is_none());
+        let draft = &sweeps.form.as_ref().expect("form stays open").draft;
+        assert_eq!(draft.distance, "4");
+        assert!(draft.reversed);
+        assert_eq!(draft.operation, SolidOperation::Cut);
+    }
+}
