@@ -34,11 +34,19 @@ fn xy(x: f64, y: f64) -> Value {
 }
 
 #[test]
-fn rotated_profiles_keep_their_analytic_volumes_after_tenfold_size_changes() -> TestResult {
+fn rotated_profiles_keep_their_analytic_volumes_after_large_size_changes() -> TestResult {
     if !native() {
         return Ok(());
     }
-    for mode in [None, Some(false), Some(true)] {
+    for (mode, sides) in [
+        (None, 0),
+        (Some(false), 7),
+        (Some(true), 7),
+        (Some(true), 4),
+        (Some(true), 6),
+        (Some(true), 8),
+    ] {
+        let n = f64::from(sides);
         let f = Drawing::new(vec![], true);
         let added = f.root.path().join("profile.fcad");
         let change = match mode {
@@ -46,7 +54,7 @@ fn rotated_profiles_keep_their_analytic_volumes_after_tenfold_size_changes() -> 
                 json!({"kind":"add_slot","sketch":f.sketch,"first":xy(2.,3.),"second":xy(8.,11.),"width":mm(4.)})
             }
             Some(circumscribed) => {
-                json!({"kind":"add_polygon","sketch":f.sketch,"center":xy(2.,3.),"point":xy(8.,11.),"sides":7,"circumscribed":circumscribed})
+                json!({"kind":"add_polygon","sketch":f.sketch,"center":xy(2.,3.),"point":xy(8.,11.),"sides":sides,"circumscribed":circumscribed})
             }
         };
         response(
@@ -59,8 +67,8 @@ fn rotated_profiles_keep_their_analytic_volumes_after_tenfold_size_changes() -> 
         );
         let area = |size: f64, width: f64| match mode {
             None => width * size + PI * width * width / 4.,
-            Some(true) => 7. * size * size * (PI / 7.).tan(),
-            Some(false) => 3.5 * size * size * (2. * PI / 7.).sin(),
+            Some(true) => n * size * size * (PI / n).tan(),
+            Some(false) => n * 0.5 * size * size * (2. * PI / n).sin(),
         };
         volume(&added, f.feature, f.sketch, 3. * area(10., 4.))?;
         let doc = Document::open_read_only(&added)?;
@@ -84,7 +92,12 @@ fn rotated_profiles_keep_their_analytic_volumes_after_tenfold_size_changes() -> 
                 _ => continue,
             };
             dimensions += 1;
-            for factor in [10., 0.1] {
+            let factors: &[f64] = if mode == Some(true) {
+                &[100., 10., 0.1, 0.01]
+            } else {
+                &[10., 0.1]
+            };
+            for &factor in factors {
                 let path = f
                     .root
                     .path()
