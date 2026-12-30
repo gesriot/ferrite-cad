@@ -944,7 +944,16 @@ fn open_ends_link_frames_both_markers_without_editing_the_sketch() {
     let before = version(&w);
     enter(&mut w, f.sketch, ferritecad_ui::ModelEdit::Sketch);
     let mut ui = Ui::new(&mut w);
-    ui.press(&mut w, "Open ends · 0.001 mm", true);
+    let label = "Open ends · 0.001 mm";
+    assert_eq!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .filter(|s| s.as_str() == label)
+            .count(),
+        1
+    );
+    ui.press(&mut w, label, true);
+    assert!(w.creates.sketch.viewport.zoom_repair.is_some());
     let editor = &mut w.creates.sketch.viewport;
     editor.look(&mut w.input);
     let camera = w.input.camera();
@@ -956,7 +965,7 @@ fn open_ends_link_frames_both_markers_without_editing_the_sketch() {
         .expect("plane");
     let a = geometry::screen(camera, plane, point(0., 0.)).expect("first mark");
     let b = geometry::screen(camera, plane, point(0., 0.001)).expect("second mark");
-    assert!((a[1] - b[1]).abs() > 30.);
+    assert!((a[1] - b[1]).abs() > 30., "projected ends {a:?} and {b:?}");
     let output = ui.paint(
         editor,
         camera,
