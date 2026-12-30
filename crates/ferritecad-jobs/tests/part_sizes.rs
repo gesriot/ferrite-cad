@@ -15,7 +15,9 @@ use ferritecad_jobs::{
 };
 use ferritecad_kernel::{NamingInput, OperationContext, ProgressSink, SubShapeKind};
 use ferritecad_occt::OcctKernel;
-use ferritecad_types::{ContentHash, Dimension, ObjectId, Result, StableEntityId, Transform, Unit};
+use ferritecad_types::{
+    CadError, ContentHash, Dimension, ObjectId, Result, StableEntityId, Transform, Unit,
+};
 use housing::{id, number};
 use std::{fs, path::Path};
 
@@ -93,7 +95,7 @@ fn check_and_refuse_a_broken_size_without_moving_the_session() -> Result<()> {
         if name == "Broken" {
             use ferritecad_eval::RebuildRefusal;
             let Err(error) = step else {
-                panic!("negative depth should be refused");
+                return Err(CadError::input("negative depth should be refused"));
             };
             for text in [
                 RebuildRefusal::window(&error, session.current().units()),
@@ -239,7 +241,7 @@ fn check_and_refuse_a_size_whose_pocket_misses_the_body() -> Result<()> {
         &mut OcctKernel::new()?,
         &OperationContext::default(),
     ) else {
-        panic!("pocket starts above the top face");
+        return Err(CadError::input("pocket starts above the top face"));
     };
     use ferritecad_eval::RebuildRefusal;
     for text in [
