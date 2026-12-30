@@ -3,7 +3,9 @@
 //! starts with its own IDs and an explicit description of the expected drawing.
 use super::*;
 use crate::creates::tests::{ferritecad, read_semantics};
-use crate::sketch_mode::tests::window::{apply_with_upload, click, finish, start_new};
+use crate::sketch_mode::tests::window::{
+    apply_with_upload, click, finish, hold_automatic_rules, start_new,
+};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 
@@ -61,6 +63,8 @@ fn draw_profile(w: &mut Window, model: Model) -> Ui {
     start_new(w, &mut ui);
     ui.press(w, "Off", false);
     ui.press(w, "1 mm", false);
+    // The command line reference has no drawing cues.
+    hold_automatic_rules(w);
     match model {
         Model::Circle | Model::Annulus => {
             ui.press(w, "Circle", false);

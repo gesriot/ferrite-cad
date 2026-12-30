@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! One worker per open editor, started on demand. Every request has its own
 //! reply channel. Replacing or dropping the receiver retires that request.
-use super::Draft;
+use super::{Camera, Draft, Tool};
 use ferritecad_document::{EditChange, Sketch};
 use ferritecad_kernel::CancelToken;
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -12,12 +13,24 @@ type Job = Box<dyn FnOnce() + Send>;
 pub(super) struct Background {
     sender: Option<Sender<Job>>,
     pending: Option<Pending>,
+    clicks: VecDeque<Click>,
+}
+
+/// A point picked while the previous one was still being solved. It keeps the
+/// camera and the modifier of its own moment.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Click {
+    pub camera: Camera,
+    pub at: [f64; 2],
+    pub shift: bool,
+    pub free: bool,
 }
 
 #[derive(Debug)]
 struct Pending {
     cancel: CancelToken,
     answer: Receiver<Answer>,
+    finish: bool,
 }
 
 impl Drop for Pending {
@@ -41,7 +54,24 @@ impl Draft {
     }
 
     pub(super) fn interrupt(&mut self) -> bool {
+        self.background.clicks.clear();
         self.background.pending.take().is_some()
+    }
+
+    /// Drawing goes on while a click is solved. Other tools need the result
+    /// on screen before the next choice.
+    pub(super) fn keep_click(&mut self, click: Click) {
+        let drawing = !self.tool.curve_tool() && !matches!(self.tool, Tool::Select | Tool::Project);
+        if drawing && self.background.pending.as_ref().is_some_and(|p| !p.finish) {
+            self.background.clicks.push_back(click);
+        }
+    }
+
+    pub(super) fn next_click(&mut self) -> Option<Click> {
+        if self.busy() {
+            return None;
+        }
+        self.background.clicks.pop_front()
     }
 
     // Keep simple constructions inline. Count the candidate as well as the
@@ -84,8 +114,8 @@ impl Draft {
         }
     }
 
-    fn submit(&mut self, run: impl FnOnce(Self) -> Answer + Send + 'static) {
-        self.interrupt();
+    fn submit(&mut self, finish: bool, run: impl FnOnce(Self) -> Answer + Send + 'static) {
+        self.background.pending = None;
         self.clear_message();
         let cancel = CancelToken::new();
         let copy = self.snapshot(cancel.clone());
@@ -125,6 +155,7 @@ impl Draft {
             self.background.pending = Some(Pending {
                 cancel: token,
                 answer,
+                finish,
             });
         } else {
             self.background.sender = None;
@@ -133,7 +164,7 @@ impl Draft {
     }
 
     pub(super) fn edit_later(&mut self, edit: impl FnOnce(&mut Draft) + Send + 'static) {
-        self.submit(move |mut copy| {
+        self.submit(false, move |mut copy| {
             edit(&mut copy);
             Answer::Edit(Box::new(copy))
         });
@@ -150,7 +181,8 @@ impl Draft {
     }
 
     pub(super) fn finish_later(&mut self) {
-        self.submit(|copy| Answer::Finish(copy.changes()));
+        self.background.clicks.clear();
+        self.submit(true, |copy| Answer::Finish(copy.changes()));
     }
 
     pub(super) fn poll(&mut self) -> Option<Vec<EditChange>> {
@@ -172,6 +204,10 @@ impl Draft {
                     self.state.conflict = done.state.conflict;
                 }
                 self.message = done.message;
+                if !self.message.is_empty() {
+                    // The next point would start from a line that is not there.
+                    self.background.clicks.clear();
+                }
                 self.proposals = done.proposals;
                 self.rejected = done.rejected;
                 self.preview_selected = done.preview_selected;

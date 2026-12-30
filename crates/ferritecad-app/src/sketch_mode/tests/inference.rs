@@ -98,6 +98,52 @@ fn nine_grid_clicks_keep_the_steps_axial_when_a_radius_changes() {
     }
 }
 
+#[test]
+fn points_picked_during_a_solve_are_placed_in_order_and_escape_drops_them() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
+    let cam = camera(SketchPlane::world_xy(), Projection::Orthographic);
+    // A comb of twenty teeth soon needs a background solve for every click.
+    let mut picks = vec![point(-20., -10.)];
+    for i in 0..10 {
+        let x = -20. + 4. * f64::from(i);
+        picks.extend([
+            point(x, 10.),
+            point(x + 2., 10.),
+            point(x + 2., 0.),
+            point(x + 4., 0.),
+        ]);
+    }
+    let run = |stop: Option<usize>| {
+        let mut e = editor();
+        e.snapping.grid = crate::sketch::grid::Snap::One;
+        let mut waited = 0;
+        for (i, p) in picks.iter().enumerate() {
+            let at = geometry::screen(&cam, SketchPlane::world_xy(), *p).expect("pixel");
+            e.pointer(&cam, at, true, false);
+            waited += usize::from(e.draft.as_ref().expect("draft").busy());
+            if stop == Some(i) {
+                e.draft.as_mut().expect("draft").escape();
+            }
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while e.draft.as_ref().expect("draft").busy() {
+            assert!(std::time::Instant::now() < deadline, "no reply");
+            assert!(e.draft.as_mut().expect("draft").poll().is_none());
+            e.replay_clicks();
+            std::thread::yield_now();
+        }
+        let d = e.draft.expect("draft");
+        assert!(d.message.is_empty(), "{}", d.message);
+        (d.state.curves.len(), waited)
+    };
+    let (curves, waited) = run(None);
+    assert!(waited > 1, "the drawing never needed a background solve");
+    assert_eq!(curves, picks.len() - 1);
+    assert!(run(Some(picks.len() - 1)).0 < curves);
+}
+
 // The two remaining freedoms translate the whole drawing. Use the closing
 // line as the axis so the check works at any position on the sketch plane.
 fn check_shaft(d: &Draft) {
@@ -206,7 +252,12 @@ fn inference_keeps_the_cued_operand_and_suppresses_automatic_rules() {
         draw(&mut e, &cam, p, true);
     }
     assert!(e.inference.label(Default::default()).is_empty());
-    assert!(e.draft.expect("draft").state.constraints.is_empty());
+    // The chain keeps its joint and gets nothing else, not even a pinned start.
+    let rules = e.draft.expect("draft").state.constraints;
+    assert!(
+        matches!(rules.as_slice(), [joint] if matches!(joint.rule, R::Coincident { .. })),
+        "{rules:?}"
+    );
 }
 
 #[test]

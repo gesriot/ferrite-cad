@@ -62,6 +62,12 @@ pub(crate) fn start_new(w: &mut Window, ui: &mut Ui) {
     w.creates.sketch.viewport.look(&mut w.input);
 }
 
+/// Ctrl held for the clicks that follow: the picked geometry and the joints of
+/// its chain, without the rules a drawing cue adds.
+pub(crate) fn hold_automatic_rules(w: &mut Window) {
+    w.creates.sketch.viewport.inference.disabled = true;
+}
+
 pub(crate) fn click(w: &mut Window, at: Point2, shift: bool) {
     let d = w.creates.sketch.viewport.draft.as_ref().expect("draft");
     let pixel = geometry::screen(
@@ -101,6 +107,7 @@ pub(super) fn draft(w: &Window) -> &Draft {
     w.creates.sketch.viewport.draft.as_ref().expect("draft")
 }
 pub(crate) fn finish(w: &mut Window, ui: &mut Ui) -> EditRequest {
+    ui.wait_for_solve(w);
     ui.press(w, "Finish", false);
     ui.wait_for_solve(w);
     w.creates

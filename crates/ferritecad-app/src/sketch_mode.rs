@@ -360,11 +360,28 @@ impl Editor {
         }
     }
 
+    /// Points picked during a solve follow in their order.
+    fn replay_clicks(&mut self) {
+        while let Some(click) = self.draft.as_mut().and_then(Draft::next_click) {
+            let free = std::mem::replace(&mut self.inference.disabled, click.free);
+            self.pointer(&click.camera, click.at, true, click.shift);
+            self.inference.disabled = free;
+        }
+    }
+
     pub(crate) fn pointer(&mut self, camera: &Camera, at: [f64; 2], click: bool, shift: bool) {
         let Some(draft) = &mut self.draft else {
             return;
         };
         if draft.busy() {
+            if click {
+                draft.keep_click(background::Click {
+                    camera: *camera,
+                    at,
+                    shift,
+                    free: self.inference.disabled,
+                });
+            }
             return;
         }
         let Some(plane) = draft.frame() else {
@@ -481,7 +498,9 @@ impl Editor {
             self.sizes = entry::Fields::default();
             self.inline = None;
             if draft.pending.is_none() {
-                draft.pin_first = point == framing::ZERO && draft.state.curves.is_empty();
+                draft.pin_first = point == framing::ZERO
+                    && draft.state.curves.is_empty()
+                    && !self.inference.disabled;
             }
             match draft.tool {
                 Tool::Select => draft.select(self.hovered, shift),
@@ -529,6 +548,8 @@ impl Editor {
             return;
         };
         let completed = draft.poll();
+        self.replay_clicks();
+        let draft = self.draft.as_mut().expect("polled above");
         let solving = draft.busy();
         if solving && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             draft.interrupt();

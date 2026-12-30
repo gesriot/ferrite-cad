@@ -339,12 +339,7 @@ fn place(d: &mut Draft, p: Point2, first: Option<Hit>, second: Option<Hit>, cue:
     };
     let id = c.id;
     if cue.disabled {
-        if matches!(d.tool, Tool::Line | Tool::ThreePointArc | Tool::CenterArc) {
-            let mut added = d.state.constraints.split_off(old);
-            added.retain(|c| !matches!(c.rule, R::Coincident { .. }));
-            d.state.constraints.extend(added);
-            refresh(d);
-        }
+        // The joints of the drawn chain belong to the tool and stay.
         return;
     }
     let a = P::new(id, S::Start);
