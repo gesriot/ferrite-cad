@@ -171,10 +171,11 @@ fn native_sketch_requires_a_main_point_and_a_solid() -> Result<()> {
     let mut ui = Ui::new(&mut w);
     for sketch in [id(4), id(6)] {
         select(&mut w, sketch);
-        assert_eq!(
-            ui.press(&mut w, "Hole…", false).tool_refusal.as_deref(),
-            Some("Select a sketch with a non-construction point.")
-        );
+        assert_eq!(ui.press(&mut w, "Hole…", false).tool_refusal, None);
+        assert!(!w.creates.sketch.holes.active() && w.creates.sketch.target.is_some());
+        let words = text(&ui.settle(&mut w));
+        assert!(words.contains(&"Click a sketch with hole centres.".to_owned()));
+        ui.press(&mut w, "Cancel", true);
         assert!(!w.creates.sketch.active());
     }
     Ok(())

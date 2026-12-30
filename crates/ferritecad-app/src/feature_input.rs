@@ -96,7 +96,10 @@ impl Drop for Job {
 }
 
 #[derive(Default)]
-pub(crate) struct Input(Option<Job>);
+pub(crate) struct Input {
+    job: Option<Job>,
+    revised: Option<Box<Scene>>,
+}
 
 impl crate::sketch::Editor {
     pub(crate) fn input_target(&mut self) -> Option<Target> {
@@ -124,33 +127,118 @@ impl crate::sketch::Editor {
     }
 }
 
+impl crate::Live {
+    pub(crate) fn prepare_input(
+        &mut self,
+        editor: &mut crate::sketch::Editor,
+        sessions: &mut Sessions,
+        proxy: crate::EventLoopProxy<crate::AppEvent>,
+    ) {
+        self.feature_input.prepare(
+            editor,
+            sessions,
+            &self.scene,
+            &mut self.renderer,
+            move |address, result| {
+                let _ = proxy.send_event(crate::AppEvent::InputReady {
+                    address,
+                    result: Box::new(result),
+                });
+            },
+        );
+    }
+}
+
 impl Input {
     pub(crate) fn preview_visibility(&self, loaded: &LoadedScene) -> Visibility {
-        self.0.as_ref().map_or_else(Visibility::default, |job| {
+        self.job.as_ref().map_or_else(Visibility::default, |job| {
             visible_inputs(loaded, &job.preview_hide)
         })
     }
 
     pub(crate) fn active(&self) -> bool {
-        self.0.is_some()
+        self.job.is_some() || self.revised.is_some()
     }
 
     pub(crate) fn scene<'a>(&'a self, accepted: &'a Scene) -> &'a Scene {
-        self.0
+        if let Some(scene) = &self.revised {
+            return scene;
+        }
+        self.job
             .as_ref()
             .and_then(|j| j.result.as_ref()?.as_ref().ok())
             .map_or(accepted, Box::as_ref)
     }
 
     pub(crate) fn hover_scene<'a>(&'a mut self, accepted: &'a mut Scene) -> &'a mut Scene {
-        self.0
+        if let Some(scene) = &mut self.revised {
+            return scene;
+        }
+        self.job
             .as_mut()
             .and_then(|j| j.result.as_mut()?.as_mut().ok())
             .map_or(accepted, Box::as_mut)
     }
 
     pub(crate) fn clear(&mut self) {
-        self.0 = None;
+        self.revised = None;
+        self.job = None;
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        editor: &mut crate::sketch::Editor,
+        sessions: &mut Sessions,
+        accepted: &Scene,
+        renderer: &mut Renderer,
+        send: impl FnOnce(Address, Result<LoadedScene>) + Send + 'static,
+    ) {
+        let Some((version, review)) = editor.step.repair() else {
+            self.revised = None;
+            self.sync(editor, sessions, accepted, send);
+            return;
+        };
+        self.job = None;
+        editor.preview.limit.clear();
+        let Some(source) = accepted.edit_source.as_ref().filter(|s| {
+            s.version == version
+                && sessions
+                    .export_source()
+                    .is_some_and(|doc| doc.version() == version)
+        }) else {
+            self.revised = None;
+            review.picker = None;
+            return;
+        };
+        review.bind(source);
+        let Some(p) = &review.picture else { return };
+        if self
+            .revised
+            .as_ref()
+            .is_some_and(|picture| std::sync::Arc::ptr_eq(picture.prepared.snapshot(), &p.snapshot))
+        {
+            return;
+        }
+        self.revised = None;
+        match renderer.prepare_keyed(p.snapshot.clone(), &p.keys) {
+            Ok(prepared) => {
+                let mut scene = LiveScene::new(
+                    None,
+                    prepared,
+                    p.catalogue.clone(),
+                    p.faces.clone(),
+                    p.edges.clone(),
+                    p.vertices.clone(),
+                    Visibility::new(&p.snapshot),
+                    Vec::new(),
+                );
+                scene.edit_source = Some(source.clone());
+                self.revised = Some(Box::new(scene));
+            }
+            Err(error) => {
+                review.no_picture(error);
+            }
+        }
     }
 
     pub(crate) fn sync(
@@ -179,7 +267,7 @@ impl Input {
             return;
         }
         if self
-            .0
+            .job
             .as_ref()
             .is_some_and(|j| j.target != target || j.address.tab != sessions.tab())
         {
@@ -189,7 +277,7 @@ impl Input {
             editor.input_status(Some("No preceding feature is available.".into()));
             return;
         };
-        if self.0.is_none() && !sessions.busy() {
+        if self.job.is_none() && !sessions.busy() {
             let cancel = CancelToken::new();
             let source = accepted.edit_source.as_ref().expect("checked version");
             let (mut changes, hide) = source.consumers.expose(target.body, target.feature, source);
@@ -210,7 +298,7 @@ impl Input {
                     });
                 }
                 let preview_hide = source.consumers.covering(&[target.body].into());
-                self.0 = Some(Job {
+                self.job = Some(Job {
                     preview,
                     preview_hide,
                     target,
@@ -221,14 +309,16 @@ impl Input {
                 });
             }
         }
-        if let Some(job) = &self.0 {
+        if let Some(job) = &self.job {
             editor.preview.limit.clone_from(&job.preview);
         }
-        editor.input_status(match self.0.as_ref().and_then(|job| job.result.as_ref()) {
-            Some(Ok(_)) => None,
-            Some(Err(reason)) => Some(reason.clone()),
-            None => Some("Preparing the model before this feature…".into()),
-        });
+        editor.input_status(
+            match self.job.as_ref().and_then(|job| job.result.as_ref()) {
+                Some(Ok(_)) => None,
+                Some(Err(reason)) => Some(reason.clone()),
+                None => Some("Preparing the model before this feature…".into()),
+            },
+        );
     }
 
     pub(crate) fn finish(
@@ -239,7 +329,7 @@ impl Input {
         accepted: &Scene,
     ) {
         let Some(job) = self
-            .0
+            .job
             .as_mut()
             .filter(|job| job.address == address && job.result.is_none())
         else {

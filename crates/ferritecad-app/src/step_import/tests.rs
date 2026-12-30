@@ -408,6 +408,15 @@ fn first_corner(path: &Path, root: ObjectId) -> Result<ferritecad_document::Enti
 
 #[test]
 fn native_lost_round_chooses_a_new_input_edge_and_repairs_in_one_edit() -> Result<()> {
+    repair_round(false)
+}
+
+#[test]
+fn native_repair_round_by_clicking_a_revised_edge_and_reject_a_stale_pick() -> Result<()> {
+    repair_round(true)
+}
+
+fn repair_round(click: bool) -> Result<()> {
     if !native() {
         return Ok(());
     }
@@ -454,9 +463,88 @@ fn native_lost_round_chooses_a_new_input_edge_and_repairs_in_one_edit() -> Resul
         .expect("opposite edge")
         .0
         .clone();
-    ui.type_value(&mut w, "Find edge…", "60, 0, 10");
-    ui.press(&mut w, "Select edge…", true);
-    ui.press(&mut w, &label, true);
+    if click {
+        use crate::sessions::tests::add_fillet::form_picking::live_scene;
+        use ferritecad_viewport::{Camera, Marked, StandardView};
+        let Some(mut renderer) = crate::feature_input::tests::renderer() else {
+            return Ok(());
+        };
+        let accepted = live_scene(&mut renderer, current(&w).path());
+        let mut input = crate::feature_input::Input::default();
+        input.prepare(
+            &mut w.creates.sketch,
+            &mut w.sessions,
+            &accepted,
+            &mut renderer,
+            |_, _| unreachable!("the revised input has already been read"),
+        );
+        let scene = input.scene(&accepted);
+        let snapshot = scene.prepared.snapshot();
+        assert_ne!(snapshot, accepted.prepared.snapshot());
+        crate::edge_selection::update(
+            &mut w.creates.sketch,
+            scene,
+            &w.sessions,
+            true,
+            false,
+            [true; 2],
+            [true; 2],
+        );
+        let mut camera = Camera::new();
+        camera.resize(640, 480);
+        camera.look_from(StandardView::Front);
+        camera.frame(snapshot.bounds().expect("revised part"))?;
+        let [x, y] = camera.project_point([60., 0., 5.]).expect("in frame");
+        let hit = renderer.pointer_hit(
+            &scene.prepared,
+            &camera,
+            &scene.visibility,
+            x.round() as u32,
+            y.round() as u32,
+            1.,
+        )?;
+        let mark = crate::selection_at(hit, snapshot, &scene.faces, &scene.edges, &scene.vertices)
+            .marked();
+        assert!(matches!(mark, Marked::Edge(_)), "{mark:?}");
+        let mut stale = before;
+        stale.content = ferritecad_types::ContentHash::of_bytes(b"other reading");
+        w.creates
+            .sketch
+            .picker()
+            .expect("picker")
+            .click(scene, Some(stale), mark);
+        ui.settle(&mut w);
+        assert!(ui.preview.is_none());
+        assert_eq!(version(&w), before);
+        w.creates
+            .sketch
+            .picker()
+            .expect("picker")
+            .click(scene, Some(before), mark);
+        ui.settle(&mut w);
+        let lost = &w
+            .creates
+            .sketch
+            .step
+            .form
+            .as_ref()
+            .expect("form")
+            .reading
+            .as_ref()
+            .expect("revision")
+            .repair
+            .lost[0];
+        let choice = lost.missing[0]
+            .1
+            .expect("viewport selected the replacement");
+        assert_eq!(lost.options[choice].0, label);
+        assert_eq!(version(&w), before);
+        assert!(ui.preview.is_some());
+    } else {
+        ui.type_value(&mut w, "Find edge…", "60, 0, 10");
+        ui.press(&mut w, "Select edge…", true);
+        ui.press(&mut w, &label, true);
+    }
     let req = submit(&mut w, &mut ui);
     assert!(matches!(&req.changes[..],[EditChange::ReplaceStep{..},
         EditChange::SetEdges{object,..}] if *object==id(9)));
