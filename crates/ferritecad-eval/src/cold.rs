@@ -1224,6 +1224,7 @@ fn run<K: GeometryKernel + ?Sized>(
                 ObjectPayload::Fillet(_)
                 | ObjectPayload::Chamfer(_)
                 | ObjectPayload::Shell(_)
+                | ObjectPayload::MoveFaces(_)
                 | ObjectPayload::DeleteFaces(_)
                 | ObjectPayload::Draft(_) => {
                     let (previous, references, kind, payload_key) = match &object.payload {
@@ -1238,6 +1239,12 @@ fn run<K: GeometryKernel + ?Sized>(
                             &c.edges,
                             ferritecad_document::EntityKind::Edge,
                             c.cache_key(scoped.tolerance()),
+                        ),
+                        ObjectPayload::MoveFaces(d) => (
+                            d.previous,
+                            &d.faces,
+                            ferritecad_document::EntityKind::Face,
+                            d.cache_key(scoped.tolerance()),
                         ),
                         ObjectPayload::DeleteFaces(d) => (
                             d.previous,
@@ -1308,6 +1315,27 @@ fn run<K: GeometryKernel + ?Sized>(
                             ObjectPayload::DeleteFaces(_) => {
                                 kernel.delete_faces(target, &selected, &scoped)?
                             }
+                            ObjectPayload::MoveFaces(m) => kernel.move_faces(
+                                &ferritecad_kernel::MoveFacesRequest {
+                                    target,
+                                    faces: &selected,
+                                    distance_mm: m.distance_mm.value(),
+                                    face_name: &|face| {
+                                        let name = previous_names.entities.get(&face)?;
+                                        let producer = state.topology.producer(&name.digest)?;
+                                        let labels =
+                                            state.topology.labels(&document.objects().ok()?);
+                                        labels
+                                            .geometry(
+                                                producer,
+                                                ferritecad_document::EntityKind::Face,
+                                                name.digest,
+                                            )
+                                            .map(str::to_owned)
+                                    },
+                                },
+                                &scoped,
+                            )?,
                             ObjectPayload::Draft(d) => kernel
                                 .draft_faces(
                                     &ferritecad_kernel::DraftRequest {

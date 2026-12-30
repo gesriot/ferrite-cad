@@ -1248,6 +1248,10 @@ pub(super) enum Feature {
     DeleteFaces {
         faces: Vec<Reference>,
     },
+    MoveFaces {
+        faces: Vec<Reference>,
+        distance: Measure,
+    },
     Draft {
         faces: Vec<Reference>,
         plane: ObjectId,
@@ -1408,6 +1412,13 @@ impl Feature {
                     .into_iter()
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
+            },
+            Self::MoveFaces { faces, distance } => F::MoveFaces {
+                faces: faces
+                    .into_iter()
+                    .map(Reference::into_reference)
+                    .collect::<Result<_>>()?,
+                distance_mm: distance.read(Dimension::Length)?,
             },
             Self::Draft {
                 faces,

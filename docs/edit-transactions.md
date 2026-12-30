@@ -254,6 +254,7 @@ A build without the solver adds only the outline, as in the sketch window.
 | [Patterns and mirrors](patterns.md) | Repeat earlier sweep tools or the preceding Body result. Use `set_pattern_source`, `set_pattern_geometry` and the `pattern_count`, `pattern_spacing` and `pattern_angle` expression slots. |
 | [Holes](holes.md#edit-requests) | Cut a common profile at sketch points. Use `set_hole_extent`, `set_hole_head`, `set_hole_direction` and the six hole expression slots. |
 | [Delete faces](#delete-faces) | Remove a set of faces together and extend their neighbours. Replace the selection with `set_faces`. |
+| [Move faces](#move-faces) | Offset named planes or cylinders. Use `set_faces` and the `move_faces_distance` length slot. |
 | [Draft](draft.md#edit-requests) | Taper named faces with one angle. Use `set_faces`, `set_draft_plane`, `set_draft_direction` and the `draft_angle` expression slot. |
 | [Shell](shell.md) | Use `direction` (`inward` by default or `outward`) on creation and `set_shell_direction` to change it. `set_faces` replaces the openings (empty for a closed cavity in one solid) and `set_expression` on `shell_thickness` changes the wall thickness. |
 | [Datum planes](datum-planes.md#edit-and-inspection) | `add_datum_plane` supplies a fixed, offset, face, angle, points, midplane or normal definition. `set_datum_plane` replaces the definition. Edit an angle with `datum_angle`. `set_datum_face` changes the witness on its support; the `datum_offset` expression slot changes its offset. |
@@ -283,6 +284,24 @@ Use `inspect --json` or `rebuild --json` to read the saved `delete_faces`
 list. If a change earlier in the history removes a face, replace the
 complete selection with `set_faces` on the deletion in the same request.
 See [direct face edits](decisions/0050-direct-face-edits.md).
+
+### Move faces
+
+Use `add_feature` with `kind: "move_faces"`, the same `faces` selection as
+[Delete faces](#delete-faces) and a signed `distance`. For example,
+`{"value":2,"unit":"mm"}` adds 2 mm of material at each selected face.
+On a bore this reduces the radius by 2 mm. Use a negative distance to
+deepen a pocket or widen a bore. A formula such as `{"expression":"2 * allowance"}`
+can refer to a length parameter.
+
+Each face moves along its own outward normal. Sloping neighbours keep
+their slope. A wall must stop short of the opposite wall. The edit also
+fails if it would move an unselected surface, including a tangent round.
+The builder recomputes intersections throughout the part. A spline edge
+between two faces makes that step unsafe, even away from the selection.
+A periodic seam on one face is allowed.
+Replace the full selection with `set_faces` or change the distance with
+`set_expression` on the `move_faces_distance` slot.
 
 ## Rename an object
 

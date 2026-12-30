@@ -136,6 +136,9 @@ pub struct Inspection {
     /// Face sets selected for removal.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     delete_faces: Vec<serde_json::Value>,
+    /// Signed offsets on named faces.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    move_faces: Vec<serde_json::Value>,
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
@@ -849,6 +852,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         revolves,
         fillets: fillet_rows(&document, &source.objects),
         chamfers,
+        move_faces: offset_face_rows(&source.objects),
         delete_faces: deletion_rows(&source.objects),
         drafts: draft_rows(&document, &source.objects),
         step_parts: step_parts(&source.objects),
@@ -1085,6 +1089,24 @@ pub(super) fn deletion_rows(
                 return None;
             };
             Some(serde_json::json!({
+                "feature_id":obj.id, "name":obj.name, "previous_feature_id":d.previous,
+                "faces":d.faces.iter().map(reference_json).collect::<Vec<_>>(),
+            }))
+        })
+        .collect()
+}
+
+pub(super) fn offset_face_rows(
+    objects: &[ferritecad_document::ObjectRecord],
+) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|obj| {
+            let ferritecad_document::ObjectPayload::MoveFaces(d) = &obj.payload else {
+                return None;
+            };
+            Some(serde_json::json!({
+                "distance":d.distance_mm,
                 "feature_id":obj.id, "name":obj.name, "previous_feature_id":d.previous,
                 "faces":d.faces.iter().map(reference_json).collect::<Vec<_>>(),
             }))

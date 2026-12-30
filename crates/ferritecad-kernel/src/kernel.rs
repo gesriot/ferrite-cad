@@ -462,6 +462,19 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Change the signed position of planes or cylindrical walls.
+    fn move_faces(
+        &mut self,
+        request: &crate::MoveFacesRequest<'_>,
+        context: &OperationContext,
+    ) -> Result<OperationResult> {
+        let _ = (request, context);
+        Err(ferritecad_types::CadError::unsupported(format!(
+            "the {} kernel does not move faces",
+            self.identity().id()
+        )))
+    }
+
     /// Taper selected faces while preserving their neutral section.
     fn draft_faces(
         &mut self,

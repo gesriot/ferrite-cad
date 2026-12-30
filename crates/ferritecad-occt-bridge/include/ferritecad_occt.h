@@ -758,6 +758,13 @@ FcOcctStatus fc_occt_delete_faces(FcOcctSession *session, uint64_t shape,
                                   void *cancel_context, uint64_t *out_shape,
                                   double *out_removed_volume, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Offset along each face normal. Report an interfering source face or UINT64_MAX. */
+FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,
+                                const uint64_t *faces, size_t count, double distance,
+                                FcOcctCancelFn cancel, void *cancel_context, uint64_t *out_shape,
+                                double *out_removed_volume, uint64_t *out_problem_face,
+                                FcOcctError *out_error) FC_OCCT_NOEXCEPT;
+
 /* Taper faces together. On failure out_problem_face is the source sub-shape
  * handle for a reported face or UINT64_MAX if the builder supplied none. */
 FcOcctStatus fc_occt_draft(FcOcctSession *session, uint64_t shape,

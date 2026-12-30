@@ -46,6 +46,8 @@ pub enum ExpressionSlot {
     MoveZ,
     /// Signed rotation, in radians.
     MoveAngle,
+    /// Offset of the selected faces along their outward normals.
+    MoveFacesDistance,
     ShellThickness,
     RevolveAngle,
     Distance {
@@ -108,6 +110,7 @@ impl std::fmt::Display for ExpressionSlot {
             Self::MoveZ => ("move_z", None),
             Self::MoveAngle => ("move_angle", None),
             Self::DraftAngle => ("draft_angle", None),
+            Self::MoveFacesDistance => ("move_faces_distance", None),
             Self::ShellThickness => ("shell_thickness", None),
             Self::RevolveAngle => ("revolve_angle", None),
             Self::Distance { constraint } => ("distance", Some(constraint)),
@@ -545,6 +548,11 @@ pub enum FeatureAddition {
     DeleteFaces {
         faces: Vec<crate::EntityReference>,
     },
+    /// Offset each selected face along its own outward normal.
+    MoveFaces {
+        faces: Vec<crate::EntityReference>,
+        distance_mm: Expression,
+    },
     /// Draft all selected faces at one angle.
     Draft {
         faces: Vec<crate::EntityReference>,
@@ -717,6 +725,12 @@ impl FeatureAddition {
                 previous: previous
                     .ok_or_else(|| CadError::input("Delete faces needs a predecessor"))?,
                 faces: faces.clone(),
+            }),
+            Self::MoveFaces { faces, distance_mm } => ObjectPayload::MoveFaces(crate::MoveFaces {
+                previous: previous
+                    .ok_or_else(|| CadError::input("Move faces needs a predecessor"))?,
+                faces: faces.clone(),
+                distance_mm: distance_mm.clone(),
             }),
             Self::Draft {
                 faces,
@@ -1073,6 +1087,11 @@ impl EditChange {
             Self::SetFaces { faces, .. } => {
                 if let ObjectPayload::DeleteFaces(edit) = payload {
                     crate::entity_reference::validate_direct_faces(faces, "Delete faces")?;
+                    edit.faces.clone_from(faces);
+                    return Ok(());
+                }
+                if let ObjectPayload::MoveFaces(edit) = payload {
+                    crate::entity_reference::validate_direct_faces(faces, "Move faces")?;
                     edit.faces.clone_from(faces);
                     return Ok(());
                 }
@@ -1506,6 +1525,9 @@ macro_rules! visit_slots {
                 crate::Motion::Rotate { angle, .. } => $visit(S::MoveAngle, angle),
                 crate::Motion::Align { .. } => {}
             },
+            ObjectPayload::MoveFaces(crate::MoveFaces { distance_mm, .. }) => {
+                $visit(S::MoveFacesDistance, distance_mm)
+            }
             ObjectPayload::DeleteFaces(_) => {}
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {

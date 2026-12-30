@@ -47,6 +47,8 @@ pub enum ObjectKind {
     Shell,
     /// Removal of named faces by extending their neighbours.
     DeleteFaces,
+    /// An offset along the material normal of each selected face.
+    MoveFaces,
     /// A set of faces tapered about a neutral plane.
     Draft,
     /// A common bore profile at the main points of a sketch.
@@ -82,6 +84,7 @@ impl ObjectKind {
             Self::Fillet => "feature.fillet",
             Self::Chamfer => "feature.chamfer",
             Self::Hole => "feature.hole",
+            Self::MoveFaces => "feature.move_faces",
             Self::DeleteFaces => "feature.delete_faces",
             Self::Draft => "feature.draft",
             Self::Pattern => "feature.pattern",
@@ -112,6 +115,7 @@ impl ObjectKind {
             "feature.fillet" => Some(Self::Fillet),
             "feature.chamfer" => Some(Self::Chamfer),
             "feature.hole" => Some(Self::Hole),
+            "feature.move_faces" => Some(Self::MoveFaces),
             "feature.delete_faces" => Some(Self::DeleteFaces),
             "feature.draft" => Some(Self::Draft),
             "feature.pattern" => Some(Self::Pattern),
@@ -138,6 +142,7 @@ impl ObjectKind {
                 | Self::Fillet
                 | Self::Chamfer
                 | Self::Hole
+                | Self::MoveFaces
                 | Self::DeleteFaces
                 | Self::Draft
                 | Self::Pattern
@@ -167,6 +172,7 @@ impl ObjectKind {
             Self::Fillet => "Fillet",
             Self::Chamfer => "Chamfer",
             Self::Hole => "Hole",
+            Self::MoveFaces => "Move faces",
             Self::DeleteFaces => "Delete faces",
             Self::Draft => "Draft",
             Self::Pattern => "Pattern",
@@ -1571,6 +1577,14 @@ impl Chamfer {
     }
 }
 
+fn feed_faces(faces: &[crate::EntityReference], h: &mut CanonicalHasher) {
+    h.field("faces");
+    let meanings: std::collections::BTreeSet<_> = faces.iter().map(|f| f.meaning).collect();
+    for meaning in meanings {
+        meaning.feed(h);
+    }
+}
+
 /// Removes named faces by extending their neighbours.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1587,15 +1601,31 @@ impl DeleteFaces {
         let mut h = CanonicalHasher::new("feature.delete_faces");
         h.algorithm_version(1);
         tolerance.feed(&mut h);
-        h.field("faces");
-        for meaning in self
-            .faces
-            .iter()
-            .map(|f| f.meaning)
-            .collect::<std::collections::BTreeSet<_>>()
-        {
-            meaning.feed(&mut h);
-        }
+        feed_faces(&self.faces, &mut h);
+        h.finish()
+    }
+}
+
+/// Offsets named faces by the same signed distance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveFaces {
+    /// Feature whose result supplies the faces.
+    pub previous: ObjectId,
+    /// Named faces resolved in the predecessor.
+    pub faces: Vec<crate::EntityReference>,
+    /// Positive along the outward normal, in millimetres.
+    pub distance_mm: Expression,
+}
+
+impl MoveFaces {
+    /// Identity of the edit, apart from the predecessor and kernel.
+    pub fn cache_key(&self, tolerance: ferritecad_types::Tolerance) -> ContentHash {
+        let mut h = CanonicalHasher::new("feature.move_faces");
+        h.algorithm_version(1);
+        tolerance.feed(&mut h);
+        feed_faces(&self.faces, &mut h);
+        self.distance_mm.feed(&mut h);
         h.finish()
     }
 }
@@ -1627,15 +1657,7 @@ impl Draft {
         h.algorithm_version(1);
         tolerance.feed(&mut h);
         plane.feed(&mut h);
-        h.field("faces");
-        for meaning in self
-            .faces
-            .iter()
-            .map(|f| f.meaning)
-            .collect::<std::collections::BTreeSet<_>>()
-        {
-            meaning.feed(&mut h);
-        }
+        feed_faces(&self.faces, &mut h);
         h.bool(self.reversed);
         self.angle.feed(&mut h);
         h.finish()
@@ -2059,6 +2081,8 @@ pub enum ObjectPayload {
     Shell(Shell),
     /// Removal of named faces by extending their neighbours.
     DeleteFaces(DeleteFaces),
+    /// An offset along the material normal of each selected face.
+    MoveFaces(MoveFaces),
     /// A taper on named faces.
     Draft(Draft),
     /// A point-driven drilling operation.
@@ -2131,6 +2155,7 @@ impl ObjectPayload {
             Self::Parameter(_)
             | Self::Fillet(_)
             | Self::Chamfer(_)
+            | Self::MoveFaces(_)
             | Self::DeleteFaces(_)
             | Self::Shell(_)
             | Self::KeepSolids(_)
@@ -2183,6 +2208,7 @@ impl ObjectPayload {
             Self::Fillet(_) => ObjectKind::Fillet.as_str(),
             Self::Chamfer(_) => ObjectKind::Chamfer.as_str(),
             Self::Hole(_) => ObjectKind::Hole.as_str(),
+            Self::MoveFaces(_) => ObjectKind::MoveFaces.as_str(),
             Self::DeleteFaces(_) => ObjectKind::DeleteFaces.as_str(),
             Self::Draft(_) => ObjectKind::Draft.as_str(),
             Self::Pattern(_) => ObjectKind::Pattern.as_str(),
@@ -2235,6 +2261,7 @@ impl ObjectPayload {
             Self::Fillet(v) => Envelope::encode(name, v)?,
             Self::Chamfer(v) => Envelope::encode(name, v)?,
             Self::Hole(v) => Envelope::encode(name, v)?,
+            Self::MoveFaces(v) => Envelope::encode(name, v)?,
             Self::DeleteFaces(v) => Envelope::encode(name, v)?,
             Self::Draft(v) => Envelope::encode(name, v)?,
             Self::Pattern(v) => Envelope::encode(name, v)?,
@@ -2286,6 +2313,7 @@ impl ObjectPayload {
             ObjectKind::Fillet => Self::Fillet(envelope.decode()?),
             ObjectKind::Chamfer => Self::Chamfer(envelope.decode()?),
             ObjectKind::Hole => Self::Hole(envelope.decode()?),
+            ObjectKind::MoveFaces => Self::MoveFaces(envelope.decode()?),
             ObjectKind::DeleteFaces => Self::DeleteFaces(envelope.decode()?),
             ObjectKind::Draft => Self::Draft(envelope.decode()?),
             ObjectKind::Pattern => Self::Pattern(envelope.decode()?),
@@ -2348,6 +2376,15 @@ impl ObjectPayload {
                 Ok(())
             }
             Self::Chamfer(c) => validate_amount(c.distance_mm.value(), "a chamfer distance", " mm"),
+            Self::MoveFaces(m) => {
+                let distance = m.distance_mm.value();
+                if !distance.is_finite() || distance == 0. {
+                    return Err(CadError::input(
+                        "Move faces needs a finite, nonzero distance",
+                    ));
+                }
+                Ok(())
+            }
             Self::DeleteFaces(_) => Ok(()),
             Self::Draft(d) => {
                 let a = d.angle.value();
@@ -2501,6 +2538,9 @@ impl ObjectPayload {
             Self::DeleteFaces(d) => {
                 crate::entity_reference::validate_direct_faces(&d.faces, "Delete faces")
             }
+            Self::MoveFaces(d) => {
+                crate::entity_reference::validate_direct_faces(&d.faces, "Move faces")
+            }
             Self::Draft(d) => crate::entity_reference::validate_draft_faces(&d.faces),
             Self::Hole(_) => Ok(()),
             Self::Pattern(p) => p.structure(),
@@ -2533,6 +2573,7 @@ impl ObjectPayload {
             Self::Helix(helix) => helix.previous,
             Self::Fillet(fillet) => Some(fillet.previous),
             Self::Chamfer(chamfer) => Some(chamfer.previous),
+            Self::MoveFaces(d) => Some(d.previous),
             Self::DeleteFaces(d) => Some(d.previous),
             Self::Draft(d) => Some(d.previous),
             Self::Hole(hole) => Some(hole.previous),

@@ -110,7 +110,7 @@ pub(crate) fn contains_identifier(text: &str) -> bool {
 fn direct_edit(objects: &[ObjectRecord], id: ObjectId) -> bool {
     objects
         .iter()
-        .any(|o| o.id == id && matches!(o.payload, Payload::DeleteFaces(_)))
+        .any(|o| o.id == id && matches!(o.payload, Payload::DeleteFaces(_) | Payload::MoveFaces(_)))
 }
 
 impl FailedFeature {
@@ -167,6 +167,7 @@ impl Candidate<'_> {
                     && matches!(
                         o.payload,
                         Payload::StepBody(_)
+                            | Payload::MoveFaces(_)
                             | Payload::DeleteFaces(_)
                             | Payload::MoveBody(_)
                             | Payload::CopyBody(_)
@@ -247,6 +248,7 @@ impl Candidate<'_> {
             },
             Payload::Chamfer(c) => format!("distance {}", length(&c.distance_mm)),
             Payload::Shell(s) => format!("wall {}", length(&s.thickness_mm)),
+            Payload::MoveFaces(m) => format!("offset {}", length(&m.distance_mm)),
             Payload::Draft(d) => angle(&d.angle),
             Payload::Hole(h) => format!("diameter {}", length(&h.diameter)),
             Payload::Loft(l) => format!("{} sections", l.profiles.len()),
