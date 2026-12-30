@@ -2,6 +2,7 @@
 #pragma once
 
 #include "planegcs_shim.h"
+#include "gesture_rows.h"
 #include <Eigen/SparseCholesky>
 #include <cmath>
 #include <limits>
@@ -19,7 +20,7 @@ using Matrix = Eigen::SparseMatrix<double>;
 int linearize(const double *state, size_t point_count, size_t circle_count,
                      const FcGcsArc *arcs, size_t arc_count,
                      const FcGcsConstraint *rules, size_t count,
-                     Matrix &jt, bool gesture, std::vector<double> *errors = nullptr) {
+                     Matrix &jt, const Supports *gesture, std::vector<double> *errors = nullptr) {
   const size_t first_radius = 2 * point_count;
   const size_t first_arc = first_radius + circle_count;
   const size_t n = first_arc + 3 * arc_count;
@@ -157,7 +158,9 @@ int linearize(const double *state, size_t point_count, size_t circle_count,
         }
         break;
       }
-      default: return -1;
+      default:
+        if (!gesture || !gesture_rows(rule, state, *gesture, add, row)) return -1;
+        break;
     }
   }
   if (cols == 0 || static_cast<size_t>(cols) > n) return -1;
@@ -170,7 +173,7 @@ int linearize(const double *state, size_t point_count, size_t circle_count,
 
 int independent_dofs(const double *state, size_t point_count, size_t circle_count,
                      const FcGcsArc *arcs, size_t arc_count,
-                     const FcGcsConstraint *rules, size_t count, bool gesture) {
+                     const FcGcsConstraint *rules, size_t count, const Supports *gesture) {
   Matrix jt;
   const int cols = linearize(state, point_count, circle_count, arcs, arc_count, rules, count, jt, gesture);
   if (cols < 0) return -1;

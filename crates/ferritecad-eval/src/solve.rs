@@ -217,6 +217,7 @@ impl SketchDrag {
             .interpret(&self.sketch, self.id, outcome)
             .ok()
             .map(|(sketch, _)| sketch)
+            .filter(|shown| polygon::retry(&self.sketch, Some(shown)).is_none())
     }
 
     /// Confirm only a drawing from this gesture, preserving its original

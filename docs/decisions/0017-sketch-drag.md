@@ -74,6 +74,15 @@ tangent chain, translate the connected points together first. This limits
 the local deformation while preserving the original pointer target.
 Never translate through a fixed point.
 
+All point, segment, circular and symmetry rules can contribute rows to
+this projection. A height uses the signed distance to the supporting
+line. A contact uses the side or containment at press time, even while
+the radii change. Keep either right angle for perpendicular segments,
+but use the full signed turn for directed angles. Equal chords limit
+local motion like tangent joints. Reject a folded circumscribed polygon
+before displaying it. These extra rows are gesture-only and do not
+change which document solves qualify for the rank shortcut.
+
 Check every candidate against the ordinary residual limit (1e-6 for
 lengths in mm), joint orientation and arc checks. Small systems below
 64 scalar unknowns, unsupported rules, projections, splines, singular
