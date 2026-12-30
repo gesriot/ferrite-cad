@@ -13,18 +13,25 @@ fn native() -> bool {
     ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")])
 }
 
-fn inch(doc: &mut Document) -> Result<()> {
+fn drill_plate(
+    doc: &mut Document,
+    size: [f64; 3],
+    radius: f64,
+    holes: impl IntoIterator<Item = [f64; 2]>,
+) -> Result<()> {
     let (plane, sketch) = (ObjectId::new(), ObjectId::new());
-    let mut profile = rectangle(plane, [0., 0.], [76.2, 50.8])?;
-    profile.curves.push(SketchCurve {
-        projection: None,
-        construction: false,
-        id: StableEntityId::new(),
-        geometry: SketchGeometry::Circle {
-            center: Point2::new(19.05, 31.75)?,
-            radius: 3.175,
-        },
-    });
+    let mut profile = rectangle(plane, [0., 0.], [size[0], size[1]])?;
+    for [x, y] in holes {
+        profile.curves.push(SketchCurve {
+            projection: None,
+            construction: false,
+            id: StableEntityId::new(),
+            geometry: SketchGeometry::Circle {
+                center: Point2::new(x, y)?,
+                radius,
+            },
+        });
+    }
     doc.write_changes(&[
         EditChange::AddDatumPlane {
             object: plane,
@@ -43,7 +50,7 @@ fn inch(doc: &mut Document) -> Result<()> {
             name: Some("Drill plate".into()),
             feature_object: ObjectId::new(),
             feature_name: None,
-            feature: extrusion(sketch, SolidOperation::NewBody, 12.7)?,
+            feature: extrusion(sketch, SolidOperation::NewBody, size[2])?,
         },
     ])?;
     Ok(())
@@ -96,7 +103,7 @@ fn sketch_bore_measures_from_left_and_bottom_in_third_angle() -> Result<()> {
     }
     let dir = tempfile::tempdir()?;
     let mut doc = Document::create_with(dir.path().join("inch.fcad"), Unit::Inch, Unit::Degree)?;
-    inch(&mut doc)?;
+    drill_plate(&mut doc, [76.2, 50.8, 12.7], 3.175, [[19.05, 31.75]])?;
     let sheet = cut(&doc, 19.05)?;
     let pos = |view| {
         sheet
@@ -187,21 +194,69 @@ fn a3_section_and_fifty_readings_fit_the_print_budget() -> Result<()> {
     }
     let dir = tempfile::tempdir()?;
     let mut doc = Document::create(dir.path().join("print.fcad"))?;
-    blind(&mut doc)?;
+    // Two coordinates per bore, one grouped callout and three overall spans.
+    let holes = (0..23).map(|i| [4. + 4. * f64::from(i), 2.2 + 0.8 * f64::from((i * 7) % 23)]);
+    drill_plate(&mut doc, [96., 22., 3.], 1., holes)?;
+    let ctx = OperationContext::default();
+    let options = Options {
+        paper: Paper::A3,
+        views: [View::Top, View::Front].into(),
+        ..Default::default()
+    };
     let start = std::time::Instant::now();
-    let mut sheet = cut(&doc, 14.)?;
-    let d = sheet.plan.dimensions[0].clone();
-    sheet.plan.dimensions.resize(50, d);
+    let mut plan = Sheet::read(&doc, &options, OcctKernel::new, &ctx)?.plan;
+    let baseline = start.elapsed();
+    // Reserve room on either side of Top for the two sets of ordinates.
+    plan.layout.as_mut().expect("layout").positioned = true;
+    for view in &mut plan.views {
+        view.center = [163., if view.view == View::Top { 152. } else { 17. }];
+    }
+    plan.section = Some(SectionView {
+        source: View::Top,
+        vertical: true,
+        offset: 4.,
+        center: [365., 146.],
+    });
+    let start = std::time::Instant::now();
+    let mut sheet = Sheet::compose(
+        &doc,
+        &options,
+        Some(plan),
+        Sheet::defaults(&doc),
+        OcctKernel::new,
+        &ctx,
+    )?;
+    sheet.auto()?;
     let page = sheet.page();
     assert_eq!(page.size, Paper::A3.size());
     assert_eq!(page.dimensions.len(), 50);
-    let ctx = OperationContext::default();
+    assert!(page.dimensions.iter().all(|d| !d.label.missing));
     assert!(!page.pdf(&ctx)?.is_empty());
     assert!(!page.svg(&ctx)?.is_empty());
-    eprintln!(
-        "A3 incl. both projections and exports {:?}",
-        start.elapsed()
-    );
-    assert!(start.elapsed().as_secs_f64() < 1.);
+    let elapsed = start.elapsed();
+    eprintln!("A3 projections {baseline:?}, with section, 50 dimensions and exports {elapsed:?}");
+    assert!(elapsed.saturating_sub(baseline).as_secs_f64() < 1.);
+    Ok(())
+}
+
+#[test]
+fn central_cut_leaves_the_view_caption_clear() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let mut doc = Document::create(dir.path().join("caption.fcad"))?;
+    plate(&mut doc)?;
+    let sheet = cut(&doc, 30.)?;
+    let x = sheet
+        .plan
+        .views
+        .iter()
+        .find(|v| v.view == View::Top)
+        .unwrap()
+        .center[0];
+    let page = sheet.page();
+    let caption = page.labels().find(|l| l.text == "Top").unwrap();
+    assert!((caption.at[0] - x).abs() > caption.width() / 2.);
     Ok(())
 }

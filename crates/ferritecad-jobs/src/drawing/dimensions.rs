@@ -1131,6 +1131,7 @@ impl Sheet {
             let size = ((x - 12.) / (0.8 * status.chars().count() as f64)).min(2.5);
             labels.push(Label::new([(x + 5.) / 2., y + 5.], status, size));
         }
+        let mark_start = lines.len();
         self.section_marks(&mut lines, &mut labels);
         for n in &self.plan.notes {
             let mut note = Annotation {
@@ -1142,16 +1143,46 @@ impl Sheet {
             lines.extend(note.lines);
             labels.push(note.label);
         }
+        let dimensions: Vec<_> = self
+            .plan
+            .dimensions
+            .iter()
+            .map(|d| self.annotation(d))
+            .collect();
+        // Keep the caption near the view centre but out of extension
+        // lines, cutting marks and leaders that cross the caption row.
+        let mut occupied: Vec<_> = lines[mark_start..]
+            .iter()
+            .chain(dimensions.iter().flat_map(|d| &d.lines))
+            .map(|line| Bounds::of(line.points.iter().copied()))
+            .chain(dimensions.iter().map(|d| d.label.bounds()))
+            .chain(
+                labels
+                    .iter()
+                    .skip(self.drawing.views.len())
+                    .map(Label::bounds),
+            )
+            .chain(self.bounds.values().copied())
+            .collect();
+        for (view, caption) in self.drawing.views.iter().zip(&mut labels) {
+            let at = caption.at;
+            let extent = self.bounds[&view.view];
+            let range = ((extent.1[0] - extent.0[0]) / 2.).clamp(12., 36.) as i32;
+            for dx in (0..=range).flat_map(|x| [x, -x]) {
+                caption.at[0] = at[0] + f64::from(dx);
+                let b = caption.bounds();
+                if b.fits(self.plan.size) && !occupied.iter().any(|o| o.overlaps(b)) {
+                    break;
+                }
+                caption.at = at;
+            }
+            occupied.push(caption.bounds());
+        }
         Page {
             size: self.plan.size,
             lines,
             labels,
-            dimensions: self
-                .plan
-                .dimensions
-                .iter()
-                .map(|d| self.annotation(d))
-                .collect(),
+            dimensions,
         }
     }
 }
