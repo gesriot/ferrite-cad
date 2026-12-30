@@ -181,6 +181,23 @@ pub(super) struct Model {
 }
 
 impl Model {
+    /// Only cylindrical faces can make a straight edge a seam. Collect
+    /// those once per dimension pass, in the same order as the supports.
+    pub(super) fn seam_walls(&self) -> BTreeMap<ObjectId, Vec<(&Support, f64)>> {
+        let mut walls = BTreeMap::<_, Vec<_>>::new();
+        for (target, support) in &self.members {
+            if support.length.is_none()
+                && let Some(radius) = support.radius
+            {
+                walls
+                    .entry(target.body)
+                    .or_default()
+                    .push((support, radius));
+            }
+        }
+        walls
+    }
+
     pub fn collect(
         &mut self,
         object: &ObjectRecord,
@@ -459,4 +476,64 @@ impl Support {
             straight: self.straight,
         })
     }
+}
+
+#[test]
+fn seam_candidates_exclude_flat_faces_and_circular_edges_and_stay_on_their_body() {
+    use ferritecad_types::ContentHash;
+    let mut model = Model::default();
+    let first = ObjectId::new();
+    let second = ObjectId::new();
+    let target = |body, kind, i| DrawingTarget {
+        body,
+        name: ReferenceMeaning {
+            producer: body,
+            kind,
+            digest: ContentHash::from_bytes([i; 32]),
+            selection: Selection::One,
+        },
+    };
+    let wall = |diameter| {
+        Support::wall(
+            ThreadCylinder {
+                origin: [0.; 3],
+                axis: [0., 0., 1.],
+                diameter,
+                length: 10.,
+                internal: true,
+                through: true,
+            },
+            None,
+        )
+    };
+    for i in 0..100 {
+        let flat = Support {
+            radius: None,
+            axis: None,
+            center: None,
+            ..wall(2.)
+        };
+        model
+            .members
+            .insert(target(first, EntityKind::Face, i), flat);
+        let rim = Support {
+            length: Some(std::f64::consts::TAU),
+            ..wall(2.)
+        };
+        model
+            .members
+            .insert(target(first, EntityKind::Edge, i), rim);
+    }
+    assert!(model.seam_walls().is_empty());
+    model
+        .members
+        .insert(target(first, EntityKind::Face, 100), wall(4.));
+    model
+        .members
+        .insert(target(second, EntityKind::Face, 100), wall(8.));
+    let walls = model.seam_walls();
+    assert_eq!(walls[&first].len(), 1);
+    assert_eq!(walls[&first][0].1, 2.);
+    assert_eq!(walls[&second].len(), 1);
+    assert_eq!(walls[&second][0].1, 4.);
 }

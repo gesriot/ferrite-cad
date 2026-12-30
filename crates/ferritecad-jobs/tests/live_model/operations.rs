@@ -304,3 +304,77 @@ fn rejected_mesh_preserves_accepted_file_scene_and_reusable_base() -> Result<()>
     assert_eq!(live.evaluator.kernel.inner.live.len(), 2);
     Ok(())
 }
+
+#[test]
+fn adjacent_history_reuses_only_the_matching_revision() -> Result<()> {
+    use counting::Occupancy;
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("part.fcad");
+    let changes = fixture(&path, "cut_parameters")?;
+    let mut session = DocumentSession::open(&path)?;
+    let start = session.current();
+    let ctx = OperationContext::default();
+    let (mut owner, initial) = crate::LiveEvaluator::open(
+        &start,
+        Counting::wrap(TopologyMock::new()),
+        |_: &mut Counting<TopologyMock>, _: &[u8]| unreachable!("no imports"),
+        TessellationParams::default(),
+        &ctx,
+    )?;
+    let remaining = owner.kernel.remaining.clone();
+    let mut step = owner.prepare_edit(session.begin_step(), start.version(), changes, &ctx)?;
+    let edited = step.take_scene().expect("edit scene");
+    session.commit_step(step)?;
+    let end = session.current();
+    owner.accept_with_history(initial.clone());
+    assert_eq!(owner.kernel.inner.population(), 3);
+    owner.kernel.calls.take();
+    // Same document identity, different content on disk. A matching
+    // in-memory history ticket cannot vouch for a replaced file.
+    let original = std::fs::read(start.path())?;
+    std::fs::copy(end.path(), start.path())?;
+    assert_eq!(
+        owner
+            .prepare_snapshot(&start, &ctx)
+            .expect_err("replaced history file")
+            .kind(),
+        ErrorKind::Input
+    );
+    std::fs::write(start.path(), original)?;
+    for _ in 0..3 {
+        for (target, expected, outgoing) in [(&start, &initial, &edited), (&end, &edited, &initial)]
+        {
+            let picture = owner.prepare_snapshot(target, &ctx)?;
+            assert_eq!(picture, *expected);
+            assert_eq!(owner.kernel.calls.take(), Calls::default());
+            assert_eq!(owner.kernel.inner.population(), 3);
+            owner.accept_with_history(outgoing.clone());
+        }
+    }
+    let cancelled = OperationContext::default();
+    cancelled.cancel().cancel();
+    assert_eq!(
+        owner
+            .prepare_snapshot(&start, &cancelled)
+            .expect_err("cancel")
+            .kind(),
+        ErrorKind::Cancellation
+    );
+    assert_eq!(owner.prepare_snapshot(&start, &ctx)?, initial);
+    owner.discard();
+    assert_eq!(owner.kernel.inner.population(), 2);
+    // After an upload refusal the accepted result and its shared prefix still work.
+    assert_eq!(owner.prepare_snapshot(&start, &ctx)?, initial);
+    assert_eq!(owner.kernel.calls.take().boolean, 1);
+    owner.accept_with_history(edited.clone());
+
+    // A different request evicts the other direction before acquiring new shapes.
+    assert_eq!(owner.prepare_snapshot(&start, &ctx)?, initial);
+    assert_eq!(owner.kernel.inner.population(), 2);
+    owner.accept_with_history(initial);
+    assert_eq!(owner.prepare_snapshot(&end, &ctx)?, edited);
+    assert_eq!(owner.kernel.calls.take().boolean, 1);
+    drop(owner);
+    assert_eq!(remaining.get(), 0);
+    Ok(())
+}

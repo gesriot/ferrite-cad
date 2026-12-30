@@ -143,7 +143,7 @@ fn native_window_reuses_other_bodies_on_apply_undo_redo() -> Result<()> {
                     state.calls.boolean - before.boolean,
                     state.calls.tessellate - before.tessellate
                 ),
-                (1, 1, 1)
+                if action < 2 { (1, 1, 1) } else { (0, 0, 0) }
             );
             assert_eq!(state.calls.fillet, before.fillet);
             assert_eq!(state.calls.chamfer, before.chamfer);
@@ -162,7 +162,7 @@ fn native_window_reuses_other_bodies_on_apply_undo_redo() -> Result<()> {
         sessions.commit_staged()?;
         displayed = next;
         assert!(sessions.finish_scene(address, Ok(())));
-        assert_eq!(probe.lock().expect("probe").live, 35);
+        assert_eq!(probe.lock().expect("probe").live, 36);
         assert_eq!(renderer.resident_geometry_buffers(), 18);
     }
     sessions.stop_all();
@@ -192,7 +192,7 @@ fn stub_open_refuses_before_publishing_a_tab() -> Result<()> {
 }
 
 #[test]
-fn native_fifty_apply_undo_cycles_keep_one_revision_and_three_meshes() -> Result<()> {
+fn native_fifty_apply_undo_cycles_keep_two_revisions_and_three_meshes() -> Result<()> {
     if !native() {
         return Ok(());
     }
@@ -278,7 +278,7 @@ fn native_fifty_apply_undo_cycles_keep_one_revision_and_three_meshes() -> Result
             sessions.commit_staged()?;
             displayed = next;
             assert!(sessions.finish_scene(address, Ok(())));
-            assert_eq!(probe.lock().expect("probe").live, 35);
+            assert_eq!(probe.lock().expect("probe").live, 36);
             assert_eq!(renderer.resident_geometry_buffers(), 18);
         }
         let after = probe.lock().expect("probe").calls;
@@ -288,13 +288,13 @@ fn native_fifty_apply_undo_cycles_keep_one_revision_and_three_meshes() -> Result
                 after.boolean - before.boolean,
                 after.tessellate - before.tessellate
             ),
-            (2, 2, 2)
+            (1, 1, 1)
         );
         assert_eq!(after.fillet, before.fillet);
         assert_eq!(renderer.geometry_uploads() - uploads, 2);
         assert_eq!(sessions.export_source().expect("root").version(), original);
         eprintln!(
-            "cycle={} time={} live=35 buffers=18",
+            "cycle={} time={} live=36 buffers=18",
             cycle,
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

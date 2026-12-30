@@ -368,8 +368,11 @@ where
                         if pending == Some(address) {
                             pending = None;
                             if accept {
-                                evaluator.accept();
-                                accepted_scene = candidate_scene.take().expect("prepared picture");
+                                let next = candidate_scene.take().expect("prepared picture");
+                                evaluator.accept_with_history(std::mem::replace(
+                                    &mut accepted_scene,
+                                    next,
+                                ));
                             } else {
                                 evaluator.discard();
                                 candidate_scene = None;

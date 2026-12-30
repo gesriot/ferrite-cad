@@ -431,6 +431,7 @@ struct LoadGeneration(u64);
 /// Only the answer carries a generation, because only the answer is a thing
 /// that can arrive too late.
 struct Loading {
+    started: Instant,
     cancel: CancelToken,
     worker: JoinHandle<()>,
 }
@@ -489,6 +490,23 @@ enum Status {
     Ready { file: String },
     /// Could not be read. The previous model stays, and this says why.
     Failed { file: String, message: String },
+}
+
+/// Only schedule a redraw at the next visible change. The event loop
+/// can otherwise sleep indefinitely during a single long kernel call.
+fn elapsed_line<'a>(
+    ctx: &egui::Context,
+    text: &'a str,
+    started: Instant,
+) -> std::borrow::Cow<'a, str> {
+    let elapsed = started.elapsed();
+    let seconds = elapsed.as_secs();
+    ctx.request_repaint_after(std::time::Duration::from_secs(seconds + 1) - elapsed);
+    if seconds == 0 {
+        text.into()
+    } else {
+        format!("{text} {seconds} s").into()
+    }
 }
 
 impl Status {
@@ -708,7 +726,11 @@ impl Loads {
         let generation = LoadGeneration(self.issued);
         let cancel = CancelToken::new();
         let worker = spawn(generation, &cancel);
-        self.running.push(Loading { cancel, worker });
+        self.running.push(Loading {
+            started: Instant::now(),
+            cancel,
+            worker,
+        });
         self.current = Some(generation);
         self.requested = Some((generation, path.to_path_buf()));
         self.progress = Some((generation, progress));
@@ -3386,6 +3408,11 @@ impl ApplicationHandler<AppEvent> for App {
                     .iter()
                     .map(|(name, _)| name.as_str())
                     .collect::<Vec<_>>();
+                let line = match (self.loads.current, self.loads.running.last()) {
+                    (Some(_), Some(read)) => elapsed_line(&live.egui, &line, read.started),
+                    _ => line.as_str().into(),
+                };
+                let document_line = self.sessions.activity_line(&live.egui);
                 let activity = Activity {
                     line: &line,
                     progress: self.loads.status().fraction(),
@@ -3439,7 +3466,7 @@ impl ApplicationHandler<AppEvent> for App {
                     can_redo_document: idle && self.sessions.can_redo(),
                     can_cancel_document: self.sessions.busy(),
                     dirty: self.sessions.dirty(),
-                    document_line: &self.sessions.status,
+                    document_line: &document_line,
                 };
                 // What the last export did: written when its answer arrived,
                 // borrowed for this frame, and no scene, report or file read
@@ -3518,8 +3545,13 @@ impl ApplicationHandler<AppEvent> for App {
                     can_keep_solids(&self.creates, &self.loads, &self.exports, &self.sessions);
                 let was_editing = form_open(&self.creates.sketch);
                 self.exports.count_triangles(&live.egui);
+                let export_started = self.exports.started();
                 let (export_status, stl_form) = self.exports.presentation();
                 let (export_line, export_omissions) = exports::words(export_status);
+                let export_line = match export_started {
+                    Some(start) => elapsed_line(&live.egui, &export_line, start),
+                    None => export_line.as_str().into(),
+                };
                 let export = exports::shown(export_status, &export_line, &export_omissions);
                 let create_line = creates::words(self.creates.status());
                 let created = creates::shown(self.creates.status(), &create_line);

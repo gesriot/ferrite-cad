@@ -15,6 +15,7 @@ pub(crate) struct Request {
 }
 
 pub(super) struct Trial {
+    started: Instant,
     input: Arc<Request>,
     address: Address,
     phase: Phase,
@@ -109,6 +110,19 @@ impl Sessions {
         }
     }
 
+    /// Display a running time without replacing the saved outcome of the last command.
+    pub(crate) fn activity_line(&self, ctx: &egui::Context) -> std::borrow::Cow<'_, str> {
+        if let Some(op) = &self.operation {
+            return crate::elapsed_line(ctx, &self.status, op.started);
+        }
+        if let Some(trial) = &self.trial
+            && matches!(trial.phase, Phase::Computing(_) | Phase::Waiting(_))
+        {
+            return crate::elapsed_line(ctx, "Calculating preview…", trial.started);
+        }
+        self.status.as_str().into()
+    }
+
     pub(crate) fn preview_feedback(&self) -> Feedback {
         let Some(trial) = &self.trial else {
             return Feedback::Idle;
@@ -156,6 +170,7 @@ impl Sessions {
             self.cancel_preview();
             self.issued += 1;
             self.trial = Some(Trial {
+                started: now,
                 input: Arc::new(input),
                 address: self.address(self.issued),
                 phase: Phase::Waiting(now + DELAY),

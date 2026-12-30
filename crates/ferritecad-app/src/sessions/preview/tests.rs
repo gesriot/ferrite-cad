@@ -445,3 +445,59 @@ fn measurement_follows_the_displayed_preview_and_cancel() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn long_preview_keeps_the_picture_and_stops_reporting_on_cancel() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("plate.fcad");
+    plate(&path, 10.);
+    let mut w = open(&path, Drawn::Mock);
+    let ctx = egui::Context::default();
+    let accepted = w.sessions.status.clone();
+    let mut picture = Some(ready(&mut w, 20.));
+    let input = height(&w, 30.);
+    let start = Instant::now() - Duration::from_secs(3);
+    let due = w
+        .sessions
+        .preview(Some(input.clone()), start, |_, _| panic!("early"))
+        .expect("timer");
+    w.sessions
+        .preview_feedback()
+        .retain_picture(&mut picture, Some(&input));
+    assert!(picture.is_some());
+    let (tx, rx) = mpsc::channel();
+    w.sessions
+        .preview(Some(input.clone()), due, move |id, reply| {
+            tx.send((id, reply)).expect("deliver")
+        });
+    w.sessions
+        .preview_feedback()
+        .retain_picture(&mut picture, Some(&input));
+    assert_eq!(
+        picture
+            .as_ref()
+            .and_then(|p| p.bounds())
+            .expect("preview")
+            .1[2],
+        20.
+    );
+    let line = w.sessions.activity_line(&ctx);
+    assert!(line.starts_with("Calculating preview… ") && line.ends_with(" s"));
+    let Phase::Computing(cancel) = &w.sessions.trial.as_ref().expect("trial").phase else {
+        panic!("computing")
+    };
+    let token = cancel.clone();
+    w.sessions.cancel_preview();
+    assert!(token.is_cancelled());
+    assert_eq!(w.sessions.activity_line(&ctx), accepted);
+    let (id, reply) = rx.recv().expect("worker reply");
+    assert!(
+        w.sessions
+            .finish_preview::<()>(id, reply, |_| panic!("late upload"))
+            .is_none()
+    );
+    w.sessions
+        .preview_feedback()
+        .retain_picture(&mut picture, None);
+    assert!(picture.is_none());
+}

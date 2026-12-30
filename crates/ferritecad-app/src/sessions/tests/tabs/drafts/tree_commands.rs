@@ -698,10 +698,11 @@ fn native_tree_suppression_rebuilds_only_the_suffix_and_undo_restores_the_pictur
     let original = w.picture(&shown).expect("original cold");
     let mut suppressed = None;
     for (operation, work, live, is_suppressed) in [
-        (0, (1, 1, 1), 3, true),
-        (1, (2, 2, 1), 4, false),
-        (2, (1, 1, 1), 3, true),
-        (3, (2, 2, 1), 4, false),
+        // The two versions share their prefix and the independent body.
+        (0, (1, 1, 1), 5, true),
+        (1, (2, 2, 1), 5, false),
+        (2, (0, 0, 0), 5, true),
+        (3, (0, 0, 0), 5, false),
     ] {
         let before = probe.lock().expect("probe").calls;
         let scene = match operation {
