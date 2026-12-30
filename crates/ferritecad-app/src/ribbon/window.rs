@@ -196,6 +196,18 @@ fn dxf_choices(ui: &mut Ui, a: Activity<'_>) -> Option<usize> {
         .inner
 }
 
+fn choose_dxf(ctx: &egui::Context, a: Activity<'_>, chosen: &mut Chosen) {
+    if let Some(index) = keys::choices(
+        ctx,
+        egui::Id::new(DXF),
+        "Choose a DXF outline",
+        a.can_export && !a.dxf_sources.is_empty(),
+        |ui| dxf_choices(ui, a),
+    ) {
+        chosen.window.export_dxf = Some(index);
+    }
+}
+
 fn searched_file(ctx: &egui::Context, action: Action, a: Activity<'_>, chosen: &mut Chosen) {
     if action.command.name == DXF && a.dxf_sources.len() > 1 {
         keys::choose(ctx, egui::Id::new(DXF));
@@ -601,15 +613,7 @@ pub(crate) fn top<'a>(
     {
         keys::dismiss(ui.ctx());
     }
-    if let Some(index) = keys::choices(
-        ui.ctx(),
-        egui::Id::new(DXF),
-        "Choose a DXF outline",
-        a.can_export && !a.dxf_sources.is_empty(),
-        |ui| dxf_choices(ui, a),
-    ) {
-        chosen.window.export_dxf = Some(index);
-    }
+    choose_dxf(ui.ctx(), a, chosen);
     let editing = view.sections.sketch.viewport.active();
     if keys::open(ui.ctx()) && !keys::searching(ui.ctx()) {
         let binding = |c: Command| (c.key, c.name);
@@ -858,15 +862,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    if let Some(i) = keys::choices(
-                        ui.ctx(),
-                        egui::Id::new(DXF),
-                        "Choose a DXF outline",
-                        a.can_export,
-                        |ui| dxf_choices(ui, a),
-                    ) {
-                        chosen.window.export_dxf = Some(i);
-                    }
+                    choose_dxf(ui.ctx(), a, &mut chosen);
                     if let Some(action) = keys::search(
                         ui,
                         files(a)

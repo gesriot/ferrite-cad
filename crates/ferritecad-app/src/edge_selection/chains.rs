@@ -164,12 +164,25 @@ impl Chains {
     }
 
     #[cfg(test)]
-    pub(crate) fn check_recess<P>(
+    pub(crate) fn check_recess(
         &mut self,
-        scene: &crate::LiveScene<P>,
-        snapshot: &RenderSnapshot,
+        picture: ferritecad_scene::LoadedScene,
         expected: &[EntityReference],
     ) {
+        let snapshot = &picture.snapshot;
+        let mut scene = crate::LiveScene::new(
+            None,
+            (),
+            picture.catalogue,
+            picture.faces,
+            picture.edges,
+            picture.vertices,
+            crate::Visibility::new(snapshot),
+            vec![],
+        );
+        scene.edit_source = picture.edit_source.map(Into::into);
+        let mut found = 0;
+        let mut checked = 0;
         for i in 0..snapshot.face_count() {
             let Some(face) = snapshot.face_of(0, i) else {
                 continue;
@@ -177,7 +190,8 @@ impl Chains {
             let [name] = scene.faces.of(face, snapshot) else {
                 continue;
             };
-            self.groups(scene, snapshot, Marked::Face(face), face, false);
+            checked += 1;
+            self.groups(&scene, snapshot, Marked::Face(face), face, false);
             let actual = self
                 .options
                 .iter()
@@ -186,6 +200,7 @@ impl Chains {
                 .iter()
                 .any(|e| e.meaning == Kind::Face.meaning(name))
             {
+                found += 1;
                 let batch = actual
                     .and_then(|(_, b)| b.as_ref())
                     .expect("complete recess");
@@ -197,6 +212,8 @@ impl Chains {
                 assert!(actual.is_none(), "support face {i} offered as a recess");
             }
         }
+        assert_eq!(found, expected.len());
+        assert!(checked > found, "a support face was checked");
         self.options.clear();
     }
 

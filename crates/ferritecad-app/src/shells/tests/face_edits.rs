@@ -80,10 +80,9 @@ fn native_details_select_the_complete_group_and_leave_the_plate_alone() -> Resul
         b.release_all(&mut kernel);
         doc.close()?;
         let mut w = open(&path, Drawn::Native);
-        let snapshot = w.picture(&path)?.snapshot;
+        let picture = w.picture(&path)?;
         w.creates.sketch.chains.check_recess(
-            &w.scene,
-            &snapshot,
+            picture,
             if matches!(case, "boss" | "chain") {
                 &[]
             } else {
@@ -325,11 +324,8 @@ fn native_supplier_plate_selects_a_counterbore_and_matches_cli() -> Result<()> {
     b.release_all(&mut k);
     doc.close()?;
     let mut w = open(&source, Drawn::Native);
-    let snapshot = w.picture(&source)?.snapshot;
-    w.creates
-        .sketch
-        .chains
-        .check_recess(&w.scene, &snapshot, &faces);
+    let picture = w.picture(&source)?;
+    w.creates.sketch.chains.check_recess(picture, &faces);
     let mut ui = form(&mut w, body, ModelEdit::DeleteFaces);
     select(&mut w, &mut ui, &faces);
     let req = request(&mut w, &mut ui, "Apply");
