@@ -118,7 +118,7 @@ fn native_model_selection_drives_order_removal_and_both_local_refusals() -> Resu
     w.tabs.model_navigation(w.sessions.tab()).selected = None;
     ui.press(&mut w, "Add selected feature", true);
     assert!(text(&ui.settle(&mut w)).contains(&"select a feature in Model first".into()));
-    ui.press(&mut w, "Extrude", false);
+    ui.press(&mut w, "Extrude", true);
     assert_eq!(
         w.tabs.model_navigation(w.sessions.tab()).selected,
         Some((id(3), Some(id(2)), None))

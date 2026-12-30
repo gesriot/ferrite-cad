@@ -22,6 +22,7 @@ impl Command {
         help: &'static str,
         key: &'static str,
     ) -> Self {
+        assert!(!name.is_empty() && !help.is_empty());
         Self {
             name,
             icon,
