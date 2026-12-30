@@ -196,7 +196,21 @@ pub trait GeometryKernel {
     ) -> Result<OperationResult> {
         let _ = (request, context);
         Err(ferritecad_types::CadError::unsupported(
-            "this kernel does not build bosss",
+            "this kernel does not build bosses",
+        ))
+    }
+
+    /// Project all selected bodies together so they can occlude one another.
+    fn drawing(
+        &mut self,
+        _shapes: &[crate::DrawingPart],
+        _views: &[crate::DrawingView],
+        _scale: f64,
+        context: &OperationContext,
+    ) -> Result<crate::DrawingLines> {
+        context.check_cancelled()?;
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot project drawing views",
         ))
     }
 

@@ -37,6 +37,7 @@ mod drawing;
 mod export;
 mod live;
 pub use prepare::between::{ElementRef, inspect_elements, measure_between};
+pub use prepare::world_placements;
 mod prepare;
 use live::{BodyDrawing, BodyNames};
 pub use live::{BodyMeshes, snapshot_from_revision};

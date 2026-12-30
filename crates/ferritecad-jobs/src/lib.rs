@@ -37,6 +37,7 @@
 
 pub mod basic_shapes;
 mod checkpoint;
+pub mod drawing;
 pub use checkpoint::{
     CheckpointCopy, CheckpointListing, CreateCheckpointRequest, DeleteCheckpointRequest,
     ExtractCheckpointRequest, create_checkpoint_copy, delete_checkpoint_copy, extract_checkpoint,

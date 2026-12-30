@@ -310,6 +310,12 @@ impl Properties {
     }
 }
 
+#[repr(C)]
+pub(crate) struct DrawingPart {
+    pub shape: u64,
+    pub rows: [[f64; 4]; 3],
+}
+
 type CancelFn = extern "C" fn(*mut c_void) -> i32;
 
 unsafe extern "C" {
@@ -321,6 +327,20 @@ unsafe extern "C" {
         linear: f64,
         angular: f64,
         out_plane: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_drawing(
+        session: *mut RawSession,
+        parts: *const DrawingPart,
+        count: usize,
+        omitted: *mut u8,
+        views: *const i32,
+        view_count: usize,
+        scale: f64,
+        emit: extern "C" fn(*mut c_void, usize, i32, f64, f64, f64, f64),
+        output: *mut c_void,
+        cancel: Option<CancelFn>,
+        token: *mut c_void,
         error: *mut RawError,
     ) -> i32;
     fn fc_occt_projected_bounds(
@@ -2084,6 +2104,104 @@ impl Session {
             "reading the outward plane of the selected faces",
         )?;
         Ok(plane)
+    }
+
+    pub(crate) fn drawing(
+        &mut self,
+        parts: &[DrawingPart],
+        views: &[ferritecad_kernel::DrawingView],
+        scale: f64,
+        cancel: &CancelToken,
+    ) -> Result<ferritecad_kernel::DrawingLines> {
+        use ferritecad_kernel::{DrawingLine, DrawingView, LineKind};
+        #[derive(Default)]
+        struct Output {
+            lines: Vec<Vec<DrawingLine>>,
+            failed: bool,
+        }
+        extern "C" fn emit(
+            output: *mut c_void,
+            index: usize,
+            style: i32,
+            x: f64,
+            y: f64,
+            u: f64,
+            v: f64,
+        ) {
+            // SAFETY: the bridge calls this synchronously, on this thread only.
+            let output = unsafe { &mut *output.cast::<Output>() };
+            if output.failed {
+                return;
+            }
+            let kind = match style {
+                0 => LineKind::Visible,
+                1 => LineKind::Hidden,
+                2 => LineKind::Smooth,
+                3 => LineKind::SmoothHidden,
+                4 => LineKind::Center,
+                _ => {
+                    output.failed = true;
+                    return;
+                }
+            };
+            let Some(lines) = output.lines.get_mut(index) else {
+                output.failed = true;
+                return;
+            };
+            if ![x, y, u, v].into_iter().all(f64::is_finite) || lines.try_reserve(1).is_err() {
+                output.failed = true;
+                return;
+            }
+            lines.push(DrawingLine {
+                kind,
+                start: [x, y],
+                end: [u, v],
+            });
+        }
+        let codes: Vec<_> = views
+            .iter()
+            .map(|view| match view {
+                DrawingView::Front => 0,
+                DrawingView::Top => 1,
+                DrawingView::Right => 2,
+                DrawingView::Isometric => 3,
+            })
+            .collect();
+        let mut output = Output {
+            lines: vec![Vec::new(); views.len()],
+            failed: false,
+        };
+        let mut error = RawError::empty();
+        let mut omitted = vec![0u8; parts.len()];
+        // SAFETY: the input handles, callback data and token outlive the call.
+        let status = unsafe {
+            fc_occt_drawing(
+                self.raw,
+                parts.as_ptr(),
+                parts.len(),
+                omitted.as_mut_ptr(),
+                codes.as_ptr(),
+                codes.len(),
+                scale,
+                emit,
+                (&raw mut output).cast(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "drawing a projection")?;
+        if output.failed {
+            return Err(CadError::kernel("invalid or oversized drawing"));
+        }
+        Ok(ferritecad_kernel::DrawingLines {
+            views: output.lines,
+            omitted: omitted
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &n)| (n != 0).then_some(i))
+                .collect(),
+        })
     }
 
     pub(crate) fn projected_bounds(&mut self, shape: u64, direction: [f64; 3]) -> Result<[f64; 2]> {

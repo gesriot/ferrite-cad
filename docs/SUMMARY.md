@@ -91,6 +91,7 @@
   - [50. Direct face edits on a Body](decisions/0050-direct-face-edits.md)
   - [51. Material and mass of a Body](decisions/0051-body-material.md)
   - [52. Reference dimensions](decisions/0052-reference-dimensions.md)
+  - [53. Drawing views on a sheet](decisions/0053-drawing-views.md)
   - [54. Ribs and bosses from open sketches](decisions/0054-ribs-and-bosses.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)

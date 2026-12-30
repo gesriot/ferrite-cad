@@ -47,6 +47,7 @@ pub enum Operation {
     ExportFbx,
     ExportStep,
     ExportDxf,
+    ExportDrawing,
     ImportStep,
     Validate,
     ListRecovery,

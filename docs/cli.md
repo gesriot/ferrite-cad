@@ -282,6 +282,32 @@ edges use deflection-controlled sampling on each smooth interval. Both
 reserve half the tolerance for joining endpoints. The output is independent
 of display zoom and mesh quality.
 
+### Export a drawing
+
+`ferritecad export-drawing SOURCE -o SHEET.svg [--body ID] [--view front,top,right,isometric] [--scale 1:2] [--sheet A4] [--no-hidden] [--no-smooth] [--force] [--json]`
+
+For a half-size print of a plate, run
+`ferritecad export-drawing plate.fcad -o plate.svg --view top --scale 1:2`.
+Print at 100% to keep the size. A 60 × 40 mm plate measures 30 × 20 mm
+on the sheet.
+
+The defaults are all four views, all available bodies and remaining STEP
+imports, a 1:1 scale and landscape A4. Repeat `--body` with IDs from
+`inspect --json` to draw a subset. Repeat `--view` or use a comma-separated
+list. Use A3 or A2 for larger drawings. If the drawing does not fit, choose
+a smaller scale or fewer views. The command keeps your chosen scale.
+
+Solid strokes show visible edges and dashed strokes show hidden edges.
+Use `--no-hidden` to hide the latter or `--no-smooth` to omit tangent
+edges on blends. Long and short dashes mark cylinder axes. Curves use
+short straight segments. See [drawing views](decisions/0053-drawing-views.md)
+for precision and placement. Use `--force` to replace an existing SVG.
+The JSON result reports destination, bytes, sheet_mm, scale, view count,
+`complete` and `omissions`. If a STEP definition has an incomplete mesh,
+its occurrences are omitted. The command marks the sheet as incomplete,
+lists the missing definitions and exits with code 6. If no geometry
+remains or a native body fails, no sheet is written.
+
 ### Export STEP
 
 `ferritecad export-step SOURCE -o MODEL [--force] [--json]`

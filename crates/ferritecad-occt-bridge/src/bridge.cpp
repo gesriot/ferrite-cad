@@ -18,6 +18,10 @@
 #include "face_plane.hpp"
 #include "next_boundary.hpp"
 #include "spline_mesh.hpp"
+#include <HLRBRep_PolyAlgo.hxx>
+#include <HLRAlgo_EdgeIterator.hxx>
+#include <HLRAlgo_EdgeStatus.hxx>
+#include <gp_Cylinder.hxx>
 #include "mitres.hpp"
 #include "pcurve_knots.hpp"
 
@@ -1193,6 +1197,7 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 }  // namespace
 
 #include "between.hpp"
+#include "drawing.hpp"
 
 extern "C" {
 
@@ -3259,6 +3264,17 @@ FcOcctStatus fc_occt_support_plane(FcOcctSession *session, uint64_t shape,
     out_plane[0] = point.X(); out_plane[1] = point.Y(); out_plane[2] = point.Z();
     out_plane[3] = outward.X(); out_plane[4] = outward.Y(); out_plane[5] = outward.Z();
     return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
+    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
+    void *token, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !parts || !count || !omitted || !emit || !output || !views || !view_count ||
+        !(scale > 0) || !std::isfinite(scale))
+      return FC_OCCT_INVALID_INPUT;
+    return drawing_lines(session, parts, count, omitted, views, view_count, scale, emit, output, cancel, token, error);
   });
 }
 
