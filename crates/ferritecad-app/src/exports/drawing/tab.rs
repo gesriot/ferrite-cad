@@ -16,12 +16,16 @@ use ferritecad_occt::OcctKernel;
 use ferritecad_types::Result;
 use std::{sync::Arc, thread::JoinHandle, time::Duration};
 
+mod controls;
+use controls::{Dialog, Placement};
+
 type Point = [f64; 2];
 type Reference = (View, DrawingTarget);
 
 #[derive(Debug)]
 struct Work {
     version: DocumentVersion,
+    checking: bool,
     cancel: CancelToken,
     worker: JoinHandle<Result<(Sheet, egui::ColorImage)>>,
 }
@@ -33,6 +37,11 @@ pub(crate) struct Editor {
     pub(crate) pending: Option<EditRequest>,
     pub(super) export: Option<(Arc<Page>, usize, &'static str, DocumentVersion)>,
     creating: Option<Options>,
+    pub(super) auto_size: bool,
+    pub(super) auto_scale: bool,
+    dialog: Option<Dialog>,
+    placement: Option<Placement>,
+    proposal: Option<DrawingSheet>,
     work: Option<Work>,
     version: Option<DocumentVersion>,
     ready: Option<Ready>,
@@ -52,6 +61,7 @@ struct Ready {
     sheet: Sheet,
     page: Arc<Page>,
     image: egui::TextureHandle,
+    crops: Vec<(View, Rect)>,
     changed: Vec<bool>,
 }
 impl std::fmt::Debug for Ready {
@@ -76,6 +86,8 @@ impl Editor {
         self.clear();
         self.active = true;
         self.creating = Some(options);
+        self.auto_size = true;
+        self.auto_scale = true;
     }
 
     /// Leaves the sheet. What the window says about the session stays.
@@ -97,6 +109,9 @@ impl Editor {
             if ui.selectable_label(!self.active, "3D model").clicked() {
                 self.active = false;
                 self.creating = None;
+                self.dialog = None;
+                self.placement = None;
+                self.proposal = None;
                 self.picked.clear();
                 self.drag = None;
             }
@@ -130,6 +145,15 @@ impl Editor {
             }
             let work = self.work.take().expect("finished reading");
             let result = work.worker.join();
+            if !work.cancel.is_cancelled() && work.checking {
+                match result {
+                    Ok(Ok((sheet, _))) => self.submit(version, sheet.plan),
+                    Ok(Err(e)) => self.message = e.to_string(),
+                    Err(_) => self.message = "Could not validate this placement.".into(),
+                }
+                ctx.request_repaint();
+                return;
+            }
             if !work.cancel.is_cancelled() {
                 self.version = Some(version);
                 match result {
@@ -156,7 +180,20 @@ impl Editor {
                             })
                             .collect();
                         self.title = sheet.plan.title.clone();
+                        let crops = sheet
+                            .drawing
+                            .views
+                            .iter()
+                            .map(|view| {
+                                let mut crop = Rect::NOTHING;
+                                for &[x, y] in view.strokes.iter().flat_map(|s| &s.points) {
+                                    crop.extend_with(egui::pos2(x as f32, y as f32));
+                                }
+                                (view.view, crop.expand(0.5))
+                            })
+                            .collect();
                         self.ready = Some(Ready {
+                            crops,
                             sheet,
                             page,
                             changed,
@@ -179,32 +216,61 @@ impl Editor {
                 ctx.request_repaint();
             }
         }
-        if !self.active || self.version == Some(version) {
+        if !self.active || (self.version == Some(version) && self.proposal.is_none()) {
             return;
         }
+        self.dialog = None;
+        self.placement = None;
         self.picked.clear();
         self.selected = None;
         self.drag = None;
         self.message.clear();
         let context = OperationContext::default();
         let options = self.creating.clone().unwrap_or_default();
+        let proposal = self
+            .proposal
+            .take()
+            .filter(|_| self.version == Some(version));
+        let checking = proposal.is_some();
+        let (auto_scale, auto_paper) = (self.auto_scale, self.auto_size);
         let cancel = context.cancel().clone();
         let worker = std::thread::spawn(move || {
             let doc = Document::open_read_only(snapshot.path())?;
-            let sheet = Sheet::read(&doc, &options, OcctKernel::new, &context)?;
+            let saved = match proposal {
+                Some(plan) => Some(plan),
+                None => doc.drawing_sheet()?,
+            };
+            let mut defaults = Sheet::defaults(&doc);
+            defaults.auto_scale = auto_scale;
+            defaults.auto_paper = auto_paper;
+            let sheet = Sheet::compose(&doc, &options, saved, defaults, OcctKernel::new, &context)?;
             let image = preview::image(&sheet.drawing, &context)?;
             Ok((sheet, image))
         });
         self.work = Some(Work {
             version,
+            checking,
             cancel,
             worker,
         });
         ctx.request_repaint_after(Duration::from_millis(32));
     }
 
+    fn submit(&mut self, expected: DocumentVersion, plan: DrawingSheet) {
+        self.pending = Some(EditRequest {
+            source: Default::default(),
+            expected,
+            destination: Default::default(),
+            changes: vec![EditChange::SetDrawing(Box::new(plan))],
+        });
+    }
+
     pub(crate) fn show(&mut self, ui: &mut Ui, source: &Source, can_export: bool) {
-        if self.version != Some(source.version) || self.ready.is_none() {
+        if self.version != Some(source.version)
+            || self.ready.is_none()
+            || self.work.is_some()
+            || self.pending.is_some()
+        {
             ui.centered_and_justified(|ui| {
                 if self.message.is_empty() {
                     ui.label("Building drawing…");
@@ -242,6 +308,7 @@ impl Editor {
                     (Some(Kind::Hole), "Hole / thread"),
                 ] {
                     if ui.selectable_label(self.tool == kind, name).clicked() {
+                        self.placement = None;
                         self.tool = kind;
                         self.picked.clear();
                         self.selected = None;
@@ -292,6 +359,9 @@ impl Editor {
                 }
             }
         });
+        if enabled && change.is_none() {
+            change = self.tools(ui, &mut plan);
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label("Title");
             let title = ui.add_enabled(
@@ -346,12 +416,17 @@ impl Editor {
                         Some(Kind::Hole) => "Pick a bore or a threaded wall.",
                         Some(Kind::Radius | Kind::Diameter) => "Pick a circular edge.",
                         Some(_) => "Pick an edge or axis.",
-                        None => "Drag a label to move it. Select a label to delete it.",
+                        None => "Drag a view or label. Double-click a dimension to edit it.",
                     }
                 });
             }
         });
+        if enabled && self.dialog.is_some() {
+            change = self.modal(ui, &mut plan);
+        }
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.placement = None;
+            self.dialog = None;
             self.tool = None;
             self.picked.clear();
             self.drag = None;
@@ -384,7 +459,7 @@ impl Editor {
                     self.paper = Some(paper);
                 }
                 canvas.paint(ui, &ready, self.selected, self.drag);
-                if enabled && change.is_none() {
+                if enabled && change.is_none() && self.dialog.is_none() {
                     change = self.interact(ui, hit, &canvas, &ready);
                 }
             });
@@ -393,12 +468,23 @@ impl Editor {
                 Err(e) => self.message = e.to_string(),
                 Ok(()) => {
                     self.message.clear();
-                    self.pending = Some(EditRequest {
-                        source: Default::default(),
-                        expected: source.version,
-                        destination: Default::default(),
-                        changes: vec![EditChange::SetDrawing(Box::new(plan))],
-                    });
+                    self.placement = None;
+                    if plan.views != ready.sheet.plan.views
+                        || plan.layout != ready.sheet.plan.layout
+                        || plan.section != ready.sheet.plan.section
+                        || plan.size != ready.sheet.plan.size
+                        || plan.notes != ready.sheet.plan.notes
+                        || plan
+                            .dimensions
+                            .iter()
+                            .zip(&ready.sheet.plan.dimensions)
+                            .any(|(a, b)| a.style != b.style)
+                    {
+                        self.proposal = Some(plan);
+                        ui.ctx().request_repaint();
+                    } else {
+                        self.submit(source.version, plan);
+                    }
                     self.tool = None;
                     self.picked.clear();
                     self.selected = None;
@@ -421,11 +507,15 @@ impl Editor {
         let pointer = hit.interact_pointer_pos().or_else(|| hit.hover_pos());
         let Some(pos) = pointer else {
             if hit.drag_stopped() {
-                self.drag = None
+                self.drag = None;
+                self.placement = None;
             }
             return None;
         };
         let at = canvas.point(pos);
+        if self.placement.is_some() {
+            return self.placing(ui, canvas, &hit, ready, at);
+        }
         if let Some(kind) = self.tool {
             for key in &self.picked {
                 canvas.highlight(ui, &sheet.picks[key], Color32::from_rgb(0, 104, 181));
@@ -469,6 +559,24 @@ impl Editor {
         };
         if hit.clicked() {
             self.selected = index(pos);
+            if hit.double_clicked()
+                && let Some(i) = self.selected
+            {
+                self.message.clear();
+                self.edit_dimension(&plan, i);
+                ui.ctx().request_repaint();
+            }
+        }
+        if hit.drag_started()
+            && let Some(start) = ui.input(|i| i.pointer.press_origin())
+            && index(start).is_none()
+        {
+            let start = canvas.point(start);
+            let source = sheet.view_at(start);
+            if source.is_some() || sheet.on_section(start) {
+                self.placement = Some(Placement::View { source, start });
+                return self.placing(ui, canvas, &hit, ready, at);
+            }
         }
         if hit.drag_started()
             && let Some(start) = ui.input(|i| i.pointer.press_origin())
@@ -533,7 +641,28 @@ impl Canvas {
         );
     }
     fn line(&self, ui: &Ui, line: &Ink, color: Color32) {
-        let points = line.points.iter().map(|p| self.pos(*p)).collect();
+        let points: Vec<_> = line.points.iter().map(|p| self.pos(*p)).collect();
+        if !line.dash.is_empty() && points.len() == 2 {
+            let delta = points[1] - points[0];
+            let mut distance = 0.;
+            for (i, len) in line.dash.iter().cycle().enumerate() {
+                if distance >= delta.length() {
+                    break;
+                }
+                let end = (distance + *len as f32 * self.scale).min(delta.length());
+                if i % 2 == 0 {
+                    ui.painter().line_segment(
+                        [
+                            points[0] + delta.normalized() * distance,
+                            points[0] + delta.normalized() * end,
+                        ],
+                        Stroke::new((line.width as f32 * self.scale).max(0.7), color),
+                    );
+                }
+                distance = end;
+            }
+            return;
+        }
         let stroke = Stroke::new((line.width as f32 * self.scale).max(0.7), color);
         ui.painter().add(if line.fill {
             Shape::convex_polygon(points, color, stroke)
