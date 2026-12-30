@@ -46,10 +46,10 @@ fn nine_grid_clicks_keep_the_steps_axial_when_a_radius_changes() {
         if i > 0 {
             assert!(
                 e.inference
-                    .label()
+                    .label(Default::default())
                     .contains(if i % 2 == 1 { "Horizontal" } else { "Vertical" }),
                 "{}",
-                e.inference.label()
+                e.inference.label(Default::default())
             );
         }
         draw(&mut e, &cam, p, true);
@@ -137,6 +137,37 @@ fn check_shaft(d: &Draft) {
 }
 
 #[test]
+fn a_grid_length_is_a_round_number_in_the_units_of_the_document() {
+    use ferritecad_types::Unit;
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
+    let cam = camera(SketchPlane::world_xy(), Projection::Orthographic);
+    let dir = tempfile::tempdir().expect("directory");
+    for unit in [Unit::Millimeter, Unit::Inch] {
+        let path = dir.path().join(format!("{unit}.fcad"));
+        let doc = ferritecad_document::Document::create_with(path, unit, Unit::Radian);
+        let mut e = editor();
+        let units = ferritecad_document::SketchUnits::from(doc.expect("document").meta());
+        e.draft.as_mut().expect("draft").units = units;
+        e.snapping.grid = crate::sketch::grid::Snap::Tenth;
+        let at = |x: f64| point(x * unit.per_base_unit(), 0.);
+        // 0.3 – 0.1 is 0.19999999999999998 in binary.
+        draw(&mut e, &cam, at(0.1), true);
+        draw(&mut e, &cam, at(0.3), false);
+        let label = e.inference.label(units);
+        assert!(label.ends_with(&format!("0.2 {unit}")), "{label}");
+        draw(&mut e, &cam, at(0.3), true);
+        let d = e.draft.as_ref().expect("draft");
+        let length = d.state.constraints.iter().find_map(|c| match &c.rule {
+            R::Distance { distance, .. } => Some(crate::quantity::text(distance, unit)),
+            _ => None,
+        });
+        assert_eq!(length.as_deref(), Some("0.2"), "{unit}");
+    }
+}
+
+#[test]
 fn inference_keeps_the_cued_operand_and_suppresses_automatic_rules() {
     if !ferritecad_eval::solver_available() {
         return;
@@ -153,7 +184,7 @@ fn inference_keeps_the_cued_operand_and_suppresses_automatic_rules() {
         d.tool = Tool::Point;
         d.state.curves.push(base.clone());
         draw(&mut e, &cam, p, false);
-        assert_eq!(e.inference.label(), word);
+        assert_eq!(e.inference.label(Default::default()), word);
         draw(&mut e, &cam, p, true);
         let d = e.draft.as_ref().expect("draft");
         let rule = &d.state.constraints[0].rule;
@@ -170,7 +201,7 @@ fn inference_keeps_the_cued_operand_and_suppresses_automatic_rules() {
     for p in [point(1., 2.), point(9., 2.), point(9., 10.)] {
         draw(&mut e, &cam, p, true);
     }
-    assert!(e.inference.label().is_empty());
+    assert!(e.inference.label(Default::default()).is_empty());
     assert!(e.draft.expect("draft").state.constraints.is_empty());
 }
 
@@ -199,9 +230,9 @@ fn inference_shows_the_neighbour_relation_before_the_click() {
         draw(&mut e, &cam, point(0., 0.), true);
         draw(&mut e, &cam, point(x, y), false);
         assert!(
-            e.inference.label().contains(word),
+            e.inference.label(Default::default()).contains(word),
             "{}",
-            e.inference.label()
+            e.inference.label(Default::default())
         );
         draw(&mut e, &cam, point(x, y), true);
         let d = e.draft.as_ref().expect("draft");
@@ -252,7 +283,7 @@ fn a_line_joining_two_fixed_points_skips_the_redundant_direction() {
     let before = d.state.clone();
     draw(&mut e, &cam, endpoints[0], true);
     draw(&mut e, &cam, endpoints[1], false);
-    assert!(e.inference.label().contains("Vertical"));
+    assert!(e.inference.label(Default::default()).contains("Vertical"));
     draw(&mut e, &cam, endpoints[1], true);
     let d = e.draft.as_ref().expect("draft");
     assert_eq!(&d.state.curves[..2], before.curves);

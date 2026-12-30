@@ -72,7 +72,7 @@ impl Inference {
         self.at = None;
         self.cue = Cue::default();
     }
-    pub fn label(&self) -> String {
+    pub fn label(&self, units: ferritecad_document::SketchUnits) -> String {
         let c = self.cue;
         let mut words: Vec<String> = vec![];
         if c.continuing || matches!(c.hit, Some(Hit::Joint(_))) {
@@ -96,7 +96,7 @@ impl Inference {
             );
         }
         if let Some(mm) = c.length {
-            words.push(format!("{mm} mm"));
+            words.push(units.length(mm));
         }
         words.join(" · ")
     }
@@ -290,7 +290,10 @@ impl Inference {
             && let Some(Pending::Line { first, .. }) = d.pending
             && ((p.y == a.y && p.x != first.x) || (p.x == a.x && p.y != first.y))
         {
-            self.cue.length = Some(distance(a, p));
+            // The difference of two grid points carries their rounding error.
+            let unit = d.units.length_unit().per_base_unit();
+            let steps = (distance(a, p) / unit * 1e9).round() / 1e9;
+            self.cue.length = Some(steps * unit);
         }
         p
     }

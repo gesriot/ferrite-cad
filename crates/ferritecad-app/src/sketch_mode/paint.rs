@@ -84,7 +84,7 @@ impl Editor {
                 .cursor
                 .and_then(|p| geometry::screen(camera, plane, p).map(at))
         {
-            let words = self.inference.label();
+            let words = self.inference.label(draft.units);
             if !words.is_empty() {
                 let label = painter.layout_no_wrap(
                     words,
