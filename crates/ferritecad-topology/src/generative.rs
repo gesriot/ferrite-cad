@@ -216,6 +216,32 @@ impl ModelNaming {
                     .chain(&copies)
                     .filter(|curve| curve.bounds_profile())
                 {
+                    if let ferritecad_document::SketchGeometry::Text { text, .. } = &curve.geometry
+                    {
+                        for (id, span) in
+                            text.boundaries(curve.id, ferritecad_document::Point2::ORIGIN)?
+                        {
+                            let mut add = |end| {
+                                roots.insert(if multiple {
+                                    NamingInput::Section {
+                                        plane: sketch.plane,
+                                        curve: id,
+                                        end,
+                                    }
+                                } else if let Some(end) = end {
+                                    NamingInput::CurveEnd { curve: id, end }
+                                } else {
+                                    NamingInput::Curve(id)
+                                });
+                            };
+                            add(None);
+                            if span[0] != span[3] {
+                                add(Some(false));
+                                add(Some(true));
+                            }
+                        }
+                        continue;
+                    }
                     let root = |end| match end {
                         _ if multiple => NamingInput::Section {
                             plane: sketch.plane,

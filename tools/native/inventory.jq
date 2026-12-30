@@ -199,7 +199,11 @@ def die($msg): ($msg | halt_error(1));
         notAStagedRuntimeFile:
           "compiled into a product executable. There is no separate file to stage and none is staged.",
         targets: $triples,
-        embeddedIn: .embeddedIn,
+        # The CLI and the window may embed identical font bytes from
+        # different packages. Keep both origins and name every binary
+        # that carries these bytes, as measured by the binary probe.
+        embeddedIn: (.sha256 as $digest | [$assetrows[]
+                      | select(.sha256 == $digest) | .embeddedIn[]] | unique),
         asset: ({
           location: .kind,
           path: .path,

@@ -350,3 +350,56 @@ fn periodic_spline_closes_on_the_sketch_and_the_cutting_face() -> TestResult {
     built.release_all(&mut kernel);
     Ok(())
 }
+
+#[test]
+fn sketch_text_exports_closed_paths_in_inches() -> TestResult {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("inch.fcad");
+    let mut doc = Document::create_with(&source, Unit::Inch, Unit::Degree)?;
+    let (plane, sketch) = (ObjectId::new(), ObjectId::new());
+    put(
+        &mut doc,
+        plane,
+        "XY",
+        ObjectPayload::DatumPlane(DatumPlane::Fixed {
+            placement: Transform::IDENTITY,
+        }),
+    );
+    let text = SketchText::new(
+        "8i",
+        &FontData::ubuntu(),
+        Expression::constant(25.4)?,
+        Expression::constant(PI / 2.)?,
+    )?;
+    put(
+        &mut doc,
+        sketch,
+        "Letters",
+        ObjectPayload::Sketch(Sketch {
+            plane,
+            curves: vec![curve(SketchGeometry::Text {
+                at: point(50.8, 0.),
+                text: Box::new(text),
+            })],
+            constraints: vec![],
+        }),
+    );
+    doc.close()?;
+    let result = write(
+        &source,
+        &dir.path().join("inch.dxf"),
+        &["--sketch", &sketch.to_string()],
+    );
+    assert_eq!(result.units, 1);
+    assert_eq!(result.paths.len(), 5);
+    assert!(result.paths.iter().all(|(closed, points)| {
+        *closed
+            && points
+                .iter()
+                .all(|[x, y, _]| *x > 0.8 && *x < 2.1 && *y > 0.)
+    }));
+    Ok(())
+}

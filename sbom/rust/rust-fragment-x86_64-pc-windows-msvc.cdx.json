@@ -5986,7 +5986,8 @@
         "registry+https://github.com/rust-lang/crates.io-index#ciborium@0.2.2",
         "registry+https://github.com/rust-lang/crates.io-index#rusqlite@0.41.1",
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
-        "registry+https://github.com/rust-lang/crates.io-index#serde_bytes@0.11.19"
+        "registry+https://github.com/rust-lang/crates.io-index#serde_bytes@0.11.19",
+        "registry+https://github.com/rust-lang/crates.io-index#skrifa@0.44.0"
       ],
       "ref": "path+crates/ferritecad-document#ferritecad-document@0.0.1"
     },

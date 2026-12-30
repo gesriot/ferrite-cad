@@ -512,7 +512,7 @@ fn conflicting_constraints(
 fn stored_points(geometry: &SketchGeometry) -> Vec<SketchPointSelector> {
     use SketchPointSelector::{At, Center, End, Start};
     match geometry {
-        SketchGeometry::Point { .. } => vec![At],
+        SketchGeometry::Point { .. } | SketchGeometry::Text { .. } => vec![At],
         SketchGeometry::Line { .. } => vec![Start, End],
         // A circle's centre is a point of the sketch like any other, so it is
         // solved for like any other and `Fixed` pins it with no second
@@ -547,7 +547,10 @@ fn write_point(
             point.at = value;
             Ok(())
         }
-        (SketchPointSelector::At, SketchGeometry::Point { at }) => {
+        (
+            SketchPointSelector::At,
+            SketchGeometry::Point { at } | SketchGeometry::Text { at, .. },
+        ) => {
             *at = value;
             Ok(())
         }
@@ -1394,7 +1397,10 @@ fn stored_coordinate(geometry: &SketchGeometry, selector: SketchPointSelector) -
         (SketchPointSelector::SplinePoint(id), SketchGeometry::Spline { points, .. }) => {
             points.iter().find(|p| p.id == id).map(|p| p.at)
         }
-        (SketchPointSelector::At, SketchGeometry::Point { at }) => Some(*at),
+        (
+            SketchPointSelector::At,
+            SketchGeometry::Point { at } | SketchGeometry::Text { at, .. },
+        ) => Some(*at),
         (SketchPointSelector::Start, SketchGeometry::Line { start, .. }) => Some(*start),
         (SketchPointSelector::End, SketchGeometry::Line { end, .. }) => Some(*end),
         (

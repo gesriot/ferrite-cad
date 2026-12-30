@@ -78,6 +78,21 @@ pub fn inspect(document: &Document) -> Result<()> {
         );
         if let ObjectPayload::Sketch(s) = &object.payload {
             for curve in &s.curves {
+                if let ferritecad_document::SketchGeometry::Text { at, text } = &curve.geometry {
+                    let units = ferritecad_document::SketchUnits::from(meta);
+                    println!(
+                        "      text {} {:?} · {} · height {} · angle {} · anchor ({}, {}) · {:?} · spacing {}",
+                        curve.id,
+                        text.string(),
+                        text.font().name,
+                        units.length(text.height.value()),
+                        units.angle(text.angle.value()),
+                        units.length(at.x),
+                        units.length(at.y),
+                        text.align,
+                        units.length(text.spacing_mm)
+                    );
+                }
                 if let Some(p) = &curve.projection {
                     let m = p.entity.meaning;
                     println!(

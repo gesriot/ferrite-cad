@@ -81,3 +81,4 @@ fixtures/step/interoperability/*.stp binary
 # STEP face names include the digest of the exact source bytes. Give each
 # platform the same canonical inputs, including their original line endings.
 fixtures/step/canonical/*.step -text
+crates/ferritecad-document/fonts/Ubuntu-Light.ttf -text
