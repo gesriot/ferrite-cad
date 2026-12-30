@@ -644,3 +644,21 @@ fn command_keys_use_the_button_routes_and_help() {
     assert_eq!(ui.command_rect("Fillet…"), before);
     assert!(w.creates.sketch.fillets.adding());
 }
+
+#[test]
+fn command_keys_find_inspection_tools_from_the_model_tab() {
+    use crate::ribbon::keys;
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    keys::send(&ui.ctx, 's');
+    ui.settle(&mut w);
+    ui.frame(&mut w, vec![egui::Event::Text("measure".into())]);
+    ui.key(&mut w, egui::Key::Enter);
+    let words = text(&ui.settle(&mut w));
+    assert!(!keys::open(&ui.ctx));
+    assert!(
+        words.iter().any(|t| t.contains("second item to measure")),
+        "{words:?}"
+    );
+}

@@ -64,9 +64,18 @@ impl Stroke<'_> {
             Key::Named(winit::keyboard::NamedKey::Home) => self.logical.clone(),
             Key::Character(s) if s == "?" => return Some(Shortcut::Command('?')),
             _ => {
+                if mods.shift_key()
+                    && self.physical == PhysicalKey::Code(KeyCode::Slash)
+                    && !matches!(self.logical, Key::Character(s) if ascii(s).is_some())
+                {
+                    return Some(Shortcut::Command('?'));
+                }
                 let c = symbol(self.logical, self.physical)?;
-                if c == 'f' && mods.shift_key() {
-                    return Some(Shortcut::View(Requested::FrameSelection));
+                if mods.shift_key()
+                    && let Some(view) =
+                        requested(&Key::Character(format!("Shift+{c}").into()), false)
+                {
+                    return Some(Shortcut::View(view));
                 }
                 if !mods.shift_key()
                     && (c == 's'
@@ -131,23 +140,19 @@ fn position(physical: PhysicalKey) -> Option<char> {
         KeyCode::KeyD => 'd',
         KeyCode::KeyE => 'e',
         KeyCode::KeyF => 'f',
-
         KeyCode::KeyH => 'h',
         KeyCode::KeyI => 'i',
         KeyCode::KeyL => 'l',
         KeyCode::KeyM => 'm',
         KeyCode::KeyN => 'n',
-
         KeyCode::KeyO => 'o',
         KeyCode::KeyR => 'r',
         KeyCode::KeyS => 's',
         KeyCode::KeyT => 't',
-
         KeyCode::KeyU => 'u',
         KeyCode::KeyV => 'v',
         KeyCode::KeyW => 'w',
         KeyCode::KeyX => 'x',
-
         KeyCode::KeyY => 'y',
         KeyCode::KeyZ => 'z',
         KeyCode::Digit1 => '1',

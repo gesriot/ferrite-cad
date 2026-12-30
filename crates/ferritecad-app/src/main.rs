@@ -6131,7 +6131,7 @@ fn requested(key: &Key, claimed_by_ui: bool) -> Option<Requested> {
 /// `shortcut` is read from the same constant the panel prints, for the same
 /// reason the view keys are: a shortcut that drifts from its label is a
 /// shortcut nobody can trust. The interface has first refusal, just as it does
-/// for view keys: a focused text control that accepted an `F` did not also ask
+/// for view keys: a focused text control that accepted an `A` did not also ask
 /// to move the model camera. Case is ignored because a keyboard reports what
 /// was typed and the button prints one of the two.
 ///

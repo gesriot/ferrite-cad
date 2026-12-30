@@ -158,6 +158,10 @@ fn command_keys_obey_focus_modifiers_and_sketch_scope() {
         Some(Shortcut::View(Requested::FrameSelection))
     );
     assert_eq!(
+        view(&Key::Character(",".into()), Slash, Mods::SHIFT, false),
+        Some(Shortcut::Command('?'))
+    );
+    assert_eq!(
         view(&Key::Character("?".into()), Slash, Mods::SHIFT, false),
         Some(Shortcut::Command('?'))
     );

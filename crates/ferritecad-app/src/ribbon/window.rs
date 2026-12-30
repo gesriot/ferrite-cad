@@ -352,7 +352,7 @@ fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
     );
 }
 
-fn inspect(ui: &mut Ui, view: &View<'_>, chosen: &mut Chosen, section: bool) {
+fn inspections() -> &'static [Group<Command>] {
     use Icon::*;
     const GROUPS: &[Group<Command>] = &[
         Group(
@@ -385,6 +385,15 @@ fn inspect(ui: &mut Ui, view: &View<'_>, chosen: &mut Chosen, section: bool) {
             ],
         ),
     ];
+    GROUPS
+}
+
+fn inspected_body<'a>(
+    view: &View<'a>,
+) -> Option<(
+    &'a crate::sketch_facts::Source,
+    &'a ferritecad_eval::BodyMass,
+)> {
     let nav = view.sections.model.as_ref().map(|(_, n)| &**n);
     let source = view.scene.edit_source;
     let id = nav.and_then(|n| {
@@ -397,25 +406,47 @@ fn inspect(ui: &mut Ui, view: &View<'_>, chosen: &mut Chosen, section: bool) {
             n.selected.map(|key| key.0)
         }
     });
-    let body = source
+    source
         .zip(id)
-        .and_then(|(s, id)| s.mass.bodies.iter().find(|b| b.body == id).map(|b| (s, b)));
+        .and_then(|(s, id)| s.mass.bodies.iter().find(|b| b.body == id).map(|b| (s, b)))
+}
+
+fn inspection_reason(icon: Icon, view: &View<'_>) -> Option<&'static str> {
+    let nav = view.sections.model.as_ref().map(|(_, n)| &**n);
+    match icon {
+        _ if view.scene.document.is_none() => Some("Open a document first."),
+        Icon::Mass if inspected_body(view).is_none() => {
+            Some("Select a body in the model tree or its geometry.")
+        }
+        Icon::Size
+            if inspected_body(view).is_none()
+                || nav.is_none_or(|n| n.picture || n.dimension.is_some()) =>
+        {
+            Some("Select a body in the model tree.")
+        }
+        _ => None,
+    }
+}
+
+fn inspect(
+    ui: &mut Ui,
+    view: &View<'_>,
+    chosen: &mut Chosen,
+    section: bool,
+    requested: Option<Icon>,
+) {
+    use Icon::*;
+    let nav = view.sections.model.as_ref().map(|(_, n)| &**n);
+    let body = inspected_body(view);
     let name = body.map(|(s, b)| format!("Body {}", s.object_name(b.body)));
     let readout = nav.and_then(|n| n.readout.as_deref());
     strip(
         ui,
-        GROUPS,
+        inspections(),
         |c| c,
         |ui, c, tile| {
-            let reason = match c.icon {
-                Mass if body.is_none() => Some("Select a body in the model tree or its geometry."),
-                Size if body.is_none()
-                    || nav.is_none_or(|n| n.picture || n.dimension.is_some()) =>
-                {
-                    Some("Select a body in the model tree.")
-                }
-                _ => None,
-            };
+            let reason = inspection_reason(c.icon, view);
+            let activate = requested == Some(c.icon) && reason.is_none();
             let r = c.button(
                 ui,
                 tile,
@@ -424,13 +455,17 @@ fn inspect(ui: &mut Ui, view: &View<'_>, chosen: &mut Chosen, section: bool) {
                 name.as_deref(),
             );
             if c.icon == Section {
-                chosen.section = r.clicked();
+                chosen.section = activate || r.clicked();
                 return;
             }
             if !r.enabled() {
                 return;
             }
-            egui::Popup::menu(&r).width(260.).show(|ui| {
+            let mut menu = egui::Popup::menu(&r).width(260.);
+            if activate {
+                menu = menu.open_memory(egui::SetOpenCommand::Bool(true));
+            }
+            menu.show(|ui| {
                 ui.strong(c.name);
                 if c.icon != Measure && let Some(name) = &name {
                     ui.label(name);
@@ -540,6 +575,7 @@ pub(crate) fn top<'a>(
         );
     }
     let mut requested = None;
+    let mut inspection = None;
     if !editing {
         let context = bar::Context::new(
             &view.scene,
@@ -556,19 +592,28 @@ pub(crate) fn top<'a>(
                 Model(bar::Tool),
                 File(Action),
                 View(Command),
+                Inspect(Icon),
             }
             let model = bar::tools().map(|t| (Target::Model(t), t.command(), context.reason(t)));
             let file = files(a)
                 .into_iter()
                 .map(|a| (Target::File(a), a.command, a.denied.map(str::to_owned)));
+            let inspect = inspections().iter().flat_map(|g| g.1).copied().map(|c| {
+                (
+                    Target::Inspect(c.icon),
+                    c,
+                    inspection_reason(c.icon, view).map(str::to_owned),
+                )
+            });
             let view = views()
                 .iter()
                 .flat_map(|g| g.1)
                 .copied()
                 .map(|c| (Target::View(c), c, view_reason(c, a).map(str::to_owned)));
-            match keys::search(ui, model.chain(file).chain(view)) {
+            match keys::search(ui, model.chain(file).chain(view).chain(inspect)) {
                 Some(Target::Model(tool)) => requested = context.launch(ui, tool),
                 Some(Target::File(action)) => (action.apply)(&mut chosen.window),
+                Some(Target::Inspect(icon)) => inspection = Some(icon),
                 Some(Target::View(command)) => apply_view(command, chosen),
                 None => {}
             }
@@ -586,6 +631,9 @@ pub(crate) fn top<'a>(
         .active()
         .then_some(view.sections.forms_scope);
     let active = state.active(editing);
+    if inspection.is_some() {
+        *active = Tab::Inspect;
+    }
     if editing.is_some() && (keys::searching(ui.ctx()) || keys::letter_pending(ui.ctx())) {
         *active = Tab::Sketch;
     }
@@ -641,7 +689,7 @@ pub(crate) fn top<'a>(
             .or(requested);
         }
         Tab::View => view_commands(ui, a, chosen),
-        Tab::Inspect => inspect(ui, view, chosen, section),
+        Tab::Inspect => inspect(ui, view, chosen, section, inspection),
     }
     requested
 }
