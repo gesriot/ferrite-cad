@@ -617,7 +617,10 @@ plates with many holes, but a partial Revolve produced an open mesh on
 macOS and a face with no triangles on Windows. On macOS the gap was
 already present in the triangulation returned by OCCT. Delabella also
 chose different diagonals on rectangular faces across platforms. We
-therefore use Watson on every face.
+therefore use Watson on every face for model tessellation. For the
+private mesh of a document drawing, [ADR 0057](decisions/0057-drawing-dimensions.md)
+allows the Delabella algorithm already in TKMesh on heavily perforated
+planes, with a boundary check and a Watson retry.
 
 Three things about `BRepMesh_IncrementalMesh` that the adapter depends on,
 measured on 7.9.3.

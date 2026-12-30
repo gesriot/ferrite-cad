@@ -11,6 +11,7 @@ use ferritecad_document::{
 use ferritecad_kernel::{GeometryKernel, OperationContext};
 use ferritecad_types::{CadError, ObjectId, Result, Unit, display_value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 mod detail;
 pub(super) mod layout;
@@ -244,12 +245,13 @@ impl Page {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Sheet {
     pub plan: DrawingSheet,
-    pub drawing: Drawing,
-    pub picks: BTreeMap<(View, DrawingTarget), Pick>,
-    model: Model,
+    pub drawing: Arc<Drawing>,
+    pub picks: Arc<BTreeMap<(View, DrawingTarget), Pick>>,
+    model: Arc<Model>,
+    source: ferritecad_types::ContentHash,
     length: Unit,
     angle: Unit,
     date: String,
@@ -286,6 +288,49 @@ impl Sheet {
         open: impl FnOnce() -> Result<K>,
         context: &OperationContext,
     ) -> Result<Self> {
+        Self::compose_with(
+            doc,
+            new,
+            saved,
+            defaults,
+            context,
+            |options, model, plan| {
+                project_document(doc, options, open, context, Some((model, plan)))
+            },
+        )
+    }
+
+    /// Use the matching accepted revision on its owning kernel thread.
+    pub fn compose_live(
+        doc: &Document,
+        new: &Options,
+        saved: Option<DrawingSheet>,
+        defaults: SheetLayout,
+        built: &ferritecad_eval::RebuildResult,
+        kernel: &mut dyn GeometryKernel,
+        context: &OperationContext,
+    ) -> Result<Self> {
+        Self::compose_with(
+            doc,
+            new,
+            saved,
+            defaults,
+            context,
+            |options, model, plan| {
+                super::project_built(doc, options, built, kernel, context, Some((model, plan)))
+            },
+        )
+    }
+
+    fn compose_with(
+        doc: &Document,
+        new: &Options,
+        saved: Option<DrawingSheet>,
+        defaults: SheetLayout,
+        context: &OperationContext,
+        project: impl FnOnce(&Options, &mut Model, &DrawingSheet) -> Result<Drawing>,
+    ) -> Result<Self> {
+        context.check_cancelled()?;
         if saved.as_ref().is_some_and(|s| s.views.is_empty()) {
             return Err(CadError::input("Add a view first."));
         }
@@ -307,27 +352,24 @@ impl Sheet {
             mass: Some(0.),
             ..Default::default()
         };
-        let mut drawing = project_document(doc, &options, open, context, Some(&mut model))?;
-        if !drawing.omissions.is_empty() {
-            return Err(CadError::input(
-                "Repair omitted STEP parts before dimensioning.",
-            ));
+        if options.views.is_empty() || !options.scale.is_finite() || options.scale <= 0. {
+            return Err(CadError::input("Choose a view and a positive scale."));
         }
-
+        let fresh = saved.is_none();
         let mut plan = saved.unwrap_or_else(|| DrawingSheet {
             id: ObjectId::new(),
-            title: model.names.join(" + ").chars().take(120).collect(),
-            size: drawing.size,
-            bodies: options.bodies,
+            title: String::new(),
+            size: options.paper.size(),
+            bodies: options.bodies.clone(),
             hidden: options.hidden,
             smooth: options.smooth,
-            views: drawing
+            views: options
                 .views
                 .iter()
-                .map(|v| SheetView {
-                    view: v.view,
-                    scale: drawing.scale,
-                    center: [v.center[0], v.center[1] - 9.],
+                .map(|&view| SheetView {
+                    view,
+                    scale: options.scale,
+                    center: [0.; 2],
                 })
                 .collect(),
             dimensions: vec![],
@@ -336,6 +378,18 @@ impl Sheet {
             notes: vec![],
             conditions: String::new(),
         });
+        let mut drawing = project(&options, &mut model, &plan)?;
+        if !drawing.omissions.is_empty() {
+            return Err(CadError::input(
+                "Repair omitted STEP parts before dimensioning.",
+            ));
+        }
+        if fresh {
+            plan.title = model.names.join(" + ").chars().take(120).collect();
+            for (entry, view) in plan.views.iter_mut().zip(&drawing.views) {
+                entry.center = [view.center[0], view.center[1] - 9.];
+            }
+        }
         layout::arrange(&mut plan, &drawing, &model)?;
         plan.validate()?;
         drawing.size = plan.size;
@@ -369,16 +423,18 @@ impl Sheet {
                 )
             };
             for (&target, s) in &model.members {
+                context.check_cancelled()?;
                 if let Some(pick) = s.pick(target, v.view, place, location.scale) {
                     picks.insert((v.view, target), pick);
                 }
             }
         }
         let mut sheet = Self {
-            drawing,
+            drawing: Arc::new(drawing),
             plan,
-            model,
-            picks,
+            model: Arc::new(model),
+            source: doc.model_without_drawing()?,
+            picks: Arc::new(picks),
             bounds,
             length: doc.meta().display_length_unit,
             angle: doc.meta().display_angle_unit,
@@ -393,7 +449,32 @@ impl Sheet {
             ));
         }
         sheet.reflow()?;
+        context.check_cancelled()?;
+        context.progress().report(1.);
         Ok(sheet)
+    }
+
+    /// Reuse the measured supports, picks and placed strokes only for
+    /// annotation changes. Recheck the snapshot even across undo and redo.
+    pub fn reannotate(&self, doc: &Document, plan: &DrawingSheet) -> Result<Option<Self>> {
+        let old = &self.plan;
+        if old.views != plan.views
+            || old.section != plan.section
+            || old.size != plan.size
+            || old.layout != plan.layout
+            || old.bodies != plan.bodies
+            || old.hidden != plan.hidden
+            || old.smooth != plan.smooth
+            || self.source != doc.model_without_drawing()?
+        {
+            return Ok(None);
+        }
+        plan.validate()?;
+        let mut next = self.clone();
+        next.plan = plan.clone();
+        next.date = ferritecad_document::local_date(&doc.meta().modified_at).unwrap_or_default();
+        next.reflow()?;
+        Ok(Some(next))
     }
 
     pub fn on_section(&self, at: P) -> bool {

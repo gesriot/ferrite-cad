@@ -88,7 +88,7 @@ fn project_document<K: GeometryKernel>(
     options: &Options,
     open_kernel: impl FnOnce() -> Result<K>,
     context: &OperationContext,
-    mut model: Option<&mut supports::Model>,
+    sheet: Option<(&mut supports::Model, &ferritecad_document::DrawingSheet)>,
 ) -> Result<Drawing> {
     context.check_cancelled()?;
     if options.views.is_empty() || !options.scale.is_finite() || options.scale <= 0. {
@@ -100,6 +100,20 @@ fn project_document<K: GeometryKernel>(
         .clone()
         .with_progress(ProgressSink::new(move |f| progress.report(0.25 * f)));
     let built = ferritecad_eval::rebuild_cold(doc, &mut kernel, &building)?;
+    let result = project_built(doc, options, &built, &mut kernel, context, sheet);
+    built.release_all(&mut kernel);
+    result
+}
+
+fn project_built(
+    doc: &Document,
+    options: &Options,
+    built: &ferritecad_eval::RebuildResult,
+    kernel: &mut dyn GeometryKernel,
+    context: &OperationContext,
+    sheet: Option<(&mut supports::Model, &ferritecad_document::DrawingSheet)>,
+) -> Result<Drawing> {
+    let (mut model, plan) = sheet.unzip();
     let mut extra = Vec::new();
     let result = (|| {
         let objects = doc.objects()?;
@@ -135,7 +149,7 @@ fn project_document<K: GeometryKernel>(
                     }
                     if let Some(shape) = built.shape(object.id) {
                         if let Some(model) = model.as_deref_mut() {
-                            model.collect(object, &objects, &built, &mut kernel, context)?;
+                            model.collect(object, &objects, built, kernel, context)?;
                         }
                         let mut at = body.shown_feature();
                         let mut placement = ferritecad_types::Transform::IDENTITY;
@@ -188,10 +202,7 @@ fn project_document<K: GeometryKernel>(
                     let stored = doc
                         .step_import(object.id)?
                         .ok_or_else(|| CadError::input("missing STEP source"))?;
-                    let parts = stored
-                        .imported
-                        .scene
-                        .read_parts(&mut kernel, &stored.source)?;
+                    let parts = stored.imported.scene.read_parts(kernel, &stored.source)?;
                     extra.extend(parts.values().copied());
                     let world = ferritecad_scene::world_placements(scene)?;
                     let parents: BTreeSet<_> =
@@ -228,8 +239,34 @@ fn project_document<K: GeometryKernel>(
             ));
         }
         let views = options.views.iter().copied().collect::<Vec<_>>();
+        if let Some(model) = model.as_deref_mut()
+            && let Some(cut) = model.cut
+        {
+            let axis = cut
+                .axis()
+                .ok_or_else(|| CadError::input("Cut an orthographic view."))?;
+            for part in &shapes {
+                model
+                    .profiles
+                    .push(kernel.drawing_section(part, axis, cut.offset, context)?);
+            }
+            if model.profiles.iter().all(|p| p.segments.is_empty()) {
+                return Err(CadError::input(
+                    "The section misses all material. Move the cutting plane.",
+                ));
+            }
+        }
+        let progress = context.progress().clone();
+        let projecting = context.clone().with_progress(ProgressSink::new(move |f| {
+            progress.report(0.3 + 0.5 * f);
+        }));
         context.progress().report(0.3);
-        let mut lines = kernel.drawing(&shapes, &views, options.scale, context)?;
+        let mut lines = if let (Some(plan), Some(model)) = (plan, &model) {
+            let scale = dimensions::layout::mesh_scale(plan, model, &shapes, kernel, context)?;
+            kernel.sheet_drawing(&shapes, &views, scale, &projecting)?
+        } else {
+            kernel.drawing(&shapes, &views, options.scale, &projecting)?
+        };
         context.check_cancelled()?;
         if lines.views.len() != views.len() {
             return Err(CadError::kernel("drawing is missing a view"));
@@ -249,23 +286,6 @@ fn project_document<K: GeometryKernel>(
                 thread_lines(view, spec, wall, segments);
             }
         }
-        if let Some(model) = model.as_deref_mut()
-            && let Some(cut) = model.cut
-        {
-            let axis = cut
-                .axis()
-                .ok_or_else(|| CadError::input("Cut an orthographic view."))?;
-            for part in &shapes {
-                model
-                    .profiles
-                    .push(kernel.drawing_section(part, axis, cut.offset, context)?);
-            }
-            if model.profiles.iter().all(|p| p.segments.is_empty()) {
-                return Err(CadError::input(
-                    "The section misses all material. Move the cutting plane.",
-                ));
-            }
-        }
         let mut drawing = Drawing::layout(
             options,
             views.into_iter().zip(lines.views).collect(),
@@ -273,12 +293,12 @@ fn project_document<K: GeometryKernel>(
             context,
         )?;
         drawing.omissions = omissions.into_iter().collect();
+        context.progress().report(0.95);
         Ok(drawing)
     })();
     for shape in extra.into_iter().rev() {
         kernel.release(shape);
     }
-    built.release_all(&mut kernel);
     result
 }
 
