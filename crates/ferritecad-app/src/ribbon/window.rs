@@ -551,6 +551,9 @@ pub(crate) fn top<'a>(
 }
 
 #[cfg(test)]
+mod document_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::sketch_mode::tests::widgets::{clicks, rect};

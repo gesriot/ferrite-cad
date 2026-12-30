@@ -30,8 +30,7 @@ pub use panels::{
     REDO_DOCUMENT, REPLACE_EXISTING, ReplaceChoice, RowVisibility, Rows, SAMPLE_PLATE, SAVE,
     SAVE_AS, SHORTCUT_PRIMARY, SHOW_ALL_KEY, Selected, SolvedSketch, TopologyName, UNDO_DOCUMENT,
     VIEWS, VertexName, activity_lines, create_panel, definitions_panel, export_panel,
-    new_document_form, replace_confirmation, selection_inspector, sketch_solves_panel, toolbar,
-    toolbar_actions,
+    new_document_form, replace_confirmation, selection_inspector, sketch_solves_panel,
 };
 
 mod checkpoint;
@@ -61,7 +60,7 @@ mod stl;
 pub use stl::{PublishedStl, StlBodyRow, StlChoice, StlExportForm, stl_export_form};
 
 mod tabs;
-pub use tabs::{CLOSE_TAB, TabBlock, TabChoice, TabLabel, TabStrip, tab_strip, tab_title};
+pub use tabs::{CLOSE_TAB, TabBlock, TabChoice, TabLabel, TabStrip, tab_title};
 
 mod close_form;
 pub use close_form::{
