@@ -12,23 +12,14 @@ use ferritecad_document::{
 use ferritecad_types::StableEntityId as Id;
 use std::f64::consts::{PI, TAU};
 
-pub(super) fn sides(first: Point2, opposite: Point2) -> [G; 4] {
-    let corners = [
-        first,
-        Point2 {
-            x: opposite.x,
-            y: first.y,
-        },
-        opposite,
-        Point2 {
-            x: first.x,
-            y: opposite.y,
-        },
-    ];
-    std::array::from_fn(|i| G::Line {
-        start: corners[i],
-        end: corners[(i + 1) % 4],
-    })
+use ferritecad_document::SketchRectangle;
+
+pub(super) fn rectangle(tool: Tool, first: Point2, opposite: Point2) -> SketchRectangle {
+    if tool == Tool::CenterRectangle {
+        SketchRectangle::centered(first, opposite)
+    } else {
+        SketchRectangle::corners(first, opposite)
+    }
 }
 
 pub(super) fn constraint(rule: Rule) -> SketchConstraint {
@@ -43,7 +34,13 @@ impl Draft {
         Some(match (self.tool, &self.pending) {
             (Tool::Trim, _) => "Pick the portion to remove.",
             (Tool::Extend, _) => "Pick the end to extend.",
-            (Tool::Rectangle, None) => "Pick the first corner.",
+            (Tool::Rectangle | Tool::ThreePointRectangle, None) => "Pick the first corner.",
+            (Tool::CenterRectangle, None) => "Pick the center.",
+            (Tool::CenterRectangle, _) => "Pick a corner or enter the full width and height.",
+            (Tool::ThreePointRectangle, Some(Pending::Rectangle(_))) => {
+                "Pick the end of the first side."
+            }
+            (Tool::ThreePointRectangle, _) => "Pick the opposite side or enter both sizes.",
             (Tool::ThreePointArc, None) => "Pick the start of the arc.",
             (Tool::CenterArc, None) => "Pick the center.",
             (Tool::ThreePointArc, Some(Pending::Arc { second: None, .. })) => {
@@ -70,7 +67,7 @@ impl Draft {
         let mut pinned = false;
         if self.pin_first && self.state.curves.is_empty() && ferritecad_eval::solver_available() {
             let first = match self.tool {
-                Tool::Slot | Tool::Polygon => next.curves.last(),
+                Tool::Slot | Tool::Polygon | Tool::CenterRectangle => next.curves.last(),
                 _ => next.curves.first(),
             };
             let handle = first.and_then(|c| {
@@ -95,53 +92,41 @@ impl Draft {
         self.accept(next, solve || pinned)
     }
 
-    pub(super) fn rectangle(
-        &mut self,
-        first: Point2,
-        opposite: Point2,
-        sizes: Option<[Expression; 2]>,
-    ) {
-        if first.x == opposite.x
-            || first.y == opposite.y
-            || !opposite.x.is_finite()
-            || !opposite.y.is_finite()
-        {
-            self.message = "Choose a rectangle with nonzero width and height.".into();
-            return;
-        }
-        let ids: [Id; 4] = std::array::from_fn(|_| Id::new());
-        let mut next = self.state.clone();
-        for (id, geometry) in ids.into_iter().zip(sides(first, opposite)) {
-            next.curves.push(SketchCurve {
-                projection: None,
-                id,
-                geometry,
-                construction: self.construction,
-            });
-        }
-        let solve = ferritecad_eval::solver_available();
-        if solve {
-            for (i, id) in ids.into_iter().enumerate() {
-                let (a, b) = (P::new(id, Start), P::new(id, End));
-                next.constraints.push(constraint(Rule::Coincident {
-                    a: b,
-                    b: P::new(ids[(i + 1) % 4], Start),
-                }));
-                next.constraints.push(constraint(if i % 2 == 0 {
-                    Rule::Horizontal { a, b }
-                } else {
-                    Rule::Vertical { a, b }
-                }));
+    pub(super) fn rectangle_click(&mut self, point: Point2) {
+        match self.pending {
+            Some(Pending::Rectangle(first)) if self.tool == Tool::ThreePointRectangle => {
+                if (point.x - first.x).hypot(point.y - first.y) <= 1e-9 {
+                    self.message = "Pick two different corners for the first side.".into();
+                    return;
+                }
+                self.clear_message();
+                self.pending = Some(Pending::RectangleEdge { first, end: point });
             }
-            if let Some(sizes) = sizes {
-                for (id, length) in ids.into_iter().zip(sizes) {
-                    next.constraints.push(constraint(Rule::Distance {
-                        a: P::new(id, Start),
-                        b: P::new(id, End),
-                        distance: length,
-                    }));
+            Some(Pending::Rectangle(first)) => {
+                self.rectangle(rectangle(self.tool, first, point), None)
+            }
+            Some(Pending::RectangleEdge { first, end }) => {
+                if let Ok(shape) = SketchRectangle::three_points(first, end, point) {
+                    self.rectangle(shape, None);
                 }
             }
+            _ => self.pending = Some(Pending::Rectangle(point)),
+        }
+    }
+
+    pub(super) fn rectangle(&mut self, shape: SketchRectangle, sizes: Option<[Expression; 2]>) {
+        let Ok(profile) = shape.profile(sizes) else {
+            self.message = "Choose a rectangle with nonzero width and height.".into();
+            return;
+        };
+        let mut next = self.state.clone();
+        let solve = ferritecad_eval::solver_available();
+        for mut curve in profile.curves {
+            curve.construction |= self.construction;
+            next.curves.push(curve);
+        }
+        if solve {
+            next.constraints.extend(profile.constraints);
         }
         next.selected.clear();
         self.placed(next, solve);

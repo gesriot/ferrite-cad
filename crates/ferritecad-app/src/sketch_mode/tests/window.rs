@@ -203,7 +203,6 @@ fn each_draft_command_has_its_own_hit_area_at_both_scales() {
                 "Rectangle",
                 "Circle",
                 "3-point arc",
-                "Center arc",
                 "Spline",
                 "Slot",
                 "Polygon",

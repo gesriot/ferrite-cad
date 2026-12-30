@@ -46,7 +46,7 @@ mod sketch_labels;
 mod sketch_pattern;
 mod sketch_profile;
 pub use sketch_pattern::{ExpandedSketch, PatternCopies, SketchPattern};
-pub use sketch_profile::SketchProfile;
+pub use sketch_profile::{SketchProfile, SketchRectangle};
 mod sketch_units;
 pub use expression_edit::{EditChange, ExpressionSlot, ExpressionSlotValue, FeatureAddition};
 mod height_edit;

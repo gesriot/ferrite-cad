@@ -251,3 +251,149 @@ fn first_size_box_from_start_page_with_eight_clicks() {
     extrude(&mut w, &mut ui, "20");
     volume(&w, 24000.);
 }
+
+#[test]
+fn centered_rectangle_keeps_the_picked_center_and_full_dimensions() {
+    for typed in [false, true] {
+        let mut d = empty();
+        d.tool = Tool::CenterRectangle;
+        let center = point(3., -4.);
+        d.click(center);
+        if typed {
+            d.enter_sizes(&["2 in".into(), "20".into()], point(-9., 4.));
+        } else {
+            d.click(point(-22.4, 6.));
+        }
+        assert_eq!(d.undo.len(), 1, "{}", d.message);
+        let expected = [
+            point(28.4, -14.),
+            point(-22.4, -14.),
+            point(-22.4, 6.),
+            point(28.4, 6.),
+        ];
+        check_corners(&d, expected);
+        assert!(d.state.curves[4].construction);
+        assert_eq!(d.state.curves[4].geometry, G::Point { at: center });
+        if ferritecad_eval::solver_available() {
+            assert!(
+                d.state
+                    .constraints
+                    .iter()
+                    .any(|c| matches!(c.rule, R::Midpoint { .. }))
+            );
+            assert_eq!(
+                d.state
+                    .constraints
+                    .iter()
+                    .filter_map(draft::dimension)
+                    .count(),
+                if typed { 2 } else { 0 }
+            );
+        }
+        d.history(true);
+        assert_eq!(d.state, draft::State::default());
+        d.history(false);
+        check_corners(&d, expected);
+    }
+}
+
+fn check_corners(d: &Draft, expected: [Point2; 4]) {
+    for (i, p) in expected.iter().enumerate() {
+        let G::Line { start, end } = d.state.curves[i].geometry else {
+            panic!("expected a line")
+        };
+        for (a, b) in [(start, *p), (end, expected[(i + 1) % 4])] {
+            assert!(
+                (a.x - b.x).hypot(a.y - b.y) < 1e-7,
+                "corner {i}: {a:?} vs {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn three_point_rectangle_projects_the_height_on_either_side_and_refuses_a_line() {
+    for sign in [-1., 1.] {
+        let mut d = empty();
+        d.tool = Tool::ThreePointRectangle;
+        let a = point(1., 2.);
+        let b = point(4., 6.);
+        d.click(a);
+        d.click(a);
+        assert!(!d.message.is_empty() && d.undo.is_empty());
+        d.click(b);
+        d.click(point(7., 10.));
+        assert!(d.undo.is_empty() && !d.message.is_empty());
+        d.click(point(7. - 8. * sign, 10. + 6. * sign));
+        assert_eq!(d.undo.len(), 1, "{}", d.message);
+        check_corners(
+            &d,
+            [
+                a,
+                b,
+                point(4. - 8. * sign, 6. + 6. * sign),
+                point(1. - 8. * sign, 2. + 6. * sign),
+            ],
+        );
+        if ferritecad_eval::solver_available() {
+            assert_eq!(
+                d.state
+                    .constraints
+                    .iter()
+                    .filter(|c| matches!(c.rule, R::Perpendicular { .. }))
+                    .count(),
+                3
+            );
+        }
+        d.click(a);
+        d.click(b);
+        d.escape();
+        assert_eq!(d.undo.len(), 1);
+        assert!(d.pending.is_none());
+    }
+}
+
+#[test]
+fn rectangle_methods_accept_typed_sizes_finish_and_extrude() {
+    if !native() {
+        return;
+    }
+    for (tool, name) in [
+        (Tool::CenterRectangle, "Center rectangle"),
+        (Tool::ThreePointRectangle, "3-point rectangle"),
+    ] {
+        let dir = tempfile::tempdir().expect("folder");
+        let (mut w, mut ui) = new_sketch(&dir);
+        ui.press(&mut w, name, false);
+        assert_eq!(draft(&w).tool, tool);
+        click(&mut w, point(0., 0.), false);
+        if tool == Tool::ThreePointRectangle {
+            click(&mut w, point(12., 16.), false);
+        }
+        entry(&mut w, &mut ui, &["25", "10"]);
+        let d = draft(&w);
+        assert_eq!(d.undo.len(), 1, "{tool:?} {}", d.message);
+        if ferritecad_eval::solver_available() {
+            let dims: Vec<_> = d
+                .state
+                .constraints
+                .iter()
+                .filter_map(draft::dimension)
+                .map(|(_, e)| e.value())
+                .collect();
+            assert_eq!(dims, [25., 10.]);
+            assert_eq!(
+                d.state.report.as_ref().expect("solve").degrees_of_freedom(),
+                if tool == Tool::ThreePointRectangle {
+                    1
+                } else {
+                    0
+                }
+            );
+        }
+        let request = finish(&mut w, &mut ui);
+        parity(&mut w, request);
+        extrude(&mut w, &mut ui, "8");
+        volume(&w, 2000.);
+    }
+}

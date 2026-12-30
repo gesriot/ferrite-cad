@@ -179,6 +179,18 @@ impl Ui {
     }
 
     pub(crate) fn press(&mut self, w: &mut Window, label: &str, last: bool) -> commands::Chosen {
+        if w.creates.sketch.viewport.active() {
+            let group = match label {
+                "Center arc" => Some("3-point arc"),
+                "Center rectangle" | "3-point rectangle" => Some("Rectangle"),
+                _ => None,
+            };
+            if let Some(group) = group {
+                self.settle(w);
+                let arrow = self.command_rect(group).right_top() + egui::vec2(-5., 6.);
+                self.frame(w, clicks(arrow));
+            }
+        }
         let output = self.settle(w);
         let sketch = w.creates.sketch.viewport.active();
         let has_text = text(&output).iter().any(|s| s == label);
