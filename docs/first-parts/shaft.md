@@ -12,19 +12,20 @@ Hover over an icon to see its caption. In a narrow window, open the
 group menu if a command is hidden.
 For each **Set** step, click the number once and type its replacement.
 Click again to move the caret within a value. Tab selects the next field.
+For **Type**, the number is already selected. Enter applies the form.
 
 ## Turn the blank into a screw
 
 1. Click **New** on the left. **Empty document** is selected.
 2. Click **Create document**. The tab shows an unsaved document and the base planes appear.
 3. Choose **Cylinder…** in Shapes. The radius is 10 mm and the height is 20 mm.
-4. Click **Apply**. A cylinder stands on XY with its axis through the origin.
+4. Press **Enter** to apply. A cylinder stands on XY with its axis through the origin.
 5. Pick the **cylindrical wall** halfway up the shaft. Its curved face lights up.
 6. Choose **Thread…** in Faces. The panel shows **Shaft**, **M20**, **× 2.5 mm** and **Modeled**.
 7. Click **Length**. A field appears with the full length of 20 mm.
 8. Set **Length (mm)** from `20` to `10`. Four pitches now fit in the requested length.
 9. Click **Other end**. A check mark moves the start of the thread to the bottom.
-10. Click **Apply**. Four helical turns appear below a smooth band.
+10. Press **Enter** to apply. Four helical turns appear below a smooth band.
 
 ![The lower half of the cylinder after threading](../images/shaft-thread.png)
 
@@ -39,14 +40,14 @@ width until you type a coordinate or click on the plane.
 14. Set **Length (mm)** from `40` to `12`. The box spans 6 mm either side of centre along X.
 15. Set **Width (mm)** from `30` to `4`. The corner now reads X −6 and Y −2.
 16. Set **Height (mm)** from `20` to `3`. The cut stops above the thread.
-17. Click **Apply**. A rectangular recess appears in the top.
+17. Press **Enter** to apply. A rectangular recess appears in the top.
 
 ## Deepen the slot
 
 18. Select **Extrude #2 · Cut** in the tree. The row above Box profile lights up.
 19. Press **Enter**. The extrusion panel shows **Into part**.
-20. Set **Distance (mm)** from `3` to `4`. The field shows the new depth.
-21. Click **Apply**. The bottom of the slot moves down 1 mm and all four turns remain.
+20. Type `4` over the selected distance. The field shows the new depth.
+21. Press **Enter** to apply. The bottom of the slot moves down 1 mm and all four turns remain.
 
 ![The drive slot above the smooth band and modeled thread](../images/shaft.png)
 

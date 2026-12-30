@@ -227,8 +227,11 @@ Check the count and choose the target in the form if several bodies qualify.
 Operation forms open in **Actions** beside the model. Scroll the fields to see
 more options. The preview controls, message and buttons stay below the fields.
 An amber outline marks the active text field. Use Tab to move between fields.
-Press Enter or click the model to leave a number before using a view key.
-With focus out of the fields, press Enter to apply a valid change. Press Escape
+When a dimension opens selected, type to replace it. Press Enter once to
+apply a valid change, including from the number field. Finish the digits
+after a decimal separator first. To keep editing, click the model before
+using a view key. A digit typed into a focused field changes its value.
+Press Escape
 to cancel after closing any open menu. A draft stays with its tab when you
 switch documents. **Parameters…** opens a separate table.
 
@@ -340,8 +343,19 @@ shortcuts** or press **?** for the list.
 
 | Context | Keys |
 | --- | --- |
-| Model | E Extrude, R Revolve, F Fillet, H Hole, M Move, C Chamfer, Q Move faces |
-| Sketch | L Line, R Rectangle, C Circle, A 3-point arc, D Distance, T Trim, O Offset, X Construction |
+| Model | K New sketch, E Extrude, R Revolve, F Fillet, H Hole, W Shell, M Move, C Chamfer, Q Move faces, X Section |
+| Sketch | P Point, L Line, R Rectangle, G Center rectangle, C Circle, A 3-point arc, D Distance, T Trim, O Offset, X Construction |
+
+While drawing a new sketch, press **E** to finish and open Extrude or **H**
+to finish and open Hole. Use a closed profile for Extrude and points on a
+body for Hole. **Finish** alone still returns to the previous tab. Check
+the form and press Enter to apply the feature. Escape leaves the finished
+sketch in place. Undo removes the applied feature first.
+
+With the model idle, **Space** repeats the last Model command in this
+document tab using the current selection. Pick the next input first or
+follow the prompt. With no selection, a single body's size and volume
+appear beside the model without a tree click.
 
 Select the same geometry you would use with the corresponding button.
 While sketching, A and O operate on the sketch. Shift+A and Shift+O

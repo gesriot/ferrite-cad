@@ -1627,6 +1627,8 @@ fn present<P>(
         forms.accept_picture(
             scene.edit_source.as_ref(),
             tabs.model_navigation(sessions.tab()),
+            document,
+            &scene.sketches,
         );
     }
     Ok(())

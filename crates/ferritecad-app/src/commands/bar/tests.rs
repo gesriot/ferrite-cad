@@ -847,7 +847,7 @@ fn selected_sketch_explains_missing_centres_before_another_click() {
     context.row = Some((id, None, None));
     for tool in [Hole, Boss] {
         let mut editor = Editor::default();
-        Press(context.resolve(tool))
+        Press(context.resolve(tool), tool)
             .open(&shown, &mut editor)
             .expect("chooser");
         let ctx = egui::Context::default();

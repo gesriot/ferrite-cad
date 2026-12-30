@@ -618,6 +618,10 @@ fn editors(
         } else {
             sections.document_outcome
         };
+        if let Some(tool) = sections.sketch.opened_command.take() {
+            crate::ribbon::keys::remember(ui.ctx(), forms_scope, tool);
+        }
+        crate::operation::focus_first(ui, std::mem::take(&mut sections.sketch.focus_number));
         if let Some(source) = scene.edit_source
             && let Some((tab, navigation)) = &mut sections.model
         {

@@ -20,6 +20,8 @@ mod rename;
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
     rename: Option<rename::Form>,
+    pub(crate) focus_number: bool,
+    pub(crate) opened_command: Option<crate::commands::bar::Tool>,
     pub(crate) region: Option<(ferritecad_types::ObjectId, ferritecad_types::StableEntityId)>,
     pub(crate) target: Option<crate::commands::bar::Target>,
     pub(crate) handles: crate::size_handles::Handles,
@@ -158,7 +160,10 @@ impl Editor {
         &mut self,
         source: Option<&ExtrudeEditSource>,
         navigation: &mut ferritecad_ui::ModelNavigation,
+        document: &Path,
+        drawings: &accepted::Accepted,
     ) {
+        let follow = self.viewport.follow();
         self.region = None;
         if let Some(source) = source {
             self.viewport.select_created(source, navigation);
@@ -169,6 +174,30 @@ impl Editor {
         self.parameters.document_arrived(source);
         self.other = Default::default();
         self.finish_session_change();
+        // Follow the submitted identity, never the first or selected sketch.
+        // A failed solve, unrelated publication or stale drawing cannot resume it.
+        if let Some((id, tool)) = follow
+            && let Some(source) = source
+            && source.built_sketches.contains(&id)
+            && drawings.matches_version(source.version)
+            && let Some(object) = source.objects.iter().find(|o| o.id == id)
+        {
+            use crate::commands::bar::Tool;
+            self.focus_number = match tool {
+                Tool::Extrude => self.sweeps.begin_with(
+                    document,
+                    source,
+                    drawings,
+                    id,
+                    crate::sweeps::Kind::Extrude,
+                ),
+                Tool::Hole if crate::holes::available(source, object).is_ok() => {
+                    self.holes.begin(document, source, id)
+                }
+                _ => false,
+            };
+            self.opened_command = self.focus_number.then_some(tool);
+        }
     }
 
     /// Saved-object forms describe the picture that was replaced and end here.

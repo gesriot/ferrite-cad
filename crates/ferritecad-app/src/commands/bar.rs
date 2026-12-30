@@ -42,7 +42,7 @@ macro_rules! tools {
 
 tools! {
     "Sketches" => [
-        NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", ""),
+        NewSketch(ModelEdit::NewSketch.label(), Sketch, "Start a sketch on a plane or a selected planar face.", "K"),
         Sketch(ModelEdit::Sketch.label(), Edit, "Edit the geometry and dimensions of a sketch.", ""),
         Plane("Plane…", Plane, "Create a reference plane for a sketch or feature.", ""),
     ],
@@ -60,7 +60,7 @@ tools! {
     "Modify" => [
         Fillet("Fillet…", Fillet, "Round edges on a body.", "F"),
         Chamfer("Chamfer…", Chamfer, "Bevel edges on a body.", "C"),
-        Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", ""),
+        Shell(ModelEdit::Shell.label(), Shell, "Hollow a body and set its wall thickness.", "W"),
         Draft(ModelEdit::Draft.label(), Draft, "Tilt faces by a draft angle.", ""),
         Cut("Cut…", Cut, "Remove material with a circular cut.", ""),
     ],
@@ -473,7 +473,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             next.choose(ui, tool.command().name);
             return None;
         }
-        Some(Press(self.resolve(tool)))
+        Some(Press(self.resolve(tool), tool))
     }
 
     pub(crate) fn bar(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
@@ -594,7 +594,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             button.show_tooltip_text(reason);
         }
         if button.clicked() || refused {
-            *pressed = Some(Press(answer));
+            *pressed = Some(Press(answer, tool));
             if matches!(tile, Tile::Menu) && button.clicked() {
                 ui.close_kind(egui::UiKind::Menu);
             }
@@ -603,7 +603,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
 }
 
 /// A response belongs to this frame only. Both surfaces consume the same resolved input.
-pub(crate) struct Press<'a>(Result<Start<'a>, String>);
+pub(crate) struct Press<'a>(Result<Start<'a>, String>, Tool);
 
 impl Press<'_> {
     pub(crate) fn open(self, scene: &Scene<'_>, editor: &mut Editor) -> Result<(), String> {
@@ -699,6 +699,11 @@ impl Press<'_> {
             Start::Split(body) => editor.split.begin(path, source, body),
             Start::Combine(body) => editor.combine.begin(path, source, body),
         };
+        if opened {
+            editor.opened_command = Some(self.1);
+            editor.focus_number =
+                editor.target.is_none() && matches!(self.1, Shell | Extrude | Rib | Helix | Hole);
+        }
         opened
             .then_some(())
             .ok_or_else(|| "Close the open form before starting another command.".into())

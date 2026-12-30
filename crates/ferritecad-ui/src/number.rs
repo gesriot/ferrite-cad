@@ -5,6 +5,50 @@ use egui::{
     text::{CCursor, CCursorRange},
 };
 
+#[derive(Clone, Copy, Default)]
+struct Group {
+    focus_first: bool,
+    left_field: bool,
+    incomplete: bool,
+}
+
+fn group_id(ui: &egui::Ui) -> egui::Id {
+    egui::Id::new(("operation numbers", ui.layer_id()))
+}
+
+/// Track only the enabled dimensions drawn by this form in this pass.
+/// Return whether Enter can submit them. A focused control outside this
+/// group keeps its Enter. A trailing decimal separator needs another digit.
+/// The form still validates all expressions and their dependencies.
+pub fn number_group(
+    ui: &mut egui::Ui,
+    focus_first: bool,
+    draw: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    let free = !ui.ctx().egui_wants_keyboard_input();
+    let key = group_id(ui);
+    let previous = ui.data_mut(|d| {
+        let old = d.get_temp::<Group>(key);
+        d.insert_temp(
+            key,
+            Group {
+                focus_first,
+                ..Default::default()
+            },
+        );
+        old
+    });
+    draw(ui);
+    let group = ui.data_mut(|d| {
+        let group = d.remove_temp::<Group>(key).unwrap_or_default();
+        if let Some(old) = previous {
+            d.insert_temp(key, old);
+        }
+        group
+    });
+    (free || group.left_field) && !group.incomplete
+}
+
 /// Use the same focus behaviour for literals and dimensional expressions.
 pub fn number(input: TextEdit<'_>) -> impl Widget + '_ {
     move |ui: &mut egui::Ui| {
@@ -13,11 +57,24 @@ pub fn number(input: TextEdit<'_>) -> impl Widget + '_ {
         let mut out = input.show(ui);
         let response = out.response.response;
         if response.enabled() && response.sense.is_focusable() {
-            ui.data_mut(|d| {
+            let group = group_id(ui);
+            let lost = response.lost_focus();
+            let first = ui.data_mut(|d| {
                 d.get_temp_mut_or_default::<Order>(key)
                     .fields
-                    .push(response.id)
+                    .push(response.id);
+                let Some(mut g) = d.get_temp::<Group>(group) else {
+                    return false;
+                };
+                let focus = std::mem::take(&mut g.focus_first);
+                g.left_field |= lost;
+                g.incomplete |= out.galley.text().trim_end().ends_with(['.', ',']);
+                d.insert_temp(group, g);
+                focus
             });
+            if first {
+                response.request_focus();
+            }
         }
         let selection = if response.gained_focus() {
             response.scroll_to_me(None);
@@ -78,5 +135,57 @@ fn tab(ui: &egui::Ui, key: egui::Id) {
             m.move_focus(egui::FocusDirection::None);
             m.request_focus(target);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, Event, Key, Modifiers, RawInput};
+
+    fn frame(ctx: &Context, value: &mut String, focus: bool, events: Vec<Event>) -> bool {
+        let mut result = false;
+        let mut out = ctx.run_ui(
+            RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                result = number_group(ui, focus, |ui| {
+                    ui.add(number(TextEdit::singleline(value)));
+                });
+            },
+        );
+        out.textures_delta.clear();
+        result
+    }
+
+    #[test]
+    fn first_field_replaces_the_default_and_enter_requires_complete_digits() {
+        for (text, complete) in [("42", true), ("4.", false), ("4,", false), ("4.5", true)] {
+            let ctx = Context::default();
+            let mut value = String::from("10");
+            frame(&ctx, &mut value, true, vec![]);
+            frame(&ctx, &mut value, false, vec![]);
+            assert!(ctx.text_edit_focused());
+            let enter = Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            assert_eq!(
+                frame(
+                    &ctx,
+                    &mut value,
+                    false,
+                    vec![Event::Text(text.into()), enter]
+                ),
+                complete
+            );
+            assert_eq!(value, text);
+            assert_eq!(frame(&ctx, &mut value, false, vec![]), complete);
+        }
     }
 }

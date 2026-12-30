@@ -393,7 +393,25 @@ impl Lesson {
                 self.settle();
                 self.rect(new);
             }
-            "Press" => self.key(Key::from_name(label()).expect("key"), Modifiers::NONE),
+            "Type" => {
+                assert!(self.frame.ctx.text_edit_focused(), "selected number");
+                self.send(vec![Event::Text(value().into())]);
+                self.keys += value().chars().count();
+                self.settle();
+                self.rect(value());
+            }
+            "Press" => {
+                let key = Key::from_name(label()).expect("key");
+                if key == Key::H {
+                    assert!(self.frame.window.creates.sketch.viewport.active());
+                    assert!(!self.frame.ctx.egui_wants_keyboard_input());
+                    crate::ribbon::keys::send(&self.frame.ctx, 'h');
+                    self.send(vec![]);
+                    self.keys += 1;
+                } else {
+                    self.key(key, Modifiers::NONE);
+                }
+            }
             "Pick" => self.pick(match label() {
                 "top face" => [30., 20., 10.],
                 "cylindrical wall" => [6., -8., 10.],
@@ -510,6 +528,9 @@ impl Lesson {
                 eprintln!("{line}");
                 self.step(name, step);
                 self.settle();
+                if step.starts_with("Press **H**") {
+                    assert!(self.frame.window.creates.sketch.holes.active());
+                }
                 if step.starts_with("Choose **Line**") {
                     self.inspect("grid-and-guides");
                 } else if step.starts_with("Set **X (mm)**") {
@@ -693,4 +714,73 @@ fn slow_step_names_the_file_and_cancel_drops_the_pending_reply() {
             .version(),
         version
     );
+}
+
+fn fewer_clicks_hole_accepts_generated_centres_and_escape_keeps_the_sketch() {
+    let Some(mut l) = Lesson::new() else {
+        return;
+    };
+    l.settle();
+    for step in [
+        "Click **Plate**",
+        "Pick **top face**",
+        "Choose **New sketch…**",
+        "Press **H**",
+    ] {
+        l.step("plate", step);
+        l.settle();
+    }
+    assert!(l.frame.window.creates.sketch.viewport.active());
+    l.rect("Place a point before opening Hole.");
+    for step in [
+        "Choose **Patterns**",
+        "Click **Add pattern**",
+        "Press **H**",
+    ] {
+        l.step("plate", step);
+        l.settle();
+    }
+    assert!(l.frame.window.creates.sketch.holes.active());
+    let finished = sketch_mode::tests::window::version(&l.frame.window);
+    l.key(Key::Escape, Modifiers::NONE);
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.active());
+    assert_eq!(
+        sketch_mode::tests::window::version(&l.frame.window),
+        finished
+    );
+}
+
+#[test]
+fn fewer_clicks_section_and_single_body_readout_leave_selection_empty() {
+    let Some(mut l) = Lesson::new() else {
+        return;
+    };
+    l.settle();
+    l.step("plate", "Click **Plate**");
+    l.settle();
+    let start = Instant::now();
+    loop {
+        let w = &mut l.frame.window;
+        let nav = w.tabs.model_navigation(w.sessions.tab());
+        w.sessions
+            .measure_selection(&w.scene, &l.frame.snapshot, nav, &l.frame.ctx);
+        l.send(vec![]);
+        if l.visible().iter().any(|(s, _)| s.contains("24000 mm³")) {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "plate measurements"
+        );
+        std::thread::yield_now();
+    }
+    for shown in [true, false] {
+        crate::ribbon::keys::send(&l.frame.ctx, 'x');
+        l.settle();
+        let w = &mut l.frame.window;
+        assert_eq!(w.input.section.is_some(), shown);
+        assert!(matches!(w.scene.selection, Selection::Nothing));
+        assert!(w.tabs.model_navigation(w.sessions.tab()).selected.is_none());
+    }
 }
