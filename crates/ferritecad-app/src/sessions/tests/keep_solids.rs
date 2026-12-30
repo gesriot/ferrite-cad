@@ -290,7 +290,7 @@ fn native_face_piece_commands_match_cli_repair_history_and_save() {
     let context = egui::Context::default();
     let mut commands = crate::keep_solids::Commands::default();
     commands.update(&scene, &sessions, true);
-    click(&context, &mut commands, &path, &source, "Keep solid pieces");
+    assert!(commands.choose());
     scene.edit_source.as_mut().expect("source").version.content =
         ferritecad_types::ContentHash::of_bytes(b"stale scene");
     commands.update(&scene, &sessions, true);
@@ -507,7 +507,7 @@ fn native_piece_selection_refuses_newly_failed_dependents_atomically() {
     let mut commands = crate::keep_solids::Commands::default();
     commands.update(&scene, &sessions, true);
     let context = egui::Context::default();
-    click(&context, &mut commands, &path, source, "Keep solid pieces");
+    assert!(commands.choose());
     // Body addition is the first row; address the existing KeepSolids below it.
     click_row(
         &context,

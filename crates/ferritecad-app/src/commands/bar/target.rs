@@ -157,7 +157,7 @@ impl Target {
             }
         }
         match context.resolve_input(self.tool)? {
-            Start::Choose(_) => Err(self.tool.hint().into()),
+            Start::Choose(..) => Err(self.tool.hint().into()),
             start => Ok(start),
         }
     }

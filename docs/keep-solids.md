@@ -6,7 +6,7 @@ result passes to the next feature. Use **Keep solid pieces** to retain particula
 
 ## Window interaction and export
 
-Select a named face on the piece you want. In **Keep solid pieces**, choose **Keep
+Select a named face on the piece you want. In **Model** under **Bodies**, open **Keep solid pieces**. Choose **Keep
 selected piece** on the Body to add a KeepSolids feature. On the existing feature
 the same command replaces its selection. Choose **All** to restore the complete
 predecessor result. If a saved witness fails, the tree names the feature and offending

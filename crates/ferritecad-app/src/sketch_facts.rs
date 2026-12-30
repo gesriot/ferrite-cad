@@ -14,6 +14,9 @@ pub(crate) struct Source {
     pub closed_cuts: std::collections::BTreeSet<ObjectId>,
     facts: ferritecad_document::ExtrudeEditSource,
     pub mass: ferritecad_eval::MassReport,
+    pub bounds: Option<([f32; 3], [f32; 3])>,
+    /// First tree occurrence for selecting a consumed sketch from the drawing.
+    pub profiles: std::collections::HashMap<ObjectId, ferritecad_ui::ModelKey>,
     pub index: std::sync::Arc<crate::references::Index>,
     pub consumers: crate::combine::Consumers,
     /// Sketch identities that have a drawing in the accepted scene.
@@ -108,6 +111,15 @@ impl From<ferritecad_document::ExtrudeEditSource> for Source {
             cut_features,
             fillet_bodies,
             consumers: crate::combine::Consumers::read(&mut facts),
+            profiles: facts
+                .model_tree
+                .rows
+                .iter()
+                .rev()
+                .filter(|r| r.id.2.is_some() && r.kind == "sketch")
+                .map(|r| (r.id.0, r.id))
+                .collect(),
+            bounds: None,
             facts,
             conflicts: Vec::new(),
             sketch_reports: Vec::new(),

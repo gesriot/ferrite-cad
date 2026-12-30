@@ -662,7 +662,7 @@ fn parameter_tree_context_and_table_delete_the_same_unused_object_and_keep_the_f
             .press(&mut w, "Delete", true)
             .model
             .expect("table button");
-        ui.press(&mut w, "Commands", false);
+        ui.frame(&mut w, vec![key(egui::Key::F10, egui::Modifiers::SHIFT)]);
         let menu = ui.settle(&mut w);
         assert_eq!(
             text(&menu).iter().filter(|s| *s == "Delete").count(),

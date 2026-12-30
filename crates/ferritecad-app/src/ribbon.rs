@@ -56,6 +56,7 @@ impl Command {
     fn caption(self) -> &'static str {
         match self.name {
             "New sketch…" => "Sketch",
+            "Keep solid pieces" => "Keep",
             other => other.trim_end_matches('…'),
         }
     }

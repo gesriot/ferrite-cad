@@ -511,16 +511,36 @@ fn real_widgets_select_uuid_then_send_the_supported_action_and_bound_the_list() 
             .0,
         early
     );
-    out = widget_frame(&mut w, &ctx, vec![]).0;
-    click_widget(&mut w, &ctx, text_rect(&out, "Commands").center());
+    widget_frame(&mut w, &ctx, vec![]);
+    widget_frame(
+        &mut w,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::F10,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        }],
+    );
     out = widget_frame(&mut w, &ctx, vec![]).0;
     let asked =
         click_widget(&mut w, &ctx, text_rect(&out, "Edit Cut…").center()).expect("explicit action");
     assert_eq!(asked.row.0, early);
     assert_eq!(asked.edit, Command::Edit(ModelEdit::Cut));
     assert!(open_action(&mut w, asked));
-    out = widget_frame(&mut w, &ctx, vec![]).0;
-    click_widget(&mut w, &ctx, text_rect(&out, "Commands").center());
+    widget_frame(&mut w, &ctx, vec![]);
+    widget_frame(
+        &mut w,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::F10,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        }],
+    );
     out = widget_frame(&mut w, &ctx, vec![]).0;
     assert!(
         click_widget(&mut w, &ctx, text_rect(&out, "Edit Cut…").center()).is_none(),

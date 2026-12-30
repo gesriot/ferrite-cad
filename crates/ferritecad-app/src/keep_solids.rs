@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub(crate) struct Commands {
+    choosing: bool,
     editing: Option<ObjectId>,
     selected: Option<Result<EntityReference, String>>,
     ready: bool,
@@ -18,6 +19,12 @@ pub(crate) struct Commands {
 }
 
 impl Commands {
+    pub(crate) fn choose(&mut self) -> bool {
+        self.choosing = true;
+        self.refusal = None;
+        true
+    }
+
     pub(crate) fn begin(&mut self, object: ObjectId) -> bool {
         self.editing = Some(object);
         self.refusal = None;
@@ -25,7 +32,7 @@ impl Commands {
     }
 
     pub(crate) fn editing(&self) -> bool {
-        self.editing.is_some()
+        self.choosing || self.editing.is_some()
     }
 
     pub(crate) fn update(
@@ -136,7 +143,19 @@ impl Commands {
             }
             return;
         }
-        ui.collapsing("Keep solid pieces", |ui| {
+        if !self.choosing {
+            return;
+        }
+        ui.heading("Keep solid pieces");
+        if ui
+            .add_enabled(self.ready, egui::Button::new("Cancel"))
+            .clicked()
+        {
+            self.choosing = false;
+            self.refusal = None;
+            return;
+        }
+        egui::ScrollArea::vertical().show(ui, |ui| {
             ui.label("Select a face, then keep its containing solid. All restores the full set.");
             ui.small(
                 "A piece without an unambiguous face witness cannot be selected individually.",
@@ -243,6 +262,7 @@ mod tests {
             ready: true,
             ..Default::default()
         };
+        assert!(commands.choose());
         let mut draw = |events| {
             let mut output = ctx.run_ui(
                 egui::RawInput {
@@ -287,8 +307,7 @@ mod tests {
                 },
             ]
         };
-        let output = draw(vec![]);
-        draw(click(label(&output, "Keep solid pieces")));
+        label(&draw(vec![]), "Keep solid pieces");
         let mut output = draw(vec![]);
         for _ in 0..4 {
             output = draw(vec![]);

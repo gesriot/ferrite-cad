@@ -335,7 +335,7 @@ impl WindowFrame {
         if operation {
             assert_eq!(sample.rows, 0, "form replaces the definitions list");
         } else {
-            assert!(sample.rows >= w.scene.catalogue.len());
+            assert!(sample.rows == 0 || sample.rows >= w.scene.catalogue.len());
         }
         assert!(sample.shapes > 0 && sample.vertices > 0);
         if matches!(locate, Some("XY" | "XZ" | "YZ")) {
@@ -459,6 +459,14 @@ fn scenarios(
         );
     }
     for _ in 0..5 {
+        frame.frame(vec![], None);
+    }
+    // Exercise the visibility list in its expanded state.
+    let visibility = frame.frame(vec![], Some("Visibility")).targets[0];
+    frame.frame(vec![egui::Event::PointerMoved(visibility)], None);
+    frame.frame(vec![button(visibility, true)], None);
+    frame.frame(vec![button(visibility, false)], None);
+    for _ in 0..15 {
         frame.frame(vec![], None);
     }
     // Warm each interaction, including the click and the first frame of an edited revision.

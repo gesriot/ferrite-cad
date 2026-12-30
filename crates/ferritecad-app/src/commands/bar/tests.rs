@@ -85,7 +85,7 @@ const DRAWING: &str = "Select a sketch in the model tree.";
 const SOLID: &str = "Select a body, a feature or geometry on the body.";
 const EDITING: &str = "Apply or Cancel the open form before opening another editor.";
 const BUSY: &str = "Finish the current operation, New, dialog or gesture before editing.";
-const NOTHING: [&str; 25] = [
+const NOTHING: [&str; 26] = [
     "",
     "",
     "",
@@ -108,19 +108,20 @@ const NOTHING: [&str; 25] = [
     SOLID,
     SOLID,
     SOLID,
+    "",
     SOLID,
     SOLID,
     "",
 ];
-const BODY: [&str; 25] = [
+const BODY: [&str; 26] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, "",
-    "", "", "", "", "", "", "", "", "", "", "", "", "",
+    "", "", "", "", "", "", "", "", "", "", "", "", "", "",
 ];
-const EMPTY: [&str; 25] = [
+const EMPTY: [&str; 26] = [
     "", DRAWING, "", DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, DRAWING, SOLID,
-    SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, SOLID, SOLID, "",
+    SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, "", SOLID, SOLID, SOLID, "", SOLID, SOLID, "",
 ];
-const LABELS: [&str; 30] = [
+const LABELS: [&str; 31] = [
     "New sketch…",
     "Edit sketch…",
     "Plane…",
@@ -143,6 +144,7 @@ const LABELS: [&str; 30] = [
     "Move…",
     "Copy…",
     "Split…",
+    "Keep solid pieces",
     "Pattern…",
     "Mirror…",
     "Parameters…",
@@ -208,10 +210,10 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
             body_row,
             Pick::None,
             Err(EDITING),
-            [EDITING; 25],
+            [EDITING; 26],
         ),
-        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 25]),
-        ("task", history, Pick::None, Err(BUSY), [BUSY; 25]),
+        ("form", body_row, Pick::None, Err(EDITING), [EDITING; 26]),
+        ("task", history, Pick::None, Err(BUSY), [BUSY; 26]),
     ] {
         shown.pick = pick;
         let nav = ModelNavigation {
@@ -231,7 +233,9 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
         &empty,
         empty_window.scene.edit_source.as_ref().expect("source"),
     );
-    check("no bodies", &Context::new(&empty_scene, None, ready), EMPTY);
+    let mut empty = EMPTY;
+    empty[22] = "Create a solid body first.";
+    check("no bodies", &Context::new(&empty_scene, None, ready), empty);
 
     let (_second, other, _) = fixture(0);
     let second = open(&other, Drawn::Mock);
@@ -350,7 +354,7 @@ fn equal_names_use_document_order_even_with_equal_uuid_suffixes() {
     assert_eq!(source.object_name(second), "Plate #2");
 }
 
-fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 25]) {
+fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 26]) {
     let tools = [
         NewSketch,
         Sketch,
@@ -374,6 +378,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 25]) {
         Move,
         Copy,
         Split,
+        Keep,
         Pattern,
         Mirror,
         Parameters,
@@ -841,4 +846,37 @@ fn selected_sketch_explains_missing_centres_before_another_click() {
         out.textures_delta.clear();
         assert!(text(&out).iter().any(|s| s.contains(source.object_name(id)) && s.contains("non-construction point")));
     }
+}
+
+#[test]
+fn quiet_panels_leave_consumed_sketches_under_their_features_and_keep_in_bodies() {
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_ref().expect("loaded");
+    let rows = crate::workspace::model_rows(Some(source));
+    assert!(!source.profiles.is_empty());
+    for id in &source.built_sketches {
+        let placed: Vec<_> = rows.iter().filter(|row| row.key.0 == *id).collect();
+        assert!(!placed.is_empty());
+        assert_eq!(
+            placed.iter().any(|r| r.parent.is_none()),
+            !source.profiles.contains_key(id)
+        );
+    }
+    let mut ui = Ui::new(&mut w);
+    let quiet = text(&ui.settle(&mut w));
+    assert!(quiet.iter().any(|t| t == "Part"), "{quiet:?}");
+    assert!(!quiet.iter().any(|t| matches!(
+        t.as_str(),
+        "Actions" | "Commands" | "Sketch solves" | "No solved constrained sketches"
+    )));
+    let keep = ui.command_rect("Keep solid pieces").center();
+    let clicks = crate::sketch_mode::tests::widgets::clicks(keep);
+    assert_eq!(ui.frame(&mut w, clicks).1.tool_refusal, None);
+    assert!(w.creates.sketch.keep_solids.editing());
+    assert!(
+        text(&ui.settle(&mut w))
+            .iter()
+            .any(|t| t == "Keep selected piece")
+    );
 }

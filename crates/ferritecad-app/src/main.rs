@@ -1487,7 +1487,8 @@ fn prepare_arrival<P>(
     // anything: these are the coordinates the rebuild built its profiles from.
     let drawings = ferritecad_scene::sketch_drawings(&loaded.sketch_presentations)?;
     let index = references::Index::new(&snapshot, &loaded.faces, &loaded.edges, &loaded.vertices);
-    let fit_drawings = snapshot.bounds().is_none();
+    let bounds = snapshot.bounds();
+    let fit_drawings = bounds.is_none();
     let prepared = prepare(Arc::new(snapshot), &drawings)?;
     // Pair the rebuilt presentations with the edit facts from the same accepted version.
     let mut sketches = sketch::accepted::Accepted::new(
@@ -1527,6 +1528,7 @@ fn prepare_arrival<P>(
             source.built_sketches = sketches.identities();
             source.datum_planes = loaded.datum_planes;
             source.mass = loaded.mass;
+            source.bounds = bounds;
             source.profile_failures = loaded.profile_failures;
             source.index = Arc::new(index);
             source
@@ -2127,6 +2129,7 @@ fn retarget_scene<P>(
         edit_source.sketch_reports = std::mem::take(&mut old.sketch_reports);
         edit_source.datum_planes = std::mem::take(&mut old.datum_planes);
         edit_source.mass = std::mem::take(&mut old.mass);
+        edit_source.bounds = old.bounds;
         edit_source.profile_failures = std::mem::take(&mut old.profile_failures);
         edit_source.index = old.index.clone();
         edit_source.model_tree.labels = old.model_tree.labels.clone();

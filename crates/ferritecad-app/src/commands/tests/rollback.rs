@@ -171,8 +171,7 @@ fn press(window: &mut Window, object: ObjectId, command: Command, surface: u8) -
         frame(super::widgets::clicks(at, egui::PointerButton::Secondary));
         output = frame(vec![]).0;
     } else if surface == 0 {
-        let at = super::widgets::rect(&output, "Commands", false).center();
-        frame(super::widgets::clicks(at, egui::PointerButton::Primary));
+        frame(super::widgets::tree_menu());
         output = frame(vec![]).0;
     }
     let at = super::widgets::rect(&output, command.label(), surface == 1).center();
