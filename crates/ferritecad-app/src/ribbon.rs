@@ -211,16 +211,18 @@ pub(crate) fn strip<T: Copy>(
         .map(|i| if i < named { Look::Named } else { Look::Icons })
         .collect();
     let spare = |looks: &[Look]| room - looks.iter().zip(&cost).map(|(l, c)| c(*l)).sum::<f32>();
+    // Icons that share the row exactly add up to it within rounding.
+    let fits = |looks: &[Look]| spare(looks) > -0.01;
     for i in (named..groups.len()).rev() {
-        if spare(&looks) < 0. && cost[i](Look::Menu) < cost[i](Look::Icons) {
+        if !fits(&looks) && cost[i](Look::Menu) < cost[i](Look::Icons) {
             looks[i] = Look::Menu;
         }
     }
     // Without room for the first names, return to icons for every group.
-    if spare(&looks) < 0. {
+    if !fits(&looks) {
         looks.fill(Look::Icons);
     }
-    if spare(&looks) < -0.01 {
+    if !fits(&looks) {
         looks.fill(Look::Menu);
     } else {
         // Keep each group's captions together. Give spare room to the leftmost
@@ -228,7 +230,7 @@ pub(crate) fn strip<T: Copy>(
         for i in 0..groups.len() {
             if looks[i] == Look::Icons {
                 looks[i] = Look::Named;
-                if spare(&looks) < 0. {
+                if !fits(&looks) {
                     looks[i] = Look::Icons;
                 }
             }
