@@ -13,6 +13,10 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Change {
+    SetRib {
+        object: ObjectId,
+        side: ferritecad_document::RibSide,
+    },
     SetMaterial {
         object: ObjectId,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -467,6 +471,7 @@ impl Change {
                 object,
                 head: hole_head(head)?,
             },
+            Self::SetRib { object, side } => EditChange::SetRib { object, side },
             Self::SetHoleDirection { object, reversed } => {
                 EditChange::SetHoleDirection { object, reversed }
             }
@@ -1309,6 +1314,12 @@ pub(super) enum Feature {
         edges: Vec<Reference>,
         distance: Number,
     },
+    Rib {
+        sketch: ObjectId,
+        thickness: Measure,
+        draft: Measure,
+        side: ferritecad_document::RibSide,
+    },
     Hole {
         sketch: ObjectId,
         #[serde(default)]
@@ -1465,6 +1476,17 @@ impl Feature {
                     .map(Reference::into_reference)
                     .collect::<Result<_>>()?,
                 distance_mm: distance.expression(Dimension::Length)?,
+            },
+            Self::Rib {
+                sketch,
+                thickness,
+                draft,
+                side,
+            } => F::Rib {
+                sketch,
+                thickness: thickness.read(Dimension::Length)?,
+                draft: draft.read(Dimension::Angle)?,
+                side,
             },
             Self::Hole {
                 sketch,

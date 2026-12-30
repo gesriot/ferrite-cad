@@ -29,6 +29,7 @@ pub(crate) struct Editor {
     pub(crate) step: crate::step_import::Editor,
     pub(crate) combine: crate::combine::Editor,
     pub(crate) planes: crate::planes::Editor,
+    pub(crate) rib: crate::rib::Editor,
     pub(crate) holes: crate::holes::Editor,
     /// Sweep drafts share saved-object ownership, tab parking and publication.
     pub(crate) sweeps: crate::sweeps::Editor,
@@ -64,6 +65,7 @@ impl Editor {
     /// Availability shared by forms which submit one change list to their owning session.
     pub(crate) fn set_model_apply(&mut self, available: bool) {
         self.viewport.set_apply(available);
+        self.rib.set_apply(available);
         self.holes.set_apply(available);
         self.sweeps.set_apply(available);
         self.shells.set_apply(available);
@@ -80,6 +82,7 @@ impl Editor {
         self.viewport
             .take_request()
             .or_else(|| self.material.pending.take())
+            .or_else(|| self.rib.take_request())
             .or_else(|| self.holes.take_request())
             .or_else(|| self.sweeps.take_request())
             .or_else(|| self.shells.take_request())
@@ -164,6 +167,7 @@ impl Editor {
             || self.chamfers.active()
             || self.parameters.active()
             || self.viewport.active()
+            || self.rib.active()
             || self.holes.active()
             || self.sweeps.active()
             || self.shells.active()
@@ -253,6 +257,10 @@ impl Editor {
         }
         if self.shells.active() {
             self.shells.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
+        if self.rib.active() {
+            self.rib.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.holes.active() {

@@ -46,6 +46,7 @@ tools! {
     "Create" => [
         Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", ""),
         Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", ""),
+        Rib("Rib…", Rib, "Make a reinforcing web from an open sketch between walls.", ""),
         Hole("Hole…", Hole, "Make holes at sketch points.", ""),
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),
@@ -120,6 +121,7 @@ enum Start<'a> {
     Face(&'a EntityMeaning, SketchPlane),
     Edit(ObjectId),
     Sweep(ObjectId, crate::sweeps::Kind),
+    Rib(ObjectId),
     Hole(ObjectId),
     Fillet(ObjectId, Option<&'a EntityMeaning>),
     Chamfer(ObjectId, Option<&'a EntityMeaning>),
@@ -225,7 +227,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
             }
             Combine => Ok(Start::Combine(self.body(source).ok())),
-            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Hole => {
+            Sketch | Extrude | Revolve | Loft | Sweep | Helix | Rib | Hole => {
                 let id = self.sketch(source)?;
                 let accepted = self.scene.sketches.ok_or("Wait for the current drawing.")?;
                 if !accepted.matches_version(source.version) {
@@ -246,6 +248,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     .iter()
                     .find(|o| o.id == id)
                     .expect("selected sketch");
+                if tool == Rib {
+                    crate::rib::available(source, object)?;
+                    return Ok(Start::Rib(id));
+                }
                 if tool == Hole {
                     crate::holes::available(source, object)?;
                     return Ok(Start::Hole(id));
@@ -387,7 +393,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Split => Next::Split,
             Combine => Next::Combine,
             Cut => Next::Cut,
-            Plane | Sketch | Parameters => return None,
+            Plane | Sketch | Parameters | Rib => return None,
         })
     }
 
@@ -470,6 +476,7 @@ impl Press<'_> {
                     .viewport
                     .begin_with(path, source, scene.sketches.expect("drawing"), id)
             }
+            Start::Rib(id) => editor.rib.begin(path, source, id),
             Start::Hole(id) => editor.holes.begin(path, source, id),
             Start::Sweep(id, kind) => {
                 editor

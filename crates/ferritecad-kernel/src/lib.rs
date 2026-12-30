@@ -73,3 +73,14 @@ pub use naming::{
     HoleRequest, HoleSection, NamingHistory, NamingInput, NamingOperation, NamingRelation,
     ShapeTopology, SolidWitness,
 };
+
+/// A connected open chain in sketch coordinates. Offsets are measured
+/// from the sketch towards the negative and positive normals.
+#[derive(Debug, Clone)]
+pub struct RibRequest {
+    pub target: ShapeHandle,
+    pub plane: SketchPlane,
+    pub lines: Vec<ProfileSegment>,
+    pub offsets: [f64; 2],
+    pub draft: f64,
+}

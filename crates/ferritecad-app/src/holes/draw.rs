@@ -2,20 +2,6 @@
 use super::*;
 use crate::operation::{Action, Panel, message};
 
-impl Field {
-    fn draw(&mut self, ui: &mut egui::Ui, label: &str) -> bool {
-        ui.push_id(label, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(format!("{label} ({})", self.unit));
-                ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(82.))
-                    .changed()
-            })
-            .inner
-        })
-        .inner
-    }
-}
-
 impl Form {
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
         let previous = (self.body, self.profile);

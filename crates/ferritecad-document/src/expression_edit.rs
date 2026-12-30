@@ -23,6 +23,8 @@ pub enum ExpressionSlot {
     /// Radius at the other end of a variable fillet.
     FilletEndRadius,
     ChamferDistance,
+    RibThickness,
+    RibDraft,
     HoleDiameter,
     HoleDepth,
     HoleTipAngle,
@@ -91,7 +93,8 @@ impl ExpressionSlot {
     pub fn dimension(self) -> Dimension {
         match self {
             Self::PatternRowCount | Self::PatternCount | Self::HelixTurns => Dimension::Scalar,
-            Self::HoleTipAngle
+            Self::RibDraft
+            | Self::HoleTipAngle
             | Self::HoleHeadAngle
             | Self::MoveAngle
             | Self::DraftAngle
@@ -116,6 +119,8 @@ impl std::fmt::Display for ExpressionSlot {
             Self::FilletRadius => ("fillet_radius", None),
             Self::FilletEndRadius => ("fillet_end_radius", None),
             Self::ChamferDistance => ("chamfer_distance", None),
+            Self::RibThickness => ("rib_thickness", None),
+            Self::RibDraft => ("rib_draft", None),
             Self::HoleDiameter => ("hole_diameter", None),
             Self::HoleDepth => ("hole_depth", None),
             Self::HoleTipAngle => ("hole_tip_angle", None),
@@ -159,6 +164,10 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    SetRib {
+        object: ObjectId,
+        side: crate::RibSide,
+    },
     /// Insert an embedded STEP reading, claiming its bytes in this transaction.
     AddStep {
         /// Identity of this import, independent of the shared source.
@@ -566,6 +575,12 @@ pub enum FeatureAddition {
         edges: Vec<crate::EntityReference>,
         distance_mm: Expression,
     },
+    Rib {
+        sketch: ObjectId,
+        thickness: Expression,
+        draft: Expression,
+        side: crate::RibSide,
+    },
     /// Cut one common profile at all main points of the selected sketch.
     Hole {
         sketch: ObjectId,
@@ -736,6 +751,18 @@ impl FeatureAddition {
                 edges: edges.clone(),
                 distance_mm: distance_mm.clone(),
             }),
+            Self::Rib {
+                sketch,
+                thickness,
+                draft,
+                side,
+            } => ObjectPayload::Rib(crate::Rib {
+                previous: previous.ok_or_else(|| CadError::input("Rib needs a predecessor"))?,
+                sketch: *sketch,
+                thickness: thickness.clone(),
+                draft: draft.clone(),
+                side: *side,
+            }),
             Self::Hole {
                 sketch,
                 reversed,
@@ -834,6 +861,7 @@ impl EditChange {
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
+            | Self::SetRib { .. }
             | Self::SetHoleDirection { .. }
             | Self::SetDraftDirection { .. }
             | Self::SetDraftPlane { .. }
@@ -894,6 +922,7 @@ impl EditChange {
             | Self::SetFilletVariable { object, .. }
             | Self::SetHoleExtent { object, .. }
             | Self::SetHoleHead { object, .. }
+            | Self::SetRib { object, .. }
             | Self::SetHoleDirection { object, .. }
             | Self::SetDraftDirection { object, .. }
             | Self::SetDraftPlane { object, .. }
@@ -1077,6 +1106,13 @@ impl EditChange {
                     diameter.clone_from(retained);
                 }
                 h.head = new;
+                return Ok(());
+            }
+            Self::SetRib { side, .. } => {
+                let ObjectPayload::Rib(h) = payload else {
+                    return Err(CadError::input("select a rib feature"));
+                };
+                h.side = *side;
                 return Ok(());
             }
             Self::SetHoleDirection { reversed, .. } => {
@@ -1435,6 +1471,7 @@ impl EditChange {
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
             | Self::SetHoleHead { .. }
+            | Self::SetRib { .. }
             | Self::SetHoleDirection { .. }
             | Self::SetDraftDirection { .. }
             | Self::SetDraftPlane { .. }
@@ -1522,6 +1559,10 @@ macro_rules! visit_slots {
             }
             ObjectPayload::Chamfer(crate::Chamfer { distance_mm, .. }) => {
                 $visit(S::ChamferDistance, distance_mm)
+            }
+            ObjectPayload::Rib(crate::Rib { thickness, draft, .. }) => {
+                $visit(S::RibThickness, thickness);
+                $visit(S::RibDraft, draft);
             }
             ObjectPayload::Hole(crate::Hole {
                 diameter,
@@ -1978,6 +2019,7 @@ impl Document {
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
                     | EditChange::SetHoleHead { .. }
+                    | EditChange::SetRib { .. }
                     | EditChange::SetHoleDirection { .. }
                     | EditChange::SetDraftDirection { .. }
                     | EditChange::SetDraftPlane { .. }

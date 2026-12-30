@@ -229,6 +229,11 @@ FcOcctStatus fc_occt_check_solid_properties(size_t count, double minimum_volume,
 FcOcctStatus fc_occt_validate_solid_structure(FcOcctSession *session, uint64_t shape,
     FcOcctError *error) FC_OCCT_NOEXCEPT;
 
+/* Connect an open chain to the first enclosing walls of the target. */
+FcOcctStatus fc_occt_rib(FcOcctSession *session, uint64_t target, const FcOcctPlane *plane,
+    const FcOcctSegment *lines, size_t count, double negative, double positive,
+    double draft, FcOcctCancelFn cancel, void *context, uint64_t *out_shape, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Split solids with an infinite oriented plane. Side -1 keeps the negative
  * half, +1 the positive half, and zero both with separate interfaces. */
 FcOcctStatus fc_occt_split(FcOcctSession *session, uint64_t target,

@@ -78,6 +78,7 @@ pub enum ModelEdit {
     /// Change the faces, neutral plane or pull of a saved Draft.
     EditDraft,
     EditHole,
+    EditRib,
     /// Replace the saved choice of solid pieces.
     EditKeepSolids,
     /// Repeat features or the entire Body along a line or about an axis.
@@ -118,6 +119,7 @@ impl ModelEdit {
             Self::EditRevolve => "Edit Revolve…",
             Self::Shell => "Shell…",
             Self::EditKeepSolids => "Edit kept solids…",
+            Self::EditRib => "Edit Rib…",
             Self::EditHole => "Edit Hole…",
             Self::EditShell => "Edit Shell…",
             Self::Draft => "Draft…",
