@@ -253,10 +253,13 @@ fn central_cut_leaves_the_view_caption_clear() -> Result<()> {
         .views
         .iter()
         .find(|v| v.view == View::Top)
-        .unwrap()
+        .expect("top view")
         .center[0];
     let page = sheet.page();
-    let caption = page.labels().find(|l| l.text == "Top").unwrap();
+    let caption = page
+        .labels()
+        .find(|l| l.text == "Top")
+        .expect("top caption");
     assert!((caption.at[0] - x).abs() > caption.width() / 2.);
     Ok(())
 }
