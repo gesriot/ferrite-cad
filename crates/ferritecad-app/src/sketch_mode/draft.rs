@@ -117,6 +117,14 @@ pub(super) enum Tool {
     Select,
     Project,
     Line,
+    MidLine,
+    Axis,
+    TangentArc,
+    Ellipse,
+    Diameter,
+    ThreeCircle,
+    TwoTangents,
+    ThreeTangents,
     Circle,
     Point,
     Text,
@@ -137,6 +145,9 @@ pub(super) enum Tool {
 }
 
 impl Tool {
+    pub fn tangent_circle(self) -> bool {
+        matches!(self, Self::TwoTangents | Self::ThreeTangents)
+    }
     pub fn is_rectangle(self) -> bool {
         matches!(
             self,
@@ -160,6 +171,14 @@ impl Tool {
             Self::Select => "Select",
             Self::Project => "Project",
             Self::Line => "Line",
+            Self::MidLine => "Midpoint line",
+            Self::Axis => "Centerline",
+            Self::TangentArc => "Tangent arc",
+            Self::Ellipse => "Ellipse",
+            Self::Diameter => "2-point circle",
+            Self::ThreeCircle => "3-point circle",
+            Self::TwoTangents => "2 tangents",
+            Self::ThreeTangents => "3 tangents",
             Self::Circle => "Circle",
             Self::Point => "Point",
             Self::Text => "Text",
@@ -183,8 +202,8 @@ impl Tool {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct PolylineSides {
-    first: StableEntityId,
-    last: StableEntityId,
+    pub(super) first: StableEntityId,
+    pub(super) last: StableEntityId,
 }
 
 fn polyline_joints(
@@ -211,6 +230,8 @@ fn polyline_joints(
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Pending {
+    Picks(Vec<Point2>),
+    Contacts(Vec<(StableEntityId, Point2)>),
     Spline(Vec<Point2>),
     Line {
         first: Point2,
@@ -383,7 +404,7 @@ impl Draft {
         if self.defer(
             self.state.curves.len() + 1,
             self.state.constraints.len() + 2,
-        ) && self.tool == Tool::Line
+        ) && matches!(self.tool, Tool::Line | Tool::TangentArc)
             && matches!(self.pending, Some(Pending::Line { .. }))
         {
             self.edit_later(move |draft| draft.click(point));
@@ -401,6 +422,11 @@ impl Draft {
             | Tool::Slot
             | Tool::Polygon
             | Tool::Chamfer => {}
+            Tool::TwoTangents | Tool::ThreeTangents => self.contact(None, point),
+            Tool::TangentArc => self.tangent_click(point),
+            Tool::MidLine | Tool::Axis | Tool::Ellipse | Tool::Diameter | Tool::ThreeCircle => {
+                self.method_click(point)
+            }
             Tool::Spline => self.spline_click(point),
             Tool::Point => self.add(SketchGeometry::Point { at: point }),
             Tool::Line => self.line(point, None),

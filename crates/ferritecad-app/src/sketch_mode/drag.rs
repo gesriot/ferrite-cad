@@ -191,7 +191,59 @@ impl Gesture {
                     }
                     (G::Line { start, .. }, Some(S::Start)) => *start = target,
                     (G::Line { end, .. }, Some(S::End)) => *end = target,
-                    (G::Circle { center, .. }, Some(S::Center)) => *center = target,
+                    (G::Ellipse { center, .. } | G::Circle { center, .. }, Some(S::Center)) => {
+                        *center = target
+                    }
+                    (
+                        G::Ellipse {
+                            center,
+                            semi_a,
+                            semi_b,
+                            angle,
+                            ..
+                        },
+                        Some(s @ (S::AxisA | S::AxisB | S::OppositeA | S::OppositeB)),
+                    ) => {
+                        let (x, y) = (target.x - center.x, target.y - center.y);
+                        let size = x.hypot(y);
+                        if size < 1e-8 {
+                            return;
+                        }
+                        let b = matches!(s, S::AxisB | S::OppositeB);
+                        if b {
+                            *semi_b = size
+                        } else {
+                            *semi_a = size
+                        }
+                        let quarter = std::f64::consts::FRAC_PI_2;
+                        *angle = y.atan2(x)
+                            - match s {
+                                S::AxisB => quarter,
+                                S::OppositeA => 2. * quarter,
+                                S::OppositeB => -quarter,
+                                _ => 0.,
+                            };
+                    }
+                    (g @ G::Ellipse { .. }, Some(s @ (S::Start | S::End))) => {
+                        let e = g.ellipse().expect("ellipse");
+                        let [a, b] = e.span();
+                        let sign = (b - a).signum();
+                        let t = e.parameter(ferritecad_kernel::PlanarPoint {
+                            x: target.x,
+                            y: target.y,
+                        });
+                        if let G::Ellipse { trim, .. } = g {
+                            let sweep = if s == S::Start { b - t } else { t - a };
+                            let sweep = sign * (sweep * sign).rem_euclid(std::f64::consts::TAU);
+                            if sweep.abs() > 1e-8 {
+                                *trim = Some(if s == S::Start {
+                                    [b - sweep, b]
+                                } else {
+                                    [a, a + sweep]
+                                })
+                            }
+                        }
+                    }
                     (G::Point { at } | G::Text { at, .. }, Some(S::At)) => *at = target,
                     (G::Circle { radius, .. }, None) => {
                         let next = (target.x - self.anchor.x).hypot(target.y - self.anchor.y);

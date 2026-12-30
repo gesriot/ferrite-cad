@@ -95,6 +95,16 @@ pub(crate) fn trace(geometry: &SketchGeometry) -> Vec<Point2> {
     match geometry {
         SketchGeometry::Point { at } => vec![*at],
         SketchGeometry::Line { start, end } => vec![*start, *end],
+        SketchGeometry::Ellipse { .. } => {
+            let e = geometry.ellipse().expect("ellipse");
+            let [a, b] = e.span();
+            (0..=256)
+                .map(|i| {
+                    let p = e.point(a + (b - a) * f64::from(i) / 256.);
+                    Point2 { x: p.x, y: p.y }
+                })
+                .collect()
+        }
         SketchGeometry::Circle { center, radius } => {
             arc(*center, *radius, 0.0, std::f64::consts::TAU)
         }

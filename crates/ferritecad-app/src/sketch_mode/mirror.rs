@@ -34,7 +34,27 @@ impl Mirror {
         }
     }
 
-    pub fn panel(&mut self, ui: &mut egui::Ui) -> bool {
+    pub fn panel(&mut self, ui: &mut egui::Ui, draft: &mut Draft) -> bool {
+        let mut lines = draft
+            .state
+            .curves
+            .iter()
+            .filter(|c| {
+                c.construction
+                    && matches!(c.geometry, ferritecad_document::SketchGeometry::Line { .. })
+                    && !self.selected.contains(&c.id)
+            })
+            .map(|c| c.id);
+        let suggested = lines.next().filter(|_| lines.next().is_none());
+        if let Some(id) = suggested
+            && !self.selected.is_empty()
+            && ui.button("Mirror about centerline").clicked()
+        {
+            self.axis = true;
+            if let Err(why) = self.click(draft, Some(id)) {
+                draft.message = why;
+            }
+        }
         ui.horizontal(|ui| {
             ui.label(format!("Selected: {}", self.selected.len()));
             if self.axis {

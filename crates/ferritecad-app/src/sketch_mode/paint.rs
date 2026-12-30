@@ -557,6 +557,23 @@ impl Editor {
                 )
             };
             match pending {
+                Pending::Contacts(ref items) => {
+                    for &(_, p) in items {
+                        if let Some(at) = project(p) {
+                            painter.circle_filled(at, 3., colour(SKETCH_SELECTED_COLOUR));
+                        }
+                    }
+                }
+                Pending::Picks(ref picks) => {
+                    if let Ok(g) = draft.method_preview(picks, cursor) {
+                        preview(g)
+                    }
+                }
+                Pending::Line { .. } if draft.tool == Tool::TangentArc => {
+                    if let Some(g) = draft.tangent_preview(cursor) {
+                        preview(g)
+                    }
+                }
                 Pending::Spline(_) => unreachable!("painted separately"),
                 Pending::Line { last: start, .. }
                 | Pending::Arc {
@@ -720,6 +737,9 @@ fn caption(
         .filter_map(|p| rules::position(curves, p))
         .peekable();
     let circular_anchor = |id| match curves.iter().find(|k| k.id == id)?.geometry {
+        ref g @ SketchGeometry::Ellipse { .. } => {
+            g.ellipse_point(ferritecad_document::SketchPointSelector::AxisA)
+        }
         SketchGeometry::Circle { center, radius } => Some(geometry::polar(center, radius, 0.)),
         SketchGeometry::Arc {
             center,

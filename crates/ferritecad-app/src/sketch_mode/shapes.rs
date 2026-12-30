@@ -32,6 +32,34 @@ pub(super) fn constraint(rule: Rule) -> SketchConstraint {
 impl Draft {
     pub(super) fn prompt(&self) -> Option<&'static str> {
         Some(match (self.tool, &self.pending) {
+            (Tool::Line, Some(Pending::Line { sides: Some(_), .. })) => {
+                "Space switches to a tangent arc."
+            }
+            (Tool::TangentArc, Some(Pending::Line { .. })) => {
+                "Pick the arc end. Space returns to a line."
+            }
+            (Tool::TangentArc, _) => "Draw a line first.",
+            (Tool::Axis, None) => "Pick the start of the construction axis.",
+            (Tool::Axis, _) => "Pick the end for Revolve or Mirror.",
+            (Tool::MidLine, None) => "Pick the midpoint.",
+            (Tool::MidLine, _) => "Pick either end.",
+            (Tool::Ellipse, None) => "Pick the center.",
+            (Tool::Ellipse, Some(Pending::Picks(p))) if p.len() == 1 => {
+                "Pick the first axis tip or enter both semi-axes."
+            }
+            (Tool::Ellipse, _) => "Set the perpendicular semi-axis.",
+            (Tool::Diameter, None) => "Pick one end of the diameter.",
+            (Tool::Diameter, _) => "Pick the opposite end.",
+            (Tool::ThreeCircle, Some(Pending::Picks(p))) if p.len() == 2 => {
+                "Pick the third point on the circle."
+            }
+            (Tool::ThreeCircle, _) => "Pick two points on the circle.",
+            (Tool::TwoTangents, Some(Pending::Contacts(p))) if p.len() == 2 => {
+                "Pick a point on the new circle."
+            }
+            (Tool::TwoTangents | Tool::ThreeTangents, _) => {
+                "Pick distinct lines or circles near the intended contacts."
+            }
             (Tool::Trim, _) => "Pick the portion to remove.",
             (Tool::Extend, _) => "Pick the end to extend.",
             (Tool::Rectangle | Tool::ThreePointRectangle, None) => "Pick the first corner.",
@@ -67,7 +95,9 @@ impl Draft {
         let mut pinned = false;
         if self.pin_first && self.state.curves.is_empty() && ferritecad_eval::solver_available() {
             let first = match self.tool {
-                Tool::Slot | Tool::Polygon | Tool::CenterRectangle => next.curves.last(),
+                Tool::MidLine | Tool::Slot | Tool::Polygon | Tool::CenterRectangle => {
+                    next.curves.last()
+                }
                 _ => next.curves.first(),
             };
             let handle = first.and_then(|c| {
@@ -206,7 +236,7 @@ impl Draft {
     }
 }
 
-fn circumcenter(a: Point2, b: Point2, c: Point2) -> Result<Point2, &'static str> {
+pub(super) fn circumcenter(a: Point2, b: Point2, c: Point2) -> Result<Point2, &'static str> {
     // Translate to the first point before taking the perpendicular bisectors.
     let (x, y) = (b.x - a.x, b.y - a.y);
     let (u, v) = (c.x - a.x, c.y - a.y);
