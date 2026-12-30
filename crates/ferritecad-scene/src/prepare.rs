@@ -1080,7 +1080,7 @@ where
     }
 }
 
-fn world_placements(scene: &PersistedScene) -> Result<Vec<Transform>> {
+pub fn world_placements(scene: &PersistedScene) -> Result<Vec<Transform>> {
     // Parents come before children, so one pass composes the whole tree.
     let mut world: Vec<Transform> = Vec::with_capacity(scene.instances.len());
     for (index, instance) in scene.instances.iter().enumerate() {

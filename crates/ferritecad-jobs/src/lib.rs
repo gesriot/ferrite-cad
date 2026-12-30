@@ -36,6 +36,7 @@
 //! a function of what was saved rather than of what a viewer happens to hold.
 
 mod checkpoint;
+pub mod drawing;
 pub use checkpoint::{
     CheckpointCopy, CheckpointListing, CreateCheckpointRequest, DeleteCheckpointRequest,
     ExtractCheckpointRequest, create_checkpoint_copy, delete_checkpoint_copy, extract_checkpoint,

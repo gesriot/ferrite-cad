@@ -32,6 +32,47 @@
 //! converts between them explicitly, where the conversion can be read and
 //! tested.
 
+/// One instance of a shape. Repeated occurrences can share a triangulation.
+#[derive(Clone, Copy, Debug)]
+pub struct DrawingPart {
+    pub shape: ShapeHandle,
+    pub placement: ferritecad_types::Transform,
+}
+
+#[derive(Debug)]
+pub struct DrawingLines {
+    pub views: Vec<Vec<DrawingLine>>,
+    /// Input indices with incomplete face tessellation. The caller decides
+    /// whether a partial drawing may be published.
+    pub omitted: Vec<usize>,
+}
+
+/// Orthographic view in model coordinates, with the vertical axis pointing up.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum DrawingView {
+    Front,
+    Top,
+    Right,
+    Isometric,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum LineKind {
+    Visible,
+    Hidden,
+    Smooth,
+    SmoothHidden,
+    Center,
+}
+
+/// A segment on the projection plane, before sheet placement. Coordinates in mm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawingLine {
+    pub kind: LineKind,
+    pub start: [f64; 2],
+    pub end: [f64; 2],
+}
+
 mod context;
 mod handle;
 mod identity;

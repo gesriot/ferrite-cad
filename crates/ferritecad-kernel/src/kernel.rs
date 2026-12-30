@@ -178,6 +178,20 @@ pub trait GeometryKernel {
         )))
     }
 
+    /// Project all selected bodies together so they can occlude one another.
+    fn drawing(
+        &mut self,
+        _shapes: &[crate::DrawingPart],
+        _views: &[crate::DrawingView],
+        _scale: f64,
+        context: &OperationContext,
+    ) -> Result<crate::DrawingLines> {
+        context.check_cancelled()?;
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel cannot project drawing views",
+        ))
+    }
+
     /// Tight bounds of the shape projected on a model-space unit direction.
     fn projected_bounds(
         &mut self,

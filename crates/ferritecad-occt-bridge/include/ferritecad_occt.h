@@ -424,6 +424,14 @@ FcOcctStatus fc_occt_support_plane(FcOcctSession *session, uint64_t shape,
     const uint64_t *faces, size_t count, double linear, double angular,
     double *out_plane, FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* View: front, top, right, isometric. Synchronous callback, model mm.
+ * Style: 0 visible, 1 hidden, 2 smooth, 3 hidden smooth, 4 centre. */
+typedef struct { uint64_t shape; double rows[12]; } FcOcctDrawingPart;
+typedef void (*FcOcctLineFn)(void *, size_t, int32_t, double, double, double, double);
+FcOcctStatus fc_occt_drawing(FcOcctSession *session, const FcOcctDrawingPart *parts,
+    size_t count, uint8_t *omitted, const int32_t *views, size_t view_count, double scale, FcOcctLineFn emit, void *output, FcOcctCancelFn cancel,
+    void *token, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Tight extrema along direction; both arrays have three and two doubles respectively. */
 FcOcctStatus fc_occt_projected_bounds(FcOcctSession *session, uint64_t shape,
     const double *direction, double *out_bounds, FcOcctError *out_error) FC_OCCT_NOEXCEPT;

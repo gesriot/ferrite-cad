@@ -90,6 +90,7 @@
   - [49. Large sketch dimension changes](decisions/0049-large-sketch-dimensions.md)
   - [50. Direct face edits on a Body](decisions/0050-direct-face-edits.md)
   - [51. Material and mass of a Body](decisions/0051-body-material.md)
+  - [53. Drawing views on a sheet](decisions/0053-drawing-views.md)
 - [Measurements](measurements/)
   - [§22B-1a: measured FCAD → FBX → Unity contract](measurements/fcad-fbx-unity-6000.4.10f1.md)
   - [§22B-1e1: measured Unity asset identity across a reimport](measurements/fcad-fbx-unity-identity-6000.4.10f1.md)
