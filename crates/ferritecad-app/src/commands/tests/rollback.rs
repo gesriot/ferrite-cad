@@ -493,7 +493,7 @@ fn native_rollback_fillet_form_inserts_at_the_shown_result_and_undo_restores_it(
     );
     assert_eq!(
         error,
-        "Chamfer (distance 1 mm): the selected edge was deleted from the earlier result.\n\
+        "Chamfer (distance 1 mm): Edge of Extrude1 · Line 2 and Line 3 – missing – pick a replacement.\n\
                     Also not built: Plate."
     );
     assert_eq!(

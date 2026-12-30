@@ -3,6 +3,7 @@
 mod archive;
 mod codec;
 mod description;
+mod labels;
 
 pub use archive::{ArchivedFeature, archive_feature, restore_feature};
 pub use codec::ARCHIVE_CACHE_KIND;

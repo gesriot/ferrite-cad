@@ -89,6 +89,7 @@ pub(crate) struct Scene<'a> {
     pub(crate) definitions: &'a [Selected<'a>],
     pub(crate) chosen_row: Option<usize>,
     pub(crate) offers: &'a [RowVisibility],
+    pub(crate) selection_names: &'a [ferritecad_scene::EntityMeaning],
     pub(crate) described: Option<Selected<'a>>,
     pub(crate) solves: &'a [SolvedSketch<'a>],
 }
@@ -339,9 +340,10 @@ pub(crate) fn compose_view(
                 && sections.model_confirmation.is_none()
                 && sections.sketch.operation_open()
             {
-                let measuring = sections.model.as_ref().is_some_and(|(_, nav)| {
-                    nav.dimension.is_some() || nav.measurement_status.is_some()
-                });
+                let measuring = !sections.sketch.step.active()
+                    && sections.model.as_ref().is_some_and(|(_, nav)| {
+                        nav.dimension.is_some() || nav.measurement_status.is_some()
+                    });
                 ui.add_enabled_ui(!modal, |ui| {
                     // Reserve space below the form. Its fields already scroll.
                     if measuring {
@@ -403,6 +405,17 @@ pub(crate) fn compose_view(
 /// The Model panel's contents.
 fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
     let available = view.sections.model_available;
+    let can_import = !view.sections.sketch.active()
+        && !view.sections.creating
+        && if view.scene.document.is_none() {
+            view.activity.can_create_document && view.sections.form.is_none()
+        } else {
+            available.is_ok() && view.scene.edit_source.is_some()
+        };
+    view.sections
+        .sketch
+        .step
+        .model(ui, view.scene.edit_source, can_import);
     let Some((tab, navigation)) = &mut view.sections.model else {
         ui.heading("Model");
         ui.label("No document is open.");
@@ -466,6 +479,9 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
                 .unwrap_or_default()
         },
     );
+    if let Some(row) = navigation.hovered {
+        crate::references::tree(ui, row.0);
+    }
     view.sections
         .sketch
         .combine
@@ -489,7 +505,7 @@ pub(crate) fn model_rows(source: Option<&ExtrudeEditSource>) -> Vec<ModelRow<'_>
                     depth: row.depth,
                     name: &row.name,
                     kind: &row.kind,
-                    note: &row.note,
+                    note: row.input_hint.as_deref().unwrap_or(&row.note),
                     solid_count: row.solid_count,
                 })
                 .collect()
@@ -625,8 +641,11 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             .and_then(|s| s.model_tree.rows.iter().find(|r| r.id == key))
     {
         ui.label(&row.name);
-        ui.label(&row.note);
+        if ui.label(&row.note).hovered() {
+            crate::references::tree(ui, key.0);
+        }
         if let Some(source) = scene.edit_source {
+            crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
         }
     }
@@ -650,6 +669,11 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             ui.label(readout);
         }
         if nav.is_none_or(|nav| nav.picture || nav.selected.is_none()) {
+            if let Some(source) = scene.edit_source {
+                for n in scene.selection_names {
+                    crate::references::selection(ui, source, n);
+                }
+            }
             ferritecad_ui::selection_inspector(ui, scene.described);
         }
         ui.separator();
@@ -714,6 +738,7 @@ pub(crate) fn quiet_layout(
             definitions: &[],
             chosen_row: None,
             offers: &[],
+            selection_names: &[],
             described: None,
             solves: &[],
         },

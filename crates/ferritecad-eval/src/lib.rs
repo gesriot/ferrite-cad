@@ -32,6 +32,8 @@
 mod cache;
 mod cold;
 mod convert;
+mod profile_issue;
+pub use profile_issue::ProfileIssue;
 mod datum;
 mod projection;
 mod regions;
@@ -57,6 +59,7 @@ pub use dirty::{DependentIndex, dirty_set};
 pub use document_graph::DocumentGraph;
 pub use plan::{RebuildPlan, plan_full_rebuild, plan_rebuild};
 pub use presentation::{PresentedCurve, SketchPresentation};
+pub use solve::solve_cancellable as solve_sketch_cancellable;
 pub use solve::solved_at as solve_sketch_at;
 pub use solve::{ConflictingConstraint, SketchConflict, SketchDrag, SketchSolveReport};
 

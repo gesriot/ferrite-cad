@@ -273,3 +273,49 @@ fn trim_refusal_names_the_moving_curve_in_the_resulting_drawing() -> TestResult 
     assert_eq!(f.saved(), before);
     Ok(())
 }
+
+#[test]
+fn a_batch_reuses_only_the_identical_input_including_its_rules() -> TestResult {
+    use SketchPointSelector::{End, Start};
+    for change_rules in [false, true] {
+        let curves = rectangle();
+        let sketch_point = |i: usize, at| SketchPointRef::new(curves[i].id, at);
+        let mut drawing = Drawing::new(curves.clone(), false);
+        let sketch = drawing.sketch;
+        let corner = |i: usize| EditChange::FilletCorner {
+            sketch,
+            a: sketch_point(i, End),
+            b: sketch_point((i + 1) % 4, Start),
+            radius: 1.,
+            parameter: None,
+        };
+        let mut changes = vec![corner(0)];
+        if change_rules {
+            changes.push(EditChange::AddConstraint {
+                sketch,
+                constraint: SketchConstraint {
+                    id: StableEntityId::new(),
+                    rule: SketchConstraintRule::Horizontal {
+                        a: sketch_point(2, Start),
+                        b: sketch_point(2, End),
+                    },
+                },
+            });
+        }
+        changes.push(corner(1));
+        let mut calls = 0;
+        let answers =
+            drawing
+                .doc
+                .write_changes_with_solver(&changes, Default::default(), true, |_, s| {
+                    calls += 1;
+                    Ok(Some((s.clone(), 100 - s.constraints.len())))
+                })?;
+        assert_eq!(calls, 3 + usize::from(change_rules));
+        assert_eq!(
+            answers[0].degrees_of_freedom_after,
+            answers[1].degrees_of_freedom_before + usize::from(change_rules)
+        );
+    }
+    Ok(())
+}

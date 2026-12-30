@@ -350,7 +350,11 @@ fn native_solver_values_edit_a_distance_constraint_and_publish_its_new_solution(
         panic!("Distance")
     };
     let words = words::slot(source, sketch, slot);
-    assert!(words.contains("Distance") && words.contains(&constraint.to_string()));
+    assert!(
+        words.contains("Distance")
+            && words.contains("Line ")
+            && !words.contains(&constraint.to_string())
+    );
     w.creates.sketch.parameters.begin(source);
     select(&mut w, sketch);
     let asked = request(
@@ -434,13 +438,7 @@ fn native_failed_parameter_consumers_show_exact_tree_statuses_and_repair_through
         .edit_source
         .as_ref()
         .expect("accepted failure facts");
-    let stock = format!(
-        concat!(
-            "Failed: invalid input: object {} parameter 'stock' expression: ",
-            "invalid input: division by zero"
-        ),
-        f.stock
-    );
+    let stock = "Failed: division by zero";
     let total = "Failed: invalid input: depends on parameter stock, which failed";
     let feature = "Failed: invalid input: depends on parameter total, which failed";
     let body = source
@@ -450,10 +448,10 @@ fn native_failed_parameter_consumers_show_exact_tree_statuses_and_repair_through
         .expect("body")
         .id;
     for (id, expected) in [
-        (f.stock, stock.as_str()),
+        (f.stock, stock),
         (f.total, total),
         (f.feature, feature),
-        (body, "Rolled back to no built feature because of same"),
+        (body, "Rolled back to no built feature because of same #2"),
     ] {
         assert_eq!(
             source

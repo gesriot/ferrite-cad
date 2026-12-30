@@ -41,6 +41,8 @@ mod document;
 mod edit;
 mod expression_edit;
 mod sketch_labels;
+mod sketch_profile;
+pub use sketch_profile::SketchProfile;
 mod sketch_units;
 pub use expression_edit::{EditChange, ExpressionSlot, ExpressionSlotValue, FeatureAddition};
 mod height_edit;
@@ -106,7 +108,7 @@ pub use sketch_constraints::{
 
 pub use height_edit::validate_extrude_distance;
 
-pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels};
+pub use model_tree::{ModelRowId, ModelTree, ModelTreeRow, ObjectLabels, ReferenceLabels};
 
 #[cfg(test)]
 mod test_changes;

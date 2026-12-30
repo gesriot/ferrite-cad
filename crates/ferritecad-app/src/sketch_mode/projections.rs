@@ -50,23 +50,7 @@ pub(super) fn change(
 impl Links {
     pub(super) fn new(source: &Source, draft: &Draft) -> Self {
         let mut links = Self {
-            labels: Arc::new(if draft.original.is_none() {
-                let payload =
-                    ferritecad_document::ObjectPayload::Sketch(ferritecad_document::Sketch {
-                        plane: draft.planes[draft.plane].id,
-                        curves: Vec::new(),
-                        constraints: Vec::new(),
-                    });
-                ObjectLabels::from_rows(
-                    source
-                        .objects
-                        .iter()
-                        .map(|o| (o.id, o.name.as_deref(), &o.payload))
-                        .chain([(draft.sketch, Some(draft.name.as_str()), &payload)]),
-                )
-            } else {
-                source.model_tree.labels.clone()
-            }),
+            labels: Arc::new(source.model_tree.labels.clone()),
             ..Self::default()
         };
         if let Some(original) = &draft.original {
@@ -415,15 +399,17 @@ impl Links {
                 .show_ui(ui, |ui| {
                     for c in self.lost(draft) {
                         let link = c.projection.as_ref().expect("lost link");
-                        let label =
-                            format!("{} – {}", labels.curve(c.id), self.labels.get(link.result));
-                        if ui
-                            .selectable_label(
-                                draft.state.selected.contains(&Selection::Curve(c.id)),
-                                label,
-                            )
-                            .on_hover_text(&self.missing[&link.entity.id])
-                            .clicked()
+                        let label = format!(
+                            "{} – {}",
+                            labels.curve(c.id),
+                            self.labels.reference(link.entity)
+                        );
+                        if crate::references::row(
+                            ui,
+                            &label,
+                            draft.state.selected.contains(&Selection::Curve(c.id)),
+                        )
+                        .clicked()
                         {
                             picked = Some(c.id);
                         }
@@ -447,11 +433,16 @@ impl Links {
                         } else {
                             "Project"
                         };
-                        ui.label(format!(
-                            "{action} {} – {}",
-                            source.entity.meaning.kind.as_str(),
-                            self.labels.get(source.result)
-                        ));
+                        let text = format!("{action} {}", self.labels.reference(source.entity));
+                        crate::references::link(
+                            ui,
+                            &text,
+                            ferritecad_document::DatumReference::Model {
+                                result: source.result,
+                                entity: source.entity,
+                            },
+                            false,
+                        );
                     }
                     Err(reason) if draft.message != *reason => {
                         ui.label(reason);
@@ -478,14 +469,21 @@ impl Links {
                 .find(|c| c.id == id)
                 .and_then(|c| c.projection.as_ref())
         {
-            let label = self.labels.get(link.result);
-            let kind = link.entity.meaning.kind.as_str();
-            let status = if self.missing.contains_key(&link.entity.id) {
-                "Lost "
-            } else {
-                ""
-            };
-            ui.label(format!("{status}{kind} – {label}"));
+            let text = self.labels.reference(link.entity);
+            crate::references::link(
+                ui,
+                &text,
+                ferritecad_document::DatumReference::Model {
+                    result: link.result,
+                    entity: link.entity,
+                },
+                false,
+            );
+            if let Some(reason) = self.missing.get(&link.entity.id) {
+                ui.collapsing("Identifiers", |ui| {
+                    ui.label(reason);
+                });
+            }
             if !self.replacing() && matches!(draft.tool, Tool::Select | Tool::Project) {
                 ui.horizontal(|ui| self.actions(ui, draft, id));
                 if let Some(position) = self.menu {

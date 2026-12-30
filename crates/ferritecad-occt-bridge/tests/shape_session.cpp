@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "../src/face_plane.hpp"
+#include "../src/pcurve_knots.hpp"
 #include "../src/shape_session.hpp"
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -357,6 +358,32 @@ extern "C" int fc_test_planar_patch(double lift) noexcept {
     Handle(Geom_BezierSurface) surface = new Geom_BezierSurface(poles);
     const auto face = BRepBuilderAPI_MakeFace(surface, Precision::Confusion()).Face();
     return ferritecad::face_plane(BRepAdaptor_Surface(face)) ? 1 : 0;
+  } catch (...) {
+    return -1;
+  }
+}
+
+// A cubic with a real break at 0.9 and eighteen knots that change nothing.
+extern "C" int fc_test_split_pcurve(int trimmed, double *at) noexcept {
+  try {
+    NCollection_Array1<gp_Pnt2d> poles(1, 5);
+    const double y[] = {0., 2., -1., 3., 0.};
+    for (int i = 1; i <= 5; ++i) poles(i) = gp_Pnt2d(i, y[i - 1]);
+    NCollection_Array1<double> values(1, 3);
+    NCollection_Array1<int> counts(1, 3);
+    values(1) = 0., values(2) = 0.9, values(3) = 1.;
+    counts(1) = 4, counts(2) = 1, counts(3) = 4;
+    Handle(Geom2d_BSplineCurve) spline = new Geom2d_BSplineCurve(poles, values, counts, 3);
+    for (int i = 1; i < 20; ++i)
+      if (i != 18) spline->InsertKnot(i / 20.);
+    Handle(Geom2d_Curve) curve = spline;
+    if (trimmed) curve = new Geom2d_TrimmedCurve(spline, 0., 1.);
+    Handle(ferritecad::SplitPcurve) split = new ferritecad::SplitPcurve;
+    split->Init(curve, 0., 1.);
+    split->Compute();
+    const auto &found = split->SplitValues();
+    *at = found->Length() > 1 ? found->Value(2) : 0.;
+    return found->Length();
   } catch (...) {
     return -1;
   }

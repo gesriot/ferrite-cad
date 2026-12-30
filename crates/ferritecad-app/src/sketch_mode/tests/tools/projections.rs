@@ -251,7 +251,7 @@ fn lost_round_can_be_replaced_detached_or_deleted() -> Result<()> {
         let words = text(&ui.settle(&mut w));
         for expected in [
             "Lost projections (1)",
-            "Lost edge – Round",
+            "Top edge of Extrude #1 · Line 3 – missing",
             "did not rebuild",
             "Finish",
         ] {
@@ -315,10 +315,28 @@ fn bevel_drives_five_mm_hole_after_finish() -> Result<()> {
     let (mut w, mut ui, picture) = shown(&path);
     ui.press(&mut w, "Project", false);
     let top = project(&mut w, &mut ui, &picture, front(&picture, 13.25));
+    let words = text(&ui.settle(&mut w));
+    let entity = top.projection.as_ref().expect("projection").entity;
+    let name = w
+        .scene
+        .edit_source
+        .as_ref()
+        .expect("source")
+        .model_tree
+        .labels
+        .reference(entity);
     assert!(
-        text(&ui.settle(&mut w))
-            .iter()
-            .any(|s| s.contains("edge – Bevel"))
+        name.contains("Bevel") && !name.contains("missing"),
+        "{name}"
+    );
+    assert!(
+        words.iter().any(|s| s == &name
+            || s.split_once('…')
+                .is_some_and(|(start, end)| !start.is_empty()
+                    && !end.is_empty()
+                    && name.starts_with(start)
+                    && name.ends_with(end))),
+        "{name} in {words:?}"
     );
     w.input
         .frame(([0., 8., 4.], [16., 12., 16.]))

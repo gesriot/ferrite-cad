@@ -328,6 +328,17 @@ impl Editor {
                     center,
                     radius: (center.x - cursor.x).hypot(center.y - cursor.y),
                 }),
+                Pending::Profile(first) => {
+                    if let Ok(profile) = self.profiles.profile(draft.tool, first, cursor) {
+                        for curve in profile
+                            .curves
+                            .into_iter()
+                            .filter(|curve| !curve.construction)
+                        {
+                            preview(curve.geometry);
+                        }
+                    }
+                }
                 Pending::Rectangle(first) => {
                     for side in super::shapes::sides(first, cursor) {
                         preview(side);

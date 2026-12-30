@@ -83,7 +83,7 @@ pub(crate) fn projected(
         .collect()
 }
 
-fn trace(geometry: &SketchGeometry) -> Vec<Point2> {
+pub(crate) fn trace(geometry: &SketchGeometry) -> Vec<Point2> {
     match geometry {
         SketchGeometry::Point { at } => vec![*at],
         SketchGeometry::Line { start, end } => vec![*start, *end],

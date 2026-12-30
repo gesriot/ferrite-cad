@@ -120,7 +120,7 @@ pub(crate) fn visible_outcome(
     let shown = frame(&ctx, &mut e.fillets, false);
     assert!(painted(&shown, outcome.text));
     if let Some(raw) = outcome.details {
-        assert!(painted(&shown, "Details"));
+        assert!(painted(&shown, "Identifiers"));
         assert!(!painted(&shown, raw));
     }
 }

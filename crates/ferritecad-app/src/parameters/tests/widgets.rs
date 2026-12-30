@@ -69,6 +69,7 @@ impl Ui {
                 definitions: &[],
                 chosen_row: None,
                 offers: &[],
+                selection_names: &[],
                 described: None,
                 solves: &[],
             },
@@ -371,6 +372,7 @@ fn values_use_the_tree_sentence_for_skipped_and_geometry_failed_objects_without_
             &mut facts.model_tree,
             &facts.objects,
             &report,
+            Default::default(),
         );
         assert_eq!(facts.unbuilt_statuses, vec![(f.feature, expected.into())]);
         for row in facts

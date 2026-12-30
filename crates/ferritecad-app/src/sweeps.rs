@@ -14,8 +14,8 @@ use request::{Draft, End};
 fn object_label(source: &Source, object: &ObjectRecord) -> String {
     let kind = object.payload.display_kind();
     let name = source.object_name(object.id);
-    if name == kind && object.name.as_deref().is_none_or(|s| s.trim().is_empty()) {
-        kind.to_owned()
+    if name == kind || object.name.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        name.to_owned()
     } else {
         format!("{kind} '{name}'")
     }
@@ -67,6 +67,7 @@ struct Body {
 }
 #[derive(Debug)]
 struct Form {
+    end_input: Option<(ferritecad_document::DatumReference, String)>,
     path: PathBuf,
     version: DocumentVersion,
     objects: Vec<ObjectRecord>,
@@ -137,6 +138,7 @@ impl Editor {
             path: path.to_owned(),
             version: source.version,
             links: None,
+            end_input: None,
             profiles: loft::choices(source, kind),
             route: path::Chooser::new(source, accepted, kind),
             heading: if matches!(kind, Kind::Loft | Kind::Sweep) {
@@ -202,6 +204,16 @@ impl Editor {
             heading: format!("Edit {}", object_label(source, object)),
             profiles: loft::choices(source, draft.kind),
             route: path::Chooser::new(source, accepted, draft.kind),
+            end_input: object
+                .payload
+                .model_inputs()
+                .first()
+                .map(|&(result, entity)| {
+                    (
+                        ferritecad_document::DatumReference::Model { result, entity },
+                        source.model_tree.labels.reference(entity),
+                    )
+                }),
             links: Some((profile, format!("Body: {body}"))),
             axes,
             has_spline,
@@ -225,7 +237,8 @@ impl Editor {
             let draft = &mut form.draft;
             if let Some((profile, body)) = &form.links {
                 if let Some(profile) = profile {
-                    ui.label(profile);
+                    let response = crate::references::row(ui, profile, false);
+                    crate::references::drawing(ui, draft.sketch, &response);
                 }
                 ui.label(body);
             }
@@ -337,6 +350,11 @@ impl Editor {
                 }
                 Kind::Extrude => {
                     ui.label("End");
+                    if matches!(draft.end, End::SavedFace | End::SavedVertex)
+                        && let Some((r, label)) = &form.end_input
+                    {
+                        crate::references::link(ui, label, *r, false);
+                    }
                     egui::ComboBox::from_id_salt("sweep end")
                         .selected_text(draft.end.label())
                         .show_ui(ui, |ui| {

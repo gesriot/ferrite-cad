@@ -65,7 +65,8 @@ pub(super) fn draw(
                     if ui.button("Remove").clicked() {
                         remove = Some(i);
                     }
-                    ui.add(egui::Label::new(format!("{}. {name}", i + 1)).truncate());
+                    let response = crate::references::row(ui, &format!("{}. {name}", i + 1), false);
+                    crate::references::drawing(ui, *id, &response);
                 });
             }
             if let Some((a, b)) = swap {
@@ -82,7 +83,9 @@ pub(super) fn draw(
             for p in profiles.iter().filter(|p| p.available) {
                 if !sections.contains(&p.id) {
                     offered = true;
-                    if ui.selectable_label(false, &p.label).clicked() {
+                    let response = ui.selectable_label(false, &p.label);
+                    crate::references::drawing(ui, p.id, &response);
+                    if response.clicked() {
                         sections.push(p.id);
                     }
                 }

@@ -55,11 +55,13 @@ pub fn import_step(args: ImportStepArgs) -> Result<ExitCode> {
         }
         StepImportOutcome::Published(published) => {
             print!("{}", imported(&args.path, &published));
-            Ok(if published.read.diagnostics.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(EXIT_NOTICED)
-            })
+            Ok(
+                if published.read.diagnostics.is_empty() && published.remaining.is_empty() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(EXIT_NOTICED)
+                },
+            )
         }
     }
 }
@@ -124,6 +126,14 @@ fn imported(source: &Path, published: &PublishedStepImport) -> String {
     }
 
     out.push('\n');
+    for item in &published.remaining {
+        writeln!(
+            out,
+            "  Left in the scene: {} ({}): {}",
+            item.name, item.occurrence, item.reason
+        )
+        .expect("writing to a string");
+    }
     out.push_str(&notes(&read.diagnostics));
     out
 }

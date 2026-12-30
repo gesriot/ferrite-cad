@@ -53,8 +53,10 @@ mod numeric;
 mod operation;
 mod placement;
 mod planes;
+mod references;
 mod sketch_conflicts;
 mod split;
+mod step_import;
 use numeric::{
     can_add_chamfer, can_add_cut, can_add_fillet, can_apply_chamfer_distance, can_apply_cut,
     can_apply_fillet_radius, can_keep_solids,
@@ -1436,6 +1438,7 @@ fn prepare_arrival<P>(
     // consumes. Nothing here re-reads the document, and no solver is asked
     // anything: these are the coordinates the rebuild built its profiles from.
     let drawings = ferritecad_scene::sketch_drawings(&loaded.sketch_presentations)?;
+    let index = references::Index::new(&snapshot, &loaded.faces, &loaded.edges, &loaded.vertices);
     let prepared = prepare(Arc::new(snapshot), &drawings)?;
     // Pair the rebuilt presentations with the edit facts from the same accepted version.
     let sketches = sketch::accepted::Accepted::new(
@@ -1454,6 +1457,7 @@ fn prepare_arrival<P>(
             source.built_sketches = sketches.identities();
             source.datum_planes = loaded.datum_planes;
             source.profile_failures = loaded.profile_failures;
+            source.index = Arc::new(index);
             source
         }),
         document: document.to_path_buf(),
@@ -2048,6 +2052,8 @@ fn retarget_scene<P>(
         edit_source.sketch_reports = std::mem::take(&mut old.sketch_reports);
         edit_source.datum_planes = std::mem::take(&mut old.datum_planes);
         edit_source.profile_failures = std::mem::take(&mut old.profile_failures);
+        edit_source.index = old.index.clone();
+        edit_source.model_tree.labels = old.model_tree.labels.clone();
     }
     scene.edit_source = Some(edit_source);
 }
@@ -3286,22 +3292,7 @@ impl ApplicationHandler<AppEvent> for App {
                     .cuts
                     .set_session(session_idle, cut_apply);
                 self.creates.sketch.cuts.set_add(cut_add);
-                self.creates
-                    .sketch
-                    .viewport
-                    .check_links(&self.sessions, &live.egui);
-                self.creates
-                    .sketch
-                    .planes
-                    .inspect(&self.sessions, &live.egui);
-                self.creates
-                    .sketch
-                    .placement
-                    .inspect(&self.sessions, &live.egui);
-                self.creates
-                    .sketch
-                    .split
-                    .inspect(&self.sessions, &live.egui);
+                self.creates.sketch.inspect(&self.sessions, &live.egui);
                 edge_selection::update(
                     &mut self.creates.sketch,
                     live.feature_input.scene(&live.scene),
@@ -3576,6 +3567,7 @@ impl ApplicationHandler<AppEvent> for App {
                         // dialog runs its own event loop.
                         // Opening the form replaces nothing; the question about
                         // unsaved changes is asked when the document is made.
+                        self.step_frame();
                         if chosen.new_document {
                             self.begin_new();
                         }

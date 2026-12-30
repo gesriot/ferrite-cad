@@ -58,6 +58,7 @@ impl Subject {
 
 #[derive(Debug, Clone)]
 struct Draft {
+    names: ferritecad_document::ObjectLabels,
     body_label: String,
     edit_label: Option<String>,
     source: PathBuf,
@@ -217,6 +218,7 @@ impl Editor {
             return false;
         }
         self.draft = Some(Draft {
+            names: source.model_tree.labels.clone(),
             source: path.to_path_buf(),
             version: source.version,
             body_label: source.object_name(body).to_owned(),
@@ -294,10 +296,24 @@ impl Editor {
 
             ui.collapsing("Cut details", |ui| {
                 ui.label("The tool starts on the base XY plane and cuts along its normal (+Z).");
-                ui.small(format!(
-                    "Plane {} · feature {}",
-                    shown.plane, shown.modifies
-                ));
+                crate::references::link(
+                    ui,
+                    draft.names.get(shown.plane),
+                    ferritecad_document::DatumReference::Plane {
+                        object: shown.plane,
+                    },
+                    false,
+                );
+                ui.small(format!("Modifies {}", draft.names.get(shown.modifies)));
+                ui.collapsing("Identifiers", |ui| {
+                    ui.monospace(shown.plane.to_string());
+                    ui.monospace(shown.modifies.to_string());
+                    if let Some(editing) = &shown.editing {
+                        ui.monospace(editing.feature.to_string());
+                        ui.monospace(editing.tool_sketch.to_string());
+                        ui.monospace(editing.tool_curve.to_string());
+                    }
+                });
                 match &shown.editing {
                     None => {
                         ui.label(
@@ -308,15 +324,6 @@ impl Editor {
                     }
                     Some(editing) => {
                         ui.label(draft.edit_label.as_deref().expect("saved cut"));
-                        ui.collapsing("Identifiers", |ui| {
-                            for id in [
-                                editing.feature.to_string(),
-                                editing.tool_sketch.to_string(),
-                                editing.tool_curve.to_string(),
-                            ] {
-                                ui.monospace(id);
-                            }
-                        });
                         ui.small(format!(
                             "Saved: circle ({}, {}) r{} {} – {}",
                             editing.center_mm[0],

@@ -18,6 +18,7 @@
 #include "next_boundary.hpp"
 #include "spline_mesh.hpp"
 #include "mitres.hpp"
+#include "pcurve_knots.hpp"
 
 #include <XSControl_WorkSession.hxx>
 
@@ -71,7 +72,6 @@
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_Plane.hxx>
 #include <ShapeUpgrade_ShapeDivideClosed.hxx>
-#include <ShapeUpgrade_ShapeDivideContinuity.hxx>
 #include <BRepBndLib.hxx>
 #include <BndLib_Add3dCurve.hxx>
 #include <BndLib_AddSurface.hxx>
@@ -465,11 +465,7 @@ TopoDS_Shape smooth_patches(const TopoDS_Shape &shape) {
     patches = split_for_measurement(seams, patches);
     break;
   }
-  ShapeUpgrade_ShapeDivideContinuity divide(patches);
-  divide.SetSurfaceCriterion(GeomAbs_C3);
-  divide.SetBoundaryCriterion(GeomAbs_C3);
-  divide.SetPCurveCriterion(GeomAbs_C3);
-  divide.SetTolerance(1e-7);
+  ferritecad::DivideSmooth divide(patches);
   return split_for_measurement(divide, patches);
 }
 

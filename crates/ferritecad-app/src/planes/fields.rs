@@ -194,7 +194,7 @@ impl Form {
                         self.inputs[index] = None;
                         self.problem = None;
                     }
-                    ui.label(self.label(input));
+                    crate::references::link(ui, &self.label(input), input, false);
                 } else {
                     ui.weak("Pick…");
                 }

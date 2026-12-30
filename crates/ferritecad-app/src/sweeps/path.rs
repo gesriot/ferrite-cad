@@ -12,7 +12,7 @@ struct Choice {
     id: ObjectId,
     name: String,
     drawing: SketchDrawing,
-    section: bool,
+    failure: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -28,7 +28,7 @@ pub(super) struct Chooser {
     fit: bool,
     tree: Option<ObjectId>,
     hovered: Option<ObjectId>,
-    refusal: Option<&'static str>,
+    refusal: Option<(ObjectId, String)>,
 }
 
 impl Chooser {
@@ -47,7 +47,7 @@ impl Chooser {
                     id: o.id,
                     name: source.object_name(o.id).to_owned(),
                     drawing,
-                    section: super::available(source, o).is_ok(),
+                    failure: super::available(source, o).err(),
                 })
             })
             .collect();
@@ -70,13 +70,16 @@ impl Chooser {
             Role::Path => Some(*section),
         };
         if other == Some(id) {
-            self.refusal = Some("Use different sketches for the section and path.");
+            self.refusal = Some((
+                id,
+                "Use different sketches for the section and path.".into(),
+            ));
             return;
         }
         self.refusal = None;
         match self.active {
-            Role::Section if !choice.section => {
-                self.refusal = Some("Choose a closed sketch for the section.")
+            Role::Section if choice.failure.is_some() => {
+                self.refusal = choice.failure.as_ref().map(|message| (id, message.clone()));
             }
             Role::Section => {
                 *section = id;
@@ -126,6 +129,9 @@ impl Chooser {
                     .show_ui(ui, |ui| {
                         for c in &self.choices {
                             let r = ui.selectable_label(Some(c.id) == current, &c.name);
+                            if r.clicked() {
+                                crate::references::drawing(ui, c.id, &r);
+                            }
                             if r.hovered() {
                                 self.hovered = Some(c.id);
                             }
@@ -144,8 +150,9 @@ impl Chooser {
             }
         }
         ui.small("Select Section or Path, then click a sketch in the tree or view.");
-        if let Some(reason) = self.refusal {
+        if let Some((id, reason)) = &self.refusal {
             ui.colored_label(ui.visuals().warn_fg_color, reason);
+            crate::references::problem(ui, *id);
         }
         ui.checkbox(reverse, "Reverse");
     }
@@ -198,20 +205,12 @@ impl Editor {
 
     pub(crate) fn sketch_bounds(&self) -> Option<([f32; 3], [f32; 3])> {
         let route = self.form.as_ref()?.route.as_ref()?;
-        let mut points = route
+        let points = route
             .choices
             .iter()
             .flat_map(|c| c.drawing.strokes())
             .flat_map(|s| s.points());
-        let mut lo = *points.next()?;
-        let mut hi = lo;
-        for p in points {
-            for i in 0..3 {
-                lo[i] = lo[i].min(p[i]);
-                hi[i] = hi[i].max(p[i]);
-            }
-        }
-        Some((lo, hi))
+        crate::references::drawing_bounds(points)
     }
 
     pub(crate) fn choosing_path(&self) -> bool {

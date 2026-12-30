@@ -21,6 +21,34 @@ On supported graphics adapters the viewport smooths outlines and sketch
 strokes with four samples per pixel. Picking uses the same pixel thresholds
 with or without smoothing.
 
+## Import a STEP part
+
+Choose **Import STEP…** above Model. With a document open, choose **Current model**
+to add the supplier's parts beside your work or **New tab** for a separate model.
+With no open document the import starts a new tab. Choose **Browse…** or type
+a path and click **Read file**. Check **Reader notes** for any findings.
+**Cancel** discards the reading, even if the reader needs time to finish.
+**Apply** embeds the file. The original file can then move or disappear.
+
+1. Expand the STEP entry above the model tree. Search by part name or click
+   the required copy in the viewport. **Make body** and **Apply** convert that
+   placement. To convert every usable part in the file, choose **Make all bodies**
+   and review the list of parts left in the scene. The search only filters the
+   list. It does not limit this command.
+2. For a hole through a flat plate, click the top face of the Body and choose
+   **New sketch…**. Place a **Point** inside the face and choose **Finish**.
+   Select the sketch in Model and choose [**Hole…**](holes.md). Check the Body,
+   diameter and direction, choose **Through all** and click **Apply**.
+3. When the supplier sends a revision, expand the STEP entry and choose
+   **Replace source…**. Read the new file and check the preview. If a fillet
+   or chamfer has lost an edge, choose a replacement under **Lost references**.
+   The coordinates refer to the revised input of that operation. Review the
+   new result before applying. An unresolved reference can stop the edit.
+
+Each **Apply** makes one Undo step. A source revision and its replacement
+edges go together. **Cancel** keeps the previous source. Use
+[**Save As…**](document-session.md) to keep a separate copy of the model.
+
 ## Modelling commands
 
 Start a sketch, sweep it, work on the resulting solid, repeat features or open
@@ -69,6 +97,26 @@ switch documents. **Parameters…** opens a separate table.
 To keep a copy, choose **Apply** and then [**Save As…**](document-session.md).
 You can also use [CLI edit](edit-transactions.md) on a saved file.
 
+## Find a saved reference
+
+Point to a face, edge or vertex in the form to light it up through the
+solid. Click the name to frame the element without turning the camera.
+If a long name has an ellipsis in the middle, pause over it for the full
+name. Select a feature in Model to review its inputs in Details. Expand
+**Identifiers** on a selected element to copy its technical name.
+
+**Top** and **Bottom** refer to the end and start of the original operation.
+Turning or moving the part keeps these names. A side names its sketch curve.
+An edge can name the two faces that meet there. Instance and part numbers
+separate repeated geometry. **Plane 1** and **Sketch 1** are display names
+for unnamed inputs. They do not rename stored objects.
+
+**Missing** means that the saved choice no longer resolves at the step
+that needs it. Remove the missing entry and pick its replacement before
+choosing **Apply**. If the source is gone, only the kind and its original
+operation may still be known. For a rejected Sweep section, point to the
+unavailable command to see the curves that prevent the profile from closing.
+
 ## Preview an operation
 
 Leave **Preview** checked to see the result before you choose **Apply**.
@@ -100,7 +148,7 @@ Only the original body supplies names. To see it without the preview, clear
 **Preview**. Apply a change first if you want to pick a newly created edge.
 
 An invalid value or a failed operation also brings back the original model.
-Correct the value in the form to try again. If **Details** is available,
+Correct the value in the form to try again. If **Identifiers** is available,
 expand it to see the underlying errors.
 
 **Cancel** discards the preview. Only **Apply** changes the document and

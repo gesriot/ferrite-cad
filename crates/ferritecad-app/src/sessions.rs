@@ -32,6 +32,7 @@ mod owner;
 pub(crate) use outcome::Outcome;
 mod presentation;
 pub(crate) mod preview;
+pub(crate) use owner::start as start_owner;
 pub(crate) use owner::{OpenTab, Target};
 #[cfg(test)]
 pub(crate) mod test_open;

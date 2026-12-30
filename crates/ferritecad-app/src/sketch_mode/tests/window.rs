@@ -98,6 +98,7 @@ pub(super) fn draft(w: &Window) -> &Draft {
 }
 pub(crate) fn finish(w: &mut Window, ui: &mut Ui) -> EditRequest {
     ui.press(w, "Finish", false);
+    ui.wait_for_solve(w);
     w.creates
         .sketch
         .viewport
@@ -489,7 +490,7 @@ fn native_refusal_keeps_draft_history_full_message_and_accepted_file() {
         f.sketch,
     );
     let expected = "Could not apply the change: Extrude (3 mm): \
-                    in Drawing, the profile is open.\n\
+                    Drawing: Line 3 end is free. Close the profile.\n\
                     Also not built: Part."
         .to_owned();
     assert_eq!(

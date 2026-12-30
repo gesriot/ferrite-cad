@@ -10,6 +10,7 @@ const OFFER: &str = "No file chosen. If no file chooser appeared, type a path in
 #[derive(Debug)]
 pub(crate) enum Task {
     Open,
+    Step,
     SaveAs(Option<sessions::Continuation>),
     Model(exports::ModelFormat),
     Stl(exports::StlIntent),
@@ -19,6 +20,7 @@ impl Task {
     fn action(&self) -> Action {
         match self {
             Self::Open => Action::Open,
+            Self::Step => Action::Step,
             Self::SaveAs(_) => Action::SaveAs,
             Self::Model(exports::ModelFormat::Fbx) => Action::ExportFbx,
             Self::Model(exports::ModelFormat::Step) => Action::ExportStep,
@@ -174,6 +176,7 @@ impl App {
         let Some(live) = &self.live else { return false };
         let action = task.action();
         let (kind, extension) = match action {
+            Action::Step => ("STEP", "step"),
             Action::ExportFbx => ("FBX", exports::ModelFormat::Fbx.extension()),
             Action::ExportStep => ("STEP", exports::ModelFormat::Step.extension()),
             Action::ExportStl => ("Binary STL", "stl"),
@@ -190,14 +193,21 @@ impl App {
             installed(),
             std::panic::AssertUnwindSafe(|| {
                 let mut panel = rfd::FileDialog::new()
-                    .add_filter(kind, &[extension])
+                    .add_filter(
+                        kind,
+                        if action == Action::Step {
+                            &["step", "stp"]
+                        } else {
+                            std::slice::from_ref(&extension)
+                        },
+                    )
                     .set_directory(dir);
                 if let Some(name) = name {
                     panel = panel.set_file_name(name);
                 }
                 let panel = panel.set_parent(window).set_title(action.title());
                 match action {
-                    Action::Open => panel.pick_file(),
+                    Action::Open | Action::Step => panel.pick_file(),
                     _ => panel.save_file(),
                 }
             }),
@@ -213,6 +223,7 @@ impl App {
     fn start_file(&mut self, task: Task, path: PathBuf) -> bool {
         match task {
             Task::Open => self.open_chosen(path),
+            Task::Step => self.creates.sketch.step.chosen(path),
             Task::SaveAs(after) => {
                 return self.start_save(ferritecad_jobs::SaveTarget::As(path), after);
             }

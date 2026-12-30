@@ -182,11 +182,7 @@ fn native_add_blind_widgets_use_the_selected_existing_body() {
     let mut ui = Ui::new(&mut w);
     ui.press(&mut w, "Add", true);
     let labels = text(&ui.settle(&mut w));
-    assert!(
-        labels
-            .iter()
-            .any(|s| s == "Inserted after Extrude 'Extrude'")
-    );
+    assert!(labels.iter().any(|s| s == "Inserted after Extrude"));
     let asked = request(&mut w, &mut ui);
     let id = feature_id(&asked);
     assert!(
@@ -342,9 +338,11 @@ fn open_polyline_keeps_sweep_commands_disabled_with_the_accepted_complete_reason
         .find(|r| r.id.0 == f.sketch)
         .expect("fixture operation")
         .id;
-    let reason = format!(
-        "sketch 'Drawing' gives no profile: invalid input: the profile does not close: \
-         curve {curve_id} has a free end at (10, 0)"
+    let reason =
+        "sketch 'Drawing' gives no profile: Line 1 end is free. Close the profile.".to_owned();
+    assert_eq!(
+        source.model_tree.labels.profile_problem(f.sketch),
+        Some((f.sketch, &[curve_id][..]))
     );
     assert_eq!(
         commands::actions(source, row),
@@ -447,8 +445,7 @@ fn native_axis_crossing_refusal_preserves_the_form_version_and_file_until_cancel
     let words = text(&ui.settle(&mut w));
     assert!(words.contains(&expected));
     assert!(!words.contains(&details));
-    // The form disclosure precedes the permanent Details panel heading.
-    ui.press(&mut w, "Details", false);
+    ui.press(&mut w, "Identifiers", true);
     assert!(text(&ui.settle(&mut w)).contains(&details));
     assert_eq!(version(&w), before);
     assert_eq!(
@@ -500,7 +497,7 @@ fn native_add_at_rollback_names_and_uses_the_shown_predecessor() {
     assert!(
         text(&ui.settle(&mut w))
             .iter()
-            .any(|s| s == "Inserted after Extrude 'Extrude'")
+            .any(|s| s == "Inserted after Extrude")
     );
     let asked = request(&mut w, &mut ui);
     let inserted = feature_id(&asked);

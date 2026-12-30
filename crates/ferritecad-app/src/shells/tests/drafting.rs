@@ -56,8 +56,8 @@ fn native_four_picks_match_cli_at_both_neutral_sections() -> Result<()> {
             ui.press(&mut w, "Reversed", false);
         }
         if plane == id(8) {
-            ui.press(&mut w, "Datum plane 1", true);
-            ui.press(&mut w, "4 · Middle", true);
+            ui.press(&mut w, "Plane 1", true);
+            ui.press(&mut w, "Middle", true);
         }
         let frame = ui.settle(&mut w);
         assert_eq!(
@@ -130,8 +130,8 @@ fn native_saved_angle_refusal_and_direction_edit_preserve_the_transaction() -> R
     ui.type_value(&mut w, "90", "3");
     assert!(!text(&ui.settle(&mut w)).contains(&shown));
     ui.press(&mut w, "Reversed", false);
-    ui.press(&mut w, "Datum plane 1", true);
-    ui.press(&mut w, "Datum plane 2", true);
+    ui.press(&mut w, "Plane 1", true);
+    ui.press(&mut w, "Plane 2", true);
     let req = request(&mut w, &mut ui, "Apply");
     let expected = [
         EditChange::SetDraftPlane {

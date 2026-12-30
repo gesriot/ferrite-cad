@@ -550,6 +550,7 @@ fn deleting_a_circle_explicitly_removes_its_whole_curve_radius_constraint() {
     );
 }
 
+mod background;
 mod circular_rules;
 pub(crate) mod cli;
 pub(crate) mod collinear;
@@ -562,6 +563,7 @@ pub(crate) mod pinned_profiles;
 mod polygon_plates;
 pub(crate) mod polygon_rules;
 mod polyline_joints;
+mod profiles;
 pub(crate) mod revolved_profile;
 pub(crate) mod saved_angle;
 pub(crate) mod saved_markers;

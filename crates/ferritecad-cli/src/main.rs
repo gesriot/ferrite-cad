@@ -188,7 +188,7 @@ struct ValidateArgs {
 
 #[derive(Debug, Args)]
 struct ImportStepArgs {
-    /// Start one editable Body for each part in the assembly.
+    /// Make each usable part a Body and report the parts left in the scene.
     #[arg(long)]
     as_bodies: bool,
 

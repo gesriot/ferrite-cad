@@ -23,6 +23,7 @@ pub(crate) struct Editor {
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) placement: crate::placement::Editor,
     pub(crate) split: crate::split::Editor,
+    pub(crate) step: crate::step_import::Editor,
     pub(crate) combine: crate::combine::Editor,
     pub(crate) planes: crate::planes::Editor,
     pub(crate) holes: crate::holes::Editor,
@@ -48,6 +49,15 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    /// Queue any reads of the accepted model before composing the form.
+    pub(crate) fn inspect(&mut self, sessions: &crate::sessions::Sessions, ctx: &egui::Context) {
+        self.viewport.check_links(sessions, ctx);
+        self.planes.inspect(sessions, ctx);
+        self.placement.inspect(sessions, ctx);
+        self.split.inspect(sessions, ctx);
+        self.step.inspect(sessions, ctx);
+    }
+
     /// Availability shared by forms which submit one change list to their owning session.
     pub(crate) fn set_model_apply(&mut self, available: bool) {
         self.viewport.set_apply(available);
@@ -56,6 +66,7 @@ impl Editor {
         self.shells.set_apply(available);
         self.placement.can_apply = available;
         self.split.can_apply = available;
+        self.step.can_apply = available;
         self.combine.can_apply = available;
         self.planes.can_apply = available;
         self.patterns.set_apply(available);
@@ -70,6 +81,7 @@ impl Editor {
             .or_else(|| self.shells.take_request())
             .or_else(|| self.placement.pending.take())
             .or_else(|| self.split.pending.take())
+            .or_else(|| self.step.pending.take())
             .or_else(|| self.combine.pending.take())
             .or_else(|| self.planes.pending.take())
             .or_else(|| self.patterns.take_request())
@@ -153,6 +165,7 @@ impl Editor {
             || self.shells.active()
             || self.placement.active()
             || self.split.active()
+            || self.step.active()
             || self.combine.active()
             || self.planes.active()
             || self.patterns.active()
@@ -205,6 +218,10 @@ impl Editor {
         self.preview.dragging = self.placement.dragging();
         if self.placement.active() {
             self.placement.draw(ui, running, outcome, &mut self.preview);
+            return;
+        }
+        if self.step.active() {
+            self.step.draw(ui, running, outcome, &mut self.preview);
             return;
         }
         if self.split.active() {

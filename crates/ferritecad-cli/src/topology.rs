@@ -3,7 +3,7 @@
 use std::fmt::Write;
 use std::process::ExitCode;
 
-use ferritecad_document::Document;
+use ferritecad_document::{Document, ObjectRecord};
 use ferritecad_eval::{RebuildResult, rebuild_cold};
 use ferritecad_kernel::{GeometryKernel, OperationContext};
 use ferritecad_occt::OcctKernel;
@@ -20,7 +20,7 @@ pub fn print_topology(args: DocumentArgs) -> Result<ExitCode> {
     } else {
         EXIT_FAILED.into()
     };
-    let text = report(&built, &mut kernel, true);
+    let text = report(&built, &mut kernel, true, &document.objects()?);
     built.release_all(&mut kernel);
     print!("{}", text?);
     Ok(status)
@@ -30,7 +30,7 @@ pub(crate) fn inspect_names(document: &Document) -> String {
     let result = (|| {
         let mut kernel = OcctKernel::new()?;
         let built = rebuild_cold(document, &mut kernel, &OperationContext::default())?;
-        let text = report(&built, &mut kernel, true);
+        let text = report(&built, &mut kernel, true, &document.objects()?);
         built.release_all(&mut kernel);
         text
     })();
@@ -45,8 +45,10 @@ pub(crate) fn report(
     built: &RebuildResult,
     kernel: &mut impl GeometryKernel,
     described: bool,
+    objects: &[ObjectRecord],
 ) -> Result<String> {
     let model = built.topology();
+    let labels = model.labels(objects);
     let mut text = String::from("topology names\n");
     for (feature, names) in &model.features {
         write!(text, "  feature {feature}").expect("String write");
@@ -71,6 +73,15 @@ pub(crate) fn report(
             if described {
                 writeln!(text, "      {}", model.describe(*feature, *name)?)
                     .expect("writing to a String cannot fail");
+            }
+            let kind = match name.kind {
+                ferritecad_kernel::SubShapeKind::Edge => ferritecad_document::EntityKind::Edge,
+                ferritecad_kernel::SubShapeKind::Face => ferritecad_document::EntityKind::Face,
+                ferritecad_kernel::SubShapeKind::Vertex => ferritecad_document::EntityKind::Vertex,
+                _ => continue,
+            };
+            if let Some(label) = labels.geometry(producer, kind, name.digest) {
+                writeln!(text, "      {label}").expect("String write");
             }
         }
     }
@@ -116,14 +127,19 @@ mod tests {
                 .iter()
                 .all(|event| event.outcome == CacheOutcome::Miss)
         );
-        let expected = report(&cold, kernel, true).expect("cold report");
+        let expected = report(&cold, kernel, true, &document.objects().expect("objects"))
+            .expect("cold report");
         assert_eq!(expected.matches(" entities=1").count(), 26);
         cold.release_all(kernel);
         let (warm, hits) =
             rebuild_cached(&document, kernel, &mut cache, &context).expect("cached rebuild");
         assert!(warm.all_built());
         assert!(hits.iter().all(|event| event.outcome == CacheOutcome::Hit));
-        assert_eq!(report(&warm, kernel, true).expect("warm report"), expected);
+        assert_eq!(
+            report(&warm, kernel, true, &document.objects().expect("objects"))
+                .expect("warm report"),
+            expected
+        );
         warm.release_all(kernel);
     }
 

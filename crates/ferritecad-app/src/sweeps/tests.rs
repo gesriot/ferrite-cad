@@ -328,7 +328,7 @@ fn unnamed_sketch_refusal_uses_the_same_object_label_and_preserves_every_reason_
         .expect("sketch");
     assert_eq!(
         available(&source, object),
-        Err("sketch gives no profile: invalid input: the complete profile reason".into())
+        Err("Sketch 1 gives no profile: invalid input: the complete profile reason".into())
     );
 }
 

@@ -247,7 +247,7 @@ fn stopped() -> CadError {
     )
 }
 
-pub(super) fn start(
+pub(crate) fn start(
     context: &OperationContext,
     open: impl FnOnce(&OperationContext) -> Result<(DocumentSession, OcctKernel)> + Send + 'static,
 ) -> Result<(LoadedScene, OpenTab)> {

@@ -409,10 +409,13 @@ impl Form {
     }
     fn reference(&mut self, ui: &mut egui::Ui, title: &str, i: usize, input: Option<Ref>) {
         let label = input.map_or_else(|| "Pick…".into(), |r| self.label(r));
-        if ui
-            .selectable_label(self.slot == i, format!("{title} · {label}"))
-            .clicked()
-        {
+        let clicked = if let Some(r) = input {
+            crate::references::link(ui, &format!("{title} · {label}"), r, self.slot == i).clicked()
+        } else {
+            ui.selectable_label(self.slot == i, format!("{title} · {label}"))
+                .clicked()
+        };
+        if clicked {
             self.slot = i;
         }
     }

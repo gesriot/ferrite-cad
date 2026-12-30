@@ -126,6 +126,15 @@ impl std::fmt::Display for ExpressionSlot {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditChange {
+    /// Insert an embedded STEP reading, claiming its bytes in this transaction.
+    AddStep {
+        /// Identity of this import, independent of the shared source.
+        object: ObjectId,
+        /// Label in the model tree.
+        name: Option<String>,
+        /// A complete reading prepared outside the transaction.
+        reading: Box<crate::StoredStepImport>,
+    },
     /// Replace one source and all of its existing Body root correspondences.
     ReplaceStep {
         /// Imported object.
@@ -742,6 +751,7 @@ impl EditChange {
             | Self::AddDatumPlane { .. }
             | Self::SetDatumPlane { .. }
             | Self::SetDatumFace { .. }
+            | Self::AddStep { .. }
             | Self::ReplaceStep { .. }
             | Self::AddBody { .. }
             | Self::SetRegions { .. }
@@ -812,6 +822,7 @@ impl EditChange {
             | Self::AddDatumPlane { object, .. }
             | Self::SetDatumPlane { object, .. }
             | Self::SetDatumFace { object, .. }
+            | Self::AddStep { object, .. }
             | Self::ReplaceStep { object, .. }
             | Self::AddBody { object, .. }
             | Self::SetEdges { object, .. }
@@ -1167,6 +1178,7 @@ impl EditChange {
             | Self::SetRollback { .. }
             | Self::SetExpressionText { .. }
             | Self::AddDatumPlane { .. }
+            | Self::AddStep { .. }
             | Self::ReplaceStep { .. }
             | Self::AddBody { .. }
             | Self::AddSketch { .. }
@@ -1305,6 +1317,7 @@ impl EditChange {
             | Self::SetSuppressed { .. }
             | Self::SetRollback { .. }
             | Self::AddDatumPlane { .. }
+            | Self::AddStep { .. }
             | Self::ReplaceStep { .. }
             | Self::AddBody { .. }
             | Self::AddSketch { .. }
@@ -1603,7 +1616,8 @@ impl Document {
         .map(|_| ())
     }
 
-    /// Solve before and after each trim or extension in request order.
+    /// Check each curve edit in request order. Within this request an
+    /// unchanged input can reuse the preceding solve, including its DOF.
     /// Return the labelled results only after the transaction succeeds.
     pub fn write_changes_with_solver(
         &mut self,
@@ -1615,6 +1629,10 @@ impl Document {
         self.write_reading(|document, writer| {
             let mut reports = Vec::new();
             let mut radii = std::collections::BTreeMap::new();
+            // Parameter evaluation or another edit can change the input
+            // between operations. Compare the complete ordered payload,
+            // including stored values, before reusing either half of a solve.
+            let mut last = None;
             let units = crate::SketchUnits::from(document.meta());
             let mut candidate = Candidate::read(document)?;
             for change in changes {
@@ -1650,6 +1668,11 @@ impl Document {
                     }
                     EditChange::SetSuppressed { suppressed, .. } => {
                         candidate.set_suppressed(id, *suppressed)?;
+                    }
+                    EditChange::AddStep { reading, name, .. } => {
+                        let mut step = reading.imported.clone();
+                        step.source = writer.put_step_source(&reading.source)?;
+                        candidate.add(id, name, ObjectPayload::ImportedStep(step))?;
                     }
                     EditChange::ReplaceStep { replacement, .. } => {
                         let target = &mut candidate.edit(id)?.payload;
@@ -1756,7 +1779,20 @@ impl Document {
                                 units,
                                 tolerance.linear(),
                                 solver_available,
-                                |s| solve(id, s),
+                                |s| {
+                                    if !solver_available || changes.len() < 2 {
+                                        return solve(id, s);
+                                    }
+                                    let input = (id, crate::Envelope::encode("Sketch", s)?.payload);
+                                    if let Some((key, answer)) = &last
+                                        && key == &input
+                                    {
+                                        return Ok(Some(Clone::clone(answer)));
+                                    }
+                                    let answer = solve(id, s)?;
+                                    last = answer.clone().map(|result| (input, result));
+                                    Ok(answer)
+                                },
                             )
                             .map_err(|source| CadError::Context {
                                 kind: source.kind(),

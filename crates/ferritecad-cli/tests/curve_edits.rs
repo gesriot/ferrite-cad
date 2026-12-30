@@ -4,6 +4,8 @@
 mod arcs;
 #[path = "../../ferritecad-occt/tests/support/measurement.rs"]
 mod measurement;
+#[path = "curve_edits/profiles.rs"]
+mod profiles;
 #[path = "../../ferritecad-fixtures/tests/support/curve_edits.rs"]
 mod support;
 use ferritecad_document::*;
@@ -201,11 +203,11 @@ fn cli_rebuild_calls_an_open_sketch_built_and_gives_its_complete_profile_reason(
     assert_eq!(
         row,
         format!(
-            "  {}  {:<12}  {:<16}Built; no profile: invalid input: the profile does not \
-             close: curve {} has a free end at (10, 0)",
-            f.sketch, "Drawing", "sketch", c.id
+            "  {}  {:<12}  {:<16}Built; no profile: Line 1 end is free. Close the profile.",
+            f.sketch, "Drawing", "sketch"
         )
     );
+    assert!(!row.contains(&c.id.to_string()));
     Ok(())
 }
 #[test]

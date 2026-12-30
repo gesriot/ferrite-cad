@@ -49,6 +49,8 @@ pub use polygon::{
 mod edit;
 mod fbx;
 mod import;
+mod parts;
+pub use parts::{PartEdits, PartRefusal, add_step, make_step_bodies, part_body};
 mod replacement;
 pub use replacement::replace_step;
 mod live;
