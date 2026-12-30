@@ -121,6 +121,7 @@ fn only_the_current_preview_can_be_saved_and_it_matches_the_cli() -> Result<()> 
     std::fs::copy(ferritecad_fixtures::plate_source(), &path)?;
     let before = std::fs::read(&path)?;
     let mut form = form(&path);
+    form.allow_sheet = true;
     form.scale = "1:2".into();
     form.options.paper = Paper::A3;
     form.options.views = [View::Top, View::Front].into();
@@ -132,11 +133,14 @@ fn only_the_current_preview_can_be_saved_and_it_matches_the_cli() -> Result<()> 
     ready(&mut form, &ctx);
     let intent = Intent {
         source: form.source.clone(),
-        sheet: form.ready.as_ref().expect("ready preview").0.clone(),
+        sheet: Output::Quick(form.ready.as_ref().expect("ready preview").0.clone()),
     };
     for _ in 0..3 {
         frame(&ctx, &mut form, vec![]);
     }
+    click(&ctx, &mut form, "Create sheet");
+    assert!(form.create);
+    form.create = false;
     click(&ctx, &mut form, "Save SVG…");
     assert!(form.save);
     click(&ctx, &mut form, "A2");
@@ -171,6 +175,25 @@ fn only_the_current_preview_can_be_saved_and_it_matches_the_cli() -> Result<()> 
         .output()?;
     assert!(output.status.success(), "{output:?}");
     assert_eq!(std::fs::read(&saved)?, std::fs::read(&cli)?);
+    let doc = ferritecad_document::Document::open_read_only(&path)?;
+    let sheet = drawing::Sheet::read(&doc, &Options::default(), OcctKernel::new, &context)?;
+    let page = Arc::new(sheet.page());
+    for ext in ["pdf", "svg"] {
+        let saved = dir.path().join(format!("sheet.{ext}"));
+        let intent = Intent {
+            source: form.source.clone(),
+            sheet: Output::Saved(page.clone(), sheet.plan.views.len(), ext),
+        };
+        assert_eq!(intent.extension(), ext);
+        assert!(intent.publish(&path, true, &context).is_err());
+        assert!(
+            intent
+                .publish(&saved.with_extension("txt"), false, &context)
+                .is_err()
+        );
+        intent.publish(&saved, false, &context)?;
+        assert!(std::fs::metadata(saved)?.len() > 100);
+    }
     assert_eq!(std::fs::read(&path)?, before);
     Ok(())
 }

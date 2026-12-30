@@ -173,6 +173,9 @@ pub(super) fn layout(
             Some(preview.unwrap_or((snapshot, visibility))),
             drawing.as_deref_mut(),
         );
+        if view.sections.sketch.sheet.active && answers.central == egui::Rect::NOTHING {
+            return;
+        }
         if let Err(reason) = view
             .sections
             .sketch

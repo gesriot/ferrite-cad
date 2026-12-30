@@ -6,6 +6,7 @@ use egui::{Event, Key, Modifiers, Rect};
 use std::fs;
 
 mod capture;
+mod drawing;
 mod geometry;
 
 const SIZE: (u32, u32) = (1792, 960);
@@ -80,6 +81,7 @@ impl Lesson {
             .set_can_create(can_create(&w.creates, &loads, &self.exports, &w.sessions));
         let apply = numeric::can_apply(&w.creates, &loads, &self.exports, &w.sessions);
         w.creates.sketch.set_model_apply(apply);
+        w.creates.sketch.sheet.inspect(&w.sessions, &self.frame.ctx);
         if w.creates.sketch.viewport.needs_face_extent() {
             w.creates
                 .sketch

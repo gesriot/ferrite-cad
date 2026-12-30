@@ -307,6 +307,22 @@ pub(crate) fn compose_view(
             });
         });
 
+    if view.sections.sketch.sheet.active
+        && !modal
+        && view.sections.replacing.is_none()
+        && view.sections.open_over_new.is_none()
+        && !view.sections.creating
+        && let Some(source) = view.scene.edit_source
+    {
+        egui::CentralPanel::default().show(ui, |ui| {
+            view.sections
+                .sketch
+                .sheet
+                .show(ui, source, activity.can_export);
+        });
+        return answers;
+    }
+
     egui::Panel::left(MODEL_ID)
         .default_size(MODEL_WIDTH.1)
         .size_range(width_range(window, MODEL_WIDTH, MODEL_SHARE))

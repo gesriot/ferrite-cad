@@ -2,11 +2,13 @@
 //! A sheet is calculated once, off the event loop. The file chooser carries
 //! that sheet and its source together, even across a replace question.
 mod preview;
+mod tab;
 use super::*;
 use crate::{App, AppEvent, SceneItem, dialogs};
 use ferritecad_jobs::drawing::{self, Drawing, Options, Paper, View};
 use ferritecad_types::{CadError, ObjectId};
 use std::time::Duration;
+pub(crate) use tab::Editor;
 use winit::event_loop::EventLoopProxy;
 
 #[derive(Clone, Debug)]
@@ -18,7 +20,20 @@ struct Source {
 #[derive(Clone, Debug)]
 pub(crate) struct Intent {
     source: Source,
-    sheet: Arc<Drawing>,
+    sheet: Output,
+}
+#[derive(Clone, Debug)]
+enum Output {
+    Quick(Arc<Drawing>),
+    Saved(Arc<drawing::Page>, usize, &'static str),
+}
+impl Intent {
+    pub(crate) fn extension(&self) -> &'static str {
+        match self.sheet {
+            Output::Quick(_) => "svg",
+            Output::Saved(_, _, extension) => extension,
+        }
+    }
 }
 struct Work {
     cancel: CancelToken,
@@ -42,6 +57,8 @@ pub(crate) struct Form {
     ready: Option<(Arc<Drawing>, egui::TextureHandle)>,
     message: String,
     save: bool,
+    create: bool,
+    allow_sheet: bool,
     close: bool,
 }
 
@@ -56,6 +73,8 @@ impl Form {
             ready: None,
             message: String::new(),
             save: false,
+            create: false,
+            allow_sheet: false,
             close: false,
         }
     }
@@ -254,6 +273,18 @@ impl Form {
                 {
                     self.save = true;
                 }
+                if self.allow_sheet
+                    && ui
+                        .add_enabled(
+                            self.ready
+                                .as_ref()
+                                .is_some_and(|(s, _)| s.omissions.is_empty()),
+                            egui::Button::new("Create sheet"),
+                        )
+                        .clicked()
+                {
+                    self.create = true;
+                }
                 if ui.button("Cancel").clicked() {
                     self.close = true;
                 }
@@ -339,7 +370,15 @@ impl App {
                 bodies.push((body.id, body.label()));
             }
         }
-        self.drawing = Some(Form::new(source, bodies));
+        let mut form = Form::new(source, bodies);
+        form.allow_sheet = form.source.lease.is_some()
+            && !self.creates.sketch.active()
+            && live
+                .scene
+                .edit_source
+                .as_ref()
+                .is_some_and(|s| s.drawing.is_none() && s.refusal.is_none());
+        self.drawing = Some(form);
         self.input.request_redraw();
     }
 
@@ -347,14 +386,18 @@ impl App {
         let Some(form) = &mut self.drawing else {
             return false;
         };
-        if form.close && form.work.is_none() {
+        if form.create && form.ready.is_some() && form.allow_sheet {
+            self.creates.sketch.sheet.create(form.options.clone());
+            self.drawing = None;
+            self.input.request_redraw();
+        } else if form.close && form.work.is_none() {
             self.drawing = None;
             self.input.request_redraw();
         } else if form.save
             && let Some((sheet, _)) = &form.ready
         {
             let intent = Intent {
-                sheet: sheet.clone(),
+                sheet: Output::Quick(sheet.clone()),
                 source: form.source.clone(),
             };
             let alias = intent.source.alias.with_extension("svg");
@@ -368,6 +411,40 @@ impl App {
             self.input.request_redraw();
         }
         true
+    }
+
+    pub(crate) fn export_sheet(&mut self) {
+        let Some((page, count, extension, version)) = self.creates.sketch.sheet.export.take()
+        else {
+            return;
+        };
+        let Some(lease) = self
+            .sessions
+            .export_source()
+            .filter(|s| s.version() == version)
+        else {
+            return;
+        };
+        let alias = self
+            .sessions
+            .suggestion()
+            .unwrap_or_else(|| PathBuf::from("Drawing.fcad"));
+        let target = alias.with_extension(extension);
+        let source = Source {
+            document: lease.path().to_owned(),
+            alias,
+            lease: Some(lease),
+        };
+        let name = target.file_name().map(|s| s.to_string_lossy().into_owned());
+        let intent = Intent {
+            source,
+            sheet: Output::Saved(page, count, extension),
+        };
+        self.ask_file(
+            dialogs::Task::Drawing(intent),
+            target.parent().unwrap_or(Path::new(".")),
+            name,
+        );
     }
 
     pub(crate) fn write_drawing(&mut self, intent: Intent, path: PathBuf) {
@@ -409,7 +486,7 @@ impl App {
     }
 }
 
-const SAME: &str = "The document cannot also be the SVG output.";
+const SAME: &str = "The drawing cannot replace the document.";
 
 impl Source {
     fn protected_path(&self) -> &Path {
@@ -431,14 +508,34 @@ impl Intent {
         if path == self.source.alias || is_same_entry(self.source.protected_path(), path)? {
             return Err(CadError::input(SAME));
         }
-        let bytes = self
-            .sheet
-            .publish(&self.source.document, path, existing(replace), context)?;
+        let (bytes, views, missing, missing_dimensions) = match &self.sheet {
+            Output::Quick(sheet) => (
+                sheet.publish(&self.source.document, path, existing(replace), context)?,
+                sheet.views.len(),
+                sheet.omissions.len(),
+                0,
+            ),
+            Output::Saved(page, count, extension) => {
+                if !path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+                {
+                    return Err(CadError::input(format!("Choose a .{extension} file.")));
+                }
+                (
+                    page.publish(&self.source.document, path, existing(replace), context)?,
+                    *count,
+                    0,
+                    page.dimensions.iter().filter(|a| a.label.missing).count(),
+                )
+            }
+        };
         Ok(ExportStatus::WroteDrawing {
             destination: display(path),
-            views: self.sheet.views.len(),
+            views,
             bytes,
-            missing: self.sheet.omissions.len(),
+            missing,
+            missing_dimensions,
         })
     }
 }

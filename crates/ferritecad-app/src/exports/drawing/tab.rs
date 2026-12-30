@@ -1,0 +1,638 @@
+// SPDX-License-Identifier: MIT
+//! Document sheet. All user changes take the session's ordinary edit path.
+use super::{Options, View, drawing, preview};
+use crate::{sessions::Sessions, sketch_facts::Source};
+use egui::{Color32, Pos2, Rect, Shape, Stroke, Ui, vec2};
+use ferritecad_document::{
+    DimensionKind as Kind, Document, DocumentVersion, DrawingSheet, DrawingTarget, EditChange,
+    SheetDimension,
+};
+use ferritecad_jobs::{
+    EditRequest,
+    drawing::{Ink, Label, Page, Pick, Sheet},
+};
+use ferritecad_kernel::{CancelToken, OperationContext};
+use ferritecad_occt::OcctKernel;
+use ferritecad_types::Result;
+use std::{sync::Arc, thread::JoinHandle, time::Duration};
+
+type Point = [f64; 2];
+type Reference = (View, DrawingTarget);
+
+#[derive(Debug)]
+struct Work {
+    version: DocumentVersion,
+    cancel: CancelToken,
+    worker: JoinHandle<Result<(Sheet, egui::ColorImage)>>,
+}
+
+#[derive(Default, Debug)]
+pub(crate) struct Editor {
+    pub(crate) active: bool,
+    pub(crate) can_edit: bool,
+    pub(crate) pending: Option<EditRequest>,
+    pub(super) export: Option<(Arc<Page>, usize, &'static str, DocumentVersion)>,
+    creating: Option<Options>,
+    work: Option<Work>,
+    version: Option<DocumentVersion>,
+    ready: Option<Ready>,
+    message: String,
+    tool: Option<Kind>,
+    picked: Vec<Reference>,
+    selected: Option<usize>,
+    drag: Option<(usize, Point)>,
+    drag_offset: Point,
+    zoom: usize,
+    title: String,
+    #[cfg(test)]
+    pub(crate) paper: Option<Rect>,
+}
+
+struct Ready {
+    sheet: Sheet,
+    page: Arc<Page>,
+    image: egui::TextureHandle,
+    changed: Vec<bool>,
+}
+impl std::fmt::Debug for Ready {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ready")
+            .field("dimensions", &self.page.dimensions.len())
+            .finish()
+    }
+}
+
+impl Drop for Editor {
+    fn drop(&mut self) {
+        if let Some(task) = self.work.take() {
+            task.cancel.cancel();
+            let _ = task.worker.join();
+        }
+    }
+}
+
+impl Editor {
+    pub(crate) fn create(&mut self, options: Options) {
+        let can_edit = self.can_edit;
+        *self = Self::default();
+        self.active = true;
+        self.creating = Some(options);
+        self.can_edit = can_edit;
+    }
+
+    pub(crate) fn tabs(&mut self, ui: &mut Ui, source: Option<&Source>, idle: bool) -> bool {
+        if source.is_none_or(|s| s.drawing.is_none()) && self.creating.is_none() {
+            self.active = false;
+            return false;
+        }
+        if !idle {
+            self.active = false
+        }
+        ui.horizontal(|ui| {
+            if ui.selectable_label(!self.active, "3D model").clicked() {
+                self.active = false;
+                self.creating = None;
+                self.picked.clear();
+                self.drag = None;
+            }
+            if ui
+                .add_enabled(idle, egui::Button::selectable(self.active, "Sheet 1"))
+                .clicked()
+            {
+                self.active = true;
+                ui.ctx().request_repaint();
+            }
+            if self.active {
+                ui.separator();
+                ui.label("Drawing");
+            }
+        });
+        self.active
+    }
+
+    pub(crate) fn inspect(&mut self, sessions: &Sessions, ctx: &egui::Context) {
+        let Some(snapshot) = sessions.export_source() else {
+            return;
+        };
+        let version = snapshot.version();
+        if let Some(work) = &self.work {
+            if work.version != version || !self.active {
+                work.cancel.cancel()
+            }
+            if !work.worker.is_finished() {
+                ctx.request_repaint_after(Duration::from_millis(32));
+                return;
+            }
+            let work = self.work.take().expect("finished reading");
+            let result = work.worker.join();
+            if !work.cancel.is_cancelled() {
+                self.version = Some(version);
+                match result {
+                    Ok(Ok((sheet, image))) => {
+                        let page = Arc::new(sheet.page());
+                        let changed = page
+                            .dimensions
+                            .iter()
+                            .zip(&sheet.plan.dimensions)
+                            .map(|(a, d)| {
+                                self.ready.as_ref().is_some_and(|last| {
+                                    last.sheet
+                                        .plan
+                                        .dimensions
+                                        .iter()
+                                        .zip(&last.page.dimensions)
+                                        .any(|(other, b)| {
+                                            d.kind == other.kind
+                                                && d.view == other.view
+                                                && d.targets == other.targets
+                                                && b.label.text != a.label.text
+                                        })
+                                })
+                            })
+                            .collect();
+                        self.title = sheet.plan.title.clone();
+                        self.ready = Some(Ready {
+                            sheet,
+                            page,
+                            changed,
+                            image: ctx.load_texture(
+                                "sheet views",
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            ),
+                        });
+                    }
+                    Ok(Err(e)) => {
+                        self.ready = None;
+                        self.message = e.to_string();
+                    }
+                    Err(_) => {
+                        self.ready = None;
+                        self.message = "Could not read the sheet.".into();
+                    }
+                }
+                ctx.request_repaint();
+            }
+        }
+        if !self.active || self.version == Some(version) {
+            return;
+        }
+        self.picked.clear();
+        self.selected = None;
+        self.drag = None;
+        self.message.clear();
+        let context = OperationContext::default();
+        let options = self.creating.clone().unwrap_or_default();
+        let cancel = context.cancel().clone();
+        let worker = std::thread::spawn(move || {
+            let doc = Document::open_read_only(snapshot.path())?;
+            let sheet = Sheet::read(&doc, &options, OcctKernel::new, &context)?;
+            let image = preview::image(&sheet.drawing, &context)?;
+            Ok((sheet, image))
+        });
+        self.work = Some(Work {
+            version,
+            cancel,
+            worker,
+        });
+        ctx.request_repaint_after(Duration::from_millis(32));
+    }
+
+    pub(crate) fn show(&mut self, ui: &mut Ui, source: &Source, can_export: bool) {
+        if self.version != Some(source.version) || self.ready.is_none() {
+            ui.centered_and_justified(|ui| {
+                if self.message.is_empty() {
+                    ui.label("Building drawing…");
+                } else {
+                    ui.colored_label(ui.visuals().error_fg_color, &self.message);
+                }
+            });
+            return;
+        }
+        let mut ready = self.ready.take().expect("current sheet");
+        let editable = self.can_edit && source.refusal.is_none();
+        if self.creating.is_some() && source.drawing.is_some() {
+            self.creating = None;
+        }
+        let creating = self.creating.is_some();
+        let mut change = None;
+        let mut plan = ready.sheet.plan.clone();
+        let missing = ready
+            .page
+            .dimensions
+            .iter()
+            .filter(|a| a.label.missing)
+            .count();
+        let changed = ready.changed.iter().filter(|v| **v).count();
+        let enabled = editable && !creating;
+        ui.horizontal_wrapped(|ui| {
+            ui.add_enabled_ui(enabled, |ui| {
+                for (kind, name) in [
+                    (None, "Select"),
+                    (Some(Kind::Length), "Length"),
+                    (Some(Kind::Distance), "Distance"),
+                    (Some(Kind::Diameter), "Diameter"),
+                    (Some(Kind::Radius), "Radius"),
+                    (Some(Kind::Angle), "Angle"),
+                    (Some(Kind::Hole), "Hole / thread"),
+                ] {
+                    if ui.selectable_label(self.tool == kind, name).clicked() {
+                        self.tool = kind;
+                        self.picked.clear();
+                        self.selected = None;
+                        self.message.clear();
+                    }
+                }
+                ui.separator();
+                if ui
+                    .button("Auto")
+                    .on_hover_text("Replace automatic dimensions and keep manual ones")
+                    .clicked()
+                {
+                    let old = ready.sheet.plan.clone();
+                    match ready.sheet.auto() {
+                        Ok(()) => change = Some(ready.sheet.plan.clone()),
+                        Err(e) => self.message = e.to_string(),
+                    }
+                    ready.sheet.plan = old;
+                }
+                let delete = ui
+                    .add_enabled(self.selected.is_some(), egui::Button::new("Delete"))
+                    .clicked();
+                if let Some(i) = self.selected
+                    && (delete
+                        || (!ui.ctx().egui_wants_keyboard_input()
+                            && ui.input(|i| {
+                                i.key_pressed(egui::Key::Delete)
+                                    || i.key_pressed(egui::Key::Backspace)
+                            })))
+                {
+                    plan.dimensions.remove(i);
+                    change = Some(plan.clone());
+                    self.selected = None;
+                }
+            });
+            ui.separator();
+            for (name, extension) in [("PDF…", "pdf"), ("SVG…", "svg")] {
+                if ui
+                    .add_enabled(!creating && can_export, egui::Button::new(name))
+                    .clicked()
+                {
+                    self.export = Some((
+                        ready.page.clone(),
+                        plan.views.len(),
+                        extension,
+                        source.version,
+                    ));
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Title");
+            let title = ui.add_enabled(
+                editable,
+                egui::TextEdit::singleline(&mut self.title)
+                    .char_limit(120)
+                    .desired_width(165.),
+            );
+            if ui
+                .add_enabled(
+                    editable && (creating || self.title != plan.title),
+                    egui::Button::new(if creating { "Save sheet" } else { "Set title" }),
+                )
+                .clicked()
+                || editable && title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            {
+                plan.title = self.title.clone();
+                change = Some(plan.clone());
+            }
+            ui.separator();
+            if ui.selectable_label(self.zoom == 0, "Fit").clicked() {
+                self.zoom = 0
+            }
+            if ui.selectable_label(self.zoom == 1, "150%").clicked() {
+                self.zoom = 1
+            }
+            if ui.selectable_label(self.zoom == 2, "200%").clicked() {
+                self.zoom = 2
+            }
+            ui.separator();
+            if missing > 0 {
+                ui.colored_label(ui.visuals().error_fg_color, format!("{missing} missing"));
+            }
+            if changed > 0 {
+                ui.colored_label(ui.visuals().hyperlink_color, format!("{changed} changed"));
+            }
+            if let Some(error) = source.refusal.as_ref() {
+                ui.label(error);
+            } else if !self.message.is_empty() {
+                ui.colored_label(ui.visuals().error_fg_color, &self.message);
+            } else {
+                ui.label(if creating {
+                    "Save this sheet to start dimensioning."
+                } else {
+                    match self.tool {
+                        Some(kind) if self.picked.len() > usize::from(kind.paired()) => {
+                            "Click to place the dimension. Esc cancels."
+                        }
+                        Some(_) if !self.picked.is_empty() => {
+                            "Pick the second support in the same view."
+                        }
+                        Some(Kind::Hole) => "Pick a bore or a threaded wall.",
+                        Some(Kind::Radius | Kind::Diameter) => "Pick a circular edge.",
+                        Some(_) => "Pick an edge or axis.",
+                        None => "Drag a label to move it. Select a label to delete it.",
+                    }
+                });
+            }
+        });
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.tool = None;
+            self.picked.clear();
+            self.drag = None;
+            self.selected = None;
+            self.message.clear();
+        }
+        ui.separator();
+        let available = ui.available_size();
+        let [w, h] = plan.size.map(|v| v as f32);
+        let scale = (available.x / w).min(available.y / h) * [0.96, 1.5, 2.][self.zoom];
+        let size = vec2(w, h) * scale;
+        egui::ScrollArea::both()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let (area, _) = ui.allocate_exact_size(available.max(size), egui::Sense::hover());
+                let paper = Rect::from_center_size(area.center(), size);
+                ui.painter().rect_filled(
+                    paper.translate(vec2(2., 3.)),
+                    2.,
+                    Color32::from_black_alpha(45),
+                );
+                let hit = ui.interact(
+                    paper,
+                    ui.id().with("drawing sheet"),
+                    egui::Sense::click_and_drag(),
+                );
+                let canvas = Canvas { rect: paper, scale };
+                #[cfg(test)]
+                {
+                    self.paper = Some(paper);
+                }
+                canvas.paint(ui, &ready, self.selected, self.drag);
+                if enabled && change.is_none() {
+                    change = self.interact(ui, hit, &canvas, &ready);
+                }
+            });
+        if let Some(plan) = change {
+            match plan.validate() {
+                Err(e) => self.message = e.to_string(),
+                Ok(()) => {
+                    self.message.clear();
+                    self.pending = Some(EditRequest {
+                        source: Default::default(),
+                        expected: source.version,
+                        destination: Default::default(),
+                        changes: vec![EditChange::SetDrawing(Box::new(plan))],
+                    });
+                    self.tool = None;
+                    self.picked.clear();
+                    self.selected = None;
+                    self.drag = None;
+                }
+            }
+        }
+        self.ready = Some(ready);
+    }
+
+    fn interact(
+        &mut self,
+        ui: &mut Ui,
+        hit: egui::Response,
+        canvas: &Canvas,
+        ready: &Ready,
+    ) -> Option<DrawingSheet> {
+        let sheet = &ready.sheet;
+        let mut plan = sheet.plan.clone();
+        let pointer = hit.interact_pointer_pos().or_else(|| hit.hover_pos());
+        let Some(pos) = pointer else {
+            if hit.drag_stopped() {
+                self.drag = None
+            }
+            return None;
+        };
+        let at = canvas.point(pos);
+        if let Some(kind) = self.tool {
+            for key in &self.picked {
+                canvas.highlight(ui, &sheet.picks[key], Color32::from_rgb(0, 104, 181));
+            }
+            if self.picked.len() == 1 + usize::from(kind.paired()) {
+                let d = SheetDimension {
+                    view: self.picked[0].0,
+                    kind,
+                    targets: self.picked.iter().map(|p| p.1).collect(),
+                    at,
+                    automatic: false,
+                };
+                if let Some(a) = sheet.measure(&d) {
+                    canvas.annotation(ui, &a, Color32::from_rgb(0, 104, 181));
+                    if hit.clicked() {
+                        plan.dimensions.push(d);
+                        return Some(plan);
+                    }
+                } else if hit.clicked() {
+                    self.message = "These supports cannot be measured here. Pick again.".into();
+                    self.picked.clear();
+                }
+            } else if let Some((key, pick)) = canvas.closest(sheet, kind, pos, &self.picked) {
+                canvas.highlight(ui, pick, Color32::from_rgb(223, 112, 25));
+                if hit.clicked() {
+                    self.picked.push(key);
+                    self.message.clear();
+                }
+            } else if hit.clicked() {
+                self.message = "Choose a compatible named edge in this view.".into();
+            }
+            return None;
+        }
+        let index = |p: Pos2| {
+            ready
+                .page
+                .dimensions
+                .iter()
+                .position(|a| canvas.bounds(&a.label).expand(4.).contains(p))
+        };
+        if hit.clicked() {
+            self.selected = index(pos);
+        }
+        if hit.drag_started()
+            && let Some(start) = ui.input(|i| i.pointer.press_origin())
+            && let Some(i) = index(start)
+        {
+            self.selected = Some(i);
+            let anchor = plan.dimensions[i].at;
+            let origin = canvas.point(start);
+            self.drag_offset = [anchor[0] - origin[0], anchor[1] - origin[1]];
+            self.drag = Some((i, anchor));
+        }
+        if let Some((i, _)) = self.drag {
+            let d = &mut plan.dimensions[i];
+            d.at = [at[0] + self.drag_offset[0], at[1] + self.drag_offset[1]];
+            d.automatic = false;
+            self.drag = Some((i, d.at));
+            if hit.drag_stopped() {
+                self.drag = None;
+                if hit.rect.contains(pos) {
+                    return Some(plan);
+                }
+            }
+        }
+        None
+    }
+}
+
+struct Canvas {
+    rect: Rect,
+    scale: f32,
+}
+impl Canvas {
+    fn pos(&self, [x, y]: Point) -> Pos2 {
+        self.rect.min + vec2(x as f32, y as f32) * self.scale
+    }
+    fn point(&self, pos: Pos2) -> Point {
+        let v = (pos - self.rect.min) / self.scale;
+        [f64::from(v.x), f64::from(v.y)]
+    }
+    fn bounds(&self, label: &Label) -> Rect {
+        let (s, c) = label.angle.sin_cos();
+        let w = label.width();
+        let h = label.height;
+        Rect::from_center_size(
+            self.pos(label.at),
+            vec2(
+                (w * c.abs() + h * s.abs()) as f32,
+                (w * s.abs() + h * c.abs()) as f32,
+            ) * self.scale,
+        )
+    }
+    fn text(&self, ui: &Ui, l: &Label, color: Color32) {
+        let g = ui.painter().layout_no_wrap(
+            l.text.clone(),
+            egui::FontId::proportional((l.height as f32 * self.scale * 1.22).max(6.)),
+            color,
+        );
+        let p = self.pos(l.at) - g.size() * 0.5;
+        ui.painter().add(
+            egui::epaint::TextShape::new(p, g, color)
+                .with_angle_and_anchor(l.angle as f32, egui::Align2::CENTER_CENTER),
+        );
+    }
+    fn line(&self, ui: &Ui, line: &Ink, color: Color32) {
+        let points = line.points.iter().map(|p| self.pos(*p)).collect();
+        let stroke = Stroke::new((line.width as f32 * self.scale).max(0.7), color);
+        ui.painter().add(if line.fill {
+            Shape::convex_polygon(points, color, stroke)
+        } else {
+            Shape::line(points, stroke)
+        });
+    }
+    fn annotation(&self, ui: &Ui, a: &drawing::Annotation, color: Color32) {
+        for line in &a.lines {
+            self.line(ui, line, color);
+        }
+        self.text(ui, &a.label, color);
+    }
+    fn paint(&self, ui: &Ui, r: &Ready, selected: Option<usize>, drag: Option<(usize, Point)>) {
+        let ink = Color32::from_rgb(23, 32, 42);
+        ui.painter().image(
+            r.image.id(),
+            self.rect,
+            Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
+            Color32::WHITE,
+        );
+        let count: usize = r.sheet.drawing.views.iter().map(|v| v.strokes.len()).sum();
+        for line in &r.page.lines[count..] {
+            self.line(ui, line, ink);
+        }
+        for l in &r.page.labels {
+            self.text(ui, l, ink);
+        }
+        for (i, a) in r.page.dimensions.iter().enumerate() {
+            let color = if a.label.missing {
+                Color32::from_rgb(188, 46, 36)
+            } else if selected == Some(i) || r.changed[i] {
+                Color32::from_rgb(0, 100, 182)
+            } else {
+                ink
+            };
+            if let Some((j, at)) = drag
+                && i == j
+            {
+                let mut d = r.sheet.plan.dimensions[i].clone();
+                d.at = at;
+                if let Some(moved) = r.sheet.measure(&d) {
+                    self.annotation(ui, &moved, color);
+                    continue;
+                }
+            }
+            if selected == Some(i) || r.changed[i] {
+                ui.painter().rect_filled(
+                    self.bounds(&a.label).expand(2.),
+                    2.,
+                    Color32::from_rgb(217, 237, 255),
+                );
+            }
+            self.annotation(ui, a, color);
+        }
+    }
+    fn closest<'a>(
+        &self,
+        sheet: &'a Sheet,
+        kind: Kind,
+        pos: Pos2,
+        picked: &[Reference],
+    ) -> Option<(Reference, &'a Pick)> {
+        let mut best = 7.;
+        let mut found = None;
+        for (&key, p) in &sheet.picks {
+            if picked.first().is_some_and(|s| s.0 != key.0 || *s == key) {
+                continue;
+            }
+            let allowed = match kind {
+                Kind::Hole => p.callout,
+                Kind::Radius | Kind::Diameter => p.radius.is_some(),
+                Kind::Angle => p.straight,
+                Kind::Distance => p.straight || p.center.is_some(),
+                _ => p.target.name.kind == ferritecad_document::EntityKind::Edge,
+            };
+            if !allowed {
+                continue;
+            }
+            let mut distance = if kind == Kind::Distance {
+                p.center
+                    .map_or(f32::INFINITY, |c| pos.distance(self.pos(c)))
+            } else {
+                f32::INFINITY
+            };
+            for ab in p.path.windows(2) {
+                let a = self.pos(ab[0]);
+                let v = self.pos(ab[1]) - a;
+                if v.length_sq() < 1e-8 {
+                    continue;
+                }
+                let u = ((pos - a).dot(v) / v.length_sq()).clamp(0., 1.);
+                distance = distance.min(pos.distance(a + v * u));
+            }
+            if distance < best {
+                found = Some((key, p));
+                best = distance;
+            }
+        }
+        found
+    }
+    fn highlight(&self, ui: &Ui, p: &Pick, color: Color32) {
+        ui.painter().add(Shape::line(
+            p.path.iter().map(|p| self.pos(*p)).collect(),
+            Stroke::new(2., color),
+        ));
+    }
+}
