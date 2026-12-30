@@ -229,6 +229,20 @@ double tap can restore the previous camera until another view action or resize.
 The reference grid and drawn outlines guide the eye and supply no pickable
 topology.
 
+Press **S** to find a command. Type part of its name, for example **fil**,
+and press Enter to run the first match. An unavailable command explains
+what it needs. Press Esc to dismiss the search. Open **File → Keyboard
+shortcuts** or press **?** for the list.
+
+| Context | Keys |
+| --- | --- |
+| Model | E Extrude, R Revolve, F Fillet, H Hole, M Move, C Chamfer |
+| Sketch | L Line, R Rectangle, C Circle, A three-point arc, D Distance, T Trim, O Offset, X Construction |
+
+Select the same geometry you would use with the corresponding button.
+While sketching, A and O operate on the sketch. Shift+A and Shift+O
+still frame the model and switch projection.
+
 View shortcuts work with Shift, but not with Ctrl, Cmd (Super), or Alt (Option),
 while typing in a field, or while a close, quit, or delete question is open.
 Shortcuts use the layout's ASCII letter or digit when available and otherwise
@@ -241,9 +255,9 @@ focused field edit its text.
 
 | Key | Action |
 | --- | --- |
-| F | Frame the selected entity in its placements, preserving the viewing direction. |
+| Shift+F | Frame the selected entity in its placements, preserving the viewing direction. |
 | A | Frame visible geometry. With no solid geometry, include sketches and plane origins. |
-| H | Hide the selected definition in every placement. |
+| V | Hide the selected definition in every placement. |
 | I | Isolate the selected definition without revealing anything already hidden. |
 | U | Show all definitions. |
 | O | Switch between perspective and orthographic projection. |

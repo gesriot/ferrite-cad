@@ -80,7 +80,37 @@ const GROUPS: &[Group<Action>] = &[
     ),
 ];
 
+pub(crate) fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str)> {
+    GROUPS.iter().flat_map(|g| g.1).filter_map(|&action| {
+        let name = match action {
+            Pick(tool) => tool.label(),
+            Rule(button) => button.label(),
+            Convert => "Construction",
+            _ => return None,
+        };
+        (!action.key().is_empty()).then_some((action.key(), name))
+    })
+}
+
+pub(crate) fn has_key(c: char) -> bool {
+    shortcuts().any(|(key, _)| key.starts_with(c.to_ascii_uppercase()))
+}
+
 impl Action {
+    fn key(self) -> &'static str {
+        match self {
+            Pick(Tool::Line) => "L",
+            Pick(Tool::Rectangle) => "R",
+            Pick(Tool::Circle) => "C",
+            Pick(Tool::ThreePointArc) => "A",
+            Rule(Button::Distance) => "D",
+            Pick(Tool::Trim) => "T",
+            Pick(Tool::Offset) => "O",
+            Convert => "X",
+            _ => "",
+        }
+    }
+
     fn command(self, draft: &Draft) -> Command {
         match self {
             Pick(tool) => {
@@ -109,7 +139,7 @@ impl Action {
                     Tool::Chamfer => (Icon::Chamfer, "Bevel a corner between two lines."),
                     Tool::Mirror => (Icon::Mirror, "Reflect selected curves across a line."),
                 };
-                Command::new(tool.label(), icon, help, "")
+                Command::new(tool.label(), icon, help, self.key())
             }
             Rule(button) => {
                 let (icon, help) = match button {
@@ -134,7 +164,7 @@ impl Action {
                     Button::Midpoint => (Icon::Midpoint, "Place a point halfway along a line."),
                     Button::PointOnCurve => (Icon::PointOnCurve, "Keep a point on a curve."),
                 };
-                Command::new(button.label(), icon, help, "")
+                Command::new(button.label(), icon, help, self.key())
             }
             Delete => Command::new(
                 if draft.selected_spline_point().is_some() {
@@ -159,7 +189,7 @@ impl Action {
                         "Construction",
                         Icon::Construction,
                         "Switch selected curves between regular and construction geometry.",
-                        "",
+                        self.key(),
                     )
                 }
             }
@@ -249,7 +279,21 @@ pub(super) fn commands(
     blocked: Option<&str>,
 ) -> Option<Action> {
     let solver = ferritecad_eval::solver_available();
-    let mut pressed = None;
+    let reason = |a: Action| {
+        if let Some(why) = blocked {
+            Some(why.to_owned())
+        } else if patterns && matches!(a, Rule(_)) {
+            Some("Close Patterns before adding a constraint.".to_owned())
+        } else {
+            a.reason(draft, solver)
+        }
+    };
+    let actions = || GROUPS.iter().flat_map(|g| g.1).copied();
+    let mut pressed = if let Some(c) = crate::ribbon::keys::take(ui.ctx()) {
+        actions().find(|&a| a.command(draft).matches_key(c) && reason(a).is_none())
+    } else {
+        crate::ribbon::keys::search(ui, actions().map(|a| (a, a.command(draft), reason(a))))
+    };
     let mut rect = ui.available_rect_before_wrap();
     rect.max.x -= 88.;
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -258,16 +302,12 @@ pub(super) fn commands(
         GROUPS,
         |a| a.command(draft),
         |ui, a, tile| {
-            let reason = if patterns && matches!(a, Rule(_)) {
-                Some("Close Patterns before adding a constraint.".to_owned())
-            } else {
-                a.reason(draft, solver)
-            };
+            let reason = reason(a);
             let selected =
                 a == Pick(draft.tool) || (a == Icons && icons) || (a == Patterns && patterns);
-            let r =
-                a.command(draft)
-                    .button(ui, tile, blocked.or(reason.as_deref()), selected, None);
+            let r = a
+                .command(draft)
+                .button(ui, tile, reason.as_deref(), selected, None);
             if r.clicked() {
                 pressed = Some(a);
                 if matches!(tile, Tile::Menu) {

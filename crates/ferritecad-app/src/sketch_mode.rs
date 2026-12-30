@@ -21,6 +21,7 @@ mod rules;
 mod strip;
 pub(crate) use geometry::{curve_distance, point_on_plane, projected, screen, trace};
 pub(crate) use rules::handles;
+pub(crate) use strip::{has_key, shortcuts};
 mod profiles;
 mod shapes;
 mod snapping;

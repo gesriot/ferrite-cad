@@ -3118,13 +3118,24 @@ impl ApplicationHandler<AppEvent> for App {
                     modifiers: self.modifiers,
                     claimed: response.consumed,
                 };
+                let keys = live.egui.clone();
                 match stroke.resolve(
                     &self.tabs,
-                    self.model_confirmation.is_some(),
+                    self.model_confirmation.is_some()
+                        || self.exports.pending().is_some()
+                        || self.creates.asking().is_some()
+                        || ribbon::keys::open(&keys),
+                    self.creates.sketch.viewport.active(),
                     self.can_open(),
                     self.can_leave_tab(),
                     &self.sessions,
                 ) {
+                    Some(Shortcut::Command(c)) => {
+                        if !event.repeat {
+                            ribbon::keys::send(&keys, c);
+                            self.input.request_redraw();
+                        }
+                    }
                     Some(Shortcut::Document(command)) => match command {
                         DocumentCommand::New => self.begin_new(),
                         DocumentCommand::Open => self.ask_for_a_document(),
@@ -6139,7 +6150,7 @@ fn requested(key: &Key, claimed_by_ui: bool) -> Option<Requested> {
 /// `shortcut` is read from the same constant the panel prints, for the same
 /// reason the view keys are: a shortcut that drifts from its label is a
 /// shortcut nobody can trust. The interface has first refusal, just as it does
-/// for view keys: a focused text control that accepted an `F` did not also ask
+/// for view keys: a focused text control that accepted an `A` did not also ask
 /// to move the model camera. Case is ignored because a keyboard reports what
 /// was typed and the button prints one of the two.
 ///

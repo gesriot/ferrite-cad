@@ -1390,7 +1390,7 @@ pub const CANCEL_EXPORT: &str = "Cancel export";
 /// One place, read by the panel and by whatever binds the keys, for the same
 /// reason [`VIEWS`] is one place: a shortcut printed on a button that does
 /// something else is worse than no shortcut at all.
-pub const FRAME_KEY: &str = "F";
+pub const FRAME_KEY: &str = "Shift+F";
 
 /// The key that shows the whole model, printed on its button.
 ///
@@ -1403,7 +1403,7 @@ pub const FRAME_ALL_KEY: &str = "A";
 ///
 /// One place, read by the panel and by whatever binds the keys, for the same
 /// reason [`FRAME_KEY`] is one place.
-pub const HIDE_KEY: &str = "H";
+pub const HIDE_KEY: &str = "V";
 
 /// The key that swaps the projection, printed on the button that names it.
 ///

@@ -611,3 +611,72 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
         }
     }
 }
+
+#[test]
+fn command_keys_use_the_visible_selection_and_never_accept_a_disabled_search_result() {
+    use crate::ribbon::keys;
+    let (_root, path, _) = fixture(0);
+    for enabled in [false, true] {
+        let mut w = open(&path, Drawn::Mock);
+        if enabled {
+            let id = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
+            w.tabs.model_navigation(w.sessions.tab()).selected = Some((id, None, None));
+        }
+        let mut ui = Ui::new(&mut w);
+        keys::send(&ui.ctx, 's');
+        ui.settle(&mut w);
+        ui.frame(&mut w, vec![egui::Event::Text("fil".into())]);
+        let out = ui.settle(&mut w);
+        let words = text(&out);
+        assert!(words.iter().any(|t| t == "Fillet…"), "{words:?}");
+        assert_eq!(words.iter().any(|t| t == SOLID), !enabled, "{words:?}");
+        assert!(!w.creates.sketch.fillets.active());
+        ui.key(&mut w, egui::Key::Enter);
+        assert_eq!(keys::open(&ui.ctx), !enabled);
+        assert_eq!(w.creates.sketch.fillets.adding(), enabled);
+        if !enabled {
+            ui.key(&mut w, egui::Key::Escape);
+            assert!(!keys::open(&ui.ctx));
+        }
+    }
+}
+
+#[test]
+fn command_keys_use_the_button_routes_and_help() {
+    use crate::ribbon::keys;
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let id = w.scene.edit_source.as_ref().expect("source").fillet_bodies[0].body;
+    w.tabs.model_navigation(w.sessions.tab()).selected = Some((id, None, None));
+    let mut ui = Ui::new(&mut w);
+    keys::send(&ui.ctx, '?');
+    let words = text(&ui.settle(&mut w));
+    for label in ["Keyboard shortcuts", "Fillet", "F", "S", "Rectangle"] {
+        assert!(words.iter().any(|w| w == label), "{label} in {words:?}");
+    }
+    ui.key(&mut w, egui::Key::Escape);
+    assert!(!keys::open(&ui.ctx));
+    let before = ui.command_rect("Fillet…");
+    keys::send(&ui.ctx, 'f');
+    ui.frame(&mut w, vec![]);
+    assert_eq!(ui.command_rect("Fillet…"), before);
+    assert!(w.creates.sketch.fillets.adding());
+}
+
+#[test]
+fn command_keys_find_inspection_tools_from_the_model_tab() {
+    use crate::ribbon::keys;
+    let (_root, path, _) = fixture(0);
+    let mut w = open(&path, Drawn::Mock);
+    let mut ui = Ui::new(&mut w);
+    keys::send(&ui.ctx, 's');
+    ui.settle(&mut w);
+    ui.frame(&mut w, vec![egui::Event::Text("measure".into())]);
+    ui.key(&mut w, egui::Key::Enter);
+    let words = text(&ui.settle(&mut w));
+    assert!(!keys::open(&ui.ctx));
+    assert!(
+        words.iter().any(|t| t.contains("second item to measure")),
+        "{words:?}"
+    );
+}
