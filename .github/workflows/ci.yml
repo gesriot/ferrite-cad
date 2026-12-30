@@ -2,9 +2,13 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  # A draft is work in progress and starts nothing.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Main holds the tree that its pull request has already measured. Once a
+  # week it runs anyway, to renew the caches and to notice a new runner image.
+  schedule:
+    - cron: '17 2 * * 1'
   # Every other workflow here already has this and CI did not, which was an
   # oversight rather than a decision. An Actions outage on 2026-08-26 left a
   # merged commit on main with no CI run and no way to ask for one: the run was
@@ -27,6 +31,7 @@ jobs:
   # Formatting and lints are platform-independent, so they run once rather
   # than three times.
   lint:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -115,6 +120,7 @@ jobs:
       - run: tools/check-notice-ownership.sh
 
   test:
+    if: ${{ !github.event.pull_request.draft }}
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -239,6 +245,7 @@ jobs:
   # with --release-ready; that spelling checks the package-boundary inventory
   # and is not legal clearance.
   notices:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -271,6 +278,7 @@ jobs:
   # neither stale nor host-specific and that an independent oracle agrees about
   # each. ADR 0003 keeps recorded licence risk out of the exit code.
   sbom:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

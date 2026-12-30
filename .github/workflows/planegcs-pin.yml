@@ -32,7 +32,13 @@ name: planegcs pin
 
 on:
   workflow_dispatch:
-  push:
+  # Main holds the tree that its pull request has already measured. Once a
+  # week it runs anyway, to renew the caches and to notice a new runner image.
+  schedule:
+    - cron: '17 15 * * 1'
+  # A change is measured once, when its pull request is ready.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'tools/planegcs/**'
       - 'tools/build-planegcs.sh'
@@ -75,6 +81,7 @@ concurrency:
 
 jobs:
   pin:
+    if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
