@@ -12,51 +12,13 @@ name: OCCT pin
 # rests on someone's memory of which compiler they had; this rests on the log.
 
 on:
-  # A branch is measured once, by its pull request. A push run on it would build
-  # the same commit a second time.
-  push:
-    branches: [main]
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'rust-toolchain.toml'
-      - '.cargo/**'
-      - 'crates/**'
-      - 'tools/runtime-closure.sh'
-      - 'tools/stage-runtime-layout.sh'
-      - 'tools/check-staged-layout.sh'
-      - 'tools/check-runtime-probe-opt-in.sh'
-      - 'tools/check-fbx-complex.sh'
-      - 'tools/fbx/**'
-      - 'tools/unity-fbx-smoke/scripts/**'
-      - 'tools/macos-bundle.sh'
-      - 'tools/check-macos-architecture.sh'
-      - 'tools/macos-bundle-plist.py'
-      - 'tools/build-planegcs.sh'
-      - 'tools/planegcs/**'
-      - 'tools/check-native-inventory.sh'
-      - 'tools/generate-native-inventory.sh'
-      - 'tools/native/**'
-      - 'tools/occt/**'
-      - 'tools/notices/lib.sh'
-      - 'sbom/native/**'
-      - 'tools/package-release.sh'
-      - 'tools/check-release-package.sh'
-      - 'tools/check-packager.sh'
-      - 'tools/build-release-set.sh'
-      - 'tools/check-release-set.sh'
-      - 'tools/check-release-set-builder.sh'
-      - 'tools/runtime-probe.sh'
-      - 'tools/package/**'
-      - 'tools/product/**'
-      - 'tools/generate-product-sbom.sh'
-      - 'tools/check-product-sbom.sh'
-      - 'tools/sbom/**'
-      - 'sbom/product/**'
-      - 'sbom/rust/**'
-      - '.github/workflows/runtime-layout.yml'
-      - '.github/workflows/occt-pin.yml'
+  # A change is measured once, when its pull request is ready.
+  # Main holds the tree that its pull request has already measured. Once a
+  # week it runs anyway, to renew the caches and to notice a new runner image.
+  schedule:
+    - cron: '17 4 * * 1'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -131,6 +93,7 @@ jobs:
   # Letting each runner download independently would mean three unverified
   # downloads and no way to tell a mirror hiccup from a retagged release.
   resolve:
+    if: ${{ !github.event.pull_request.draft }}
     name: Resolve tag and checksum
     runs-on: ubuntu-latest
     outputs:
@@ -1207,7 +1170,7 @@ jobs:
   report:
     name: Pin summary
     needs: [resolve, build, compare_corpus]
-    if: always()
+    if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
