@@ -277,7 +277,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                         .iter()
                         .any(|o| o.id == *id && matches!(o.payload, ObjectPayload::DatumPlane(_)))
                 });
-                Ok(Start::Drawing(plane))
+                Ok(match plane {
+                    Some(_) => Start::Drawing(plane),
+                    None => Start::Choose(NewSketch),
+                })
             }
             Parameters => Ok(Start::Table),
             Plane => Ok(Start::Plane),

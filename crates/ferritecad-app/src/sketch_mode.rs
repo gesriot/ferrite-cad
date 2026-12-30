@@ -5,6 +5,7 @@ mod constraint_panel;
 mod corners;
 mod curve_tools;
 mod draft;
+pub(crate) use draft::BasePlane;
 mod drag;
 mod entry;
 mod framing;
@@ -237,16 +238,36 @@ impl Editor {
         true
     }
 
+    pub(crate) fn begin_base(&mut self, path: &Path, source: &Source, base: BasePlane) -> bool {
+        self.begin_on(path, source, None, Some(base))
+    }
+
     pub(crate) fn begin_new(
         &mut self,
         path: &Path,
         source: &Source,
         plane: Option<ObjectId>,
     ) -> bool {
+        self.begin_on(path, source, plane, None)
+    }
+
+    fn begin_on(
+        &mut self,
+        path: &Path,
+        source: &Source,
+        mut plane: Option<ObjectId>,
+        base: Option<BasePlane>,
+    ) -> bool {
         if self.active() || source.refusal.is_some() {
             return false;
         }
         let planes = draft::planes(&source.objects, &source.datum_planes);
+        if let Some(base) = base {
+            let Some(id) = base.find(&source.objects, &planes) else {
+                return false;
+            };
+            plane = Some(id);
+        }
         if plane.is_some_and(|id| !planes.iter().any(|p| p.id == id)) {
             return false;
         }

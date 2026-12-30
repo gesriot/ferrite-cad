@@ -61,6 +61,12 @@ impl Window {
             (true, Err(error)) => Err(error),
             (false, read) => read.map(|_| ()),
         };
+        if awaited
+            && outcome.is_ok()
+            && let Some(camera) = restores.camera(generation)
+        {
+            self.input.restore_camera(camera);
+        }
         let shown = awaited.then(|| outcome.as_ref().map(|_| ()).map_err(ToString::to_string));
         crate::finish_answer(loads, &mut self.input, generation, outcome);
         restores.answered(generation, shown)
@@ -1454,4 +1460,81 @@ fn the_window_route_journals_its_start_a_real_error_a_panic_and_its_end() {
         let lock = std::fs::File::open(logs.join(&names[1])).expect("lock");
         lock.try_lock().expect("let go when the child ended");
     }
+}
+
+#[test]
+fn first_view_fits_then_keeps_each_tab_on_switch_and_reopen() {
+    use ferritecad_viewport::{Projection, StandardView};
+    let root = tempfile::tempdir().expect("user");
+    let [a, b] = ["A.fcad", "B file.fcad"].map(|name| root.path().join(name));
+    plate(&a, 12.);
+    plate(&b, 15.);
+    let folder = Folder::at(&root.path().join("state")).expect("settings");
+    let mut w = Window::new(Drawn::Mock, None);
+    w.input.resize(400, 800);
+    w.open(&a);
+    let first = w.sessions.tab();
+    let iso = w.input.camera().direction();
+    for (got, want) in iso.into_iter().zip([1., -1., 1.]) {
+        assert!((got * 3f32.sqrt() - want).abs() < 1e-5);
+    }
+    let picture = w.picture(&a).expect("picture");
+    let (lo, hi) = picture.snapshot.bounds().expect("model");
+    for i in 0..8 {
+        let corner =
+            std::array::from_fn(|j| f64::from(if i & (1 << j) == 0 { lo[j] } else { hi[j] }));
+        let [x, y] = w.input.camera().project_point(corner).expect("in front");
+        assert!((0.0..400.).contains(&x) && (0.0..800.).contains(&y));
+    }
+    w.input
+        .handle(ViewportEvent::Look(StandardView::Back), false);
+    w.input.set_projection(Projection::Orthographic);
+    let a_view = *w.input.camera();
+    w.open(&b);
+    assert!(
+        w.input
+            .camera()
+            .direction()
+            .into_iter()
+            .zip(iso)
+            .all(|(a, b)| (a - b).abs() < 1e-6)
+    );
+    assert_eq!(w.input.projection(), Projection::Perspective);
+    w.input.handle(ViewportEvent::Wheel { delta: 2. }, false);
+    let b_view = *w.input.camera();
+    w.switch(first);
+    assert_eq!(*w.input.camera(), a_view);
+    assert!(w.begin_quit());
+    assert_eq!(w.end_quit(&mut offered(&folder)), QuitEnd::Exit);
+    crate::window_size::test_bounds()
+        .save(
+            &folder,
+            [200., 300.],
+            w.tabs.saved_views(&w.sessions, &w.input),
+        )
+        .expect("window views");
+    drop(w);
+    let mut w = Window::new(Drawn::Mock, None);
+    w.input.resize(400, 800);
+    w.reopen(&mut offered(&folder), |_| Ok(()));
+    assert_eq!(*w.input.camera(), a_view);
+    let Opening::Show(second) = w.open(&b) else {
+        panic!("hidden tab")
+    };
+    w.switch(second);
+    assert_eq!(*w.input.camera(), b_view);
+    folder
+        .publish_layout(b"v1 1024 768 auto 200 300\nview 00 p NaN\n")
+        .expect("corrupt pose");
+    let mut w = Window::new(Drawn::Mock, None);
+    w.input.resize(400, 800);
+    w.reopen(&mut offered(&folder), |_| Ok(()));
+    assert!(
+        w.input
+            .camera()
+            .direction()
+            .into_iter()
+            .zip(iso)
+            .all(|(a, b)| (a - b).abs() < 1e-6)
+    );
 }

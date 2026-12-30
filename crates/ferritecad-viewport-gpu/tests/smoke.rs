@@ -334,7 +334,10 @@ fn modal_line_gap(frame: &ferritecad_viewport_gpu::Frame, row: u32) -> Option<f3
         .map(|gap| *gap as f32)
 }
 
-/// The widest gap between neighbouring grid lines anywhere in the frame.
+/// The widest repeated spacing between neighbouring grid lines in the frame.
+/// Near the fade boundary a major line can outlast several minor lines.
+/// Require two matching intervals (within pixel rounding) so those isolated
+/// lines or a gap behind the model cannot stand in for one grid cell.
 ///
 /// Measured rather than counted, because a grid is a finite patch: how many
 /// lines a row meets depends on how much of the patch is on screen, while how
@@ -345,7 +348,14 @@ fn widest_gap(frame: &ferritecad_viewport_gpu::Frame) -> Option<u32> {
     (0..frame.height())
         .filter_map(|y| {
             let starts = grid_lines_in_row(frame, y);
-            starts.windows(2).map(|pair| pair[1] - pair[0]).max()
+            starts
+                .windows(3)
+                .filter_map(|three| {
+                    let left = three[1] - three[0];
+                    let right = three[2] - three[1];
+                    (left.abs_diff(right) <= 1).then_some(left.max(right))
+                })
+                .max()
         })
         .max()
 }
@@ -459,6 +469,47 @@ fn a_model_is_drawn_over_a_grid_that_is_never_selectable() {
         })
         .expect("some pixel is a grid line");
     assert_eq!(frame.pick_at(on_a_line.0, on_a_line.1), PickId::NOTHING);
+}
+
+#[test]
+fn the_grid_fades_across_the_floor_and_disappears_edge_on() {
+    use ferritecad_viewport::StandardView;
+    let mut renderer = renderer_or_skip!();
+    let (snapshot, mut camera) = model_over_the_plane(512, 192);
+    let prepared = renderer.prepare(Arc::clone(&snapshot)).expect("uploads");
+    let mut visibility = Visibility::new(&snapshot);
+    assert!(visibility.hide(
+        Marked::Definition(snapshot.pick_of(0).expect("model")),
+        &snapshot
+    ));
+    let mut floor = |view| {
+        camera.look_from(view);
+        draw(
+            &mut renderer,
+            &prepared,
+            &camera,
+            Marked::Nothing,
+            Hovered::Nothing,
+            &visibility,
+        )
+    };
+    let top = floor(StandardView::Top);
+    let intensity = |frame: &Frame, columns: std::ops::Range<u32>| {
+        columns
+            .flat_map(|x| (0..frame.height()).map(move |y| (x, y)))
+            .filter_map(|(x, y)| frame.colour_at(x, y))
+            .map(|[r, g, b, _]| u32::from(r) + u32::from(g) + u32::from(b))
+            .max()
+            .expect("nonempty band")
+    };
+    let centre = intensity(&top, 240..272);
+    let outer = intensity(&top, 90..110);
+    assert!(
+        centre > outer && outer > 0,
+        "centre {centre}, outer {outer}"
+    );
+    assert_eq!(intensity(&top, 0..10), 0);
+    assert_eq!(intensity(&floor(StandardView::Front), 0..512), 0);
 }
 
 #[test]
@@ -7593,7 +7644,11 @@ fn a_model_in_a_shifted_region_stays_in_it_and_is_picked_through_the_same_geomet
         (region.width(), region.height())
     );
 
-    for (what, zoom) in [("framed", 0.0f32), ("zoomed past the edges", 1.2)] {
+    for (what, zoom) in [
+        ("framed", 0.0f32),
+        ("zoomed past the edges", 0.45),
+        ("between the parts", 0.75),
+    ] {
         camera.zoom(zoom);
         let frame = draw(
             &mut renderer,
@@ -7642,10 +7697,16 @@ fn a_model_in_a_shifted_region_stays_in_it_and_is_picked_through_the_same_geomet
                 }
             }
         }
-        assert!(
-            drawn > 2000,
-            "{what}: only {drawn} pixels were drawn at all"
-        );
+        if what == "between the parts" {
+            // At this zoom both solids are outside the region. The floor
+            // viewed edge-on must leave no grey band in either pass.
+            assert_eq!(drawn, 0);
+        } else {
+            assert!(
+                drawn > 2000,
+                "{what}: only {drawn} pixels were drawn at all"
+            );
+        }
     }
 
     // Back to Frame all for the probes.

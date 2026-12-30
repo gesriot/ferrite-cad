@@ -9,6 +9,67 @@ use ferritecad_kernel::SketchPlane;
 use ferritecad_types::{ObjectId, Point3, StableEntityId, Transform, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BasePlane {
+    Xy,
+    Xz,
+    Yz,
+}
+
+impl BasePlane {
+    pub(crate) const ALL: [Self; 3] = [Self::Xy, Self::Xz, Self::Yz];
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Xy => "XY",
+            Self::Xz => "XZ",
+            Self::Yz => "YZ",
+        }
+    }
+    pub(crate) fn action(self) -> &'static str {
+        match self {
+            Self::Xy => "Sketch on XY",
+            Self::Xz => "Sketch on XZ",
+            Self::Yz => "Sketch on YZ",
+        }
+    }
+    fn axes(self) -> (Vec3, Vec3) {
+        match self {
+            Self::Xy => (Vec3::X, Vec3::Y),
+            Self::Xz => (Vec3::X, Vec3::Z),
+            Self::Yz => (Vec3::Y, Vec3::Z),
+        }
+    }
+    fn placement(self) -> Transform {
+        let (x, y) = self.axes();
+        let normal = x.cross(y).expect("orthogonal axes");
+        Transform::from_rows([
+            [x.x, y.x, normal.x, 0.],
+            [x.y, y.y, normal.y, 0.],
+            [x.z, y.z, normal.z, 0.],
+        ])
+        .expect("standard frame is rigid")
+    }
+
+    pub(super) fn find(self, objects: &[ObjectRecord], choices: &[Plane]) -> Option<ObjectId> {
+        self.stored(objects).or_else(|| {
+            choices
+                .iter()
+                .find(|p| p.addition.is_some() && p.name == self.name())
+                .map(|p| p.id)
+        })
+    }
+
+    fn stored(self, objects: &[ObjectRecord]) -> Option<ObjectId> {
+        let placement = self.placement();
+        objects
+            .iter()
+            .find(|o| {
+                matches!(&o.payload, ObjectPayload::DatumPlane(DatumPlane::Fixed { placement: saved }) if *saved == placement)
+            })
+            .map(|o| o.id)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct Plane {
     pub id: ObjectId,
@@ -29,23 +90,12 @@ pub(super) fn planes(objects: &[ObjectRecord], built: &[(ObjectId, SketchPlane)]
             addition: None,
         })
         .collect();
-    for (name, x, y) in [
-        ("XY", Vec3::X, Vec3::Y),
-        ("XZ", Vec3::X, Vec3::Z),
-        ("YZ", Vec3::Y, Vec3::Z),
-    ] {
+    for base in BasePlane::ALL {
+        let name = base.name();
+        let (x, y) = base.axes();
         let normal = x.cross(y).expect("standard axes are finite");
-        let placement = Transform::from_rows([
-            [x.x, y.x, normal.x, 0.],
-            [x.y, y.y, normal.y, 0.],
-            [x.z, y.z, normal.z, 0.],
-        ])
-        .expect("standard frame is rigid");
-        if objects.iter().any(|o| {
-            matches!(&o.payload,
-            ObjectPayload::DatumPlane(DatumPlane::Fixed { placement: saved })
-                if *saved == placement)
-        }) {
+        let placement = base.placement();
+        if base.stored(objects).is_some() {
             continue;
         }
         choices.push(Plane {

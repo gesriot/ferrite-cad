@@ -128,6 +128,9 @@ fn new_tab(w: &mut Window) -> Result<()> {
         .answer_new(ferritecad_ui::NewChoice::Create)
         .expect("empty");
     w.create_from_new(empty, Ok(()))?;
+    // Fix the pixel scale for the untyped line endpoints used by the volume checks.
+    w.input
+        .handle(ferritecad_ui::ViewportEvent::Look(StandardView::Top), false);
     w.input.frame(([-40.; 3], [40.; 3]))
 }
 

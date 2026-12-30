@@ -242,6 +242,15 @@ current values in the form.
 
 ## Viewing a document
 
+A fresh document view fits the geometry in isometric orientation. Switching
+tabs keeps each view, including its projection, zoom and pan. Reopen the last
+tabs to restore their views from the window settings. A missing or unreadable
+view falls back to the initial fit.
+
+Click **XY**, **XZ** or **YZ** in the empty viewport to start a sketch.
+Once a body appears, choose **Sketch** to show these planes again. Click a
+plane or a flat face, or use the plane buttons in the right panel.
+
 Drag with the primary button to orbit or with the middle or secondary button
 to pan. A drag started in the picture keeps its button when crossing a panel.
 Releasing anywhere or losing focus ends the gesture at the current view. A
@@ -251,17 +260,19 @@ it scrolls that panel. Resize the viewport without changing model coordinates;
 when it has no drawable area it has no picks.
 
 The light follows the camera as you orbit. The indicator in the lower left
-shows the positive world axes in the current view. A letter at the centre
-means the axis points along the line of sight. Click through the indicator
-to pick the model underneath.
+shows the positive world axes. Click a letter to look from that axis and
+click it again to look from the opposite side. Click the centre for an
+isometric view. The turn takes 180 ms, or happens immediately with reduced
+motion. An end-on axis has its letter on the rim to keep the centre clear.
 
 Perspective is the initial projection. Press O to switch between perspective
 and orthographic while retaining the apparent size, target and orientation.
 On macOS the trackpad can pinch to zoom, rotate to roll the view, or double-tap
 with two fingers to frame a visible selection or the visible model. A second
 double tap can restore the previous camera until another view action or resize.
-The reference grid and drawn outlines guide the eye and supply no pickable
-topology.
+The reference grid and drawn outlines supply no pickable topology. The
+grid fades into the distance and disappears when viewed edge-on. The label
+at the lower right gives the small cell size in millimetres.
 
 Press **S** to find a command. Type part of its name, for example **fil**,
 and press Enter to run the first match. An unavailable command explains

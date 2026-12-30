@@ -1579,8 +1579,12 @@ fn present<P>(
             .ok_or_else(|| CadError::input("that tab is no longer being shown"))
             .and_then(|view| prepare_view(view, document, loaded, prepare)),
         sessions::Bind::Open(_) => {
-            let mut fresh = input.clone();
-            fresh.section = None;
+            let mut fresh = ViewportInput::new();
+            fresh.set_region(input.region());
+            fresh.handle(
+                ViewportEvent::Look(ferritecad_viewport::StandardView::Isometric),
+                false,
+            );
             prepare_load(&fresh, document, loaded, prepare)
         }
         sessions::Bind::Staged => prepare_load(input, document, loaded, prepare),
@@ -2781,12 +2785,15 @@ impl ApplicationHandler<AppEvent> for App {
         self.recoveries.stop_all();
         // Last: they join the sessions' workers and remove their private files;
         // the tab list ends the recovery worker once no tab's lane is left.
-        self.sessions.stop_all();
-        self.tabs.stop_all();
         if let Some(live) = &mut self.live {
             live.normal_bounds.observe(&live.window);
-            live.normal_bounds.remember(&live.egui);
+            live.normal_bounds.remember(
+                &live.egui,
+                self.tabs.saved_views(&self.sessions, &self.input),
+            );
         }
+        self.sessions.stop_all();
+        self.tabs.stop_all();
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
@@ -3103,6 +3110,12 @@ impl ApplicationHandler<AppEvent> for App {
                     (None, _) => (*result).map(|_| ()),
                 };
                 if awaited && outcome.is_ok() {
+                    if let Some(camera) = self.restores.camera(generation) {
+                        self.input.restore_camera(camera);
+                        if let Some(live) = &mut self.live {
+                            live.viewport_ready = true;
+                        }
+                    }
                     self.recent.remember(self.sessions.logical_path());
                 }
                 // §30R: a Reopen's reading is told its own answer only.
@@ -6171,6 +6184,10 @@ fn window_pointer_claimed(
             || egui.egui_wants_pointer_input(),
             |point| {
                 !input.region().contains(point)
+                    || interface_frame::over_control(
+                        egui,
+                        egui::pos2(point.0, point.1) / egui.pixels_per_point(),
+                    )
                     || egui
                         .layer_id_at(egui::pos2(point.0, point.1) / egui.pixels_per_point())
                         .is_some_and(|layer| layer.order != egui::Order::Background)

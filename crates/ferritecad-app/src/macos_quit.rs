@@ -250,3 +250,19 @@ pub(crate) mod measurement {
         iteration()
     }
 }
+
+/// Read the live AppKit preference on the window thread at the start of a turn.
+pub(crate) fn reduce_motion() -> bool {
+    // SAFETY: sharedWorkspace returns an unowned NSWorkspace. The second
+    // selector has no arguments and returns Objective-C BOOL.
+    unsafe {
+        let class = objc_getClass(c"NSWorkspace".as_ptr());
+        let workspace = send_object(class, sel_registerName(c"sharedWorkspace".as_ptr()));
+        let getter: unsafe extern "C" fn(*mut c_void, *mut c_void) -> i8 =
+            std::mem::transmute(send_object as *const ());
+        getter(
+            workspace,
+            sel_registerName(c"accessibilityDisplayShouldReduceMotion".as_ptr()),
+        ) != 0
+    }
+}

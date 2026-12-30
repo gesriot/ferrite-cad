@@ -243,6 +243,7 @@ struct GridUniform {
     major: f32,
     extent: f32,
     half_lines: u32,
+    fade: [f32; 4],
 }
 
 /// Distinguishes one renderer from another.
@@ -661,6 +662,11 @@ impl Renderer {
             return false;
         };
 
+        let incidence = camera.direction()[2].abs();
+        if incidence <= 0.06 {
+            return false;
+        }
+        let [x, y, _] = camera.target();
         self.queue.write_buffer(
             &self.grid_globals,
             0,
@@ -670,6 +676,12 @@ impl Renderer {
                 major: plan.major,
                 extent: plan.extent,
                 half_lines: ferritecad_viewport::HALF_LINES,
+                fade: [
+                    x,
+                    y,
+                    camera.world_per_pixel() * camera.height() as f32,
+                    incidence,
+                ],
             }),
         );
         true
