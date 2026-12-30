@@ -339,3 +339,23 @@ fn unnamed_sketch_refusal_uses_the_same_object_label_and_preserves_every_reason_
 }
 
 mod editing;
+
+#[test]
+fn picked_region_uses_one_outer_curve_for_extrude_and_revolve() {
+    let curve = ferritecad_types::StableEntityId::new();
+    for kind in [Kind::Extrude, Kind::Revolve] {
+        let mut draft = Draft::new(kind, ObjectId::new(), Some(ObjectId::new()));
+        draft.operation = SolidOperation::Add;
+        draft.region = Some(curve);
+        let changes = draft.changes(&[]).expect("one region");
+        let [EditChange::AddFeature { feature, .. }] = changes.as_slice() else {
+            panic!("one feature")
+        };
+        match feature {
+            FeatureAddition::Extrude { regions, .. } | FeatureAddition::Revolve { regions, .. } => {
+                assert_eq!(regions, &[curve])
+            }
+            _ => panic!("a sweep"),
+        }
+    }
+}

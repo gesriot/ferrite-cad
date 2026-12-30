@@ -136,6 +136,7 @@ pub(super) struct Draft {
     pub saved: Option<Box<Saved>>,
     pub kind: Kind,
     pub sketch: ObjectId,
+    pub region: Option<ferritecad_types::StableEntityId>,
     pub path: Option<ObjectId>,
     pub operation: SolidOperation,
     pub body: Option<ObjectId>,
@@ -164,6 +165,7 @@ impl Draft {
     ) -> Self {
         Self {
             saved: None,
+            region: None,
             new_body: ObjectId::new(),
             new_feature: ObjectId::new(),
             kind,
@@ -481,7 +483,7 @@ impl Draft {
             },
             Kind::Extrude => FeatureAddition::Extrude {
                 profile: self.sketch,
-                regions: Vec::new(),
+                regions: self.region.into_iter().collect(),
                 operation: self.operation,
                 reversed: self.reversed,
                 end_condition: self.end_condition(None)?,
@@ -499,7 +501,7 @@ impl Draft {
             },
             Kind::Revolve => FeatureAddition::Revolve {
                 profile: self.sketch,
-                regions: Vec::new(),
+                regions: self.region.into_iter().collect(),
                 operation: self.operation,
                 axis: self.axis,
                 extent: self.extent()?,

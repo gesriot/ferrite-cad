@@ -92,6 +92,15 @@ impl Editor {
     pub(crate) fn active(&self) -> bool {
         self.form.is_some()
     }
+    pub(crate) fn region(&mut self, curve: ferritecad_types::StableEntityId) {
+        if let Some(form) = &mut self.form
+            && matches!(form.draft.kind, Kind::Extrude | Kind::Revolve)
+            && form.draft.saved.is_none()
+        {
+            form.draft.region = Some(curve);
+        }
+    }
+
     pub(crate) fn set_apply(&mut self, available: bool) {
         self.can_apply = available;
     }
@@ -396,6 +405,12 @@ impl Editor {
                 _ if matches!(draft.kind, Kind::Loft | Kind::Sweep) => {}
                 _ if draft.kind == Kind::Helix => {
                     ui.label("Use one region on one side of the axis.");
+                }
+                _ if draft.region.is_some() => {
+                    ui.label("One closed region selected.");
+                    if ui.button("Use all regions").clicked() {
+                        draft.region = None;
+                    }
                 }
                 0 => {
                     ui.label("All closed regions of the sketch are used.");

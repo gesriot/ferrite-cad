@@ -5361,6 +5361,19 @@ impl App {
             return;
         };
 
+        if self
+            .creates
+            .sketch
+            .target
+            .as_ref()
+            .is_some_and(commands::bar::Target::sketch)
+        {
+            if !matches!(question, Hover::Unchanged) {
+                live.scene.hovered = Hovered::Nothing;
+                self.input.request_redraw();
+            }
+            return;
+        }
         if self.creates.sketch.sweeps.choosing_path() {
             return;
         }
@@ -5455,6 +5468,7 @@ impl App {
             .sketch
             .split
             .hover(model, model.prepared.snapshot(), answer);
+        let answer = self.creates.sketch.command_hover(answer, model);
         if hover(&mut model.hovered, model.prepared.snapshot(), answer) {
             self.input.request_redraw();
         }
@@ -5772,6 +5786,7 @@ impl Live {
                         scene: panel_scene,
                     },
                     interface_frame::Viewport {
+                        hovered: model.hovered,
                         size: surface_size,
                         input,
                         ready: viewport_ready,

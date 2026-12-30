@@ -72,6 +72,7 @@ pub(super) fn prepare<P, R>(
 /// The viewport state used by layout to place the model and the sketch overlay.
 pub(super) struct Viewport<'a> {
     pub size: (u32, u32),
+    pub hovered: Hovered,
     pub input: &'a mut ViewportInput,
     pub ready: &'a mut bool,
     pub visibility: &'a Visibility,
@@ -87,6 +88,7 @@ pub(super) fn layout(
 ) -> (egui::FullOutput, workspace::Answers, Result<()>) {
     let Viewport {
         size: surface_size,
+        hovered,
         input,
         ready: viewport_ready,
         visibility,
@@ -193,6 +195,13 @@ pub(super) fn layout(
             {
                 crate::dimension::paint(ui.ctx(), input.camera(), region, m);
             }
+            view.sections.sketch.paint_target(
+                ui.ctx(),
+                input.camera(),
+                region,
+                &view.scene,
+                hovered,
+            );
             axes::paint(ui.ctx(), input.camera(), region);
             view.sections
                 .sketch

@@ -3,6 +3,7 @@
 #[cfg(test)]
 pub(crate) mod tests;
 
+mod target;
 use super::Availability;
 use crate::{
     edge_selection::Kind,
@@ -17,6 +18,7 @@ use ferritecad_scene::{CatalogueEntry, EntityMeaning, SceneItem, Selection};
 use ferritecad_types::ObjectId;
 use ferritecad_ui::{ModelEdit, ModelKey, ModelNavigation};
 use ferritecad_viewport::RenderSnapshot;
+pub(crate) use target::Target;
 
 use crate::ribbon::{self, Command, Group, Icon, Tile};
 use crate::step_import::Next;
@@ -149,6 +151,7 @@ enum Start<'a> {
     Split(ObjectId),
     Repeat(ObjectId, ModelEdit),
     Table,
+    Choose(Tool),
 }
 
 impl<'frame, 'a> Context<'frame, 'a> {
@@ -194,10 +197,13 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 .map(|(id, _)| id)
                 .ok_or("Select a body, a feature or geometry on the body.")?,
         };
+        if self.scene.hidden(body) {
+            return Err("Show this body or choose a visible body.".into());
+        }
         Ok(body)
     }
 
-    fn resolve(&self, tool: Tool) -> Result<Start<'a>, String> {
+    fn resolve_input(&self, tool: Tool) -> Result<Start<'a>, String> {
         let source = self
             .scene
             .edit_source
@@ -248,7 +254,10 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Basic(shape, Support::XY, SketchPlane::world_xy()))
             }
             NewSketch => {
-                if let Pick::Face(_, names, frame) = self.pick {
+                if let Pick::Face(id, names, frame) = self.pick {
+                    if self.scene.hidden(id) {
+                        return Err("Show this body or click a visible face.".into());
+                    }
                     let name = Kind::Face.unique(names)?;
                     return Ok(Start::Face(
                         name,
@@ -562,9 +571,20 @@ impl Press<'_> {
             Start::Boss(id) => editor.boss.begin(path, source, id),
             Start::Hole(id) => editor.holes.begin(path, source, id),
             Start::Sweep(id, kind) => {
-                editor
-                    .sweeps
-                    .begin_with(path, source, scene.sketches.expect("drawing"), id, kind)
+                let opened = editor.sweeps.begin_with(
+                    path,
+                    source,
+                    scene.sketches.expect("drawing"),
+                    id,
+                    kind,
+                );
+                if opened
+                    && let Some((_, curve)) =
+                        editor.region.take().filter(|(sketch, _)| *sketch == id)
+                {
+                    editor.sweeps.region(curve);
+                }
+                opened
             }
             Start::Fillet(body, edge) => editor.fillets.begin_selected(
                 path,
@@ -587,6 +607,10 @@ impl Press<'_> {
             ),
             Start::Cut(body) => editor.cuts.begin(path, source, body),
             Start::Repeat(body, edit) => editor.patterns.begin(path, source, body, edit),
+            Start::Choose(tool) => {
+                editor.target = Some(Target::new(tool));
+                true
+            }
             Start::Table => editor.parameters.begin(source),
             Start::Plane => editor.planes.begin(path, source, None),
             Start::Place(body, link) => editor.placement.begin(path, source, body, link),

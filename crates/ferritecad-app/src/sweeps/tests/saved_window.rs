@@ -143,11 +143,22 @@ fn native_late_add_offers_three_body_operations_and_changes_to_cut() {
     let mut w = open(&f.path, Drawn::Native);
     enter(&mut w, id, ModelEdit::EditExtrude);
     let mut ui = Ui::new(&mut w);
-    let labels = text(&ui.settle(&mut w));
-    let operations: Vec<_> = labels
+    let output = ui.settle(&mut w);
+    // The command strip also has a Cut button. Read the operation controls
+    // inside the form's clip rectangle only.
+    let panel = output
+        .shapes
         .iter()
-        .map(String::as_str)
-        .skip_while(|s| *s != "Operation")
+        .find(|shape| matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text()=="Intersect"))
+        .expect("operation panel")
+        .clip_rect;
+    let operations: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(t) if shape.clip_rect == panel => Some(t.galley.text()),
+            _ => None,
+        })
         .filter(|s| ["New body", "Add", "Cut", "Intersect"].contains(s))
         .collect();
     assert_eq!(operations, ["Add", "Cut", "Intersect"]);

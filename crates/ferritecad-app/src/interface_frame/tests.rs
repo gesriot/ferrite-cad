@@ -268,6 +268,7 @@ impl WindowFrame {
                     scene,
                 },
                 Viewport {
+                    hovered: w.scene.hovered,
                     size,
                     input: &mut w.input,
                     ready: &mut self.viewport_ready,

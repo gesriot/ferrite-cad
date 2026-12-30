@@ -398,6 +398,38 @@ impl Picker {
 
     const STALE: &'static str = "The document changed. Reopen this form to pick geometry.";
 
+    pub(crate) fn owns(
+        &self,
+        hit: Hovered,
+        scene: &crate::LiveScene<crate::PreparedSnapshot>,
+    ) -> bool {
+        let snapshot = scene.prepared.snapshot();
+        let (kind, names, mark) = match hit {
+            Hovered::Edge(id) => (Kind::Edge, scene.edges.of(id, snapshot), Marked::Edge(id)),
+            Hovered::Face(id) => (Kind::Face, scene.faces.of(id, snapshot), Marked::Face(id)),
+            Hovered::Vertex(id) => (
+                Kind::Vertex,
+                scene.vertices.of(id, snapshot),
+                Marked::Vertex(id),
+            ),
+            _ => return false,
+        };
+        matches!(names,[name] if self.names.get(&kind.meaning(name)) == Some(&mark))
+    }
+
+    pub(crate) fn mismatch(&self, hit: Hovered) -> Option<&'static str> {
+        match (self.primary, hit) {
+            (Kind::Face, Hovered::Face(_))
+            | (Kind::Edge, Hovered::Edge(_))
+            | (Kind::Vertex, Hovered::Vertex(_)) => None,
+            (_, Hovered::Vertex(_)) if self.vertex => None,
+            (Kind::Edge, _) if self.vertex => Some("Click an edge or its start vertex."),
+            (Kind::Edge, _) => Some("Click edges on this body."),
+            (Kind::Face, _) => Some("Click faces on this body."),
+            (Kind::Vertex, _) => Some("Click a start vertex."),
+        }
+    }
+
     /// Called only for a completed primary click, never by hover or redraw.
     pub(crate) fn click(
         &mut self,
