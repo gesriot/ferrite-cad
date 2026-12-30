@@ -55,7 +55,7 @@ impl Exports {
         bodies: Vec<StlBody>,
         input: &mut ViewportInput,
     ) -> bool {
-        self.ask_stl_for(document, document, None, bodies, input)
+        self.ask_stl_for(document, document, None, bodies, Default::default(), input)
     }
 
     /// As [`Self::ask_stl`], for a document whose model is read from `document` but
@@ -66,6 +66,7 @@ impl Exports {
         alias: &Path,
         lease: Option<std::sync::Arc<ferritecad_jobs::Snapshot>>,
         bodies: Vec<StlBody>,
+        units: ferritecad_document::SketchUnits,
         input: &mut ViewportInput,
     ) -> bool {
         if bodies.is_empty() {
@@ -77,6 +78,8 @@ impl Exports {
             alias: alias.to_path_buf(),
             lease,
             shown: StlExportForm {
+                length_unit: units.length_unit(),
+                angle_unit: units.angle_unit(),
                 selected: if bodies.len() == 1 {
                     Some(bodies[0].id)
                 } else {
@@ -89,8 +92,14 @@ impl Exports {
                         label: body.label(),
                     })
                     .collect(),
-                linear_mm: TessellationParams::DEFAULT_LINEAR.to_string(),
-                angular_rad: TessellationParams::DEFAULT_ANGULAR.to_string(),
+                linear_mm: crate::quantity::shown(
+                    TessellationParams::DEFAULT_LINEAR,
+                    units.length_unit(),
+                ),
+                angular_rad: crate::quantity::shown(
+                    TessellationParams::DEFAULT_ANGULAR,
+                    units.angle_unit(),
+                ),
                 error: None,
             },
         });
@@ -105,16 +114,23 @@ impl Exports {
                 .selected
                 .filter(|id| form.shown.bodies.iter().any(|b| b.id == *id))
                 .ok_or_else(|| CadError::input("choose one body"))?;
-            let linear = form
-                .shown
-                .linear_mm
-                .trim()
-                .parse()
-                .map_err(|_| CadError::input("linear deflection must be a number in mm"))?;
-            let angular =
-                form.shown.angular_rad.trim().parse().map_err(|_| {
-                    CadError::input("angular deflection must be a number in radians")
-                })?;
+            let read = |s: &str, u, default| {
+                if crate::quantity::shown(default, u) == s {
+                    Ok(default)
+                } else {
+                    crate::quantity::number(s, u)
+                }
+            };
+            let linear = read(
+                &form.shown.linear_mm,
+                form.shown.length_unit,
+                TessellationParams::DEFAULT_LINEAR,
+            )?;
+            let angular = read(
+                &form.shown.angular_rad,
+                form.shown.angle_unit,
+                TessellationParams::DEFAULT_ANGULAR,
+            )?;
             Ok(StlIntent {
                 document: form.document.clone(),
                 alias: form.alias.clone(),

@@ -12,7 +12,7 @@ pub(super) struct Variable {
 }
 
 impl Variable {
-    pub fn from_saved(saved: Option<&VariableFillet>) -> Self {
+    pub fn from_saved(saved: Option<&VariableFillet>, unit: ferritecad_types::Unit) -> Self {
         match saved {
             None => Self::default(),
             Some(v) => Self {
@@ -21,7 +21,7 @@ impl Variable {
                     reference: v.start,
                     description: String::new(),
                 }),
-                end: v.end_radius_mm.value().to_string(),
+                end: crate::quantity::text(&v.end_radius_mm, unit),
             },
         }
     }
@@ -30,7 +30,11 @@ impl Variable {
         !self.enabled || (self.start.is_some() && !self.end.trim().is_empty())
     }
 
-    pub fn value(&self, saved: Option<&VariableFillet>) -> Result<Option<VariableFillet>> {
+    pub fn value(
+        &self,
+        inputs: &crate::quantity::Inputs,
+        saved: Option<&VariableFillet>,
+    ) -> Result<Option<VariableFillet>> {
         if !self.enabled {
             return Ok(None);
         }
@@ -42,17 +46,8 @@ impl Variable {
         let start = saved
             .filter(|v| v.start.meaning == picked.meaning)
             .map_or(picked, |v| v.start);
-        let end_radius_mm = match saved {
-            Some(v) if number(&v.end_radius_mm).matches(&self.end, |mm| mm) => {
-                v.end_radius_mm.clone()
-            }
-            _ => Expression::constant(
-                self.end
-                    .trim()
-                    .parse::<f64>()
-                    .map_err(|_| CadError::input("enter a finite end radius in mm"))?,
-            )?,
-        };
+        let end_radius_mm =
+            inputs.value(&self.end, inputs.length(), saved.map(|v| &v.end_radius_mm))?;
         Ok(Some(VariableFillet {
             start,
             end_radius_mm,
@@ -62,9 +57,10 @@ impl Variable {
     pub fn draw(
         &mut self,
         ui: &mut egui::Ui,
+        unit: ferritecad_types::Unit,
         picker: &mut crate::edge_selection::Picker,
         labels: &crate::edge_selection::Labels,
-        saved: Option<&VariableFillet>,
+
         refusal: &mut Option<String>,
     ) -> bool {
         let mut changed = ui.checkbox(&mut self.enabled, "Variable radius").changed();
@@ -81,22 +77,13 @@ impl Variable {
             if let Some(start) = &self.start {
                 picker.row(ui, start, format!("Start: {}", labels.describe(start)));
             }
-            if let Some(formula) = saved
-                .map(|v| number(&v.end_radius_mm))
-                .as_ref()
-                .and_then(SavedNumber::formula)
             {
-                ui.label(format!(
-                    "End radius is the expression '{formula}'; change it in Parameters."
-                ));
-            } else {
                 ui.horizontal(|ui| {
-                    ui.label("End radius (mm):");
+                    ui.label(format!("End radius ({unit}):"));
                     changed |= ui
                         .add(
                             egui::TextEdit::singleline(&mut self.end)
                                 .id_salt("fillet-end-radius")
-                                .char_limit(32)
                                 .desired_width(110.),
                         )
                         .changed();
@@ -108,8 +95,4 @@ impl Variable {
         }
         changed
     }
-}
-
-pub(super) fn number(value: &Expression) -> SavedNumber {
-    SavedNumber::new(Some(value), value.value().to_string())
 }

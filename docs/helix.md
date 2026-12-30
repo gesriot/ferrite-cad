@@ -8,7 +8,7 @@ thread or cut a groove with a rectangle. The pitch stays constant.
 
 Select the section sketch in **Model** and press **Profiles** → **Helix…**. With a
 single sketch and no selection, the command uses that sketch. Choose
-**Sketch X**, **Sketch Y** or a line in the sketch. Enter **Pitch (mm)**
+**Sketch X**, **Sketch Y** or a line in the sketch. Enter **Pitch**
 and **Turns**. Use **Left-handed** and **Reverse** to set the directions
 shown below.
 
@@ -18,7 +18,7 @@ and the Body of the shaft. The section must reach into the shaft.
 
 Use **Edit Helix…** on the saved feature to adjust it or fix a failure.
 The profile and Body stay the same. For a dimension driven by an
-expression, edit the expression in **Parameters**. A refusal leaves
+expression, edit the expression here or in **Parameters**. A refusal leaves
 the form open for correction.
 
 ## Section and axis

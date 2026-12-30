@@ -106,7 +106,10 @@ impl Draft {
                                 navigation.picture = false;
                                 commands::select_row(source, navigation, row.id);
                             }
-                            ui.label(&parameter.expression.source);
+                            ui.label(crate::quantity::parameter_text(
+                                &parameter.expression,
+                                crate::quantity::unit(source.sketch_units, parameter.dimension),
+                            ));
                             ui.label(
                                 source
                                     .unbuilt_statuses
@@ -115,6 +118,7 @@ impl Draft {
                                     .map(|(_, reason)| reason.clone())
                                     .unwrap_or_else(|| {
                                         words::value(
+                                            source.sketch_units,
                                             parameter.expression.value(),
                                             parameter.dimension,
                                         )
@@ -161,11 +165,17 @@ impl Draft {
                     ));
                 }
                 self.error(ui, Field::Name(id));
-                ui.label("Parameter expression");
+                let unit = crate::quantity::unit(source.sketch_units, saved.dimension);
+                ui.horizontal(|ui| {
+                    ui.label("Parameter expression");
+                    if !unit.symbol().is_empty() {
+                        ui.label(format!("({unit})"));
+                    }
+                });
                 ui.text_edit_singleline(&mut self.text);
                 if ui
                     .add_enabled(
-                        self.text != saved.expression.source,
+                        self.text != crate::quantity::parameter_text(&saved.expression, unit),
                         egui::Button::new("Apply parameter"),
                     )
                     .clicked()
@@ -174,7 +184,7 @@ impl Draft {
                         Field::Text(id),
                         EditChange::SetParameter {
                             object: id,
-                            expression: self.text.clone(),
+                            expression: crate::quantity::source(&self.text, unit),
                         },
                     ));
                 }
@@ -200,14 +210,24 @@ impl Draft {
                     };
                     let field = Field::Slot(id, *slot);
                     ui.push_id((id, index), |ui| {
-                        ui.label(words::slot(source, id, *slot));
+                        let unit = crate::quantity::unit(source.sketch_units, saved.dimension);
+                        ui.horizontal(|ui| {
+                            ui.label(words::slot(source, id, *slot));
+                            if !unit.symbol().is_empty() {
+                                ui.label(format!("({unit})"));
+                            }
+                        });
                         if status.is_none() {
-                            ui.label(words::value(saved.expression.value(), saved.dimension));
+                            ui.label(words::value(
+                                source.sketch_units,
+                                saved.expression.value(),
+                                saved.dimension,
+                            ));
                         }
                         ui.text_edit_singleline(text);
                         if ui
                             .add_enabled(
-                                *text != saved.expression.source,
+                                *text != crate::quantity::parameter_text(&saved.expression, unit),
                                 egui::Button::new("Apply value"),
                             )
                             .clicked()
@@ -217,7 +237,7 @@ impl Draft {
                                 EditChange::SetExpressionText {
                                     object: id,
                                     slot: *slot,
-                                    source: text.clone(),
+                                    source: crate::quantity::source(text, unit),
                                 },
                             ));
                         }
@@ -241,7 +261,13 @@ impl Draft {
                 ui.radio_value(&mut self.dimension, dimension, label);
             }
         });
-        ui.label("New expression");
+        let unit = crate::quantity::unit(source.sketch_units, self.dimension);
+        ui.horizontal(|ui| {
+            ui.label("New expression");
+            if !unit.symbol().is_empty() {
+                ui.label(format!("({unit})"));
+            }
+        });
         ui.text_edit_singleline(&mut self.add_text);
         if ui.button("Add parameter").clicked() {
             submitted = Some((
@@ -250,7 +276,7 @@ impl Draft {
                     object: ObjectId::new(),
                     name: self.add_name.clone(),
                     dimension: self.dimension,
-                    expression: self.add_text.clone(),
+                    expression: crate::quantity::source(&self.add_text, unit),
                 },
             ));
         }

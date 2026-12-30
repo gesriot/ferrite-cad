@@ -53,6 +53,7 @@ mod numeric;
 mod operation;
 mod placement;
 mod planes;
+mod quantity;
 mod references;
 mod sketch_conflicts;
 mod split;
@@ -62,7 +63,7 @@ use numeric::{
     can_apply_fillet_radius, can_keep_solids,
 };
 mod parameters;
-use numeric::mm;
+
 use workspace::form_window;
 mod object_names;
 mod recoveries;
@@ -3985,6 +3986,11 @@ impl App {
                 &alias,
                 lease,
                 stl_bodies(&live.scene),
+                live.scene
+                    .edit_source
+                    .as_ref()
+                    .map(|s| s.sketch_units)
+                    .unwrap_or_default(),
                 &mut self.input,
             );
         }

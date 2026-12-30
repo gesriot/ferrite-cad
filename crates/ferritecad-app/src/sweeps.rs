@@ -150,9 +150,9 @@ impl Editor {
             axes: if matches!(kind, Kind::Loft | Kind::Sweep) {
                 Vec::new()
             } else {
-                request::axes(presentation)
+                request::axes_in(presentation, source.sketch_units.length_unit())
             },
-            draft: Draft::new(kind, id, bodies.first().map(|b| b.id)),
+            draft: Draft::create(source.inputs(), kind, id, bodies.first().map(|b| b.id)),
             bodies,
             objects: source.objects.clone(),
             problem: String::new(),
@@ -174,7 +174,7 @@ impl Editor {
         let Some(object) = find(row.0) else {
             return false;
         };
-        let Some(draft) = Draft::edit(object, row.1) else {
+        let Some(draft) = Draft::open(source.inputs(), object, row.1) else {
             return false;
         };
         let (profile, axes, has_spline) = if matches!(draft.kind, Kind::Loft | Kind::Sweep) {
@@ -188,7 +188,7 @@ impl Editor {
             };
             (
                 Some(format!("Profile: {}", object_label(source, profile))),
-                request::axes(presentation),
+                request::axes_in(presentation, source.sketch_units.length_unit()),
                 request::has_spline(presentation),
             )
         };
@@ -322,27 +322,10 @@ impl Editor {
                 ),
                 Kind::Loft => loft::draw(ui, &mut draft.sections, &mut draft.ruled, &form.profiles),
                 Kind::Helix => {
-                    for (label, value, formula) in [
-                        (
-                            "Pitch (mm)",
-                            &mut draft.pitch,
-                            saved.and_then(request::Saved::formula),
-                        ),
-                        (
-                            "Turns",
-                            &mut draft.turns,
-                            saved.and_then(request::Saved::turns_formula),
-                        ),
-                    ] {
-                        if let Some(formula) = formula {
-                            ui.label(format!(
-                                "{label} is the expression '{formula}'; change it in Parameters."
-                            ));
-                        } else {
-                            ui.label(label);
-                            ui.text_edit_singleline(value);
-                        }
-                    }
+                    ui.label(format!("Pitch ({})", draft.inputs.length()));
+                    ui.text_edit_singleline(&mut draft.pitch);
+                    ui.label("Turns");
+                    ui.text_edit_singleline(&mut draft.turns);
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut draft.left_handed, "Left-handed");
                         ui.checkbox(&mut draft.reversed, "Reverse");
@@ -366,14 +349,10 @@ impl Editor {
                             }
                         });
                     if matches!(draft.end, End::Blind | End::Symmetric) {
-                        if let Some(formula) = saved.and_then(request::Saved::formula) {
-                            ui.label(format!(
-                                "Distance is the expression '{formula}'; change it in Parameters."
-                            ));
-                        } else {
+                        {
                             #[cfg(test)]
                             crate::interface_frame::tests::reveal(ui, "sweep distance");
-                            ui.label("Distance (mm)");
+                            ui.label(format!("Distance ({})", draft.inputs.length()));
                             let distance = ui.text_edit_singleline(&mut draft.distance);
                             #[cfg(all(
                                 test,
@@ -398,14 +377,14 @@ impl Editor {
                 Kind::Revolve => {
                     ui.horizontal(|ui| {
                         ui.selectable_value(&mut draft.full_turn, true, "Full turn");
-                        ui.selectable_value(&mut draft.full_turn, false, "Angle (°)");
+                        ui.selectable_value(
+                            &mut draft.full_turn,
+                            false,
+                            format!("Angle ({})", draft.inputs.angle()),
+                        );
                     });
                     if !draft.full_turn {
-                        if let Some(formula) = saved.and_then(request::Saved::formula) {
-                            ui.label(format!(
-                                "Angle is the expression '{formula}'; change it in Parameters."
-                            ));
-                        } else {
+                        {
                             ui.text_edit_singleline(&mut draft.angle);
                         }
                     }
@@ -451,7 +430,10 @@ impl Editor {
                     && problem.is_none()
                     && let Err(error) = &changes
                 {
-                    ui.label(format!("Preview unavailable: {error}"));
+                    ui.label(format!(
+                        "Preview unavailable: {}",
+                        crate::quantity::refusal(&error.to_string(), form.draft.inputs.units)
+                    ));
                 }
                 message(ui, problem, Some(&outcome));
             },
@@ -468,7 +450,10 @@ impl Editor {
                         destination: PathBuf::new(),
                     });
                 }
-                Err(error) => form.problem = error.to_string(),
+                Err(error) => {
+                    form.problem =
+                        crate::quantity::refusal(&error.to_string(), form.draft.inputs.units)
+                }
             },
             Action::Cancel => *self = Self::default(),
             Action::None => {}

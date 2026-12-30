@@ -70,6 +70,7 @@ impl Draft {
             name: self.name.clone(),
             parameter_names: self.parameter_names.clone(),
             units: self.units,
+            inputs: self.inputs.clone(),
             construction: self.construction,
             tool: self.tool,
             pending: self.pending.clone(),

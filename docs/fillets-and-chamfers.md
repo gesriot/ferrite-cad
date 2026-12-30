@@ -100,7 +100,7 @@ the start. Replace a missing edge in the same request if necessary.
 
 Use **Edit Fillet radius…** to change either radius. Clear **Variable radius**
 to use the start radius along the whole edge. Choose **Apply** to
-make all changes in one step. Edit saved formulas in **Parameters**.
+make all changes in one step. Edit saved formulas here or in **Parameters**.
 
 In **Edit Fillet radius…**, click an original edge to add or remove it.
 To change the start vertex, enable **Variable radius** and click an endpoint

@@ -81,13 +81,6 @@ pub(crate) fn read(path: &std::path::Path) -> Result<Source> {
 
 impl From<ferritecad_document::ExtrudeEditSource> for Source {
     fn from(mut facts: ferritecad_document::ExtrudeEditSource) -> Self {
-        // The document's numeric_form_refusal remains the only literal check.
-        // A window offers its text editor; the document and CLI keep their wording.
-        for slot in &mut facts.expression_slots {
-            if slot.refusal.is_some() {
-                slot.refusal = Some(crate::numeric::EXPRESSION_REFUSAL.into());
-            }
-        }
         let (cut_bodies, cut_features, fillet_bodies) = crate::feature_facts::read(&facts.objects);
         Self {
             chamfer_bodies: fillet_bodies.clone(),

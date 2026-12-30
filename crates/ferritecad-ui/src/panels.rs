@@ -956,6 +956,7 @@ pub fn new_document_form(ui: &mut egui::Ui, form: Option<&mut NewDocumentForm>) 
     // asked for. Three boxes greyed out beside "Empty document" would be three
     // boxes a person wonders what to do about.
     if form.content == NewContent::SamplePlate {
+        ui.small("Sample dimensions take numbers only.");
         egui::Grid::new("ferritecad new document size")
             .num_columns(3)
             .show(ui, |ui| {

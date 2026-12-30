@@ -176,6 +176,13 @@ pub(crate) fn check_rows(objects: &[ObjectRecord], saved: &[Dependency]) -> Resu
 pub struct ParameterValues(BTreeMap<String, Quantity>);
 
 impl ParameterValues {
+    /// Evaluate a draft against the last accepted parameter values. The transaction
+    /// still verifies dependencies and evaluates the complete graph on Apply.
+    pub fn expression(&self, source: &str, dimension: Dimension) -> Result<Expression> {
+        let value = Formula::parse(source)?.value(dimension, |name| self.0.get(name).copied())?;
+        Expression::new(source, value)
+    }
+
     fn evaluate(
         &self,
         id: ObjectId,

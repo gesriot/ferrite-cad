@@ -106,7 +106,7 @@ fn finish_model(w: &mut Window, ui: &mut Ui, model: Model) {
     match model {
         Model::Circle | Model::Annulus => ui.type_value(w, "10", "15"),
         Model::Sector => {
-            ui.press(w, "Angle (°)", true);
+            ui.press(w, "Angle (deg)", true);
             ui.type_value(w, "90", "137.5");
         }
         Model::Polygon(_) | Model::FullTurn(_) => {}

@@ -20,6 +20,8 @@ pub struct StlBodyRow {
 
 #[derive(Debug, Clone)]
 pub struct StlExportForm {
+    pub length_unit: ferritecad_types::Unit,
+    pub angle_unit: ferritecad_types::Unit,
     pub bodies: Vec<StlBodyRow>,
     pub selected: Option<ObjectId>,
     pub linear_mm: String,
@@ -49,11 +51,12 @@ pub fn stl_export_form(ui: &mut egui::Ui, form: Option<&mut StlExportForm>) -> S
                     }
                 }
             });
+        ui.small("Numbers only");
         egui::Grid::new("stl tessellation").show(ui, |ui| {
-            ui.label("Linear deflection (mm)");
+            ui.label(format!("Linear deflection ({})", form.length_unit));
             ui.add(egui::TextEdit::singleline(&mut form.linear_mm).desired_width(100.0));
             ui.end_row();
-            ui.label("Angular deflection (rad)");
+            ui.label(format!("Angular deflection ({})",form.angle_unit));
             ui.add(egui::TextEdit::singleline(&mut form.angular_rad).desired_width(100.0));
             ui.end_row();
         });

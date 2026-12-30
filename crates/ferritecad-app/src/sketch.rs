@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Tab-owned sketch, sweep and numeric forms, separate from the accepted scene.
 use crate::sketch_facts::Source as ExtrudeEditSource;
-use ferritecad_types::{CadError, Result};
+#[cfg(test)]
+use ferritecad_types::CadError;
+use ferritecad_types::Result;
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -268,6 +270,7 @@ impl Editor {
 /// Only the active tab's form submits a preview.
 #[derive(Default, Debug)]
 pub(crate) struct Preview {
+    pub(crate) units: ferritecad_document::SketchUnits,
     pub(crate) limit: Vec<ferritecad_document::EditChange>,
     pub(crate) off: bool,
     initial_status: Option<String>,
@@ -317,17 +320,11 @@ impl Preview {
             if self.dragging {
                 ui.label("Release to rebuild.");
             } else {
-                self.feedback.draw(ui, &input);
+                self.feedback.draw(ui, &input, self.units);
             }
             self.input = Some(input);
         }
     }
-}
-
-pub(crate) fn number(s: &str) -> Result<f64> {
-    s.trim()
-        .parse()
-        .map_err(|_| CadError::input(format!("Not a number: {s:?}")))
 }
 
 #[cfg(test)]

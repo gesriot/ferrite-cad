@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! A versioned drilling profile. Only dimensions of the selected profile participate in Apply.
-use crate::{sketch_facts::Source, sweeps::SavedNumber};
+use crate::sketch_facts::Source;
 use ferritecad_document::{
     DocumentVersion, EditChange, Expression, ExpressionSlot, FeatureAddition, Hole, HoleExtent,
     HoleHead, HoleTip, ObjectPayload, ObjectRecord,
 };
 use ferritecad_jobs::EditRequest;
-use ferritecad_types::{CadError, ObjectId, Result, display_degrees};
+use ferritecad_types::{CadError, ObjectId, Result};
 use ferritecad_ui::ModelKey;
 use std::path::{Path, PathBuf};
 
@@ -76,47 +76,42 @@ impl Profile {
 struct Field {
     slot: ExpressionSlot,
     text: String,
-    saved: SavedNumber,
-    angle: bool,
+    saved: Option<Expression>,
+    unit: ferritecad_types::Unit,
+    inputs: crate::quantity::Inputs,
 }
-
 impl Field {
-    fn new(source: &Source, id: Option<ObjectId>, slot: ExpressionSlot, default: &str) -> Self {
-        let angle = matches!(
-            slot,
-            ExpressionSlot::HoleTipAngle | ExpressionSlot::HoleHeadAngle
-        );
-        let expression = id
+    fn new(
+        inputs: &crate::quantity::Inputs,
+        source: &Source,
+        id: Option<ObjectId>,
+        slot: ExpressionSlot,
+        default: f64,
+    ) -> Self {
+        let unit = crate::quantity::unit(source.sketch_units, slot.dimension());
+        let saved = id
             .and_then(|id| source.expression_slot(id, slot))
-            .map(|s| &s.expression);
-        let text = match expression {
-            Some(e) if angle => display_degrees(e.value()).to_string(),
-            Some(e) => e.value().to_string(),
-            None => default.into(),
+            .map(|s| s.expression.clone());
+        let base = if slot.dimension() == ferritecad_types::Dimension::Angle {
+            default.to_radians()
+        } else {
+            default
         };
+        let text = saved.as_ref().map_or_else(
+            || crate::quantity::shown(base, unit),
+            |e| crate::quantity::text(e, unit),
+        );
         Self {
             slot,
-            saved: SavedNumber::new(expression, text.clone()),
             text,
-            angle,
+            saved,
+            unit,
+            inputs: inputs.clone(),
         }
     }
-
-    fn internal(&self, x: f64) -> f64 {
-        if self.angle { x.to_radians() } else { x }
-    }
-
-    fn changed(&self) -> bool {
-        !self.saved.matches(&self.text, |x| self.internal(x))
-    }
-
     fn expression(&self) -> Result<Expression> {
-        if let Some(expression) = self.saved.expression()
-            && !self.changed()
-        {
-            return Ok(expression.clone());
-        }
-        Expression::constant(self.internal(crate::sketch::number(&self.text)?))
+        self.inputs
+            .value(&self.text, self.unit, self.saved.as_ref())
     }
 }
 
@@ -220,12 +215,11 @@ impl Form {
             (&self.head_depth, p.head == Head::Counterbore),
             (&self.head_angle, p.head == Head::Countersink),
         ] {
-            if applies && field.saved.expression().is_some() && field.changed() {
-                changes.push(EditChange::constant(
-                    object,
-                    field.slot,
-                    field.expression()?.value(),
-                )?);
+            if applies && let Some(old) = &field.saved {
+                let new = field.expression()?;
+                if &new != old {
+                    changes.push(crate::quantity::change(object, field.slot, old, new));
+                }
             }
         }
         Ok(changes)
@@ -308,7 +302,8 @@ impl Editor {
             )
         };
         let saved = edit.map(|(row, p)| (row.0, p));
-        let field = |slot, default| Field::new(source, saved.map(|s| s.0), slot, default);
+        let inputs = source.inputs();
+        let field = |slot, default| Field::new(&inputs, source, saved.map(|s| s.0), slot, default);
         self.form = Some(Box::new(Form {
             new_feature: ObjectId::new(),
             path: path.into(),
@@ -321,12 +316,12 @@ impl Editor {
             bodies,
             body,
             profile,
-            diameter: field(ExpressionSlot::HoleDiameter, "6"),
-            depth: field(ExpressionSlot::HoleDepth, "8"),
-            tip_angle: field(ExpressionSlot::HoleTipAngle, "118"),
-            head_diameter: field(ExpressionSlot::HoleHeadDiameter, "11"),
-            head_depth: field(ExpressionSlot::HoleHeadDepth, "4"),
-            head_angle: field(ExpressionSlot::HoleHeadAngle, "90"),
+            diameter: field(ExpressionSlot::HoleDiameter, 6.),
+            depth: field(ExpressionSlot::HoleDepth, 8.),
+            tip_angle: field(ExpressionSlot::HoleTipAngle, 118.),
+            head_diameter: field(ExpressionSlot::HoleHeadDiameter, 11.),
+            head_depth: field(ExpressionSlot::HoleHeadDepth, 4.),
+            head_angle: field(ExpressionSlot::HoleHeadAngle, 90.),
             refusal: None,
             dismissed: None,
         }));

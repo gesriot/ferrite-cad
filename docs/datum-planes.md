@@ -6,7 +6,7 @@ face cannot support a sketch. To draw on a saved datum, select its row in Model
 instead. While the drawing is empty you can also choose a standard XY, XZ or YZ
 plane or a saved plane from the list.
 
-**Offset (mm)** starts at zero. A positive value moves the drawing along the
+**Offset** starts at zero. A positive value moves the drawing along the
 normal (outward on a face), a negative value in the opposite direction.
 **Finish** adds the sketch and any missing planes in one edit. The same face
 on the same result with the same offset reuses its existing built plane, unless

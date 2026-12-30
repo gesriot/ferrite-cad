@@ -400,7 +400,7 @@ fn add_chamfer_dirty_discovery_refusals_keep_draft_status_dismissal_and_closed_c
     frame(&ctx, e, false);
     assert!(!painted(&frame(&ctx, e, false), "finite chamfer distance"));
     {
-        let (text, why) = ("banana", "finite");
+        let (text, why) = ("banana", "unknown parameter 'banana'");
         distance(&ctx, e, text);
         let out = frame(&ctx, e, false);
         click(&ctx, e, "Apply");

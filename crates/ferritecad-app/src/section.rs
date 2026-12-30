@@ -237,7 +237,8 @@ pub(super) fn controls(
                 view.offset_mm = (lo + hi) * 0.5;
             }
             close = ui.button("Off").clicked();
-            ui.label("Offset");
+            ui.label("Offset")
+                .on_hover_text("Numbers only. A view offset does not store a formula.");
             let mut value = ((view.offset_mm / scale) * 1e6).round() / 1e6;
             view.offset_mm = value * scale;
             let focused = ui.ctx().text_edit_focused();
@@ -245,6 +246,7 @@ pub(super) fn controls(
                 egui::Slider::new(&mut value, (lo - pad) / scale..=(hi + pad) / scale)
                     .clamping(egui::SliderClamping::Never)
                     .smart_aim(false)
+                    .custom_parser(|s| crate::quantity::number(s, units).ok().map(|n| n / scale))
                     .max_decimals(6)
                     .custom_formatter(|number, _| {
                         format!("{number:.6}")

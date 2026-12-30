@@ -142,9 +142,9 @@ fn native_parameter_widgets_apply_values_and_undo_redo_exact_versions_and_cold_s
         source
             .expression_slot(f.feature, ExpressionSlot::ExtrudeDistance)
             .expect("slot")
-            .refusal
-            .as_deref(),
-        Some(crate::numeric::EXPRESSION_REFUSAL)
+            .expression
+            .source,
+        "stock + 3 mm"
     );
     let asked = request(
         &w,
@@ -312,7 +312,10 @@ fn native_values_edit_the_stored_revolve_angle_from_an_angle_parameter() {
     let slot = source
         .expression_slot(revolve, ExpressionSlot::RevolveAngle)
         .expect("angle");
-    assert_eq!(words::value(slot.expression.value(), slot.dimension), "30°");
+    assert_eq!(
+        words::value(Default::default(), slot.expression.value(), slot.dimension),
+        "30°"
+    );
     assert_eq!(slot.expression.source, "turn");
 }
 
@@ -564,12 +567,8 @@ fn native_distance_set_in_parameters_survives_the_sweep_form_and_keeps_its_depen
     window::enter(&mut w, f.feature, ferritecad_ui::ModelEdit::EditExtrude);
     let mut ui = Ui::new(&mut w);
     let labels = text(&ui.settle(&mut w));
-    assert!(
-        labels
-            .iter()
-            .any(|s| s == "Distance is the expression 'width * 2'; change it in Parameters.")
-    );
-    assert!(!labels.iter().any(|s| s == "Distance (mm)"));
+    assert!(labels.iter().any(|s| s == "width * 2"));
+    assert!(labels.iter().any(|s| s == "Distance (mm)"));
     ui.press(&mut w, "Blind", true);
     ui.press(&mut w, "Symmetric", true);
     ui.press(&mut w, "Apply", true);

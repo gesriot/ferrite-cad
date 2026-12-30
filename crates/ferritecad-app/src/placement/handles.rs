@@ -103,7 +103,10 @@ impl Editor {
                 let Some(anchor) = h.ready.clone() else {
                     return false;
                 };
-                let Ok(initial) = f.xyz[arrow.axis].trim().parse::<f64>() else {
+                let Ok(initial) =
+                    crate::quantity::number(&f.xyz[arrow.axis], f.units.length_unit())
+                        .map(|x| x / f.units.length_unit().per_base_unit())
+                else {
                     return false;
                 };
                 h.drag = Some(Drag {
@@ -216,7 +219,7 @@ impl Editor {
                 let Some(end) = project(p) else { continue };
                 let rate = end - at;
                 if rate.length() * camera.world_per_pixel() < 0.1
-                    || f.xyz[axis].trim().parse::<f64>().is_err()
+                    || crate::quantity::number(&f.xyz[axis], f.units.length_unit()).is_err()
                 {
                     continue;
                 }

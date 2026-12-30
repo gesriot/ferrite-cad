@@ -153,7 +153,7 @@ pub(crate) fn actions(source: &ExtrudeEditSource, key: ModelKey) -> Vec<ModelEdi
     }
     if source
         .expression_slot(id, ferritecad_document::ExpressionSlot::ChamferDistance)
-        .is_some_and(|s| s.refusal.is_none())
+        .is_some()
     {
         out.push(ModelEdit::Chamfer);
     }

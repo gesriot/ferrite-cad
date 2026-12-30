@@ -4,13 +4,9 @@ use crate::operation::{Action, Panel, message};
 
 impl Field {
     fn draw(&mut self, ui: &mut egui::Ui, label: &str) -> bool {
-        if let Some(formula) = self.saved.formula() {
-            ui.label(format!("{label} = {formula}. Edit in Parameters."));
-            return false;
-        }
         ui.push_id(label, |ui| {
             ui.horizontal(|ui| {
-                ui.label(label);
+                ui.label(format!("{label} ({})", self.unit));
                 ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(82.))
                     .changed()
             })
@@ -39,20 +35,20 @@ impl Form {
         } else {
             ui.label(format!("Body {selected}"));
         }
-        let mut changed = self.diameter.draw(ui, "Diameter (mm)");
+        let mut changed = self.diameter.draw(ui, "Diameter");
         let p = &mut self.profile;
         ui.horizontal(|ui| {
             ui.radio_value(&mut p.blind, true, "Blind");
             ui.radio_value(&mut p.blind, false, "Through all");
         });
         if p.blind {
-            changed |= self.depth.draw(ui, "Depth (mm)");
+            changed |= self.depth.draw(ui, "Depth");
             ui.horizontal(|ui| {
                 ui.radio_value(&mut p.drill, false, "Flat");
                 ui.radio_value(&mut p.drill, true, "Drill");
             });
             if p.drill {
-                changed |= self.tip_angle.draw(ui, "Drill angle (°)");
+                changed |= self.tip_angle.draw(ui, "Drill angle");
             }
         }
         ui.horizontal_wrapped(|ui| {
@@ -61,10 +57,10 @@ impl Form {
             ui.radio_value(&mut p.head, Head::Countersink, "Countersink");
         });
         if p.head != Head::Simple {
-            changed |= self.head_diameter.draw(ui, "Head diameter (mm)");
+            changed |= self.head_diameter.draw(ui, "Head diameter");
             changed |= match p.head {
-                Head::Counterbore => self.head_depth.draw(ui, "Head depth (mm)"),
-                Head::Countersink => self.head_angle.draw(ui, "Sink angle (°)"),
+                Head::Counterbore => self.head_depth.draw(ui, "Head depth"),
+                Head::Countersink => self.head_angle.draw(ui, "Sink angle"),
                 Head::Simple => false,
             };
         }
@@ -122,7 +118,10 @@ impl Editor {
                 if problem.is_none()
                     && let Err(error) = &changes
                 {
-                    ui.label(format!("Preview unavailable: {error}"));
+                    ui.label(format!(
+                        "Preview unavailable: {}",
+                        crate::quantity::refusal(&error.to_string(), form.diameter.inputs.units)
+                    ));
                 }
                 message(ui, problem, form.dismissed.is_none().then_some(&outcome));
             },
@@ -139,7 +138,12 @@ impl Editor {
                         destination: PathBuf::new(),
                     });
                 }
-                Err(error) => form.refusal = Some(format!("Could not apply the change: {error}")),
+                Err(error) => {
+                    form.refusal = Some(format!(
+                        "Could not apply the change: {}",
+                        crate::quantity::refusal(&error.to_string(), form.diameter.inputs.units)
+                    ))
+                }
             },
             Action::Cancel => *self = Self::default(),
             Action::None => {}

@@ -12,13 +12,11 @@ open its fields directly.
 Add a length, angle or scalar and enter its expression. The table sorts names
 bytewise and shows source text, accepted value and consumer count. Select a
 row to see the consumers by object, kind and slot. Rename a parameter here to
-rewrite its name references. Lengths are shown in millimetres, angles in degrees
-and scalars without a unit.
+rewrite its name references. Lengths and angles use the document units. Scalars have no unit.
 
 To change a feature expression, select the object in Model. Under **Values** enter
 the expression for its slot and choose **Apply value**. Use **Apply parameter** for
-a parameter expression. A numeric feature editor can update a literal; the
-Parameters form can replace a formula. Each accepted edit takes one document Undo
+a parameter expression. You can also change the expression in the operation form. Each accepted edit takes one document Undo
 step. The form stays open; closing it discards unsubmitted text.
 
 A failed parameter or an object the rebuild could not build shows the tree's full
@@ -30,7 +28,7 @@ text and reports the reason. Independent objects can still build.
 
 | Input | Interpretation |
 | --- | --- |
-| `10`, `-2.5`, `3e-2` alone | A literal in the slot's base unit. |
+| `10`, `-2.5`, `3e-2` alone | A literal in the document unit in a window field, or the base unit in stored expression text. |
 | `10 mm`, `2 in`, `90 deg` | Length units are mm, cm, m, in and ft. Angular units are rad and deg. Units are case-sensitive. |
 | `stock + 5 mm`, `2 * stock` | Inside a compound expression a bare number is scalar. Addition and subtraction require matching dimensions. |
 | `stock * stock / 1 mm` | Multiplication adds dimension exponents and division subtracts them. The final dimension must match the slot. |

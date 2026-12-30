@@ -151,7 +151,10 @@ impl Draft {
             }
             if let Some(parameter) = selected.and_then(|id| parameter(source, id)) {
                 self.name = parameter.name.clone();
-                self.text = parameter.expression.source.clone();
+                self.text = crate::quantity::parameter_text(
+                    &parameter.expression,
+                    crate::quantity::unit(source.sketch_units, parameter.dimension),
+                );
             }
         }
         // Keep drafts for surviving slots, and seed only newly present slots.
@@ -167,8 +170,13 @@ impl Draft {
             .filter(|s| Some(s.object) == selected)
         {
             if !self.slots.iter().any(|(slot, _)| *slot == saved.slot) {
-                self.slots
-                    .push((saved.slot, saved.expression.source.clone()));
+                self.slots.push((
+                    saved.slot,
+                    crate::quantity::parameter_text(
+                        &saved.expression,
+                        crate::quantity::unit(source.sketch_units, saved.dimension),
+                    ),
+                ));
             }
         }
     }
@@ -190,7 +198,10 @@ impl Draft {
                 if self.selected == Some(id)
                     && let Some(saved) = parameter(source, id)
                 {
-                    self.text = saved.expression.source.clone();
+                    self.text = crate::quantity::parameter_text(
+                        &saved.expression,
+                        crate::quantity::unit(source.sketch_units, saved.dimension),
+                    );
                 }
             }
             Field::Slot(id, slot) => {
@@ -198,7 +209,10 @@ impl Draft {
                     && let Some(saved) = source.expression_slot(id, slot)
                     && let Some((_, text)) = self.slots.iter_mut().find(|(s, _)| *s == slot)
                 {
-                    *text = saved.expression.source.clone();
+                    *text = crate::quantity::parameter_text(
+                        &saved.expression,
+                        crate::quantity::unit(source.sketch_units, saved.dimension),
+                    );
                 }
             }
         }

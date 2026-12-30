@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 //! Draft fields over stored geometry; the shared transaction judges Apply.
-use crate::feature_facts::{EdgeChamfer, EdgeChoice as ChamferChoice, PickedEdge};
+#[cfg(test)]
+use crate::feature_facts::EdgeChamfer;
+use crate::feature_facts::{EdgeChoice as ChamferChoice, PickedEdge};
 use crate::operation::{Action, Panel, message};
 use crate::sketch_facts::Source as ExtrudeEditSource;
 use ferritecad_document::{DocumentVersion, ExpressionSlotValue};
 use ferritecad_jobs::EditRequest;
-use ferritecad_types::{CadError, ObjectId, Result};
+#[cfg(test)]
+use ferritecad_types::CadError;
+use ferritecad_types::{ObjectId, Result};
 use std::path::{Path, PathBuf};
 
 /// Selected viewport meanings and the typed amount, before transaction validation.
@@ -18,6 +22,7 @@ struct Typed {
 #[derive(Debug, Clone)]
 struct Draft {
     picker: crate::edge_selection::Picker,
+    inputs: crate::quantity::Inputs,
     new_feature: ObjectId,
     body_label: String,
     labels: crate::edge_selection::Labels,
@@ -29,19 +34,19 @@ struct Draft {
 }
 
 impl Draft {
-    fn chamfer(&self, typed: &Typed) -> Result<EdgeChamfer> {
-        let distance_mm = typed
-            .distance
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| CadError::input("enter a finite chamfer distance in mm"))?;
-        let feature = EdgeChamfer {
+    fn chamfer(&self, typed: &Typed) -> Result<Vec<ferritecad_document::EditChange>> {
+        let distance_mm = self
+            .inputs
+            .value(&typed.distance, self.inputs.length(), None)?;
+        let feature = ferritecad_document::FeatureAddition::Chamfer {
             edges: typed.edges.iter().map(|edge| edge.reference).collect(),
             distance_mm,
         };
-        let target = self.choice.target.as_ref().expect("form has target");
-        target.addition_for(self.new_feature, feature.feature()?, "Chamfer")?;
-        Ok(feature)
+        self.choice
+            .target
+            .as_ref()
+            .expect("form has target")
+            .addition_for(self.new_feature, feature, "Chamfer")
     }
 }
 
@@ -52,28 +57,30 @@ struct DistanceDraft {
     label: String,
     source: PathBuf,
     version: DocumentVersion,
+    inputs: crate::quantity::Inputs,
     choice: ExpressionSlotValue,
     typed: String,
     refusal: Option<String>,
 }
 
 impl DistanceDraft {
-    fn changes(&self, mm: f64) -> Result<Vec<ferritecad_document::EditChange>> {
-        Ok(vec![ferritecad_document::EditChange::constant(
+    fn changes(&self) -> Result<Vec<ferritecad_document::EditChange>> {
+        let old = &self.choice.expression;
+        let value = self
+            .inputs
+            .value(&self.typed, self.inputs.length(), Some(old))?;
+        if &value == old {
+            return Ok(vec![]);
+        }
+        if self.choice.refusal.is_none() {
+            self.choice.validate(value.value())?;
+        }
+        Ok(vec![crate::quantity::change(
             self.choice.object,
-            ferritecad_document::ExpressionSlot::ChamferDistance,
-            mm,
-        )?])
-    }
-
-    /// The typed distance, judged by the document's own rule.
-    fn distance(&self, typed: &str) -> Result<f64> {
-        let distance_mm = typed
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| CadError::input("enter a finite chamfer distance in mm"))?;
-        self.choice.validate(distance_mm)?;
-        Ok(distance_mm)
+            self.choice.slot,
+            old,
+            value,
+        )])
     }
 }
 
@@ -154,21 +161,19 @@ impl Editor {
         if self.active() || source.refusal.is_some() {
             return false;
         }
-        let Some(choice) = source
-            .expression_slot(
-                feature,
-                ferritecad_document::ExpressionSlot::ChamferDistance,
-            )
-            .filter(|c| c.refusal.is_none())
-        else {
+        let Some(choice) = source.expression_slot(
+            feature,
+            ferritecad_document::ExpressionSlot::ChamferDistance,
+        ) else {
             return false;
         };
-        let typed = choice.expression.value().to_string();
+        let typed = crate::quantity::text(&choice.expression, source.sketch_units.length_unit());
         self.distance = Some(DistanceDraft {
             label: source.object_name(feature).to_owned(),
             source: path.to_path_buf(),
             version: source.version,
             typed,
+            inputs: source.inputs(),
             choice: choice.clone(),
             refusal: None,
         });
@@ -217,6 +222,7 @@ impl Editor {
             labels: crate::edge_selection::Labels::new(source),
             source: path.to_path_buf(),
             version: source.version,
+            inputs: source.inputs(),
             choice: choice.clone(),
             typed,
             refusal: None,
@@ -236,16 +242,15 @@ impl Editor {
         let panel = Panel::fields(ui, "Edit Chamfer distance", running, |ui| {
             ui.label(&draft.label);
             ui.small(format!(
-                "Saved value {} mm",
-                draft.choice.expression.value()
+                "Saved value {}",
+                draft.inputs.units.length(draft.choice.expression.value())
             ));
             ui.horizontal(|ui| {
-                ui.label("New distance (mm):");
+                ui.label(format!("New distance ({}):", draft.inputs.length()));
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut draft.typed)
                             .id_salt("chamfer-new-distance")
-                            .char_limit(32)
                             .desired_width(110.),
                     )
                     .changed()
@@ -255,13 +260,7 @@ impl Editor {
                 }
             });
         });
-        let valid = draft.distance(&draft.typed).and_then(|d| {
-            if d == draft.choice.expression.value() {
-                Ok(Vec::new())
-            } else {
-                draft.changes(d)
-            }
-        });
+        let valid = draft.changes();
         let differs = valid.as_ref().is_ok_and(|v| !v.is_empty());
         let action = panel.finish(
             ui,
@@ -272,7 +271,10 @@ impl Editor {
             |ui| {
                 if let Err(error) = &valid {
                     if !draft.typed.trim().is_empty() {
-                        ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            crate::quantity::refusal(&error.to_string(), draft.inputs.units),
+                        );
                     }
                 } else if !differs {
                     ui.small("This is the stored distance: there is nothing to apply.");
@@ -312,7 +314,7 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
-        let Some(target) = draft.choice.target.clone() else {
+        let Some(_) = &draft.choice.target else {
             return;
         };
         draft.picker.begin_frame();
@@ -329,12 +331,11 @@ impl Editor {
                 self.dismissed = true;
             }
             ui.horizontal(|ui| {
-                ui.label("Distance (mm):");
+                ui.label(format!("Distance ({}):", draft.inputs.length()));
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut draft.typed.distance)
                             .id_salt("chamfer-distance")
-                            .char_limit(32)
                             .desired_width(110.),
                     )
                     .changed()
@@ -344,9 +345,7 @@ impl Editor {
                 }
             });
         });
-        let valid = draft
-            .chamfer(&draft.typed)
-            .and_then(|c| target.addition_for(draft.new_feature, c.feature()?, "Chamfer"));
+        let valid = draft.chamfer(&draft.typed);
         let action = panel.finish(
             ui,
             preview,
@@ -357,7 +356,10 @@ impl Editor {
                 if !draft.typed.distance.trim().is_empty()
                     && let Err(error) = &valid
                 {
-                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        crate::quantity::refusal(&error.to_string(), draft.inputs.units),
+                    );
                 }
                 message(
                     ui,

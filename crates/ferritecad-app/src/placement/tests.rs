@@ -211,10 +211,18 @@ fn cancel_and_close_do_not_install_the_late_picture() -> Result<()> {
 
 #[test]
 fn inch_literals_and_formulas_preserve_untouched_expressions() -> Result<()> {
-    assert_eq!(value("2", Unit::Inch, None)?.value(), 50.8);
+    assert_eq!(
+        crate::quantity::Inputs::default()
+            .value("2", Unit::Inch, None)?
+            .value(),
+        50.8
+    );
     let formula = Expression::new("width * 2", 50.8)?;
     assert_eq!(text(&formula, Unit::Inch), "width * 2");
-    assert_eq!(value("width * 2", Unit::Inch, Some(&formula))?, formula);
+    assert_eq!(
+        crate::quantity::Inputs::default().value("width * 2", Unit::Inch, Some(&formula))?,
+        formula
+    );
     Ok(())
 }
 

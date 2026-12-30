@@ -115,7 +115,6 @@ pub(super) enum Button {
 
 pub(super) const NO_SOLVER: &str =
     "This build has no sketch solver, so constraints cannot be added.";
-pub(super) const READ_ONLY: &str = "This value is an expression; edit it in Parameters.";
 
 impl Button {
     pub const ALL: [Self; 16] = [
@@ -399,53 +398,90 @@ impl Button {
     }
 }
 
-pub(super) fn set_number(rule: &mut Rule, text: &str, diameter: bool) -> Result<(), String> {
-    let (slot, value) = match rule {
-        Rule::PointLineDistance { .. } if text.trim().parse::<f64>() == Ok(0.) => {
-            return Err(super::point_line::ZERO.into());
+pub(super) fn text(
+    e: &Expression,
+    units: ferritecad_document::SketchUnits,
+    diameter: bool,
+    rule: &Rule,
+) -> String {
+    if matches!(rule, Rule::DirectedAngle { .. }) {
+        if units.angle_unit() == ferritecad_types::Unit::Degree
+            && e.numeric_form_refusal().is_none()
+            && let Ok(a) = DirectedAngle::from_radians(e.value())
+        {
+            return crate::sketch::dimension::editable_degrees(a).to_string();
         }
+        return crate::quantity::text(e, units.angle_unit());
+    }
+    if diameter {
+        if e.numeric_form_refusal().is_some() {
+            format!("({}) * 2", e.source)
+        } else {
+            crate::quantity::shown(e.value() * 2., units.length_unit())
+        }
+    } else {
+        crate::quantity::text(e, units.length_unit())
+    }
+}
+pub(super) fn set_in(
+    rule: &mut Rule,
+    text: &str,
+    diameter: bool,
+    inputs: &crate::quantity::Inputs,
+) -> Result<(), String> {
+    let point_line = matches!(rule, Rule::PointLineDistance { .. });
+    let unit = if matches!(rule, Rule::DirectedAngle { .. }) {
+        inputs.angle()
+    } else {
+        inputs.length()
+    };
+    let mut expr = inputs.value(text, unit, None).map_err(|e| e.to_string())?;
+    let v = expr.value();
+    let slot = match rule {
         Rule::RadiusDifference { distance, .. }
         | Rule::PointLineDistance { distance, .. }
-        | Rule::Distance { distance, .. } => (distance, parse_length(text)?.get()),
-        Rule::Radius { radius, .. } => (radius, parse_radius(text, diameter)?.get()),
-        Rule::DirectedAngle { angle, .. } => (angle, parse_angle(text)?.radians()),
+        | Rule::Distance { distance, .. } => {
+            if point_line && v == 0. {
+                return Err(super::point_line::ZERO.into());
+            }
+            LineLengthMm::new(v).map_err(|e| e.to_string())?;
+            distance
+        }
+        Rule::Radius { radius, .. } => {
+            if diameter {
+                let r = CircleRadiusMm::from_diameter_mm(v)
+                    .map_err(|e| e.to_string())?
+                    .get();
+                expr = if expr.numeric_form_refusal().is_some() {
+                    Expression::new(format!("({}) / 2", expr.source), r)
+                } else {
+                    Expression::constant(r)
+                }
+                .map_err(|e| e.to_string())?;
+            } else {
+                CircleRadiusMm::new(v).map_err(|e| e.to_string())?;
+            }
+            radius
+        }
+        Rule::DirectedAngle { angle, .. } => {
+            if expr.numeric_form_refusal().is_none()
+                && unit == ferritecad_types::Unit::Degree
+                && let Ok(deg) = crate::quantity::number(text, ferritecad_types::Unit::Unitless)
+            {
+                expr = Expression::constant(
+                    DirectedAngle::from_degrees(deg)
+                        .map_err(|e| e.to_string())?
+                        .radians(),
+                )
+                .map_err(|e| e.to_string())?;
+            } else if v == -std::f64::consts::PI && expr.numeric_form_refusal().is_none() {
+                expr = Expression::constant(-v).map_err(|e| e.to_string())?;
+            }
+            DirectedAngle::from_radians(expr.value()).map_err(|e| e.to_string())?;
+            angle
+        }
         _ => return Err("Select a dimension.".into()),
     };
-    *slot = Expression::constant(value).map_err(|e| e.to_string())?;
+    *slot = expr;
     Ok(())
-}
-
-/// A typed line length in millimetres, with the dimension field's refusal.
-pub(super) fn parse_length(text: &str) -> std::result::Result<LineLengthMm, String> {
-    text.trim()
-        .parse::<f64>()
-        .map_err(|_| ferritecad_types::CadError::input("enter a finite positive Line length in mm"))
-        .and_then(LineLengthMm::new)
-        .map_err(|e| e.to_string())
-}
-/// A positive radius, converting a diameter field to the stored radius.
-fn parse_radius(text: &str, diameter: bool) -> std::result::Result<CircleRadiusMm, String> {
-    Ok(match diameter {
-        false => text
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .and_then(|v| CircleRadiusMm::new(v).ok())
-            .ok_or_else(|| "Enter a positive radius in mm.".to_owned())?,
-        true => text
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| "Enter a positive diameter in mm.".to_owned())
-            .and_then(|v| CircleRadiusMm::from_diameter_mm(v).map_err(|e| e.to_string()))?,
-    })
-}
-/// A directed angle typed in degrees, retaining the validated angle in radians.
-fn parse_angle(text: &str) -> std::result::Result<DirectedAngle, String> {
-    text.trim()
-        .parse::<f64>()
-        .map_err(|_| {
-            ferritecad_types::CadError::input("enter the angle in degrees, from -180 to 180")
-        })
-        .and_then(DirectedAngle::from_degrees)
-        .map_err(|e| e.to_string())
 }

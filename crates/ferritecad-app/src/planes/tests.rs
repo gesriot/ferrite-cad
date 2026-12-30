@@ -315,9 +315,10 @@ fn sketch_inputs_signed_limits_parameters_and_document_units() -> Result<()> {
     ui.press(&mut w, "Support · datum plane", false);
     sketch_pick(&mut w, &ui, &s, 6., 0.);
     for (old, new) in [
-        ("30", "-180"),
-        ("-180", "180"),
-        ("180", "-0.5 rad"),
+        ("0.5235987755982988", "-180 deg"),
+        ("-180 deg", "180 deg"),
+        ("180 deg", "0.25"),
+        ("0.25", "-0.5 rad"),
         ("-0.5 rad", "181"),
         ("181", "tilt"),
     ] {
@@ -330,7 +331,12 @@ fn sketch_inputs_signed_limits_parameters_and_document_units() -> Result<()> {
         let expected: f64 = match new {
             "tilt" => std::f64::consts::FRAC_PI_6,
             "-0.5 rad" => -0.5,
-            _ => new.parse::<f64>().expect("degrees").to_radians(),
+            "0.25" => 0.25,
+            _ => new
+                .trim_end_matches(" deg")
+                .parse::<f64>()
+                .expect("degrees")
+                .to_radians(),
         };
         assert!((frame.normal().y + frame.x_axis().x * expected.sin()).abs() < 1e-12);
         assert!((frame.normal().z - expected.cos()).abs() < 1e-12);

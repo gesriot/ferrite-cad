@@ -161,10 +161,7 @@ fn distance_formula_moves_to_symmetric_without_changing_its_source_or_value() {
         distance: distance.clone(),
     });
     let mut d = draft(&feature);
-    assert_eq!(
-        d.saved.as_ref().expect("saved").formula(),
-        Some("width * 2")
-    );
+    assert_eq!(d.distance, "width * 2");
     d.end = End::Symmetric;
     assert_eq!(
         d.changes(&[]).expect("symmetric"),
@@ -200,7 +197,9 @@ fn editing_only_the_axis_preserves_partial_radians_and_the_by_angle_variant() {
             assert_eq!(d.full_turn, full);
             assert_eq!(
                 d.angle,
-                if full {
+                if let Some(source) = formula {
+                    source.to_owned()
+                } else if full {
                     "90".to_owned()
                 } else {
                     ferritecad_types::display_degrees(2.4).to_string()
@@ -209,7 +208,7 @@ fn editing_only_the_axis_preserves_partial_radians_and_the_by_angle_variant() {
             assert_eq!(d.operation, SolidOperation::NewBody);
             let saved = d.saved.as_ref().expect("saved");
             assert_eq!(saved.regions, 0);
-            assert_eq!(saved.formula(), formula);
+
             assert_eq!(d.changes(&[]).expect("unchanged"), []);
             d.axis = if axis == line {
                 RevolveAxis::SketchX
@@ -336,4 +335,56 @@ fn one_bit_of_distance_is_an_edit() {
             },
         }]
     );
+}
+
+#[test]
+fn opened_distances_and_angles_keep_their_source_in_both_unit_systems()
+-> ferritecad_types::Result<()> {
+    use ferritecad_types::Unit::*;
+    let root = tempfile::tempdir()?;
+    for (length, angle) in [(Inch, Degree), (Millimeter, Radian)] {
+        let doc = ferritecad_document::Document::create_with(
+            root.path().join(length.symbol()),
+            length,
+            angle,
+        )?;
+        let inputs = crate::sketch_facts::Source::read(&doc)?.inputs();
+        let base = 25.4 / 3.;
+        let end = extrude(EndCondition::Blind {
+            distance: number(base),
+        });
+        let mut d = Draft::open(inputs.clone(), &end, None).expect("extrusion");
+        assert_eq!(d.distance, (base / length.per_base_unit()).to_string());
+        assert!(d.changes(&[])?.is_empty());
+        d.distance = "1/4 in".into();
+        assert_eq!(
+            d.changes(&[])?,
+            [EditChange::SetEndCondition {
+                object: end.id,
+                end_condition: EndCondition::Blind {
+                    distance: number(6.35)
+                }
+            }]
+        );
+        let turn = revolve(
+            RevolveAxis::SketchX,
+            RevolveExtent::Partial {
+                angle: number(0.12345678901234568),
+            },
+        );
+        let mut d = Draft::open(inputs, &turn, None).expect("revolution");
+        assert!(d.changes(&[])?.is_empty());
+        if angle == Radian {
+            assert_eq!(d.angle, "0.12345678901234568");
+        }
+        d.angle = "1,5 rad".into();
+        assert_eq!(
+            d.changes(&[])?,
+            [EditChange::SetRevolveExtent {
+                object: turn.id,
+                extent: RevolveExtent::Partial { angle: number(1.5) }
+            }]
+        );
+    }
+    Ok(())
 }

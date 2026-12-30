@@ -324,7 +324,10 @@ fn angle_range_refusal_status_and_accepted_scene_dismissal_are_visible() {
             "NaN",
             "invalid input: model values must be finite, found NaN",
         ),
-        ("abc", r#"invalid input: Not a number: "abc""#),
+        (
+            "abc",
+            "invalid input: expression at byte 1: unknown parameter 'abc'",
+        ),
     ] {
         type_angle(&ctx, w.form(), value);
         press_with(&ctx, w.form(), "Apply");

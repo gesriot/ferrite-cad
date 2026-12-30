@@ -105,36 +105,18 @@ impl SavedNumber {
         self.expression.as_ref()
     }
 
-    pub(crate) fn matches(&self, text: &str, to_document: impl FnOnce(f64) -> f64) -> bool {
+    pub(crate) fn matches(&self, text: &str, unit: ferritecad_types::Unit) -> bool {
         if text == self.text {
             return true;
         }
-        let (Some(saved), Ok(value)) = (&self.expression, text.trim().parse::<f64>()) else {
-            return false;
-        };
-        to_document(value).to_bits() == saved.value().to_bits()
-    }
-
-    pub(crate) fn formula(&self) -> Option<&str> {
-        self.expression
-            .as_ref()
-            .filter(|e| e.numeric_form_refusal().is_some())
-            .map(|e| e.source.as_str())
+        self.expression.as_ref().is_some_and(|e| {
+            e.numeric_form_refusal().is_none()
+                && crate::quantity::number(text, unit).is_ok_and(|v| v == e.value())
+        })
     }
 }
 
 impl Saved {
-    pub fn formula(&self) -> Option<&str> {
-        self.number.formula()
-    }
-
-    pub fn turns_formula(&self) -> Option<&str> {
-        match &self.fields {
-            Fields::Helix { turns, .. } => turns.formula(),
-            _ => None,
-        }
-    }
-
     pub fn referenced_end(&self) -> Option<End> {
         match self.fields {
             Fields::Extrude {
@@ -147,6 +129,7 @@ impl Saved {
 }
 #[derive(Debug)]
 pub(super) struct Draft {
+    pub inputs: crate::quantity::Inputs,
     // A new operation has one identity throughout editing, preview and Apply.
     new_body: ObjectId,
     new_feature: ObjectId,
@@ -169,7 +152,16 @@ pub(super) struct Draft {
     pub left_handed: bool,
 }
 impl Draft {
+    #[cfg(test)]
     pub fn new(kind: Kind, sketch: ObjectId, body: Option<ObjectId>) -> Self {
+        Self::create(Default::default(), kind, sketch, body)
+    }
+    pub fn create(
+        inputs: crate::quantity::Inputs,
+        kind: Kind,
+        sketch: ObjectId,
+        body: Option<ObjectId>,
+    ) -> Self {
         Self {
             saved: None,
             new_body: ObjectId::new(),
@@ -186,21 +178,30 @@ impl Draft {
             },
             ruled: false,
             end: End::Blind,
-            distance: "10".into(),
+            distance: crate::quantity::shown(10., inputs.length()),
             reversed: false,
             axis: RevolveAxis::SketchY,
             full_turn: true,
-            angle: "90".into(),
-            pitch: "5".into(),
+            angle: crate::quantity::shown(90f64.to_radians(), inputs.angle()),
+            pitch: crate::quantity::shown(5., inputs.length()),
+            inputs,
             turns: "1".into(),
             left_handed: false,
         }
     }
 
+    #[cfg(test)]
     pub fn edit(object: &ObjectRecord, body: Option<ObjectId>) -> Option<Self> {
+        Self::open(Default::default(), object, body)
+    }
+    pub fn open(
+        inputs: crate::quantity::Inputs,
+        object: &ObjectRecord,
+        body: Option<ObjectId>,
+    ) -> Option<Self> {
         let (mut draft, fields, operation, regions, value) = match &object.payload {
             ObjectPayload::Sweep(s) => {
-                let mut draft = Self::new(Kind::Sweep, s.profile, body);
+                let mut draft = Self::create(inputs, Kind::Sweep, s.profile, body);
                 draft.path = Some(s.path);
                 draft.reversed = s.reversed;
                 let fields = Fields::Sweep {
@@ -211,7 +212,7 @@ impl Draft {
                 (draft, fields, s.operation, 0, None)
             }
             ObjectPayload::Loft(loft) => {
-                let mut draft = Self::new(Kind::Loft, *loft.profiles.first()?, body);
+                let mut draft = Self::create(inputs, Kind::Loft, *loft.profiles.first()?, body);
                 draft.sections.clone_from(&loft.profiles);
                 draft.ruled = loft.ruled;
                 let fields = Fields::Loft {
@@ -221,7 +222,7 @@ impl Draft {
                 (draft, fields, loft.operation, 0, None)
             }
             ObjectPayload::Extrude(e) => {
-                let mut draft = Self::new(Kind::Extrude, e.profile, body);
+                let mut draft = Self::create(inputs, Kind::Extrude, e.profile, body);
                 let (end, value) = match &e.end_condition {
                     EndCondition::Blind { distance } => (End::Blind, Some(distance)),
                     EndCondition::Symmetric { distance } => (End::Symmetric, Some(distance)),
@@ -234,7 +235,7 @@ impl Draft {
                 draft.end = end;
                 draft.reversed = e.reversed;
                 if let Some(distance) = value {
-                    draft.distance = distance.value().to_string();
+                    draft.distance = crate::quantity::text(distance, draft.inputs.length());
                 }
                 let fields = Fields::Extrude {
                     end,
@@ -243,10 +244,10 @@ impl Draft {
                 (draft, fields, e.operation, e.regions.len(), value)
             }
             ObjectPayload::Helix(h) => {
-                let mut draft = Self::new(Kind::Helix, h.profile, body);
+                let mut draft = Self::create(inputs, Kind::Helix, h.profile, body);
                 draft.axis = h.axis;
-                draft.pitch = h.pitch.value().to_string();
-                draft.turns = h.turns.value().to_string();
+                draft.pitch = crate::quantity::text(&h.pitch, draft.inputs.length());
+                draft.turns = crate::quantity::text(&h.turns, ferritecad_types::Unit::Unitless);
                 draft.left_handed = h.left_handed;
                 draft.reversed = h.reversed;
                 let fields = Fields::Helix {
@@ -258,7 +259,7 @@ impl Draft {
                 (draft, fields, h.operation, 0, Some(&h.pitch))
             }
             ObjectPayload::Revolve(r) => {
-                let mut draft = Self::new(Kind::Revolve, r.profile, body);
+                let mut draft = Self::create(inputs, Kind::Revolve, r.profile, body);
                 draft.axis = r.axis;
                 let value = match &r.extent {
                     RevolveExtent::FullTurn => None,
@@ -269,7 +270,7 @@ impl Draft {
                 };
                 draft.full_turn = value.is_none();
                 if let Some(angle) = value {
-                    draft.angle = ferritecad_types::display_degrees(angle.value()).to_string();
+                    draft.angle = crate::quantity::text(angle, draft.inputs.angle());
                 }
                 let fields = Fields::Revolve {
                     axis: r.axis,
@@ -301,12 +302,9 @@ impl Draft {
     fn end_condition(&self, retained: Option<&Expression>) -> Result<EndCondition> {
         let distance = || match retained {
             Some(value) => Ok(value.clone()),
-            None => Expression::constant(
-                self.distance
-                    .trim()
-                    .parse()
-                    .map_err(|_| CadError::input("enter a finite distance in mm"))?,
-            ),
+            None => self
+                .inputs
+                .value(&self.distance, self.inputs.length(), None),
         };
         Ok(match self.end {
             End::Blind => EndCondition::Blind {
@@ -326,7 +324,7 @@ impl Draft {
             return Ok(RevolveExtent::FullTurn);
         }
         // Validate the converted radians against the document’s partial-angle bounds.
-        let angle = Expression::constant(crate::sketch::number(&self.angle)?.to_radians())?;
+        let angle = self.inputs.value(&self.angle, self.inputs.angle(), None)?;
         RevolveAngle::new(angle.value())?;
         Ok(RevolveExtent::Partial { angle })
     }
@@ -382,7 +380,7 @@ impl Draft {
             }
             Fields::Extrude { end, reversed } => {
                 let distance_changed = matches!(self.end, End::Blind | End::Symmetric)
-                    && !saved.number.matches(&self.distance, |mm| mm);
+                    && !saved.number.matches(&self.distance, self.inputs.length());
                 if self.end != *end || distance_changed {
                     let retained = saved
                         .number
@@ -417,12 +415,14 @@ impl Draft {
                     (ExpressionSlot::HelixPitch, &saved.number, &self.pitch),
                     (ExpressionSlot::HelixTurns, turns, &self.turns),
                 ] {
-                    if !saved.matches(text, |n| n) {
-                        changes.push(EditChange::constant(
+                    let unit = crate::quantity::unit(self.inputs.units, slot.dimension());
+                    if !saved.matches(text, unit) {
+                        changes.push(crate::quantity::change(
                             object,
                             slot,
-                            crate::sketch::number(text)?,
-                        )?);
+                            saved.expression().expect("saved helix"),
+                            self.inputs.value(text, unit, None)?,
+                        ));
                     }
                 }
                 if self.left_handed != *left_handed {
@@ -446,7 +446,7 @@ impl Draft {
                     });
                 }
                 if self.full_turn != *full
-                    || (!self.full_turn && !saved.number.matches(&self.angle, f64::to_radians))
+                    || (!self.full_turn && !saved.number.matches(&self.angle, self.inputs.angle()))
                 {
                     changes.push(EditChange::SetRevolveExtent {
                         object,
@@ -489,8 +489,10 @@ impl Draft {
             Kind::Helix => FeatureAddition::Helix {
                 profile: self.sketch,
                 axis: self.axis,
-                pitch: Expression::constant(crate::sketch::number(&self.pitch)?)?,
-                turns: Expression::constant(crate::sketch::number(&self.turns)?)?,
+                pitch: self.inputs.value(&self.pitch, self.inputs.length(), None)?,
+                turns: self
+                    .inputs
+                    .value(&self.turns, ferritecad_types::Unit::Unitless, None)?,
                 operation: self.operation,
                 left_handed: self.left_handed,
                 reversed: self.reversed,
@@ -538,7 +540,10 @@ pub(super) fn has_spline(presentation: &SketchPresentation) -> bool {
         .any(|c| matches!(c.geometry(), SketchGeometry::Spline { .. }))
 }
 
-pub(super) fn axes(presentation: &SketchPresentation) -> Vec<(RevolveAxis, String)> {
+pub(super) fn axes_in(
+    presentation: &SketchPresentation,
+    unit: ferritecad_types::Unit,
+) -> Vec<(RevolveAxis, String)> {
     let mut axes = vec![
         (RevolveAxis::SketchX, "Sketch X".into()),
         (RevolveAxis::SketchY, "Sketch Y".into()),
@@ -549,11 +554,11 @@ pub(super) fn axes(presentation: &SketchPresentation) -> Vec<(RevolveAxis, Strin
             axes.push((
                 RevolveAxis::Line(curve.id()),
                 format!(
-                    "Line {k}: ({}, {}) → ({}, {}) mm",
-                    crate::numeric::mm(start.x),
-                    crate::numeric::mm(start.y),
-                    crate::numeric::mm(end.x),
-                    crate::numeric::mm(end.y),
+                    "Line {k}: ({}, {}) → ({}, {}) {unit}",
+                    crate::quantity::shown(start.x, unit),
+                    crate::quantity::shown(start.y, unit),
+                    crate::quantity::shown(end.x, unit),
+                    crate::quantity::shown(end.y, unit),
                 ),
             ));
         }

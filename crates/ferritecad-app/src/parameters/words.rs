@@ -4,10 +4,14 @@ use ferritecad_types::{Dimension, ObjectId};
 
 use crate::sketch_facts::Source;
 
-pub(super) fn value(value: f64, dimension: Dimension) -> String {
+pub(super) fn value(
+    units: ferritecad_document::SketchUnits,
+    value: f64,
+    dimension: Dimension,
+) -> String {
     match dimension {
-        Dimension::Length => format!("{} mm", crate::mm(value)),
-        Dimension::Angle => format!("{}°", ferritecad_types::display_degrees(value)),
+        Dimension::Length => units.length(value),
+        Dimension::Angle => units.angle(value),
         Dimension::Scalar => value.to_string(),
         // Dimension is non-exhaustive; never assign an unknown dimension a known unit.
         _ => "Unsupported dimension".into(),
