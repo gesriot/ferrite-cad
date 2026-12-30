@@ -440,13 +440,20 @@ pub(crate) fn size_error(name: &str, e: CadError) -> CadError {
 
 pub fn read_csv(doc: &Document, path: &Path) -> Result<SizeTable> {
     use std::io::Read;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take(16 * 1024 * 1024 + 1)
-        .read_to_string(&mut text)?;
-    if text.len() > 16 * 1024 * 1024 {
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 16 * 1024 * 1024 {
         return Err(CadError::input("CSV exceeds 16 MiB."));
     }
+    // A spreadsheet may offer plain CSV first, in the encoding of the system.
+    let text = String::from_utf8(bytes).map_err(|e| {
+        CadError::input_because(
+            "The file is not UTF-8. Save it from the spreadsheet as “CSV UTF-8”.",
+            e,
+        )
+    })?;
     SizeTable::from_csv(&text, &doc.objects()?, doc.sizes()?.as_ref())
 }
 

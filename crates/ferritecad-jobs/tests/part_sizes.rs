@@ -727,3 +727,17 @@ fn export_reports_a_read_only_folder_without_leaving_partial_files() -> Result<(
     assert_eq!(fs::read_dir(&out)?.count(), 0);
     Ok(())
 }
+
+#[test]
+fn a_csv_in_the_system_encoding_says_how_to_save_it() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let doc = plate(&dir.path().join("block.fcad"))?;
+    let csv = dir.path().join("sizes.csv");
+    // "М4" with a Cyrillic letter, as plain CSV from a Russian spreadsheet.
+    fs::write(&csv, b"Size;depth\r\n\xcc4;5 mm\r\n")?;
+    let refused = sizes::read_csv(&doc, &csv).expect_err("Windows-1251");
+    assert!(refused.to_string().contains("CSV UTF-8"), "{refused}");
+    fs::write(&csv, "Size;depth\r\nМ4;5 mm\r\n")?;
+    assert_eq!(sizes::read_csv(&doc, &csv)?.rows[0].name, "М4");
+    Ok(())
+}
