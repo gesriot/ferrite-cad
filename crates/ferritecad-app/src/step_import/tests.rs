@@ -776,3 +776,92 @@ fn native_existing_housing_accepts_a_supplier_tool_and_cuts_at_900_mm() -> Resul
     history(&mut w, stock.version());
     Ok(())
 }
+
+#[test]
+fn clear_forms_05_make_body_and_continue_on_the_clicked_step_face() -> Result<()> {
+    use crate::sessions::tests::add_fillet::form_picking::live_scene;
+    use ferritecad_viewport::{Camera, FacePickId, StandardView};
+    let Some(mut renderer) = crate::feature_input::tests::renderer() else {
+        return Ok(());
+    };
+    for label in ["New sketch…", "Hole…"] {
+        let root = tempfile::tempdir()?;
+        let mut w = blank(root.path())?;
+        let mut ui = Ui::new(&mut w);
+        read(&mut w, &mut ui, &file("canonical/01-single-part.step"));
+        submit(&mut w, &mut ui);
+        let before = version(&w);
+        let scene = live_scene(&mut renderer, current(&w).path());
+        let snap = scene.prepared.snapshot();
+        let mut camera = Camera::new();
+        camera.resize(480, 480);
+        camera.frame(snap.bounds().expect("part"))?;
+        camera.look_from(StandardView::Front);
+        let (hit, draw) =
+            renderer.placed_hit(&scene.prepared, &camera, &scene.visibility, 240, 240, 1.)?;
+        assert_ne!(hit.face(), FacePickId::NOTHING);
+        let occurrence = scene.faces.occurrence(draw.expect("placed part"), snap);
+        w.scene.selection =
+            crate::selection_at(hit, snap, &scene.faces, &scene.edges, &scene.vertices);
+        w.tabs.model_navigation(w.sessions.tab()).picture = true;
+        ui.picture = Some(Arc::clone(snap));
+        w.creates.sketch.step.pick(
+            w.scene.edit_source.as_ref().expect("import facts"),
+            occurrence,
+            camera,
+            [240, 240],
+            1.,
+        );
+        let chosen = ui.press(&mut w, label, false);
+        assert!(chosen.tool_refusal.is_none(), "{:?}", chosen.tool_refusal);
+        assert!(
+            !w.creates.sketch.viewport.active(),
+            "must not fall back to XY"
+        );
+        assert!(w.creates.sketch.step.active());
+        assert_eq!(version(&w), before);
+        ui.press(&mut w, "Cancel", true);
+        assert!(Resume::pending(&w.creates.sketch).is_none());
+        assert_eq!(version(&w), before);
+        ui.press(&mut w, label, false);
+        wait(&mut w, &ui);
+        let resume = Resume::pending(&w.creates.sketch).expect("continue after conversion");
+        submit(&mut w, &mut ui);
+        let mut converted = live_scene(&mut renderer, current(&w).path());
+        resume
+            .open(&mut renderer, &mut converted, &mut w.creates.sketch)
+            .expect("same face");
+        assert!(w.creates.sketch.viewport.active());
+        assert!(
+            matches!(&converted.selection, ferritecad_scene::Selection::Face(face) if face.sketch_plane().is_some())
+        );
+        assert!(
+            text(&ui.settle(&mut w))
+                .iter()
+                .any(|s| s.contains("Selected face"))
+        );
+        assert_eq!(
+            matches!(
+                Resume::pending(&w.creates.sketch),
+                Some(Resume::Drawing {
+                    next: Next::Hole,
+                    ..
+                })
+            ),
+            label == "Hole…"
+        );
+        if let Some(after) = Resume::pending(&w.creates.sketch) {
+            use crate::sketch_mode::tests::window::{click, finish};
+            w.creates.sketch.viewport.look(&mut w.input);
+            click(&mut w, ferritecad_document::Point2::new(1., 1.)?, false);
+            let request = finish(&mut w, &mut ui);
+            assert!(apply(&mut w, request), "{}", w.sessions.status);
+            let mut with_sketch = live_scene(&mut renderer, current(&w).path());
+            after
+                .open(&mut renderer, &mut with_sketch, &mut w.creates.sketch)
+                .expect("continue with Hole");
+            assert!(w.creates.sketch.holes.active());
+        }
+    }
+    Ok(())
+}

@@ -117,7 +117,17 @@ impl Ui {
                 events,
                 ..Default::default()
             },
-            |ui| answers = crate::workspace::compose(ui, &mut view),
+            |ui| {
+                answers = crate::workspace::compose(ui, &mut view);
+                if let Err(reason) = view
+                    .sections
+                    .sketch
+                    .step
+                    .offer(ui.ctx(), view.scene.edit_source)
+                {
+                    answers.chosen.tool_refusal = Some(reason);
+                }
+            },
         );
         output.textures_delta.clear();
         self.preview = answers.preview;

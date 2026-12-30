@@ -153,6 +153,13 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn feature(&self) -> Option<ObjectId> {
+        self.draft
+            .as_ref()
+            .map(|d| d.new_feature)
+            .or_else(|| self.radius.as_ref().map(|d| d.choice.object))
+    }
+
     pub(crate) fn picker(&mut self) -> Option<&mut crate::edge_selection::Picker> {
         if let Some(d) = &mut self.draft {
             d.picker.vertex = d.typed.variable.enabled;
@@ -518,7 +525,7 @@ pub(crate) mod tests {
     /// corner other than the first.
     const PLATE: [[f64; 2]; 4] = [[33., 15.5], [33., 3.25], [-4.5, 3.25], [-4.5, 15.5]];
 
-    fn run(
+    pub(crate) fn run(
         ctx: &egui::Context,
         e: &mut Editor,
         events: Vec<egui::Event>,
@@ -557,7 +564,7 @@ pub(crate) mod tests {
             );
         }
     }
-    fn find(out: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
+    pub(crate) fn find(out: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
         out.shapes.iter().find_map(|s| match &s.shape {
             egui::Shape::Text(t) if t.galley.text().starts_with(label) => {
                 Some(t.visual_bounding_rect().center())

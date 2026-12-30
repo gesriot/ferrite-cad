@@ -168,7 +168,7 @@ fn open_editor(
     path: &std::path::Path,
 ) -> bool {
     let id = asked.row.0;
-    match asked.edit {
+    let opened = match asked.edit {
         ModelEdit::EditMove | ModelEdit::EditCopy => {
             creates.sketch.placement.edit(path, source, id)
         }
@@ -235,7 +235,18 @@ fn open_editor(
         ModelEdit::Cut => creates.sketch.cuts.begin_edit(path, source, id),
         ModelEdit::Fillet => creates.sketch.fillets.begin_radius(path, source, id),
         ModelEdit::Chamfer => creates.sketch.chamfers.begin_distance(path, source, id),
+    };
+    if opened
+        && !matches!(
+            asked.edit,
+            ModelEdit::Shell | ModelEdit::Draft | ModelEdit::Pattern | ModelEdit::Mirror
+        )
+        && let Some(body) = source.body_of(id)
+    {
+        let target = crate::feature_input::Target::new(source, body, id);
+        creates.sketch.preview.set_step(target);
     }
+    opened
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -927,6 +938,9 @@ impl crate::App {
             self.input.request_redraw();
             return;
         }
+        if self.creates.sketch.preview.whole {
+            return;
+        }
         let (hit, draw) = match Self::sample_at(live, &self.input, x as f32, y as f32) {
             Ok(hit) => hit,
             // A failed pick chooses nothing and changes nothing. The model is
@@ -997,7 +1011,13 @@ impl crate::App {
                     .faces
                     .occurrence(index, live.scene.prepared.snapshot())
             });
-            self.creates.sketch.step.tree.pick(source, occurrence);
+            self.creates.sketch.step.pick(
+                source,
+                occurrence.filter(|_| hit.face() != ferritecad_viewport::FacePickId::NOTHING),
+                *self.input.camera(),
+                [x, y],
+                live.egui.pixels_per_point(),
+            );
         }
         let picker = self.creates.sketch.picker();
         if combining {

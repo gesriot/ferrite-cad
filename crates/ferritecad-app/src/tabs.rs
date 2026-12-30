@@ -453,11 +453,9 @@ impl Tabs {
             .find(|s| s.tab() == tab)
             .and_then(Sessions::export_source)
             .map(|snapshot| {
-                format!(
-                    "{} · Loaded {}",
-                    snapshot.contents,
-                    crate::recoveries::ago(snapshot.accepted_at)
-                )
+                let accepted = crate::dates::unix_ms(snapshot.accepted_at);
+                let date = crate::dates::Date::new(accepted, crate::dates::now());
+                format!("{} · Loaded {}", snapshot.contents, date.short)
             })
             .unwrap_or_default()
     }

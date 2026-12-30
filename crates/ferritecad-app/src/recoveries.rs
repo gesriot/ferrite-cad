@@ -94,18 +94,6 @@ impl Recoveries {
     }
 
     /// The words this frame shows. The list is empty while hidden.
-    pub(crate) fn refresh_times(&mut self) {
-        self.written = self
-            .offers
-            .iter()
-            .map(|s| {
-                let time =
-                    std::time::UNIX_EPOCH + std::time::Duration::from_millis(s.written_unix_ms);
-                format!("{} · {}", ago(time), s.contents)
-            })
-            .collect();
-    }
-
     pub(crate) fn offers(&self) -> Vec<ferritecad_ui::RecoveryOffer<'_>> {
         if self.hidden {
             return Vec::new();
@@ -116,7 +104,7 @@ impl Recoveries {
                 let date = crate::dates::Date::new(summary.written_unix_ms, crate::dates::now());
                 ferritecad_ui::RecoveryOffer {
                     name: &summary.name,
-                    written: date.short,
+                    written: format!("{} · {}", date.short, summary.contents),
                     exact: date.exact,
                 }
             })
@@ -212,16 +200,4 @@ impl Recoveries {
             let _ = worker.join();
         }
     }
-}
-
-pub(crate) fn ago(time: std::time::SystemTime) -> String {
-    let seconds = time.elapsed().unwrap_or_default().as_secs();
-    let (count, unit) = match seconds {
-        0..60 => return "just now".into(),
-        60..3600 => (seconds / 60, "minute"),
-        3600..86400 => (seconds / 3600, "hour"),
-        _ => (seconds / 86400, "day"),
-    };
-    let suffix = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{suffix} ago")
 }

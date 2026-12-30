@@ -82,6 +82,14 @@ impl Tree {
         }
     }
 
+    pub(super) fn available(&self) -> Option<(ObjectId, OccurrenceId)> {
+        let occurrence = self.selected?;
+        self.parts
+            .iter()
+            .any(|p| p.occurrence == occurrence && p.available)
+            .then_some((self.open?, occurrence))
+    }
+
     fn expand(&mut self, id: ObjectId, step: &ImportedStep) {
         if self.open == Some(id) {
             return;

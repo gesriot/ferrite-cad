@@ -328,6 +328,23 @@ pub struct EntityMeaning {
     pub description: String,
 }
 
+/// The name a fillet gives the face generated from an input edge.
+/// A caller still needs to check that this name exists in the shown result.
+pub fn fillet_face_digest(feature: ObjectId, edge: ContentHash) -> ContentHash {
+    use ferritecad_kernel::{NamingOperation, SubShapeKind};
+    use ferritecad_topology::generative::{Name, generated};
+    generated(
+        feature,
+        NamingOperation::Fillet,
+        Name {
+            kind: SubShapeKind::Edge,
+            digest: edge,
+        },
+        SubShapeKind::Face,
+    )
+    .digest
+}
+
 /// What the rebuilt model calls one face. See [`EntityMeaning`].
 pub type FaceMeaning = EntityMeaning;
 /// What the rebuilt model calls one edge. See [`EntityMeaning`].

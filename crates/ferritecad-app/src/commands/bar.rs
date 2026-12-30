@@ -18,6 +18,7 @@ use ferritecad_ui::{ModelEdit, ModelKey, ModelNavigation};
 use ferritecad_viewport::RenderSnapshot;
 
 use crate::ribbon::{self, Command, Group, Icon, Tile};
+use crate::step_import::Next;
 
 // One entry per command. Resolution stays exhaustive over the same variants.
 macro_rules! tools {
@@ -358,7 +359,47 @@ impl<'frame, 'a> Context<'frame, 'a> {
         pressed
     }
 
+    /// A command on a STEP part that is not a body yet makes the body first.
+    fn after_make_body(&self, tool: Tool) -> Option<Next> {
+        use crate::sweeps::Kind as Profile;
+        if !matches!(self.pick, Pick::Other)
+            || self.scene.document.is_none()
+            || super::editing_available(self.scene.edit_source?, self.idle).is_err()
+        {
+            return None;
+        }
+        Some(match tool {
+            NewSketch => Next::Sketch,
+            Hole => Next::Hole,
+            Extrude => Next::Profile(Profile::Extrude),
+            Revolve => Next::Profile(Profile::Revolve),
+            Loft => Next::Profile(Profile::Loft),
+            Sweep => Next::Profile(Profile::Sweep),
+            Helix => Next::Profile(Profile::Helix),
+            Shell => Next::Faces(ModelEdit::Shell),
+            Draft => Next::Faces(ModelEdit::Draft),
+            Fillet => Next::Fillet,
+            Chamfer => Next::Chamfer,
+            Pattern => Next::Repeat(ModelEdit::Pattern),
+            Mirror => Next::Repeat(ModelEdit::Mirror),
+            Move => Next::Move,
+            Copy => Next::Copy,
+            Split => Next::Split,
+            Combine => Next::Combine,
+            Cut => Next::Cut,
+            Plane | Sketch | Parameters => return None,
+        })
+    }
+
     fn button(&self, ui: &mut egui::Ui, tool: Tool, tile: Tile, pressed: &mut Option<Press<'a>>) {
+        if let Some(next) = self.after_make_body(tool) {
+            let command = tool.command();
+            let detail = Some("Make a body first, then continue on this STEP part.");
+            if command.button(ui, tile, None, false, detail).clicked() {
+                next.choose(ui, command.name);
+            }
+            return;
+        }
         let answer = self.resolve(tool);
         let body = match &answer {
             Ok(

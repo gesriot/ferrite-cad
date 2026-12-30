@@ -2151,7 +2151,6 @@ fn clear_documents_15_numbered_tabs_keep_names_and_descriptions_after_a_crash() 
         .record;
     let mut recoveries = crate::recoveries::Recoveries::default();
     recoveries.listed(Ok(list));
-    recoveries.refresh_times();
     let offers = recoveries.offers();
     assert_eq!(offers.len(), 3);
     assert!(offers.iter().all(|o| o.written.contains("just now")));

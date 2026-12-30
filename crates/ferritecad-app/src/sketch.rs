@@ -289,6 +289,8 @@ impl Editor {
 pub(crate) struct Preview {
     pub(crate) wording: crate::quantity::Wording,
     pub(crate) limit: Vec<ferritecad_document::EditChange>,
+    pub(crate) step: Option<crate::feature_input::Target>,
+    pub(crate) whole: bool,
     pub(crate) off: bool,
     initial_status: Option<String>,
     dragging: bool,
@@ -313,7 +315,24 @@ impl Preview {
         outcome
     }
 
+    pub(crate) fn set_step(&mut self, target: crate::feature_input::Target) {
+        if self.step != Some(target) {
+            self.whole = false;
+            self.step = Some(target);
+            self.limit = target.limit().into_iter().collect();
+        }
+    }
+
     pub(crate) fn checkbox(&mut self, ui: &mut egui::Ui) {
+        if self.step.is_some_and(|target| target.limit().is_some()) {
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.whole, false, "This step");
+                ui.selectable_value(&mut self.whole, true, "Whole part");
+            });
+            if self.whole {
+                ui.strong("View only · Return to This step to pick faces or edges.");
+            }
+        }
         let mut enabled = !self.off;
         ui.checkbox(&mut enabled, "Preview");
         self.off = !enabled;
@@ -328,11 +347,15 @@ impl Preview {
     ) {
         if !self.off
             && let Ok(changes) = changes
-            && !changes.is_empty()
+            && (!changes.is_empty() || (!self.whole && !self.limit.is_empty()))
         {
             let input = crate::sessions::preview::Request {
                 expected,
-                changes: changes.iter().chain(self.limit.iter()).cloned().collect(),
+                changes: if self.whole {
+                    changes.clone()
+                } else {
+                    changes.iter().chain(self.limit.iter()).cloned().collect()
+                },
             };
             if self.dragging {
                 ui.label("Release to rebuild.");
