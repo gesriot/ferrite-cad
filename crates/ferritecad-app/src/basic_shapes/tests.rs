@@ -40,6 +40,13 @@ fn submit(w: &mut Window, ui: &mut Ui) {
     assert!(apply(w, request), "{}", w.sessions.outcome().text);
 }
 
+/// A window with the shapes in the row. A narrower one keeps them in a menu.
+fn wide(w: &mut Window) -> Ui {
+    let mut ui = Ui::new(w);
+    ui.size.x = 1280.;
+    ui
+}
+
 #[test]
 fn five_shapes_match_the_cli_analytic_volumes_and_one_undo() {
     if !native() {
@@ -54,7 +61,7 @@ fn five_shapes_match_the_cli_analytic_volumes_and_one_undo() {
     ] {
         let root = tempfile::tempdir().expect("dir");
         let mut w = empty(root.path(), Unit::Millimeter);
-        let mut ui = Ui::new(&mut w);
+        let mut ui = wide(&mut w);
         let before = version(&w);
         let button = format!("{name}…");
         assert_eq!(ui.press(&mut w, &button, false).tool_refusal, None);
@@ -104,7 +111,7 @@ fn inch_fields_keep_formulas_and_snap_the_clicked_corner() {
     }
     let root = tempfile::tempdir().expect("dir");
     let mut w = empty(root.path(), Unit::Inch);
-    let mut ui = Ui::new(&mut w);
+    let mut ui = wide(&mut w);
     ui.press(&mut w, "Box…", false);
     w.creates
         .sketch
@@ -160,7 +167,7 @@ fn selected_datum_stays_linked_to_the_profile() -> Result<()> {
         .find(|r| r.id.0 == id)
         .expect("row");
     crate::commands::select_row(source, w.tabs.model_navigation(w.sessions.tab()), row.id);
-    let mut ui = Ui::new(&mut w);
+    let mut ui = wide(&mut w);
     ui.press(&mut w, "Cylinder…", false);
     submit(&mut w, &mut ui);
     volume(&w, 2000. * PI);
@@ -213,7 +220,7 @@ fn cylinder_and_cone_add_and_cut_on_the_inclined_cap() -> Result<()> {
     for (label, factor) in [("Cylinder…", 1.), ("Cone…", 1. / 3.)] {
         for (button, sign) in [("Add", 1.), ("Cut", -1.)] {
             let mut w = open(&base, Drawn::Native);
-            let mut ui = Ui::new(&mut w);
+            let mut ui = wide(&mut w);
             let picture = w.picture(&base)?;
             let snapshot = Arc::new(picture.snapshot);
             let pick = snapshot.pick_of(0).expect("box");
@@ -302,17 +309,19 @@ fn the_row_fits_and_shapes_are_the_first_to_lose_their_captions() {
             let labels = text(&ui.settle(&mut w));
             let named = |name: &str| labels.iter().any(|t| t == name);
             for name in [
-                "Extrude",
-                "Rib",
-                "Boss",
-                "Hole",
-                "Fillet",
-                "Split",
-                "Parameters",
+                "Sketch", "Extrude", "Rib", "Boss", "Hole", "Fillet", "Chamfer", "Cut",
             ] {
+                assert!(named(name), "{width} {name}: {labels:?}");
+            }
+            for name in ["Pattern", "Move", "Split"] {
                 assert!(width < 1280. || named(name), "{width} {name}: {labels:?}");
             }
             let mut end = ui.command_rect("Parameters…").right();
+            if width < 1280. {
+                // The last group is a menu under its own name.
+                assert!(named("Shapes") && end <= width - 8., "{labels:?}");
+                continue;
+            }
             for label in ["Box", "Cylinder", "Sphere", "Cone", "Torus"] {
                 let rect = ui.command_rect(&format!("{label}…"));
                 assert!(rect.left() >= end && rect.right() < width && rect.width() >= 20.);
@@ -332,7 +341,7 @@ fn the_new_box_is_selected_for_a_four_edge_fillet() -> Result<()> {
     }
     let root = tempfile::tempdir()?;
     let mut w = empty(root.path(), Unit::Millimeter);
-    let mut ui = Ui::new(&mut w);
+    let mut ui = wide(&mut w);
     ui.press(&mut w, "Box…", false);
     submit(&mut w, &mut ui);
     assert_eq!(ui.press(&mut w, "Fillet…", false).tool_refusal, None);

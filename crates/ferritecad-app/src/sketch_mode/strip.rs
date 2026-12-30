@@ -379,6 +379,7 @@ pub(super) fn commands(
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     strip(
         &mut row,
+        0,
         GROUPS,
         |a| a.command(draft),
         |ui, a, tile| {
