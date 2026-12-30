@@ -221,6 +221,9 @@ fn change_json(change: &EditChange) -> Value {
         EditChange::SetPatternSource { object, source } => {
             json!({"kind":"set_pattern_source","object":object,"source":source})
         }
+        EditChange::SetPatternSecond { object, second } => json!({
+            "kind":"set_pattern_second","object":object,"second":second.as_deref().map(rows)
+        }),
         EditChange::SetPatternGeometry { object, geometry } => {
             json!({"kind":"set_pattern_geometry","object":object,"geometry":placement(*geometry)})
         }
@@ -344,6 +347,27 @@ fn change_json(change: &EditChange) -> Value {
         }
         EditChange::AddConstraint { sketch, constraint } => {
             let mut rule = serde_json::to_value(&constraint.rule).expect("fixture rule");
+            if let Some(pattern) = rule.get_mut("pattern") {
+                if let Some(center) = pattern.get_mut("center") {
+                    geometry_units(center, "mm");
+                }
+                for key in [
+                    "count", "columns", "rows", "diameter", "x_step", "y_step", "step",
+                ] {
+                    if let Some(e) = pattern.get_mut(key) {
+                        let value = e["value"].as_f64().expect("pattern value");
+                        *e = if e["source"].as_str().expect("expression source")
+                            != value.to_string()
+                        {
+                            json!({"expression": e["source"]})
+                        } else if matches!(key, "count" | "columns" | "rows") {
+                            json!(value)
+                        } else {
+                            json!({"value":value, "unit": if key=="step" {"rad"} else {"mm"}})
+                        };
+                    }
+                }
+            }
             let formula = matches!(
                 constraint.rule,
                 ferritecad_document::SketchConstraintRule::PointLineDistance { .. }
@@ -526,6 +550,7 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
                     reversed,
                     ref count,
                     ref spacing_mm,
+                    ..
                 } => (
                     placement(G::Linear {
                         direction,
@@ -547,6 +572,13 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
             if let Some((count, key, value)) = slots {
                 data["count"] = json!({"expression":count.source});
                 data[key] = json!({"expression":value.source});
+            }
+            if let T::Linear {
+                second: Some(second),
+                ..
+            } = transform
+            {
+                data["second"] = rows(second);
             }
             json!({"kind":"pattern","source":source,"transform":data})
         }
@@ -623,6 +655,11 @@ fn hole_dimensions(mut data: Value) -> Value {
         }
     }
     data
+}
+
+fn rows(r: &ferritecad_document::PatternRows) -> Value {
+    json!({"direction":r.direction, "reversed":r.reversed,
+        "count":{"expression":r.count.source}, "spacing":{"expression":r.spacing_mm.source}})
 }
 
 fn placement(g: ferritecad_document::PatternGeometry) -> Value {

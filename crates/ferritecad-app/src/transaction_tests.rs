@@ -84,6 +84,7 @@ pub fn sketch(request: &EditRequest) -> ObjectId {
             | EditChange::SetDraftDirection { .. }
             | EditChange::SetDraftPlane { .. }
             | EditChange::SetPatternSource { .. }
+            | EditChange::SetPatternSecond { .. }
             | EditChange::SetPatternGeometry { .. }
             | EditChange::SetShellDirection { .. }
             | EditChange::SetFaces { .. }
@@ -249,6 +250,7 @@ pub fn constraints(request: &EditRequest) -> SketchConstraintEdits {
             | EditChange::SetDraftDirection { .. }
             | EditChange::SetDraftPlane { .. }
             | EditChange::SetPatternSource { .. }
+            | EditChange::SetPatternSecond { .. }
             | EditChange::SetPatternGeometry { .. }
             | EditChange::SetShellDirection { .. }
             | EditChange::SetFaces { .. }
@@ -390,6 +392,7 @@ pub fn vertices_in(request: &EditRequest, stored: &Sketch) -> Vec<SketchVertex> 
                     | EditChange::SetDraftDirection { .. }
                     | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
+                    | EditChange::SetPatternSecond { .. }
                     | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetShellDirection { .. }
                     | EditChange::SetFaces { .. }
@@ -499,6 +502,7 @@ fn circles(request: &EditRequest) -> Vec<CircleValues> {
                     | EditChange::SetDraftDirection { .. }
                     | EditChange::SetDraftPlane { .. }
                     | EditChange::SetPatternSource { .. }
+                    | EditChange::SetPatternSecond { .. }
                     | EditChange::SetPatternGeometry { .. }
                     | EditChange::SetShellDirection { .. }
                     | EditChange::SetFaces { .. }

@@ -720,6 +720,7 @@ pub fn added_constraints(
             | ferritecad_document::EditChange::SetDraftPlane { .. }
             | ferritecad_document::EditChange::SetDraftDirection { .. }
             | ferritecad_document::EditChange::SetPatternSource { .. }
+            | ferritecad_document::EditChange::SetPatternSecond { .. }
             | ferritecad_document::EditChange::SetPatternGeometry { .. }
             | ferritecad_document::EditChange::SetShellDirection { .. }
             | ferritecad_document::EditChange::SetFaces { .. }

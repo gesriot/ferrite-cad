@@ -32,8 +32,23 @@ impl Form {
                         Some("this feature is already a source".into())
                     }
                     Some((id, ..)) => {
-                        self.features.push(id);
-                        None
+                        let find = |key| source.objects.iter().find(|o| o.id == key);
+                        if find(id).is_some_and(|o| o.suppressed) {
+                            Some("Unsuppress the source feature first.".into())
+                        } else if let Err(error) =
+                            ferritecad_document::Pattern::check_source(self.previous, id, |key| {
+                                find(key).map(|o| &o.payload)
+                            })
+                        {
+                            Some(
+                                error
+                                    .to_string()
+                                    .replace(&id.to_string(), source.object_name(id)),
+                            )
+                        } else {
+                            self.features.push(id);
+                            None
+                        }
                     }
                 };
             }
@@ -124,8 +139,25 @@ impl Form {
         self.count.draw(ui, "Count", "");
         match self.kind {
             Kind::Linear => {
-                self.spacing
-                    .draw(ui, "Spacing", &format!(" ({})", self.inputs.length()))
+                let unit = format!(" ({})", self.inputs.length());
+                self.spacing.draw(ui, "Spacing", &unit);
+                ui.checkbox(&mut self.rows, "Second direction");
+                if self.rows {
+                    ui.horizontal(|ui| {
+                        for (axis, label) in
+                            [(Vec3::X, "Row X"), (Vec3::Y, "Row Y"), (Vec3::Z, "Row Z")]
+                        {
+                            ui.selectable_value(&mut self.row_axis, axis, label);
+                        }
+                    });
+                    if ![Vec3::X, Vec3::Y, Vec3::Z].contains(&self.row_axis) {
+                        let v = self.row_axis;
+                        ui.label(format!("Saved: ({}, {}, {})", v.x, v.y, v.z));
+                    }
+                    ui.checkbox(&mut self.row_reversed, "Reverse rows");
+                    self.row_count.draw(ui, "Rows", "");
+                    self.row_spacing.draw(ui, "Row spacing", &unit);
+                }
             }
             Kind::Circular => self
                 .angle
@@ -168,7 +200,7 @@ impl Editor {
             preview,
             form.version,
             &changes,
-            self.can_apply && changed,
+            self.can_apply && changed && (form.whole || !form.features.is_empty()),
             |ui| {
                 let problem = form.refusal.as_deref();
                 if problem.is_none()
