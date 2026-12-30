@@ -61,19 +61,20 @@ impl Layout {
         self.reserve(Rect::from_center_size(p, Vec2::splat(11.)));
     }
 
-    pub fn stroke(&mut self, a: Pos2, b: Pos2) {
+    /// False if the segment stays outside the viewport.
+    pub fn stroke(&mut self, a: Pos2, b: Pos2) -> bool {
         // Clip before sampling. A far zoom can make a short segment millions
         // of points long, including when both ends are outside the viewport.
         let bounds = self.clip.expand(4.);
         if !bounds.is_positive() {
-            return;
+            return false;
         }
         let (mut lo, mut hi) = (0f32, 1f32);
         for axis in 0..2 {
             let delta = b[axis] - a[axis];
             if delta == 0. {
                 if a[axis] < bounds.min[axis] || a[axis] > bounds.max[axis] {
-                    return;
+                    return false;
                 }
             } else {
                 let u = (bounds.min[axis] - a[axis]) / delta;
@@ -83,7 +84,7 @@ impl Layout {
             }
         }
         if lo > hi {
-            return;
+            return false;
         }
         let count = ((hi - lo) * (b - a).length() / STEP)
             .ceil()
@@ -92,6 +93,7 @@ impl Layout {
             let p = a.lerp(b, lo + (hi - lo) * i as f32 / count as f32);
             self.reserve(Rect::from_center_size(p, Vec2::splat(7.)));
         }
+        true
     }
 
     // Give equal-sized icons a common pitch. A crowded corner then takes

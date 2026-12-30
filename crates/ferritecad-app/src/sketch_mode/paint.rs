@@ -82,12 +82,7 @@ impl Editor {
             && draft.tool == super::Tool::Select
         {
             for c in constraints() {
-                let owners = || {
-                    c.rule
-                        .curves()
-                        .into_iter()
-                        .chain(c.rule.points().into_iter().map(|p| p.curve))
-                };
+                let owners = || owners(&c.rule);
                 let matches = match hover {
                     Selection::Constraint(id) => id == c.id,
                     Selection::Curve(id) => owners().any(|k| k == id),
@@ -105,14 +100,20 @@ impl Editor {
                 }
             }
         }
+        let mut visible = std::collections::BTreeSet::new();
         for curve in &draft.state.curves {
             let points = geometry::projected_curve(camera, plane, &draft.state, curve);
             for pair in points.windows(2) {
-                layout.stroke(at(pair[0]), at(pair[1]));
+                if layout.stroke(at(pair[0]), at(pair[1])) {
+                    visible.insert(curve.id);
+                }
             }
             for (_, p) in rules::handles(curve) {
                 if let Some(pos) = geometry::screen(camera, plane, p) {
                     layout.handle(at(pos));
+                    if clip.contains(at(pos)) {
+                        visible.insert(curve.id);
+                    }
                 }
             }
             if let Some(ink) = marks.curve(curve.id) {
@@ -257,7 +258,14 @@ impl Editor {
             };
             let selected = draft.state.selected.contains(&Selection::Constraint(c.id))
                 || draft.preview_selected == Some(c.id);
-            if marker && (self.hide_icons || !clip.contains(pos)) && marks.rule(c.id).is_none() {
+            // Close up, the sizes of curves out of view would cover the drawing.
+            // A visible side keeps its size even if the middle is outside.
+            let hidden = if marker {
+                self.hide_icons || !clip.contains(pos)
+            } else {
+                !clip.contains(pos) && !owners(&c.rule).any(|id| visible.contains(&id))
+            };
+            if hidden && marks.rule(c.id).is_none() {
                 continue;
             }
             let hot = active.contains(&c.id);
@@ -519,6 +527,13 @@ fn joint_center(
             ),
         _ => None,
     }
+}
+
+fn owners(
+    rule: &ferritecad_document::SketchConstraintRule,
+) -> impl Iterator<Item = ferritecad_types::StableEntityId> {
+    let points = rule.points().into_iter().map(|p| p.curve);
+    rule.curves().into_iter().chain(points)
 }
 
 fn caption(

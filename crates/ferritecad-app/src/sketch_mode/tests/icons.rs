@@ -178,3 +178,27 @@ fn a_dense_field_of_rules_leaves_the_world_axes_visible() {
         }
     }
 }
+
+#[test]
+fn close_up_only_sizes_of_visible_curves_remain() {
+    // The middle of the near side is out of view, the far side entirely.
+    let sides = [line([0., 0.], [100., 0.]), line([0., 50.], [100., 50.])];
+    let rules = [0, 1].map(|i| SketchConstraint {
+        id: ferritecad_types::StableEntityId::new(),
+        rule: SketchConstraintRule::Distance {
+            a: SketchPointRef::new(sides[i].id, SketchPointSelector::Start),
+            b: SketchPointRef::new(sides[i].id, SketchPointSelector::End),
+            distance: ferritecad_document::Expression::constant(100.).expect("size"),
+        },
+    });
+    let near = rules[0].id;
+    let mut draft = existing(sides.to_vec());
+    draft.state.constraints = rules.to_vec();
+    let mut editor = Editor {
+        draft: Some(draft),
+        ..Default::default()
+    };
+    painted(&mut editor, &view(1., 10.), 1.);
+    let shown: Vec<_> = editor.labels.iter().map(|(id, _)| *id).collect();
+    assert_eq!(shown, [near]);
+}

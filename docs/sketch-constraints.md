@@ -147,7 +147,7 @@ rules appear as small geometric icons. Hover over an icon to read its
 name and highlight the geometry it connects. Hover over a curve to see
 its rules and related geometry. Click an icon to select its rule, then
 use **Delete** to remove it. Toggle **Icons** to hide ordinary icons.
-Dimensions, conflicts and redundant rules stay visible.
+Dimensions of curves in view, conflicts and redundant rules stay visible.
 
 Dimension labels use the document’s display units. Select a label, enter **Value**
 in millimetres or degrees as marked and press **Set** or Enter. A new dimension
