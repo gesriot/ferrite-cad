@@ -35,7 +35,7 @@ struct VertexOut {
     @location(0) coordinate: f32,
     // 0 for a line of constant x, 1 for a line of constant y.
     @location(1) along: f32,
-    @location(2) offset: vec2<f32>,
+    @location(2) world: vec2<f32>,
 };
 
 @vertex
@@ -61,7 +61,10 @@ fn vertex_main(@builtin(vertex_index) vertex: u32) -> VertexOut {
     out.clip = grid.view_projection * vec4<f32>(position, 1.0);
     out.coordinate = coordinate;
     out.along = along;
-    out.offset = (position.xy - grid.fade.xy) / grid.fade.z;
+    out.world = position.xy;
+    // The backdrop never writes depth. Keep its projected XY and W, but
+    // don't cut off the floor at the model's near and far planes.
+    out.clip.z = 0.5 * out.clip.w;
     return out;
 }
 
@@ -93,8 +96,12 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // The grid pass always follows a black clear. Keep the identity targets
     // unblended and fade the colour directly into that background.
     let angle = smoothstep(0.06, 0.45, grid.fade.w);
-    let distance = 1.0 - smoothstep(0.15, 1.55, length(in.offset));
-    return vec4<f32>(colour * (0.50 * angle * distance), 1.0);
+    let radius = length(in.world - grid.fade.xy) / grid.fade.z;
+    let distance = 1.0 - smoothstep(0.10, 1.15, radius);
+    // Fade out before the edge of the finite patch.
+    let edge = max(abs(in.world.x), abs(in.world.y)) / grid.extent;
+    let edge_fade = 1.0 - smoothstep(0.68, 1.0, edge);
+    return vec4<f32>(colour * (0.50 * angle * distance * edge_fade), 1.0);
 }
 
 // The offscreen path, where the backdrop has to say what it is not.

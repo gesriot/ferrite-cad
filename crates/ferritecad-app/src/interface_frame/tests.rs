@@ -201,6 +201,8 @@ impl WindowFrame {
             })
             .collect();
         let dirty = w.sessions.dirty();
+        // The panel is laid out before a click can open or finish a chooser.
+        let operation = w.creates.sketch.operation_open();
         let (form, sketch) = w.creates.forms();
         let sections = Sections {
             recent: &[],
@@ -330,7 +332,7 @@ impl WindowFrame {
             .map_or(Hovered::Nothing, Hovered::Definition);
         hover(&mut w.scene.hovered, snapshot, hovered);
         assert_eq!(ctx.pixels_per_point(), 2.);
-        if w.creates.sketch.operation_open() {
+        if operation {
             assert_eq!(sample.rows, 0, "form replaces the definitions list");
         } else {
             assert!(sample.rows >= w.scene.catalogue.len());
@@ -680,7 +682,7 @@ fn first_view_clicks_each_base_plane_in_the_empty_window() {
                 frame
                     .ctx
                     .data(|d| d.get_temp::<Vec<super::Hit>>(super::overlay_id()))
-                    .unwrap()
+                    .expect("projected controls")
                     .iter()
                     .find_map(|hit| match *hit {
                         super::Hit::Plane(centre, a, b) if hit.contains(at) => {
@@ -749,4 +751,33 @@ fn first_view_axis_buttons_reverse_and_centre_resets_without_motion() {
             );
         }
     }
+}
+
+#[test]
+fn first_view_sketch_brings_back_the_planes_on_a_part() {
+    let dir = tempfile::tempdir().expect("user");
+    let path = frame_bodies(dir.path(), 1, false).expect("plate");
+    let mut frame = WindowFrame::open(&path);
+    for _ in 0..3 {
+        frame.frame(vec![], None);
+    }
+    assert!(frame.frame(vec![], Some("XZ")).targets.is_empty());
+    let command = egui::Id::new(("top button", "New sketch…"));
+    let at = frame
+        .ctx
+        .data(|d| d.get_temp::<egui::Rect>(command))
+        .expect("Sketch")
+        .center();
+    frame.frame(vec![egui::Event::PointerMoved(at)], None);
+    frame.frame(vec![button(at, true)], None);
+    frame.frame(vec![button(at, false)], None);
+    assert!(!frame.window.creates.sketch.viewport.active());
+    assert!(frame.window.creates.sketch.target.is_some());
+    let at = frame.frame(vec![], Some("XZ")).targets[0];
+    frame.frame(vec![egui::Event::PointerMoved(at)], None);
+    frame.frame(vec![button(at, true)], None);
+    frame.frame(vec![button(at, false)], None);
+    assert!(frame.window.creates.sketch.target.is_none());
+    assert!(frame.window.creates.sketch.viewport.active());
+    assert!(!frame.window.sessions.dirty());
 }

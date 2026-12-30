@@ -125,9 +125,6 @@ fn native_gpu_menu_offsets_the_named_face_reuses_it_and_extrudes_above_the_box()
         return Ok(());
     };
     let before = version(&w);
-    // Leave room for the offset field beside the plane selector.
-    ui.size.x = 1280.;
-    crate::workspace::restore_widths(&ui.ctx, [230., 380.]);
     let selected = w.tabs.model_navigation(w.sessions.tab()).selected;
     ui.menu = Some(Menu::new(
         &w.sessions,
@@ -189,9 +186,6 @@ fn native_signed_offsets_start_from_standard_and_saved_planes() -> Result<()> {
     let mut w = Window::new(Drawn::Native, None);
     new_tab(&mut w)?;
     let mut ui = Ui::new(&mut w);
-    // Leave room for the offset field beside the plane selector.
-    ui.size.x = 1280.;
-    crate::workspace::restore_widths(&ui.ctx, [230., 380.]);
     start_new(&mut w, &mut ui);
     ui.type_value(&mut w, "0", "NaN");
     assert!(

@@ -156,6 +156,11 @@ impl Target {
         let Some(mut target) = editor.target.take() else {
             return;
         };
+        // The short support chooser must preserve the inspector width for
+        // the next form, including its plane and offset controls.
+        if target.plane() {
+            ui.set_min_width(ui.available_width());
+        }
         if !running && let Some(input) = target.input.take() {
             match Press(target.resolve(scene, input)).open(scene, editor) {
                 Ok(()) => {

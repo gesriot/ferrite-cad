@@ -258,9 +258,6 @@ fn native_gpu_rectangle_to_shell_and_fillet_without_a_tree_click() -> Result<()>
         panic!("missing selection")
     };
     assert_eq!(picked.meanings()[0].digest, edge.digest);
-    // Inspect the full edge name, including its prefix, without truncation.
-    ui.size.x = 1280.;
-    crate::workspace::restore_widths(&ui.ctx, [230., 380.]);
     assert_eq!(ui.press(&mut w, "Fillet…", false).tool_refusal, None);
     let labels = text(&ui.settle(&mut w));
     assert_eq!(
