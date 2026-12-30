@@ -6,6 +6,7 @@
 - [CLI JSON v1](cli-json-v1.md)
 - [Import and export](import-export.md)
 - [Machine a STEP part](step-bodies.md)
+- [Delete and move faces](direct-edits.md)
 - [Sketch a profile](sketch-mode.md)
 - [Sketch constraints and dimensions](sketch-constraints.md)
 - [Extrude and Revolve](extrude-and-revolve.md)
