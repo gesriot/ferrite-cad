@@ -197,15 +197,32 @@ impl Editor {
             } else {
                 request::axes_in(presentation, source.sketch_units.length_unit())
             },
-            draft: Draft::create(
-                source.inputs(),
-                kind,
-                id,
-                source
-                    .face_body(id)
-                    .filter(|id| bodies.iter().any(|b| b.id == *id))
-                    .or_else(|| bodies.first().map(|b| b.id)),
-            ),
+            draft: {
+                let mut draft = Draft::create(
+                    source.inputs(),
+                    kind,
+                    id,
+                    source
+                        .face_body(id)
+                        .filter(|id| bodies.iter().any(|b| b.id == *id))
+                        .or_else(|| bodies.first().map(|b| b.id)),
+                );
+                if kind == Kind::Revolve {
+                    let mut lines = presentation.curves().iter().filter(|c| {
+                        c.is_construction()
+                            && matches!(
+                                c.geometry(),
+                                ferritecad_document::SketchGeometry::Line { .. }
+                            )
+                    });
+                    if let Some(c) = lines.next()
+                        && lines.next().is_none()
+                    {
+                        draft.axis = ferritecad_document::RevolveAxis::Line(c.id())
+                    }
+                }
+                draft
+            },
             bodies,
             objects: source.objects.clone(),
             problem: String::new(),

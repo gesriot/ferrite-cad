@@ -511,6 +511,7 @@ mod owned_drawings;
 mod prediction;
 pub(crate) mod round_edits;
 mod rule_tabs;
+mod ways;
 pub(crate) mod widgets;
 pub(crate) mod window;
 

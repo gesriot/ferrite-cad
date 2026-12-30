@@ -397,3 +397,24 @@ fn rectangle_methods_accept_typed_sizes_finish_and_extrude() {
         volume(&w, 2000.);
     }
 }
+
+#[test]
+fn ellipse_takes_both_sizes_at_the_center_pick_and_finishes_as_one_profile() {
+    if !native() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("directory");
+    let (mut w, mut ui) = new_sketch(&dir);
+    ui.press(&mut w, "Ellipse", false);
+    click(&mut w, point(0., 0.), false);
+    entry(&mut w, &mut ui, &["1 in", "1/2 in"]);
+    let d = draft(&w);
+    assert_eq!(d.undo.len(), 1, "{}", d.message);
+    assert!(
+        matches!(d.state.curves[0].geometry,G::Ellipse{semi_a,semi_b,..} if (semi_a-25.4).abs()<1e-7 && (semi_b-12.7).abs()<1e-7)
+    );
+    let request = finish(&mut w, &mut ui);
+    parity(&mut w, request);
+    extrude(&mut w, &mut ui, "3");
+    volume(&w, 3. * std::f64::consts::PI * 25.4 * 12.7);
+}

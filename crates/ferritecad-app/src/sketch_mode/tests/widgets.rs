@@ -181,7 +181,11 @@ impl Ui {
     pub(crate) fn press(&mut self, w: &mut Window, label: &str, last: bool) -> commands::Chosen {
         if w.creates.sketch.viewport.active() {
             let group = match label {
-                "Center arc" => Some("3-point arc"),
+                "Center arc" | "Tangent arc" => Some("3-point arc"),
+                "Ellipse" | "2-point circle" | "3-point circle" | "2 tangents" | "3 tangents" => {
+                    Some("Circle")
+                }
+                "Centerline" | "Midpoint line" => Some("Line"),
                 "Center rectangle" | "3-point rectangle" => Some("Rectangle"),
                 _ => None,
             };

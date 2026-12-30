@@ -32,6 +32,8 @@ mod shapes;
 mod snapping;
 mod spline;
 mod support;
+mod tangent_circle;
+mod ways;
 #[cfg(test)]
 pub(crate) use integration::apply_viewport_input;
 pub(crate) use integration::{input_editable, sync};
@@ -408,6 +410,19 @@ impl Editor {
             self.status = geometry::EDGE_ON.into();
             return;
         };
+        if draft.tool.tangent_circle() {
+            self.cursor = Some(point);
+            self.snapped = None;
+            self.status.clear();
+            let pick = geometry::pick(&draft.state, camera, plane, at);
+            self.hovered = pick.map(Selection::Curve);
+            if click {
+                draft.contact(pick, point);
+            } else {
+                self.highlight = draft.contact_preview(pick, point);
+            }
+            return;
+        }
         if draft.tool.curve_tool() {
             self.cursor = Some(point);
             self.snapped = None;
@@ -462,7 +477,8 @@ impl Editor {
             &self.labels,
         );
         let pending = match draft.pending {
-            Some(Pending::Spline(ref points)) => points.clone(),
+            Some(Pending::Picks(ref points) | Pending::Spline(ref points)) => points.clone(),
+            Some(Pending::Contacts(_)) => Vec::new(),
             Some(
                 Pending::Line { first, last, .. } | Pending::RectangleEdge { first, end: last },
             ) => vec![first, last],
@@ -595,6 +611,14 @@ impl Editor {
             None
         });
         let panel_enabled = paused.is_none();
+        if panel_enabled
+            && matches!(draft.tool, Tool::Line | Tool::TangentArc)
+            && matches!(draft.pending, Some(Pending::Line { sides: Some(_), .. }))
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
+        {
+            draft.toggle_arc();
+            self.sizes = entry::Fields::default();
+        }
         let previous_tool = draft.tool;
         use strip::Action;
         let action = strip.as_deref_mut().and_then(|row| {
@@ -652,6 +676,9 @@ impl Editor {
                 }
                 draft.pending = None;
                 draft.clear_message();
+                if draft.tool == Tool::TangentArc {
+                    draft.begin_tangent();
+                }
             }
             use crate::sketch::grid::Snap;
             if !self.snapping.initialized {
@@ -718,7 +745,7 @@ impl Editor {
                 self.patterns.panel(ui, draft)
             } else if draft.tool == Tool::Mirror {
                 self.value_field = None;
-                self.mirror.panel(ui)
+                self.mirror.panel(ui, draft)
             } else if draft.tool.corner() {
                 self.value_field = None;
                 self.corners.panel(ui, draft)

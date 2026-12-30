@@ -36,6 +36,18 @@ pub(crate) fn handles(curve: &SketchCurve) -> Vec<(P, Point2)> {
             .collect(),
         G::Line { start, end } => vec![at(S::Start, start), at(S::End, end)],
         G::Point { at: p } | G::Text { at: p, .. } => vec![at(S::At, p)],
+        G::Ellipse { .. } => [
+            S::Center,
+            S::AxisA,
+            S::AxisB,
+            S::OppositeA,
+            S::OppositeB,
+            S::Start,
+            S::End,
+        ]
+        .into_iter()
+        .filter_map(|s| Some(at(s, curve.geometry.ellipse_point(s)?)))
+        .collect(),
         G::Circle { center, .. } => vec![at(S::Center, center)],
         G::Arc {
             center,
@@ -228,12 +240,22 @@ impl Button {
                         c.id == id && matches!(c.geometry, G::Circle { .. } | G::Arc { .. })
                     })
                 };
-                let end = |p: P| matches!(p.at, S::Start | S::End) && position(curves, p).is_some();
+                let ellipse = |id| {
+                    curves
+                        .iter()
+                        .any(|c| c.id == id && c.geometry.ellipse().is_some())
+                };
+                let end = |p: P| {
+                    !ellipse(p.curve)
+                        && matches!(p.at, S::Start | S::End)
+                        && position(curves, p).is_some()
+                };
                 let contact = match *selection {
                     [Selection::Curve(a), Selection::Curve(b)]
                         if a != b
                             && ((round(a) && (round(b) || line(b).is_some()))
-                                || (line(a).is_some() && round(b))) =>
+                                || (line(a).is_some() && (round(b) || ellipse(b)))
+                                || (ellipse(a) && line(b).is_some())) =>
                     {
                         SketchTangency::Curves {
                             curve_a: a,
@@ -281,7 +303,10 @@ impl Button {
                         c.id == curve
                             && matches!(
                                 c.geometry,
-                                G::Line { .. } | G::Circle { .. } | G::Arc { .. }
+                                G::Line { .. }
+                                    | G::Ellipse { .. }
+                                    | G::Circle { .. }
+                                    | G::Arc { .. }
                             )
                     })
                 {

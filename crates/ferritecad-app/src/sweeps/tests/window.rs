@@ -278,7 +278,9 @@ fn revolve_widgets(partial: bool, line_axis: bool) {
         ui.press(&mut w, "Angle (deg)", true);
     }
     if line_axis {
-        choose(&mut ui, &mut w, "Sketch Y", "Line 5: (0, -5) → (0, 10) mm");
+        let axis = "Line 5: (0, -5) → (0, 10) mm";
+        choose(&mut ui, &mut w, axis, "Sketch Y");
+        choose(&mut ui, &mut w, "Sketch Y", axis);
     }
     let asked = request(&mut w, &mut ui);
     let id = feature_id(&asked);
