@@ -746,6 +746,7 @@ jobs:
           python3 tools/occt/check-cli-recipes.py no-solver target/debug/ferritecad
 
       - name: Run the whole workspace with OCCT and PlaneGCS
+        id: solver
         if: ${{ !cancelled() && (success() || steps.no-solver.outcome == 'failure') }}
         env:
           FERRITECAD_REQUIRE_OCCT: '1'
@@ -958,6 +959,81 @@ jobs:
           FCAD_PLATFORM: ${{ matrix.name }}
           FCAD_RUNNER_IMAGE: ${{ steps.provenance.outputs.runner }}
           FCAD_JOB_STATUS: ${{ job.status }}
+          FCAD_STEPS: >-
+            Smoke ${{ steps.smoke.outcome }},
+            adapter ${{ steps.adapter.outcome }},
+            without PlaneGCS ${{ steps.no-solver.outcome }},
+            with PlaneGCS ${{ steps.solver.outcome }}.
+          # Share the renderer with the summary job, which has no checkout.
+          PIN_SUMMARY: &pin-summary |
+            import os
+            import re
+            import sys
+            from pathlib import Path
+
+            def clip(text, limit):
+                data = text.encode("utf-8")
+                if len(data) <= limit:
+                    return text
+                return data[:limit].decode("utf-8", "ignore") + "\n[truncated]"
+
+            def tests(lines):
+                passed = failed = ignored = suites = 0
+                failures = {}
+                listing = False
+                errors = []
+                for line in lines:
+                    if listing and line.startswith("    "):
+                        failures[line.strip()] = None
+                        continue
+                    listing = line == "failures:"
+                    result = re.match(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", line)
+                    if result:
+                        suites += 1
+                        passed += int(result[1])
+                        failed += int(result[2])
+                        ignored += int(result[3])
+                    elif line.startswith("test ") and line.endswith(" ... FAILED"):
+                        failures[line.removeprefix("test ").removesuffix(" ... FAILED")] = None
+                    elif line.startswith(("error:", "error[")):
+                        errors.append(line)
+                counts = (f"{passed} passed, {failed} failed, {ignored} ignored ({suites} suites)"
+                          if suites else "No test totals recorded")
+                return [counts, *(f"FAILED {name}" for name in failures), *errors]
+
+            def section(title, rows, limit):
+                print(f"**{title}**\n")
+                print("~~~~text")
+                print(clip("\n".join(rows) or "No output recorded", limit))
+                print("~~~~\n")
+
+            def summary(path):
+                platform = path.stem.removeprefix("pin-report-")
+                report = path.read_text(encoding="utf-8", errors="replace")
+                header, _, details = report.partition("<details>")
+                smoke, _, native = details.partition("<details>")
+                lines = []
+                for line in smoke.splitlines():
+                    line = line.strip()
+                    if line.startswith("[PASS]"):
+                        lines.append(line.partition("\u2014")[0].rstrip())
+                    elif line.startswith(("OCC_VERSION_COMPLETE=", "failed_steps=", "[FAIL]", "(the smoke")):
+                        lines.append(line.replace("\u2014", "–"))
+                print(clip(header.strip(), 8192) or f"### {platform} (empty report)")
+                print(f"\nFull report and available logs in artifact `occt-pin-{platform}`.\n")
+
+                # The build job also has the local log that is not uploaded.
+                if "FCAD_STEPS" in os.environ:
+                    print(os.environ["FCAD_STEPS"] + "\n")
+                    local = Path("native-tests-0.log")
+                    if local.exists():
+                        with local.open(encoding="utf-8", errors="replace") as log:
+                            section("Workspace without PlaneGCS", tests(line.rstrip() for line in log), 98304)
+                section("Smoke test", lines, 16384)
+                section("Workspace with PlaneGCS", tests(native.splitlines()), 98304)
+
+            for arg in sys.argv[1:]:
+                summary(Path(arg))
           FCAD_CMAKE_VERSION: ${{ steps.provenance.outputs.cmake }}
           FCAD_COMPILER_VERSION: ${{ steps.provenance.outputs.compiler }}
           FCAD_CACHE_STATE: ${{ steps.cache.outputs.cache-hit == 'true' && 'reused' || 'cache miss (build attempted)' }}
@@ -996,7 +1072,7 @@ jobs:
             echo
           } > "pin-report-${FCAD_PLATFORM}.md"
 
-          cat "pin-report-${FCAD_PLATFORM}.md" >> "$GITHUB_STEP_SUMMARY"
+          python3 -X utf8 - "pin-report-${FCAD_PLATFORM}.md" <<< "$PIN_SUMMARY" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the pin report
         if: always()
@@ -1144,6 +1220,7 @@ jobs:
 
       - name: Assemble the pin record
         env:
+          PIN_SUMMARY: *pin-summary
           FCAD_TAG: ${{ needs.resolve.outputs.tag }}
           FCAD_COMMIT: ${{ needs.resolve.outputs.commit }}
           FCAD_SHA256: ${{ needs.resolve.outputs.sha256 }}
@@ -1173,14 +1250,16 @@ jobs:
             echo "The commit is the authoritative pin. The archive checksum"
             echo "covers one download of a tarball GitHub generates on demand."
             echo
-            shopt -s nullglob
-            reports=(reports/*/pin-report-*.md)
+            # At most three sections of 120 KiB plus headings and the pin table.
+            reports=()
+            for platform in linux macos windows; do
+              report="reports/occt-pin-$platform/pin-report-$platform.md"
+              if [ -f "$report" ]; then reports+=("$report"); fi
+            done
             if [ "${#reports[@]}" -eq 0 ]; then
               echo '_No platform reports were uploaded._'
             else
-              for report in "${reports[@]}"; do
-                cat "$report"
-              done
+              python3 -X utf8 - "${reports[@]}" <<< "$PIN_SUMMARY"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
