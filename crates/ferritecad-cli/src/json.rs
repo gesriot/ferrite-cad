@@ -1243,12 +1243,12 @@ pub(super) fn hole_rows(
                 HoleHead::Countersink { diameter, angle } => json!({"kind":"countersink",
                 "diameter":measure(diameter,length),"angle":measure(angle,angle_unit)}),
             };
-            Some(
-                json!({"feature_id":obj.id,"name":obj.name,"previous_feature_id":h.previous,
+            let mut row=json!({"feature_id":obj.id,"name":obj.name,"previous_feature_id":h.previous,
             "sketch":h.sketch,"points":crate::render::hole_count(objects,h.sketch),
             "reversed":h.reversed,
-            "diameter":measure(&h.diameter,length),"extent":extent,"head":head}),
-            )
+            "diameter":measure(&h.diameter,length),"extent":extent,"head":head});
+            if let Some(screw)=h.screw {row["screw"]=json!(screw);}
+            Some(row)
         })
         .collect()
 }

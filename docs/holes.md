@@ -21,6 +21,52 @@ Select a saved Hole in Model and choose **Edit Hole…**, even if the feature
 failed to build. Change the profile or direction and choose **Apply**.
 Edit formulas here or in **Parameters…**. To move the centres, edit the sketch.
 
+## Metric screws
+
+In **Hole…** choose **Clearance for M5** or **Tapped M5** from the
+**Custom** list. Select a size from M1.6 to M24. Clearance offers Close,
+Normal and Loose. Tapped starts at coarse pitch and offers fine pitches in
+millimetres. It drills the pilot hole for a tap. Select **Counterbore** or
+**Countersink** for a head pocket. If a head is unavailable for that size,
+choose **Simple** or enter a custom pocket.
+
+The diameter and pocket dimensions remain editable in the display units.
+Changing one switches the hole to **Custom**, including edits in Parameters.
+Depth, tip and direction are independent. Changing size updates the bore
+and pocket together. Apply once and Undo once to restore the previous size.
+The tree and Details show the designation alongside the feature name.
+
+- [ISO 273, section 2](https://cdn.standards.iteh.ai/samples/8249/1499a931691544b1935937354a5b8a41/SIST-EN-20273-1996.pdf)
+  gives the fine, medium and coarse clearance series respectively.
+- Use the [tap drill recommendations](https://clinetool.com/wp-content/uploads/2020/02/ISO-Metric-Threads.pdf)
+  or nominal diameter minus pitch for additional sizes. Check the drill
+  against the tap and material before cutting.
+- Pocket diameters and depths allow room for [ISO 4762 socket heads](https://engineersbible.com/counterbore-socket-iso/).
+  The 90 degree recess uses the theoretical maximum diameter from
+  [ISO 10642:2019, tables 1 and 2](https://www.iso.org/standard/72578.html).
+  These are starting dimensions for the head, independent of the shank fit.
+
+In an edit request the following feature creates an M5 normal clearance
+hole with a counterbore. Omit the recess for a simple bore.
+
+```json
+{"kind":"screw_hole","sketch":"01960000-0000-7000-8000-000000000006",
+ "extent":{"kind":"through_all"},"recess":"counterbore",
+ "screw":{"kind":"clearance","size":5,"fit":"normal"}}
+```
+
+Use `close`, `normal` or `loose` for the fit. To change the size or select a
+tap drill, supply the whole designation and the desired recess (`simple`,
+`counterbore` or `countersink`) in a single change.
+
+```json
+{"kind":"set_hole_screw","object":"01960000-0000-7000-8000-000000000007",
+ "screw":{"kind":"tapped","size":6,"pitch":0.75},"recess":"simple"}
+```
+
+Use `"screw":null` to keep the current dimensions as Custom. Inspection and
+cold rebuild include `screw` only for designated holes.
+
 ## Centres and direction
 
 Place a [sketch](sketch-mode.md) on a [datum plane](datum-planes.md). Every

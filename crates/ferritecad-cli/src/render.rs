@@ -572,7 +572,8 @@ pub(super) fn hole_detail(
         ),
     };
     format!(
-        "{count} hole{}, diameter {}, {extent}, {head}, sketch {}{}",
+        "{}{count} hole{}, diameter {}, {extent}, {head}, sketch {}{}",
+        h.screw.map(|s| format!("{s}, ")).unwrap_or_default(),
         if count == 1 { "" } else { "s" },
         measure(&h.diameter, length),
         h.sketch,

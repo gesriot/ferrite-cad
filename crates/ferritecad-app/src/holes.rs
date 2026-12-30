@@ -2,8 +2,8 @@
 //! A versioned drilling profile. Only dimensions of the selected profile participate in Apply.
 use crate::sketch_facts::Source;
 use ferritecad_document::{
-    DocumentVersion, EditChange, ExpressionSlot, FeatureAddition, Hole, HoleExtent, HoleHead,
-    HoleTip, ObjectPayload, ObjectRecord,
+    DocumentVersion, EditChange, ExpressionSlot, FeatureAddition, Fit, Hole, HoleExtent, HoleHead,
+    HoleTip, METRIC, MetricSize, ObjectPayload, ObjectRecord, Recess as Head, Screw,
 };
 use ferritecad_jobs::EditRequest;
 use ferritecad_types::{CadError, ObjectId, Result};
@@ -31,15 +31,9 @@ pub(crate) fn available(source: &Source, object: &ObjectRecord) -> std::result::
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Head {
-    Simple,
-    Counterbore,
-    Countersink,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Profile {
+    screw: Option<Screw>,
     blind: bool,
     drill: bool,
     head: Head,
@@ -49,6 +43,7 @@ struct Profile {
 impl Profile {
     fn from_hole(hole: &Hole) -> Self {
         Self {
+            screw: hole.screw,
             blind: matches!(hole.extent, HoleExtent::Blind { .. }),
             drill: matches!(
                 hole.extent,
@@ -123,6 +118,9 @@ impl Form {
 
     fn changes(&self) -> Result<Vec<EditChange>> {
         let p = self.profile;
+        if let Some(screw) = p.screw {
+            screw.dimensions(p.head)?;
+        }
         let Some((object, original)) = self.saved else {
             return Ok(vec![EditChange::AddFeature {
                 object: self.new_feature,
@@ -130,12 +128,22 @@ impl Form {
                     .body
                     .ok_or_else(|| CadError::input("Choose a body for the hole."))?,
                 name: Some(self.name.clone()),
-                feature: FeatureAddition::Hole {
-                    sketch: self.sketch,
-                    diameter: self.diameter.expression()?,
-                    reversed: p.reversed,
-                    extent: self.extent()?,
-                    head: self.head()?,
+                feature: if let Some(screw) = p.screw {
+                    FeatureAddition::ScrewHole {
+                        sketch: self.sketch,
+                        reversed: p.reversed,
+                        extent: self.extent()?,
+                        screw,
+                        recess: p.head,
+                    }
+                } else {
+                    FeatureAddition::Hole {
+                        sketch: self.sketch,
+                        diameter: self.diameter.expression()?,
+                        reversed: p.reversed,
+                        extent: self.extent()?,
+                        head: self.head()?,
+                    }
                 },
             }]);
         };
@@ -146,7 +154,14 @@ impl Form {
                 extent: self.extent()?,
             });
         }
-        if p.head != original.head {
+        if p.screw != original.screw || (p.screw.is_some() && p.head != original.head) {
+            changes.push(EditChange::SetHoleScrew {
+                object,
+                screw: p.screw,
+                recess: p.head,
+            });
+        }
+        if p.screw.is_none() && p.head != original.head {
             changes.push(EditChange::SetHoleHead {
                 object,
                 head: self.head()?,
@@ -160,12 +175,21 @@ impl Form {
         }
         // A variant change supplies new slots but deliberately retains shared ones.
         for (field, applies) in [
-            (&self.diameter, true),
+            (&self.diameter, p.screw.is_none()),
             (&self.depth, p.blind),
             (&self.tip_angle, p.blind && p.drill),
-            (&self.head_diameter, p.head != Head::Simple),
-            (&self.head_depth, p.head == Head::Counterbore),
-            (&self.head_angle, p.head == Head::Countersink),
+            (
+                &self.head_diameter,
+                p.screw.is_none() && p.head != Head::Simple,
+            ),
+            (
+                &self.head_depth,
+                p.screw.is_none() && p.head == Head::Counterbore,
+            ),
+            (
+                &self.head_angle,
+                p.screw.is_none() && p.head == Head::Countersink,
+            ),
         ] {
             if applies && let Some(old) = &field.saved {
                 let new = field.expression()?;
@@ -280,6 +304,7 @@ impl Editor {
                 bodies,
                 body,
                 Profile {
+                    screw: None,
                     blind: false,
                     drill: false,
                     head: Head::Simple,

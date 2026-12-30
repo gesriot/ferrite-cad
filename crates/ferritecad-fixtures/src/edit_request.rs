@@ -212,6 +212,11 @@ fn change_json(change: &EditChange) -> Value {
             json!({"kind":"set_hole_extent","object":object,
                 "extent":hole_dimensions(json!(extent))})
         }
+        EditChange::SetHoleScrew {
+            object,
+            screw,
+            recess,
+        } => json!({"kind":"set_hole_screw","object":object,"screw":screw,"recess":recess}),
         EditChange::SetHoleHead { object, head } => {
             json!({"kind":"set_hole_head","object":object,"head":hole_dimensions(json!(head))})
         }
@@ -568,6 +573,15 @@ fn feature_json(feature: &ferritecad_document::FeatureAddition) -> Value {
         } => {
             json!({"kind":"boss","sketch":sketch,"diameter":{"expression":diameter.source},"bore":{"expression":bore.source},"draft":{"expression":draft.source},"fillet":{"expression":fillet.source},"extent":boss_extent(extent),"reversed":reversed})
         }
+        F::ScrewHole {
+            sketch,
+            reversed,
+            extent,
+            screw,
+            recess,
+        } => hole_dimensions(
+            json!({"kind":"screw_hole","sketch":sketch,"reversed":reversed,"extent":extent,"screw":screw,"recess":recess}),
+        ),
         F::Hole {
             sketch,
             reversed,

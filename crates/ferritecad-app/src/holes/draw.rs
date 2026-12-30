@@ -3,6 +3,117 @@ use super::*;
 use crate::operation::{Action, Panel, message};
 
 impl Form {
+    fn fill_screw(&mut self) {
+        let Some(screw) = self.profile.screw else {
+            return;
+        };
+        let set =
+            |field: &mut Field, value: f64| field.text = crate::quantity::shown(value, field.unit);
+        match screw.dimensions(self.profile.head) {
+            Ok((bore, head)) => {
+                set(&mut self.diameter, bore.value());
+                match head {
+                    HoleHead::Simple => {}
+                    HoleHead::Counterbore { diameter, depth } => {
+                        set(&mut self.head_diameter, diameter.value());
+                        set(&mut self.head_depth, depth.value());
+                    }
+                    HoleHead::Countersink { diameter, angle } => {
+                        set(&mut self.head_diameter, diameter.value());
+                        set(&mut self.head_angle, angle.value());
+                    }
+                }
+            }
+            Err(_) => {
+                if let Ok((bore, _)) = screw.dimensions(Head::Simple) {
+                    set(&mut self.diameter, bore.value());
+                }
+                self.head_diameter.text.clear();
+            }
+        }
+    }
+
+    fn screw_controls(&mut self, ui: &mut egui::Ui) {
+        let selected = &mut self.profile.screw;
+        let size = selected.map_or(5., Screw::size);
+        let Ok(row) = MetricSize::get(size) else {
+            return;
+        };
+        let title = match selected {
+            None => "Custom",
+            Some(Screw::Clearance { .. }) => "Clearance for",
+            Some(Screw::Tapped { .. }) => "Tapped",
+        };
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt("hole type")
+                .width(110.)
+                .selected_text(title)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(selected, None, "Custom");
+                    ui.selectable_value(
+                        selected,
+                        Some(Screw::Clearance {
+                            size,
+                            fit: Fit::Normal,
+                        }),
+                        format!("Clearance for M{size}"),
+                    );
+                    ui.selectable_value(
+                        selected,
+                        Some(Screw::Tapped {
+                            size,
+                            pitch: row.taps[0].0,
+                        }),
+                        format!("Tapped M{size}"),
+                    );
+                });
+            let Some(screw) = *selected else { return };
+            egui::ComboBox::from_id_salt("screw size")
+                .width(68.)
+                .selected_text(format!("M{size}"))
+                .show_ui(ui, |ui| {
+                    for r in METRIC {
+                        let size = r.size;
+                        let choice = match screw {
+                            Screw::Clearance { fit, .. } => Screw::Clearance { size, fit },
+                            Screw::Tapped { pitch, .. } => {
+                                let pitch = if pitch != row.taps[0].0 && r.tap_drill(pitch).is_ok()
+                                {
+                                    pitch
+                                } else {
+                                    r.taps[0].0
+                                };
+                                Screw::Tapped { size, pitch }
+                            }
+                        };
+                        ui.selectable_value(selected, Some(choice), format!("M{size}"));
+                    }
+                });
+        });
+        match selected {
+            Some(Screw::Clearance { fit, .. }) => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.radio_value(fit, Fit::Close, "Close");
+                    ui.radio_value(fit, Fit::Normal, "Normal");
+                    ui.radio_value(fit, Fit::Loose, "Loose");
+                });
+            }
+            Some(Screw::Tapped { size, pitch }) => {
+                let Ok(row) = MetricSize::get(*size) else {
+                    return;
+                };
+                egui::ComboBox::from_label("Pitch (mm)")
+                    .selected_text(pitch.to_string())
+                    .show_ui(ui, |ui| {
+                        for &(p, _) in row.taps {
+                            ui.selectable_value(pitch, p, p.to_string());
+                        }
+                    });
+            }
+            None => {}
+        }
+    }
+
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
         let previous = (self.body, self.profile);
         let selected = self
@@ -21,7 +132,22 @@ impl Form {
         } else {
             ui.label(format!("Body {selected}"));
         }
+        // A viewport size handle can also change the text between frames.
+        if let Some(s) = self.profile.screw
+            && let Ok((d, _)) = s.dimensions(Head::Simple)
+            && self.diameter.text != crate::quantity::shown(d.value(), self.diameter.unit)
+        {
+            self.profile.screw = None;
+        }
+        let before = self.profile.screw;
+        self.screw_controls(ui);
+        if self.profile.screw != before {
+            self.fill_screw();
+        }
         let mut changed = self.diameter.draw(ui, "Diameter");
+        if changed {
+            self.profile.screw = None;
+        }
         let p = &mut self.profile;
         ui.horizontal(|ui| {
             ui.radio_value(&mut p.blind, true, "Blind");
@@ -42,13 +168,21 @@ impl Form {
             ui.radio_value(&mut p.head, Head::Counterbore, "Counterbore");
             ui.radio_value(&mut p.head, Head::Countersink, "Countersink");
         });
+        if previous.1.head != p.head {
+            self.fill_screw();
+        }
+        let p = &mut self.profile;
         if p.head != Head::Simple {
-            changed |= self.head_diameter.draw(ui, "Head diameter");
-            changed |= match p.head {
+            let mut custom = self.head_diameter.draw(ui, "Head diameter");
+            custom |= match p.head {
                 Head::Counterbore => self.head_depth.draw(ui, "Head depth"),
                 Head::Countersink => self.head_angle.draw(ui, "Sink angle"),
                 Head::Simple => false,
             };
+            if custom {
+                p.screw = None;
+                changed = true;
+            }
         }
         ui.checkbox(&mut p.reversed, "Reversed");
         changed || previous != (self.body, self.profile)

@@ -99,6 +99,12 @@ pub(super) enum Change {
         object: ObjectId,
         extent: HoleExtent<Measure>,
     },
+    SetHoleScrew {
+        object: ObjectId,
+        screw: Option<ferritecad_document::Screw>,
+        #[serde(default)]
+        recess: ferritecad_document::Recess,
+    },
     SetHoleHead {
         object: ObjectId,
         head: HoleHead<Measure>,
@@ -476,6 +482,15 @@ impl Change {
             Self::SetHoleExtent { object, extent } => EditChange::SetHoleExtent {
                 object,
                 extent: hole_extent(extent)?,
+            },
+            Self::SetHoleScrew {
+                object,
+                screw,
+                recess,
+            } => EditChange::SetHoleScrew {
+                object,
+                screw,
+                recess,
             },
             Self::SetHoleHead { object, head } => EditChange::SetHoleHead {
                 object,
@@ -1368,6 +1383,15 @@ pub(super) enum Feature {
         extent: BossEnd,
         reversed: bool,
     },
+    ScrewHole {
+        sketch: ObjectId,
+        #[serde(default)]
+        reversed: bool,
+        extent: HoleExtent<Measure>,
+        screw: ferritecad_document::Screw,
+        #[serde(default)]
+        recess: ferritecad_document::Recess,
+    },
     Hole {
         sketch: ObjectId,
         #[serde(default)]
@@ -1552,6 +1576,19 @@ impl Feature {
                 fillet: fillet.read(Dimension::Length)?,
                 reversed,
                 extent: extent.read()?,
+            },
+            Self::ScrewHole {
+                sketch,
+                reversed,
+                extent,
+                screw,
+                recess,
+            } => F::ScrewHole {
+                sketch,
+                reversed,
+                extent: hole_extent(extent)?,
+                screw,
+                recess,
             },
             Self::Hole {
                 sketch,

@@ -349,7 +349,12 @@ impl ObjectLabels {
             id,
             parent,
             depth,
-            name: self.get(object.id).to_owned(),
+            name: match &object.payload {
+                ObjectPayload::Hole(crate::Hole {
+                    screw: Some(screw), ..
+                }) => format!("{} · {screw}", self.get(object.id)),
+                _ => self.get(object.id).to_owned(),
+            },
             kind: object.payload.display_kind().to_owned(),
             note: note.into(),
             input_hint: None,
