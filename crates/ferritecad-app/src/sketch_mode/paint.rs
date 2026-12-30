@@ -217,6 +217,12 @@ impl Editor {
             }
         }
         let project = |p| geometry::screen(camera, plane, p).map(at);
+        if draft.tool == super::Tool::Select
+            && self.gesture.is_none()
+            && let Some(mark) = self.repair.locate(&draft.state.curves)
+        {
+            super::repairs::paint(&painter, mark, draft.units, project);
+        }
         if let Some((anchor, heading)) = self.snapping.held {
             let [x, y] = crate::sketch::guide::unit(heading);
             let next = ferritecad_document::Point2 {
