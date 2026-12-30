@@ -27,6 +27,12 @@ impl Editor {
     }
     pub(crate) fn face_extent(&mut self, bounds: Option<Bounds>) {
         self.framing.face = bounds;
+        if let Some(form) = &mut self.lettering
+            && form.quick.is_some()
+            && let Some(plane) = self.draft.as_ref().and_then(Draft::frame)
+        {
+            form.center_on(plane, bounds);
+        }
     }
 }
 

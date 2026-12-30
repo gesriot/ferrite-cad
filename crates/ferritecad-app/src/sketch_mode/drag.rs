@@ -192,7 +192,7 @@ impl Gesture {
                     (G::Line { start, .. }, Some(S::Start)) => *start = target,
                     (G::Line { end, .. }, Some(S::End)) => *end = target,
                     (G::Circle { center, .. }, Some(S::Center)) => *center = target,
-                    (G::Point { at }, Some(S::At)) => *at = target,
+                    (G::Point { at } | G::Text { at, .. }, Some(S::At)) => *at = target,
                     (G::Circle { radius, .. }, None) => {
                         let next = (target.x - self.anchor.x).hypot(target.y - self.anchor.y);
                         if next > 0.0 {
@@ -362,7 +362,8 @@ impl Editor {
         };
         match event {
             ViewportEvent::PointerPressed(PointerButton::Primary) => {
-                if claimed
+                if self.lettering.is_some()
+                    || claimed
                     || !editable
                     || draft.busy()
                     || self.links.busy()
