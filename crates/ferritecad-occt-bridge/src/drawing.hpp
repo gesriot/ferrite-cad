@@ -27,7 +27,7 @@ void drawing_axes(const TopoDS_Shape &shape, const gp_Ax2 &frame,
                                 .Transformed(projection);
     };
     const auto a = at(surface.FirstVParameter()), b = at(surface.LastVParameter());
-    const double r = cylinder.Radius() * 1.15;
+    const double r = cylinder.Radius();
     if (std::hypot(a.X() - b.X(), a.Y() - b.Y()) < 1e-7) {
       emit(output, index, 4, a.X() - r, a.Y(), a.X() + r, a.Y());
       emit(output, index, 4, a.X(), a.Y() - r, a.X(), a.Y() + r);

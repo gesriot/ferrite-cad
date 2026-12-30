@@ -329,6 +329,18 @@ unsafe extern "C" {
         out_plane: *mut f64,
         error: *mut RawError,
     ) -> i32;
+    fn fc_occt_section(
+        session: *mut RawSession,
+        part: *const DrawingPart,
+        axis: usize,
+        offset: f64,
+        area: *mut f64,
+        emit: extern "C" fn(*mut c_void, usize, i32, f64, f64, f64, f64),
+        output: *mut c_void,
+        cancel: Option<CancelFn>,
+        token: *mut c_void,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_drawing(
         session: *mut RawSession,
         parts: *const DrawingPart,
@@ -2147,6 +2159,50 @@ impl Session {
         Ok(plane)
     }
 
+    pub(crate) fn section(
+        &mut self,
+        part: &DrawingPart,
+        axis: usize,
+        offset: f64,
+        cancel: &CancelToken,
+    ) -> Result<ferritecad_kernel::DrawingSection> {
+        type Output = Option<Vec<[[f64; 2]; 2]>>;
+        extern "C" fn emit(out: *mut c_void, _: usize, _: i32, x: f64, y: f64, u: f64, v: f64) {
+            // SAFETY: the bridge calls this synchronously on this thread.
+            let output = unsafe { &mut *out.cast::<Output>() };
+            if let Some(lines) = output {
+                if [x, y, u, v].into_iter().all(f64::is_finite) && lines.try_reserve(1).is_ok() {
+                    lines.push([[x, y], [u, v]]);
+                } else {
+                    *output = None;
+                }
+            }
+        }
+        let mut output: Output = Some(vec![]);
+        let mut area = 0.;
+        let mut error = RawError::empty();
+        // SAFETY: the part, result storage and cancellation token outlive the call.
+        let status = unsafe {
+            fc_occt_section(
+                self.raw,
+                part,
+                axis,
+                offset,
+                &mut area,
+                emit,
+                (&raw mut output).cast(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "cutting a drawing section")?;
+        Ok(ferritecad_kernel::DrawingSection {
+            segments: output.ok_or_else(|| CadError::kernel("Invalid section contour."))?,
+            area,
+        })
+    }
+
     pub(crate) fn drawing(
         &mut self,
         parts: &[DrawingPart],
@@ -2668,19 +2724,20 @@ impl Session {
         face: u64,
     ) -> Result<ferritecad_kernel::ThreadCylinder> {
         let mut error = RawError::empty();
-        let mut data = [0.; 9];
-        // SAFETY: the live session owns the shape. The bridge fills nine doubles synchronously.
+        let mut data = [0.; 10];
+        // SAFETY: the live session owns the shape. The bridge fills ten doubles synchronously.
         let status = unsafe {
             fc_occt_thread_cylinder(self.raw, shape, face, data.as_mut_ptr(), &mut error)
         };
         interpret(status, &error, "Select a complete cylindrical wall.")?;
-        let [x, y, z, a, b, c, diameter, length, inside] = data;
+        let [x, y, z, a, b, c, diameter, length, inside, through] = data;
         Ok(ferritecad_kernel::ThreadCylinder {
             origin: [x, y, z],
             axis: [a, b, c],
             diameter,
             length,
             internal: inside != 0.,
+            through: through != 0.,
         })
     }
     pub(crate) fn thread(

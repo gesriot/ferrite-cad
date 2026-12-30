@@ -12,6 +12,11 @@ use ferritecad_kernel::{GeometryKernel, OperationContext};
 use ferritecad_types::{CadError, ObjectId, Result, Unit, display_value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod detail;
+pub(super) mod layout;
+mod section;
+use ferritecad_document::{ProjectionAngle, SheetLayout, Tolerance};
+
 type P = [f64; 2];
 fn sub(a: P, b: P) -> P {
     [a[0] - b[0], a[1] - b[1]]
@@ -105,7 +110,14 @@ impl Annotation {
     fn leader(&mut self, tip: P) {
         let [x, y] = self.label.at;
         let w = self.label.width() * 0.5;
-        let end = [x + (tip[0] - x).signum() * w, y + 2.5];
+        let end = [
+            x + (tip[0] - x).signum() * w,
+            if tip[1] < y - 2.5 && (tip[0] - x).abs() <= w {
+                y - 2.5
+            } else {
+                y + 2.5
+            },
+        ];
         let dir = unit(sub(end, tip)).unwrap_or([1., 0.]);
         self.lines.extend([
             Ink::line(tip, end),
@@ -250,7 +262,33 @@ impl Sheet {
         open: impl FnOnce() -> Result<K>,
         context: &OperationContext,
     ) -> Result<Self> {
-        let saved = doc.drawing_sheet()?;
+        Self::compose(
+            doc,
+            new,
+            doc.drawing_sheet()?,
+            layout::defaults(doc.meta().display_length_unit, false),
+            open,
+            context,
+        )
+    }
+
+    pub fn defaults(doc: &Document) -> SheetLayout {
+        layout::defaults(doc.meta().display_length_unit, true)
+    }
+
+    /// Preview or validate a proposed plan before it goes to the edit worker.
+    pub fn compose<K: GeometryKernel>(
+        doc: &Document,
+        new: &Options,
+        saved: Option<DrawingSheet>,
+        defaults: SheetLayout,
+        open: impl FnOnce() -> Result<K>,
+        context: &OperationContext,
+    ) -> Result<Self> {
+        if saved.as_ref().is_some_and(|s| s.views.is_empty()) {
+            return Err(CadError::input("Add a view first."));
+        }
+
         let options = if let Some(s) = &saved {
             Options {
                 bodies: s.bodies.clone(),
@@ -264,6 +302,7 @@ impl Sheet {
             new.clone()
         };
         let mut model = Model {
+            cut: saved.as_ref().and_then(|s| s.section),
             mass: Some(0.),
             ..Default::default()
         };
@@ -273,7 +312,7 @@ impl Sheet {
                 "Repair omitted STEP parts before dimensioning.",
             ));
         }
-        let fresh = saved.is_none();
+
         let mut plan = saved.unwrap_or_else(|| DrawingSheet {
             id: ObjectId::new(),
             title: model.names.join(" + ").chars().take(120).collect(),
@@ -291,21 +330,12 @@ impl Sheet {
                 })
                 .collect(),
             dimensions: vec![],
+            layout: Some(defaults),
+            section: None,
+            notes: vec![],
+            conditions: String::new(),
         });
-        if fresh {
-            // Reserve room on the outside of each column for vertical dimensions.
-            for (v, location) in drawing.views.iter().zip(&mut plan.views) {
-                let extent = Bounds::of(v.strokes.iter().flat_map(|s| s.points.iter().copied()));
-                if extent.0[0] < 22. && extent.1[0] < plan.size[0] - 32. {
-                    location.center[0] += 22. - extent.0[0];
-                } else if extent.0[0] > plan.size[0] * 0.5 {
-                    location.center[0] += (plan.size[0] - extent.1[0] - 7.).clamp(0., 4.);
-                }
-                if extent.0[1] - 9. < 8. {
-                    location.center[1] += 17. - extent.0[1];
-                }
-            }
-        }
+        layout::arrange(&mut plan, &drawing, &model)?;
         plan.validate()?;
         drawing.size = plan.size;
         let mut picks = BTreeMap::new();
@@ -320,6 +350,7 @@ impl Sheet {
             for p in v.strokes.iter_mut().flat_map(|s| &mut s.points) {
                 *p = step(center, sub(*p, v.center), location.scale / drawing.scale);
             }
+            layout::axes(&mut v.strokes);
             let extent = Bounds::of(v.strokes.iter().flat_map(|s| s.points.iter().copied()));
             if !extent.fits(plan.size) || bounds.values().any(|b| extent.overlaps(*b)) {
                 return Err(CadError::input(
@@ -353,8 +384,44 @@ impl Sheet {
             angle: doc.meta().display_angle_unit,
             date: ferritecad_document::local_date(&doc.meta().modified_at).unwrap_or_default(),
         };
+        if let Some(b) = sheet.section_bounds()
+            && (!b.fits(sheet.plan.size) || sheet.bounds.values().any(|v| b.overlaps(*v)))
+        {
+            return Err(CadError::input(
+                "Move the section inside the frame and away from the views.",
+            ));
+        }
         sheet.reflow()?;
         Ok(sheet)
+    }
+
+    pub fn on_section(&self, at: P) -> bool {
+        self.section_bounds()
+            .is_some_and(|b| (0..2).all(|i| (b.0[i] - 3. ..=b.1[i] + 3.).contains(&at[i])))
+    }
+
+    pub fn check_positions(&self, plan: &DrawingSheet) -> Result<()> {
+        let center = |v: View| plan.views.iter().find(|p| p.view == v).map(|p| p.center);
+        if let Some(front) = center(View::Front) {
+            let first = plan
+                .layout
+                .is_some_and(|l| l.projection == ProjectionAngle::First);
+            if center(View::Right).is_some_and(|r| (r[0] < front[0]) != first)
+                || center(View::Top).is_some_and(|t| (t[1] > front[1]) != first)
+            {
+                return Err(CadError::input(
+                    "Keep the top and right views in projection order.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn view_at(&self, at: P) -> Option<View> {
+        self.bounds
+            .iter()
+            .find(|(_, b)| (0..2).all(|i| (b.0[i] - 3. ..=b.1[i] + 3.).contains(&at[i])))
+            .map(|(&v, _)| v)
     }
 
     pub fn result(&self, body: ObjectId) -> Option<ObjectId> {
@@ -398,6 +465,16 @@ impl Sheet {
                 let center = p.center?;
                 let tip = if let Some(radius) = p.radius.filter(|_| s.full) {
                     step(center, unit(sub(d.at, center))?, radius)
+                } else if matches!(s.callout, Some(Callout::Thread { external: true, .. })) {
+                    let v = self.plan.views.iter().find(|v| v.view == d.view)?;
+                    let end = *p.path.last()?;
+                    let mid = step(center, sub(end, center), 0.5);
+                    let normal = perp(unit(sub(end, center))?);
+                    step(
+                        mid,
+                        normal,
+                        r * v.scale * dot(sub(d.at, mid), normal).signum(),
+                    )
                 } else {
                     *p.path
                         .iter()
@@ -425,12 +502,23 @@ impl Sheet {
                             Callout::Blind(depth) => {
                                 format!("Ø{} × {}", self.length(size), self.length(depth))
                             }
-                            Callout::Bore => format!("Ø{}", self.length(size)),
-                            Callout::Thread(size, pitch, left) => format!(
-                                "M{} × {}{}",
+                            Callout::Thread {
+                                size,
+                                pitch,
+                                left,
+                                depth,
+                                through,
+                                ..
+                            } => format!(
+                                "M{} × {}{} {}",
                                 number(size, 3),
                                 number(pitch, 3),
-                                if left { " LH" } else { "" }
+                                if left { " LH" } else { "" },
+                                if through {
+                                    "THRU".into()
+                                } else {
+                                    format!("L {}", self.length(depth))
+                                }
                             ),
                         };
                         count + &text
@@ -492,6 +580,21 @@ impl Sheet {
                         }
                         distance
                     }
+                    Kind::OffsetX | Kind::OffsetY => {
+                        let i = usize::from(kind == Kind::OffsetY);
+                        let point = |p: &Pick| {
+                            if p.straight && (p.path[0][i] - p.path[1][i]).abs() < 1e-6 {
+                                Some(extreme(p, i, false, d.at))
+                            } else {
+                                p.center.filter(|_| p.radius.is_some())
+                            }
+                        };
+                        let (l, r) = (point(p)?, point(q)?);
+                        let mut dir = [0.; 2];
+                        dir[i] = 1.;
+                        a.linear(l, r, dir);
+                        (r[i] - l[i]).abs() / scale
+                    }
                     Kind::Width | Kind::Height => {
                         let i = usize::from(kind == Kind::Height);
                         let l = extreme(p, i, false, d.at);
@@ -522,6 +625,38 @@ impl Sheet {
         }
         if a.label.text.is_empty() {
             a.label.text = self.length(value)
+        }
+        if let Some(t) = &d.style.tolerance {
+            let signed =
+                |v: f64| format!("{}{}", if v >= 0. { "+" } else { "−" }, number(v.abs(), 8));
+            let tolerance = match t {
+                Tolerance::Symmetric(v) => format!("±{}", number(*v, 8)),
+                Tolerance::Limits { upper, lower } => {
+                    format!("{} / {}", signed(*upper), signed(*lower))
+                }
+                Tolerance::Fit(f) => f.clone(),
+            };
+            let at = a
+                .label
+                .text
+                .find('Ø')
+                .and_then(|i| a.label.text[i..].find(' ').map(|j| i + j))
+                .unwrap_or(a.label.text.len());
+            a.label.text.insert_str(at, &format!(" {tolerance}"));
+        }
+        if !d.style.text.is_empty() {
+            a.label.text.push(' ');
+            a.label.text += &d.style.text;
+        }
+        if (!d.style.text.is_empty() || d.style.tolerance.is_some())
+            && let Some(tip) = a
+                .lines
+                .first()
+                .filter(|_| matches!(d.kind, Kind::Hole | Kind::Radius | Kind::Diameter))
+                .map(|l| l.points[0])
+        {
+            a.lines.clear();
+            a.leader(tip);
         }
         a.value = Some(value);
         Some(a)
@@ -576,6 +711,7 @@ impl Sheet {
                         targets: vec![p.target],
                         at: v.center,
                         automatic: true,
+                        style: Default::default(),
                     });
                 }
             }
@@ -631,6 +767,7 @@ impl Sheet {
                         at: step(v.center, [1., 1.], 10.),
                         view,
                         automatic: true,
+                        style: Default::default(),
                     };
                     if self.measure(&d).is_some() {
                         used.insert((body, axis));
@@ -648,7 +785,14 @@ impl Sheet {
             let Some(v) = next
                 .views
                 .iter()
-                .find(|v| self.picks[&(v.view, target)].radius.is_some())
+                .find(|v| {
+                    let p = &self.picks[&(v.view, target)];
+                    if matches!(note, Callout::Thread { external: true, .. }) {
+                        v.view != View::Isometric && p.radius.is_none()
+                    } else {
+                        p.radius.is_some()
+                    }
+                })
                 .or_else(|| next.views.first())
             else {
                 continue;
@@ -668,10 +812,49 @@ impl Sheet {
                     at: v.center,
                     view: v.view,
                     automatic: true,
+                    style: Default::default(),
                 })
             }
         }
+        let details = self.details();
+        for d in details {
+            if !next
+                .dimensions
+                .iter()
+                .any(|a| a.view == d.view && a.kind == d.kind && a.targets == d.targets)
+            {
+                next.dimensions.push(d);
+            }
+        }
         next.dimensions.extend(groups);
+        for d in next.dimensions.iter_mut().filter(|d| d.automatic) {
+            if let Some(old) =
+                self.plan.dimensions.iter().find(|old| {
+                    old.view == d.view && old.kind == d.kind && old.targets == d.targets
+                })
+            {
+                d.style = old.style.clone();
+            }
+        }
+        next.dimensions.retain(|d| {
+            !d.automatic
+                || !self
+                    .plan
+                    .dimensions
+                    .iter()
+                    .any(|a| !a.automatic && self.equivalent(a, d))
+        });
+        next.dimensions.sort_by_key(|d| {
+            if !d.automatic {
+                0
+            } else {
+                match d.kind {
+                    Kind::OffsetX | Kind::OffsetY => 1,
+                    Kind::Width | Kind::Height => 2,
+                    _ => 3,
+                }
+            }
+        });
         let old = std::mem::replace(&mut self.plan, next);
         if let Err(e) = self.reflow().and_then(|_| self.plan.validate()) {
             self.plan = old;
@@ -694,6 +877,16 @@ impl Sheet {
 
     fn reflow(&mut self) -> Result<()> {
         let mut occupied: Vec<_> = self.bounds.values().copied().collect();
+        if let Some(mut b) = self.section_bounds() {
+            b.1[1] += 9.;
+            occupied.push(b);
+        }
+        occupied.extend(
+            self.plan
+                .notes
+                .iter()
+                .map(|n| Label::new(n.at, &n.text, 3.5).bounds()),
+        );
         occupied.extend(
             self.drawing
                 .views
@@ -719,10 +912,37 @@ impl Sheet {
                 center = p
                     .center
                     .unwrap_or_else(|| Bounds::of(p.path.iter().copied()).mid());
+                if d.kind == Kind::Hole && p.radius.is_none() {
+                    center = Bounds::of(p.path.iter().copied()).mid();
+                }
                 if let Some(q) = d.targets.get(1).and_then(|t| self.picks.get(&(d.view, *t))) {
-                    let i = usize::from(d.kind == Kind::Height);
-                    center[i] =
-                        extreme(p, i, false, center)[i].midpoint(extreme(q, i, true, center)[i]);
+                    let i = usize::from(matches!(d.kind, Kind::Height | Kind::OffsetY));
+                    let coord = |p: &Pick, high| {
+                        if matches!(d.kind, Kind::OffsetX | Kind::OffsetY)
+                            && let Some(c) = p.center
+                        {
+                            c[i]
+                        } else {
+                            extreme(p, i, high, center)[i]
+                        }
+                    };
+                    let (l, r) = (coord(p, false), coord(q, true));
+                    center[i] = l.midpoint(r);
+                    // Short walls and long deviations need the text beyond
+                    // the extension lines. Keep the arrow tips at the supports.
+                    if matches!(
+                        d.kind,
+                        Kind::Width | Kind::Height | Kind::OffsetX | Kind::OffsetY
+                    ) {
+                        let half = self.annotation(&d).label.width() / 2.;
+                        if (r - l).abs() < 2. * half + 1. {
+                            center[i] = if center[i] > extent.mid()[i] {
+                                l.max(r) + 4. + half
+                            } else {
+                                l.min(r) - 4. - half
+                            };
+                        }
+                    }
                 }
             }
             let mut candidates = vec![];
@@ -733,8 +953,8 @@ impl Sheet {
                 let left = [extent.0[0] - gap, center[1]];
                 let right = [extent.1[0] + gap, center[1]];
                 match d.kind {
-                    Kind::Width => candidates.extend([above, below]),
-                    Kind::Height => {
+                    Kind::Width | Kind::OffsetX => candidates.extend([above, below]),
+                    Kind::Height | Kind::OffsetY => {
                         if center[0] > extent.mid()[0] {
                             candidates.extend([right, left])
                         } else {
@@ -744,8 +964,8 @@ impl Sheet {
                     _ => {
                         for offset in [0., -12., 12., -24., 24.] {
                             candidates.extend([
-                                [right[0] + 16., right[1] + offset],
-                                [left[0] - 16., left[1] + offset],
+                                [right[0] + 22., right[1] + offset],
+                                [left[0] - 22., left[1] + offset],
                                 [above[0] + offset, above[1]],
                                 [below[0] + offset, below[1]],
                             ]);
@@ -757,10 +977,14 @@ impl Sheet {
                 d.at = at;
                 let a = self.annotation(&d);
                 let b = a.label.bounds();
-                if !b.fits(self.plan.size) || occupied.iter().any(|o| o.overlaps(b)) {
+                if !b.fits(self.plan.size) || occupied.iter().chain(&lanes).any(|o| o.overlaps(b)) {
                     return None;
                 }
-                if matches!(d.kind, Kind::Width | Kind::Height) && !a.label.missing {
+                if matches!(
+                    d.kind,
+                    Kind::Width | Kind::Height | Kind::OffsetX | Kind::OffsetY
+                ) && !a.label.missing
+                {
                     let lane = Bounds::of(
                         a.lines
                             .iter()
@@ -775,6 +999,17 @@ impl Sheet {
                         return None;
                     }
                     lanes.push(lane);
+                }
+                if matches!(d.kind, Kind::Hole | Kind::Radius | Kind::Diameter) && !a.label.missing
+                {
+                    let leader = Bounds::of(a.lines[0].points.iter().copied());
+                    if occupied
+                        .iter()
+                        .skip(self.bounds.len())
+                        .any(|other| other.overlaps(leader))
+                    {
+                        return None;
+                    }
                 }
                 Some(b)
             }) else {
@@ -844,7 +1079,8 @@ impl Sheet {
             let size = ((right - left - 3.) / (value.chars().count().max(1) as f64 * 0.8)).min(3.2);
             labels.push(Label::new([mid, y + row + 7.3], value, size));
         };
-        cell(0., 114., 0., "TITLE", self.plan.title.clone());
+        cell(0., 85., 0., "TITLE", self.plan.title.clone());
+        // The projection symbol fills the remaining cell in the title row.
         cell(114., 153., 0., "DATE", self.date.clone());
         cell(153., 180., 0., "SHEET", "1 / 1".into());
         let material = if self.model.mass.is_none() {
@@ -869,6 +1105,43 @@ impl Sheet {
         );
         cell(114., 153., 11., "SCALE", ratio(self.plan.views[0].scale));
         cell(153., 180., 11., "UNITS", self.length.symbol().into());
+        lines.push(Ink::line([x + 85., y], [x + 85., y + 11.]));
+        section::symbol(
+            &mut lines,
+            &mut labels,
+            [x + 86., y + 5.5],
+            self.plan
+                .layout
+                .map_or(ProjectionAngle::Third, |l| l.projection),
+        );
+        if !self.plan.conditions.is_empty() {
+            lines.push(Ink {
+                width: 0.5,
+                ..Ink::line([5., y + 11.], [x, y + 11.])
+            });
+            let size = ((x - 12.) / (0.8 * self.plan.conditions.chars().count() as f64)).min(3.);
+            labels.push(Label::new(
+                [(x + 5.) / 2., y + 16.],
+                &self.plan.conditions,
+                size,
+            ));
+        }
+        let status = self.coverage().join(" / ");
+        if !status.is_empty() {
+            let size = ((x - 12.) / (0.8 * status.chars().count() as f64)).min(2.5);
+            labels.push(Label::new([(x + 5.) / 2., y + 5.], status, size));
+        }
+        self.section_marks(&mut lines, &mut labels);
+        for n in &self.plan.notes {
+            let mut note = Annotation {
+                label: Label::new(n.at, &n.text, 3.5),
+                lines: vec![],
+                value: None,
+            };
+            note.leader(n.tip);
+            lines.extend(note.lines);
+            labels.push(note.label);
+        }
         Page {
             size: self.plan.size,
             lines,
@@ -883,7 +1156,7 @@ impl Sheet {
     }
 }
 
-fn ratio(s: f64) -> String {
+pub fn ratio(s: f64) -> String {
     if s >= 1. {
         format!("{}:1", number(s, 5))
     } else {

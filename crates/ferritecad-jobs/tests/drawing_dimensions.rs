@@ -105,6 +105,7 @@ fn diameter_is_not_a_radius_and_deleted_hole_never_jumps_to_neighbor() -> Result
         targets: vec![holes[0].target],
         at,
         automatic: false,
+        style: Default::default(),
     };
     assert_eq!(sheet.measure(&dim).expect("diameter").label.text, "Ø5,5");
     dim.kind = DimensionKind::Radius;
@@ -144,7 +145,10 @@ fn diameter_is_not_a_radius_and_deleted_hole_never_jumps_to_neighbor() -> Result
     assert!(page.dimensions.last().expect("axes").label.missing);
     assert!(page.labels().any(|l| l.text == "Ø5,5 THRU"));
     assert!(!page.labels().any(|l| l.text == "Ø8 THRU"));
-    assert_eq!(page.labels().filter(|l| l.missing).count(), 2);
+    // The vanished bore also loses its own horizontal location. The
+    // remaining bore still owns the common vertical ordinate.
+    assert!(page.dimensions.iter().any(|d| d.label.text == "10"));
+    assert_eq!(page.labels().filter(|l| l.missing).count(), 3);
     Ok(())
 }
 
@@ -173,6 +177,7 @@ fn fifty_dimensions_use_document_units_and_true_angles() -> Result<()> {
         targets: vec![find(0)],
         at: [42., 30.],
         automatic: false,
+        style: Default::default(),
     };
     assert_eq!(sheet.measure(&d).expect("length").label.text, "2,3622");
     d.targets.push(find(1));

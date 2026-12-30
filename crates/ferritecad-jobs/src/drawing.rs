@@ -11,7 +11,7 @@ mod lettering;
 mod print;
 mod sheet;
 mod supports;
-pub use dimensions::{Annotation, Ink, Label, Page, Sheet};
+pub use dimensions::{Annotation, Ink, Label, Page, Sheet, ratio};
 pub use sheet::{Drawing, Projection, Stroke};
 pub use supports::Pick;
 
@@ -249,9 +249,27 @@ fn project_document<K: GeometryKernel>(
                 thread_lines(view, spec, wall, segments);
             }
         }
+        if let Some(model) = model.as_deref_mut()
+            && let Some(cut) = model.cut
+        {
+            let axis = cut
+                .axis()
+                .ok_or_else(|| CadError::input("Cut an orthographic view."))?;
+            for part in &shapes {
+                model
+                    .profiles
+                    .push(kernel.drawing_section(part, axis, cut.offset, context)?);
+            }
+            if model.profiles.iter().all(|p| p.segments.is_empty()) {
+                return Err(CadError::input(
+                    "The section misses all material. Move the cutting plane.",
+                ));
+            }
+        }
         let mut drawing = Drawing::layout(
             options,
             views.into_iter().zip(lines.views).collect(),
+            model.is_some(),
             context,
         )?;
         drawing.omissions = omissions.into_iter().collect();
@@ -311,6 +329,16 @@ fn thread_lines(
     out: &mut Vec<ferritecad_kernel::DrawingLine>,
 ) {
     let project = |p| project(view, p);
+    let [x, y] = project(wall.origin);
+    let [a, b] = project(wall.axis);
+    let norm = a.hypot(b);
+    if norm > 1e-8 {
+        out.push(ferritecad_kernel::DrawingLine {
+            start: [x, y],
+            end: [x + a * wall.length, y + b * wall.length],
+            kind: LineKind::Center,
+        });
+    }
     let mut draw = |start, end| {
         out.push(ferritecad_kernel::DrawingLine {
             start,
@@ -318,9 +346,6 @@ fn thread_lines(
             kind: LineKind::Thread,
         })
     };
-    let [x, y] = project(wall.origin);
-    let [a, b] = project(wall.axis);
-    let norm = a.hypot(b);
     let r = spec.minor_radius();
     if norm < 1e-8 {
         let arc = |i: f64| {

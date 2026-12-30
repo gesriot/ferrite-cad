@@ -43,7 +43,8 @@ mod clock;
 pub use clock::{local_date, local_offset_ms};
 mod document;
 pub use document::drawing::{
-    DimensionKind, DrawingSheet, DrawingTarget, SheetDimension, SheetView,
+    DimensionKind, DimensionStyle, DrawingNote, DrawingSheet, DrawingTarget, ProjectionAngle,
+    SectionView, SheetDimension, SheetLayout, SheetView, Tolerance,
 };
 mod edit;
 mod expression_edit;

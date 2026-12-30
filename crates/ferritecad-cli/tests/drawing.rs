@@ -166,3 +166,70 @@ fn drawing_create_add_and_print_use_the_same_model_reference() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn revise_adds_a_cut_view_and_prints_tolerances_without_changing_the_nominal() -> Result<()> {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("plate.fcad");
+    let mut doc = Document::create(&path)?;
+    plate(&mut doc)?;
+    doc.close()?;
+    let run = |args: &[&str]| {
+        let r = Command::new(env!("CARGO_BIN_EXE_ferritecad"))
+            .current_dir(dir.path())
+            .arg("drawing")
+            .args(args)
+            .output()
+            .expect("run");
+        assert!(r.status.success(), "{r:?}");
+    };
+    run(&[
+        "create",
+        "plate.fcad",
+        "-o",
+        "first.fcad",
+        "--view",
+        "front,top",
+        "--auto",
+    ]);
+    run(&[
+        "revise",
+        "first.fcad",
+        "-o",
+        "second.fcad",
+        "--projection",
+        "A",
+        "--sheet",
+        "A3",
+        "--scale",
+        "1:1",
+        "--add-view",
+        "right",
+        "--section",
+        "top:v:30",
+        "--dimension",
+        "1",
+        "--tolerance",
+        "±0.05",
+        "--text",
+        "REF",
+        "--conditions",
+        "Ra 1,6",
+        "--note",
+        "Deburr",
+        "--leader",
+        "130",
+        "60",
+        "50",
+        "34",
+    ]);
+    run(&["export", "second.fcad", "-o", "page.svg"]);
+    let svg = std::fs::read_to_string(dir.path().join("page.svg"))?;
+    for text in ["60 ±0,05 REF", "Ra 1,6", "Deburr", "Right", "A–A", "1:1"] {
+        assert!(svg.contains(&format!("<title>{text}</title>")), "{text}");
+    }
+    Ok(())
+}

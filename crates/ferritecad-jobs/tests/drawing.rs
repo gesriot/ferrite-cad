@@ -92,7 +92,7 @@ fn scaled_plate_and_through_hole() -> Result<()> {
     near(length(&sheet, View::Front, LineKind::Visible), 70., 1e-7);
     near(length(&sheet, View::Front, LineKind::Hidden), 10., 1e-7);
     near(length(&sheet, View::Right, LineKind::Hidden), 10., 1e-7);
-    assert!(length(&sheet, View::Top, LineKind::Center) > 10.);
+    near(length(&sheet, View::Top, LineKind::Center), 20., 1e-7);
     let plain = draw(
         &path,
         &Options {
@@ -144,7 +144,7 @@ fn cylinder_silhouette_and_center() -> Result<()> {
         0.005,
     );
     near(length(&sheet, View::Front, LineKind::Visible), 120., 0.01);
-    near(length(&sheet, View::Front, LineKind::Center), 50., 1e-7);
+    near(length(&sheet, View::Front, LineKind::Center), 55., 1e-7);
     Ok(())
 }
 
