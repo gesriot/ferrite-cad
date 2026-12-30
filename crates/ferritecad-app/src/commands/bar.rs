@@ -50,7 +50,7 @@ tools! {
         Extrude(ModelEdit::Extrude.label(), Extrude, "Extend a profile in a straight line.", "E"),
         Revolve(ModelEdit::Revolve.label(), Revolve, "Turn a profile around an axis.", "R"),
         Rib("Rib…", Rib, "Make a reinforcing web from an open sketch between walls.", ""),
-        Boss("Boss…", Boss, "Build hollow posts at sketch points.", ""),
+        Boss("Boss…", Boss, "Build solid or hollow posts at sketch points.", ""),
         Hole("Hole…", Hole, "Make holes at sketch points.", "H"),
         Sweep(ModelEdit::Sweep.label(), Sweep, "Carry a section along a path.", ""),
         Loft(ModelEdit::Loft.label(), Loft, "Join a series of profiles into a solid.", ""),

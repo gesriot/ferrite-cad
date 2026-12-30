@@ -99,7 +99,7 @@ repair. Inspect `helices` and the failure message, fix the sketch,
 move the axis or increase pitch, then check with `rebuild --cold --json`.
 Restore a missing predecessor before rebuilding a boolean operation.
 A [pattern](patterns.md) can repeat the entire Body after a Helix.
-Feature patterns accept only Extrude and Revolve.
+A Helix cannot serve as an individual [pattern source](patterns.md#sources).
 
 ## Names and references
 

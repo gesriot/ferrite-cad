@@ -599,7 +599,16 @@ impl ModelNaming {
                 "operation provenance disagrees with the feature",
             ));
         }
-        if inputs.is_empty() {
+        // An unpublished Boss tool comes straight from point meridians.
+        // Only the joined result has a predecessor in its history.
+        if inputs.is_empty() && expected == Some(NamingOperation::Boss) {
+            let points = self.boss_points.get(&owner);
+            if history.relations.iter().any(|(input, _, _)| {
+                !matches!(input, NamingInput::Boss {point, ..} if points.is_some_and(|p| p.contains(point)))
+            }) {
+                return Err(CadError::topology("foreign boss tool provenance"));
+            }
+        } else if inputs.is_empty() {
             let expected = self
                 .roots
                 .get(&owner)
@@ -904,6 +913,43 @@ fn retain_names(
     })
 }
 
+// A post splits the support into the common face and one floor per bore.
+// The outer contact ring varies with the array size. Keep its full history
+// for edge names, but only the inner ring witnesses a new floor (ADR 0054).
+fn outer_post_contacts(tool: &FeatureNaming, inherited: &Derivations) -> BTreeSet<SubShapeHandle> {
+    use ferritecad_kernel::BossSection;
+    let node = |name: &Name| {
+        tool.derivations
+            .get(&name.digest)
+            .or_else(|| inherited.get(&name.digest))
+            .map(|d| &**d)
+    };
+    let section = |face: &SubShapeHandle| {
+        let Derivation::Expression {
+            tag: "generated",
+            inputs,
+            ..
+        } = node(&tool.entities[face])?
+        else {
+            return None;
+        };
+        match node(inputs.first()?)? {
+            Derivation::Boss(_, _, role) => Some(*role),
+            _ => None,
+        }
+    };
+    tool.topology
+        .adjacent_faces
+        .iter()
+        .filter_map(|(boundary, faces)| {
+            let mut roles = faces.iter().filter_map(section);
+            (roles.clone().any(|s| s == BossSection::Foot)
+                && roles.any(|s| matches!(s, BossSection::Outer | BossSection::Root)))
+            .then_some(*boundary)
+        })
+        .collect()
+}
+
 fn derive(
     shape: ShapeHandle,
     owner: ObjectId,
@@ -987,6 +1033,18 @@ fn derive(
     let mut ancestry: BTreeMap<Name, BTreeSet<SubShapeHandle>> = BTreeMap::new();
     let mut terms: BTreeMap<SubShapeHandle, BTreeSet<Name>> = BTreeMap::new();
     let mut kept = BTreeMap::new();
+    let outer_contacts = match inputs {
+        // A whole-body pattern uses the same shape twice and has no post tool.
+        [target, tool]
+            if operation == NamingOperation::Pattern
+                && target.shape() != tool.shape()
+                && !model.boss_points.is_empty() =>
+        {
+            outer_post_contacts(tool, inherited)
+        }
+        _ => BTreeSet::new(),
+    };
+    let mut contacts = BTreeSet::new();
     for (input, relation, output) in &history.relations {
         let Some(output) = output else { continue };
         if !topology.adjacent_faces.contains_key(output) {
@@ -1117,6 +1175,11 @@ fn derive(
                 return Err(CadError::topology("deleted history has an output"));
             }
         };
+        if let NamingInput::Instance { source, .. } = input
+            && outer_contacts.contains(source)
+        {
+            contacts.insert((*output, term));
+        }
         terms.entry(*output).or_default().insert(term);
         if *relation == NamingRelation::Generated {
             ancestry.entry(term).or_default().insert(*output);
@@ -1157,7 +1220,12 @@ fn derive(
                                 .iter()
                                 .filter(|(_, adjacent)| adjacent.contains(&face))
                                 .flat_map(|(boundary, _)| {
-                                    terms.get(boundary).into_iter().flatten().copied()
+                                    terms
+                                        .get(boundary)
+                                        .into_iter()
+                                        .flatten()
+                                        .copied()
+                                        .filter(|term| !contacts.contains(&(*boundary, *term)))
                                 })
                                 .collect()
                         };
@@ -1479,7 +1547,7 @@ fn validate_history(
         } else if matches!(input, NamingInput::Boss { .. }) {
             if history.operation != Some(NamingOperation::Boss)
                 || *relation != NamingRelation::Generated
-                || inputs.len() != 1
+                || inputs.len() > 1
             {
                 return Err(bad());
             }

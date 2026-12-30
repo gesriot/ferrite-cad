@@ -303,7 +303,7 @@ impl Editor {
 
 #[cfg(test)]
 #[path = "../../ferritecad-fixtures/tests/support/rib_model.rs"]
-mod rib_model;
+pub(crate) mod rib_model;
 
 #[test]
 fn rib_form_applies_edits_and_replays_one_history_step() -> Result<()> {

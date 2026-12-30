@@ -325,3 +325,42 @@ fn preview_pattern_cancel() -> ferritecad_types::Result<()> {
     crate::sessions::preview::tests::cancel_changed(&mut w, &mut ui);
     Ok(())
 }
+
+#[test]
+fn rib_picker_adds_a_row_and_undo_restores_the_single_web() -> Result<()> {
+    use crate::rib::rib_model::{bracket, id};
+    use crate::sketch_mode::tests::tools::{parity, volume};
+    use ferritecad_document::RibSide;
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("bracket.fcad");
+    bracket(&path, 0., &[[7., 13.], [13., 7.]], false)?;
+    let mut doc = Document::open(&path)?;
+    doc.write_changes(&[
+        EditChange::constant(id(4), ExpressionSlot::ExtrudeDistance, 40.)?,
+        EditChange::AddFeature {
+            object: id(7),
+            body: id(3),
+            name: None,
+            feature: FeatureAddition::Rib {
+                sketch: id(6),
+                thickness: constant(3.),
+                side: RibSide::Both,
+                draft: constant(0.),
+            },
+        },
+    ])?;
+    doc.close()?;
+    let (mut w, mut ui) = open_form(&path, id(3), ModelEdit::Pattern);
+    add_source(&mut w, &mut ui, id(7));
+    ui.press(&mut w, "Z", true);
+    ui.type_value(&mut w, "2", "3");
+    let edit = request(&mut w, &mut ui, "Apply");
+    parity(&mut w, edit);
+    volume(&w, 16800.);
+    w.step(true);
+    volume(&w, 15600.);
+    Ok(())
+}
