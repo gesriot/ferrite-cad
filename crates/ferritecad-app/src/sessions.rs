@@ -492,6 +492,11 @@ impl Sessions {
     }
 
     #[cfg(test)]
+    pub(crate) fn history(&mut self) -> Option<&mut DocumentSession> {
+        self.session.as_mut()
+    }
+
+    #[cfg(test)]
     pub(crate) fn session_saved_version(&self) -> Option<ferritecad_document::DocumentVersion> {
         self.session
             .as_ref()
