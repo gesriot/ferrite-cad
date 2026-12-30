@@ -481,3 +481,56 @@ fn native_constraint_slots_use_the_solver_and_internal_units() {
     apply(&source, &output, json!([change(&slot, 12.0, "mm")]), 0);
     assert_saved(&output, &slot, 12.0, 12.0);
 }
+
+#[test]
+fn sketch_text_round_trip_and_parameter_edits() -> Result<(), Box<dyn std::error::Error>> {
+    if !ferritecad_fixtures::native_dependencies(&[(ferritecad_occt::is_available(), "OCCT")]) {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("plate.fcad");
+    ferritecad_fixtures::write_plate(&source)?;
+    let plane = inspect(&source)["sketches"][0]["plane_id"].clone();
+    let (sketch, id, h) = (ObjectId::new(), StableEntityId::new(), ObjectId::new());
+    let mut geometry = json!({"kind":"text","at":transaction::point([5.,10.]),"string":"Кухня","height":"cap","angle":"90 deg","align":"center","spacing":{"value":0.01,"unit":"in"}});
+    let a = root.path().join("a.fcad");
+    apply(
+        &source,
+        &a,
+        json!([
+            {"kind":"add_parameter","object":h,"name":"cap","dimension":"length","expression":"0.25 in"},
+            {"kind":"add_sketch","object":sketch,"plane":plane,"curves":[],"constraints":[]},
+            {"kind":"add_curve","sketch":sketch,"curve":{"id":id,"construction":false,"geometry":geometry}}
+        ]),
+        0,
+    );
+    let read = |path: &Path| {
+        inspect(path)["sketches"]
+            .as_array()
+            .expect("sketches")
+            .iter()
+            .find(|row| row["sketch_id"] == json!(sketch))
+            .expect("added")["curves"][0]["geometry"]
+            .clone()
+    };
+    let saved = read(&a);
+    assert_eq!(saved["string"], "Кухня");
+    assert_eq!(saved["height_mm"], 6.35);
+    assert_eq!(saved["angle_deg"], 90.);
+    assert_eq!(saved["spacing_mm"], 0.254);
+    let b = root.path().join("b.fcad");
+    geometry["string"] = json!("Кухня\n№ 8");
+    apply(
+        &a,
+        &b,
+        json!([
+            {"kind":"set_curve_geometry","sketch":sketch,"curve":id,"geometry":geometry},
+            {"kind":"set_parameter","object":h,"expression":"4 mm"}
+        ]),
+        0,
+    );
+    assert_eq!(read(&b)["string"], geometry["string"]);
+    assert_eq!(read(&b)["height_mm"], 4.);
+    assert_eq!(read(&a), saved);
+    Ok(())
+}

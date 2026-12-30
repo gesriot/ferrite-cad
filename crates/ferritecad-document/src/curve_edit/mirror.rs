@@ -100,6 +100,7 @@ impl Reflection {
     fn copy(&mut self, source: &SketchCurve, id: Id, clamps: &BTreeMap<P, P>) -> Result<G> {
         let pair = |at| (P::new(source.id, at), P::new(id, at));
         Ok(match &source.geometry {
+            G::Text { .. } => return Err(CadError::input("Mirror does not accept sketch text.")),
             G::Point { at } => {
                 let (a, b) = pair(At::At);
                 self.link(a, b);

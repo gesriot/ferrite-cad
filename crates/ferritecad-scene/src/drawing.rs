@@ -72,6 +72,15 @@ pub fn sketch_drawing(presentation: &SketchPresentation) -> Result<SketchDrawing
             SketchStyle::Model
         };
         match curve.geometry() {
+            SketchGeometry::Text { at, text } => {
+                for points in text.strokes(curve.id(), *at)? {
+                    let stroke = points
+                        .into_iter()
+                        .map(|p| world(&plane, p.x, p.y))
+                        .collect::<Result<Vec<_>>>()?;
+                    builder.stroke(style, &stroke)?;
+                }
+            }
             SketchGeometry::Spline { .. } => {
                 let curve = curve.spline().expect("presented spline");
                 let stroke = curve

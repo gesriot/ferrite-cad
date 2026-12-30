@@ -135,6 +135,10 @@
         },
         {
           "name": "ferritecad:sbom:embedded-in",
+          "value": "ferritecad"
+        },
+        {
+          "name": "ferritecad:sbom:embedded-in",
           "value": "ferritecad-viewer"
         },
         {
@@ -204,6 +208,57 @@
       "scope": "required",
       "type": "file",
       "version": "0.36.1"
+    },
+    {
+      "bom-ref": "asset+path+crates/ferritecad-document/fonts/Ubuntu-Light.ttf",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "80307b8da7649aa4ee4d484b232140e3ce1ec0ca093073d3c53c8f5a5ced7a70"
+        }
+      ],
+      "name": "Ubuntu-Light.ttf",
+      "properties": [
+        {
+          "name": "ferritecad:sbom:asset-bytes",
+          "value": "361676"
+        },
+        {
+          "name": "ferritecad:sbom:asset-location",
+          "value": "repository"
+        },
+        {
+          "name": "ferritecad:sbom:asset-path",
+          "value": "crates/ferritecad-document/fonts/Ubuntu-Light.ttf"
+        },
+        {
+          "name": "ferritecad:sbom:contained-by",
+          "value": "path+crates/ferritecad-document#ferritecad-document@0.0.1"
+        },
+        {
+          "name": "ferritecad:sbom:embedded-in",
+          "value": "ferritecad"
+        },
+        {
+          "name": "ferritecad:sbom:embedded-in",
+          "value": "ferritecad-viewer"
+        },
+        {
+          "name": "ferritecad:sbom:not-a-staged-runtime-file",
+          "value": "compiled into a product executable. There is no separate file to stage and none is staged."
+        },
+        {
+          "name": "ferritecad:sbom:role",
+          "value": "embedded-asset"
+        },
+        {
+          "name": "ferritecad:sbom:staged-runtime-file",
+          "value": "false"
+        }
+      ],
+      "scope": "required",
+      "type": "file",
+      "version": "0.0.1"
     },
     {
       "bom-ref": "asset+path+crates/ferritecad-ui/assets/FerriteCAD.rgba",
@@ -304,14 +359,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b61a64e60e7d3abcffa650b7631fbb0e2ffaa3c59cb9f6a35f31a7760df5515b"
+          "content": "4fbaed214b88eb57a8d47860c174c5ba8734518f75435ee3a37ad012a01c4ed9"
         }
       ],
       "name": "grid.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "4083"
+          "value": "6961"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -351,14 +406,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0835780314f4a8fb83812977dac1b02f042a50fa90c9e3dae205e6bfb2baec5e"
+          "content": "4792d343c196083367ff7268001b09f41ca88c3f110e60a4369ff7e471f58dd1"
         }
       ],
       "name": "shader.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "20864"
+          "value": "25207"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -398,14 +453,14 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "985bba49ef0919c54a9634d62c908b3174063f2a03b12bda679b48a0a2d0bbf4"
+          "content": "101b03018c6e0416b38838e712fe61e3744178b0813db89a5cbd1df7a12649b5"
         }
       ],
       "name": "sketch.wgsl",
       "properties": [
         {
           "name": "ferritecad:sbom:asset-bytes",
-          "value": "4260"
+          "value": "4470"
         },
         {
           "name": "ferritecad:sbom:asset-location",
@@ -6441,6 +6496,10 @@
     },
     {
       "dependsOn": [],
+      "ref": "asset+path+crates/ferritecad-document/fonts/Ubuntu-Light.ttf"
+    },
+    {
+      "dependsOn": [],
       "ref": "asset+path+crates/ferritecad-ui/assets/FerriteCAD.rgba"
     },
     {
@@ -6491,6 +6550,7 @@
         "asset+crate+epaint_default_fonts@0.36.1#fonts/NotoEmoji-Regular.ttf",
         "asset+crate+epaint_default_fonts@0.36.1#fonts/Ubuntu-Light.ttf",
         "asset+crate+epaint_default_fonts@0.36.1#fonts/emoji-icon-font.ttf",
+        "asset+path+crates/ferritecad-document/fonts/Ubuntu-Light.ttf",
         "asset+path+crates/ferritecad-ui/assets/FerriteCAD.rgba",
         "asset+path+crates/ferritecad-viewport-gpu/src/display.wgsl",
         "asset+path+crates/ferritecad-viewport-gpu/src/grid.wgsl",
@@ -6522,6 +6582,8 @@
     },
     {
       "dependsOn": [
+        "asset+crate+epaint_default_fonts@0.36.1#fonts/Ubuntu-Light.ttf",
+        "asset+path+crates/ferritecad-document/fonts/Ubuntu-Light.ttf",
         "native+occt@8.0.2",
         "native+planegcs@1.0.1",
         "path+crates/ferritecad-document#ferritecad-document@0.0.1",
@@ -6541,13 +6603,15 @@
     },
     {
       "dependsOn": [
+        "asset+path+crates/ferritecad-document/fonts/Ubuntu-Light.ttf",
         "path+crates/ferritecad-exchange#ferritecad-exchange@0.0.1",
         "path+crates/ferritecad-kernel#ferritecad-kernel@0.0.1",
         "path+crates/ferritecad-types#ferritecad-types@0.0.1",
         "registry+https://github.com/rust-lang/crates.io-index#ciborium@0.2.2",
         "registry+https://github.com/rust-lang/crates.io-index#rusqlite@0.41.1",
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
-        "registry+https://github.com/rust-lang/crates.io-index#serde_bytes@0.11.19"
+        "registry+https://github.com/rust-lang/crates.io-index#serde_bytes@0.11.19",
+        "registry+https://github.com/rust-lang/crates.io-index#skrifa@0.44.0"
       ],
       "ref": "path+crates/ferritecad-document#ferritecad-document@0.0.1"
     },
@@ -7721,11 +7785,11 @@
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/native/native-assets-inventory.json@sha256:0e3f7785bd824844a95fcfad412aeb03267402caa3966b3e52852cc4409fd758"
+        "value": "sbom/native/native-assets-inventory.json@sha256:c85485b359d8300c8b8096e5acf223a802025ea84fb28dc57a207377e18b8c07"
       },
       {
         "name": "ferritecad:sbom:merged-from",
-        "value": "sbom/rust/rust-fragment-aarch64-apple-darwin.cdx.json@sha256:6ecaf8f37e7c37453f6e144627d977b5226e05a7be5b2a2082b19c9519bfd36f"
+        "value": "sbom/rust/rust-fragment-aarch64-apple-darwin.cdx.json@sha256:63f418618f1508e43b5181a0be42cd4ca654bec245d949ce904a0dafa0e62395"
       },
       {
         "name": "ferritecad:sbom:product-format",

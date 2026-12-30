@@ -387,6 +387,10 @@ fn read_spline<'de, D: serde::Deserializer<'de>>(
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SketchGeometry {
+    Text {
+        at: Point2,
+        text: Box<crate::SketchText>,
+    },
     Point {
         at: Point2,
     },
@@ -416,6 +420,7 @@ impl SketchGeometry {
     fn kind_name(&self) -> &'static str {
         match self {
             Self::Spline { .. } => "spline",
+            Self::Text { .. } => "text",
             Self::Point { .. } => "point",
             Self::Line { .. } => "line",
             Self::Circle { .. } => "circle",
@@ -433,6 +438,10 @@ impl SketchGeometry {
                     ferritecad_types::Tolerance::DEFAULT_LINEAR,
                 )?;
                 Ok(())
+            }
+            Self::Text { at, text } => {
+                at.validate()?;
+                text.validate()
             }
             Self::Point { at } => at.validate(),
             Self::Line { start, end } => {
@@ -581,8 +590,10 @@ impl SketchPointSelector {
         }
         matches!(
             (self, geometry),
-            (Self::At, SketchGeometry::Point { .. })
-                | (Self::Start | Self::End, SketchGeometry::Line { .. })
+            (
+                Self::At,
+                SketchGeometry::Point { .. } | SketchGeometry::Text { .. }
+            ) | (Self::Start | Self::End, SketchGeometry::Line { .. })
                 | (Self::Center, SketchGeometry::Circle { .. })
                 | (
                     Self::Start | Self::End | Self::Center,
@@ -1005,7 +1016,8 @@ impl SketchCurve {
         !self.construction
             && matches!(
                 self.geometry,
-                SketchGeometry::Spline { .. }
+                SketchGeometry::Text { .. }
+                    | SketchGeometry::Spline { .. }
                     | SketchGeometry::Line { .. }
                     | SketchGeometry::Arc { .. }
                     | SketchGeometry::Circle { .. }
@@ -2513,10 +2525,16 @@ impl ObjectPayload {
             ) => angle.validate(),
             Self::DatumPlane(DatumPlane::Offset { distance_mm, .. }) => distance_mm.validate(),
             Self::DatumPlane(DatumPlane::Face { offset_mm, .. }) => offset_mm.validate(),
-            Self::Sketch(s) => s
-                .constraints
-                .iter()
-                .try_for_each(|c| c.rule.validate_values()),
+            Self::Sketch(s) => {
+                for curve in &s.curves {
+                    if let SketchGeometry::Text { text, .. } = &curve.geometry {
+                        text.validate()?;
+                    }
+                }
+                s.constraints
+                    .iter()
+                    .try_for_each(|c| c.rule.validate_values())
+            }
             Self::Extrude(e) => match &e.end_condition {
                 EndCondition::Blind { distance } | EndCondition::Symmetric { distance } => {
                     validate_positive(distance.value(), "extrude distance")
