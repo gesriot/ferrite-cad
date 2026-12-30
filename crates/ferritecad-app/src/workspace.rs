@@ -375,12 +375,22 @@ pub(crate) fn compose_view(
             }
         });
 
+    if !modal {
+        view.sections.sketch.form_groups(ui.ctx());
+    }
     if !modal
         && let Some(menu) = view.sections.model_menu.as_ref()
         && let Some(source) = view.scene.edit_source
     {
         let idle = view.sections.model_available;
+        let mut grouped = false;
         let (asked, close) = menu.draw(ui.ctx(), source, idle, |ui| {
+            if let Some((tab, nav)) = &view.sections.model
+                && menu.current(*tab, nav)
+                && nav.picture
+            {
+                grouped = view.sections.sketch.group_menu(ui);
+            }
             if let Some((tab, nav)) = &view.sections.model
                 && menu.current(*tab, nav)
                 && let Some(command) =
@@ -392,13 +402,16 @@ pub(crate) fn compose_view(
         if let Some(action) = asked {
             answers.chosen.model = Some(action);
         }
-        if close || asked.is_some() || pressed.is_some() {
+        if close || grouped || asked.is_some() || pressed.is_some() {
             *view.sections.model_menu = None;
         }
     }
 
     if let Some(command) = pressed {
         answers.chosen.tool_refusal = command.open(&view.scene, view.sections.sketch).err();
+        if answers.chosen.tool_refusal.is_none() {
+            view.sections.sketch.adopt_group(&view.scene);
+        }
         ui.ctx().request_repaint();
     }
 
@@ -489,6 +502,7 @@ fn model(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         navigation,
         |row| {
             if !view.sections.creating {
+                view.sections.sketch.chains = Default::default();
                 view.sections.sketch.sweeps.choose_sketch(row.0);
                 view.sections.sketch.combine.choose(row.0);
                 view.sections.sketch.placement.row(row.0);

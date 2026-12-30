@@ -44,6 +44,7 @@ pub(crate) struct Editor {
     /// §28A: the single-edge fillet form, beside the cut one for the same
     /// reason: it adds to a Body's history and reads its own catalogue.
     pub(crate) fillets: crate::fillets::Editor,
+    pub(crate) chains: crate::edge_selection::chains::Chains,
     pub(crate) keep_solids: crate::keep_solids::Commands,
     /// §29A: the single-edge chamfer forms, beside the fillet one for the same
     /// reason: they add to a Body's history (or change its one number) and read
@@ -143,6 +144,7 @@ impl Editor {
             self.viewport.select_created(source, navigation);
             self.planes.select_created(source, navigation);
         }
+        self.chains = Default::default();
         self.parameters.document_arrived(source);
         self.finish_session_change();
     }
