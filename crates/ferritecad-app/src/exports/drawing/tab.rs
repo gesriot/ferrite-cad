@@ -24,6 +24,7 @@ type Reference = (View, DrawingTarget);
 
 #[derive(Debug)]
 struct Work {
+    started: std::time::Instant,
     version: DocumentVersion,
     checking: bool,
     cancel: CancelToken,
@@ -127,6 +128,21 @@ impl Editor {
         self.zoom = view.zoom;
     }
 
+    // Signal the worker now, even if the sheet is opened again before
+    // inspect runs. Joining here would block input during projection.
+    fn leave_sheet(&mut self) {
+        if let Some(work) = &self.work {
+            work.cancel.cancel();
+        }
+        self.active = false;
+        self.initial = None;
+        self.dialog = None;
+        self.placement = None;
+        self.proposal = None;
+        self.picked.clear();
+        self.drag = None;
+    }
+
     pub(crate) fn tabs(&mut self, ui: &mut Ui, source: Option<&Source>, idle: bool) -> bool {
         let Some(source) = source else {
             self.clear();
@@ -137,13 +153,7 @@ impl Editor {
         }
         ui.horizontal(|ui| {
             if ui.selectable_label(!self.active, "3D model").clicked() {
-                self.active = false;
-                self.initial = None;
-                self.dialog = None;
-                self.placement = None;
-                self.proposal = None;
-                self.picked.clear();
-                self.drag = None;
+                self.leave_sheet();
             }
             if ui
                 .add_enabled(idle, egui::Button::selectable(self.active, "Sheet 1"))
@@ -155,6 +165,22 @@ impl Editor {
             if self.active {
                 ui.separator();
                 ui.label("Drawing");
+                if let Some(work) = &self.work {
+                    if work.cancel.is_cancelled() {
+                        ui.label("Stopping…");
+                    } else {
+                        let label = if work.checking {
+                            "Checking placement…"
+                        } else {
+                            "Building drawing…"
+                        };
+                        ui.label(crate::elapsed_line(ui.ctx(), label, work.started).as_ref());
+                        if ui.button("Stop calculation").clicked() {
+                            self.leave_sheet();
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                }
             }
         });
         self.active
@@ -279,6 +305,7 @@ impl Editor {
             Ok((sheet, image))
         });
         self.work = Some(Work {
+            started: std::time::Instant::now(),
             version,
             checking,
             cancel,
@@ -846,4 +873,34 @@ impl Canvas {
             Stroke::new(2., color),
         ));
     }
+}
+
+#[test]
+fn leaving_a_busy_sheet_cancels_the_worker_before_reentry() {
+    use crate::sessions::tests::tabs::{Drawn, plate};
+    use crate::sketch_mode::tests::window::{open, version};
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("plate.fcad");
+    plate(&path, 10.);
+    let w = open(&path, Drawn::Mock);
+    let mut editor = Editor::default();
+    editor.create(Options::default());
+    let cancel = CancelToken::new();
+    editor.work = Some(Work {
+        started: std::time::Instant::now(),
+        version: version(&w),
+        checking: true,
+        cancel: cancel.clone(),
+        worker: std::thread::spawn(|| Err(ferritecad_types::CadError::input("late failure"))),
+    });
+    editor.leave_sheet();
+    assert!(cancel.is_cancelled());
+    assert!(!editor.active && editor.initial.is_none());
+    assert!(editor.work.is_some(), "inspect owns the final join");
+    let ctx = egui::Context::default();
+    while editor.work.is_some() {
+        editor.inspect(&w.sessions, &ctx);
+        std::thread::yield_now();
+    }
+    assert!(editor.message.is_empty() && editor.pending.is_none());
 }

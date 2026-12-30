@@ -177,6 +177,7 @@ pub(crate) enum Bind {
 }
 
 struct Operation {
+    started: std::time::Instant,
     generation: u64,
     kind: Kind,
     cancel: CancelToken,
@@ -622,6 +623,7 @@ impl Sessions {
         worker: Option<JoinHandle<()>>,
     ) {
         self.operation = Some(Operation {
+            started: std::time::Instant::now(),
             generation,
             kind: Kind::Apply,
             cancel,
@@ -727,6 +729,11 @@ impl Sessions {
         &self,
         facts: &ferritecad_scene::RebuildFacts,
     ) -> Result<()> {
+        // A ready reply can race Cancel in the event queue. Stop before
+        // preparing any device buffers as well as at the final bind.
+        if let Some(operation) = &self.operation {
+            operation.cancel.check()?;
+        }
         match self.operation.as_ref().and_then(|op| op.staged.as_ref()) {
             Some(Staged::Step(step)) => step.snapshot().remember_rebuild(facts),
             Some(Staged::Move(request)) => request.snapshot().remember_rebuild(facts),
@@ -755,6 +762,7 @@ impl Sessions {
         let cancel = CancelToken::new();
         let worker = spawn(ticket, action, self.address(generation), &cancel);
         self.operation = Some(Operation {
+            started: std::time::Instant::now(),
             generation,
             kind: Kind::Checkpoint(kind),
             cancel,
@@ -831,6 +839,7 @@ impl Sessions {
         self.issued += 1;
         let generation = self.issued;
         self.operation = Some(Operation {
+            started: std::time::Instant::now(),
             generation,
             kind: if undo { Kind::Undo } else { Kind::Redo },
             cancel: CancelToken::new(),
@@ -1026,6 +1035,7 @@ impl Sessions {
         let cancel = CancelToken::new();
         let worker = spawn(plan, self.address(generation), &cancel);
         self.operation = Some(Operation {
+            started: std::time::Instant::now(),
             generation,
             kind,
             cancel,
@@ -1096,6 +1106,7 @@ impl Sessions {
         match &self.operation {
             Some(op) => {
                 op.cancel.cancel();
+                self.status = "Stopping…".to_owned();
                 true
             }
             None => false,
@@ -1660,6 +1671,13 @@ pub(crate) mod tests {
                 Step::Redo => sessions.begin_move(false).expect("redo").0,
             };
             assert!(sessions.cancel());
+            assert_eq!(sessions.status, "Stopping…");
+            let current = sessions.export_source().expect("current version");
+            let facts = current.rebuild_facts().expect("accepted facts");
+            let refused = sessions
+                .remember_staged_rebuild(facts)
+                .expect_err("skip upload after cancellation");
+            assert_eq!(refused.kind(), ErrorKind::Cancellation);
             let refused = sessions.bind(Bind::Staged).expect_err("cancelled");
             assert_eq!(refused.kind(), ErrorKind::Cancellation);
             // The window reports the refusal as a picture that was not shown.

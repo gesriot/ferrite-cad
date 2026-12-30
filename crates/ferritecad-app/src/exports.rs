@@ -103,6 +103,7 @@ pub(crate) struct ExportGeneration(u64);
 /// a `JoinHandle` detaches the thread, and a detached export owns an Open
 /// CASCADE session nobody will ever wait for.
 struct Exporting {
+    started: std::time::Instant,
     cancel: CancelToken,
     worker: JoinHandle<()>,
 }
@@ -490,6 +491,11 @@ impl Exports {
         self.pending.as_deref()
     }
 
+    pub(crate) fn started(&self) -> Option<std::time::Instant> {
+        self.current?;
+        Some(self.running.last()?.started)
+    }
+
     /// Whether an export is running, which is what makes stopping one
     /// something a window can offer.
     pub(crate) fn running(&self) -> bool {
@@ -564,7 +570,11 @@ impl Exports {
         let generation = ExportGeneration(self.issued);
         let cancel = CancelToken::new();
         let worker = spawn(destination, replace, generation, &cancel);
-        self.running.push(Exporting { cancel, worker });
+        self.running.push(Exporting {
+            started: std::time::Instant::now(),
+            cancel,
+            worker,
+        });
         self.current = Some(generation);
         self.status = ExportStatus::Running {
             generation,

@@ -6,12 +6,18 @@ An open model owns one kernel session and one accepted evaluation of its current
 document version. The evaluation retains node statuses, profiles, planes, sketch presentations
 and solver reports, feature results and names, result keys, and the body meshes and pick tables
 of its scene. A step may prepare one other revision. Both are immutable while a client decides
-whether to display the candidate. Older Undo entries retain their document files.
+whether to display the candidate. Between steps the window can keep the outgoing revision in
+that same slot. Older Undo entries retain their document files.
 
 ## Evaluation and ownership
 
-Open evaluates the whole document. Apply, Undo and Redo evaluate their target document in the
-same graph order as a cold rebuild. A successful feature can reuse its accepted result under its
+Open evaluates the whole document. An immediate Undo or Redo can reuse the previous evaluation,
+meshes and scene together. Check the target document identity, content version, tolerance and
+rebuild facts, then verify the private file before staging it. A different request releases
+the previous revision before building its candidate.
+
+Apply and history misses evaluate their target document in the same graph order as a cold
+rebuild. A successful feature can reuse its accepted result under its
 existing named archive key. A datum, sketch, parameter or body has a key covering its own
 evaluated payload, input identities and keys, kernel identity and tolerance. A parameter binds
 its current name to its verified value. Spelling alone cannot invalidate geometry or a solved
@@ -21,8 +27,9 @@ ordinary builder. The live session reads and writes no sidecar.
 A reused feature preserves its elementary names and bindings. A rebuilt feature uses the same
 naming and refusal rules as a cold feature. Each distinct live result has one kernel handle,
 even when several bodies or revisions refer to it. A temporary boolean tool can be released
-after the result has been named. Discard releases candidate-only shapes. Commit releases shapes
-that have left the accepted revision and retains shared shapes. Closing releases the remainder.
+after the result has been named. Discard releases candidate-only shapes. Commit transfers
+shared shapes to the new accepted revision. The outgoing revision owns only its exclusive
+shapes until released. Closing releases both slots.
 
 ## Display and publication
 

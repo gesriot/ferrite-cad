@@ -24,8 +24,17 @@ pub struct LiveEvaluator<K: GeometryKernel, R> {
     kernel: K,
     read_step: R,
     params: TessellationParams,
-    accepted: BodyMeshes,
-    candidate: Option<BodyMeshes>,
+    accepted: Option<Revision>,
+    candidate: Option<Revision>,
+    // Uses the same second model slot as a trial. Never keep a third evaluation.
+    previous: Option<(Revision, LoadedScene)>,
+}
+
+#[derive(Debug)]
+struct Revision {
+    meshes: BodyMeshes,
+    version: DocumentVersion,
+    tolerance: ferritecad_types::Tolerance,
 }
 
 #[allow(
@@ -74,7 +83,8 @@ where
             read_step,
             params,
             model: LiveModel::default(),
-            accepted: BodyMeshes::default(),
+            accepted: None,
+            previous: None,
             candidate: None,
         };
         let scene = owner.prepare_snapshot(current, context)?;
@@ -146,6 +156,7 @@ where
         }
         ticket.check_form_version(expected)?;
         context.check_cancelled()?;
+        self.forget_previous();
         let mut meshes = None;
         let mut scene = None;
         let mut curve_edits = Vec::new();
@@ -161,7 +172,7 @@ where
                     &mut self.read_step,
                     &self.params,
                     scoped,
-                    &self.accepted,
+                    &self.accepted.as_ref().expect("open revision").meshes,
                     Some(baseline),
                 )?;
                 meshes = Some(picture.1);
@@ -188,7 +199,12 @@ where
         });
         let mut step = step.inspect_err(|_| self.discard())?;
         let scene = scene.expect("prepared candidate scene");
-        self.stage(step.snapshot(), &scene, meshes.expect("prepared meshes"))?;
+        self.stage(
+            step.snapshot(),
+            &scene,
+            meshes.expect("prepared meshes"),
+            context,
+        )?;
         step.curve_edits = curve_edits;
         step.scene = Some(Box::new(scene));
         Ok(step)
@@ -199,7 +215,26 @@ where
         target: &crate::Snapshot,
         context: &OperationContext,
     ) -> Result<LoadedScene> {
+        context.check_cancelled()?;
         let document = Document::open_read_only(target.path())?;
+        if let Some((revision, scene)) = &self.previous
+            && revision.version == target.version()
+            && revision.tolerance == context.tolerance()
+            && scene.rebuild_facts.as_ref() == target.rebuild_facts()
+        {
+            // Validate the private file too. A missing or replaced history
+            // file must never be published with a remembered picture.
+            if document.meta().document_id != revision.version.document_id
+                || document.content_version()? != revision.version.content
+            {
+                return Err(CadError::input("the history document changed"));
+            }
+            context.check_cancelled()?;
+            let (revision, scene) = self.previous.take().expect("matched revision");
+            self.candidate = Some(revision);
+            return Ok(scene);
+        }
+        self.forget_previous();
         let (mut scene, meshes) = evaluate(
             &document,
             &mut self.model,
@@ -207,14 +242,17 @@ where
             &mut self.read_step,
             &self.params,
             context,
-            &self.accepted,
+            self.accepted
+                .as_ref()
+                .map(|r| &r.meshes)
+                .unwrap_or(&BodyMeshes::default()),
             None,
         )?;
         if let (Some(saved), Some(current)) = (target.rebuild_facts(), scene.rebuild_facts.as_mut())
         {
             current.compare_cuts(saved);
         }
-        self.stage(target, &scene, meshes)?;
+        self.stage(target, &scene, meshes, context)?;
         Ok(scene)
     }
 
@@ -223,6 +261,7 @@ where
         target: &crate::Snapshot,
         scene: &LoadedScene,
         meshes: BodyMeshes,
+        context: &OperationContext,
     ) -> Result<()> {
         let facts = scene
             .rebuild_facts
@@ -231,7 +270,11 @@ where
         target
             .remember_rebuild(facts)
             .inspect_err(|_| self.discard())?;
-        self.candidate = Some(meshes);
+        self.candidate = Some(Revision {
+            version: target.version(),
+            meshes,
+            tolerance: context.tolerance(),
+        });
         Ok(())
     }
 }
@@ -264,11 +307,35 @@ impl<K: GeometryKernel, R> LiveEvaluator<K, R> {
     }
 
     pub fn accept(&mut self) {
-        self.accepted = self.candidate.take().expect("prepared meshes");
+        self.accepted = Some(self.candidate.take().expect("prepared meshes"));
         self.model.accept(&mut self.kernel);
     }
 
+    /// The window already owns the outgoing scene. Keep it together with
+    /// its evaluation until the next request selects or replaces that slot.
+    pub fn accept_with_history(&mut self, outgoing: LoadedScene) {
+        let next = self.candidate.take().expect("prepared revision");
+        let old = self.accepted.replace(next).expect("open revision");
+        self.model.exchange();
+        if outgoing
+            .edit_source
+            .as_ref()
+            .is_some_and(|s| s.version == old.version)
+        {
+            self.previous = Some((old, outgoing));
+        } else {
+            self.model.discard(&mut self.kernel);
+        }
+    }
+
+    fn forget_previous(&mut self) {
+        if self.previous.take().is_some() {
+            self.model.discard(&mut self.kernel);
+        }
+    }
+
     pub fn discard(&mut self) {
+        self.previous = None;
         self.candidate = None;
         self.model.discard(&mut self.kernel);
     }
