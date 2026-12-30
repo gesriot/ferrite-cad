@@ -334,6 +334,7 @@ pub(super) fn run(case: &str, dir: &Path, f: &mut WindowFrame, log: &mut Measure
             log.cycles(f, 2000, |f, _| {
                 let lease = f.window.sessions.export_source().expect("accepted source");
                 let intent = exports::StlIntent {
+                    print: None,
                     document: lease.path().into(),
                     alias: file.clone(),
                     bodies: vec![body],

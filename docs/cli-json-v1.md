@@ -271,6 +271,12 @@ A rejected read has these facts under `error.step_read`, with no published
 IDs. Reader findings describe the import. Export omissions describe a later
 export from a separate snapshot.
 
+## Export 3MF
+
+`export-3mf` returns `destination`, `unit` (`millimeter`), `meshes` (unique
+definitions), `instances` (placed solids), `triangles` (including repeats)
+and `bytes`. A failed mesh check exits 2 and publishes nothing.
+
 ## Export STL
 
 The result has `destination`, `body_id`, nullable `body_name`, `length_unit`

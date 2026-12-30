@@ -14,6 +14,7 @@ mod command_reference;
 mod edit;
 mod edit_input;
 mod export;
+mod export_3mf;
 mod export_drawing;
 mod export_dxf;
 mod export_fbx;
@@ -129,6 +130,9 @@ enum Command {
     ClearCache(DocumentArgs),
     /// Rebuild a document and write one of its solids as binary STL.
     ExportStl(ExportStlArgs),
+    /// Export selected bodies and STEP components as one printable model in millimetres.
+    #[command(name = "export-3mf")]
+    Export3mf(export_3mf::Args),
     /// Rebuild a document and write the whole model as FBX 7.4 ASCII.
     ///
     /// Every definition and every placement, with the assembly hierarchy and
@@ -414,6 +418,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 (json::ExportedStl::from(exported), exit)
             }),
         )),
+        Command::Export3mf(args) => export_3mf::run(args),
         Command::ExportStl(args) => export::export_stl(args),
         Command::ExportFbx(args) if args.json => Ok(json::emit_with_exit(
             json::Operation::ExportFbx,
