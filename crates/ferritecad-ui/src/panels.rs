@@ -979,7 +979,9 @@ pub fn new_document_form(ui: &mut egui::Ui, form: Option<&mut NewDocumentForm>) 
                     ("Height", &mut form.height),
                 ] {
                     ui.label(label);
-                    ui.add(egui::TextEdit::singleline(value).desired_width(80.0));
+                    ui.add(crate::number(
+                        egui::TextEdit::singleline(value).desired_width(80.0),
+                    ));
                     ui.label(LENGTH_UNIT);
                     ui.end_row();
                 }

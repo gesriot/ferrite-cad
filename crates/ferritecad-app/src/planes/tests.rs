@@ -169,7 +169,7 @@ fn inclined_pocket_updates_and_uses_the_plate_before_the_cut() -> Result<()> {
     let support = apply(&mut w, &mut ui);
     start_new(&mut w, &mut ui);
     w.input.frame(([24., -2., 8.], [36., 10., 20.]))?;
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     ui.press(&mut w, "Circle", false);
     let y = 4. * sign;
@@ -187,7 +187,7 @@ fn inclined_pocket_updates_and_uses_the_plate_before_the_cut() -> Result<()> {
     enter(&mut w, profile, ModelEdit::Extrude);
     ui.press(&mut w, "Cut", true);
     ui.type_value(&mut w, "10", "8");
-    ui.press(&mut w, "Reversed", true);
+    ui.press(&mut w, "Flip direction", true);
     ui.press(&mut w, "Apply", true);
     let cut = w.creates.sketch.sweeps.take_request().expect("cut");
     parity(&mut w, cut);

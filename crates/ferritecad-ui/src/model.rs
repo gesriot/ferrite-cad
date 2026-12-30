@@ -409,7 +409,10 @@ pub fn model_panel<C: Copy>(
                         }
                         let response = ui
                             .selectable_label(navigation.selected == Some(row.key), row.label())
-                            .on_hover_text(row.note);
+                            .on_hover_ui(|ui| {
+                                ui.label(row.label());
+                                ui.weak(row.note);
+                            });
                         if response.hovered() {
                             navigation.hovered = Some(row.key);
                         }

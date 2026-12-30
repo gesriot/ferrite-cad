@@ -275,7 +275,7 @@ fn preview_reports_a_calculation_only_after_one_is_scheduled() {
     let shown = |w: &Window| {
         let input = height(w, 20.);
         let mut out = egui::Context::default().run_ui(Default::default(), |ui| {
-            w.sessions.preview_feedback().draw(ui, &input);
+            w.sessions.preview_feedback().draw(ui, &input, false);
         });
         out.textures_delta.clear();
         text(&out)

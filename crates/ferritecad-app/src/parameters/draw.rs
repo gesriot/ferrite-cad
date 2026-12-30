@@ -172,7 +172,9 @@ impl Draft {
                         ui.label(format!("({unit})"));
                     }
                 });
-                ui.text_edit_singleline(&mut self.text);
+                ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
+                    &mut self.text,
+                )));
                 if ui
                     .add_enabled(
                         self.text != crate::quantity::parameter_text(&saved.expression, unit),
@@ -224,7 +226,7 @@ impl Draft {
                                 saved.dimension,
                             ));
                         }
-                        ui.text_edit_singleline(text);
+                        ui.add(ferritecad_ui::number(egui::TextEdit::singleline(text)));
                         if ui
                             .add_enabled(
                                 *text != crate::quantity::parameter_text(&saved.expression, unit),
@@ -268,7 +270,9 @@ impl Draft {
                 ui.label(format!("({unit})"));
             }
         });
-        ui.text_edit_singleline(&mut self.add_text);
+        ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
+            &mut self.add_text,
+        )));
         if ui.button("Add parameter").clicked() {
             submitted = Some((
                 Field::Add,

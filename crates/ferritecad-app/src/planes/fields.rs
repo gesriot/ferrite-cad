@@ -221,7 +221,12 @@ impl Form {
                     } else {
                         format!("Offset ({})", self.units.length_unit().symbol())
                     });
-                    if ui.text_edit_singleline(&mut self.number).changed() {
+                    if ui
+                        .add(ferritecad_ui::number(egui::TextEdit::singleline(
+                            &mut self.number,
+                        )))
+                        .changed()
+                    {
                         self.problem = None;
                     }
                 });

@@ -327,6 +327,7 @@ fn half_flange_in_the_window_matches_the_cli_and_drag_moves_the_other_hole() {
         }
     }
     if solver {
+        w.creates.sketch.viewport.snapping.grid = crate::sketch::grid::Snap::Off;
         dragging::press(&mut w, point(8., 0.));
         let target = dragging::movement(&mut w, point(10., 3.));
         dragging::frame(&mut w);

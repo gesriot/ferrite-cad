@@ -61,6 +61,11 @@ impl Editor {
             }
         };
         self.snapping.pixels_per_point = Some(scale);
+        let step = self.snapping.step(camera);
+        if self.snapping.automatic != Some(step) {
+            self.snapping.automatic = Some(step);
+            ctx.request_repaint();
+        }
         let at = |p: [f64; 2]| {
             let (x, y) = region.window((p[0] as f32, p[1] as f32));
             egui::pos2(x, y) / scale

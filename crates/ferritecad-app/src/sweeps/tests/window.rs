@@ -239,7 +239,7 @@ fn native_symmetric_and_reversed_widgets_store_both_intents() {
     let mut ui = Ui::new(&mut w);
     choose(&mut ui, &mut w, "Blind", "Symmetric");
     ui.type_value(&mut w, "10", "6.25");
-    ui.press(&mut w, "Reversed", true);
+    ui.press(&mut w, "Flip direction", true);
     let asked = request(&mut w, &mut ui);
     let id = feature_id(&asked);
     assert!(apply(&mut w, asked));
@@ -971,7 +971,7 @@ fn clear_forms_13_enter_or_a_model_click_releases_distance_before_the_view_key()
         enter(&mut w, sketch, ModelEdit::Extrude);
         let mut ui = Ui::new(&mut w);
         ui.press(&mut w, "Cut", true);
-        ui.press(&mut w, "Reversed", true);
+        ui.press(&mut w, "Flip direction", true);
         ui.type_value(&mut w, "10", "4");
         let active = ui.settle(&mut w);
         assert!(ui.ctx.text_edit_focused());

@@ -19,6 +19,7 @@ struct Lesson {
     files: tempfile::TempDir,
     clicks: usize,
     keys: usize,
+    expect_refusal: bool,
     save: bool,
     export: bool,
 }
@@ -68,6 +69,7 @@ impl Lesson {
             files: tempfile::tempdir().expect("destinations"),
             clicks: 0,
             keys: 0,
+            expect_refusal: false,
             save: false,
             export: false,
         })
@@ -164,7 +166,11 @@ impl Lesson {
             _ => {}
         }
         if let Some(request) = w.creates.sketch.take_model_request() {
-            self.frame.publish(request.expected, request.changes);
+            if std::mem::take(&mut self.expect_refusal) {
+                assert!(!sketch_mode::tests::window::apply(w, request));
+            } else {
+                self.frame.publish(request.expected, request.changes);
+            }
         }
     }
 
@@ -324,20 +330,6 @@ impl Lesson {
                 );
                 self.click(rect);
             }
-            "Click" if step.contains("**Grid**") => {
-                let grid = self.rect("Grid");
-                let off = self
-                    .visible()
-                    .into_iter()
-                    .find(|(t, r)| {
-                        *t == label()
-                            && r.right() < grid.left()
-                            && (r.center().y - grid.center().y).abs() < 4.
-                    })
-                    .expect("Grid choice")
-                    .1;
-                self.click(off);
-            }
             "Click" => self.click(self.rect(label())),
             "Select" => {
                 geometry::before(
@@ -363,7 +355,13 @@ impl Lesson {
             }
             "Set" => {
                 let field = self.rect(label());
-                let old = self.rect(value());
+                let old = self
+                    .visible()
+                    .into_iter()
+                    .filter(|(t, r)| *t == value() && r.left() > field.left())
+                    .min_by_key(|(_, r)| (field.center().y - r.center().y).abs() as u32)
+                    .expect("old value on the labelled row")
+                    .1;
                 assert!(
                     (field.center().y - old.center().y).abs() < 32.,
                     "value for {}",
@@ -371,7 +369,6 @@ impl Lesson {
                 );
                 let new = step.split('`').nth(3).expect("replacement number");
                 self.click(old);
-                self.key(Key::A, Modifiers::COMMAND);
                 self.send(vec![Event::Text(new.into())]);
                 self.keys += new.chars().count();
                 self.settle();
@@ -404,11 +401,7 @@ impl Lesson {
                 } else {
                     [point.x, point.y, 0.]
                 };
-                let text = if self.frame.window.creates.sketch.shapes.active() {
-                    format!("X {x} mm   Y {y} mm")
-                } else {
-                    format!("{:.6}, {:.6} mm", point.x, point.y)
-                };
+                let text = format!("{:.6}, {:.6} mm", point.x, point.y);
                 self.pick(world);
                 self.settle();
                 self.rect(&text);
@@ -446,6 +439,43 @@ impl Lesson {
         }
     }
 
+    fn inspect(&mut self, name: &str) {
+        if std::env::var_os("FCAD_CAPTURE_DIRECTIONS").is_some() {
+            self.capture(name);
+            self.settle();
+        }
+    }
+
+    fn check_hole_caption(&mut self) {
+        let caption = self
+            .visible()
+            .iter()
+            .find(|(t, r)| t.starts_with("Clearance for M5") && r.left() < 230.)
+            .expect("hole row")
+            .0
+            .to_owned();
+        let complete = |lesson: &Self| {
+            lesson.output.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == caption
+                && s.clip_rect.contains_rect(t.visual_bounding_rect()))
+            })
+        };
+        let at = self.rect(&caption).center();
+        self.send(vec![Event::PointerMoved(at)]);
+        for _ in 0..45 {
+            self.send(vec![]);
+        }
+        assert!(complete(self), "hover must reveal the full name");
+        self.inspect("hole-caption");
+        self.send(vec![Event::PointerGone]);
+        crate::workspace::restore_widths(&self.frame.ctx, [340., 300.]);
+        for _ in 0..20 {
+            self.send(vec![]);
+        }
+        assert!(complete(self), "wide panel must fit the whole name");
+        self.inspect("wide-tree");
+    }
+
     fn play(&mut self, name: &str) {
         let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/first-parts");
         let page = fs::read_to_string(docs.join(format!("{name}.md"))).expect("lesson");
@@ -461,9 +491,26 @@ impl Lesson {
                 eprintln!("{line}");
                 self.step(name, step);
                 self.settle();
+                if step.starts_with("Choose **Line**") {
+                    self.inspect("grid-and-guides");
+                } else if step.starts_with("Set **X (mm)**") {
+                    self.inspect("box-position");
+                } else if step.starts_with("Set **Width (mm)**") && name == "shaft" {
+                    self.rect("-6");
+                    self.rect("-2");
+                    self.inspect("centred-box");
+                }
             } else if line.starts_with("![") {
                 self.send(vec![Event::PointerGone]);
                 self.settle();
+                if line.contains("bracket-rib.png") {
+                    assert!(
+                        !self
+                            .visible()
+                            .iter()
+                            .any(|(s, _)| s.starts_with("Open ends"))
+                    );
+                }
                 self.capture(
                     line.split_once("../images/")
                         .expect("image")
@@ -490,6 +537,7 @@ fn box_and_lid() {
 fn ribbed_bracket() {
     if let Some(mut l) = Lesson::new() {
         l.play("bracket");
+        l.check_hole_caption();
     }
 }
 
@@ -498,4 +546,94 @@ fn threaded_shaft() {
     if let Some(mut l) = Lesson::new() {
         l.play("shaft");
     }
+}
+
+fn on_plate(command: &str) -> Option<Lesson> {
+    let mut l = Lesson::new()?;
+    l.settle();
+    for step in [
+        "Click **Plate**",
+        "Pick **top face**",
+        "Choose **New sketch…**",
+        "Choose **Point**",
+        "Place at `30, 20`",
+        "Choose **Finish**",
+        command,
+    ] {
+        l.step("plate", step);
+        l.settle();
+    }
+    Some(l)
+}
+
+#[test]
+fn a_boss_grows_out_of_the_picked_face() {
+    let Some(mut l) = on_plate("Choose **Boss…**") else {
+        return;
+    };
+    l.rect("Out of part");
+    l.inspect("boss-outward");
+    l.click(l.rect("Flip direction"));
+    l.settle();
+    l.rect("Into part");
+    l.expect_refusal = true;
+    l.click(l.rect("Apply"));
+    l.settle();
+    assert!(!l.expect_refusal);
+    l.rect("The boss cannot join the part on this side. Flip direction or check its position.");
+    l.click(l.rect("Flip direction"));
+    l.settle();
+    l.click(l.rect("Apply"));
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.boss.active());
+}
+
+#[test]
+fn drilling_away_from_a_face_offers_a_single_click_back_into_the_part() {
+    let Some(mut l) = on_plate("Choose **Hole…**") else {
+        return;
+    };
+    let shaft = |lesson: &Lesson| {
+        lesson
+            .output
+            .shapes
+            .iter()
+            .find_map(|s| {
+                if let egui::Shape::LineSegment {
+                    points: [a, b],
+                    stroke,
+                } = &s.shape
+                    && stroke.width == 2.5
+                    && (a.distance(*b) - 48.).abs() < 0.1
+                {
+                    Some(*b - *a)
+                } else {
+                    None
+                }
+            })
+            .expect("visible direction arrow for a through hole")
+    };
+    l.rect("Into part");
+    let into = shaft(&l);
+    l.click(l.rect("Flip direction"));
+    l.settle();
+    assert!(into.dot(shaft(&l)) < 0.);
+    l.expect_refusal = true;
+    l.click(l.rect("Apply"));
+    l.settle();
+    assert!(!l.expect_refusal);
+    l.rect("No material on this side. Flip direction to drill into the part.");
+    l.inspect("hole-outward");
+    l.click(l.rect("Flip direction"));
+    l.settle();
+    l.rect("Into part");
+    assert!(
+        !l.visible()
+            .iter()
+            .any(|(s, _)| s.starts_with("No material"))
+    );
+    l.inspect("hole-inward");
+    l.click(l.rect("Apply"));
+    l.settle();
+    assert!(!l.frame.window.creates.sketch.holes.active());
 }

@@ -6,7 +6,9 @@ impl Number {
     fn draw(&mut self, ui: &mut egui::Ui, label: &str, unit: &str) {
         ui.horizontal(|ui| {
             ui.label(format!("{label}{unit}"));
-            ui.text_edit_singleline(&mut self.text);
+            ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
+                &mut self.text,
+            )));
         });
     }
 }
@@ -131,7 +133,9 @@ impl Form {
             ui.horizontal(|ui| {
                 for (label, field) in ["x", "y", "z"].into_iter().zip(&mut self.origin) {
                     ui.label(label);
-                    ui.add(egui::TextEdit::singleline(field).desired_width(65.));
+                    ui.add(ferritecad_ui::number(
+                        egui::TextEdit::singleline(field).desired_width(65.),
+                    ));
                 }
             });
         }

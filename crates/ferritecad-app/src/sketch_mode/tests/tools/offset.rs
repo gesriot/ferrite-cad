@@ -70,7 +70,7 @@ fn native_offset_preview_matches_the_click_cold_cli_and_wall_volume() {
     ] {
         let root = tempfile::tempdir().expect("wall");
         let (mut w, mut ui) = new_sketch(&root);
-        ui.press(&mut w, "Off", false);
+        ui.press(&mut w, "Auto", false);
         ui.press(&mut w, "1 mm", false);
         w.input.frame(([-40.; 3], [40.; 3])).expect("frame");
         ui.press(&mut w, "Rectangle", false);
@@ -179,7 +179,7 @@ fn native_offset_rejects_radius_collapse_and_escape_drops_the_chain() {
     }
     let root = tempfile::tempdir().expect("circle");
     let (mut w, mut ui) = new_sketch(&root);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     ui.press(&mut w, "Circle", false);
     let center = point(0., 0.);

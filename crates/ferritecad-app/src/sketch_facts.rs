@@ -75,6 +75,34 @@ impl Source {
         })
     }
 
+    /// Only a sketch on the face itself has a known material side.
+    pub(crate) fn face_body(&self, sketch: ObjectId) -> Option<ObjectId> {
+        let payload = |id| self.objects.iter().find(|o| o.id == id).map(|o| &o.payload);
+        let ObjectPayload::Sketch(drawing) = payload(sketch)? else {
+            return None;
+        };
+        let ObjectPayload::DatumPlane(ferritecad_document::DatumPlane::Face {
+            result,
+            offset_mm,
+            ..
+        }) = payload(drawing.plane)?
+        else {
+            return None;
+        };
+        if offset_mm.value() != 0. {
+            return None;
+        }
+        self.body_of(*result)
+    }
+
+    pub(crate) fn open_path(&self, sketch: ObjectId) -> bool {
+        self.objects.iter().any(|o| match &o.payload {
+            ObjectPayload::Rib(rib) => rib.sketch == sketch,
+            ObjectPayload::Sweep(sweep) => sweep.path == sketch,
+            _ => false,
+        })
+    }
+
     pub(crate) fn sketch_start(&self, id: ObjectId) -> Option<SketchStart> {
         if self.refusal.is_some() {
             return None;

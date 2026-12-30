@@ -123,7 +123,9 @@ impl Fields {
             ui.horizontal_wrapped(|ui| {
                 for (name, text) in [(a, x), (b, y)] {
                     ui.label(name);
-                    ui.add(egui::TextEdit::singleline(text).desired_width(65.));
+                    ui.add(ferritecad_ui::number(
+                        egui::TextEdit::singleline(text).desired_width(65.),
+                    ));
                 }
             });
         };

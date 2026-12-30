@@ -150,7 +150,9 @@ impl Form {
             ui.horizontal(|ui| {
                 ui.label(format!("{label} ({})", self.unit));
                 changed |= ui
-                    .add(egui::TextEdit::singleline(value).desired_width(68.))
+                    .add(ferritecad_ui::number(
+                        egui::TextEdit::singleline(value).desired_width(68.),
+                    ))
                     .changed();
             });
         };

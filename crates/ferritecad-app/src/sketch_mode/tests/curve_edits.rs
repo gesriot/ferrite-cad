@@ -57,7 +57,7 @@ pub(crate) fn plate(path: &Path) -> (Window, EditRequest, Vec<EditChange>) {
     w.input
         .frame(([-15., -10., -1.], [50., 30., 1.]))
         .expect("frame the plate and its destinations");
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "0.1 mm", false);
     assert_eq!(
         w.creates.sketch.viewport.snapping.guides,
@@ -170,7 +170,7 @@ pub(crate) fn request(
         })
         .filter(|p| p.x == from || p.y == from)
         .collect();
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "0.1 mm", false);
     for point in points {
         let target = Point2 {
@@ -311,11 +311,7 @@ pub(crate) fn move_coordinate(ctx: &egui::Context, forms: &mut Forms, from: &str
     let from: f64 = from.trim().parse().expect("fixture coordinate");
     let to: f64 = to.trim().parse().expect("fixture coordinate");
     let mut input = input(forms);
-    if forms.viewport.snapping.grid != crate::sketch::grid::Snap::Tenth {
-        let label = forms.viewport.snapping.grid.label();
-        crate::sketch::tests::press_with(ctx, forms, label);
-        crate::sketch::tests::press_with(ctx, forms, "0.1 mm");
-    }
+    set_grid_with(ctx, forms, "0.1 mm");
     assert_eq!(
         forms.viewport.snapping.guides,
         crate::sketch::guide::Mode::Off
@@ -432,7 +428,7 @@ pub(crate) fn polygon(path: &Path, points: &[[f64; 2]]) -> (Window, EditRequest,
             [hi[0] as f32, hi[1] as f32, 1.],
         ))
         .expect("frame");
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "0.1 mm", false);
     assert_eq!(
         w.creates.sketch.viewport.snapping.guides,
@@ -620,6 +616,10 @@ pub(crate) fn detached_polygon(
 }
 
 fn set_grid_with(ctx: &egui::Context, forms: &mut Forms, label: &str) {
+    // The first frame restores the last choice in this window.
+    if !forms.viewport.snapping.initialized {
+        crate::sketch::tests::frame(ctx, forms, vec![]);
+    }
     let current = forms.viewport.snapping.grid.label();
     if current != label {
         crate::sketch::tests::press_with(ctx, forms, current);

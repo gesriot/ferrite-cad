@@ -87,6 +87,13 @@ fn sweep_rail_and_seal_send_the_cli_inputs_and_undo_once() -> Result<()> {
         assert_eq!(bytes(&req.changes), bytes(&expected));
         cli(&path, &dir.path().join("peer.fcad"), &expected)?;
         assert!(apply(&mut w, req));
+        enter(&mut w, id(20), ModelEdit::Sketch);
+        assert!(
+            !text(&ui.settle(&mut w))
+                .iter()
+                .any(|t| t.starts_with("Open ends"))
+        );
+        ui.press(&mut w, "Cancel", true);
         w.step(true);
         assert_eq!(before, version(&w));
     }

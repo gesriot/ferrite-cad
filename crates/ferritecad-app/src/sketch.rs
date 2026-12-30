@@ -214,6 +214,10 @@ impl Editor {
             self.keep_solids.draw(ui, path, source);
         }
     }
+    pub(crate) fn directional(&self) -> bool {
+        self.holes.active() || self.boss.active() || self.sweeps.extruding()
+    }
+
     pub(crate) fn operation_open(&self) -> bool {
         self.active() && !self.viewport.active() && !self.parameters.active()
     }
@@ -261,6 +265,13 @@ impl Editor {
                 self.cancel_handle();
             }
             ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        }
+        self.preview.directional = self.directional();
+        let mut outcome = outcome;
+        if self.preview.directional
+            && let Some(message) = crate::operation::direction_refusal(outcome.text)
+        {
+            outcome.text = message;
         }
         self.preview.dragging = self.handles.dragging();
         self.preview.translating = self.handles.translating();
@@ -333,6 +344,7 @@ pub(crate) struct Preview {
     pub(crate) whole: bool,
     pub(crate) off: bool,
     initial_status: Option<String>,
+    directional: bool,
     pub(crate) dragging: bool,
     translating: bool,
     pub(crate) feedback: crate::sessions::preview::Feedback,
@@ -412,7 +424,7 @@ impl Preview {
             if self.translating {
                 ui.label("Release to rebuild.");
             } else {
-                self.feedback.draw(ui, &input);
+                self.feedback.draw(ui, &input, self.directional);
             }
             self.input = Some(input);
         }
@@ -697,7 +709,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    pub(super) fn frame(
+    pub(crate) fn frame(
         ctx: &egui::Context,
         e: &mut Editor,
         events: Vec<egui::Event>,

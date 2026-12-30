@@ -303,6 +303,7 @@ impl Editor {
                 units: draft.units,
                 ..Default::default()
             },
+            repair: repairs::Cache::new(source.open_path(draft.sketch)),
             links: projections::Links::new(source, &draft),
             draft: Some(draft),
             source: path.to_path_buf(),
@@ -652,17 +653,40 @@ impl Editor {
                 draft.pending = None;
                 draft.clear_message();
             }
+            use crate::sketch::grid::Snap;
+            if !self.snapping.initialized {
+                if self.snapping.grid == Snap::Auto {
+                    self.snapping.grid = Snap::preference(ui.ctx());
+                }
+                self.snapping.initialized = true;
+            }
+            let unit = draft.units.length_unit();
             ui.horizontal(|ui| {
-                egui::ComboBox::from_label("Grid")
+                ui.label("Grid");
+                egui::ComboBox::from_id_salt("grid")
                     .width(75.)
-                    .selected_text(self.snapping.grid.name(draft.units.length_unit()))
+                    .selected_text(self.snapping.grid.name(unit))
                     .show_ui(ui, |ui| {
-                        for (value, _) in crate::sketch::grid::Snap::CHOICES {
-                            let label = value.name(draft.units.length_unit());
-                            ui.selectable_value(&mut self.snapping.grid, value, label);
+                        for value in
+                            std::iter::once(Snap::Auto).chain(Snap::CHOICES.map(|(v, _)| v))
+                        {
+                            if ui
+                                .selectable_value(&mut self.snapping.grid, value, value.name(unit))
+                                .clicked()
+                            {
+                                value.remember(ui.ctx());
+                            }
                         }
                     });
-                egui::ComboBox::from_label("Guides")
+                if self.snapping.grid == Snap::Auto
+                    && let Some(step) = self.snapping.automatic
+                {
+                    ui.small(format!("Step {step} {unit}"));
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Guides");
+                egui::ComboBox::from_id_salt("guides")
                     .width(100.)
                     .selected_text(self.snapping.guides.label())
                     .show_ui(ui, |ui| {

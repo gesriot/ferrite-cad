@@ -58,11 +58,11 @@ impl Fields {
                     [85., 18.],
                     egui::Label::new(format!("{label} ({})", draft.units.length_unit())),
                 );
-                let input = ui.add(
+                let input = ui.add(ferritecad_ui::number(
                     egui::TextEdit::singleline(&mut self.text[i])
                         .desired_width(80.)
                         .interactive(ui.is_enabled()),
-                );
+                ));
                 if focus && i == 0 && ui.is_enabled() {
                     input.request_focus();
                 }

@@ -139,6 +139,7 @@ fn fixed_end_stays_and_free_end_slides_on_its_horizontal_through_finish() {
     }
     let (side, a, b, rules) = horizontal();
     let (f, mut w, mut ui) = fixture(vec![side], rules, Drawn::Native);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     reset();
     press(&mut w, point(-10., 0.));
     movement(&mut w, point(-14., 5.));
@@ -195,6 +196,7 @@ fn a_dragged_rectangle_keeps_its_corners_and_one_history_step_through_finish() {
         });
     }
     let (f, mut w, mut ui) = fixture(sides, constraints, Drawn::Native);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     let before = d(&w).state.clone();
     reset();
     press(&mut w, point(-10., -6.));
@@ -257,6 +259,7 @@ fn an_unconstrained_handle_moves_alone_and_does_not_snap_to_itself() {
     let end = SketchPointRef::new(side.id, S::End);
     let other = SketchPointRef::new(separate.id, S::Start);
     let (_f, mut w, _ui) = fixture(vec![side, separate], vec![], Drawn::Mock);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     reset();
     press(&mut w, point(10., 0.));
     let first = movement(&mut w, point(16., 4.));
@@ -389,6 +392,7 @@ fn open_waits_for_the_viewport_sketch_handle() {
 #[test]
 fn quit_waits_for_the_viewport_sketch_handle() {
     let (_root, mut w, _ui) = new_line_for_transition();
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     press(&mut w, point(10., 0.));
     assert!(!quit(&mut w));
     let moved = movement(&mut w, point(14., 3.));
@@ -469,7 +473,7 @@ fn a_line_uses_the_grid_then_its_latest_vertex_and_an_exact_object_snap() {
         Drawn::Mock,
     );
     ui.press(&mut w, "Line", false);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "5 mm", false);
     ui.press(&mut w, "Off", true);
     ui.press(&mut w, "Orthogonal", false);
@@ -520,6 +524,7 @@ fn consecutive_drags_released_between_frames_keep_both_steps_in_order() {
     let a = SketchPointRef::new(side.id, S::Start);
     let b = SketchPointRef::new(side.id, S::End);
     let (_f, mut w, _ui) = fixture(vec![side], vec![], Drawn::Mock);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     press(&mut w, point(-10., 0.));
     let target_a = movement(&mut w, point(-15., 3.));
     event(&mut w, E::PointerReleased(PointerButton::Primary));
@@ -612,6 +617,7 @@ fn a_coincident_corner_follows_pointer_steps_shorter_than_the_snap_aperture() {
         b: corner,
     }];
     let (_f, mut w, _ui) = fixture(vec![first, last], rules, Drawn::Native);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     press(&mut w, point(-10., -6.));
     let (x, y) = w.input.pointer_position().expect("pressed pointer");
     // Each step passes the click slop but stays inside the partner's snap aperture.
@@ -821,6 +827,7 @@ fn constrained_spline_drag_and_insertion_keep_the_same_internal_handle() {
     }
     rules[1] = Rule::Horizontal { a, b };
     let (_f, mut w, mut ui) = fixture(vec![spline], rules, Drawn::Native);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     press(&mut w, points[1].at);
     let actual = movement(&mut w, point(3., 4.));
     frame(&mut w);
@@ -856,6 +863,7 @@ fn free_spline_drag_refuses_a_collapsed_span_and_undo_restores_the_same_ids() {
     });
     let handle = SketchPointRef::new(stroke.id, S::SplinePoint(points[1].id));
     let (_f, mut w, mut ui) = fixture(vec![stroke], vec![], Drawn::Mock);
+    w.creates.sketch.viewport.snapping.grid = Snap::Off;
     press(&mut w, points[1].at);
     movement(&mut w, points[0].at);
     release(&mut w);

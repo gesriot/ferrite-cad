@@ -28,7 +28,7 @@ that plane takes its offset from a formula. Choose such a plane from the list.
    Use positive Y if X points along model X and negative Y otherwise, so
    the circle sits over the plate. Choose **Finish**.
 4. Select the circle sketch and choose **Extrude…**, **Cut**, **Blind** and
-   **Reversed**. Set the depth to 8 mm and choose **Apply**.
+   **Flip direction**. Set the depth to 8 mm and choose **Apply**.
 5. Select the inclined plane in Model and choose **Edit plane…**. Change
    the angle to 15°. With **Preview** on, check the new orientation and
    the pocket. **Apply** commits one step. **Undo** restores the angle,
@@ -54,7 +54,7 @@ datum or planar face. Its normal points towards the contact side at zero.
 Choose a base whose normal is not parallel to the shaft axis. Enter an
 angle or formula. Check **N** in the preview and use 180° for the opposite
 side. **Apply**, sketch the slot around the origin at mid-span and cut
-with **Reversed**. The sketch follows the radius. A cone also tilts the
+with **Flip direction**. The sketch follows the radius. A cone also tilts the
 plane to follow the taper.
 
 When an edit seals a previously exposed cut, look for ⚠ in Model and

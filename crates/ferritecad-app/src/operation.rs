@@ -138,3 +138,45 @@ pub(crate) fn message(
         outcome.draw(ui, "");
     }
 }
+
+/// The support normal points out of a face. Holes use the opposite
+/// convention to bosses and extrusions in the document.
+pub(crate) fn direction(ui: &mut Ui, reversed: &mut bool, on_face: bool, drill: bool) -> bool {
+    ui.horizontal_wrapped(|ui| {
+        let flip = ui.button("Flip direction").clicked();
+        if flip {
+            *reversed = !*reversed;
+        }
+        let inward = *reversed != drill;
+        ui.label(match (on_face, inward) {
+            (true, true) => "Into part",
+            (true, false) => "Out of part",
+            (false, true) => "Against normal",
+            (false, false) => "Along normal",
+        });
+        flip
+    })
+    .inner
+}
+
+/// Keep the engine's full explanation in Identifiers. Only an editor with
+/// a direction button can offer this recovery.
+pub(crate) fn direction_refusal(text: &str) -> Option<&'static str> {
+    if text.contains("a drill point produced no hole face") {
+        Some("No material on this side. Flip direction to drill into the part.")
+    } else if text.contains("the cut removes no material")
+        || text.contains("nothing ahead of the sketch plane")
+        || text.contains("nothing next ahead of the sketch plane")
+    {
+        Some("No material on this side. Flip direction or check the cut depth.")
+    } else if text.contains("needs a supporting face under its centre")
+        || text.contains("needs a supporting face under each post")
+        || text.contains("a boss is detached")
+        || text.contains("lost its outer wall")
+        || text.contains("no room above the root")
+    {
+        Some("The boss cannot join the part on this side. Flip direction or check its position.")
+    } else {
+        None
+    }
+}

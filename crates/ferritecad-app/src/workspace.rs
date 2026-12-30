@@ -235,7 +235,13 @@ pub(crate) fn compose_view(
             .path_entry
             .as_deref()
             .is_some_and(crate::dialogs::Entry::active);
-    let activity = view.activity;
+    let mut activity = view.activity;
+    // The form already shows the actionable refusal and clears it on a flip.
+    if view.sections.sketch.directional()
+        && crate::operation::direction_refusal(activity.document_line).is_some()
+    {
+        activity.document_line = "";
+    }
     let start = view.start_page();
     let window = ui.available_width();
     let mut pressed = None;

@@ -83,7 +83,7 @@ pub(super) fn follow(input: &mut ViewportInput, loaded: &LoadedScene) {
 }
 
 fn selected(pick: commands::bar::Pick<'_>) -> Option<(Source, SectionPlane)> {
-    let commands::bar::Pick::Face(body, names, Some(frame)) = pick else {
+    let commands::bar::Pick::Face(body, names, Some(frame), _) = pick else {
         return None;
     };
     let name = names.first()?;
