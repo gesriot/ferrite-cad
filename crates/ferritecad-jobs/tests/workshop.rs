@@ -229,6 +229,15 @@ fn a3_section_and_fifty_readings_fit_the_print_budget() -> Result<()> {
     sheet.auto()?;
     let page = sheet.page();
     assert_eq!(page.size, Paper::A3.size());
+    let group = sheet
+        .plan
+        .dimensions
+        .iter()
+        .find(|d| d.kind == DimensionKind::Hole)
+        .expect("grouped hole callout");
+    let x = |t| sheet.picks[&(View::Top, t)].center.expect("bore centre")[0];
+    assert_eq!(group.targets.len(), 23);
+    assert!(group.targets.windows(2).all(|pair| x(pair[0]) < x(pair[1])));
     assert_eq!(page.dimensions.len(), 50);
     assert!(page.dimensions.iter().all(|d| !d.label.missing));
     assert!(!page.pdf(&ctx)?.is_empty());

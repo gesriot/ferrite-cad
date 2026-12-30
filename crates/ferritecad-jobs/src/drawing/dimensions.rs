@@ -826,13 +826,24 @@ impl Sheet {
                 next.dimensions.push(d);
             }
         }
+        // A group leader starts at a geometric extremum, independently of
+        // the identifiers assigned to identical bores during construction.
+        for group in &mut groups {
+            group.targets.sort_by(|l, r| {
+                let key = |target| self.picks[&(group.view, target)].center;
+                key(*l).partial_cmp(&key(*r)).expect("finite centres")
+            });
+        }
         next.dimensions.extend(groups);
         for d in next.dimensions.iter_mut().filter(|d| d.automatic) {
-            if let Some(old) =
-                self.plan.dimensions.iter().find(|old| {
-                    old.view == d.view && old.kind == d.kind && old.targets == d.targets
-                })
-            {
+            if let Some(old) = self.plan.dimensions.iter().find(|old| {
+                old.view == d.view
+                    && old.kind == d.kind
+                    && (old.targets == d.targets
+                        || (d.kind == Kind::Hole
+                            && old.targets.len() == d.targets.len()
+                            && old.targets.iter().all(|t| d.targets.contains(t))))
+            }) {
                 d.style = old.style.clone();
             }
         }
