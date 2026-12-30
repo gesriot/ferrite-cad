@@ -6,9 +6,8 @@ name: rust notices
 # whichever host generated it. ADR 0003 ended proactive upstream licence
 # monitoring; the committed evidence remains checksum-bound and auditable.
 on:
-  push:
-    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - Cargo.lock
       - Cargo.toml
@@ -41,6 +40,7 @@ jobs:
   # target is an argument, not a property of the machine, and that is the claim
   # being tested.
   digests:
+    if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
