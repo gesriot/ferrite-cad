@@ -76,6 +76,7 @@ pub(crate) enum Icon {
     Arc,
     CenterArc,
     Spline,
+    Text,
     Trim,
     Extend,
     Offset,
@@ -574,6 +575,12 @@ impl Icon {
                 } else {
                     mark(&[(3, 15), (10, 11), (17, 10)]);
                 }
+            }
+            Text => {
+                line(&[(3, 6), (3, 3), (17, 3), (17, 6)]);
+                line(&[(10, 3), (10, 15)]);
+                line(&[(7, 15), (13, 15)]);
+                mark(&[(2, 18), (18, 18)]);
             }
             Spline => {
                 line(&[

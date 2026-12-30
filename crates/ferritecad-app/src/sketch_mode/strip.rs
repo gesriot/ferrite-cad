@@ -31,6 +31,7 @@ const GROUPS: &[Group<Action>] = &[
             Pick(Tool::ThreePointArc),
             Pick(Tool::CenterArc),
             Pick(Tool::Spline),
+            Pick(Tool::Text),
             Pick(Tool::Slot),
             Pick(Tool::Polygon),
         ],
@@ -124,6 +125,10 @@ impl Action {
                     ),
                     Tool::Line => (Icon::Line, "Draw connected straight segments."),
                     Tool::Circle => (Icon::Circle, "Set a centre and a point on the circle."),
+                    Tool::Text => (
+                        Icon::Text,
+                        "Click the baseline anchor and type on the sketch.",
+                    ),
                     Tool::Point => (Icon::Point, "Place a sketch point."),
                     Tool::Rectangle => (Icon::Rectangle, "Draw a rectangle from opposite corners."),
                     Tool::Slot => (Icon::Slot, "Draw a slot with round ends."),
@@ -259,6 +264,7 @@ impl Action {
                         Tool::Project
                             | Tool::Slot
                             | Tool::Polygon
+                            | Tool::Text
                             | Tool::Spline
                             | Tool::Mirror
                             | Tool::Offset
@@ -450,7 +456,7 @@ mod tests {
     #[test]
     fn all_drawing_tools_and_rules_are_present_once() {
         let actions = GROUPS.iter().flat_map(|g| g.1).copied().collect::<Vec<_>>();
-        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 17);
+        assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 18);
         assert!(actions.contains(&Patterns));
         for button in Button::ALL {
             assert!(actions.contains(&Rule(button)));

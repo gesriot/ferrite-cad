@@ -119,6 +119,7 @@ pub(super) enum Tool {
     Line,
     Circle,
     Point,
+    Text,
     Rectangle,
     Slot,
     Polygon,
@@ -152,6 +153,7 @@ impl Tool {
             Self::Line => "Line",
             Self::Circle => "Circle",
             Self::Point => "Point",
+            Self::Text => "Text",
             Self::Rectangle => "Rectangle",
             Self::Slot => "Slot",
             Self::Polygon => "Polygon",
@@ -374,6 +376,7 @@ impl Draft {
         }
         match self.tool {
             Tool::Select
+            | Tool::Text
             | Tool::Project
             | Tool::Trim
             | Tool::Extend

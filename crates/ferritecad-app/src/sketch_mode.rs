@@ -13,6 +13,7 @@ mod geometry;
 mod inference;
 mod integration;
 mod issues;
+mod lettering;
 mod mirror;
 mod offset;
 mod paint;
@@ -50,6 +51,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
+    lettering: Option<lettering::Form>,
     links: projections::Links,
     draft: Option<Draft>,
     pub(crate) resume: Option<crate::step_import::Resume>,
@@ -311,6 +313,9 @@ impl Editor {
     }
 
     pub(crate) fn history(&mut self, undo: bool) {
+        if self.lettering.is_some() {
+            return;
+        }
         self.links.interrupt();
         self.offset_tool.reset();
         self.corners.first = None;
@@ -373,6 +378,9 @@ impl Editor {
         let Some(draft) = &mut self.draft else {
             return;
         };
+        if self.lettering.is_some() {
+            return;
+        }
         if draft.busy() {
             if click {
                 draft.keep_click(background::Click {
@@ -503,6 +511,7 @@ impl Editor {
                     && !self.inference.disabled;
             }
             match draft.tool {
+                Tool::Text => self.lettering = Some(lettering::Form::new(point, draft, None)),
                 Tool::Select => draft.select(self.hovered, shift),
                 Tool::Slot | Tool::Polygon => self.profiles.click(draft, point),
                 _ => self.inference.click(draft, point),
@@ -543,6 +552,10 @@ impl Editor {
         running: bool,
         outcome: crate::sessions::Outcome<&str>,
     ) {
+        if self.lettering.is_some() {
+            self.text_form(ui, strip, running, outcome);
+            return;
+        }
         let linked = self.projection_panel();
         let Some(draft) = &mut self.draft else {
             return;
@@ -667,6 +680,9 @@ impl Editor {
                 self.value_field = None;
                 self.profiles.panel(ui, draft);
                 draft.pending.is_some()
+            } else if draft.tool == Tool::Text {
+                ui.label("Click a baseline point, then type on the sketch.");
+                false
             } else if draft.tool == Tool::Spline {
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);

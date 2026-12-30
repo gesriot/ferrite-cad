@@ -58,6 +58,14 @@ pub(super) fn projected_curve(
 }
 
 pub(super) fn samples(state: &super::draft::State, curve: &SketchCurve) -> Vec<Point2> {
+    if let SketchGeometry::Text { at, text } = &curve.geometry {
+        return text
+            .strokes(curve.id, *at)
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .collect();
+    }
     if matches!(curve.geometry, SketchGeometry::Spline { .. }) {
         return curve
             .fit_spline(
@@ -156,10 +164,24 @@ pub(super) fn pick(
         .curves
         .iter()
         .map(|c| {
-            (
-                c.id,
-                curve_distance(&projected_curve(camera, plane, state, c), at),
-            )
+            let distance = if let SketchGeometry::Text { at: anchor, text } = &c.geometry {
+                text.strokes(c.id, *anchor)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|stroke| {
+                        curve_distance(
+                            &stroke
+                                .into_iter()
+                                .filter_map(|p| screen(camera, plane, p))
+                                .collect::<Vec<_>>(),
+                            at,
+                        )
+                    })
+                    .fold(f64::INFINITY, f64::min)
+            } else {
+                curve_distance(&projected_curve(camera, plane, state, c), at)
+            };
+            (c.id, distance)
         })
         .filter(|(_, d)| *d <= PICK_PIXELS)
         .min_by(|a, b| a.1.total_cmp(&b.1))

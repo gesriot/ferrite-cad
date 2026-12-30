@@ -35,7 +35,7 @@ pub(crate) fn handles(curve: &SketchCurve) -> Vec<(P, Point2)> {
             .map(|p| at(S::SplinePoint(p.id), p.at))
             .collect(),
         G::Line { start, end } => vec![at(S::Start, start), at(S::End, end)],
-        G::Point { at: p } => vec![at(S::At, p)],
+        G::Point { at: p } | G::Text { at: p, .. } => vec![at(S::At, p)],
         G::Circle { center, .. } => vec![at(S::Center, center)],
         G::Arc {
             center,
