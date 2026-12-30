@@ -20,6 +20,13 @@ in g/cm³, independent of the file length unit. On import, retain the material
 with the definition. Creating a Body from an occurrence copies the material
 and converts the density to kg/m³. A name alone cannot establish a density.
 
+Read the material from the file itself. Only a property called "material
+property" describes one, and its density needs a unit of mass and a unit of
+length. The reader in OCCT 8.0.2 takes any text of a product for the name and
+any measure for the density. A part with an author and a validation volume
+became 576 t of "Author", and steel in kg/m³ weighed a thousandth. An odd
+name or density leaves the part without a material and never stops the import.
+
 Use signed solid integrals of the displayed shape, including inner shells and
 disconnected solids. The centre is in document coordinates. Report the moments
 about axes parallel to X, Y and Z through that centre. For a group use the

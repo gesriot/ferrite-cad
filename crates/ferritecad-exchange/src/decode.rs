@@ -92,10 +92,12 @@ pub fn decode(bytes: &[u8], session: SessionId) -> Result<Import> {
         }
         let material = match reader.u8("material flag")? {
             0 => None,
-            1 => Some(ferritecad_types::Material::new(
-                &reader.text("material name")?,
-                reader.finite_f64("material density")?,
-            )?),
+            1 => {
+                // An odd name must not cost the person the whole file.
+                let name = reader.text("material name")?.replace(char::is_control, " ");
+                let density = reader.finite_f64("material density")?;
+                ferritecad_types::Material::new(&name, density).ok()
+            }
             _ => return Err(malformed("invalid material flag")),
         };
         definitions.push(Definition {

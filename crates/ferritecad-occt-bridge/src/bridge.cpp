@@ -13,6 +13,7 @@
 #include <StepShape_AdvancedFace.hxx>
 #include "step_identity.hpp"
 #include "step_document.hpp"
+#include "step_material.hpp"
 #include "step_writer.hpp"
 #include "face_plane.hpp"
 #include "next_boundary.hpp"
@@ -3015,7 +3016,7 @@ FcOcctStatus fc_occt_measure(FcOcctSession *session, uint64_t shape,
       out->dimensions[2] = c - z;
       GProp_GProps material, area;
       const auto patches = smooth_patches(body);
-      BRepGProp::VolumeProperties(patches, material, 1.e-12);
+      BRepGProp::VolumeProperties(patches, material);
       material.CentreOfMass().Coord(out->centre[0], out->centre[1], out->centre[2]);
       const auto inertia = material.MatrixOfInertia();
       for (int i = 0; i < 3; ++i) out->moments[i] = inertia.Value(i + 1, i + 1);
@@ -3401,7 +3402,8 @@ static FcOcctStatus read_step_document(
                               std::ios::in | std::ios::binary);
 
     STEPCAFControl_Reader reader;
-    reader.SetMatMode(true);
+    // Materials are read from the file below, in their own units.
+    reader.SetMatMode(false);
     reader.SetNameMode(Standard_True);
     reader.SetColorMode(Standard_True);
 
@@ -3713,6 +3715,7 @@ static FcOcctStatus read_step_document(
       }
     }
 
+    const auto materials = ferritecad::step_materials(model);
     put<uint32_t>(encoded, static_cast<uint32_t>(definitions.size()));
     for (std::size_t i = 0; i < definitions.size(); ++i) {
       imported_shapes.remember(definitions[i].id);
@@ -3721,18 +3724,13 @@ static FcOcctStatus read_step_document(
       put_text(encoded, label_name(definitions[i].label));
       put<uint32_t>(encoded, definitions[i].solids);
       put_text(encoded, keys[i]);
-      Handle(TDataStd_TreeNode) link;
-      Handle(TCollection_HAsciiString) name, description, densityName, densityType;
-      double density = 0;
-      const auto materials = XCAFDoc_DocumentTool::MaterialTool(doc->Main());
-      if (definitions[i].label.FindAttribute(XCAFDoc::MaterialRefGUID(), link) &&
-          link->HasFather() &&
-          materials->GetMaterial(link->Father()->Label(), name, description, density,
-                                 densityName, densityType) &&
-          !name.IsNull() && name->Length() && density > 0 && std::isfinite(density)) {
+      const auto material = materials.find(keys[i]);
+      if (material != materials.end() && !material->second.name.empty() &&
+          material->second.density_kg_m3 > 0. &&
+          std::isfinite(material->second.density_kg_m3)) {
         encoded.push_back(1);
-        put_text(encoded, name->ToCString());
-        put<double>(encoded, density * 1000.);
+        put_text(encoded, material->second.name);
+        put<double>(encoded, material->second.density_kg_m3);
       } else {
         encoded.push_back(0);
       }

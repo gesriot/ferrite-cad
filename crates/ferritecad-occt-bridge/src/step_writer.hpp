@@ -7,8 +7,6 @@
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <XCAFDoc_MaterialTool.hxx>
-#include <XCAFDoc.hxx>
-#include <TDataStd_TreeNode.hxx>
 #include <StepBasic_DerivedUnit.hxx>
 #include <StepBasic_DerivedUnitElement.hxx>
 #include <StepBasic_SiUnitAndLengthUnit.hxx>
