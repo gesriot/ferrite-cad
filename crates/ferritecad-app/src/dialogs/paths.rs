@@ -11,6 +11,7 @@ const OFFER: &str = "No file chosen. If no file chooser appeared, type a path in
 pub(crate) enum Task {
     Open,
     Step,
+    Outline,
     SaveAs(Option<sessions::Continuation>),
     Model(exports::ModelFormat),
     Stl(exports::StlIntent),
@@ -22,6 +23,7 @@ impl Task {
         match self {
             Self::Open => Action::Open,
             Self::Step => Action::Step,
+            Self::Outline => Action::Outline,
             Self::SaveAs(_) => Action::SaveAs,
             Self::Model(exports::ModelFormat::Fbx) => Action::ExportFbx,
             Self::Model(exports::ModelFormat::Step) => Action::ExportStep,
@@ -186,6 +188,7 @@ impl App {
         let action = task.action();
         let (kind, extension) = match action {
             Action::Step => ("STEP", "step"),
+            Action::Outline => ("DXF or SVG", "dxf"),
             Action::ExportFbx => ("FBX", exports::ModelFormat::Fbx.extension()),
             Action::ExportStep => ("STEP", exports::ModelFormat::Step.extension()),
             Action::ExportDxf => ("DXF", "dxf"),
@@ -217,7 +220,9 @@ impl App {
                 let mut panel = rfd::FileDialog::new()
                     .add_filter(
                         kind,
-                        if action == Action::Step {
+                        if action == Action::Outline {
+                            &["dxf", "svg"]
+                        } else if action == Action::Step {
                             &["step", "stp"]
                         } else {
                             std::slice::from_ref(&extension)
@@ -229,7 +234,7 @@ impl App {
                 }
                 let panel = panel.set_parent(window).set_title(action.title());
                 match action {
-                    Action::Open | Action::Step => panel.pick_file(),
+                    Action::Open | Action::Step | Action::Outline => panel.pick_file(),
                     _ => panel.save_file(),
                 }
             }),
@@ -245,6 +250,7 @@ impl App {
     fn start_file(&mut self, task: Task, path: PathBuf) -> bool {
         match task {
             Task::Open => self.open_chosen(path),
+            Task::Outline => return self.creates.sketch.viewport.read_outline(path),
             Task::Step => self.creates.sketch.step.chosen(path),
             Task::SaveAs(after) => {
                 return self.start_save(ferritecad_jobs::SaveTarget::As(path), after);

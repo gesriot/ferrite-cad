@@ -95,6 +95,7 @@ impl Editor {
             paint(geometry::projected(camera, plane, geometry), colour, width)
         };
         super::framing::axes(&painter, |p| geometry::screen(camera, plane, p).map(at));
+        self.outline.paint(&painter, camera, plane, at);
         let marks = draft.marks();
         let mut layout = layout::Layout::new(clip);
         let mut neighbours = std::collections::BTreeSet::new();

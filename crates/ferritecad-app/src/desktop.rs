@@ -8,6 +8,8 @@ use std::path::PathBuf;
 pub(crate) enum File {
     Document(PathBuf),
     Step(PathBuf),
+    Outline(PathBuf),
+    NewOutline(PathBuf),
 }
 
 impl File {
@@ -17,6 +19,8 @@ impl File {
             Some(Self::Document(path))
         } else if extension.eq_ignore_ascii_case("step") || extension.eq_ignore_ascii_case("stp") {
             Some(Self::Step(path))
+        } else if extension.eq_ignore_ascii_case("dxf") || extension.eq_ignore_ascii_case("svg") {
+            Some(Self::Outline(path))
         } else {
             None
         }
@@ -40,11 +44,43 @@ impl App {
         }
 
         // Import has an Apply/Cancel decision. Never replace a pending import.
-        if self.creates.sketch.step.active() {
+        if self.creates.sketch.step.active() || self.creates.sketch.viewport.importing_outline() {
             return;
         }
         match self.desktop.pop_front() {
             Some(File::Document(path)) => self.open_chosen(path),
+            Some(File::Outline(path)) if !self.sessions.has_session() && !self.creates.busy() => {
+                self.begin_new();
+                if self.creates.making_new() {
+                    self.create_new(crate::NewDocument::Empty);
+                    if self.creates.running() {
+                        self.desktop.push_front(File::NewOutline(path));
+                    }
+                }
+            }
+            Some(File::Outline(path) | File::NewOutline(path)) => {
+                let ready = self.sessions.takes_form_apply()
+                    && (self.creates.sketch.viewport.active()
+                        || (!self.creates.busy()
+                            && self.live.as_ref().is_some_and(|live| {
+                                let (Some(doc), Some(source)) =
+                                    (&live.scene.document, &live.scene.edit_source)
+                                else {
+                                    return false;
+                                };
+                                self.sessions
+                                    .export_source()
+                                    .is_some_and(|s| s.version() == source.version)
+                                    && self.creates.sketch.viewport.begin_base(
+                                        doc,
+                                        source,
+                                        crate::sketch_mode::BasePlane::Xy,
+                                    )
+                            })));
+                if !ready || !self.creates.sketch.viewport.read_outline(path) {
+                    self.sessions.status="Finish the current operation and drop the outline into an editable sketch.".into();
+                }
+            }
             Some(File::Step(path)) => {
                 let source = self
                     .live
@@ -101,6 +137,17 @@ mod tests {
         window.switch(first);
         assert_eq!(open(&mut window), Opening::Shown);
         assert_eq!(window.tabs.count(), 2);
+    }
+
+    #[test]
+    fn outline_drops_enter_the_sketch_editor() {
+        for name in ["seal.DxF", "logo.svg"] {
+            assert_eq!(
+                File::from_path(name.into()),
+                Some(File::Outline(name.into()))
+            );
+        }
+        assert_eq!(File::from_path("logo.svg.bak".into()), None);
     }
 
     #[test]

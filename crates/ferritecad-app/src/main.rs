@@ -3849,6 +3849,10 @@ impl ApplicationHandler<AppEvent> for App {
                         // Opening the form replaces nothing; the question about
                         // unsaved changes is asked when the document is made.
                         self.step_frame();
+                        if self.creates.sketch.viewport.take_outline_picker() {
+                            self.ask_file(dialogs::Task::Outline, std::path::Path::new(""), None);
+                            self.input.request_redraw();
+                        }
                         if chosen.new_document {
                             self.begin_new();
                         }
