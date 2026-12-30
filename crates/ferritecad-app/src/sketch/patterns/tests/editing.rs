@@ -50,6 +50,7 @@ fn native_spacing_formula_is_shown_and_survives_editing_count() -> Result<()> {
         },
         pattern(
             PatternTransform::Linear {
+                second: None,
                 direction: X,
                 reversed: false,
                 count: constant(5.),
@@ -85,6 +86,7 @@ fn native_reverse_only_keeps_the_direction_and_the_count_formula() -> Result<()>
     };
     let change = pattern(
         PatternTransform::Linear {
+            second: None,
             direction,
             reversed: false,
             count: formula.clone(),
@@ -345,5 +347,36 @@ fn saved_angle_formula_and_unchanged_axis_stay_out_of_the_count_request() -> Res
             3.
         )?]
     );
+    Ok(())
+}
+
+#[test]
+fn native_second_direction_can_be_added_and_removed_in_place() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let (mut w, mut ui) = saved(&root.path().join("grid.fcad"), &[row(4., 10.)?])?;
+    ui.press(&mut w, "Second direction", true);
+    let req = request(&mut w, &mut ui, "Apply");
+    assert!(matches!(
+        req.changes.as_slice(),
+        [EditChange::SetPatternSecond {
+            second: Some(_),
+            ..
+        }]
+    ));
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    cold(&current(&w), id(8), 24000. - 8. * 90. * PI)?;
+    enter(&mut w, id(8), ModelEdit::EditPattern);
+    assert!(text(&ui.settle(&mut w)).contains(&"Row spacing (mm)".into()));
+    ui.press(&mut w, "Second direction", true);
+    let req = request(&mut w, &mut ui, "Apply");
+    assert!(matches!(
+        req.changes.as_slice(),
+        [EditChange::SetPatternSecond { second: None, .. }]
+    ));
+    assert!(apply(&mut w, req));
+    cold(&current(&w), id(8), 24000. - 4. * 90. * PI)?;
     Ok(())
 }

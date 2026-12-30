@@ -226,6 +226,7 @@ fn count_and_spacing_follow_scalar_and_length_parameters() -> Result<()> {
             },
             pattern(
                 PatternTransform::Linear {
+                    second: None,
                     direction: PatternDirection::Vector {
                         x: 1.,
                         y: 0.,
@@ -483,7 +484,10 @@ fn source_kinds_order_duplicates_body_and_datum_are_checked_before_publication()
         ),
         (
             vec![id(5)],
-            format!("pattern source {} must be an Extrude or Revolve", id(5)),
+            format!(
+                "pattern source {} must be an Extrude, Revolve or Hole",
+                id(5)
+            ),
         ),
         (
             vec![id(3)],
@@ -617,6 +621,7 @@ fn ambiguous_pattern_edge_is_not_chosen_by_order() -> Result<()> {
         FeatureAddition::Pattern {
             source: PatternSource::Body,
             transform: PatternTransform::Linear {
+                second: None,
                 direction: PatternDirection::Edge { reference: edge },
                 reversed: false,
                 count: Expression::constant(2.)?,

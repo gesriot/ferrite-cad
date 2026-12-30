@@ -192,6 +192,34 @@ impl Editor {
                 paint(points, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
             }
         }
+        if let Ok(copies) = ferritecad_document::Sketch::pattern_geometry(
+            &draft.state.curves,
+            &draft.state.constraints,
+        ) {
+            for c in &copies.curves {
+                let rgb = if c.construction {
+                    SKETCH_CONSTRUCTION_COLOUR
+                } else {
+                    SKETCH_COLOUR
+                };
+                paint(
+                    if let Some(fit) = copies.splines.get(&c.id) {
+                        fit.polyline()
+                            .into_iter()
+                            .filter_map(|p| geometry::screen(camera, plane, p))
+                            .collect()
+                    } else {
+                        geometry::projected_curve(camera, plane, &draft.state, c)
+                    },
+                    colour(rgb),
+                    if c.construction {
+                        SKETCH_CONSTRUCTION_STROKE_PIXELS
+                    } else {
+                        SKETCH_STROKE_PIXELS
+                    },
+                );
+            }
+        }
         for curve in self.offset_tool.preview() {
             draw(curve, egui::Color32::from_rgb(48, 215, 139), 3. * scale);
         }
@@ -217,6 +245,12 @@ impl Editor {
             }
         }
         let project = |p| geometry::screen(camera, plane, p).map(at);
+        if draft.tool == super::Tool::Select
+            && self.gesture.is_none()
+            && let Some(mark) = self.repair.locate(&draft.state.curves)
+        {
+            super::repairs::paint(&painter, mark, draft.units, project);
+        }
         if let Some((anchor, heading)) = self.snapping.held {
             let [x, y] = crate::sketch::guide::unit(heading);
             let next = ferritecad_document::Point2 {

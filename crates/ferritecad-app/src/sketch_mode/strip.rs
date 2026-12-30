@@ -12,6 +12,7 @@ pub(super) enum Action {
     Undo,
     Redo,
     Icons,
+    Patterns,
     Look,
 }
 use Action::*;
@@ -42,6 +43,7 @@ const GROUPS: &[Group<Action>] = &[
             Pick(Tool::Fillet),
             Pick(Tool::Chamfer),
             Pick(Tool::Mirror),
+            Patterns,
             Delete,
             Convert,
             Undo,
@@ -173,6 +175,12 @@ impl Action {
                 "Restore the last sketch edit you undid.",
                 "Primary+Shift+Z",
             ),
+            Patterns => Command::new(
+                "Patterns",
+                Icon::Pattern,
+                "Repeat points and curves or create a bolt circle.",
+                "",
+            ),
             Icons => Command::new(
                 "Icons",
                 Icon::Icons,
@@ -237,6 +245,7 @@ pub(super) fn commands(
     ui: &mut egui::Ui,
     draft: &Draft,
     icons: bool,
+    patterns: bool,
     blocked: Option<&str>,
 ) -> Option<Action> {
     let solver = ferritecad_eval::solver_available();
@@ -249,8 +258,13 @@ pub(super) fn commands(
         GROUPS,
         |a| a.command(draft),
         |ui, a, tile| {
-            let reason = a.reason(draft, solver);
-            let selected = a == Pick(draft.tool) || (a == Icons && icons);
+            let reason = if patterns && matches!(a, Rule(_)) {
+                Some("Close Patterns before adding a constraint.".to_owned())
+            } else {
+                a.reason(draft, solver)
+            };
+            let selected =
+                a == Pick(draft.tool) || (a == Icons && icons) || (a == Patterns && patterns);
             let r =
                 a.command(draft)
                     .button(ui, tile, blocked.or(reason.as_deref()), selected, None);
@@ -317,6 +331,7 @@ mod tests {
     fn all_drawing_tools_and_rules_are_present_once() {
         let actions = GROUPS.iter().flat_map(|g| g.1).copied().collect::<Vec<_>>();
         assert_eq!(actions.iter().filter(|a| matches!(a, Pick(_))).count(), 17);
+        assert!(actions.contains(&Patterns));
         for button in Button::ALL {
             assert!(actions.contains(&Rule(button)));
         }

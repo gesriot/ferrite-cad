@@ -12,9 +12,11 @@ mod issues;
 mod mirror;
 mod offset;
 mod paint;
+mod patterns;
 mod point_line;
 mod prediction;
 mod projections;
+pub(crate) mod repairs;
 mod rules;
 mod strip;
 pub(crate) use geometry::{curve_distance, projected, screen, trace};
@@ -49,6 +51,8 @@ pub(crate) struct Editor {
     version: Option<DocumentVersion>,
     pending: Option<EditRequest>,
     look: bool,
+    repair: repairs::Cache,
+    zoom_repair: Option<ferritecad_eval::ProfileMark>,
     gesture: Option<drag::Gesture>,
     deferred: std::collections::VecDeque<drag::Input>,
     snapping: snapping::Snapping,
@@ -62,6 +66,7 @@ pub(crate) struct Editor {
     hide_icons: bool,
     labels: Vec<(StableEntityId, [[f64; 2]; 2])>,
     profiles: profiles::Fields,
+    patterns: patterns::Fields,
     rectangle_fields: Option<[String; 2]>,
     value_field: Option<(StableEntityId, f64, String)>,
     status: String,
@@ -279,6 +284,11 @@ impl Editor {
     }
 
     pub(crate) fn look(&mut self, input: &mut ferritecad_ui::ViewportInput) {
+        if let Some(mark) = self.zoom_repair.take()
+            && let Some(plane) = self.draft.as_ref().and_then(Draft::frame)
+        {
+            repairs::zoom(input, plane, mark);
+        }
         if !std::mem::take(&mut self.look) {
             return;
         }
@@ -467,11 +477,15 @@ impl Editor {
         let panel_enabled = paused.is_none();
         let previous_tool = draft.tool;
         use strip::Action;
-        let action = strip
-            .as_deref_mut()
-            .and_then(|row| strip::commands(row, draft, !self.hide_icons, paused));
+        let action = strip.as_deref_mut().and_then(|row| {
+            strip::commands(row, draft, !self.hide_icons, self.patterns.open, paused)
+        });
         match action {
             Some(Action::Pick(tool)) => draft.tool = tool,
+            Some(Action::Patterns) => {
+                draft.tool = Tool::Select;
+                self.patterns.open = !self.patterns.open;
+            }
             Some(Action::Icons) => {
                 self.hide_icons = !self.hide_icons;
                 self.labels.clear();
@@ -490,6 +504,9 @@ impl Editor {
                 );
             } else {
                 ui.label(format!("Plane: {}", draft.planes[draft.plane].name));
+            }
+            if draft.tool != Tool::Select {
+                self.patterns.open = false;
             }
             if draft.tool != previous_tool {
                 self.links.interrupt();
@@ -549,6 +566,10 @@ impl Editor {
                 self.value_field = None;
                 draft.spline_panel(ui, panel_enabled);
                 draft.pending.is_some()
+            } else if draft.tool == Tool::Select && self.patterns.open {
+                self.rectangle_fields = None;
+                self.value_field = None;
+                self.patterns.panel(ui, draft)
             } else if draft.tool == Tool::Mirror {
                 self.rectangle_fields = None;
                 self.value_field = None;
@@ -568,6 +589,12 @@ impl Editor {
                 self.rectangle_fields = None;
                 if let Some(prompt) = draft.prompt() {
                     ui.label(prompt);
+                }
+                if draft.tool == Tool::Select
+                    && let Some(mark) = self.repair.locate(&draft.state.curves)
+                    && repairs::link(ui, mark, draft.units)
+                {
+                    self.zoom_repair = Some(mark);
                 }
                 if let Some(Action::Rule(button)) = action
                     && let Ok(rule) = button.rule(

@@ -574,6 +574,7 @@ fn changing_an_earlier_drill_end_leaves_later_copy_meanings_unchanged() -> Resul
         add(12, extrusion(id(11), SolidOperation::Cut, 11.)?),
         pattern(
             PatternTransform::Linear {
+                second: None,
                 direction: PatternDirection::Vector {
                     x: 1.,
                     y: 0.,
@@ -728,5 +729,235 @@ fn two_source_cuts_apply_to_the_running_result() -> Result<()> {
     assert!(b.all_built(), "{:?}", b.report());
     let v = k.shape_stats(b.shape(id(8)).expect("two rows"))?.1;
     assert!((v - (24000. - 3. * 110. * PI)).abs() < 1e-6, "{v}");
+    Ok(())
+}
+
+fn drill_pattern(layout: PatternTransform) -> EditChange {
+    pattern(
+        layout,
+        PatternSource::Features {
+            features: vec![id(6)],
+        },
+    )
+}
+
+fn counterbore(doc: &mut Document, x: f64, y: f64) -> Result<()> {
+    let n = Expression::constant;
+    doc.write_changes(&[
+        EditChange::AddDatumPlane {
+            object: id(10),
+            name: None,
+            plane: DatumPlane::Offset {
+                from: id(1),
+                distance_mm: n(10.)?,
+            },
+        },
+        sketch(
+            5,
+            Sketch {
+                plane: id(10),
+                constraints: vec![],
+                curves: vec![SketchCurve {
+                    id: StableEntityId::new(),
+                    construction: false,
+                    projection: None,
+                    geometry: SketchGeometry::Point {
+                        at: Point2::new(x, y)?,
+                    },
+                }],
+            },
+        )?,
+        add(
+            6,
+            FeatureAddition::Hole {
+                sketch: id(5),
+                diameter: n(6.)?,
+                reversed: false,
+                extent: HoleExtent::ThroughAll,
+                head: HoleHead::Counterbore {
+                    diameter: n(10.)?,
+                    depth: n(4.)?,
+                },
+            },
+        ),
+    ])?;
+    Ok(())
+}
+
+#[test]
+fn six_counterbores_follow_stock_diameter_thickness_and_count() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let mut doc = Document::create(root.path().join("flange.fcad"))?;
+    base(&mut doc, circle(id(1), [0., 0.], 35.)?, 10.)?;
+    counterbore(&mut doc, 22., 0.)?;
+    doc.write_changes(&[drill_pattern(PatternTransform::Circular {
+        axis: PatternAxis::Axis {
+            origin: Point3::ORIGIN,
+            direction: Vec3::Z,
+        },
+        count: Expression::constant(6.)?,
+        angle: Expression::constant(TAU)?,
+        reversed: false,
+    })])?;
+    let mut k = OcctKernel::new()?;
+    for (radius, h, n) in [(35., 10., 6.), (39., 8., 8.), (39., 8., 2.)] {
+        if n != 6. {
+            doc.write_changes(&[
+                EditChange::SetCurveGeometry {
+                    sketch: id(4),
+                    curve: StableEntityId::from_bytes(id(400).to_bytes())?,
+                    geometry: SketchGeometry::Circle {
+                        center: Point2::new(0., 0.)?,
+                        radius,
+                    },
+                },
+                EditChange::constant(id(3), ExpressionSlot::ExtrudeDistance, h)?,
+                EditChange::constant(id(10), ExpressionSlot::DatumOffset, h)?,
+                EditChange::constant(id(8), ExpressionSlot::PatternCount, n)?,
+            ])?;
+        }
+        let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+        assert!(b.all_built(), "{:?}", b.report());
+        let v = k.shape_stats(b.shape(id(8)).expect("flange"))?.1;
+        let expected = PI * (radius * radius * h - n * (9. * h + 16. * 4.));
+        assert!((v - expected).abs() < expected * 1e-7, "{v} vs {expected}");
+        b.release_all(&mut k);
+    }
+    Ok(())
+}
+
+#[test]
+fn grid_preserves_each_row_on_a_rotated_plate_and_a_cache_miss() -> Result<()> {
+    use ferritecad_eval::rebuild_cached;
+    if !available() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let mut doc = Document::create(root.path().join("grid.fcad"))?;
+    base(&mut doc, rectangle(id(1), [0., 0.], [68., 40.])?, 10.)?;
+    counterbore(&mut doc, 8., 6.)?;
+    doc.write_changes(&[
+        EditChange::SetDatumPlane {
+            object: id(1),
+            plane: DatumPlane::Fixed {
+                placement: Transform::from_rotation(Vec3::X, PI / 2.)?,
+            },
+        },
+        drill_pattern(PatternTransform::Linear {
+            direction: PatternDirection::Vector {
+                x: 1.,
+                y: 0.,
+                z: 0.,
+            },
+            reversed: false,
+            spacing_mm: Expression::constant(16.)?,
+            count: Expression::constant(4.)?,
+            second: Some(Box::new(PatternRows {
+                direction: Vec3::Z,
+                reversed: false,
+                count: Expression::constant(3.)?,
+                spacing_mm: Expression::new("0.5 in", 12.7)?,
+            })),
+        }),
+    ])?;
+    let mut k = OcctKernel::new()?;
+    let mut cache = CacheStore::open(
+        root.path().join("cache.sqlite"),
+        doc.meta().document_id,
+        k.identity().id(),
+        k.identity().version(),
+    )?;
+    let mut initial = BTreeSet::new();
+    for (pass, columns) in [4., 3., 3.].into_iter().enumerate() {
+        if pass == 1 {
+            doc.write_changes(&[EditChange::constant(
+                id(8),
+                ExpressionSlot::PatternCount,
+                columns,
+            )?])?;
+        }
+        let (b, _) = rebuild_cached(&doc, &mut k, &mut cache, &OperationContext::default())?;
+        assert!(b.all_built(), "{:?}", b.report());
+        let v = k.shape_stats(b.shape(id(8)).expect("grid"))?.1;
+        let expected = 27200. - columns * 3. * 154. * PI;
+        assert!((v - expected).abs() < 1e-7, "{v} vs {expected}");
+        let names = b.topology().features[&id(8)]
+            .entities
+            .iter()
+            .filter(|(s, _)| s.kind() == Kind::Face)
+            .map(|(_, n)| *n)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(names.len(), 6 + columns as usize * 9);
+        if columns == 4. {
+            initial = names;
+        } else {
+            assert!(names.is_subset(&initial));
+        }
+        b.release_all(&mut k);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hundred_holes_and_a_mirrored_countersink() -> Result<()> {
+    if !available() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let mut k = OcctKernel::new()?;
+    for mirror in [false, true] {
+        let mut doc = Document::create(root.path().join(format!("{mirror}.fcad")))?;
+        base(&mut doc, rectangle(id(1), [-600., 0.], [600., 20.])?, 10.)?;
+        counterbore(&mut doc, -594., 10.)?;
+        let (layout, removed) = if mirror {
+            doc.write_changes(&[
+                EditChange::SetHoleHead {
+                    object: id(6),
+                    head: HoleHead::Countersink {
+                        diameter: Expression::constant(10.)?,
+                        angle: Expression::constant(PI / 2.)?,
+                    },
+                },
+                EditChange::AddDatumPlane {
+                    object: id(11),
+                    name: None,
+                    plane: DatumPlane::Fixed {
+                        placement: Transform::from_rotation(Vec3::Y, PI / 2.)?,
+                    },
+                },
+            ])?;
+            (
+                PatternTransform::Mirror {
+                    plane: PatternPlane::Datum { object: id(11) },
+                },
+                2. * (8. * 9. + 2. * 49. / 3.),
+            )
+        } else {
+            (
+                PatternTransform::Linear {
+                    direction: PatternDirection::Vector {
+                        x: 1.,
+                        y: 0.,
+                        z: 0.,
+                    },
+                    reversed: false,
+                    count: Expression::constant(100.)?,
+                    spacing_mm: Expression::constant(12.)?,
+                    second: None,
+                },
+                100. * 154.,
+            )
+        };
+        doc.write_changes(&[drill_pattern(layout)])?;
+        let b = rebuild_cold(&doc, &mut k, &OperationContext::default())?;
+        assert!(b.all_built(), "{:?}", b.report());
+        let v = k.shape_stats(b.shape(id(8)).expect("pattern"))?.1;
+        let expected = 240000. - PI * removed;
+        assert!((v - expected).abs() < expected * 1e-7, "{v} vs {expected}");
+        b.release_all(&mut k);
+    }
     Ok(())
 }

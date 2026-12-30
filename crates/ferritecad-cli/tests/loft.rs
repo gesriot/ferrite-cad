@@ -104,6 +104,7 @@ fn pattern(source: PatternSource) -> EditChange {
         feature: FeatureAddition::Pattern {
             source,
             transform: PatternTransform::Linear {
+                second: None,
                 direction: PatternDirection::Vector {
                     x: 1.,
                     y: 0.,
@@ -153,7 +154,7 @@ fn feature_pattern_refuses_loft_but_body_pattern_keeps_it() -> Result<()> {
         })],
         "input",
         &format!(
-            "invalid input: pattern source {} must be an Extrude or Revolve",
+            "invalid input: pattern source {} must be an Extrude, Revolve or Hole",
             id(7)
         ),
     );

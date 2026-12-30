@@ -50,8 +50,10 @@ impl HoleSection {
 }
 
 /// Meridian swept once and placed at each centre for a single Cut.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HoleRequest {
+    /// Apply only the non-seed placements of a prior drill.
+    pub pattern: Option<(ferritecad_types::ObjectId, crate::PatternLayout)>,
     /// Preceding solid set.
     pub target: crate::ShapeHandle,
     /// Evaluated sketch plane.
@@ -70,6 +72,12 @@ pub enum NamingInput {
     Hole {
         point: StableEntityId,
         section: HoleSection,
+    },
+    HoleInstance {
+        source: ferritecad_types::ObjectId,
+        point: StableEntityId,
+        section: HoleSection,
+        index: u16,
     },
     /// An original tool subshape used in one transformed copy.
     Instance {
