@@ -7950,9 +7950,14 @@ fn picture_marks_have_distinct_lightness_width_and_depth_without_changing_picks(
     let edge = s.edge_of(0, 0).expect("shared edge");
     let vertex = s.vertex_of(0, 0).expect("corner");
     let cover = s.pick_of(1).expect("cover");
-    let plain = r
+    // Inspection and picking use different vertex footprints. Compare each
+    // attachment with its own unstyled reference.
+    let pick_reference = r
         .render_for_picking(&p, &camera, &visibility)
-        .expect("plain");
+        .expect("plain pick");
+    let plain = r
+        .render(&p, &camera, Marked::Nothing, Hovered::Nothing, &visibility)
+        .expect("plain inspection");
     let mut background = None;
     for light in [false, true] {
         r.set_window_style(WindowStyle {
@@ -7960,6 +7965,9 @@ fn picture_marks_have_distinct_lightness_width_and_depth_without_changing_picks(
             pixels_per_point: 1.,
             unit: Unit::Inch,
         });
+        let pick = r
+            .render_for_picking(&p, &camera, &visibility)
+            .expect("styled pick");
         let mut frame = |mark, hover| {
             r.render(&p, &camera, mark, hover, &visibility)
                 .expect("picture")
@@ -7996,6 +8004,8 @@ fn picture_marks_have_distinct_lightness_width_and_depth_without_changing_picks(
             for x in 0..360 {
                 let rgb = |f: &Frame| f.colour_at(x, y).expect("inside");
                 let hit = plain.hit_at(x, y);
+                assert_eq!(pick_reference.hit_at(x, y), pick.hit_at(x, y));
+                assert_eq!(rgb(&pick), rgb(&base));
                 for f in [&base, &selected, &pointed, &line, &question, &corner] {
                     assert_eq!(f.hit_at(x, y), hit);
                 }

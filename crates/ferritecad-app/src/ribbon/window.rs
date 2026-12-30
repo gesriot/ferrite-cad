@@ -388,7 +388,8 @@ fn apply_view(c: Command, chosen: &mut Chosen) {
 
 fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
     use Icon::*;
-    let mut row = ui.available_rect_before_wrap();
+    let (mut row, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.), egui::Sense::hover());
     row.max.x -= 90.;
     strip(
         &mut ui.new_child(egui::UiBuilder::new().max_rect(row)),
