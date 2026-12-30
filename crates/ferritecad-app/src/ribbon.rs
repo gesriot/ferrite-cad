@@ -181,14 +181,17 @@ pub(crate) fn strip<T: Copy>(
         .collect();
     // Keep each group's captions together. Give spare room to the leftmost
     // groups first so that drawing tools keep their names as long as possible.
-    let mut spare = room - count as f32 * 21.;
+    // Allow adjacent 20-point icons to use their exact width before
+    // collapsing the groups into menus on a narrow window.
+    let icon_width = (room / count as f32).clamp(20., 21.);
+    let mut spare = room - count as f32 * icon_width;
     let compact = spare < 0.;
     let mut offset = 0;
     let captions: Vec<_> = groups
         .iter()
         .map(|g| {
             let next = offset + g.1.len();
-            let cost = widths[offset..next].iter().sum::<f32>() - 21. * g.1.len() as f32;
+            let cost = widths[offset..next].iter().sum::<f32>() - icon_width * g.1.len() as f32;
             offset = next;
             if cost <= spare {
                 spare -= cost;
@@ -223,7 +226,7 @@ pub(crate) fn strip<T: Copy>(
             } else {
                 for &item in *items {
                     let natural = widths.next().expect("one width per command");
-                    let width = if captions[i] { natural } else { 21. };
+                    let width = if captions[i] { natural } else { icon_width };
                     draw(ui, item, Tile::Strip(width + extra, captions[i]));
                 }
                 let end = ui.next_widget_position();

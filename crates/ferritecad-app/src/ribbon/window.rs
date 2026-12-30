@@ -856,7 +856,7 @@ mod tests {
         };
         let frame = |events| {
             let mut chosen = Chosen::default();
-            let out = ctx.run_ui(
+            let mut out = ctx.run_ui(
                 RawInput {
                     events,
                     ..Default::default()
@@ -873,6 +873,7 @@ mod tests {
                     }
                 },
             );
+            out.textures_delta.clear();
             (out, chosen.window.export_dxf)
         };
         keys::send(&ctx, 's');

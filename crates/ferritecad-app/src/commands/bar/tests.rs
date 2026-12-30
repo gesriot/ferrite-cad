@@ -835,9 +835,10 @@ fn selected_sketch_explains_missing_centres_before_another_click() {
             .open(&shown, &mut editor)
             .expect("chooser");
         let ctx = egui::Context::default();
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let mut out = ctx.run_ui(Default::default(), |ui| {
             Target::form(ui, &shown, &mut editor, false)
         });
+        out.textures_delta.clear();
         assert!(text(&out).iter().any(|s| s.contains(source.object_name(id)) && s.contains("non-construction point")));
     }
 }
