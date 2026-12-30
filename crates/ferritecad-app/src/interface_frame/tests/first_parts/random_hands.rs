@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Reproducible, interrupted window sessions. Keep all files inside the lesson.
 //! Run the ignored test for the longer sweep. FCAD_SEED and FCAD_SESSIONS
-//! select a range of 100-action sessions. For example, pass
+//! select a range of sessions, FCAD_ACTIONS their length (100). For example, pass
 //! `--ignored --nocapture --test-threads=1 random_hands::extended` to
 //! the viewer test binary with FCAD_SEED=20 FCAD_SESSIONS=10.
 //! FCAD_REPLAY accepts the JSON trace printed on failure, using the same
@@ -57,7 +57,7 @@ fn session(seed: u64, count: usize, replay: Option<Vec<Step>>, progress: &mpsc::
         "drawing" => assert!(w.creates.sketch.sheet.active && s.drawing.is_some()),
         _ => assert!(!d.lesson.frame.snapshot.is_empty()),
     }
-    let mut route = steps.split(';');
+    let mut route = steps.split(';').map(str::to_owned).collect();
     let mut rng = routes::Random(seed);
     let mut n = 0;
     let start = Instant::now();
@@ -277,11 +277,14 @@ fn extended() {
         );
         return;
     }
-    let count = std::env::var("FCAD_SESSIONS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(200);
-    for seed in start..start + count {
-        exercise(seed, 100, None)
+    let number = |name: &str, default: u64| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let actions = number("FCAD_ACTIONS", 100) as usize;
+    for seed in start..start + number("FCAD_SESSIONS", 200) {
+        exercise(seed, actions, None)
     }
 }

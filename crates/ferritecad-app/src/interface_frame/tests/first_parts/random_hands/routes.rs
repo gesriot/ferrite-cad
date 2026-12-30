@@ -2,6 +2,7 @@
 //! Play constructive runs interleaved with slips, then branch out from
 //! whatever is actually on screen. The actions are also the replay format.
 use super::*;
+use std::collections::VecDeque;
 
 const EMPTY: &[&str] = &[
     "k;XY;Auto;5 mm;l;:-35,-30;:35,-30;:35,-25;:-25,-25;:-25,30;:-35,30;:-35,-30;Escape;e;=60;Enter;@XY;k;l;:-20,10;:10,-20;Escape;Finish;!Rib…;=5;Positive;Apply",
@@ -13,6 +14,36 @@ const EMPTY: &[&str] = &[
 const PLATE: &[&str] = &[
     "@Extrude1;Enter;=20;Enter;7;a;#0,0,10;f;#60,0,10;#60,40,10;+Radius (mm):;=5;Enter;#30,20,20;w;=2;Enter;#30,1,20;k;g;:30,20;=62;Tab;=42;Enter;e;=3;Enter",
     "#30,20,10;w;=2;Enter;5v;a;#30,20,2;k;p;:10,10;:50,10;:50,30;:10,30;Finish;!Boss…;Enter;@Shell;Enter;=3;Whole part;Apply",
+];
+
+/// Keep a long session building after its first route. `$` stands for a small
+/// size and `%` for a coordinate. A step that finds nothing to act on is
+/// passed over, so a continuation does not need to know the part.
+const MORE: &[&str] = &[
+    "Escape;Escape;k;XY;c;:%,%;=$;Enter;e;=$;Enter",
+    "Escape;Escape;k;XY;c;:%,%;=$;Enter;e;=$;Cut;Enter",
+    "Escape;Escape;k;XY;g;:%,%;=$;Tab;=$;Enter;e;=$;Enter",
+    "Escape;Escape;k;XZ;g;:%,%;=$;Tab;=$;Enter;e;=$;Cut;Flip direction;Enter",
+    "Escape;Escape;k;XY;l;:%,%;:%,%;:%,%;Escape;Finish;@Sketch 1;Enter;x;Finish",
+    "Escape;Escape;k;YZ;c;:%,%;=$;Enter;r;Enter",
+    "Escape;Escape;7;a;pick;f;=1;Enter",
+    "Escape;Escape;7;a;pick;c;=0.5;Enter",
+    "Escape;Escape;7;a;pick;w;=1;Enter",
+    "Escape;Escape;7;a;pick;k;p;:%,%;Finish;h;Enter",
+    "Escape;Escape;!Box…;=$;Tab;=$;Tab;=$;Enter",
+    "Escape;Escape;!Cylinder…;=$;Tab;=$;Enter",
+    "Escape;Escape;!Sphere…;=$;Enter;undo;undo;redo;redo",
+    "Escape;Escape;@Extrude1;Enter;=$;Enter",
+    "Escape;Escape;@Extrude 1;Enter;=$;Enter",
+    "Escape;Escape;@Fillet 1;Enter;=$;Enter",
+    "Escape;Escape;@Sketch 1;Enter;!Select;enter-drag;Finish",
+    "Escape;Escape;@Sketch 2;Enter;c;:%,%;=$;Enter;Finish",
+    "Escape;Escape;@Extrude 1;!Pattern…;Add selected feature;=$;Enter",
+    "Escape;Escape;@Extrude 1;!Mirror…;Add selected feature;Enter",
+    "Escape;Escape;@Body 1;!Move…;=$;Enter",
+    "Escape;Escape;@Body 1;!Copy…;=$;Enter",
+    "Escape;Escape;@Extrude 2;Delete;Delete",
+    "Escape;Escape;undo;undo;undo;redo;redo;save;close;reopen",
 ];
 
 pub fn route(seed: u64) -> (&'static str, &'static str, &'static str) {
@@ -67,17 +98,11 @@ impl Random {
                 .item(&["delete-drag", "enter-drag", "escape-drag"])
                 .to_string();
         }
-        if roll < 21 && !sheet {
-            let r = w.input.region();
-            if !r.is_empty() {
-                let x = r.x() as usize
-                    + r.width() as usize / 4
-                    + self.number(r.width() as usize / 2 + 1);
-                let y = r.y() as usize
-                    + r.height() as usize / 4
-                    + self.number(r.height() as usize / 2 + 1);
-                return format!("pick {x} {y}");
-            }
+        if roll < 21
+            && !sheet
+            && let Some(op) = self.pick(d)
+        {
+            return op;
         }
         if roll < 36 {
             let buttons = invariants::widgets(l, true, roll < 24);
@@ -162,6 +187,15 @@ impl Random {
                 "Finish",
                 "!Select",
                 "!Fix",
+                "!Coincident",
+                "!Horizontal",
+                "!Vertical",
+                "!Parallel",
+                "!Perpendicular",
+                "!Equal",
+                "!Tangent",
+                "!Symmetric",
+                "!Distance",
                 "!Patterns",
                 "Cancel",
             ])
@@ -196,13 +230,51 @@ impl Random {
         }
     }
 
-    pub fn action(&mut self, d: &Driver, route: &mut std::str::Split<'_, char>) -> String {
-        if self.number(100) < 86
-            && let Some(op) = route.next()
-        {
-            return op.into();
+    fn more(&mut self) -> VecDeque<String> {
+        let steps = *self.item(MORE);
+        steps
+            .split(';')
+            .map(|step| {
+                step.chars()
+                    .map(|c| match c {
+                        '$' => (1 + self.number(24)).to_string(),
+                        '%' => (self.number(61) as i64 - 30).to_string(),
+                        c => c.to_string(),
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    pub fn action(&mut self, d: &Driver, route: &mut VecDeque<String>) -> String {
+        if self.number(100) < 86 {
+            if route.is_empty() {
+                *route = self.more();
+            }
+            // A bare pick lands wherever the model happens to be shown.
+            if let Some(op) = route.pop_front().filter(|op| op != "pick") {
+                return op;
+            }
+            if let Some(op) = self.pick(d) {
+                return op;
+            }
         }
         self.random_action(d)
+    }
+
+    fn pick(&mut self, d: &Driver) -> Option<String> {
+        let r = d.lesson.frame.window.input.region();
+        if r.is_empty() {
+            return None;
+        }
+        let mut at = |from: u32, size: u32| {
+            from as usize + size as usize / 4 + self.number(size as usize / 2 + 1)
+        };
+        Some(format!(
+            "pick {} {}",
+            at(r.x(), r.width()),
+            at(r.y(), r.height())
+        ))
     }
 
     pub fn rapid(&mut self) -> bool {
