@@ -485,10 +485,9 @@ impl Sheet {
                         };
                         a.linear(l, r, dir);
                         let (angle, distance) = s.relation(self.model.members.get(&other)?)?;
-                        if angle > 1e-8
-                            && !(s.center.is_some()
-                                && self.model.members.get(&other)?.center.is_some())
-                        {
+                        // An axis normal to the paper appears as a point.
+                        // Its true distance to a straight edge is well defined.
+                        if angle > 1e-8 && u.is_some() && v.is_some() {
                             return None;
                         }
                         distance
