@@ -33,7 +33,8 @@ pub use panels::{
     REDO_DOCUMENT, REPLACE_EXISTING, ReplaceChoice, RowVisibility, Rows, SAMPLE_PLATE, SAVE,
     SAVE_AS, SHORTCUT_PRIMARY, SHOW_ALL_KEY, Selected, SolvedSketch, TopologyName, UNDO_DOCUMENT,
     VIEWS, VertexName, activity_lines, create_panel, definitions_panel, export_panel,
-    new_document_form, replace_confirmation, selection_inspector, sketch_solves_panel,
+    new_document_form, replace_confirmation, selection_inspector, selection_with_row,
+    sketch_solves_panel,
 };
 
 mod checkpoint;

@@ -585,11 +585,22 @@ pub fn selection_inspector(ui: &mut egui::Ui, selected: Option<Selected<'_>>) {
         return;
     };
 
-    let rows = selected.rows();
+    selection_with_row(ui, selected, None);
+}
+
+/// Keep the owning history row and the picked topology under one disclosure.
+pub fn selection_with_row(ui: &mut egui::Ui, selected: Selected<'_>, row: Option<String>) {
+    let mut rows = selected.rows();
+    if let Some(id) = row
+        && !rows.iter().any(|(_, value)| *value == id)
+    {
+        rows.push(("Tree row", id));
+    }
     let private = |label: &str| {
         matches!(
             label,
             "Object"
+                | "Tree row"
                 | "Source"
                 | "Definition"
                 | "Feature"

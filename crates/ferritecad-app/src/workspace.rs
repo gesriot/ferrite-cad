@@ -776,7 +776,7 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
                 crate::references::selection(ui, source, name);
             }
         }
-        ferritecad_ui::selection_inspector(ui, Some(selection));
+        ferritecad_ui::selection_with_row(ui, selection, key.map(|k| k.0.to_string()));
     }
     if let Some(source) = scene.edit_source {
         if let Some(key) = key
@@ -797,15 +797,17 @@ fn model_details(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) 
             }
             crate::references::inputs(ui, source, key.0);
             crate::cuts::edit_note(ui, source, key.0);
-            ui.push_id(("row identifiers", key), |ui| {
-                ui.collapsing("Identifiers", |ui| {
-                    let id = key.0.to_string();
-                    if ui.button("Copy UUID").clicked() {
-                        ui.ctx().copy_text(id.clone());
-                    }
-                    ui.monospace(id);
+            if selected.is_none() {
+                ui.push_id(("row identifiers", key), |ui| {
+                    ui.collapsing("Identifiers", |ui| {
+                        let id = key.0.to_string();
+                        if ui.button("Copy UUID").clicked() {
+                            ui.ctx().copy_text(id.clone());
+                        }
+                        ui.monospace(id);
+                    });
                 });
-            });
+            }
             if !sketching && let Some((tab, nav)) = &sections.model {
                 ui.menu_button("Actions", |ui| {
                     if let Some(edit) = ferritecad_ui::model_commands(
