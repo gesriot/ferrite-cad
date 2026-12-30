@@ -3277,6 +3277,76 @@ FcOcctStatus fc_occt_face_plane(FcOcctSession *session, uint64_t shape,
   });
 }
 
+FcOcctStatus fc_occt_turn_section(FcOcctSession *session, uint64_t shape,
+                                  uint64_t face, double *out, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!out) return FC_OCCT_INVALID_INPUT;
+    int32_t kind;
+    double radius;
+    const auto status = fc_occt_face_surface(session, shape, face, &kind, &radius, error);
+    if (status != FC_OCCT_OK) return status;
+    const auto &sub = session->shapes.at(shape).sub_shapes[face];
+    const BRepAdaptor_Surface surface(TopoDS::Face(sub));
+    const double v = (surface.FirstVParameter() + surface.LastVParameter()) / 2.;
+    gp_Ax1 axis;
+    double angle = 0.;
+    if (kind == FC_OCCT_SURFACE_CYLINDER) {
+      axis = surface.Cylinder().Axis();
+    } else if (kind == FC_OCCT_SURFACE_CONE) {
+      const auto cone = surface.Cone();
+      axis = cone.Axis();
+      angle = cone.SemiAngle();
+      radius = cone.RefRadius() + v * std::sin(angle);
+      if (radius < 0.) {
+        radius = -radius;
+        angle = -angle;
+      }
+    } else {
+      write_error(error, "select a cylindrical or conical face for tangency");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    const auto centre = axis.Location().Translated(gp_Vec(axis.Direction()) * (v * std::cos(angle)));
+    centre.Coord(out[0], out[1], out[2]);
+    axis.Direction().Coord(out[3], out[4], out[5]);
+    out[6] = radius;
+    out[7] = angle;
+    return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_outer_faces(FcOcctSession *session, uint64_t shape,
+                                 const uint64_t *faces, size_t count,
+                                 FcOcctCancelFn cancel, void *context,
+                                 int32_t *out, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !faces || !count || !out) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    const auto &record = found->second;
+    TopTools_IndexedMapOfShape selected;
+    for (size_t i = 0; i < count; ++i) {
+      if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+      if (faces[i] >= record.sub_shapes.size() ||
+          record.sub_shapes[faces[i]].ShapeType() != TopAbs_FACE) return FC_OCCT_INVALID_INPUT;
+      selected.Add(record.sub_shapes[faces[i]]);
+    }
+    *out = 0;
+    for (TopExp_Explorer it(record.shape, TopAbs_SOLID); it.More(); it.Next()) {
+      if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+      const auto outer = BRepClass3d::OuterShell(TopoDS::Solid(it.Current()));
+      if (outer.IsNull()) return FC_OCCT_KERNEL;
+      for (TopExp_Explorer f(outer, TopAbs_FACE); f.More(); f.Next()) {
+        if (cancelled(cancel, context)) return FC_OCCT_CANCELLED;
+        if (selected.Contains(f.Current())) {
+          *out = 1;
+          return FC_OCCT_OK;
+        }
+      }
+    }
+    return FC_OCCT_OK;
+  });
+}
+
 FcOcctStatus fc_occt_surface_axis(FcOcctSession *session, uint64_t shape,
                                   uint64_t face, double *out_origin,
                                   double *out_direction,

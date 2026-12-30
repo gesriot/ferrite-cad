@@ -462,6 +462,8 @@ impl From<ferritecad_document::CurveEditReport> for CurveEdit {
 #[derive(Serialize)]
 pub struct Edited {
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    closed_cuts: Vec<ferritecad_types::ObjectId>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     remaining_parts: Vec<serde_json::Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     step_diagnostics: Vec<String>,
@@ -475,6 +477,7 @@ pub struct Edited {
 impl From<crate::edit::Completed> for Edited {
     fn from((edited, issues): crate::edit::Completed) -> Self {
         Self {
+            closed_cuts: edited.closed_cuts.into_iter().collect(),
             remaining_parts: import::remaining(issues.remaining),
             step_diagnostics: issues.readings,
             curve_edits: edited
@@ -651,6 +654,9 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
                 return None;
             };
             let definition = match datum {
+                D::Tangent { surface, base, angle } => serde_json::json!({
+                    "kind":"tangent", "surface":datum_input(surface), "base":datum_input(base), "angle":angle
+                }),
                 D::Angle { base, line, angle } => {
                     serde_json::json!({
                         "kind": "angle", "base": datum_input(base),

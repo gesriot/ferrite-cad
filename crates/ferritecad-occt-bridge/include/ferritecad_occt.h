@@ -495,6 +495,16 @@ FcOcctStatus fc_occt_face_plane(FcOcctSession *session, uint64_t shape,
                                 double *out_normal, double *out_area,
                                 FcOcctError *out_error) FC_OCCT_NOEXCEPT;
 
+/* Centre, axis, radius and signed semi-angle at mid-span. Eight doubles. */
+FcOcctStatus fc_occt_turn_section(FcOcctSession *session, uint64_t shape,
+                                  uint64_t face, double *out, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
+/* Whether any selected face lies on an exterior shell. */
+FcOcctStatus fc_occt_outer_faces(FcOcctSession *session, uint64_t shape,
+                                 const uint64_t *faces, size_t count,
+                                 FcOcctCancelFn cancel, void *context,
+                                 int32_t *out, FcOcctError *error) FC_OCCT_NOEXCEPT;
+
 /* Analytic axis of the exact named cylindrical or conical face; arrays have
  * length 3. Diagnostic only, like fc_occt_cylinder_axis: never searches for a
  * face or assigns a topology name. */

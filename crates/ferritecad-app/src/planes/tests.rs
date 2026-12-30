@@ -500,3 +500,124 @@ fn lost_edge_identifies_its_field_and_accepts_a_replacement() -> Result<()> {
     assert_eq!(apply(&mut w, &mut ui), id(21));
     Ok(())
 }
+
+#[path = "../../../ferritecad-fixtures/tests/support/shaft.rs"]
+mod shaft;
+
+#[test]
+fn tangent_preview_tracks_the_selected_side_and_edits_in_place() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("shaft.fcad");
+    shaft::shaft(
+        &path,
+        ferritecad_types::Transform::IDENTITY,
+        Unit::Millimeter,
+        15.,
+    )?
+    .close()?;
+    let mut w = open(&path, Drawn::Native);
+    let mut ui = Ui::new(&mut w);
+    let s = show(&w);
+    ui.press(&mut w, "Plane…", false);
+    ui.press(&mut w, "Tangent", true);
+    let wall = (0..s.face_count())
+        .filter_map(|i| s.face_of(0, i))
+        .find(|&f| {
+            let (a, b) = s.bounds_of_face(f).expect("bounds");
+            b[1] - a[1] > 39.
+        })
+        .expect("shaft");
+    send(&mut w, &s, Hovered::Face(wall));
+    w.creates.sketch.planes.row(id(1));
+    let frame = inspect(&mut w, &ui).expect("tangent frame");
+    assert!((frame.origin().z - 15.).abs() < 1e-7);
+    paint(&mut w, &ui, &s);
+    let plane = apply(&mut w, &mut ui);
+    enter(&mut w, plane, ModelEdit::EditPlane);
+    assert_eq!(inspect(&mut w, &ui).expect("restored"), frame);
+    ui.type_value(&mut w, "0", "180");
+    let other = inspect(&mut w, &ui).expect("opposite");
+    assert!((other.origin().z + 15.).abs() < 1e-7);
+    assert_eq!(apply(&mut w, &mut ui), plane);
+    Ok(())
+}
+
+#[test]
+fn tangent_alternative_fixed_plane_shows_closure_in_tree_and_cut_form() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("fixed.fcad");
+    let mut d = shaft::shaft(
+        &path,
+        ferritecad_types::Transform::IDENTITY,
+        Unit::Millimeter,
+        15.,
+    )?;
+    d.write_changes(&shaft::slot(Plane::Offset {
+        from: id(1),
+        distance_mm: Expression::constant(15.)?,
+    })?)?;
+    d.close()?;
+    let mut w = open(&path, Drawn::Native);
+    let request = EditRequest {
+        source: path.clone(),
+        destination: dir.path().join("changed.fcad"),
+        expected: crate::sketch_mode::tests::window::version(&w),
+        changes: shaft::resize(16.)?,
+    };
+    assert!(crate::sketch_mode::tests::window::apply_checking_scene(
+        &mut w,
+        request,
+        Ok(()),
+        |scene, cold| {
+            assert_eq!(scene.rebuild, cold.rebuild);
+            assert!(
+                scene
+                    .rebuild_facts
+                    .as_ref()
+                    .expect("facts")
+                    .closed_cuts
+                    .contains(&id(7))
+            );
+        }
+    ));
+    w.step(true);
+    assert!(
+        w.scene
+            .edit_source
+            .as_ref()
+            .expect("undo")
+            .closed_cuts
+            .is_empty()
+    );
+    w.step(false);
+    let source = w.scene.edit_source.as_ref().expect("redo");
+    let row = source
+        .model_tree
+        .rows
+        .iter()
+        .find(|row| row.id.0 == id(7))
+        .expect("cut");
+    assert!(row.name.starts_with("⚠ "));
+    assert!(
+        row.input_hint
+            .as_deref()
+            .expect("warning")
+            .contains("closed cavity")
+    );
+    let mut ui = Ui::new(&mut w);
+    enter(&mut w, id(7), ModelEdit::EditExtrude);
+    let lines = text(&ui.settle(&mut w));
+    assert!(
+        lines
+            .iter()
+            .any(|s| s.contains("Keyway") && s.contains("closed cavity")),
+        "{lines:?}"
+    );
+    Ok(())
+}

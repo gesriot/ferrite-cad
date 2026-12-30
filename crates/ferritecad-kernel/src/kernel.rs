@@ -190,6 +190,30 @@ pub trait GeometryKernel {
         ))
     }
 
+    /// Tangent at the requested azimuth from a reference plane normal.
+    fn tangent_plane(
+        &mut self,
+        face: SubShapeHandle,
+        reference: ferritecad_types::Vec3,
+        angle: f64,
+        context: &OperationContext,
+    ) -> Result<crate::SketchPlane> {
+        let _ = (face, reference, angle, context);
+        Err(ferritecad_types::CadError::unsupported(
+            "this kernel has no tangent planes",
+        ))
+    }
+
+    /// Whether any of these faces is on an outer shell, when known.
+    fn on_exterior(
+        &mut self,
+        faces: &[SubShapeHandle],
+        context: &OperationContext,
+    ) -> Result<Option<bool>> {
+        let _ = (faces, context);
+        Ok(None)
+    }
+
     /// Returns a point and outward normal common to all supplied planar faces.
     /// Refuses non-planar faces, different planes or opposing outward normals.
     fn support_plane(

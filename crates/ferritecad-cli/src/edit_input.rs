@@ -1623,6 +1623,11 @@ impl PlaneInput {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Plane {
+    Tangent {
+        surface: PlaneInput,
+        base: PlaneInput,
+        angle: Measure,
+    },
     Angle {
         base: PlaneInput,
         line: PlaneInput,
@@ -1657,6 +1662,15 @@ impl Plane {
     fn into_plane(self) -> Result<ferritecad_document::DatumPlane> {
         use ferritecad_document::DatumPlane as D;
         Ok(match self {
+            Self::Tangent {
+                surface,
+                base,
+                angle,
+            } => D::Tangent {
+                surface: surface.read()?,
+                base: base.read()?,
+                angle: angle.read(Dimension::Angle)?,
+            },
             Self::Angle { base, line, angle } => D::Angle {
                 base: base.read()?,
                 line: line.read()?,

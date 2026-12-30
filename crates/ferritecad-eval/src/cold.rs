@@ -101,6 +101,7 @@ use crate::solve::SketchSolveReport;
 /// extrusions of one drawing.
 #[derive(Debug, Default)]
 pub struct RebuildResult {
+    pub(crate) cut_exterior: BTreeMap<ObjectId, bool>,
     statuses: BTreeMap<ObjectId, RebuildStatus>,
     degraded_bodies: Vec<DegradedBody>,
     consumed: std::collections::BTreeSet<ObjectId>,
@@ -937,6 +938,42 @@ fn run<K: GeometryKernel + ?Sized>(
                         state.shapes.insert(*id, shape);
                         if let Source::Sidecar(cache) = &mut source {
                             store(kernel, cache, key, *id, state, events);
+                        }
+                    }
+                    if operation == ferritecad_document::SolidOperation::Cut
+                        && let Some(previous) = previous
+                    {
+                        if let Source::Live(Some(accepted), _) = &source
+                            && restored
+                            && let Some(open) = accepted.cut_exterior.get(id)
+                        {
+                            state.cut_exterior.insert(*id, *open);
+                            state.keys.insert(*id, key);
+                            return Ok(());
+                        }
+                        // Only the tool's faces decide whether this cut opens to the outside.
+                        // Exclude every surviving descendant of a target face, including splits.
+                        let names = &state.topology.features[id];
+                        let inherited = state.topology.features[&previous]
+                            .entities
+                            .values()
+                            .filter_map(|name| names.ancestry.get(name))
+                            .flatten()
+                            .copied()
+                            .collect::<std::collections::BTreeSet<_>>();
+                        let faces = names
+                            .entities
+                            .keys()
+                            .filter(|f| {
+                                f.kind() == ferritecad_kernel::SubShapeKind::Face
+                                    && !inherited.contains(f)
+                            })
+                            .copied()
+                            .collect::<Vec<_>>();
+                        if !faces.is_empty()
+                            && let Some(open) = kernel.on_exterior(&faces, &scoped)?
+                        {
+                            state.cut_exterior.insert(*id, open);
                         }
                     }
                     state.keys.insert(*id, key);

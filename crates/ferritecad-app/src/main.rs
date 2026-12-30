@@ -1482,6 +1482,9 @@ fn prepare_arrival<P>(
     Ok(PreparedLoad {
         edit_source: loaded.edit_source.map(|facts| {
             let mut source = crate::sketch_facts::Source::from(facts);
+            if let Some(rebuild) = loaded.rebuild_facts {
+                source.mark_closed_cuts(rebuild.closed_cuts);
+            }
             sketch_conflicts::attach(&mut source, &loaded.sketch_conflicts);
             source.sketch_reports = loaded
                 .sketch_solves
@@ -2090,6 +2093,7 @@ fn retarget_scene<P>(
         edit_source.profile_failures = std::mem::take(&mut old.profile_failures);
         edit_source.index = old.index.clone();
         edit_source.model_tree.labels = old.model_tree.labels.clone();
+        edit_source.mark_closed_cuts(std::mem::take(&mut old.closed_cuts));
     }
     scene.edit_source = Some(edit_source);
 }

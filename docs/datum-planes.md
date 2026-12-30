@@ -47,6 +47,22 @@ Click the visible outline or caption away from the solid to select it.
 The translucent fill leaves model picks available. These guides belong
 to the tab and do not affect the part bounds, measurements or exports.
 
+## Keep a keyway open when a shaft changes
+
+Choose **Plane… → Tangent**. Pick the round side of the shaft and then a
+datum or planar face. Its normal points towards the contact side at zero.
+Choose a base whose normal is not parallel to the shaft axis. Enter an
+angle or formula. Check **N** in the preview and use 180° for the opposite
+side. **Apply**, sketch the slot around the origin at mid-span and cut
+with **Reversed**. The sketch follows the radius. A cone also tilts the
+plane to follow the taper.
+
+When an edit seals a previously exposed cut, look for ⚠ in Model and
+open the cut form to check its support and depth. The edit still succeeds.
+The warning follows undo and redo in the session. Reopening a file sets
+a fresh baseline. CLI `edit --json` lists the affected feature IDs in
+`closed_cuts` when an edit closes a cut.
+
 ## Define a plane
 
 | Definition | What you supply in an edit | Where the sketch lies |
@@ -54,6 +70,7 @@ to the tab and do not affect the part bounds, measurements or exports.
 | `fixed` | `placement` | The frame stored in the document. |
 | `offset` | Base datum `from` and signed length `distance` | Translate along the base normal, keeping the axes. |
 | `face` | Supporting feature `result`, named `face` and signed length `offset` | Follow the outward normal of the selected planar face. Zero lies on the face. |
+| `tangent` | Cylindrical or conical `surface`, `base` datum or planar face and signed `angle` | Touch the turned face at the chosen azimuth. |
 | `angle` | `base` plane or face, straight `line` in it and signed `angle` | Rotate about the line from its first end towards its second. |
 | `points` | Three ordered `points` | Start at the first point, aim X at the second and put the third on the positive Y side. |
 | `midplane` | `first` and `second` planes or faces | Halfway between parallel planes, or on the acute bisector of inclined planes. |
@@ -87,7 +104,7 @@ change the references. An angle accepts a value and angular unit or
 expression with the `datum_angle` slot. To move a sketch away from a
 geometric plane, add an offset plane based on it.
 
-The four geometric definitions take these inputs:
+The geometric definitions take these inputs:
 
 | Input | JSON example |
 | --- | --- |
@@ -110,7 +127,7 @@ that feature. With `one`, a deleted face, unknown name or split face fails. With
 normal within tolerance. A curved surface cannot carry a planar sketch. Replacing
 the support with one of its own dependents would create a cycle and refuses.
 
-The four geometric definitions require each model input to resolve to
+The geometric definitions require each model input to resolve to
 one entity at the requested history step. If a cut splits an edge or a
 fillet consumes it, select a replacement. An angle axis must lie in its
 base plane. Three collinear points cannot define a plane. A normal needs

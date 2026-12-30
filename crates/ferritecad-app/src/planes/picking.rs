@@ -73,7 +73,10 @@ impl Editor {
     pub(crate) fn row(&mut self, object: ObjectId) {
         let Some(f) = &mut self.form else { return };
         let choice = f.independent(object).and_then(|()| {
-            if f.planes.contains(&object) && f.kind() == Kind::Face {
+            if f.planes.contains(&object)
+                && f.kind() == Kind::Face
+                && !(f.method == Method::Tangent && f.active == 0)
+            {
                 Ok(Ref::Plane { object })
             } else {
                 Err(f.method.hint().into())

@@ -564,6 +564,23 @@ unsafe extern "C" {
         out_area: *mut f64,
         out_error: *mut RawError,
     ) -> i32;
+    fn fc_occt_turn_section(
+        session: *mut RawSession,
+        shape: u64,
+        face: u64,
+        out: *mut f64,
+        error: *mut RawError,
+    ) -> i32;
+    fn fc_occt_outer_faces(
+        session: *mut RawSession,
+        shape: u64,
+        faces: *const u64,
+        count: usize,
+        cancel: Option<CancelFn>,
+        context: *mut c_void,
+        out: *mut i32,
+        error: *mut RawError,
+    ) -> i32;
     fn fc_occt_surface_axis(
         session: *mut RawSession,
         shape: u64,
@@ -1665,6 +1682,42 @@ impl Session {
         };
         interpret(status, &error, "reading a named face's analytic plane")?;
         Ok((origin, normal, area))
+    }
+
+    pub(crate) fn turn_section(&mut self, shape: u64, face: u64) -> Result<[f64; 8]> {
+        let mut section = [0.; 8];
+        let mut error = RawError::empty();
+        // SAFETY: the output holds eight doubles for this synchronous call.
+        let status = unsafe {
+            fc_occt_turn_section(self.raw, shape, face, section.as_mut_ptr(), &mut error)
+        };
+        interpret(status, &error, "reading the section of a turned face")?;
+        Ok(section)
+    }
+
+    pub(crate) fn outer_faces(
+        &mut self,
+        shape: u64,
+        faces: &[u64],
+        cancel: &CancelToken,
+    ) -> Result<bool> {
+        let mut outer = 0;
+        let mut error = RawError::empty();
+        // SAFETY: the face buffer and token remain live until the call returns.
+        let status = unsafe {
+            fc_occt_outer_faces(
+                self.raw,
+                shape,
+                faces.as_ptr(),
+                faces.len(),
+                Some(cancel_trampoline),
+                cancel as *const CancelToken as *mut c_void,
+                &mut outer,
+                &mut error,
+            )
+        };
+        interpret(status, &error, "checking exterior cut faces")?;
+        Ok(outer != 0)
     }
 
     /// The analytic axis of one named cylindrical or conical face.
