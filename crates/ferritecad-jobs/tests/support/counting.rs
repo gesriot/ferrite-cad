@@ -499,6 +499,19 @@ macro_rules! forward {
 }
 
 impl<K: GeometryKernel + Occupancy> GeometryKernel for Counting<K> {
+    fn thread_cylinder(
+        &mut self,
+        face: SubShapeHandle,
+    ) -> Result<ferritecad_kernel::ThreadCylinder> {
+        self.inner.thread_cylinder(face)
+    }
+    fn thread(
+        &mut self,
+        r: &ferritecad_kernel::ThreadRequest,
+        ctx: &OperationContext,
+    ) -> Result<OperationResult> {
+        self.inner.thread(r, ctx)
+    }
     fn identity(&self) -> &KernelIdentity {
         self.count(|c| c.identity += 1);
         self.inner.identity()

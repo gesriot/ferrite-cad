@@ -58,7 +58,7 @@ fn chains(
     context: &OperationContext,
 ) -> Result<Vec<Stroke>> {
     use LineKind::*;
-    let styles = [Visible, Smooth, Hidden, SmoothHidden];
+    let styles = [Visible, Smooth, Hidden, SmoothHidden, Thread];
     let mut edges = BTreeMap::new();
     let mut centers = BTreeSet::new();
     let mut aligned = BTreeMap::<_, Vec<_>>::new();
@@ -107,7 +107,7 @@ fn chains(
                 [value, fixed]
             }
         };
-        let mut active = [0i64; 4];
+        let mut active = [0i64; 5];
         let mut last = events[0].0;
         for (x, rank, delta) in events {
             if x != last
@@ -274,6 +274,7 @@ text{{font:3.5px sans-serif;text-anchor:middle}}
                     LineKind::Smooth => "smooth",
                     LineKind::SmoothHidden => "smooth-hidden",
                     LineKind::Center => "center",
+                    LineKind::Thread => "thread smooth",
                 };
                 write!(svg, r#"<path class="{style}" d=""#).expect("writing to String");
                 for (i, [x, y]) in stroke.points.iter().enumerate() {

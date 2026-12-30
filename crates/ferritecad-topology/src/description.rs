@@ -42,6 +42,9 @@ impl ModelNaming {
                     write!(text, "STEP face #{number} in {hash}, producer {owner}")
                         .expect("writing to a String cannot fail");
                 }
+                Derivation::Thread(owner, section) => {
+                    write!(text, "thread section {section:?}, producer {owner}").expect("String")
+                }
                 Derivation::Boss(owner, point, section) => {
                     write!(
                         text,

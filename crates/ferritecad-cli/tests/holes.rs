@@ -979,3 +979,48 @@ fn bolt_circle_uses_the_solved_center_after_a_cli_edit() -> Result<()> {
     assert_eq!(pivot["curve_id"], point.curve.to_string(), "{pivot}");
     volume(&to, 24000. - 4. * 90. * PI)
 }
+
+#[test]
+fn screw_hole_resize_and_custom_override() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let [base_path, a, b, c, d] =
+        ["base", "a", "b", "c", "d"].map(|s| dir.path().join(format!("{s}.fcad")));
+    base(&base_path)?.close()?;
+    edit(
+        &base_path,
+        &a,
+        &[add(FeatureAddition::ScrewHole {
+            sketch: id(6),
+            reversed: false,
+            extent: HoleExtent::ThroughAll,
+            screw: Screw::Clearance {
+                size: 5.,
+                fit: Fit::Normal,
+            },
+            recess: Recess::Counterbore,
+        })],
+        0,
+    );
+    let facts = inspect(&a);
+    let row = &facts["holes"][0];
+    assert_eq!(row["screw"]["fit"], "normal");
+    assert_eq!(row["diameter"]["value"], 5.5);
+    assert_eq!(row["head"]["diameter"]["value"], 10.);
+    let resize = |size, pitch| EditChange::SetHoleScrew {
+        object: id(7),
+        screw: Some(Screw::Tapped { size, pitch }),
+        recess: Recess::Simple,
+    };
+    edit(&a, &b, &[resize(5., 0.8)], 0);
+    volume(&b, 24000. - PI * 2.1 * 2.1 * 10.)?;
+    edit(&b, &c, &[resize(6., 0.75)], 0);
+    let facts = inspect(&c);
+    assert_eq!(facts["holes"][0]["screw"]["pitch"], 0.75);
+    assert_eq!(facts["holes"][0]["diameter"]["value"], 5.2);
+    edit(&c, &d, &[edit_slot(ExpressionSlot::HoleDiameter, 5.3)?], 0);
+    assert!(inspect(&d)["holes"][0].get("screw").is_none());
+    Ok(())
+}

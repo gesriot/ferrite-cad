@@ -75,6 +75,7 @@ tools! {
         Keep("Keep solid pieces", Keep, "Keep all solids or the piece containing a selected face.", ""),
     ],
     "Faces" => [
+        Thread(ModelEdit::Thread.label(), Thread, "Thread a shaft or a hole on a cylindrical face.", ""),
         MoveFaces(ModelEdit::MoveFaces.label(), MoveFaces, "Push or pull faces of a body along their normals.", "Q"),
         DeleteFaces(ModelEdit::DeleteFaces.label(), DeleteFaces, "Remove a hole, a pocket or a round and close the gap.", ""),
     ],
@@ -374,7 +375,8 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 }
                 Ok(Start::Cut(id))
             }
-            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Pattern | Mirror => {
+            Fillet | Chamfer | Shell | Draft | DeleteFaces | MoveFaces | Thread | Pattern
+            | Mirror => {
                 let id = self.body(source)?;
                 let choices = if tool == Chamfer {
                     &source.chamfer_bodies
@@ -407,7 +409,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             Start::Chamfer(id, edge)
                         })
                     }
-                    Shell | Draft | DeleteFaces | MoveFaces => {
+                    Shell | Draft | DeleteFaces | MoveFaces | Thread => {
                         let face = match self.pick {
                             Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
                             _ => None,
@@ -417,6 +419,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                             face,
                             match tool {
                                 DeleteFaces => ModelEdit::DeleteFaces,
+                                Thread => ModelEdit::Thread,
                                 MoveFaces => ModelEdit::MoveFaces,
                                 Draft => ModelEdit::Draft,
                                 _ => ModelEdit::Shell,
@@ -463,7 +466,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
     pub(crate) fn menu(&self, ui: &mut egui::Ui) -> Option<Press<'a>> {
         let tools: &[Tool] = match self.pick {
             Pick::Edge(..) => &[Fillet, Chamfer],
-            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces],
+            Pick::Face(..) => &[NewSketch, Shell, Draft, DeleteFaces, MoveFaces, Thread],
             _ => return None,
         };
         let mut pressed = None;
@@ -494,6 +497,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
             Shell => Next::Faces(ModelEdit::Shell),
             Draft => Next::Faces(ModelEdit::Draft),
             DeleteFaces => Next::Faces(ModelEdit::DeleteFaces),
+            Thread => Next::Faces(ModelEdit::Thread),
             MoveFaces => Next::Faces(ModelEdit::MoveFaces),
             Fillet => Next::Fillet,
             Chamfer => Next::Chamfer,

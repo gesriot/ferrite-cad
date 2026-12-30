@@ -142,6 +142,8 @@ pub struct Inspection {
     /// Signed offsets on named faces.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     move_faces: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    threads: Vec<serde_json::Value>,
     /// Named faces, neutral datum, pull direction and angle.
     drafts: Vec<serde_json::Value>,
     lofts: Vec<serde_json::Value>,
@@ -898,6 +900,7 @@ pub fn inspect(path: &Path) -> Result<Inspection> {
         revolves,
         fillets: fillet_rows(&document, &source.objects),
         chamfers,
+        threads: thread_rows(&source.objects),
         move_faces: offset_face_rows(&source.objects),
         delete_faces: deletion_rows(&source.objects),
         drafts: draft_rows(&document, &source.objects),
@@ -1243,12 +1246,12 @@ pub(super) fn hole_rows(
                 HoleHead::Countersink { diameter, angle } => json!({"kind":"countersink",
                 "diameter":measure(diameter,length),"angle":measure(angle,angle_unit)}),
             };
-            Some(
-                json!({"feature_id":obj.id,"name":obj.name,"previous_feature_id":h.previous,
+            let mut row=json!({"feature_id":obj.id,"name":obj.name,"previous_feature_id":h.previous,
             "sketch":h.sketch,"points":crate::render::hole_count(objects,h.sketch),
             "reversed":h.reversed,
-            "diameter":measure(&h.diameter,length),"extent":extent,"head":head}),
-            )
+            "diameter":measure(&h.diameter,length),"extent":extent,"head":head});
+            if let Some(screw)=h.screw {row["screw"]=json!(screw);}
+            Some(row)
         })
         .collect()
 }
@@ -1332,6 +1335,25 @@ pub(super) fn motion_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<
             Some(serde_json::json!({"feature_id":row.id,"name":row.name,
             "kind":row.payload.type_name(),"previous_feature_id":row.payload.previous_feature(),
             "source":source,"motion":motion}))
+        })
+        .collect()
+}
+
+pub(super) fn thread_rows(objects: &[ferritecad_document::ObjectRecord]) -> Vec<serde_json::Value> {
+    objects
+        .iter()
+        .filter_map(|obj| {
+            let ferritecad_document::ObjectPayload::Thread(t) = &obj.payload else {
+                return None;
+            };
+            Some(serde_json::json!({
+                "feature_id": obj.id,
+                "name": obj.name,
+                "previous_feature_id": t.previous,
+                "spec": t.spec,
+                "designation": t.spec.to_string(),
+                "faces": t.faces.iter().map(reference_json).collect::<Vec<_>>(),
+            }))
         })
         .collect()
 }

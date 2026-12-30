@@ -11,6 +11,8 @@ pub struct DocumentVersion {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExtrudeEditSource {
+    /// Exact analytic input for sizing a thread on the accepted picture.
+    pub cylinders: std::collections::BTreeMap<ContentHash, ferritecad_kernel::ThreadCylinder>,
     pub sketch_units: crate::SketchUnits,
     pub objects: Vec<ObjectRecord>,
     /// Saved parameter dependency rows, with their stated input slots.
@@ -40,6 +42,7 @@ impl ExtrudeEditSource {
     pub fn read(document: &Document) -> Result<Self> {
         let objects = document.objects()?;
         Ok(Self {
+            cylinders: Default::default(),
             sketch_units: document.meta().into(),
             parameter_consumers: document
                 .dependencies()

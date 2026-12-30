@@ -70,7 +70,9 @@ pub use parameters::ParameterValues;
 mod dependent_closure;
 mod graph;
 mod hole;
+mod screws;
 pub use hole::{Hole, HoleExtent, HoleHead, HoleTip};
+pub use screws::{Fit, METRIC, MetricSize, Recess, Screw};
 mod rib;
 pub use rib::{Rib, RibSide};
 mod boss;
@@ -102,7 +104,7 @@ pub use model::{
     RevolveAxis, RevolveExtent, STEP_SOURCE_FORMAT, Shell, ShellDirection, Sketch,
     SketchConstraint, SketchConstraintRule, SketchCurve, SketchGeometry, SketchPointRef,
     SketchPointSelector, SketchSegmentRef, SketchTangency, SolidOperation, SplinePoint, Sweep,
-    VariableFillet,
+    Thread, ThreadSpec, VariableFillet,
 };
 pub use schema::{CACHE_EXTENSION, DOCUMENT_EXTENSION};
 pub use sketch_labels::SketchLabels;

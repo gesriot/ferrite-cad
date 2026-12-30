@@ -368,6 +368,17 @@ pub enum EditChange {
         object: ObjectId,
         extent: crate::HoleExtent,
     },
+    /// Change the thread specification on the same cylindrical face.
+    SetThread {
+        object: ObjectId,
+        spec: crate::ThreadSpec,
+    },
+    /// Replace the metric size and its dependent dimensions together.
+    SetHoleScrew {
+        object: ObjectId,
+        screw: Option<crate::Screw>,
+        recess: crate::Recess,
+    },
     /// Change the entrance style, retaining an existing recess diameter.
     SetHoleHead {
         object: ObjectId,
@@ -612,6 +623,13 @@ pub enum FeatureAddition {
         extent: crate::BossExtent,
         reversed: bool,
     },
+    ScrewHole {
+        sketch: ObjectId,
+        reversed: bool,
+        extent: crate::HoleExtent,
+        screw: crate::Screw,
+        recess: crate::Recess,
+    },
     /// Cut one common profile at all main points of the selected sketch.
     Hole {
         sketch: ObjectId,
@@ -623,6 +641,10 @@ pub enum FeatureAddition {
     Pattern {
         source: crate::PatternSource,
         transform: crate::PatternTransform,
+    },
+    Thread {
+        faces: Vec<crate::EntityReference>,
+        spec: crate::ThreadSpec,
     },
     /// Extend the neighbours of all selected faces.
     DeleteFaces {
@@ -812,6 +834,25 @@ impl FeatureAddition {
                 extent: extent.clone(),
                 reversed: *reversed,
             }),
+            Self::ScrewHole {
+                sketch,
+                reversed,
+                extent,
+                screw,
+                recess,
+            } => {
+                let (diameter, head) = screw.dimensions(*recess)?;
+                ObjectPayload::Hole(crate::Hole {
+                    previous: previous
+                        .ok_or_else(|| CadError::input("Hole needs a predecessor"))?,
+                    sketch: *sketch,
+                    reversed: *reversed,
+                    extent: extent.clone(),
+                    diameter,
+                    head,
+                    screw: Some(*screw),
+                })
+            }
             Self::Hole {
                 sketch,
                 reversed,
@@ -819,6 +860,7 @@ impl FeatureAddition {
                 extent,
                 head,
             } => ObjectPayload::Hole(crate::Hole {
+                screw: None,
                 previous: previous.ok_or_else(|| CadError::input("Hole needs a predecessor"))?,
                 sketch: *sketch,
                 reversed: *reversed,
@@ -830,6 +872,11 @@ impl FeatureAddition {
                 previous: previous.ok_or_else(|| CadError::input("Pattern needs a predecessor"))?,
                 source: source.clone(),
                 transform: transform.clone(),
+            }),
+            Self::Thread { faces, spec } => ObjectPayload::Thread(crate::Thread {
+                previous: previous.ok_or_else(|| CadError::input("Thread needs a predecessor"))?,
+                faces: faces.clone(),
+                spec: *spec,
             }),
             Self::DeleteFaces { faces } => ObjectPayload::DeleteFaces(crate::DeleteFaces {
                 previous: previous
@@ -909,6 +956,8 @@ impl EditChange {
             | Self::SetEdges { .. }
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
+            | Self::SetThread { .. }
+            | Self::SetHoleScrew { .. }
             | Self::SetHoleHead { .. }
             | Self::SetRib { .. }
             | Self::SetBoss { .. }
@@ -972,6 +1021,8 @@ impl EditChange {
             | Self::SetEdges { object, .. }
             | Self::SetFilletVariable { object, .. }
             | Self::SetHoleExtent { object, .. }
+            | Self::SetThread { object, .. }
+            | Self::SetHoleScrew { object, .. }
             | Self::SetHoleHead { object, .. }
             | Self::SetRib { object, .. }
             | Self::SetBoss { object, .. }
@@ -1137,6 +1188,16 @@ impl EditChange {
                 h.extent = new;
                 return Ok(());
             }
+            Self::SetHoleScrew { screw, recess, .. } => {
+                let ObjectPayload::Hole(h) = payload else {
+                    return Err(CadError::input("Select a Hole for a screw size"));
+                };
+                if let Some(s) = screw {
+                    (h.diameter, h.head) = s.dimensions(*recess)?;
+                }
+                h.screw = *screw;
+                return Ok(());
+            }
             Self::SetHoleHead { head, .. } => {
                 let ObjectPayload::Hole(h) = payload else {
                     return Err(CadError::input("only a Hole has a hole head"));
@@ -1158,6 +1219,7 @@ impl EditChange {
                 {
                     diameter.clone_from(retained);
                 }
+                h.screw = None;
                 h.head = new;
                 return Ok(());
             }
@@ -1232,7 +1294,18 @@ impl EditChange {
                 shell.direction = *direction;
                 return Ok(());
             }
+            Self::SetThread { spec, .. } => {
+                let ObjectPayload::Thread(t) = payload else {
+                    return Err(CadError::input("Select a Thread to edit."));
+                };
+                t.spec = *spec;
+                return Ok(());
+            }
             Self::SetFaces { faces, .. } => {
+                if let ObjectPayload::Thread(t) = payload {
+                    t.faces.clone_from(faces);
+                    return Ok(());
+                }
                 if let ObjectPayload::DeleteFaces(edit) = payload {
                     crate::entity_reference::validate_direct_faces(faces, "Delete faces")?;
                     edit.faces.clone_from(faces);
@@ -1546,6 +1619,8 @@ impl EditChange {
             | Self::SetEdges { .. }
             | Self::SetFilletVariable { .. }
             | Self::SetHoleExtent { .. }
+            | Self::SetThread { .. }
+            | Self::SetHoleScrew { .. }
             | Self::SetHoleHead { .. }
             | Self::SetRib { .. }
             | Self::SetBoss { .. }
@@ -1709,7 +1784,7 @@ macro_rules! visit_slots {
             ObjectPayload::MoveFaces(crate::MoveFaces { distance_mm, .. }) => {
                 $visit(S::MoveFacesDistance, distance_mm)
             }
-            ObjectPayload::DeleteFaces(_) => {}
+            ObjectPayload::Thread(_) | ObjectPayload::DeleteFaces(_) => {}
             ObjectPayload::Draft(crate::Draft { angle, .. }) => $visit(S::DraftAngle, angle),
             ObjectPayload::Shell(crate::Shell { thickness_mm, .. }) => {
                 $visit(S::ShellThickness, thickness_mm)
@@ -1815,6 +1890,17 @@ fn set_expression(
         )
     {
         return Err(CadError::input("a constant fillet has no end radius"));
+    }
+    if let ObjectPayload::Hole(h) = &mut *payload
+        && matches!(
+            slot,
+            ExpressionSlot::HoleDiameter
+                | ExpressionSlot::HoleHeadDiameter
+                | ExpressionSlot::HoleHeadDepth
+                | ExpressionSlot::HoleHeadAngle
+        )
+    {
+        h.screw = None;
     }
     let mut replace = Some(expression);
     let mut result = Err(CadError::input(format!(
@@ -2137,6 +2223,8 @@ impl Document {
                     | EditChange::SetEdges { .. }
                     | EditChange::SetFilletVariable { .. }
                     | EditChange::SetHoleExtent { .. }
+                    | EditChange::SetThread { .. }
+                    | EditChange::SetHoleScrew { .. }
                     | EditChange::SetHoleHead { .. }
                     | EditChange::SetRib { .. }
                     | EditChange::SetBoss { .. }

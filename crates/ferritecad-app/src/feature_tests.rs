@@ -79,6 +79,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
+                | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
                 | EditChange::SetBoss { .. }
@@ -176,6 +178,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
+                | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
                 | EditChange::SetBoss { .. }
@@ -259,6 +263,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
+                | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
                 | EditChange::SetBoss { .. }
@@ -342,6 +348,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
+                | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
                 | EditChange::SetBoss { .. }
@@ -414,6 +422,8 @@ impl RequestFacts for EditRequest {
                 | EditChange::SetEdges { .. }
                 | EditChange::SetFilletVariable { .. }
                 | EditChange::SetHoleExtent { .. }
+                | EditChange::SetThread { .. }
+                | EditChange::SetHoleScrew { .. }
                 | EditChange::SetHoleHead { .. }
                 | EditChange::SetRib { .. }
                 | EditChange::SetBoss { .. }

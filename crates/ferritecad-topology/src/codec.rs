@@ -207,6 +207,11 @@ fn put_derivation(out: &mut Vec<u8>, node: &crate::derivation::Derivation) -> Re
             out.extend_from_slice(hash.as_bytes());
             out.extend_from_slice(&number.to_be_bytes());
         }
+        Derivation::Thread(owner, section) => {
+            out.push(7);
+            out.extend_from_slice(&owner.to_bytes());
+            out.push(*section as u8);
+        }
         Derivation::Boss(owner, point, section) => {
             out.push(6);
             out.extend_from_slice(&owner.to_bytes());
@@ -289,6 +294,11 @@ impl Reader<'_> {
                 ObjectId::from_slice(self.take(16)?)?,
                 ContentHash::from_slice(self.take(32)?)?,
                 u32::from_be_bytes(self.take(4)?.try_into().map_err(|_| malformed())?),
+            ),
+            7 => Derivation::Thread(
+                ObjectId::from_slice(self.take(16)?)?,
+                ferritecad_kernel::ThreadSection::from_tag(self.take(1)?[0])
+                    .ok_or_else(malformed)?,
             ),
             6 => Derivation::Boss(
                 ObjectId::from_slice(self.take(16)?)?,

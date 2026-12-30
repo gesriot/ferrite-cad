@@ -2128,6 +2128,7 @@ fn retarget_scene<P>(
     if let Some(old) = &mut scene.edit_source {
         edit_source.sketch_reports = std::mem::take(&mut old.sketch_reports);
         edit_source.datum_planes = std::mem::take(&mut old.datum_planes);
+        edit_source.cylinders = std::mem::take(&mut old.cylinders);
         edit_source.mass = std::mem::take(&mut old.mass);
         edit_source.bounds = old.bounds;
         edit_source.profile_failures = std::mem::take(&mut old.profile_failures);

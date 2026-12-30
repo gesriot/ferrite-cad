@@ -576,6 +576,7 @@ impl Candidate {
                         | ObjectPayload::Boss(_)
                         | ObjectPayload::Hole(_)
                         | ObjectPayload::MoveFaces(_)
+                        | ObjectPayload::Thread(_)
                         | ObjectPayload::DeleteFaces(_)
                         | ObjectPayload::Draft(_)
                         | ObjectPayload::Loft(_)

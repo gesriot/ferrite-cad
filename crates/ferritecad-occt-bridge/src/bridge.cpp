@@ -1198,6 +1198,7 @@ void put_validation_diagnostic(std::vector<uint8_t> &out, uint32_t &count,
 
 #include "between.hpp"
 #include "drawing.hpp"
+#include "thread.hpp"
 
 extern "C" {
 
@@ -5414,6 +5415,184 @@ static bool roll_faces(const ShapeRecord &input, const FaceNeighbours &adjacent,
   for (size_t i = 0; i < current.size(); ++i)
     if (!current[i].IsNull()) links.emplace_back(i, current[i]);
   return true;
+}
+
+FcOcctStatus fc_occt_thread_cylinder(FcOcctSession *session, uint64_t shape, uint64_t face,
+                                     double *geometry, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !geometry) return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    const auto &subs = found->second.sub_shapes;
+    thread_wall::Cylinder wall;
+    if (face >= subs.size() || subs[face].ShapeType() != TopAbs_FACE ||
+        !wall.read(TopoDS::Face(subs[face]), false)) {
+      write_error(error, "Thread needs a full cylinder with two circular rims.");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    for (int i = 0; i < 3; ++i) {
+      geometry[i] = wall.frame.Location().Coord(i + 1);
+      geometry[i + 3] = wall.frame.Direction().Coord(i + 1);
+    }
+    geometry[6] = wall.radius * 2.;
+    geometry[7] = wall.length;
+    geometry[8] = wall.inside ? 1. : 0.;
+    return FC_OCCT_OK;
+  });
+}
+
+FcOcctStatus fc_occt_thread(FcOcctSession *session, uint64_t shape, uint64_t face, double size,
+                            double pitch, double length, double gap, int32_t left, int32_t reverse,
+                            int32_t chamfer, int32_t cosmetic, FcOcctCancelFn cancel, void *token,
+                            uint64_t *out_shape, double *removed, FcOcctError *error) noexcept {
+  return guarded(error, [&]() -> FcOcctStatus {
+    if (!session || !out_shape || !removed || !std::isfinite(size) || size <= 0. ||
+        !std::isfinite(pitch) || pitch <= 0. || !std::isfinite(length) || length <= 0. ||
+        !std::isfinite(gap) || gap < 0.)
+      return FC_OCCT_INVALID_INPUT;
+    const auto found = session->shapes.find(shape);
+    if (found == session->shapes.end()) return FC_OCCT_UNKNOWN_HANDLE;
+    auto &source = found->second;
+    naming_inventory(source);
+    thread_wall::Cylinder wall;
+    if (face >= source.sub_shapes.size() || source.sub_shapes[face].ShapeType() != TopAbs_FACE ||
+        !wall.read(TopoDS::Face(source.sub_shapes[face]), reverse) ||
+        length > wall.length + 1.e-7) {
+      write_error(error, "Select a full cylinder and keep the thread within its length.");
+      return FC_OCCT_INVALID_INPUT;
+    }
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    ShapeRecord result;
+    if (cosmetic) {
+      result.replace_shape(source.shape);
+      result.properties = source.properties;
+      naming_inventory(result);
+      for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+        const auto &sub = source.sub_shapes[i];
+        naming_link(result, shape, i, naming_kind(sub), 0, sub);
+      }
+      *removed = 0.;
+    } else {
+      if (length > 100. * pitch + 1.e-7 || length < 1.e-5) {
+        write_error(error, "Use a positive length up to 100 turns or choose designation only.");
+        return FC_OCCT_INVALID_INPUT;
+      }
+      // Sewing may adjust shared edge tolerances. Isolate the source topology.
+      BRepBuilderAPI_Copy copy(source.shape, false);
+      const auto target = TopoDS::Face(copy.ModifiedShape(source.sub_shapes[face]));
+      TopoDS_Shell owner;
+      for (TopExp_Explorer it(copy.Shape(), TopAbs_SHELL); it.More(); it.Next())
+        if (thread_wall::owns(it.Current(), target)) owner = TopoDS::Shell(it.Current());
+      if (owner.IsNull()) return FC_OCCT_INVALID_INPUT;
+      const bool partial = length < wall.length - 1.e-7;
+      TopoDS_Edge rims[2];
+      TopoDS_Face adjacent[2];
+      for (int i = 0; i < 2; ++i) {
+        rims[i] = TopoDS::Edge(copy.ModifiedShape(wall.rims[i]));
+        for (TopExp_Explorer it(owner, TopAbs_FACE); it.More(); it.Next())
+          if (!it.Current().IsSame(target) && thread_wall::owns(it.Current(), rims[i]))
+            adjacent[i] = TopoDS::Face(it.Current());
+        if (adjacent[i].IsNull()) return FC_OCCT_INVALID_INPUT;
+      }
+      const bool tip =
+          !partial && wall.inside && BRepAdaptor_Surface(adjacent[1]).GetType() == GeomAbs_Cone;
+      thread_wall::SurfaceSet pieces;
+      if (!thread_wall::build(pieces, wall.frame, size, wall.radius, pitch, length, wall.inside,
+                              left, gap, chamfer, partial || tip, cancel, token))
+        return FC_OCCT_CANCELLED;
+      auto &sew = pieces.sew;
+      TopoDS_Face replacement[2], remainder;
+      for (int i = 0; i < 2; ++i) {
+        // The wire builder expects a nonempty list even for a failed trim.
+        if (pieces.rims[i].IsEmpty()) {
+          write_error(error, "The thread does not meet the end of the selected wall.");
+          return FC_OCCT_KERNEL;
+        }
+        BRepBuilderAPI_MakeWire join;
+        join.Add(pieces.rims[i]);
+        if (!join.IsDone() || !join.Wire().Closed()) {
+          write_error(error, "Thread end does not close.");
+          return FC_OCCT_KERNEL;
+        }
+        if (i && (partial || tip)) {
+          auto end = wall.frame;
+          end.Translate(gp_Vec(end.Direction()) * length);
+          BRepBuilderAPI_MakeWire circle(rims[1]);
+          if (partial) {
+            Handle(Geom_CylindricalSurface) surface =
+                new Geom_CylindricalSurface(gp_Ax3(end), wall.radius);
+            remainder = BRepBuilderAPI_MakeFace(surface, 0., 2. * std::acos(-1.), 0.,
+                                                wall.length - length, 1.e-7)
+                            .Face();
+            sew.Add(remainder);
+            circle =
+                BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(end, wall.radius)).Edge());
+          }
+          pieces.add(wall.inside ? thread_wall::shoulder(end, join.Wire(), circle.Wire())
+                                 : thread_wall::shoulder(end, circle.Wire(), join.Wire()),
+                     5);
+        } else {
+          if (BRepAdaptor_Surface(adjacent[i]).GetType() != GeomAbs_Plane) {
+            write_error(error, "Thread needs a flat entry. Try the other end or a shorter length.");
+            return FC_OCCT_INVALID_INPUT;
+          }
+          replacement[i] = thread_wall::end_face(adjacent[i], rims[i], join.Wire());
+          sew.Add(replacement[i]);
+        }
+      }
+      for (TopExp_Explorer it(owner, TopAbs_FACE); it.More(); it.Next()) {
+        const auto &f = it.Current();
+        if (!f.IsSame(target) && !f.IsSame(adjacent[0]) &&
+            (replacement[1].IsNull() || !f.IsSame(adjacent[1])))
+          sew.Add(f);
+      }
+      Handle(CancelIndicator) indicator = new CancelIndicator(cancel, token);
+      sew.Perform(indicator->Start());
+      if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+      if (sew.SewedShape().ShapeType() != TopAbs_SHELL || sew.NbFreeEdges()) {
+        write_error(error, "Thread leaves an open boundary.");
+        return FC_OCCT_KERNEL;
+      }
+      auto solid = BRepBuilderAPI_MakeSolid(TopoDS::Shell(sew.SewedShape())).Solid();
+      if (!BRepLib::OrientClosedSolid(solid)) return FC_OCCT_KERNEL;
+      const auto shell = TopoDS_Iterator(solid).Value();
+      Handle(BRepTools_ReShape) change = new BRepTools_ReShape;
+      change->Replace(owner, shell);
+      result.replace_shape(change->Apply(copy.Shape()));
+      if (checked_result(result, "Thread", true, error) != FC_OCCT_OK) return FC_OCCT_KERNEL;
+      *removed = input_volume(source, session->input_integral) - result.properties->volume;
+      if (*removed <= 0.) {
+        write_error(error, "Thread must remove material from the selected wall.");
+        return FC_OCCT_KERNEL;
+      }
+      naming_inventory(result);
+      prepare_result(result, {source.shape}, [&] {
+        auto after = [&](const TopoDS_Shape &s) {
+          return !s.IsNull() && sew.IsModifiedSubShape(s) ? sew.ModifiedSubShape(s) : s;
+        };
+        for (size_t i = 0; i < source.sub_shapes.size(); ++i) {
+          const auto &sub = source.sub_shapes[i];
+          auto part = copy.ModifiedShape(sub);
+          if (i == face) part = remainder;
+          for (int k = 0; k < 2; ++k)
+            if (!replacement[k].IsNull() && part.IsSame(adjacent[k])) part = replacement[k];
+          part = after(part);
+          if (naming_contains(result, part))
+            naming_link(result, shape, i, naming_kind(sub), 1, part);
+          else
+            naming_deleted(result, shape, i, naming_kind(sub));
+        }
+        for (const auto &[part, section] : pieces.generated) {
+          naming_link(result, shape, face, 0, 2, after(part));
+          naming_link(result, 0, section, 13, 2, after(part));
+        }
+      });
+    }
+    if (cancelled(cancel, token)) return FC_OCCT_CANCELLED;
+    *out_shape = session->next_shape++;
+    session->shapes.emplace(*out_shape, std::move(result));
+    return FC_OCCT_OK;
+  });
 }
 
 FcOcctStatus fc_occt_move_faces(FcOcctSession *session, uint64_t shape,

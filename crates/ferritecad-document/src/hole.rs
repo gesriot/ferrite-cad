@@ -20,6 +20,8 @@ pub struct Hole {
     pub extent: HoleExtent,
     /// Treatment of the entrance.
     pub head: HoleHead,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screw: Option<crate::Screw>,
 }
 
 /// Length of the bore measured from the drawing plane.
@@ -106,6 +108,20 @@ impl Hole {
                 ))
             }
         };
+        if let Some(screw) = self.screw {
+            use crate::Recess;
+            let recess = match self.head {
+                HoleHead::Simple => Recess::Simple,
+                HoleHead::Counterbore { .. } => Recess::Counterbore,
+                HoleHead::Countersink { .. } => Recess::Countersink,
+            };
+            let (diameter, head) = screw.dimensions(recess)?;
+            if self.diameter != diameter || self.head != head {
+                return Err(CadError::input(
+                    "Hole dimensions disagree with the screw designation",
+                ));
+            }
+        }
         positive(&self.diameter, "diameter")?;
         match &self.head {
             HoleHead::Simple => {}

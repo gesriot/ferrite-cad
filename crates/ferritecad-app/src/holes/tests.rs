@@ -462,3 +462,52 @@ fn inch_drill_reopens_in_inches_and_matches_an_explicit_cli_edit() -> Result<()>
         assert!(v < 24000.)
     })
 }
+
+#[test]
+fn native_screw_hole_one_resize_one_undo() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("stock.fcad");
+    blank(&path)?.close()?;
+    let mut w = open(&path, Drawn::Native);
+    select(&mut w, id(6));
+    let mut ui = Ui::new(&mut w);
+    for label in ["Hole…", "Custom", "Clearance for M5", "Counterbore"] {
+        ui.press(&mut w, label, false);
+    }
+    let req = request(&mut w, &mut ui, "Apply");
+    let [EditChange::AddFeature { object, .. }] = req.changes[..] else {
+        panic!("one feature")
+    };
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    let check = |w: &Window, size: &str| {
+        let source = w.scene.edit_source.as_ref().expect("model");
+        let row = source
+            .model_tree
+            .rows
+            .iter()
+            .find(|r| r.id.0 == object)
+            .expect("hole");
+        assert!(
+            row.name.contains(&format!("M{size}, normal")),
+            "{}",
+            row.name
+        );
+    };
+    check(&w, "5");
+    w.open_from_tree(object, ModelEdit::EditHole);
+    ui.press(&mut w, "M5", true);
+    ui.press(&mut w, "M6", true);
+    let req = request(&mut w, &mut ui, "Apply");
+    assert!(matches!(req.changes[..], [EditChange::SetHoleScrew { .. }]));
+    assert!(apply(&mut w, req), "{}", w.sessions.status);
+    check(&w, "6");
+    w.step(true);
+    check(&w, "5");
+    w.open_from_tree(object, ModelEdit::EditHole);
+    ui.type_value(&mut w, "5.5", "5.6");
+    assert!(text(&ui.settle(&mut w)).iter().any(|s| s == "Custom"));
+    Ok(())
+}

@@ -307,6 +307,7 @@ impl Candidate<'_> {
             },
             Payload::Chamfer(c) => format!("distance {}", length(&c.distance_mm)),
             Payload::Shell(s) => format!("wall {}", length(&s.thickness_mm)),
+            Payload::Thread(t) => t.spec.to_string(),
             Payload::MoveFaces(m) => format!("offset {}", length(&m.distance_mm)),
             Payload::Draft(d) => angle(&d.angle),
             Payload::Hole(h) => format!("diameter {}", length(&h.diameter)),

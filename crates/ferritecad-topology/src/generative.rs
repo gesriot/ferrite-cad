@@ -312,6 +312,7 @@ impl ModelNaming {
                     self.pattern_indices.insert(object.id, indices);
                     NamingOperation::Pattern
                 }
+                ObjectPayload::Thread(_) => NamingOperation::Thread,
                 ObjectPayload::MoveFaces(_) => NamingOperation::MoveFaces,
                 ObjectPayload::DeleteFaces(_) => NamingOperation::DeleteFaces,
                 ObjectPayload::Draft(_) => NamingOperation::Draft,
@@ -715,6 +716,10 @@ impl ModelNaming {
                                 || part.retained.values().any(|v| *v == (*hash, *number))
                         })
                 }
+                Derivation::Thread(owner, _) => {
+                    *owner == producer
+                        && self.operations.get(owner) == Some(&NamingOperation::Thread)
+                }
                 Derivation::Boss(owner, point, _) => {
                     self.in_history(producer, *owner)
                         && self
@@ -1086,6 +1091,14 @@ fn derive(
                 let node = Derivation::Instance(owner, instance(*index)?, root);
                 (derivation::intern(&mut derivations, inherited, node)?, None)
             }
+            NamingInput::Thread(section) => (
+                derivation::intern(
+                    &mut derivations,
+                    inherited,
+                    Derivation::Thread(owner, *section),
+                )?,
+                None,
+            ),
             NamingInput::Boss { point, section } => (
                 derivation::intern(
                     &mut derivations,
@@ -1541,6 +1554,13 @@ fn validate_history(
                 || *relation != NamingRelation::Generated
                 || inputs.len() != 1
                 || !count.is_some_and(|n| (1..n).contains(index))
+            {
+                return Err(bad());
+            }
+        } else if matches!(input, NamingInput::Thread(_)) {
+            if history.operation != Some(NamingOperation::Thread)
+                || *relation != NamingRelation::Generated
+                || inputs.len() != 1
             {
                 return Err(bad());
             }
