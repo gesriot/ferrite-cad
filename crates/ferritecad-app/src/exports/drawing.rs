@@ -53,6 +53,8 @@ pub(crate) struct Form {
     bodies: Vec<(ObjectId, String)>,
     options: Options,
     scale: String,
+    fixed_size: bool,
+    fixed_scale: bool,
     work: Option<Work>,
     ready: Option<(Arc<Drawing>, egui::TextureHandle)>,
     message: String,
@@ -69,6 +71,8 @@ impl Form {
             bodies,
             options: Options::default(),
             scale: "1:1".into(),
+            fixed_size: false,
+            fixed_scale: false,
             work: None,
             ready: None,
             message: String::new(),
@@ -196,7 +200,12 @@ impl Form {
         ui.strong("Sheet");
         ui.horizontal(|ui| {
             for (paper, title) in [(Paper::A4, "A4"), (Paper::A3, "A3"), (Paper::A2, "A2")] {
-                ui.selectable_value(&mut self.options.paper, paper, title);
+                if ui
+                    .selectable_value(&mut self.options.paper, paper, title)
+                    .clicked()
+                {
+                    self.fixed_size = true;
+                }
             }
         });
         let changed = ui
@@ -212,6 +221,9 @@ impl Form {
             .inner;
         ui.checkbox(&mut self.options.hidden, "Hidden edges");
         ui.checkbox(&mut self.options.smooth, "Tangent edges");
+        if changed {
+            self.fixed_scale = true;
+        }
         if changed || self.options != before {
             self.invalidate();
         }
@@ -276,14 +288,24 @@ impl Form {
                 if self.allow_sheet
                     && ui
                         .add_enabled(
-                            self.ready
-                                .as_ref()
-                                .is_some_and(|(s, _)| s.omissions.is_empty()),
+                            self.work.is_none()
+                                && !self.options.views.is_empty()
+                                && self
+                                    .ready
+                                    .as_ref()
+                                    .is_none_or(|(s, _)| s.omissions.is_empty()),
                             egui::Button::new("Create sheet"),
                         )
+                        .on_hover_text("Fit the saved sheet automatically unless you select paper or enter a scale. Preview shows the quick SVG.")
                         .clicked()
                 {
-                    self.create = true;
+                    match drawing::scale(&self.scale) {
+                        Ok(scale) => {
+                            self.options.scale = scale;
+                            self.create = true;
+                        }
+                        Err(e) => self.message = e.to_string(),
+                    }
                 }
                 if ui.button("Cancel").clicked() {
                     self.close = true;
@@ -386,8 +408,11 @@ impl App {
         let Some(form) = &mut self.drawing else {
             return false;
         };
-        if form.create && form.ready.is_some() && form.allow_sheet {
-            self.creates.sketch.sheet.create(form.options.clone());
+        if form.create && form.allow_sheet {
+            let sheet = &mut self.creates.sketch.sheet;
+            sheet.create(form.options.clone());
+            sheet.auto_size = !form.fixed_size;
+            sheet.auto_scale = !form.fixed_scale;
             self.drawing = None;
             self.input.request_redraw();
         } else if form.close && form.work.is_none() {

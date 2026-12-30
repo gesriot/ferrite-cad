@@ -86,14 +86,32 @@ for the same options on the command line.
 
 ## Dimension a saved sheet
 
-For an editable document without a sheet, choose **Create sheet** after
-**Preview**. Enter the part title and choose **Save sheet**. Switching back
+For an editable document without a sheet, choose **Create sheet**.
+The sheet fits its views to standard paper sizes and scales until you
+set your own. Metric sheets start in first angle (E), with Top below
+Front and Right on the left. Inch sheets start in third angle (A). Enter the part title and choose **Save sheet**. Switching back
 to **3D model** before saving discards the preview. Save the document to
 keep **Sheet 1** with the part. **File** → **Drawing…** remains available
 for a quick SVG with separate settings.
 
-- **Auto** places overall sizes and hole callouts. Running it again keeps
-  manual dimensions. A dimension becomes manual when you move it.
+- **Layout…** sets the projection, paper, scale, general tolerance and
+  surface finish. Clear the scale field for automatic sizing. Applying
+  the layout arranges the views again.
+- **Add view** places an absent view. Use **Select** and drag inside a
+  view to move it. Front stays aligned with Top and Right.
+- Choose **Section**, then **Vertical cut** or **Horizontal cut**. Click
+  an orthographic view to locate A–A. The section includes all material.
+  Avoid longitudinal cuts through ribs and fasteners. Drag the section
+  to move it. Choose **Section** → **Remove section** to clear it.
+- **Auto** places overall sizes, walls, steps, bore locations, depths
+  and thread callouts. Check the warnings beside the title block.
+  Running it again keeps manual dimensions. A dimension becomes manual
+  when you move it.
+- Double-click a dimension or select it and choose **Tolerance…**.
+  Enter a deviation (`±0.05`), limits (`+0.2/-0.1`) or a fit (`H7`).
+  Optional text follows the reading.
+- Choose **Leader note…**, enter the text and choose **Apply**.
+  Click the tip and then the text position.
 - Choose **Length** and click an edge. For **Diameter** or **Radius** pick
   a circle. For **Hole / thread** pick the bore or threaded wall. Click the
   sheet to place the label. **Esc** cancels the current tool.

@@ -400,6 +400,30 @@ impl Sheet {
             .is_some_and(|b| (0..2).all(|i| (b.0[i] - 3. ..=b.1[i] + 3.).contains(&at[i])))
     }
 
+    /// Return a proposed placement. Manual dimensions follow their view.
+    /// Automatic dimensions are laid out afresh when composing the sheet.
+    pub fn moved_view(&self, source: View, delta: P) -> DrawingSheet {
+        let mut plan = self.plan.clone();
+        if let Some(layout) = &mut plan.layout {
+            layout.positioned = true;
+        }
+        for view in &mut plan.views {
+            let shift = match (source, view.view) {
+                (a, b) if a == b => delta,
+                (View::Front, View::Top) | (View::Top, View::Front) => [delta[0], 0.],
+                (View::Front, View::Right) | (View::Right, View::Front) => [0., delta[1]],
+                _ => continue,
+            };
+            view.center = step(view.center, shift, 1.);
+            for d in &mut plan.dimensions {
+                if d.view == view.view && !d.automatic {
+                    d.at = step(d.at, shift, 1.);
+                }
+            }
+        }
+        plan
+    }
+
     pub fn check_positions(&self, plan: &DrawingSheet) -> Result<()> {
         let center = |v: View| plan.views.iter().find(|p| p.view == v).map(|p| p.center);
         if let Some(front) = center(View::Front) {

@@ -272,3 +272,62 @@ fn central_cut_leaves_the_view_caption_clear() -> Result<()> {
     assert!((caption.at[0] - x).abs() > caption.width() / 2.);
     Ok(())
 }
+
+#[test]
+fn moving_views_carries_only_linked_coordinates_and_manual_labels() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let mut doc = Document::create(dir.path().join("linked.fcad"))?;
+    plate(&mut doc)?;
+    let mut sheet = cut(&doc, 30.)?;
+    let manual = sheet
+        .plan
+        .dimensions
+        .iter_mut()
+        .find(|d| d.view == View::Top)
+        .expect("top dimension");
+    manual.automatic = false;
+    let [x, y] = manual.at;
+    let center = |plan: &DrawingSheet, v| {
+        plan.views
+            .iter()
+            .find(|p| p.view == v)
+            .expect("view")
+            .center
+    };
+    let [a, b] = center(&sheet.plan, View::Front);
+    let [_, c] = center(&sheet.plan, View::Top);
+    let [d, _] = center(&sheet.plan, View::Right);
+    let moved = sheet.moved_view(View::Front, [6., 4.]);
+    assert_eq!(center(&moved, View::Front), [a + 6., b + 4.]);
+    assert_eq!(center(&moved, View::Top), [a + 6., c]);
+    assert_eq!(center(&moved, View::Right), [d, b + 4.]);
+    assert_eq!(
+        center(&moved, View::Isometric),
+        center(&sheet.plan, View::Isometric)
+    );
+    assert_eq!(
+        moved
+            .dimensions
+            .iter()
+            .find(|d| !d.automatic)
+            .expect("manual")
+            .at,
+        [x + 6., y]
+    );
+    assert_eq!(moved.section, sheet.plan.section);
+    sheet.check_positions(&moved)?;
+    for (view, expected) in [
+        (View::Top, [a + 6., b]),
+        (View::Right, [a, b + 4.]),
+        (View::Isometric, [a, b]),
+    ] {
+        let moved = sheet.moved_view(view, [6., 4.]);
+        assert_eq!(center(&moved, View::Front), expected);
+    }
+    let crossed = sheet.moved_view(View::Top, [0., b - c - 1.]);
+    assert!(sheet.check_positions(&crossed).is_err());
+    Ok(())
+}
