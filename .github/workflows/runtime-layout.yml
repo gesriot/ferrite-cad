@@ -32,7 +32,13 @@ name: combined runtime layout
 
 on:
   workflow_dispatch:
-  push:
+  # Main holds the tree that its pull request has already measured. Once a
+  # week it runs anyway, to renew the caches and to notice a new runner image.
+  schedule:
+    - cron: '17 9 * * 1'
+  # A change is measured once, when its pull request is ready.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       # Any workspace input can change a product binary or its native runtime
       # closure. Keeping a hand-written subset of crates here would let a
@@ -105,6 +111,7 @@ concurrency:
 
 jobs:
   measure:
+    if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360

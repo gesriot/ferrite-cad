@@ -767,14 +767,14 @@ FcOcctStatus up_to_surface(ShapeRecord &record, const TopoDS_Shape &input,
   for (TopExp_Explorer solid(split.Shape(), TopAbs_SOLID); solid.More(); solid.Next()) {
     TopTools_IndexedMapOfShape members;
     TopExp::MapShapes(solid.Current(), TopAbs_FACE, members);
-    bool start = false, far = false;
+    bool start = false, far_cap = false;
     for (const auto &face : faces) {
       start |= members.Contains(sweep.FirstShape(face));
-      far |= members.Contains(sweep.LastShape(face));
+      far_cap |= members.Contains(sweep.LastShape(face));
       for (TopTools_ListOfShape::Iterator it(split.Modified(sweep.LastShape(face)));
-           it.More(); it.Next()) far |= members.Contains(it.Value());
+           it.More(); it.Next()) far_cap |= members.Contains(it.Value());
     }
-    if (start && far) uncovered = true;
+    if (start && far_cap) uncovered = true;
     else if (start) selected.Add(solid.Current());
   }
   if (uncovered || selected.IsEmpty()) {
@@ -853,16 +853,16 @@ FcOcctStatus up_to_next(ShapeRecord &record, const TopoDS_Shape &input,
       write_error(error, "cannot split the prism at the target boundary");
       return FC_OCCT_KERNEL;
     }
-    TopTools_IndexedMapOfShape starts, far;
+    TopTools_IndexedMapOfShape starts, far_caps;
     for (const auto &face : faces) {
       add_survivors(*side, sweep.FirstShape(face), starts);
-      add_survivors(*side, sweep.LastShape(face), far);
+      add_survivors(*side, sweep.LastShape(face), far_caps);
     }
     for (TopExp_Explorer solid(side->Shape(), TopAbs_SOLID); solid.More(); solid.Next()) {
       bool start = false, touches_far = false;
       for (TopExp_Explorer f(solid.Current(), TopAbs_FACE); f.More(); f.Next()) {
         start |= starts.Contains(f.Current());
-        touches_far |= far.Contains(f.Current());
+        touches_far |= far_caps.Contains(f.Current());
       }
       if (!start) continue;
       if (owner && owner != side) {

@@ -17,9 +17,8 @@ name: product sbom
 # components' licence fields across mechanically and unexamined.
 # Check the product inventory independently of the complete workspace suites.
 on:
-  push:
-    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - sbom/**
       - tools/product/**
@@ -49,6 +48,7 @@ defaults:
 
 jobs:
   merge:
+    if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:

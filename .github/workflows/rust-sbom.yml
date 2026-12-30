@@ -9,9 +9,8 @@ name: rust sbom
 # a recorded risk rather than a gate, so components marked KNOWN LICENCE RISK
 # are counted and printed and never change an exit code.
 on:
-  push:
-    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - Cargo.lock
       - Cargo.toml
@@ -44,6 +43,7 @@ jobs:
   # target is an argument, not a property of the machine, and that is the claim
   # being tested.
   fragments:
+    if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
