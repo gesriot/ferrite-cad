@@ -414,7 +414,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 25]) {
         {
             assert_eq!(
                 context.resolve(tool),
-                Ok(Start::Choose(tool)),
+                Ok(Start::Choose(tool, None)),
                 "{name} {}",
                 tool.label()
             );
@@ -568,8 +568,8 @@ fn hidden_body_cannot_seed_a_command_from_either_surface() {
             ..Default::default()
         };
         let context = Context::new(&shown, Some(&nav), Ok(Access::Idle));
-        assert_eq!(context.resolve(Fillet), Ok(Start::Choose(Fillet)));
-        assert_eq!(context.resolve(Move), Ok(Start::Choose(Move)));
+        assert_eq!(context.resolve(Fillet), Ok(Start::Choose(Fillet, None)));
+        assert_eq!(context.resolve(Move), Ok(Start::Choose(Move, None)));
     }
 }
 
@@ -812,4 +812,32 @@ fn command_keys_find_inspection_tools_from_the_model_tab() {
         words.iter().any(|t| t.contains("second item to measure")),
         "{words:?}"
     );
+}
+
+#[test]
+fn selected_sketch_explains_missing_centres_before_another_click() {
+    let (_root, path, _) = fixture(0);
+    let w = open(&path, Drawn::Mock);
+    let source = w.scene.edit_source.as_ref().expect("source");
+    let mut shown = scene(&path, source);
+    shown.sketches = Some(&w.scene.sketches);
+    let id = source
+        .objects
+        .iter()
+        .find(|o| matches!(o.payload, ObjectPayload::Sketch(_)))
+        .expect("sketch")
+        .id;
+    let mut context = Context::new(&shown, None, Ok(Access::Idle));
+    context.row = Some((id, None, None));
+    for tool in [Hole, Boss] {
+        let mut editor = Editor::default();
+        Press(context.resolve(tool))
+            .open(&shown, &mut editor)
+            .expect("chooser");
+        let ctx = egui::Context::default();
+        let out = ctx.run_ui(Default::default(), |ui| {
+            Target::form(ui, &shown, &mut editor, false)
+        });
+        assert!(text(&out).iter().any(|s| s.contains(source.object_name(id)) && s.contains("non-construction point")));
+    }
 }

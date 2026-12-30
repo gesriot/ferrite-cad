@@ -7,6 +7,7 @@ use crate::ribbon::{Command, Group, Icon, Tile, strip};
 pub(super) enum Action {
     Pick(Tool),
     Rule(Button),
+    Reference,
     Delete,
     Convert,
     Undo,
@@ -76,6 +77,7 @@ const GROUPS: &[Group<Action>] = &[
             Rule(Button::Radius),
             Rule(Button::Diameter),
             Rule(Button::Angle),
+            Reference,
         ],
     ),
 ];
@@ -141,6 +143,26 @@ impl Action {
                 };
                 Command::new(tool.label(), icon, help, self.key())
             }
+            Reference => match selected_measurement(draft) {
+                Some((_, true)) => Command::new(
+                    "Make driving",
+                    Icon::Driving,
+                    "Use this value to constrain the sketch.",
+                    "",
+                ),
+                Some((_, false)) => Command::new(
+                    "Make reference",
+                    Icon::Reference,
+                    "Measure without constraining the sketch.",
+                    "",
+                ),
+                None => Command::new(
+                    "Reference",
+                    Icon::Reference,
+                    "Show a measurement without constraining the sketch.",
+                    "",
+                ),
+            },
             Rule(button) => {
                 let (icon, help) = match button {
                     Button::Coincident => (Icon::Coincident, "Join two points."),
@@ -230,7 +252,7 @@ impl Action {
                 ))
             }
             Pick(Tool::Offset) if !solver => Some("Offset needs a sketch solver.".into()),
-            Rule(_)
+            Rule(_) | Reference
                 if draft.tool.corner()
                     || matches!(
                         draft.tool,
@@ -244,6 +266,9 @@ impl Action {
                     || matches!(draft.pending, Some(Pending::Rectangle(_))) =>
             {
                 Some("Finish placing geometry and choose Select first.".into())
+            }
+            Reference if !solver && matches!(selected_measurement(draft), Some((_, true))) => {
+                Some("Driving dimensions need a sketch solver.".into())
             }
             Rule(button) => button
                 .rule(&draft.state.curves, &draft.state.selected, solver)
@@ -269,6 +294,61 @@ impl Action {
     }
 }
 
+fn selected_measurement(draft: &Draft) -> Option<(ferritecad_types::StableEntityId, bool)> {
+    let [super::rules::Selection::Constraint(id)] = *draft.state.selected.as_slice() else {
+        return None;
+    };
+    let c = draft.state.constraints.iter().find(|c| c.id == id)?;
+    c.rule.measurement()?;
+    Some((id, c.rule.is_reference()))
+}
+
+pub(super) fn reference(ui: &egui::Ui, draft: &mut Draft, pressed: bool) -> bool {
+    use crate::ribbon::keys;
+    let key = egui::Id::new(("reference dimension", draft.sketch));
+    if pressed {
+        if let Some((id, reference)) = selected_measurement(draft) {
+            draft.set_reference(id, !reference);
+            return true;
+        }
+        keys::choose(ui.ctx(), key);
+        return false;
+    }
+    let choice = keys::choices(
+        ui.ctx(),
+        key,
+        "Reference dimension",
+        ui.is_enabled(),
+        |ui| {
+            let mut selected = None;
+            for button in [
+                Button::Distance,
+                Button::Radius,
+                Button::Diameter,
+                Button::Angle,
+            ] {
+                let answer = button
+                    .rule(&draft.state.curves, &draft.state.selected, true)
+                    .and_then(|r| r.as_reference().map_err(|e| e.to_string()));
+                let response = ui.add_enabled(answer.is_ok(), egui::Button::new(button.label()));
+                match answer {
+                    Ok(rule) if response.clicked() => selected = Some((rule, button)),
+                    Err(why) => {
+                        response.on_disabled_hover_text(why);
+                    }
+                    _ => {}
+                }
+            }
+            selected
+        },
+    );
+    if let Some((rule, button)) = choice {
+        draft.add_rule(rule, button);
+        return true;
+    }
+    false
+}
+
 /// Leave space for Finish and Cancel. Their eligibility depends on the fields
 /// and projection links which are processed later in this same pass.
 pub(super) fn commands(
@@ -282,7 +362,7 @@ pub(super) fn commands(
     let reason = |a: Action| {
         if let Some(why) = blocked {
             Some(why.to_owned())
-        } else if patterns && matches!(a, Rule(_)) {
+        } else if patterns && matches!(a, Rule(_) | Reference) {
             Some("Close Patterns before adding a constraint.".to_owned())
         } else {
             a.reason(draft, solver)

@@ -219,12 +219,7 @@ impl<'a> Topology<'a> {
         !normals.is_empty() && normals.values().all(|n| n.2)
     }
 
-    pub(super) fn faces(
-        &self,
-        seed: Face,
-        mode: Group,
-        same_detail: impl Fn(Face) -> bool,
-    ) -> Vec<Marked> {
+    pub(super) fn tangent_faces(&self, seed: Face) -> Vec<Marked> {
         let mut seen = BTreeSet::new();
         let mut stack = vec![seed.to_raw()];
         while let Some(face) = stack.pop() {
@@ -233,13 +228,7 @@ impl<'a> Topology<'a> {
             }
             for &edge in self.rims.get(&face).into_iter().flatten() {
                 for &other in &self.edges[&edge].faces {
-                    if !seen.contains(&other)
-                        && if mode == Group::Detail {
-                            same_detail(Face::from_raw(other, self.snapshot))
-                        } else {
-                            self.smooth(edge)
-                        }
-                    {
+                    if !seen.contains(&other) && self.smooth(edge) {
                         stack.push(other);
                     }
                 }
@@ -336,12 +325,8 @@ mod tests {
             .iter()
             .find(|&&id| id != cap)
             .expect("side");
-        assert_eq!(
-            topo.faces(Face::from_raw(*side, picture), Group::Tangent, |_| false)
-                .len(),
-            8
-        );
-        assert_eq!(topo.faces(face, Group::Tangent, |_| false).len(), 1);
+        assert_eq!(topo.tangent_faces(Face::from_raw(*side, picture)).len(), 8);
+        assert_eq!(topo.tangent_faces(face).len(), 1);
         assert!(
             chain
                 .iter()

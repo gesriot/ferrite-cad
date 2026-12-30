@@ -8,6 +8,7 @@ use egui::{Context, Id, Key, Modal, TextEdit, Ui};
 enum Popup {
     Help,
     Search(String),
+    Choice(Id),
 }
 
 fn popup() -> Id {
@@ -136,4 +137,39 @@ pub(crate) fn search<T: Copy>(
 
 pub(super) fn letter_pending(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<char>(popup().with("letter")).is_some())
+}
+
+/// Recompute the choices from the active document, including after search.
+pub(crate) fn choose(ctx: &Context, id: Id) {
+    ctx.data_mut(|d| d.insert_temp(popup(), Popup::Choice(id)));
+    ctx.request_repaint();
+}
+
+pub(crate) fn choices<T>(
+    ctx: &Context,
+    id: Id,
+    title: &str,
+    enabled: bool,
+    rows: impl FnOnce(&mut Ui) -> Option<T>,
+) -> Option<T> {
+    let Some(Popup::Choice(owner)) = ctx.data(|d| d.get_temp(popup())) else {
+        return None;
+    };
+    if owner != id {
+        return None;
+    }
+    if !enabled {
+        dismiss(ctx);
+        return None;
+    }
+    let modal = Modal::new(id).show(ctx, |ui| {
+        ui.set_width(300.);
+        ui.heading(title);
+        let selected = rows(ui);
+        (selected, ui.button("Cancel").clicked())
+    });
+    if modal.inner.0.is_some() || modal.inner.1 || modal.should_close() {
+        dismiss(ctx);
+    }
+    modal.inner.0
 }

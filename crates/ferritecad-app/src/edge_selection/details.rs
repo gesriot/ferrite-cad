@@ -28,6 +28,7 @@ fn squared(a: Point) -> f32 {
 struct Face {
     normal: Option<Point>,
     bends: bool,
+    point: Option<Point>,
     wires: Vec<Wire>,
 }
 
@@ -115,7 +116,8 @@ fn links(mesh: &PackedMesh, faces: &mut [Face]) -> Vec<Link> {
     let face = |i: u32| (mesh.faces_of_vertices()[i as usize] - base) as usize;
     for &i in mesh.indices() {
         let f = &mut faces[face(i)];
-        let normal = vertex(mesh, i).1;
+        let (point, normal) = vertex(mesh, i);
+        f.point.get_or_insert(point);
         if squared(normal) > 0. {
             f.bends |= dot(*f.normal.get_or_insert(normal), normal) < 0.99999;
         }
@@ -155,7 +157,12 @@ fn links(mesh: &PackedMesh, faces: &mut [Face]) -> Vec<Link> {
     links
 }
 
-pub(super) fn groups(mesh: &PackedMesh) -> Vec<Vec<usize>> {
+pub(super) struct Group {
+    pub faces: Vec<usize>,
+    pub recessed: bool,
+}
+
+pub(super) fn groups(mesh: &PackedMesh) -> Vec<Group> {
     let n = mesh.face_count();
     let mut faces: Vec<Face> = (0..n).map(|_| Face::default()).collect();
     let mut links = links(mesh, &mut faces);
@@ -170,7 +177,8 @@ pub(super) fn groups(mesh: &PackedMesh) -> Vec<Vec<usize>> {
     }
     let part = components(&links, n, |l| !l.cut);
     let detail: BTreeSet<_> = inside
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|(a, b)| part[*a] != part[*b])
         .map(|(_, b)| part[b])
         .collect();
@@ -205,10 +213,39 @@ pub(super) fn groups(mesh: &PackedMesh) -> Vec<Vec<usize>> {
         (block(a) && block(b)) || (!block(a) && !block(b) && round(a) && round(b))
     });
     let mut groups = BTreeMap::<usize, Vec<usize>>::new();
-    for (i, root) in roots.into_iter().enumerate() {
+    for (i, root) in roots.iter().copied().enumerate() {
         if block(i) || round(i) {
             groups.entry(root).or_default().push(i);
         }
     }
-    groups.into_values().filter(|g| g.len() > 1).collect()
+    // A boss also has an inner wire on its support. Classify the side
+    // of that plane using the wall triangles, independently of provenance.
+    let mut openings = BTreeMap::<_, Vec<_>>::new();
+    for (support, wall) in inside {
+        let f = &faces[support];
+        if roots[support] != roots[wall]
+            && let (Some(p), Some(n)) = (f.point, f.normal)
+        {
+            openings.entry(wall).or_default().push((p, n));
+        }
+    }
+    let mut recessed = BTreeSet::new();
+    let base = mesh.pick_bases()[0] + 1;
+    for &v in mesh.indices() {
+        let wall = (mesh.faces_of_vertices()[v as usize] - base) as usize;
+        if let Some(planes) = openings.get(&wall)
+            && planes
+                .iter()
+                .any(|&(p, n)| dot(sub(vertex(mesh, v).0, p), n) < -1e-5)
+        {
+            recessed.insert(roots[wall]);
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(root, faces)| Group {
+            faces,
+            recessed: recessed.contains(&root),
+        })
+        .collect()
 }

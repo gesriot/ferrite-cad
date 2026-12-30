@@ -89,6 +89,8 @@ pub(crate) enum Icon {
     Symmetric,
     Midpoint,
     PointOnCurve,
+    Reference,
+    Driving,
     Distance,
     Radius,
     Diameter,
@@ -646,6 +648,18 @@ impl Icon {
             PointOnCurve => {
                 line(&[(2, 16), (18, 4)]);
                 ring(10, 10, 3.);
+            }
+            Reference | Driving => {
+                if self == Reference {
+                    line(&[(5, 3), (2, 7), (2, 13), (5, 17)]);
+                    line(&[(15, 3), (18, 7), (18, 13), (15, 17)]);
+                } else {
+                    line(&[(3, 3), (3, 17)]);
+                    line(&[(17, 3), (17, 17)]);
+                }
+                mark(&[(5, 10), (15, 10)]);
+                mark(&[(8, 7), (5, 10), (8, 13)]);
+                mark(&[(12, 7), (15, 10), (12, 13)]);
             }
             Distance => {
                 line(&[(2, 4), (2, 16)]);

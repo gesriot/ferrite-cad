@@ -12,7 +12,6 @@ enum Group {
     Tangent,
     Loop,
     All,
-    Detail,
 }
 
 #[derive(Debug, Clone)]
@@ -145,31 +144,60 @@ impl Chains {
                     return;
                 };
                 let topo = topology::Topology::new(snapshot, i);
-                add("Tangent faces", topo.faces(seed, Group::Tangent, |_| false));
-                let [name] = scene.faces.of(seed, snapshot) else {
-                    return;
-                };
-                let Some(source) = &scene.edit_source else {
-                    return;
-                };
-                use ferritecad_document::{ObjectPayload as Payload, SolidOperation};
-                if source.objects.iter().any(|o| {
-                    o.id == name.producer
-                        && match &o.payload {
-                            Payload::Hole(_) => true,
-                            Payload::Extrude(e) => e.operation == SolidOperation::Cut,
-                            Payload::Revolve(r) => r.operation == SolidOperation::Cut,
-                            _ => false,
-                        }
-                }) {
-                    let faces = topo.faces(seed, Group::Detail, |f| {
-                        matches!(scene.faces.of(f, snapshot), [n] if n.producer == name.producer)
-                    });
+                add("Tangent faces", topo.tangent_faces(seed));
+                let mesh = &snapshot.meshes()[i];
+                let ordinal = (seed.to_raw() - mesh.pick_bases()[0] - 1) as usize;
+                if let Some(group) = details::groups(mesh)
+                    .into_iter()
+                    .find(|g| g.recessed && g.faces.contains(&ordinal))
+                {
+                    let faces = group
+                        .faces
+                        .into_iter()
+                        .map(|j| Marked::Face(snapshot.face_of(i, j).expect("face of this mesh")))
+                        .collect();
                     add("Same hole or pocket", faces);
                 }
             }
             _ => {}
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn check_recess<P>(
+        &mut self,
+        scene: &crate::LiveScene<P>,
+        snapshot: &RenderSnapshot,
+        expected: &[EntityReference],
+    ) {
+        for i in 0..snapshot.face_count() {
+            let Some(face) = snapshot.face_of(0, i) else {
+                continue;
+            };
+            let [name] = scene.faces.of(face, snapshot) else {
+                continue;
+            };
+            self.groups(scene, snapshot, Marked::Face(face), face, false);
+            let actual = self
+                .options
+                .iter()
+                .find(|(label, _)| *label == "Same hole or pocket");
+            if expected
+                .iter()
+                .any(|e| e.meaning == Kind::Face.meaning(name))
+            {
+                let batch = actual
+                    .and_then(|(_, b)| b.as_ref())
+                    .expect("complete recess");
+                assert_eq!(batch.items.len(), expected.len());
+                for (_, item) in &batch.items {
+                    assert!(expected.iter().any(|e| e.meaning == item.reference.meaning));
+                }
+            } else {
+                assert!(actual.is_none(), "support face {i} offered as a recess");
+            }
+        }
+        self.options.clear();
     }
 
     fn buttons(&mut self, ui: &mut egui::Ui) -> Option<Batch> {

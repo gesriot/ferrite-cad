@@ -46,7 +46,7 @@ impl<'a> Context<'_, 'a> {
             && matches!(self.pick, Pick::None)
             && !self.scene.definitions.is_empty()
         {
-            return Ok(Start::Choose(tool));
+            return Ok(Start::Choose(tool, None));
         }
         if direct.is_ok()
             || self.scene.document.is_none()
@@ -82,7 +82,17 @@ impl<'a> Context<'_, 'a> {
         {
             return direct;
         }
-        Ok(Start::Choose(tool))
+        let problem = if matches!(tool, Hole | Boss)
+            && self.row.is_some()
+            && let Ok(id) = self.sketch(source)
+        {
+            direct
+                .err()
+                .map(|reason| format!("{} · {reason}", source.object_name(id)))
+        } else {
+            None
+        };
+        Ok(Start::Choose(tool, problem))
     }
 }
 
@@ -100,11 +110,11 @@ pub(crate) struct Target {
 }
 
 impl Target {
-    pub(super) fn new(tool: Tool) -> Self {
+    pub(super) fn new(tool: Tool, problem: Option<String>) -> Self {
         Self {
             tool,
             input: None,
-            problem: None,
+            problem,
         }
     }
 
