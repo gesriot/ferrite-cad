@@ -21,6 +21,22 @@ impl Editor {
         let Some(draft) = &self.draft else {
             return;
         };
+        // Keep transient solver output outside the draft and its history.
+        let displayed;
+        let draft = if let Some(shown) = self
+            .gesture
+            .as_ref()
+            .and_then(super::drag::Gesture::preview)
+        {
+            displayed = {
+                let mut copy = draft.snapshot(ferritecad_kernel::CancelToken::new());
+                copy.state.curves = shown.to_vec();
+                copy
+            };
+            &displayed
+        } else {
+            draft
+        };
         let Some(plane) = draft.frame() else {
             return;
         };

@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "GCS.h"
-#include "independent.h"
+#include "preview.h"
 
 // The Rust side declares these same structs and asserts the same numbers.
 // A header that still lists every field cannot detect a reorder or a different
@@ -231,6 +231,7 @@ struct Session {
   // Only the gesture owns a movable pair of targets in the constraint tail.
   double *drag_target = nullptr;
   size_t drag_index = 0;
+  Preview preview;
   GCS::System system;
   bool diagnosed = false;
   int independent = -1;
@@ -244,8 +245,9 @@ extern "C" FcGcsSession *fc_gcs_session_create(
     const double *start, size_t point_count, const FcGcsCircle *circles,
     size_t circle_count, const FcGcsArc *arcs, size_t arc_count,
     const FcGcsConstraint *constraints,
-    size_t constraint_count, int32_t dragging) noexcept {
-  if ((dragging != 0 && dragging != 1) || (point_count > 0 && start == nullptr) ||
+    size_t constraint_count, int32_t mode) noexcept {
+  const bool dragging = mode == 1;
+  if ((mode < 0 || mode > 2) || (point_count > 0 && start == nullptr) ||
       (arc_count > 0 && arcs == nullptr) ||
       (circle_count > 0 && circles == nullptr) ||
       (constraint_count > 0 && constraints == nullptr)) {
@@ -523,10 +525,18 @@ extern "C" FcGcsSession *fc_gcs_session_create(
     if (dragging && !session->drag_target) {
       return nullptr;
     }
+    if (dragging && unknowns >= 64) {
+      auto &preview = session->preview;
+      if (arc_count) preview.arcs.assign(arcs, arcs + arc_count);
+      preview.rules.assign(constraints, constraints + constraint_count);
+      preview.reference.assign(state.begin(), state.begin() + unknowns);
+      preview.component(point_count, session->drag_index);
+    }
     session->system.declareUnknowns(session->parameters);
     session->independent = independent_dofs(state.data(), point_count, circle_count,
-                                            arcs, arc_count, constraints, constraint_count);
-    session->stationary = session->independent >= 0 && !dragging &&
+                                            arcs, arc_count, constraints, constraint_count, mode != 0);
+    // Release always enters PlaneGCS, even at a feasible reference.
+    session->stationary = session->independent >= 0 && mode == 0 &&
         at_reference(session->system, state, unknowns, constraints, constraint_count, arc_count);
     // Count systems that were actually built, not failed attempts that
     // returned null before a caller could own them.
@@ -655,6 +665,56 @@ extern "C" int32_t fc_gcs_session_move(FcGcsSession *handle,
   session->drag_target[0] = x;
   session->drag_target[1] = y;
   return FC_GCS_SUCCESS;
+}
+
+// A hard target is appropriate only if both coordinates are reachable.
+// Solve J dx = -error with a minimum norm step. A lost pivot, unsupported
+// equation or unreachable target leaves the original soft drag untouched.
+// Rebuild at every step, always starting at press, independent of frame rate.
+extern "C" int32_t fc_gcs_session_preview(const FcGcsSession *handle, double x, double y,
+                                           double *out, size_t count) noexcept {
+  const auto *session = reinterpret_cast<const Session *>(handle);
+  if (!session || !session->prepared || !session->drag_target || !out ||
+      !std::isfinite(x) || !std::isfinite(y) || count != session->parameters.size()) {
+    return FC_GCS_INVALID_INPUT;
+  }
+  if (session->preview.rules.empty()) return FC_GCS_NOT_CONVERGED;
+  try {
+    auto rules = session->preview.rules;
+    rules[session->drag_index].value = x;
+    rules[session->drag_index].value2 = y;
+    Eigen::Map<Eigen::VectorXd> guess(out, count);
+    session->preview.seed(session->drag_index, x, y, out);
+    // Angles are in radians. A change of one short arc sweep can already
+    // reverse it. Prefer moving its centre over turning its two end radii.
+    Eigen::VectorXd mobility = Eigen::VectorXd::Ones(count);
+    const size_t first_arc = count - 3 * session->arcs.size();
+    for (size_t r = first_arc; r < count; r += 3) {
+      const double sweep = std::abs(out[r + 2] - out[r + 1]);
+      mobility[r + 1] = mobility[r + 2] = std::min(1., sweep * .05);
+    }
+    std::vector<double> errors;
+    errors.reserve(count);
+    for (int step = 0; step < 9; ++step) {
+      Matrix jt;
+      errors.clear();
+      if (linearize(out, session->points.size(), session->circles.size(),
+                    session->preview.arcs.data(), session->preview.arcs.size(),
+                    rules.data(), rules.size(), jt, true, &errors) < 0) break;
+      Eigen::Map<const Eigen::VectorXd> residual(errors.data(), errors.size());
+      if (!residual.allFinite()) break;
+      if (residual.cwiseAbs().maxCoeff() < 1.e-10) return FC_GCS_SUCCESS;
+      jt = mobility.asDiagonal() * jt;
+      Matrix gram = jt.transpose() * jt;
+      Eigen::SimplicialLLT<Matrix> factor(gram);
+      if (factor.info() != Eigen::Success) break;
+      guess -= mobility.asDiagonal() * (jt * factor.solve(residual));
+      if (!guess.allFinite()) break;
+    }
+    return FC_GCS_NOT_CONVERGED;
+  } catch (...) {
+    return FC_GCS_UNKNOWN_EXCEPTION;
+  }
 }
 
 extern "C" int32_t fc_gcs_session_solve(FcGcsSession *handle) noexcept {

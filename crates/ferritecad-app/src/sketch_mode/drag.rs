@@ -66,6 +66,14 @@ pub(super) struct Gesture {
 }
 
 impl Gesture {
+    pub(super) fn preview(&self) -> Option<&[ferritecad_document::SketchCurve]> {
+        if let Motion::Worker(w) = &self.motion {
+            w.shown()
+        } else {
+            None
+        }
+    }
+
     pub(super) fn pending_frame(&self) -> bool {
         self.sample.is_some() || self.released || self.waiting()
     }
@@ -446,7 +454,7 @@ impl Editor {
                 if matches!(g.motion, Motion::Armed) && g.sample.is_none() {
                     draft.select(Some(g.handle.selection()), shift);
                     self.gesture = None;
-                } else if g.sample.is_none() && !g.waiting() {
+                } else if g.sample.is_none() && !g.waiting() && g.preview().is_none() {
                     self.gesture.take().expect("active gesture").finish(draft);
                 } else {
                     g.released = true;
@@ -476,7 +484,10 @@ impl Editor {
                 && let Some(raw) = geometry::point_on_plane(camera, pixel, plane)
             {
                 let object = geometry::snap(
-                    geometry::targets_except(&draft.state.curves, &g.carried),
+                    geometry::targets_except(
+                        g.preview().unwrap_or(&draft.state.curves),
+                        &g.carried,
+                    ),
                     camera,
                     plane,
                     pixel,
@@ -493,7 +504,7 @@ impl Editor {
             }
         }
         if let Motion::Worker(worker) = &mut g.motion {
-            worker.poll(draft);
+            worker.poll(draft, camera, g.released);
         }
         if g.released && !g.waiting() {
             self.gesture.take().expect("released gesture").finish(draft);

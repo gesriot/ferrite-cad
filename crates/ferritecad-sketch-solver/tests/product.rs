@@ -760,3 +760,49 @@ fn adding_free_points_preserves_diagnosis_including_redundancies_and_conflicts()
         assert_eq!(result.conflicting(), expected.conflicting());
     }
 }
+
+#[test]
+fn preview_is_disposable_and_only_used_for_reachable_large_drags() {
+    solver_or_skip!();
+    let mut sketch = Sketch::new();
+    sketch
+        .add_point(P0, 0., 0.)
+        .add_point(P1, 5., 0.)
+        .add_constraint(ConstraintId(7), Constraint::Horizontal { a: P0, b: P1 });
+    let small = solver::Drag::begin(&sketch, P1).expect("small drag");
+    assert!(small.preview(5., 2.).is_none());
+    for i in 0..32 {
+        sketch.add_point(PointId(1000 + i), 1., 1.);
+    }
+    let mut drag = solver::Drag::begin(&sketch, P1).expect("large drag");
+    let before = solver::native_solves();
+    for target in [(5., 2.), (500., -1.), (5., 2.)] {
+        let Some(Outcome::Solved(sample)) = drag.preview(target.0, target.1) else {
+            panic!("free handle")
+        };
+        let (x, y) = at(&sample, P1);
+        assert!((x - target.0).hypot(y - target.1) < 1e-6);
+        assert!(sample.worst_residual() <= solver::RESIDUAL_LIMIT);
+    }
+    assert_eq!(solver::native_solves(), before);
+    let mut exact = solver::Drag::begin(&sketch, P1).expect("reference");
+    assert_eq!(
+        drag.move_to(6., 3.).expect("after previews"),
+        exact.move_to(6., 3.).expect("direct")
+    );
+    sketch.add_constraint(
+        ConstraintId(9),
+        Constraint::Fixed {
+            point: P0,
+            x: 0.,
+            y: 0.,
+        },
+    );
+    let mut limited = solver::Drag::begin(&sketch, P1).expect("limited");
+    assert!(limited.preview(10., 100.).is_none());
+    let Outcome::Solved(result) = limited.move_to(10., 100.).expect("soft target") else {
+        panic!("slider")
+    };
+    let (x, y) = at(&result, P1);
+    assert!((x - 10.).abs() < 1e-6 && y.abs() < 1e-6);
+}
