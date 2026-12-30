@@ -12,10 +12,15 @@ use std::{collections::BTreeMap, io::Read, path::Path};
 
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CURVES: usize = 50_000;
+/// Original numerical snap, independent of the drawing scale.
 pub const JOIN_MM: f64 = 1e-7;
 
 #[derive(Debug, Default, Clone)]
 pub struct Report {
+    pub join_mm: f64,
+    pub joined_ends: usize,
+    pub largest_gap_mm: f64,
+    pub open_ends: Vec<P>,
     pub layers: BTreeMap<String, usize>,
     pub notices: BTreeMap<String, usize>,
 }
@@ -31,7 +36,24 @@ impl Report {
         *self.notices.entry(key.to_string()).or_default() += 1;
     }
     pub fn summary(&self, count: usize) -> String {
-        let mut s = format!("{count} curves · join {JOIN_MM} mm");
+        let mut s = self.contents(count);
+        if self.join_mm > 0. {
+            s.push_str(&format!(
+                " · join up to {} mm · {} · {} open ends",
+                self.join_mm,
+                self.join_summary(),
+                self.open_ends.len()
+            ));
+        }
+        s
+    }
+    pub fn join_summary(&self) -> String {
+        let gap = format!("{:.7}", self.largest_gap_mm);
+        let gap = gap.trim_end_matches('0').trim_end_matches('.');
+        format!("{} ends joined · largest gap {gap} mm", self.joined_ends)
+    }
+    pub fn contents(&self, count: usize) -> String {
+        let mut s = format!("{count} curves");
         for (k, v) in &self.layers {
             s.push_str(&format!(" · layer {k:?} {v}"));
         }
@@ -218,16 +240,36 @@ impl Outline {
     pub fn curves(&self) -> &[SketchCurve] {
         &self.curves
     }
+    /// One part per thousand of the placed drawing, capped below fine webs.
+    pub fn default_join_mm(&self, scale: f64) -> f64 {
+        let [a, b] = self.bounds;
+        let gap = ((b.x - a.x).max(b.y - a.y) * scale * 0.001).clamp(JOIN_MM, 0.02);
+        // Keep the effective default identical to the editable value.
+        (gap * 1e7).round() / 1e7
+    }
     /// Identities are minted once per read, and survive every preview transform.
     pub fn place(
         &self,
         placement: Placement,
         cancel: &CancelToken,
     ) -> Result<(Vec<SketchCurve>, Report)> {
+        self.place_with_join(placement, self.default_join_mm(placement.scale), cancel)
+    }
+    /// The gap is always measured in sketch millimetres after placement.
+    pub fn place_with_join(
+        &self,
+        placement: Placement,
+        join_mm: f64,
+        cancel: &CancelToken,
+    ) -> Result<(Vec<SketchCurve>, Report)> {
+        if !join_mm.is_finite() || join_mm < 0. {
+            return Err(CadError::input("use a finite, nonnegative join gap in mm"));
+        }
         if !placement.scale.is_finite() || placement.scale <= 0. || !placement.radians.is_finite() {
             return Err(CadError::input("use a positive scale and finite rotation"));
         }
         let mut report = self.report.clone();
+        report.join_mm = join_mm.max(JOIN_MM);
         let mut curves = self.curves.clone();
         let map = placement.map();
         for curve in &mut curves {

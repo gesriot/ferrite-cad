@@ -24,12 +24,33 @@ including unequal rational weights, instead of fitting samples.
 Existing geometry tags and field order are unchanged. Older readers
 reject the new tag only on documents containing it.
 
-At placement, snap line and Bezier ends within 0.0000001 mm, preferring
-analytic ends. Conics retain their exact parameters. The profile builder
-joins their ends at its existing tolerance. No driving constraints or
-solver are needed. Skip collapsed and duplicate lines, report crossings
-and keep the drawing available for repair. The intersection check stops
-with a notice on dense drawings after two million candidate pairs.
+Keep the original numerical snap of 0.0000001 mm for coincident ends
+and duplicate removal. Apply the optional gap repair only to the remaining
+free ends. Its default is one thousandth of the larger drawing dimension
+after unit conversion and scaling, before rotation, capped at 0.02 mm.
+This covers typical two-place millimetre rounding on part-sized drawings,
+stays below a 0.05 mm web and shrinks with small artwork. A manual value
+is in final sketch millimetres even for an inch drawing. Zero keeps just
+the numerical snap. Neither setting is saved in the document.
+
+Pair only mutually nearest ends on different curves, leaving ties open.
+Keep existing joints and full conics out of the search. Use the conic
+endpoint where possible, carrying a cubic's adjacent handle with its end.
+Otherwise share the midpoint. For two trims on a common conic, put the
+joint back on that conic. Use the original point of tangency where two
+circles touch within the gap. Otherwise fit both ends of each arc together
+by projecting its centre onto the new chord's perpendicular bisector
+(weighted for an ellipse). Keep the original sweep direction. If the fit
+would move a short arc too far, its other end can move with it only when
+that end has no neighbour in range. Leave connected repairs open if they
+reverse or collapse an edge or if a
+centre or radius would move farther than the largest gap on that edge.
+
+Count the two ends of each repaired gap, report the largest original
+distance and mark the remaining free ends. Branches and crossings have
+separate notices. No driving constraints or solver are needed. Limit
+the gap search and intersection check to two million candidate pairs
+each. If the search runs out of work, discard partial matches and warn.
 
 Mint native curve IDs on read and preserve them through placement, save
 and subsequent editing. A second import inserts a separate copy. SVG
