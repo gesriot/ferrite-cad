@@ -1028,13 +1028,16 @@ fn a_form_keeps_its_focus_and_text_when_the_groups_above_it_come_and_go() {
         repeat: false,
         modifiers: Default::default(),
     };
+    frame(&mut w, &ctx, SCREEN, 1., vec![enter.clone()], QUIET);
+    assert!(w.creates.sketch.sweeps.take_request().is_none());
+    assert_eq!(ctx.memory(|memory| memory.focused()), None);
     frame(&mut w, &ctx, SCREEN, 1., vec![enter], QUIET);
     let request = w
         .creates
         .sketch
         .sweeps
         .take_request()
-        .expect("Enter applies the focused field");
+        .expect("Enter applies the form once the number is left");
     assert_eq!(request.expected, preview.expected);
     assert_eq!(request.changes, preview.changes);
 }

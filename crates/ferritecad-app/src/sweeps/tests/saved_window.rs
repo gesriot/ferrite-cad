@@ -147,6 +147,7 @@ fn native_late_add_offers_three_body_operations_and_changes_to_cut() {
     let operations: Vec<_> = labels
         .iter()
         .map(String::as_str)
+        .skip_while(|s| *s != "Operation")
         .filter(|s| ["New body", "Add", "Cut", "Intersect"].contains(s))
         .collect();
     assert_eq!(operations, ["Add", "Cut", "Intersect"]);
