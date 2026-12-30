@@ -22,6 +22,8 @@ struct Grid {
     // Lines each side of the origin. The count is fixed, so what a zoom
     // changes is how much world the same lines cover.
     half_lines: u32,
+    // Target XY, visible world height at the target, cosine with the floor normal.
+    fade: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> grid: Grid;
@@ -33,6 +35,7 @@ struct VertexOut {
     @location(0) coordinate: f32,
     // 0 for a line of constant x, 1 for a line of constant y.
     @location(1) along: f32,
+    @location(2) offset: vec2<f32>,
 };
 
 @vertex
@@ -58,6 +61,7 @@ fn vertex_main(@builtin(vertex_index) vertex: u32) -> VertexOut {
     out.clip = grid.view_projection * vec4<f32>(position, 1.0);
     out.coordinate = coordinate;
     out.along = along;
+    out.offset = (position.xy - grid.fade.xy) / grid.fade.z;
     return out;
 }
 
@@ -86,7 +90,11 @@ fn shade(in: VertexOut) -> vec4<f32> {
         colour = vec3<f32>(0.34, 0.34, 0.37);
     }
 
-    return vec4<f32>(colour, 1.0);
+    // The grid pass always follows a black clear. Keep the identity targets
+    // unblended and fade the colour directly into that background.
+    let angle = smoothstep(0.06, 0.45, grid.fade.w);
+    let distance = 1.0 - smoothstep(0.15, 1.55, length(in.offset));
+    return vec4<f32>(colour * (0.50 * angle * distance), 1.0);
 }
 
 // The offscreen path, where the backdrop has to say what it is not.

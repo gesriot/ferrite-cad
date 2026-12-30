@@ -28,7 +28,7 @@ impl Tool {
             Rib => "Click an open sketch between walls.",
             Fillet | Chamfer => "Click edges on one body.",
             Shell | Draft | DeleteFaces | MoveFaces => "Click faces on one body.",
-            NewSketch => "Click a planar face.",
+            NewSketch => "Click a base plane or a planar face.",
             _ if self.sketch() => "Click a sketch.",
             _ => "Click a body.",
         }
@@ -108,6 +108,10 @@ impl Target {
         }
     }
 
+    pub(crate) fn plane(&self) -> bool {
+        self.tool == NewSketch
+    }
+
     pub(crate) fn sketch(&self) -> bool {
         self.tool.sketch()
     }
@@ -142,7 +146,10 @@ impl Target {
                 context.pick = scene.pick;
             }
         }
-        context.resolve_input(self.tool)
+        match context.resolve_input(self.tool)? {
+            Start::Choose(_) => Err(self.tool.hint().into()),
+            start => Ok(start),
+        }
     }
 
     pub(crate) fn form(ui: &mut egui::Ui, scene: &Scene<'_>, editor: &mut Editor, running: bool) {
@@ -160,6 +167,26 @@ impl Target {
         }
         ui.heading(target.tool.command().name.trim_end_matches('…'));
         ui.label(target.tool.hint());
+        if target.plane() {
+            let mut selected = None;
+            ui.horizontal_wrapped(|ui| {
+                for base in crate::sketch_mode::BasePlane::ALL {
+                    if ui
+                        .add_enabled(!running, egui::Button::new(base.name()))
+                        .clicked()
+                    {
+                        selected = Some(base);
+                    }
+                }
+            });
+            if let (Some(base), Some(path), Some(source)) =
+                (selected, scene.document, scene.edit_source)
+                && editor.viewport.begin_base(path, source, base)
+            {
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
         if target.sketch() {
             ui.small(if matches!(target.tool, Extrude | Revolve) {
                 "Click inside a region or click a line for the whole sketch."
@@ -202,7 +229,28 @@ impl Editor {
                 Hovered::Face(f)
                     if matches!(t.tool, Shell | Draft | DeleteFaces | MoveFaces | NewSketch) =>
                 {
-                    scene.faces.of(f, snapshot).len() == 1
+                    let unique = scene.faces.of(f, snapshot).len() == 1;
+                    if t.plane() && unique {
+                        let Some(pick) = snapshot
+                            .definition_of_face(f)
+                            .and_then(|row| snapshot.pick_of(row))
+                        else {
+                            return Hovered::Nothing;
+                        };
+                        let selection = Selection::at(
+                            pick,
+                            f,
+                            ferritecad_viewport::EdgePickId::NOTHING,
+                            ferritecad_viewport::VertexPickId::NOTHING,
+                            snapshot,
+                            &scene.faces,
+                            &scene.edges,
+                            &scene.vertices,
+                        );
+                        matches!(selection, Selection::Face(face) if face.sketch_plane().is_some())
+                    } else {
+                        unique
+                    }
                 }
                 _ => true,
             };
@@ -248,6 +296,9 @@ impl Editor {
             .layer_painter(egui::LayerId::background())
             .with_clip_rect(clip);
         let reason = if let Some(t) = &self.target {
+            if t.plane() {
+                return;
+            }
             if t.sketch()
                 && let Some(drawings) = scene.sketches
             {

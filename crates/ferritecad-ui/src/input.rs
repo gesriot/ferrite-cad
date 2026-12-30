@@ -185,6 +185,14 @@ impl ViewportInput {
         &self.camera
     }
 
+    /// Install a persisted pose in today's viewport, without restoring gestures.
+    pub fn restore_camera(&mut self, mut camera: Camera) {
+        camera.resize(self.region.width(), self.region.height());
+        self.camera = camera;
+        self.magnified = None;
+        self.forget_pending();
+    }
+
     /// Whether a gesture is in progress.
     pub fn is_dragging(&self) -> bool {
         self.dragging.is_some()

@@ -336,7 +336,11 @@ impl WindowFrame {
             assert!(sample.rows >= w.scene.catalogue.len());
         }
         assert!(sample.shapes > 0 && sample.vertices > 0);
-        sample.targets.retain(|p| p.x > answers.central.right());
+        if matches!(locate, Some("XY" | "XZ" | "YZ")) {
+            sample.targets.retain(|p| answers.central.contains(*p));
+        } else {
+            sample.targets.retain(|p| p.x > answers.central.right());
+        }
         sample.targets.sort_by(|a, b| a.y.total_cmp(&b.y));
         sample
     }
@@ -648,5 +652,101 @@ fn measure_interface_frames() {
                 writeln!(file, "{line}").expect("write frame");
             },
         );
+    }
+}
+
+#[test]
+fn first_view_clicks_each_base_plane_in_the_empty_window() {
+    let dir = tempfile::tempdir().expect("user");
+    let path = dir.path().join("empty.fcad");
+    ferritecad_document::Document::create(&path)
+        .expect("empty")
+        .close()
+        .expect("close");
+    for on_label in [true, false] {
+        for (label, normal) in [
+            ("XY", [0., 0., 1.]),
+            ("XZ", [0., -1., 0.]),
+            ("YZ", [1., 0., 0.]),
+        ] {
+            let mut frame = WindowFrame::open(&path);
+            for _ in 0..3 {
+                frame.frame(vec![], None);
+            }
+            let at = frame.frame(vec![], Some(label)).targets[0];
+            let at = if on_label {
+                at
+            } else {
+                frame
+                    .ctx
+                    .data(|d| d.get_temp::<Vec<super::Hit>>(super::overlay_id()))
+                    .unwrap()
+                    .iter()
+                    .find_map(|hit| match *hit {
+                        super::Hit::Plane(centre, a, b) if hit.contains(at) => {
+                            Some(centre + 0.3 * a + 0.45 * b)
+                        }
+                        _ => None,
+                    })
+                    .expect("interior of the labelled plane")
+            };
+            assert!(super::over_control(&frame.ctx, at));
+            frame.frame(vec![egui::Event::PointerMoved(at)], None);
+            frame.frame(vec![button(at, true)], None);
+            frame.frame(vec![button(at, false)], None);
+            let w = &mut frame.window;
+            assert!(w.creates.sketch.viewport.active(), "{label}");
+            w.creates.sketch.viewport.look(&mut w.input);
+            assert_eq!(w.input.camera().direction(), normal, "{label}");
+            assert!(!w.sessions.dirty());
+        }
+    }
+}
+
+#[test]
+fn first_view_axis_buttons_reverse_and_centre_resets_without_motion() {
+    let dir = tempfile::tempdir().expect("user");
+    let path = frame_bodies(dir.path(), 1, false).expect("plate");
+    let mut frame = WindowFrame::open(&path);
+    frame.ctx.all_styles_mut(|s| s.animation_time = 0.);
+    for _ in 0..3 {
+        frame.frame(vec![], None);
+    }
+    let iso = frame.window.input.camera().direction();
+    for (index, normal) in [(0, [1., 0., 0.]), (1, [0., 1., 0.]), (2, [0., 0., 1.])] {
+        for expected in [normal, normal.map(|x| -x), iso] {
+            frame.frame(vec![], None);
+            let bounds =
+                indicator_bounds(clip(&frame.ctx, frame.window.input.region())).expect("indicator");
+            let at = if expected == iso {
+                bounds.center()
+            } else {
+                frame
+                    .ctx
+                    .data(|d| d.get_temp::<Vec<Hit>>(overlay_id()))
+                    .expect("buttons")
+                    .iter()
+                    .filter_map(|h| {
+                        if let Hit::Button(r) = h {
+                            Some(r.center())
+                        } else {
+                            None
+                        }
+                    })
+                    .nth(index)
+                    .expect("axis")
+            };
+            frame.frame(vec![egui::Event::PointerMoved(at)], None);
+            frame.frame(vec![button(at, true)], None);
+            frame.frame(vec![button(at, false)], None);
+            let direction = frame.window.input.camera().direction();
+            assert!(
+                direction
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| (a - b).abs() < 1e-5),
+                "{direction:?} vs {expected:?}"
+            );
+        }
     }
 }

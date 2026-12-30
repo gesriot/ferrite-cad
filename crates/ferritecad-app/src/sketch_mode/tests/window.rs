@@ -54,6 +54,10 @@ pub(crate) fn enter(w: &mut Window, id: ObjectId, edit: ferritecad_ui::ModelEdit
 
 pub(crate) fn start_new(w: &mut Window, ui: &mut Ui) {
     assert_eq!(ui.press(w, "New sketch…", false).tool_refusal, None);
+    if !w.creates.sketch.viewport.active() {
+        assert!(w.creates.sketch.target.is_some());
+        ui.press(w, "XY", false);
+    }
     assert!(w.creates.sketch.viewport.active());
     w.creates.sketch.viewport.look(&mut w.input);
 }

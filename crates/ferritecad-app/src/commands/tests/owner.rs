@@ -128,6 +128,9 @@ fn new_tab(w: &mut Window) -> Result<()> {
         .answer_new(ferritecad_ui::NewChoice::Create)
         .expect("empty");
     w.create_from_new(empty, Ok(()))?;
+    // Fix the pixel scale for the untyped line endpoints used by the volume checks.
+    w.input
+        .handle(ferritecad_ui::ViewportEvent::Look(StandardView::Top), false);
     w.input.frame(([-40.; 3], [40.; 3]))
 }
 
@@ -255,6 +258,9 @@ fn native_gpu_rectangle_to_shell_and_fillet_without_a_tree_click() -> Result<()>
         panic!("missing selection")
     };
     assert_eq!(picked.meanings()[0].digest, edge.digest);
+    // Inspect the full edge name, including its prefix, without truncation.
+    ui.size.x = 1280.;
+    crate::workspace::restore_widths(&ui.ctx, [230., 380.]);
     assert_eq!(ui.press(&mut w, "Fillet…", false).tool_refusal, None);
     let labels = text(&ui.settle(&mut w));
     assert_eq!(

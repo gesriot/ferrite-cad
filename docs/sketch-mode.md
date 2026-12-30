@@ -1,7 +1,9 @@
 # Sketch a profile
 
-Choose **New sketch…** from the top bar or right-click a planar face and choose
-**New sketch…** there. While the draft is empty, choose a
+Click a labelled plane in an empty document. You can also choose **Sketch**
+from the top bar, then click a base plane or a flat face. With a datum plane
+or flat face already selected, **New sketch…** uses that support directly.
+While the draft is empty, choose a
 [plane and signed offset](datum-planes.md) in the displayed unit. **Finish** creates
 the sketch and any missing planes in one edit. To change a saved drawing,
 select its sketch in Model and choose **Edit sketch…**.

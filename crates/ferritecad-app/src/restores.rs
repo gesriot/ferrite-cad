@@ -51,6 +51,7 @@ pub(crate) enum Step {
 #[derive(Default)]
 pub(crate) struct Restores {
     folder: Option<Folder>,
+    views: Vec<(PathBuf, ferritecad_viewport::Camera)>,
     /// Why nothing can be reopened or kept for the next start at all.
     unavailable: Option<String>,
     /// The list read at start; `None` when there was none, or it was empty.
@@ -70,6 +71,7 @@ impl Restores {
     pub(crate) fn new(folder: Result<Folder, LastTabsError>) -> Self {
         match folder {
             Ok(folder) => Self {
+                views: crate::window_size::views(&folder),
                 folder: Some(folder),
                 ..Self::default()
             },
@@ -158,6 +160,19 @@ impl Restores {
                 false
             }
         }
+    }
+
+    /// Restore only the current Reopen request, never an ordinary Open.
+    pub(crate) fn camera(&self, generation: LoadGeneration) -> Option<ferritecad_viewport::Camera> {
+        let run = self.run.as_ref()?;
+        let (expected, index) = run.waiting?;
+        if expected != generation {
+            return None;
+        }
+        self.views
+            .iter()
+            .find(|(path, _)| path == &run.set.paths[index])
+            .map(|(_, view)| *view)
     }
 
     /// A reading answered. Only the generation the Reopen waits for counts:

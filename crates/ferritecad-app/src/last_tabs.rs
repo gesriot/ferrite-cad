@@ -438,7 +438,7 @@ fn sync_folder(_root: &Path) -> std::io::Result<()> {
 
 /// A path's native units in lowercase hexadecimal.
 #[cfg(unix)]
-fn encode(path: &Path) -> String {
+pub(super) fn encode(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt as _;
     path.as_os_str()
         .as_bytes()
@@ -448,7 +448,7 @@ fn encode(path: &Path) -> String {
 }
 
 #[cfg(windows)]
-fn encode(path: &Path) -> String {
+pub(super) fn encode(path: &Path) -> String {
     use std::os::windows::ffi::OsStrExt as _;
     path.as_os_str()
         .encode_wide()
@@ -463,7 +463,7 @@ const UNIT_DIGITS: usize = 2;
 const UNIT_DIGITS: usize = 4;
 
 /// The path `hex` names; `None` for anything that is not a well-formed one.
-fn decode(hex: &str) -> Option<PathBuf> {
+pub(super) fn decode(hex: &str) -> Option<PathBuf> {
     if hex.is_empty()
         || !hex.len().is_multiple_of(UNIT_DIGITS)
         || !hex

@@ -7593,7 +7593,11 @@ fn a_model_in_a_shifted_region_stays_in_it_and_is_picked_through_the_same_geomet
         (region.width(), region.height())
     );
 
-    for (what, zoom) in [("framed", 0.0f32), ("zoomed past the edges", 1.2)] {
+    for (what, zoom) in [
+        ("framed", 0.0f32),
+        ("zoomed past the edges", 0.45),
+        ("between the parts", 0.75),
+    ] {
         camera.zoom(zoom);
         let frame = draw(
             &mut renderer,
@@ -7642,10 +7646,16 @@ fn a_model_in_a_shifted_region_stays_in_it_and_is_picked_through_the_same_geomet
                 }
             }
         }
-        assert!(
-            drawn > 2000,
-            "{what}: only {drawn} pixels were drawn at all"
-        );
+        if what == "between the parts" {
+            // At this zoom both solids are outside the region. The floor
+            // viewed edge-on must leave no grey band in either pass.
+            assert_eq!(drawn, 0);
+        } else {
+            assert!(
+                drawn > 2000,
+                "{what}: only {drawn} pixels were drawn at all"
+            );
+        }
     }
 
     // Back to Frame all for the probes.
