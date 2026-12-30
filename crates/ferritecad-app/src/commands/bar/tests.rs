@@ -374,6 +374,7 @@ fn rectangles(w: &mut Window, ui: &mut Ui) -> Vec<egui::Rect> {
 fn every_model_command_has_a_group_a_name_an_icon_and_help() {
     let mut names = Vec::new();
     let mut icons = Vec::new();
+    let context = egui::Context::default();
     for Group(title, items) in GROUPS {
         assert!(!title.is_empty() && !items.is_empty());
         for item in *items {
@@ -382,6 +383,23 @@ fn every_model_command_has_a_group_a_name_an_icon_and_help() {
             assert!(
                 !icons.contains(&cmd.icon),
                 "duplicate icon for {}",
+                cmd.name
+            );
+            let mut out = context.run_ui(egui::RawInput::default(), |ui| {
+                cmd.icon.paint(
+                    ui.painter(),
+                    egui::pos2(12., 12.),
+                    20.,
+                    egui::Color32::WHITE,
+                    egui::Color32::BLUE,
+                );
+            });
+            out.textures_delta.clear();
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| !matches!(s.shape, egui::Shape::Noop)),
+                "missing icon for {}",
                 cmd.name
             );
             icons.push(cmd.icon);

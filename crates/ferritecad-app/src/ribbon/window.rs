@@ -264,7 +264,12 @@ fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
     strip(
         ui,
         GROUPS,
-        |c| c,
+        |mut c| {
+            if c.icon == Projection {
+                c.name = "Orthographic";
+            }
+            c
+        },
         |ui, c, tile| {
             let reason = match c.icon {
                 Frame if !a.can_frame_selection => Some("Select geometry with a visible extent."),
@@ -385,31 +390,46 @@ fn inspect(ui: &mut Ui, view: &View<'_>, chosen: &mut Chosen, section: bool) {
             if !r.enabled() {
                 return;
             }
-            egui::Popup::menu(&r).width(260.).show(|ui|{
-            ui.strong(c.name);
-            if c.icon!=Measure && let Some(name)=&name {ui.label(name);}
-            match c.icon {
-                Mass=>if let Some((s,b))=body {
-                    let unit=s.sketch_units.length_unit();
-                    if let Some(material)=&b.material {
-                        ui.label(material.description(unit));
-                        if let Some(props)=b.properties {ui.label(props.description(unit));}
-                        else {ui.label("Mass unavailable for this result.");}
-                    } else { ui.label("Choose a material in Details to calculate mass."); }
-                },
-                Size=>{ui.label(readout.unwrap_or("Select a body to see its dimensions."));}
-                _=>{
-                    if let Some(nav)=nav {
-                        if let Some(m)=&nav.dimension {
-                            if let Some((label,value))=&m.primary {ui.label(format!("{label}  {value}"));}
-                            ui.label(format!("Minimum  {}",m.minimum));
-                            ui.label(&m.delta);
-                        } else if let Some(text)=nav.measurement_status.as_deref().or(readout) {ui.label(text);}
-                    }
-                    ui.label("Select an item, then Shift+click a second item to measure between them.");
+            egui::Popup::menu(&r).width(260.).show(|ui| {
+                ui.strong(c.name);
+                if c.icon != Measure && let Some(name) = &name {
+                    ui.label(name);
                 }
-            }
-        });
+                match c.icon {
+                    Mass => {
+                        if let Some((source, body)) = body {
+                            let unit = source.sketch_units.length_unit();
+                            if let Some(material) = &body.material {
+                                ui.label(material.description(unit));
+                                if let Some(properties) = body.properties {
+                                    ui.label(properties.description(unit));
+                                } else {
+                                    ui.label("Mass unavailable for this result.");
+                                }
+                            } else {
+                                ui.label("Choose a material in Details to calculate mass.");
+                            }
+                        }
+                    }
+                    Size => {
+                        ui.label(readout.unwrap_or("Select a body to see its dimensions."));
+                    }
+                    _ => {
+                        if let Some(nav) = nav {
+                            if let Some(m) = &nav.dimension {
+                                if let Some((label, value)) = &m.primary {
+                                    ui.label(format!("{label}  {value}"));
+                                }
+                                ui.label(format!("Minimum  {}", m.minimum));
+                                ui.label(&m.delta);
+                            } else if let Some(text) = nav.measurement_status.as_deref().or(readout) {
+                                ui.label(text);
+                            }
+                        }
+                        ui.label("Select an item, then Shift+click a second item to measure between them.");
+                    }
+                }
+            });
         },
     );
 }
@@ -443,11 +463,26 @@ pub(crate) fn top<'a>(
         .ctx()
         .data(|d| d.get_temp::<Tab>(key))
         .unwrap_or_default();
-    if view.scene.document.is_none() {
-        ui.add_space(66.);
-        return None;
-    }
-    ui.horizontal(|ui| {
+    // In a wide window put the tab selector beside the groups, on the second
+    // line. Leave the same viewport for an empty window and its first model.
+    let wide = ui.available_width() >= 1380.;
+    let height = if wide { 48. } else { 66. };
+    let (mut row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    view.scene.document?;
+    let tabs = if wide {
+        let start = row.left_center() - egui::vec2(0., 9.);
+        row.min.x += 210.;
+        egui::Rect::from_min_size(start, egui::vec2(208., 18.))
+    } else {
+        let start = row.min;
+        row.min.y += 18.;
+        egui::Rect::from_min_size(start, egui::vec2(row.width(), 18.))
+    };
+    let mut selector = ui.new_child(egui::UiBuilder::new().max_rect(tabs));
+    selector.horizontal(|ui| {
         for (tab, label) in [
             (Tab::Model, "Model"),
             (Tab::Inspect, "Inspect"),
@@ -459,6 +494,7 @@ pub(crate) fn top<'a>(
             }
         }
     });
+    let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(row));
     match active {
         Tab::Model => {
             return bar::Context::new(
