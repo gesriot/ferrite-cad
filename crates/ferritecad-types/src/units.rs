@@ -279,6 +279,22 @@ pub fn display_degrees(radians: f64) -> f64 {
         .unwrap_or(degrees)
 }
 
+/// The shortest number that means exactly `base` in `unit`. Dividing alone would
+/// show 0.003 in, stored as 0.0762 mm, as 0.0029999999999999996.
+pub fn display_value(base: f64, unit: Unit) -> f64 {
+    if unit == Unit::Degree {
+        return display_degrees(base);
+    }
+    let value = base / unit.per_base_unit();
+    (0..=15)
+        .map(|places| {
+            let scale = 10_f64.powi(places);
+            (value * scale).round() / scale
+        })
+        .find(|shown| shown * unit.per_base_unit() == base)
+        .unwrap_or(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +303,26 @@ mod tests {
     fn inch_is_exactly_25_4_mm() {
         let q = Quantity::new(1.0, Unit::Inch).expect("finite");
         assert_eq!(q.base_value(), 25.4);
+    }
+
+    #[test]
+    fn a_typed_decimal_comes_back_as_it_was_typed() {
+        for unit in [
+            Unit::Millimeter,
+            Unit::Centimeter,
+            Unit::Meter,
+            Unit::Inch,
+            Unit::Foot,
+        ] {
+            for n in (1..100_000).step_by(7) {
+                let typed = f64::from(n) / 1000.;
+                let base = Quantity::new(typed, unit).expect("finite").base_value();
+                assert_eq!(display_value(base, unit), typed, "{unit}");
+            }
+            let third = unit.per_base_unit() / 3.;
+            let shown = display_value(third, unit);
+            assert!((shown * unit.per_base_unit() / third - 1.).abs() < 1e-15);
+        }
     }
 
     #[test]

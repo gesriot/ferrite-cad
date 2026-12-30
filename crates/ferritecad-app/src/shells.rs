@@ -357,12 +357,10 @@ impl Editor {
                 form.refusal = None;
                 form.dismissed = Some(outcome.text.to_owned());
             }
-            {
-                ui.label(format!("{field} ({units})"));
-                if ui.text_edit_singleline(&mut form.dimension).changed() {
-                    form.refusal = None;
-                    form.dismissed = Some(outcome.text.to_owned());
-                }
+            ui.label(format!("{field} ({units})"));
+            if ui.text_edit_singleline(&mut form.dimension).changed() {
+                form.refusal = None;
+                form.dismissed = Some(outcome.text.to_owned());
             }
         });
         let changes = form.changes();

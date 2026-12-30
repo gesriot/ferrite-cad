@@ -54,7 +54,7 @@ impl Review {
             ui.separator();
             ui.strong("Lost references");
             ui.label(format!(
-                "Choose a new edge on the revised input. Endpoints are in {}.",
+                "Choose a new edge on the revised input. Endpoints ({}).",
                 self.units.length_unit()
             ));
         }

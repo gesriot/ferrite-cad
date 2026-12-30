@@ -527,12 +527,9 @@ fn editors(ui: &mut egui::Ui, view: &mut View<'_>, answers: &mut Answers) {
         } else {
             sections.document_outcome
         };
-        let units = scene
-            .edit_source
-            .map(|s| s.sketch_units)
-            .unwrap_or_default();
-        sections.sketch.preview.units = units;
-        let shown = crate::quantity::refusal(outcome.text, units);
+        let wording = crate::quantity::Wording::new(scene.edit_source);
+        let shown = wording.refusal(outcome.text);
+        sections.sketch.preview.wording = wording;
         let outcome = crate::sessions::Outcome {
             text: &*shown,
             ..outcome

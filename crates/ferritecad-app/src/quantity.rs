@@ -37,11 +37,7 @@ pub(crate) fn unit(units: SketchUnits, dim: Dimension) -> Unit {
 }
 
 pub(crate) fn shown(base: f64, unit: Unit) -> String {
-    if unit == Unit::Degree {
-        ferritecad_types::display_degrees(base).to_string()
-    } else {
-        (base / unit.per_base_unit()).to_string()
-    }
+    ferritecad_types::display_value(base, unit).to_string()
 }
 
 pub(crate) fn text(expr: &Expression, unit: Unit) -> String {
@@ -85,7 +81,7 @@ fn literal(input: &str, default: Unit) -> Result<Option<f64>> {
     };
     if unit.dimension() != default.dimension() {
         return Err(CadError::input(format!(
-            "Expected a {} in {default}, found {suffix}.",
+            "Expected a {} ({default}), found {suffix}.",
             default.dimension()
         )));
     }
@@ -95,7 +91,7 @@ fn literal(input: &str, default: Unit) -> Result<Option<f64>> {
 pub(crate) fn number(input: &str, unit: Unit) -> Result<f64> {
     literal(&input.trim().replace(',', "."), unit)?.ok_or_else(|| {
         CadError::input(format!(
-            "Enter a finite number in {unit}. This field does not store formulas."
+            "Enter a finite number ({unit}). This field does not store formulas."
         ))
     })
 }
@@ -211,8 +207,9 @@ pub(crate) fn refusal(reason: &str, units: SketchUnits) -> String {
                 .trim_end_matches(|c: char| c.is_ascii_digit() || ".eE+-".contains(c))
                 .len();
             if start == i {
-                if prefix.ends_with(" in") {
-                    result.replace_range(i..end, &format!(" {to}"));
+                // "in in" would read as a slip.
+                if let Some(head) = prefix.strip_suffix(" in") {
+                    result.replace_range(head.len()..end, &format!(" ({to})"));
                 }
             } else if !prefix[..start].ends_with(char::is_alphanumeric)
                 && let Ok(v) = prefix[start..].parse::<f64>()
@@ -241,6 +238,45 @@ pub(crate) fn refusal(reason: &str, units: SketchUnits) -> String {
         return format!("{head} must be positive, found {}", units.length(v));
     }
     result
+}
+
+/// Words for the refusals of one document. A part called "Plate 25 mm" keeps
+/// its name in an inch document.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Wording {
+    units: SketchUnits,
+    names: Vec<String>,
+}
+
+impl Wording {
+    pub(crate) fn new(source: Option<&Source>) -> Self {
+        let Some(source) = source else {
+            return Self::default();
+        };
+        let units = source.sketch_units;
+        let names = source
+            .objects
+            .iter()
+            .filter_map(|o| o.name.as_ref())
+            .filter(|name| [" mm", " deg", " rad"].iter().any(|u| name.contains(u)))
+            .cloned()
+            .collect();
+        Self { units, names }
+    }
+
+    pub(crate) fn refusal(&self, reason: &str) -> String {
+        // A private character cannot be a part of a number or of a unit.
+        let mark = |i: usize| format!("\u{e000}{i}\u{e001}");
+        let mut text = reason.to_owned();
+        for (i, name) in self.names.iter().enumerate() {
+            text = text.replace(name.as_str(), &mark(i));
+        }
+        let mut text = refusal(&text, self.units);
+        for (i, name) in self.names.iter().enumerate() {
+            text = text.replace(&mark(i), name);
+        }
+        text
+    }
 }
 
 #[cfg(test)]
@@ -310,6 +346,18 @@ mod tests {
                         inputs.units
                     ),
                     "a fillet radius must be positive, found -0.25 in"
+                );
+                assert_eq!(
+                    refusal("circle radius must be positive in mm", inputs.units),
+                    "circle radius must be positive (in)"
+                );
+                let words = Wording {
+                    units: inputs.units,
+                    names: vec!["Plate 25 mm".into()],
+                };
+                assert_eq!(
+                    words.refusal("Plate 25 mm: the wall is thinner than 2.54 mm"),
+                    "Plate 25 mm: the wall is thinner than 0.1 in"
                 );
                 assert_eq!(
                     refusal(

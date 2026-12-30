@@ -43,14 +43,14 @@ impl Feedback {
         &self,
         ui: &mut egui::Ui,
         input: &Request,
-        units: ferritecad_document::SketchUnits,
+        wording: &crate::quantity::Wording,
     ) {
         match self {
             Self::Ready(old) if **old == *input => {
                 ui.label("Preview shown.");
             }
             Self::Failed(old, reason) if **old == *input => {
-                ui.label(crate::quantity::refusal(&reason.text, units));
+                ui.label(wording.refusal(&reason.text));
                 reason.disclosure(ui);
             }
             // Nothing was started, for example because the form is out of date.

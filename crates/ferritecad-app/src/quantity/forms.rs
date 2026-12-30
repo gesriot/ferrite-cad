@@ -276,11 +276,7 @@ fn check(edit: ModelEdit, slot: ExpressionSlot, new: f64) -> Result<()> {
         } else {
             length
         };
-        let before = if unit == Unit::Degree {
-            ferritecad_types::display_degrees(original).to_string()
-        } else {
-            (original / unit.per_base_unit()).to_string()
-        };
+        let before = ferritecad_types::display_value(original, unit).to_string();
         enter(&mut w, object, edit);
         let mut ui = Ui::new(&mut w);
         ui.press(&mut w, "Cancel", true);

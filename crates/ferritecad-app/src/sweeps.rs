@@ -349,20 +349,18 @@ impl Editor {
                             }
                         });
                     if matches!(draft.end, End::Blind | End::Symmetric) {
-                        {
-                            #[cfg(test)]
-                            crate::interface_frame::tests::reveal(ui, "sweep distance");
-                            ui.label(format!("Distance ({})", draft.inputs.length()));
-                            let distance = ui.text_edit_singleline(&mut draft.distance);
-                            #[cfg(all(
-                                test,
-                                fcad_memory_stress,
-                                target_os = "macos",
-                                not(debug_assertions)
-                            ))]
-                            crate::interface_frame::tests::stress::distance_rect(ui, &distance);
-                            let _ = distance;
-                        }
+                        #[cfg(test)]
+                        crate::interface_frame::tests::reveal(ui, "sweep distance");
+                        ui.label(format!("Distance ({})", draft.inputs.length()));
+                        let distance = ui.text_edit_singleline(&mut draft.distance);
+                        #[cfg(all(
+                            test,
+                            fcad_memory_stress,
+                            target_os = "macos",
+                            not(debug_assertions)
+                        ))]
+                        crate::interface_frame::tests::stress::distance_rect(ui, &distance);
+                        let _ = distance;
                         if draft.end == End::Symmetric {
                             ui.label("Distance on each side of the sketch.");
                         }
@@ -384,9 +382,7 @@ impl Editor {
                         );
                     });
                     if !draft.full_turn {
-                        {
-                            ui.text_edit_singleline(&mut draft.angle);
-                        }
+                        ui.text_edit_singleline(&mut draft.angle);
                     }
                 }
             }
