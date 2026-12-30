@@ -282,11 +282,11 @@ impl Editor {
             ] {
                 ui.horizontal(|ui| {
                     ui.label(&label);
-                    ui.add(
+                    ui.add(ferritecad_ui::number(
                         egui::TextEdit::singleline(field)
                             .id_salt(label)
                             .desired_width(110.),
-                    );
+                    ));
                 });
             }
             ui.horizontal(|ui| {

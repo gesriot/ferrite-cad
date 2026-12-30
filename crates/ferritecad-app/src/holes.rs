@@ -71,6 +71,7 @@ struct Form {
     name: String,
     sketch: ObjectId,
     drawing: String,
+    support: Option<ObjectId>,
     count: usize,
     bodies: Vec<(ObjectId, String)>,
     body: Option<ObjectId>,
@@ -210,6 +211,14 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn direction_only(&self) -> Option<crate::size_handles::Anchor> {
+        let f = self.form.as_ref()?;
+        (!f.profile.blind).then_some(crate::size_handles::Anchor::Axial(
+            f.sketch,
+            if f.profile.reversed { 1. } else { -1. },
+        ))
+    }
+
     pub(crate) fn size(&mut self, slot: usize) -> Option<crate::size_handles::Field<'_>> {
         use crate::size_handles::{Anchor, Field};
         let f = self.form.as_mut()?;
@@ -298,7 +307,10 @@ impl Editor {
             let bodies: Vec<_> = targets(source)
                 .map(|id| (id, source.object_name(id).to_owned()))
                 .collect();
-            let body = (bodies.len() == 1).then(|| bodies[0].0);
+            let body = source
+                .face_body(sketch)
+                .filter(|id| bodies.iter().any(|b| b.0 == *id))
+                .or_else(|| (bodies.len() == 1).then(|| bodies[0].0));
             (
                 crate::object_names::next(&source.objects, "Hole"),
                 bodies,
@@ -323,6 +335,7 @@ impl Editor {
             name,
             sketch,
             drawing: label(sketch),
+            support: source.face_body(sketch),
             count: centres(drawing),
             bodies,
             body,

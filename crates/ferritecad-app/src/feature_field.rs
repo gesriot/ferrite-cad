@@ -66,8 +66,10 @@ impl Field {
                         ui.add(egui::Label::new(format!("{label} ({})", self.unit)).wrap())
                     },
                 );
-                ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(82.))
-                    .changed()
+                ui.add(ferritecad_ui::number(
+                    egui::TextEdit::singleline(&mut self.text).desired_width(82.),
+                ))
+                .changed()
             })
             .inner
         })

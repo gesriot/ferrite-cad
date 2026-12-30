@@ -58,7 +58,9 @@ impl Tool {
         ui.horizontal(|ui| {
             ui.label(format!("Distance ({})", draft.units.length_unit()));
             if ui
-                .add(egui::TextEdit::singleline(&mut self.distance).desired_width(80.))
+                .add(ferritecad_ui::number(
+                    egui::TextEdit::singleline(&mut self.distance).desired_width(80.),
+                ))
                 .changed()
             {
                 self.clear_preview();

@@ -30,7 +30,8 @@ selection. Reordering sketch curves does not retarget it.
 
 ## Extrude
 
-- **Blind** uses **Distance** along the plane normal. **Reversed** switches direction.
+- **Blind** uses **Distance** along the plane normal. A new **Cut** on a face
+  starts inward. Check the arrow and use **Flip direction** to switch sides.
 - **Symmetric** uses that distance on each side of the sketch plane.
 - **Through all** applies to Cut and Intersect. Bounds of every predecessor solid supply
   the forward distance and a 1 mm margin. A target entirely behind the plane refuses.

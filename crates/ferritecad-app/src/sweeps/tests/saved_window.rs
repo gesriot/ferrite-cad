@@ -94,7 +94,7 @@ fn native_created_extrude_reopens_at_blind_ten_and_one_undo_restores_it() {
         "Operation: New body",
         "Blind",
         "10",
-        "Reversed",
+        "Flip direction",
         "The form matches the saved Extrude: there is nothing to apply.",
     ] {
         assert!(labels.iter().any(|s| s == label), "{label}: {labels:?}");
@@ -308,7 +308,7 @@ fn native_cli_face_end_can_be_left_and_restored_before_changing_direction_alone(
     choose(&mut ui, &mut w, "Blind", label);
     ui.press(&mut w, "Apply", true);
     assert!(w.creates.sketch.sweeps.take_request().is_none());
-    ui.press(&mut w, "Reversed", true);
+    ui.press(&mut w, "Flip direction", true);
     assert_eq!(
         request(&mut w, &mut ui).changes,
         [EditChange::SetReversed {

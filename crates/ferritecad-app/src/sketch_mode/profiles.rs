@@ -29,7 +29,9 @@ impl Fields {
                         "Width ({}) · number only",
                         draft.units.length_unit()
                     ));
-                    ui.add(egui::TextEdit::singleline(&mut self.width).desired_width(76.));
+                    ui.add(ferritecad_ui::number(
+                        egui::TextEdit::singleline(&mut self.width).desired_width(76.),
+                    ));
                 });
             }
             ui.label(if placing {
@@ -40,7 +42,9 @@ impl Fields {
         } else {
             ui.horizontal(|ui| {
                 ui.label("Sides");
-                ui.add(egui::TextEdit::singleline(&mut self.sides).desired_width(48.));
+                ui.add(ferritecad_ui::number(
+                    egui::TextEdit::singleline(&mut self.sides).desired_width(48.),
+                ));
             });
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.circumscribed, false, "Inscribed");

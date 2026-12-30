@@ -328,17 +328,17 @@ fn native_inclined_move_in_both_units() -> Result<()> {
 
 #[test]
 fn native_inclined_extrude_in_both_units() -> Result<()> {
-    inclined_dimension("Extrude", 1, Some("Reversed"))
+    inclined_dimension("Extrude", 1, Some("Flip direction"))
 }
 
 #[test]
 fn native_inclined_hole_in_both_units() -> Result<()> {
-    inclined_dimension("Hole", 2, Some("Reversed"))
+    inclined_dimension("Hole", 2, Some("Flip direction"))
 }
 
 #[test]
 fn native_inclined_boss_in_both_units() -> Result<()> {
-    inclined_dimension("Boss", 2, Some("Reversed"))
+    inclined_dimension("Boss", 2, Some("Flip direction"))
 }
 
 #[test]

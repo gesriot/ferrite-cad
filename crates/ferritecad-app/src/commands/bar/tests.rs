@@ -202,7 +202,7 @@ fn every_button_has_the_exact_answer_for_each_selection_and_owner() {
         (
             "face",
             history,
-            Pick::Face(body, &faces, Some(SketchPlane::world_xy())),
+            Pick::Face(body, &faces, Some(SketchPlane::world_xy()), None),
             ready,
             BODY,
         ),
@@ -401,7 +401,7 @@ fn check(name: &str, context: &Context<'_, '_>, expected: [&str; 27]) {
     };
     let lettering = match context.idle {
         Err(reason) => reason,
-        Ok(_) if matches!(context.pick, Pick::Face(_, _, Some(_))) => "",
+        Ok(_) if matches!(context.pick, Pick::Face(_, _, Some(_), _)) => "",
         Ok(_) => "Select a planar face for text.",
     };
     for (tool, reason) in tools
@@ -709,7 +709,7 @@ fn menu_and_bar_open_identical_seeded_forms_and_report_the_same_refusal() {
     let edge = [meaning(producer, SubShapeKind::Edge)];
     for tool in [Shell, Draft, DeleteFaces, MoveFaces, Fillet, Chamfer] {
         shown.pick = if matches!(tool, Shell | Draft | DeleteFaces | MoveFaces) {
-            Pick::Face(body, &face, None)
+            Pick::Face(body, &face, None, None)
         } else {
             Pick::Edge(body, &edge)
         };

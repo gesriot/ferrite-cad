@@ -140,7 +140,18 @@ impl Anchor {
                     };
                     let a = [x.x, x.y, x.z];
                     let b = [y.x, y.y, y.z];
-                    let radial = if depth(a) < depth(b) { a } else { b };
+                    // Face-on, the axial ruler is vertical. Keep the
+                    // diameter handle on the horizontal screen axis.
+                    let up = camera.up().map(f64::from);
+                    let vertical = |v: Point| (0..3).map(|i| v[i] * up[i]).sum::<f64>().abs();
+                    let radial =
+                        if depth(a).max(depth(b)) < 0.08 * depth([normal.x, normal.y, normal.z]) {
+                            if vertical(a) < vertical(b) { a } else { b }
+                        } else if depth(a) < depth(b) {
+                            a
+                        } else {
+                            b
+                        };
                     radial.map(|x| x * 0.5)
                 } else {
                     [normal.x, normal.y, normal.z].map(|x| x * sign)

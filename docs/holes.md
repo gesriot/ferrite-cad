@@ -13,8 +13,9 @@ or **Blind**. For a blind hole, set the depth and choose **Flat** or **Drill**
 with the included angle in the displayed angular unit.
 
 Choose **Simple**, **Counterbore** (diameter and depth) or **Countersink**
-(diameter and included angle). Only visible dimensions apply. For a plate
-extruded upwards from XY, check **Reversed** to drill from XY into the plate.
+(diameter and included angle). Only visible dimensions apply. On a face the arrow
+points into the part. For a plate extruded upwards from XY, use
+**Flip direction** to drill from XY into the plate.
 Choose **Apply**.
 
 Select a saved Hole in Model and choose **Edit Hole…**, even if the feature
@@ -232,7 +233,8 @@ construction to exclude them. Select the sketch in Model, then choose
 **Boss…** in the Create group. Select the target body if needed. Set the outside
 and bore diameters and choose **Height** or **Up to face**. For the latter,
 pick a planar face on the selected limit body. Its plane trims each rim,
-including on an incline. **Reversed** builds along the opposite normal.
+including on an incline. The arrow points out of the part on a face.
+Choose **Flip direction** to build on the other side.
 
 Set **Bore diameter** to zero for a solid post. In an `add_feature`
 request, omit `bore` or supply a zero length for the same result.

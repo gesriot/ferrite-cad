@@ -183,19 +183,14 @@ fn the_question_beside_new_keeps_its_text_and_focus_and_both_buttons_answer() {
     assert_eq!(sizes(&mut creates), ["1e9y", " 33.0 ", ""]);
     let (out, over, _) = window_frame(&ctx, &mut creates, None, vec![]);
     assert!(!painted(&out, DISCARD_NEW_AND_OPEN) && over == OpenOverNewChoice::Waiting);
-    // A click elsewhere took the keyboard off Width, as any click does: typing
-    // without a click changes nothing; a click into Width makes it editable again.
+    // Typing after Back changes nothing. A fresh click selects all of Width.
     type_text(&ctx, &mut creates, None, "q");
     assert_eq!(sizes(&mut creates), ["1e9y", " 33.0 ", ""]);
     let out = settled(&ctx, &mut creates, None);
     press_at(&ctx, &mut creates, None, text_at(&out, "1e9y"));
     type_text(&ctx, &mut creates, None, "z");
     let [width, depth, height] = sizes(&mut creates);
-    assert_eq!(
-        (width.len(), depth.as_str(), height.as_str()),
-        (5, " 33.0 ", "")
-    );
-    assert!(width.contains('z'));
+    assert_eq!([width.as_str(), &depth, &height], ["z", " 33.0 ", ""]);
 
     // Discard, held back: greyed, answers nothing, New is as it was.
     assert!(creates.ask_open(PathBuf::from(file), &mut input));

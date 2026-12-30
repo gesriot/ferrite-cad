@@ -85,7 +85,9 @@ impl Draft {
             ui.label("Name");
             ui.text_edit_singleline(&mut self.name);
             ui.label(format!("Density ({symbol})"));
-            ui.text_edit_singleline(&mut self.density);
+            ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
+                &mut self.density,
+            )));
             let density = if self.density == self.original
                 && let Some(old) = saved
             {

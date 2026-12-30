@@ -68,6 +68,9 @@ struct Body {
 #[derive(Debug)]
 struct Form {
     warning: Option<String>,
+    support: Option<ObjectId>,
+    flipped: bool,
+    dismissed: Option<String>,
     end_input: Option<(ferritecad_document::DatumReference, String)>,
     path: PathBuf,
     version: DocumentVersion,
@@ -89,6 +92,19 @@ pub(crate) struct Editor {
     can_apply: bool,
 }
 impl Editor {
+    pub(crate) fn extruding(&self) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|f| f.draft.kind == Kind::Extrude)
+    }
+
+    pub(crate) fn direction_only(&self) -> Option<crate::size_handles::Anchor> {
+        let d = &self.form.as_ref()?.draft;
+        (d.kind == Kind::Extrude && !matches!(d.end, End::Blind | End::Symmetric)).then_some(
+            crate::size_handles::Anchor::Extrude(d.sketch, d.region, d.reversed),
+        )
+    }
+
     pub(crate) fn size(&mut self) -> Option<crate::size_handles::Field<'_>> {
         let d = &mut self.form.as_mut()?.draft;
         if d.kind != Kind::Extrude || !matches!(d.end, End::Blind | End::Symmetric) {
@@ -163,6 +179,9 @@ impl Editor {
             path: path.to_owned(),
             version: source.version,
             warning: None,
+            support: source.face_body(id),
+            flipped: false,
+            dismissed: None,
             links: None,
             end_input: None,
             profiles: loft::choices(source, kind),
@@ -178,7 +197,15 @@ impl Editor {
             } else {
                 request::axes_in(presentation, source.sketch_units.length_unit())
             },
-            draft: Draft::create(source.inputs(), kind, id, bodies.first().map(|b| b.id)),
+            draft: Draft::create(
+                source.inputs(),
+                kind,
+                id,
+                source
+                    .face_body(id)
+                    .filter(|id| bodies.iter().any(|b| b.id == *id))
+                    .or_else(|| bodies.first().map(|b| b.id)),
+            ),
             bodies,
             objects: source.objects.clone(),
             problem: String::new(),
@@ -228,6 +255,9 @@ impl Editor {
             version: source.version,
             objects: Vec::new(),
             warning: source.cut_warning(object.id),
+            support: source.face_body(draft.sketch),
+            flipped: false,
+            dismissed: None,
             heading: format!("Edit {}", object_label(source, object)),
             profiles: loft::choices(source, draft.kind),
             route: path::Chooser::new(source, accepted, draft.kind),
@@ -353,9 +383,13 @@ impl Editor {
                 Kind::Loft => loft::draw(ui, &mut draft.sections, &mut draft.ruled, &form.profiles),
                 Kind::Helix => {
                     ui.label(format!("Pitch ({})", draft.inputs.length()));
-                    ui.text_edit_singleline(&mut draft.pitch);
+                    ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
+                        &mut draft.pitch,
+                    )));
                     ui.label("Turns");
-                    ui.text_edit_singleline(&mut draft.turns);
+                    ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
+                        &mut draft.turns,
+                    )));
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut draft.left_handed, "Left-handed");
                         ui.checkbox(&mut draft.reversed, "Reverse");
@@ -382,7 +416,9 @@ impl Editor {
                         #[cfg(test)]
                         crate::interface_frame::tests::reveal(ui, "sweep distance");
                         ui.label(format!("Distance ({})", draft.inputs.length()));
-                        let distance = ui.text_edit_singleline(&mut draft.distance);
+                        let distance = ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
+                            &mut draft.distance,
+                        )));
                         #[cfg(all(
                             test,
                             fcad_memory_stress,
@@ -400,7 +436,14 @@ impl Editor {
                             "This end is kept as saved; the form cannot choose a face or vertex.",
                         );
                     }
-                    ui.checkbox(&mut draft.reversed, "Reversed");
+                    let on_face = form.support.is_some() && form.support == draft.body;
+                    if saved.is_none() && !form.flipped {
+                        draft.reversed = on_face && draft.operation == SolidOperation::Cut;
+                    }
+                    if crate::operation::direction(ui, &mut draft.reversed, on_face, false) {
+                        form.flipped = true;
+                        form.dismissed = Some(outcome.text.into());
+                    }
                 }
                 Kind::Revolve => {
                     ui.horizontal(|ui| {
@@ -412,7 +455,9 @@ impl Editor {
                         );
                     });
                     if !draft.full_turn {
-                        ui.text_edit_singleline(&mut draft.angle);
+                        ui.add(ferritecad_ui::number(egui::TextEdit::singleline(
+                            &mut draft.angle,
+                        )));
                     }
                 }
             }
@@ -467,13 +512,18 @@ impl Editor {
                         form.draft.inputs.units.error(error)
                     ));
                 }
-                message(ui, problem, Some(&outcome));
+                message(
+                    ui,
+                    problem,
+                    (form.dismissed.as_deref() != Some(outcome.text)).then_some(&outcome),
+                );
             },
         );
         match action {
             Action::Apply => match changes {
                 Ok(changes) => {
                     form.problem.clear();
+                    form.dismissed = None;
 
                     self.pending = Some(EditRequest {
                         source: form.path.clone(),

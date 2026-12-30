@@ -9,7 +9,7 @@ the sketch and any missing planes in one edit. To change a saved drawing,
 select its sketch in Model and choose **Edit sketch…**.
 
 To cut a pocket, select the top of a box, start a sketch and draw a rectangle
-inside the face. Choose **Finish**, then **Extrude…**, **Cut** and **Reversed**.
+inside the face. Choose **Finish**, then **Extrude…** and **Cut**. The arrow points into the box.
 Enter the depth and choose **Apply**. Changing the box height moves the sketch
 and the pocket with the top face.
 
@@ -337,7 +337,8 @@ and frame the gap. A branch marks the joint where a tail starts. Two
 crossing lines have a marker at their intersection. Trim the extra segment
 or make it construction geometry. On a saved drawing, select the sketch
 in Model and click the same link under **Details**. Zooming leaves the
-sketch and its Undo history intact.
+sketch and its Undo history intact. A sketch used by a rib or as a
+sweep path can stay open. Its free ends have no warning rings.
 
 ## Finish, Cancel and Undo
 

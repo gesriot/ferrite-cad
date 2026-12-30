@@ -103,7 +103,7 @@ fn opened(w: &mut Window, ui: &mut Ui, name: &str, entry: &str) {
 fn extrude_rectangle(w: &mut Window, ui: &mut Ui) {
     start_new(w, ui);
     // Exact corners at any scale of the starting view.
-    ui.press(w, "Off", false);
+    ui.press(w, "Auto", false);
     ui.press(w, "5 mm", false);
     ui.press(w, "Line", false);
     for [x, y] in [

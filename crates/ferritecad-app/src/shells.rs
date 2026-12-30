@@ -501,7 +501,12 @@ impl Editor {
                 return;
             }
             ui.label(format!("{field} ({})", form.unit()));
-            if ui.text_edit_singleline(&mut form.dimension).changed() {
+            if ui
+                .add(ferritecad_ui::number(egui::TextEdit::singleline(
+                    &mut form.dimension,
+                )))
+                .changed()
+            {
                 form.refusal = None;
                 form.dismissed = Some(outcome.text.to_owned());
             }

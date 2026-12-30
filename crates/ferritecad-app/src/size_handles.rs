@@ -115,14 +115,7 @@ pub(crate) struct Handles {
 // fields also land on a decimal grid, independently of monitor density.
 fn step(pixels_per_unit: f64) -> f64 {
     let desired = 4. / pixels_per_unit;
-    let decade = 10_f64.powf(desired.log10().floor());
-    let multiplier = match desired / decade {
-        x if x < 1.5 => 1.,
-        x if x < 3.5 => 2.,
-        x if x < 7.5 => 5.,
-        _ => 10.,
-    };
-    (decade * multiplier).max(1e-9)
+    crate::sketch::grid::nearest_step(desired)
 }
 
 impl Drag {

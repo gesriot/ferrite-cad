@@ -45,7 +45,9 @@ impl Corners {
         let mut field = |ui: &mut egui::Ui, label: &str, value: &mut String| {
             ui.label(format!("{label} ({unit})"));
             if ui
-                .add(egui::TextEdit::singleline(value).desired_width(70.))
+                .add(ferritecad_ui::number(
+                    egui::TextEdit::singleline(value).desired_width(70.),
+                ))
                 .changed()
             {
                 draft.clear_message();

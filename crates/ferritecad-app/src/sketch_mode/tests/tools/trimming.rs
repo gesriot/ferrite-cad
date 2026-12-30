@@ -38,7 +38,7 @@ fn native_mouse_trims_to_a_half_round_end_with_one_undo_per_cut() {
     }
     let root = tempfile::tempdir().expect("round end");
     let (mut w, mut ui) = new_sketch(&root);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     w.input.frame(([-40.; 3], [40.; 3])).expect("frame");
     ui.press(&mut w, "Rectangle", false);
@@ -148,7 +148,7 @@ fn native_extend_preview_and_click_stop_at_the_nearest_drawn_guide() {
     }
     let root = tempfile::tempdir().expect("extend");
     let (mut w, mut ui) = new_sketch(&root);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     // Extend needs an unconstrained endpoint.
     w.creates.sketch.viewport.inference.disabled = true;
@@ -221,6 +221,7 @@ fn native_point_on_curve_uses_shift_selection_in_either_order() {
     }
     let root = tempfile::tempdir().expect("point");
     let (mut w, mut ui) = new_sketch(&root);
+    w.creates.sketch.viewport.snapping.grid = crate::sketch::grid::Snap::Off;
     ui.press(&mut w, "Line", false);
     click(&mut w, point(-10., 0.), false);
     click(&mut w, point(10., 0.), false);

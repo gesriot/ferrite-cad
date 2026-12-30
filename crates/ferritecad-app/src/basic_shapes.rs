@@ -25,7 +25,8 @@ struct Form {
     version: DocumentVersion,
     inputs: Inputs,
     fields: Vec<String>,
-    at: Point2,
+    position: [String; 2],
+    centre: Option<Point2>,
     grid: Snap,
     edge_on: bool,
     first_view: bool,
@@ -38,7 +39,36 @@ impl Form {
             .iter()
             .map(|text| self.inputs.value(text, self.inputs.length(), None))
             .collect::<Result<Vec<_>>>()?;
-        self.plan.changes(self.at, &dimensions, self.operation)
+        let coordinate = |i: usize| {
+            self.inputs
+                .value(&self.position[i], self.inputs.length(), None)
+        };
+        self.plan.placed(
+            [coordinate(0)?, coordinate(1)?],
+            &dimensions,
+            self.operation,
+        )
+    }
+
+    fn place(&mut self, at: Point2) {
+        self.position = [at.x, at.y].map(|v| shown(v, self.inputs.length()));
+        self.centre = None;
+    }
+
+    fn centre_on_face(&mut self) {
+        let Some(mut at) = self.centre else { return };
+        if self.plan.shape == Shape::Box {
+            let size = |i: usize| {
+                self.inputs
+                    .value(&self.fields[i], self.inputs.length(), None)
+            };
+            let (Ok(x), Ok(y)) = (size(0), size(1)) else {
+                return;
+            };
+            at.x -= x.value() / 2.;
+            at.y -= y.value() / 2.;
+        }
+        self.position = [at.x, at.y].map(|v| shown(v, self.inputs.length()));
     }
 
     fn fields(&mut self, ui: &mut egui::Ui) {
@@ -51,27 +81,37 @@ impl Form {
             });
         }
         let unit = self.inputs.length();
-        for ((label, _), value) in self.plan.shape.dimensions().iter().zip(&mut self.fields) {
+        let field = |ui: &mut egui::Ui, label: &str, value: &mut String| {
             ui.horizontal(|ui| {
-                ui.label(format!("{label} ({unit})"));
-                ui.add(
+                ui.add_sized([108., 18.], egui::Label::new(format!("{label} ({unit})")));
+                ui.add(ferritecad_ui::number(
                     egui::TextEdit::singleline(value)
                         .desired_width(86.)
-                        .id_salt(*label),
-                );
-            });
+                        .id_salt(label),
+                ))
+                .changed()
+            })
+            .inner
+        };
+        let mut resized = false;
+        for ((label, _), value) in self.plan.shape.dimensions().iter().zip(&mut self.fields) {
+            resized |= field(ui, label, value);
+        }
+        if resized {
+            self.centre_on_face();
         }
         let anchor = if self.plan.shape == Shape::Box {
-            "corner"
+            "Corner"
         } else {
-            "centre"
+            "Centre"
         };
-        ui.label(format!("Click to place the {anchor} at a new point."));
-        ui.label(format!(
-            "X {}   Y {}",
-            self.inputs.units.length(self.at.x),
-            self.inputs.units.length(self.at.y)
-        ));
+        ui.label(format!("{anchor} · Type or click on the plane"));
+        for (label, value) in ["X", "Y"].into_iter().zip(&mut self.position) {
+            if field(ui, label, value) {
+                self.centre = None;
+                self.edge_on = false;
+            }
+        }
         ui.horizontal(|ui| {
             egui::ComboBox::from_label("Snap")
                 .width(66.)
@@ -82,7 +122,7 @@ impl Form {
                     }
                 });
             if ui.button("Origin").clicked() {
-                self.at = Point2::ORIGIN;
+                self.place(Point2::ORIGIN);
                 self.edge_on = false;
             }
         });
@@ -111,6 +151,7 @@ impl Editor {
         shape: Shape,
         support: Support,
         frame: SketchPlane,
+        bounds: Option<([f32; 3], [f32; 3])>,
     ) -> bool {
         if self.active() {
             return false;
@@ -126,7 +167,17 @@ impl Editor {
             Support::Plane(id) => source.object_name(id).to_owned(),
             Support::Face { body, .. } => format!("Face of {}", source.object_name(body)),
         };
-        self.form = Some(Box::new(Form {
+        let centre = bounds.and_then(|(lo, hi)| {
+            let mid = |i: usize| (f64::from(lo[i]) + f64::from(hi[i])) * 0.5;
+            let o = frame.origin();
+            let delta =
+                ferritecad_types::Vec3::new(mid(0) - o.x, mid(1) - o.y, mid(2) - o.z).ok()?;
+            Some(Point2 {
+                x: delta.dot(frame.x_axis()),
+                y: delta.dot(frame.y_axis()),
+            })
+        });
+        let mut form = Form {
             plan: Plan::new(shape, support),
             frame,
             label,
@@ -134,12 +185,15 @@ impl Editor {
             version: source.version,
             inputs,
             fields,
-            at: Point2::ORIGIN,
+            position: ["0".into(), "0".into()],
+            centre,
             operation: SolidOperation::NewBody,
             grid: Snap::One,
             edge_on: false,
             first_view: source.objects.is_empty(),
-        }));
+        };
+        form.centre_on_face();
+        self.form = Some(Box::new(form));
         true
     }
 
@@ -175,10 +229,10 @@ impl Editor {
         form.edge_on = false;
         let scale = form.inputs.length().per_base_unit();
         let snap = |v: f64| form.grid.round(v / scale) * scale;
-        form.at = Point2 {
+        form.place(Point2 {
             x: snap(p.x),
             y: snap(p.y),
-        };
+        });
     }
 
     pub(crate) fn select_created(&self, source: &Source, nav: &mut ferritecad_ui::ModelNavigation) {

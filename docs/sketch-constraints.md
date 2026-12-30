@@ -206,7 +206,10 @@ and switches to exact dragging until the sketch is closed.
 
 Nearby geometry has first priority for snapping. During a point drag, its own handle and
 the group that moves with it are excluded. Next come **Guides** (Orthogonal or Polar 45°),
-then **Grid** (0.1, 1, 5 or 10 mm), then the unrounded point on the plane. Guides use the
+then **Grid**, then the unrounded point on the plane. **Auto** starts on
+and adjusts the step as you zoom. Choose a fixed step (0.1, 1, 5 or 10 in the
+drawing unit) or **Off** to override it. The window remembers this choice
+for the next sketch, including after a restart. Guides use the
 previous line vertex or the grabbed point's original position as an anchor. A circle
 rim can snap to geometry or the grid. Snaps normally set coordinates only. With PlaneGCS a
 new arc also joins its snapped ends to existing handles with Coincident rules.

@@ -76,11 +76,11 @@ pub(super) fn controls(
         .horizontal(|ui| {
             ui.label(format!("Value ({unit})"));
             let can_set = ui.is_enabled() && available;
-            let response = ui.add(
+            let response = ui.add(ferritecad_ui::number(
                 egui::TextEdit::singleline(text)
                     .desired_width(80.)
                     .interactive(can_set),
-            );
+            ));
 
             ui.add_enabled(can_set, egui::Button::new("Set")).clicked()
                 || (can_set

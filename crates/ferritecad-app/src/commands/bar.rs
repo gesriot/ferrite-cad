@@ -106,7 +106,12 @@ pub(crate) enum Pick<'a> {
     None,
     Other,
     Body(ObjectId),
-    Face(ObjectId, &'a [EntityMeaning], Option<SketchPlane>),
+    Face(
+        ObjectId,
+        &'a [EntityMeaning],
+        Option<SketchPlane>,
+        Option<([f32; 3], [f32; 3])>,
+    ),
     Edge(ObjectId, &'a [EntityMeaning]),
 }
 
@@ -126,7 +131,12 @@ impl<'a> Pick<'a> {
             return Self::Other;
         };
         match selection {
-            Selection::Face(face) => Self::Face(*body, face.meanings(), face.sketch_plane()),
+            Selection::Face(face) => Self::Face(
+                *body,
+                face.meanings(),
+                face.sketch_plane(),
+                selection.bounds(snapshot),
+            ),
             Selection::Edge(edge) => Self::Edge(*body, edge.meanings()),
             Selection::Vertex(_) | Selection::Definition(_) => Self::Body(*body),
             Selection::Nothing => Self::None,
@@ -246,7 +256,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     Cone => Shape::Cone,
                     _ => Shape::Torus,
                 };
-                if let Pick::Face(body, names, Some(frame)) = self.pick {
+                if let Pick::Face(body, names, Some(frame), _) = self.pick {
                     let name = Kind::Face.unique(names)?;
                     let face = Kind::Face.reference(name).reference;
                     return Ok(Start::Basic(
@@ -276,7 +286,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Basic(shape, Support::XY, SketchPlane::world_xy()))
             }
             Text => {
-                let Pick::Face(body, names, Some(frame)) = self.pick else {
+                let Pick::Face(body, names, Some(frame), _) = self.pick else {
                     return Err("Select a planar face for text.".into());
                 };
                 if self.scene.hidden(body) {
@@ -285,7 +295,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                 Ok(Start::Lettering(body, Kind::Face.unique(names)?, frame))
             }
             NewSketch => {
-                if let Pick::Face(id, names, frame) = self.pick {
+                if let Pick::Face(id, names, frame, _) = self.pick {
                     if self.scene.hidden(id) {
                         return Err("Show this body or click a visible face.".into());
                     }
@@ -422,7 +432,7 @@ impl<'frame, 'a> Context<'frame, 'a> {
                     }
                     Shell | Draft | DeleteFaces | MoveFaces | Thread => {
                         let face = match self.pick {
-                            Pick::Face(_, names, _) => Some(Kind::Face.unique(names)?),
+                            Pick::Face(_, names, ..) => Some(Kind::Face.unique(names)?),
                             _ => None,
                         };
                         Ok(Start::Faces(
@@ -602,7 +612,15 @@ impl Press<'_> {
         let source = scene.edit_source.expect("resolved document");
         let opened = match start {
             Start::Basic(shape, support, frame) => {
-                editor.shapes.begin(path, source, shape, support, frame)
+                let bounds = match scene.pick {
+                    Pick::Face(_, _, _, bounds) if matches!(support, Support::Face { .. }) => {
+                        bounds
+                    }
+                    _ => None,
+                };
+                editor
+                    .shapes
+                    .begin(path, source, shape, support, frame, bounds)
             }
             Start::Drawing(plane) => editor.viewport.begin_new(path, source, plane),
             Start::Lettering(body, name, frame) => {

@@ -66,6 +66,7 @@ pub struct Plan {
     axis: Id,
     curves: [Id; 4],
     constraints: [Id; 11],
+    axis_rules: [Id; 3],
 }
 
 impl Plan {
@@ -81,6 +82,7 @@ impl Plan {
             profile: ObjectId::new(),
             axis: Id::new(),
             curves: std::array::from_fn(|_| Id::new()),
+            axis_rules: std::array::from_fn(|_| Id::new()),
             constraints: std::array::from_fn(|_| Id::new()),
         }
     }
@@ -91,6 +93,22 @@ impl Plan {
         sizes: &[Expression],
         operation: SolidOperation,
     ) -> Result<Vec<EditChange>> {
+        self.placed(
+            [Expression::constant(at.x)?, Expression::constant(at.y)?],
+            sizes,
+            operation,
+        )
+    }
+
+    /// Keep position formulas in ordinary sketch constraints, just like sizes.
+    pub fn placed(
+        &self,
+        position: [Expression; 2],
+        sizes: &[Expression],
+        operation: SolidOperation,
+    ) -> Result<Vec<EditChange>> {
+        let at = Point2::new(position[0].value(), position[1].value())?;
+        let driven = position.iter().any(|e| e.numeric_form_refusal().is_some());
         if sizes.len() != self.shape.dimensions().len() || sizes.iter().any(|e| e.value() <= 0.) {
             return Err(CadError::input(format!(
                 "{} needs {} positive lengths.",
@@ -108,7 +126,7 @@ impl Plan {
         let mut plane = match self.support {
             Support::Plane(id) => id,
             Support::XY => {
-                if !turn {
+                if !turn || driven {
                     edits.push(EditChange::AddDatumPlane {
                         object: self.base,
                         name: Some("XY".into()),
@@ -136,7 +154,7 @@ impl Plan {
         if turn {
             // The profile Y axis points along the support normal. A construction
             // line keeps the chosen location attached when the support moves.
-            let section = if self.support == Support::XY {
+            let section = if self.support == Support::XY && !driven {
                 DatumPlane::Fixed {
                     placement: Transform::from_rows([
                         [1., 0., 0., at.x],
@@ -145,6 +163,28 @@ impl Plan {
                     ])?,
                 }
             } else {
+                // A fixed transform cannot carry expressions. A driven section
+                // axis follows its start point when a parameter changes.
+                let mut constraints = Vec::new();
+                if driven {
+                    let a = Point::new(self.axis, Start);
+                    let b = Point::new(self.axis, End);
+                    let [x, y] = position.clone();
+                    constraints.extend(
+                        self.axis_rules
+                            .into_iter()
+                            .zip([
+                                Rule::Fixed { point: a, x, y },
+                                Rule::Horizontal { a, b },
+                                Rule::Distance {
+                                    a,
+                                    b,
+                                    distance: Expression::constant(1.)?,
+                                },
+                            ])
+                            .map(|(id, rule)| SketchConstraint { id, rule }),
+                    );
+                }
                 edits.push(EditChange::AddSketch {
                     object: self.axis_sketch,
                     name: Some("Section axis".into()),
@@ -158,7 +198,7 @@ impl Plan {
                             },
                             true,
                         )],
-                        constraints: vec![],
+                        constraints,
                     },
                 });
                 DatumPlane::Angle {
@@ -177,7 +217,7 @@ impl Plan {
                 plane: section,
             });
         }
-        let sketch = self.sketch(plane, at, sizes, cut)?;
+        let sketch = self.sketch(plane, position, sizes, cut)?;
         edits.push(EditChange::AddSketch {
             object: self.profile,
             name: Some(format!("{} profile", self.shape.name())),
@@ -227,7 +267,14 @@ impl Plan {
         Ok(edits)
     }
 
-    fn sketch(&self, plane: ObjectId, at: Point2, d: &[Expression], cut: bool) -> Result<Sketch> {
+    fn sketch(
+        &self,
+        plane: ObjectId,
+        position: [Expression; 2],
+        d: &[Expression],
+        cut: bool,
+    ) -> Result<Sketch> {
+        let at = Point2::new(position[0].value(), position[1].value())?;
         let mut sketch = Sketch {
             plane,
             curves: vec![],
@@ -241,12 +288,12 @@ impl Plan {
                 rule,
             })
         };
-        let fixed = |point, at: Point2| -> Result<Rule> {
-            Ok(Rule::Fixed {
-                point,
-                x: Expression::constant(at.x)?,
-                y: Expression::constant(at.y)?,
-            })
+        let fixed = |point| -> Result<Rule> {
+            let [x, y] = match self.shape {
+                Shape::Box | Shape::Cylinder => position,
+                _ => [Expression::constant(0.)?, Expression::constant(0.)?],
+            };
+            Ok(Rule::Fixed { point, x, y })
         };
         let distance = |id, i: usize| Rule::Distance {
             a: Point::new(id, Start),
@@ -294,7 +341,7 @@ impl Plan {
                         });
                     }
                 }
-                rule(fixed(Point::new(a, Start), p)?);
+                rule(fixed(Point::new(a, Start))?);
                 rule(distance(a, 0));
                 rule(distance(if cone { c } else { b }, 1));
             }
@@ -302,7 +349,7 @@ impl Plan {
                 sketch
                     .curves
                     .push(curve(a, Geometry::Circle { center: at, radius }, false));
-                rule(fixed(Point::new(a, Center), at)?);
+                rule(fixed(Point::new(a, Center))?);
                 rule(Rule::Radius {
                     curve: a,
                     radius: d[0].clone(),
@@ -328,7 +375,7 @@ impl Plan {
                     false,
                 ));
                 let center = Point::new(a, Center);
-                rule(fixed(center, origin)?);
+                rule(fixed(center)?);
                 rule(Rule::Radius {
                     curve: a,
                     radius: d[0].clone(),
@@ -368,7 +415,7 @@ impl Plan {
                 ));
                 let start = Point::new(b, Start);
                 let end = Point::new(b, End);
-                rule(fixed(start, origin)?);
+                rule(fixed(start)?);
                 rule(Rule::Horizontal { a: start, b: end });
                 rule(distance(b, 0));
                 rule(Rule::Coincident {

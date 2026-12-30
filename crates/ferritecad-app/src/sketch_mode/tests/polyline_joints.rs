@@ -25,7 +25,7 @@ fn rectangle_joints_keep_the_grid_clicks_and_follow_the_draft_history() {
     let before = version(&w);
     let mut ui = Ui::new(&mut w);
     start_new(&mut w, &mut ui);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     ui.press(&mut w, "Line", false);
     let corners = [
@@ -240,7 +240,7 @@ fn snapping_to_a_foreign_end_and_an_intermediate_corner_joins_both() {
     ui.press(&mut w, "Line", false);
     let foreign = point(-7., -7.);
     let middle = point(8., -7.);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     for p in [foreign, middle, point(8., 8.), point(-7., 8.), middle] {
         click(&mut w, p, false);

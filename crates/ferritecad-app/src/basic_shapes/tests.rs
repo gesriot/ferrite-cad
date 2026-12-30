@@ -124,8 +124,8 @@ fn inch_fields_keep_formulas_and_snap_the_clicked_corner() {
         .expect("pixel");
     w.creates.sketch.shapes.place(w.input.camera(), pixel);
     assert_eq!(
-        w.creates.sketch.shapes.form.as_ref().expect("box").at,
-        Point2 { x: 25.4, y: 25.4 }
+        w.creates.sketch.shapes.form.as_ref().expect("box").position,
+        ["1", "1"]
     );
     submit(&mut w, &mut ui);
     volume(&w, 25.4f64.powi(3));
@@ -252,7 +252,16 @@ fn cylinder_and_cone_add_and_cut_on_the_inclined_cap() -> Result<()> {
             let origin = frame.origin();
             let delta = Vec3::new(world.x - origin.x, world.y - origin.y, world.z - origin.z)?;
             let form = w.creates.sketch.shapes.form.as_mut().expect("shape");
-            form.at = Point2::new(delta.dot(frame.x_axis()), delta.dot(frame.y_axis()))?;
+            assert!(
+                (form.position[0].parse::<f64>().expect("coordinate") - delta.dot(frame.x_axis()))
+                    .abs()
+                    < 1e-5
+            );
+            assert!(
+                (form.position[1].parse::<f64>().expect("coordinate") - delta.dot(frame.y_axis()))
+                    .abs()
+                    < 1e-5
+            );
             form.fields[1] = "5".into();
             let Support::Face { body, result, face } = form.plan.support else {
                 return Err(ferritecad_types::CadError::input("Missing face support."));
@@ -270,9 +279,9 @@ fn cylinder_and_cone_add_and_cut_on_the_inclined_cap() -> Result<()> {
                 .arg("--operation")
                 .arg(button.to_lowercase())
                 .arg("--x")
-                .arg(form.at.x.to_string())
+                .arg(&form.position[0])
                 .arg("--y")
-                .arg(form.at.y.to_string())
+                .arg(&form.position[1])
                 .arg("--json")
                 .arg("-o")
                 .arg(&peer)
@@ -372,5 +381,61 @@ fn the_new_box_is_selected_for_a_four_edge_fillet() -> Result<()> {
     assert!(apply(&mut w, request), "{}", w.sessions.outcome().text);
     let source = w.scene.edit_source.as_ref().expect("accepted");
     assert!(source.objects.iter().any(|o|matches!(&o.payload,ObjectPayload::Fillet(f) if f.edges.len()==4 && f.radius_mm.value()==2.)));
+    Ok(())
+}
+
+#[test]
+fn first_click_replaces_second_places_the_caret_and_tab_selects_width() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let mut w = empty(root.path(), Unit::Millimeter);
+    let mut ui = wide(&mut w);
+    ui.press(&mut w, "Box…", false);
+    ui.press(&mut w, "40", true);
+    ui.frame(&mut w, vec![egui::Event::Text("12".into())]);
+    assert_eq!(
+        w.creates.sketch.shapes.form.as_ref().expect("box").fields[0],
+        "12"
+    );
+    ui.press(&mut w, "12", true);
+    ui.frame(&mut w, vec![egui::Event::Text("3".into())]);
+    ui.key(&mut w, egui::Key::Tab);
+    ui.settle(&mut w);
+    ui.frame(&mut w, vec![egui::Event::Text("7".into())]);
+    assert_eq!(
+        w.creates.sketch.shapes.form.as_ref().expect("box").fields,
+        ["132", "7", "20"]
+    );
+    Ok(())
+}
+
+#[test]
+fn coordinates_accept_signed_formulas_in_display_units() -> Result<()> {
+    if !native() {
+        return Ok(());
+    }
+    for tool in ["Cylinder…", "Box…", "Sphere…", "Cone…", "Torus…"] {
+        let root = tempfile::tempdir()?;
+        let mut w = empty(root.path(), Unit::Inch);
+        let mut ui = wide(&mut w);
+        ui.press(&mut w, tool, false);
+        ui.press(&mut w, "0", false);
+        ui.frame(&mut w, vec![egui::Event::Text("-2 * 1 in".into())]);
+        ui.key(&mut w, egui::Key::Tab);
+        ui.settle(&mut w);
+        ui.frame(&mut w, vec![egui::Event::Text("1 in + 3 mm".into())]);
+        submit(&mut w, &mut ui);
+        let source = w.scene.edit_source.as_ref().expect("accepted");
+        for formula in ["-2 * 1 in", "1 in + 3 mm"] {
+            assert!(
+                source
+                    .expression_slots
+                    .iter()
+                    .any(|slot| slot.expression.source == formula)
+            );
+        }
+    }
     Ok(())
 }

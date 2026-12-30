@@ -61,7 +61,7 @@ fn draw_profile(w: &mut Window, model: Model) -> Ui {
     w.input.frame(([-size; 3], [size; 3])).expect("frame");
     let mut ui = Ui::new(w);
     start_new(w, &mut ui);
-    ui.press(w, "Off", false);
+    ui.press(w, "Auto", false);
     ui.press(w, "1 mm", false);
     // The command line reference has no drawing cues.
     hold_automatic_rules(w);
@@ -441,7 +441,7 @@ fn viewport_rectangle_submits_exactly_its_drawn_vertices_and_height() {
     w.input.frame(([-70.; 3], [70.; 3])).expect("view");
     let mut ui = Ui::new(&mut w);
     start_new(&mut w, &mut ui);
-    ui.press(&mut w, "Off", false);
+    ui.press(&mut w, "Auto", false);
     ui.press(&mut w, "1 mm", false);
     ui.press(&mut w, "Line", false);
     let expected = [[0, 0], [40, 0], [40, 30], [0, 30]];

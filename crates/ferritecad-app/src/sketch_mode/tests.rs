@@ -204,6 +204,7 @@ fn a_curve_deleted_from_the_draft_is_no_longer_a_snap_target() {
         ..Editor::default()
     };
     let draft = editor.draft.as_mut().expect("draft");
+    editor.snapping.grid = crate::sketch::grid::Snap::Off;
     draft.select(Some(Selection::Curve(gone.id)), false);
     draft.delete();
     let pixel = |at| geometry::screen(&camera, plane, at).expect("screen");

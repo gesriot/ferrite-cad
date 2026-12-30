@@ -81,11 +81,11 @@ impl Variable {
                 ui.horizontal(|ui| {
                     ui.label(format!("End radius ({unit}):"));
                     changed |= ui
-                        .add(
+                        .add(ferritecad_ui::number(
                             egui::TextEdit::singleline(&mut self.end)
                                 .id_salt("fillet-end-radius")
                                 .desired_width(110.),
-                        )
+                        ))
                         .changed();
                 });
             }

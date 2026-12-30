@@ -203,7 +203,9 @@ pub(crate) fn focus(
                 && let Some((sketch, curves)) = source.model_tree.labels.profile_problem(id)
             {
                 if let Some(drawing) = view.sketches.and_then(|s| s.presentation(source, sketch))
-                    && let Some(mark) = drawing.repair()
+                    && let Some(mark) = drawing.repair().filter(|m| {
+                        !crate::sketch_mode::repairs::intentional(*m, source.open_path(sketch))
+                    })
                 {
                     let plane = drawing.plane();
                     if zoom {
@@ -376,7 +378,9 @@ pub(crate) fn repair_link(
     if let Some(source) = scene.edit_source
         && let Some((sketch, _)) = source.model_tree.labels.profile_problem(id)
         && let Some(drawing) = scene.sketches.and_then(|s| s.presentation(source, sketch))
-        && let Some(mark) = drawing.repair()
+        && let Some(mark) = drawing
+            .repair()
+            .filter(|m| !crate::sketch_mode::repairs::intentional(*m, source.open_path(sketch)))
     {
         let zoom = crate::sketch_mode::repairs::link(ui, mark, source.sketch_units);
         if zoom || ui.ctx().data(|d| d.get_temp::<Focus>(key()).is_none()) {

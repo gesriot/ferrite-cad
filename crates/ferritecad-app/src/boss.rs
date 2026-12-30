@@ -54,6 +54,7 @@ struct Form {
     name: String,
     sketch: ObjectId,
     drawing: String,
+    support: Option<ObjectId>,
     count: usize,
     bodies: Vec<(ObjectId, String)>,
     body: Option<ObjectId>,
@@ -169,7 +170,12 @@ impl Form {
             self.profile.face = None;
         }
         changed |= self.end_controls(ui);
-        ui.checkbox(&mut self.profile.reversed, "Reversed");
+        crate::operation::direction(
+            ui,
+            &mut self.profile.reversed,
+            self.support.is_some() && self.support == self.body,
+            false,
+        );
         changed || previous != (self.body, self.profile)
     }
     fn changes(&self) -> Result<Vec<EditChange>> {
@@ -227,6 +233,14 @@ pub(crate) struct Editor {
 }
 
 impl Editor {
+    pub(crate) fn direction_only(&self) -> Option<crate::size_handles::Anchor> {
+        let f = self.form.as_ref()?;
+        (f.to_face).then_some(crate::size_handles::Anchor::Axial(
+            f.sketch,
+            if f.profile.reversed { -1. } else { 1. },
+        ))
+    }
+
     pub(crate) fn size(&mut self, slot: usize) -> Option<crate::size_handles::Field<'_>> {
         use crate::size_handles::{Anchor, Field};
         let f = self.form.as_mut()?;
@@ -318,7 +332,10 @@ impl Editor {
             let bodies: Vec<_> = targets(source)
                 .map(|id| (id, source.object_name(id).to_owned()))
                 .collect();
-            let body = (bodies.len() == 1).then(|| bodies[0].0);
+            let body = source
+                .face_body(sketch)
+                .filter(|id| bodies.iter().any(|b| b.0 == *id))
+                .or_else(|| (bodies.len() == 1).then(|| bodies[0].0));
             (
                 crate::object_names::next(&source.objects, "Boss"),
                 bodies,
@@ -365,6 +382,7 @@ impl Editor {
             name,
             sketch,
             drawing: label(sketch),
+            support: source.face_body(sketch),
             count: centres(drawing),
             bodies,
             body,

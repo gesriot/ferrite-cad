@@ -134,11 +134,16 @@ see why it cannot run. Press it to read the same reason in the status strip.
 
 Choose **Box**, **Cylinder**, **Sphere**, **Cone** or **Torus** in **Shapes**.
 Select a datum plane or a flat face first to work on that support. With
-neither selected, the shape starts on XY. Click in the view to move the
-base corner of a box or the centre of a round shape. **Snap** sets the
+neither selected, the shape starts on XY. On a face, the shape starts
+centred between the face bounds. A box stays centred as you type its
+length and width. Set **X** or **Y** to position the base corner of a box
+or the centre of a round shape in the plane. Both take formulas. Clicking
+in the view replaces both coordinates with the picked point. **Snap** sets the
 spacing in document units and **Origin** returns to the plane origin.
 On a face, choose **New body**, **Add** or **Cut**.
 
+Click a number once to replace it, or again to position the caret.
+Tab moves to the next field and selects its value.
 Enter sizes or formulas and check the preview. **Apply** creates the sketch,
 its driving dimensions and the extrusion or revolution in one undo step.
 Edit those features in Model to change the result later. Revolutions on a

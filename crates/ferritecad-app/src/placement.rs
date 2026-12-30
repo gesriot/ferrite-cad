@@ -378,7 +378,9 @@ impl Form {
             ui.horizontal(|ui| {
                 ui.label(format!("{label} ({unit})"));
                 ui.push_id(label, |ui| {
-                    ui.add(egui::TextEdit::singleline(s).desired_width(140.))
+                    ui.add(ferritecad_ui::number(
+                        egui::TextEdit::singleline(s).desired_width(140.),
+                    ))
                 });
             });
         };

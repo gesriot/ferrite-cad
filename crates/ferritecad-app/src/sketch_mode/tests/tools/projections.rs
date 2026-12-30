@@ -313,6 +313,7 @@ fn bevel_drives_five_mm_hole_after_finish() -> Result<()> {
     let path = tmp.path().join("plate.fcad");
     plate(&path, false)?;
     let (mut w, mut ui, picture) = shown(&path);
+    w.creates.sketch.viewport.snapping.grid = crate::sketch::grid::Snap::Off;
     ui.press(&mut w, "Project", false);
     let top = project(&mut w, &mut ui, &picture, front(&picture, 13.25));
     let words = text(&ui.settle(&mut w));
@@ -526,6 +527,7 @@ fn projected_boundary_guides_trim_extend_and_offset() -> Result<()> {
     let path = tmp.path().join("tools.fcad");
     plate(&path, false)?;
     let (mut w, mut ui, picture) = shown(&path);
+    w.creates.sketch.viewport.snapping.grid = crate::sketch::grid::Snap::Off;
     ui.press(&mut w, "Project", false);
     let top = project(&mut w, &mut ui, &picture, front(&picture, 13.25));
     for (tool, end, at) in [("Extend", 9., 8.), ("Trim", 17., 16.)] {

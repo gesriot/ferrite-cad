@@ -183,11 +183,11 @@ impl Form {
         let changed = ui
             .horizontal(|ui| {
                 ui.label("Scale");
-                ui.add(
+                ui.add(ferritecad_ui::number(
                     egui::TextEdit::singleline(&mut self.scale)
                         .desired_width(95.)
                         .hint_text("1:2"),
-                )
+                ))
                 .changed()
             })
             .inner;

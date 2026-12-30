@@ -117,7 +117,9 @@ impl Draft {
                     }
                 });
             ui.label(format!("Offset ({})", self.units.length_unit()));
-            ui.add(egui::TextEdit::singleline(&mut self.offset.text).desired_width(55.));
+            ui.add(ferritecad_ui::number(
+                egui::TextEdit::singleline(&mut self.offset.text).desired_width(55.),
+            ));
         });
         if let Err(reason) = self.distance() {
             ui.label(reason);

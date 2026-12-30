@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Restore the usable parts of the last window, even if a screen has gone away.
 use crate::last_tabs::{self, Folder};
+use crate::sketch::grid::Snap;
 use ferritecad_viewport::Camera;
 use std::path::Path;
 use winit::{
@@ -16,6 +17,7 @@ struct Layout {
     // Winit reports the desktop origin and window position in physical pixels.
     position: Option<PhysicalPosition<i32>>,
     panels: [f32; 2],
+    grid: Snap,
 }
 
 impl Layout {
@@ -25,17 +27,22 @@ impl Layout {
             .position
             .map_or_else(|| "auto".to_owned(), |p| format!("{},{}", p.x, p.y));
         format!(
-            "v1 {} {} {position} {left} {right}\n",
-            self.size.width, self.size.height
+            "v1 {} {} {position} {left} {right}\ngrid {}\n",
+            self.size.width,
+            self.size.height,
+            self.grid.label()
         )
     }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut fields = std::str::from_utf8(bytes)
-            .ok()?
-            .lines()
-            .next()?
-            .split_ascii_whitespace();
+        let mut lines = std::str::from_utf8(bytes).ok()?.lines();
+        let mut fields = lines.next()?.split_ascii_whitespace();
+        let grid = lines
+            .next()
+            .and_then(|line| line.strip_prefix("grid "))
+            .and_then(|name| Snap::CHOICES.into_iter().find(|(_, label)| name == *label))
+            .map(|(step, _)| step)
+            .unwrap_or_default();
         if fields.next()? != "v1" {
             return None;
         }
@@ -60,6 +67,7 @@ impl Layout {
             size: LogicalSize::new(width, height),
             position,
             panels,
+            grid,
         })
     }
 }
@@ -151,6 +159,7 @@ pub(crate) fn views(folder: &Folder) -> Vec<(std::path::PathBuf, Camera)> {
     String::from_utf8_lossy(&bytes)
         .lines()
         .skip(1)
+        .filter(|line| line.starts_with("view "))
         .take(crate::tabs::MAX_TABS)
         .filter_map(|line| {
             let (path, pose) = line.strip_prefix("view ")?.split_once(' ')?;
@@ -162,6 +171,7 @@ pub(crate) fn views(folder: &Folder) -> Vec<(std::path::PathBuf, Camera)> {
 /// Keep the most recent ordinary frame independently of panel widths.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NormalBounds {
+    grid: Snap,
     size: LogicalSize<f64>,
     position: Option<PhysicalPosition<i32>>,
 }
@@ -187,7 +197,8 @@ impl NormalBounds {
         position: Option<PhysicalPosition<i32>>,
     ) {
         if !maximized && !fullscreen && size.width > 0. && size.height > 0. {
-            *self = Self { size, position };
+            self.size = size;
+            self.position = position;
         }
     }
 
@@ -201,6 +212,7 @@ impl NormalBounds {
             size: self.size,
             position: self.position,
             panels,
+            grid: self.grid,
         }
         .encode();
         if Layout::decode(bytes.as_bytes()).is_none() {
@@ -220,10 +232,11 @@ impl NormalBounds {
     }
 
     pub(crate) fn remember<'a>(
-        self,
+        mut self,
         ctx: &egui::Context,
         views: impl Iterator<Item = (&'a Path, &'a Camera)>,
     ) {
+        self.grid = Snap::preference(ctx);
         let Some(panels) = crate::workspace::panel_widths(ctx) else {
             return;
         };
@@ -240,6 +253,7 @@ impl NormalBounds {
 #[cfg(test)]
 pub(crate) fn test_bounds() -> NormalBounds {
     NormalBounds {
+        grid: Snap::Auto,
         size: LogicalSize::new(1024., 768.),
         position: None,
     }
@@ -251,7 +265,13 @@ fn restore(folder: Option<&Folder>, screens: &[Screen], ctx: &egui::Context) -> 
         crate::workspace::restore_widths(ctx, layout.panels);
     }
     let (size, position) = fit(saved, screens);
-    NormalBounds { size, position }
+    let grid = saved.map(|l| l.grid).unwrap_or_default();
+    grid.remember(ctx);
+    NormalBounds {
+        size,
+        position,
+        grid,
+    }
 }
 
 pub(crate) fn create(
@@ -308,6 +328,7 @@ mod tests {
             size: LogicalSize::new(1024., 768.),
             position: Some(PhysicalPosition::new(80, 100)),
             panels: [184., 320.],
+            grid: Snap::Auto,
         }
     }
 
@@ -319,7 +340,10 @@ mod tests {
             .publish(&crate::last_tabs::LastTabs::default())
             .expect("tab list");
         let list = std::fs::read(folder.descriptor()).expect("list");
-        let saved = layout();
+        let saved = Layout {
+            grid: Snap::Five,
+            ..layout()
+        };
         folder
             .publish_layout(saved.encode().as_bytes())
             .expect("publish");
@@ -327,6 +351,7 @@ mod tests {
         let ctx = egui::Context::default();
         let attrs = restore(Some(&folder), &[screen()], &ctx);
         assert_eq!(attrs.size, saved.size);
+        assert_eq!(Snap::preference(&ctx), Snap::Five);
         assert_eq!(attrs.position, saved.position);
         assert_eq!(crate::workspace::panel_widths(&ctx), Some(saved.panels));
         assert_eq!(std::fs::read(folder.descriptor()).expect("unchanged"), list);
