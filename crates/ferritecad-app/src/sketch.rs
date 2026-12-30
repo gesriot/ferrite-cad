@@ -26,6 +26,7 @@ pub(crate) struct Editor {
     pub(crate) preview: Preview,
     pub(crate) other: crate::select_other::Other,
     pub(crate) material: crate::material::Editor,
+    pub(crate) sheet: crate::exports::drawing::Editor,
     /// The viewport drawing form travels with this same tab-owned editor.
     pub(crate) viewport: crate::sketch_mode::Editor,
     pub(crate) placement: crate::placement::Editor,
@@ -62,6 +63,7 @@ pub(crate) struct Editor {
 impl Editor {
     /// Queue any reads of the accepted model before composing the form.
     pub(crate) fn inspect(&mut self, sessions: &crate::sessions::Sessions, ctx: &egui::Context) {
+        self.sheet.inspect(sessions, ctx);
         self.viewport.check_links(sessions, ctx);
         self.planes.inspect(sessions, ctx);
         self.placement.inspect(sessions, ctx);
@@ -71,6 +73,7 @@ impl Editor {
 
     /// Availability shared by forms which submit one change list to their owning session.
     pub(crate) fn set_model_apply(&mut self, available: bool) {
+        self.sheet.can_edit = available;
         self.viewport.set_apply(available);
         self.rib.set_apply(available);
         self.boss.set_apply(available);
@@ -90,6 +93,7 @@ impl Editor {
     pub(crate) fn take_model_request(&mut self) -> Option<ferritecad_jobs::EditRequest> {
         self.viewport
             .take_request()
+            .or_else(|| self.sheet.pending.take())
             .or_else(|| self.material.pending.take())
             .or_else(|| self.rib.take_request())
             .or_else(|| self.boss.take_request())
@@ -140,7 +144,9 @@ impl Editor {
         let fillets_add = self.fillets.add_session();
         let chamfers = self.chamfers.session();
         let chamfers_add = self.chamfers.add_session();
+        let sheet = std::mem::take(&mut self.sheet);
         *self = Self::default();
+        self.sheet = sheet;
         self.cuts.set_session(cuts.0, cuts.1);
         self.cuts.set_add(cuts_add);
         self.fillets.set_session(fillets.0, fillets.1);

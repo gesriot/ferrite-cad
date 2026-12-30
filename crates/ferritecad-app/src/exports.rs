@@ -235,6 +235,7 @@ pub(crate) enum ExportStatus {
         views: usize,
         bytes: usize,
         missing: usize,
+        missing_dimensions: usize,
     },
     /// A published STEP file with its unit and any omitted Bodies.
     WroteStep {
@@ -314,13 +315,21 @@ impl ExportStatus {
                 views,
                 bytes,
                 missing,
+                missing_dimensions,
             } => {
-                let warning = if *missing == 0 {
+                let warning = if *missing_dimensions > 0 {
+                    format!(" – {missing_dimensions} missing dimensions")
+                } else if *missing == 0 {
                     String::new()
                 } else {
                     format!(" – {missing} missing STEP definitions")
                 };
-                format!("Exported SVG {destination} ({views} views, {bytes} bytes){warning}")
+                let format = if destination.to_ascii_lowercase().ends_with(".pdf") {
+                    "PDF"
+                } else {
+                    "SVG"
+                };
+                format!("Exported {format} {destination} ({views} views, {bytes} bytes){warning}")
             }
             Self::WroteStep {
                 destination,

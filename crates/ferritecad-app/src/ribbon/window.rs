@@ -633,6 +633,14 @@ pub(crate) fn top<'a>(
         keys::dismiss(ui.ctx());
     }
     choose_dxf(ui.ctx(), a, chosen);
+    if view.sections.sketch.sheet.tabs(
+        ui,
+        view.scene.edit_source,
+        !view.sections.sketch.active() && !view.sections.creating,
+    ) {
+        keys::dismiss(ui.ctx());
+        return None;
+    }
     let editing = view.sections.sketch.viewport.active();
     if keys::open(ui.ctx()) && !keys::searching(ui.ctx()) {
         let binding = |c: Command| (c.key, c.name);

@@ -84,6 +84,32 @@ See [expressions and parameters](expressions.md).
 Print at 100% to keep the specified scale. See the [drawing command](cli.md#export-a-drawing)
 for the same options on the command line.
 
+## Dimension a saved sheet
+
+For an editable document without a sheet, choose **Create sheet** after
+**Preview**. Enter the part title and choose **Save sheet**. Switching back
+to **3D model** before saving discards the preview. Save the document to
+keep **Sheet 1** with the part. **File** → **Drawing…** remains available
+for a quick SVG with separate settings.
+
+- **Auto** places overall sizes and hole callouts. Running it again keeps
+  manual dimensions. A dimension becomes manual when you move it.
+- Choose **Length** and click an edge. For **Diameter** or **Radius** pick
+  a circle. For **Hole / thread** pick the bore or threaded wall. Click the
+  sheet to place the label. **Esc** cancels the current tool.
+- For **Distance** pick two parallel edges, two centres or an edge and
+  a centre in one view. For **Angle** pick two straight edges. Click to
+  place the dimension.
+- Choose **Select** and drag the number to move it. Click a number and
+  choose **Delete** to remove it. Use the document's **Undo** and **Redo**
+  commands to step through changes.
+
+After editing the part, return to **Sheet 1**. Changed readings appear
+in blue. Red **? MISSING** marks a reference that no longer resolves.
+Delete the mark and pick the correct support again. Check material, mass
+and units in the title block, then choose **PDF…** or **SVG…** to export
+the current sheet. **Fit**, **150%** and **200%** affect the display only.
+
 ## Import a STEP part
 
 Choose **Import STEP…** above Model. With a document open, choose **Current model**

@@ -6,6 +6,7 @@ use egui::{Event, Key, Modifiers, Rect};
 use std::fs;
 
 mod capture;
+mod drawing;
 mod geometry;
 
 const SIZE: (u32, u32) = (1792, 960);
@@ -82,6 +83,7 @@ impl Lesson {
             .set_can_create(can_create(&w.creates, &loads, &self.exports, &w.sessions));
         let apply = numeric::can_apply(&w.creates, &loads, &self.exports, &w.sessions);
         w.creates.sketch.set_model_apply(apply);
+        w.creates.sketch.sheet.inspect(&w.sessions, &self.frame.ctx);
         if w.creates.sketch.viewport.needs_face_extent() {
             w.creates
                 .sketch
@@ -101,6 +103,19 @@ impl Lesson {
         let w = &mut self.frame.window;
         let c = answers.chosen;
         assert_eq!(c.tool_refusal, None);
+        if c.undo_document || c.redo_document {
+            let (address, path) = w
+                .sessions
+                .begin_move(c.undo_document)
+                .expect("history entry");
+            let (tx, rx) = mpsc::channel();
+            w.sessions.draw_staged(address, move |result| {
+                tx.send(result).expect("history sender")
+            });
+            let scene = rx.recv().expect("history reply").expect("scene");
+            self.frame.snapshot = install(w, &path, scene, sessions::Bind::Staged);
+            assert!(w.sessions.finish_scene(address, Ok(())));
+        }
         if c.new_document {
             assert!(open_new(
                 &mut w.tabs,
