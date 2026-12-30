@@ -19,8 +19,9 @@ list is separate from the tabs offered by **Reopen** and from crash recovery.
 The top row holds **File**, the quick document commands and the document tabs.
 Under it, **Model**, **Inspect** and **View** switch the row of commands.
 **Sketch** appears and opens by itself while you edit a drawing. Hover over an
-icon for its name, purpose and key. A narrow window shows some groups as icons
-only. **Model** on the left lists Body history, planes and free sketches.
+icon for its name, purpose and key. In a narrow window, some groups show
+only icons or fold into menus. Click the group name to see its commands.
+**Model** on the left lists Body history, planes and free sketches.
 The right panel shows the part size, body count and mass when available.
 The dimensions span the displayed meshes along X, Y and Z, including hidden
 bodies. Expand **Visibility** to select or hide a definition. Select a row
@@ -290,8 +291,8 @@ shortcuts** or press **?** for the list.
 
 | Context | Keys |
 | --- | --- |
-| Model | E Extrude, R Revolve, F Fillet, H Hole, M Move, C Chamfer |
-| Sketch | L Line, R Rectangle, C Circle, A three-point arc, D Distance, T Trim, O Offset, X Construction |
+| Model | E Extrude, R Revolve, F Fillet, H Hole, M Move, C Chamfer, Q Move faces |
+| Sketch | L Line, R Rectangle, C Circle, A 3-point arc, D Distance, T Trim, O Offset, X Construction |
 
 Select the same geometry you would use with the corresponding button.
 While sketching, A and O operate on the sketch. Shift+A and Shift+O
@@ -328,17 +329,17 @@ focused field edit its text.
 
 Each definition row has its own visibility control when geometry is available.
 Hiding the selected definition clears its selection. Hidden geometry has no
-pixels, hits or framing bounds, but its row stays accessible. **Undo visibility**
-restores the previous arrangement once. Visibility and view commands do not enter
+pixels, hits or framing bounds, but its row stays accessible. **View** → **Restore**
+brings back the previous arrangement once. Visibility and view commands do not enter
 document Undo or change exports. An imported definition that cannot be meshed
 shows the stored finding and current reason in the right panel, with no geometry to hide
 or frame. An empty native Body is shown as empty.
 
 ## Look inside a solid
 
-1. Choose **Section** beside **Iso**. The first cut crosses the middle of
-   the visible model, parallel to XY. Try **Iso (7)** to see the wall of
-   a closed Shell or the bottom of a blind hole.
+1. Choose **Inspect** → **Section**. The first cut crosses the middle of
+   the visible model, parallel to XY. Press **7** to see the wall
+   of a closed Shell or the bottom of a blind hole.
 2. Choose **XY**, **XZ** or **YZ**, or use a datum from the document.
    To use a face, click a planar face and choose **Selected face**.
    A datum or face starts at zero offset. A STEP face sets a fixed plane at

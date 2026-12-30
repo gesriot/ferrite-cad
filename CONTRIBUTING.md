@@ -117,6 +117,23 @@ the variables.
 CI runs the stub suite and the native suite on Linux, macOS and Windows. A
 pull request is merged only when every workflow is green on all three.
 
+### Refresh the First parts pictures
+
+With the native paths above and a graphics adapter, run
+`python3 tools/first-parts.py` from the repository root. It builds both
+executables, runs the tutorial tests off screen and writes the PNGs in
+`docs/images`. On macOS it uses the memory guard. Exit 125 means the run
+was stopped. Check the log before trying again.
+
+Each numbered line in [First parts](docs/first-parts/box.md) starts with
+one action. Keep its control name in bold and literal inputs in backticks.
+Use **Choose** for ribbon commands (full names), **Click** for visible
+text, **Switch** for tabs and **Select** for tree rows. **Pick** names
+a face and **Place** uses a coordinate pair in the active plane. **Set**
+includes the field label and both values. **Press** sends a key. **Save**
+and **Write** supply the paths requested by the system dialogs. An image
+on its own line captures the window at that step.
+
 ## Pull requests
 
 - Branch from the current `origin/main`, with the branch name the task gives.

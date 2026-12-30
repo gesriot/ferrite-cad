@@ -5,9 +5,10 @@
 Choose **Open…** to work on an existing `.fcad`. The tab and the window title show its
 file name. To start a model, choose **New…**, select **Empty document** or
 **Sample plate (a template with a fixed shape)**, then choose **Create document**. A new tab appears
-only after its model can be shown. It starts as *Untitled*, with an asterisk even if
-empty. Its first save asks for a destination. The sample takes width, depth and
-height in millimetres. Empty starts without the sample geometry.
+only after its model can be shown. It starts with a numbered name such as
+*Untitled 1* and an asterisk. Its first save asks for a destination. The
+sample takes width, depth and height in millimetres. Empty starts without
+the sample geometry.
 
 A new or opened tab does not replace the document you were working on. Opening a second
 file, cancelling a file chooser or failing to load a candidate leaves the first model
@@ -65,8 +66,9 @@ For what closing a dirty document asks, see [close a tab](unfinished-work.md#clo
 STEP, STL and FBX use the accepted working snapshot, including unsaved edits.
 Camera position, visibility and unfinished form fields do not change the output.
 [STEP](import-export.md#export-step) writes shown Bodies and imported assemblies as
-exact geometry. FBX includes definitions and placements. STL takes one native Body,
-identified by UUID when several are available.
+exact geometry. FBX includes definitions and placements. In **File** → **Export STL…**,
+select one or more native Bodies. For several Bodies, choose separate files
+or a single combined mesh.
 STL reports the Body, triangle count and byte size. Its default deflections are
 0.01 mm and 0.5 radians. FBX reports nodes, geometries, materials and bytes. If
 a definition has no exportable geometry, the FBX report identifies the omitted
