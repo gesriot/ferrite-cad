@@ -290,19 +290,25 @@ impl Sessions {
 
     /// What the window says about the crash copy of the open document, when there
     /// is something to say. Never says written while it is being written or failed.
-    pub(crate) fn recovery_line(&self) -> Option<String> {
+    pub(crate) fn recovery_line(&self) -> Option<(String, Option<String>)> {
         let status = self.recorder.as_ref()?.status();
         match status {
             ferritecad_jobs::RecoveryStatus::Off => None,
             ferritecad_jobs::RecoveryStatus::Writing => {
-                Some("Recovery copy: writing the newest change…".to_owned())
+                Some(("Recovery copy: writing the newest change…".to_owned(), None))
             }
-            ferritecad_jobs::RecoveryStatus::Written { unix_ms } => Some(format!(
-                "Recovery copy written {}.",
-                ferritecad_jobs::format_utc(unix_ms)
-            )),
-            ferritecad_jobs::RecoveryStatus::Failed(message) => Some(format!(
-                "Recovery copy could not be written: {message}. The document is unchanged and Save still works."
+            ferritecad_jobs::RecoveryStatus::Written { unix_ms } => {
+                let date = crate::dates::Date::new(unix_ms, crate::dates::now());
+                Some((
+                    format!("Recovery copy written {}.", date.short),
+                    Some(date.exact),
+                ))
+            }
+            ferritecad_jobs::RecoveryStatus::Failed(message) => Some((
+                format!(
+                    "Recovery copy could not be written: {message}. The document is unchanged and Save still works."
+                ),
+                None,
             )),
         }
     }

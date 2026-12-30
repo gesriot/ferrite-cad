@@ -128,6 +128,7 @@ fn rows(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen, menu
         ui.weak("Opened and saved files will appear here.");
         return;
     }
+    let now = crate::dates::now();
     ui.add_enabled_ui(enabled, |ui| {
         for entry in entries {
             let name = line(entry.path.file_name().unwrap_or_default().as_ref());
@@ -135,7 +136,8 @@ fn rows(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen, menu
             let full = line(&entry.path);
             let response = ui.add_sized([ui.available_width(), 42.], Button::new("").frame(false));
             let bounds = response.rect.shrink2(vec2(6., 2.));
-            let split = bounds.right() - 82.;
+            let date = crate::dates::Date::new(entry.used_ms, now);
+            let split = bounds.right() - 122.;
             let mut label = |rect, text| {
                 ui.new_child(
                     egui::UiBuilder::new()
@@ -153,13 +155,16 @@ fn rows(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen, menu
                     egui::pos2(split + 6., bounds.top()),
                     egui::pos2(bounds.right(), bounds.center().y),
                 ),
-                RichText::new(entry.date()).size(12.),
+                RichText::new(date.short).size(12.),
             );
             label(
                 egui::Rect::from_min_max(bounds.left_center(), bounds.max),
                 RichText::new(folder).size(12.),
             );
-            if response.on_hover_text(full).clicked() {
+            if response
+                .on_hover_text(format!("{full}\n{}", date.exact))
+                .clicked()
+            {
                 chosen.recent = Some(entry.path.clone());
                 if menu {
                     ui.close();
@@ -181,7 +186,7 @@ pub(crate) fn file_menu(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &
 pub(crate) fn recent_files(ui: &mut Ui, entries: &[Entry], enabled: bool, chosen: &mut Chosen) {
     ui.add_space(4.);
     ui.heading(RichText::new("Recent files").strong());
-    ui.label("Last used (UTC)");
+    ui.label("Last used");
     ui.add_space(8.);
     egui::ScrollArea::vertical().show(ui, |ui| rows(ui, entries, enabled, chosen, false));
 }

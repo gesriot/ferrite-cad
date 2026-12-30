@@ -14,12 +14,13 @@ pub const DELETE_RECOVERY: &str = "Delete…";
 pub const LATER: &str = "Later";
 
 /// One copy a person may recover, in the words they read.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct RecoveryOffer<'a> {
     /// What the document was called. Never a path.
     pub name: &'a str,
     /// When the copy was confirmed written, as a person reads a time.
-    pub written: &'a str,
+    pub written: String,
+    pub exact: String,
 }
 
 /// What the section shows this frame.
@@ -36,6 +37,7 @@ pub struct RecoveryPanel<'a> {
     pub outcome: Option<&'a str>,
     /// The open document's own crash copy: written, being written, or failed.
     pub line: Option<&'a str>,
+    pub exact: Option<&'a str>,
 }
 
 /// What was pressed.
@@ -66,7 +68,8 @@ pub fn recovery_panel(ui: &mut egui::Ui, panel: RecoveryPanel<'_>) -> RecoveryCh
         }
         for (index, offer) in panel.offers.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("{} – copy written {}", offer.name, offer.written));
+                ui.label(format!("{} – copy written {}", offer.name, offer.written))
+                    .on_hover_text(&offer.exact);
                 if ui
                     .add_enabled(panel.can_act, egui::Button::new(RECOVER))
                     .clicked()
@@ -92,7 +95,10 @@ pub fn recovery_panel(ui: &mut egui::Ui, panel: RecoveryPanel<'_>) -> RecoveryCh
         ui.add(egui::Label::new(outcome).wrap());
     }
     if let Some(line) = panel.line {
-        ui.add(egui::Label::new(line).wrap());
+        let label = ui.add(egui::Label::new(line).wrap());
+        if let Some(time) = panel.exact {
+            label.on_hover_text(time);
+        }
     }
     choice
 }
@@ -144,11 +150,13 @@ mod tests {
         let offers = [
             RecoveryOffer {
                 name: "plate.fcad",
-                written: "2026-10-08 07:12:33 UTC",
+                written: "yesterday".into(),
+                exact: "8 October 2026 at 07:12:33".into(),
             },
             RecoveryOffer {
                 name: "Untitled",
-                written: "2026-10-08 07:13:00 UTC",
+                written: "yesterday".into(),
+                exact: "8 October 2026 at 07:13:00".into(),
             },
         ];
         let refused = vec!["A recovery copy could not be read.".to_owned()];
@@ -158,7 +166,8 @@ mod tests {
                 refused: &refused,
                 can_act,
                 outcome: None,
-                line: Some("Recovery copy written 2026-10-08 07:14:00 UTC"),
+                line: Some("Recovery copy written yesterday."),
+                exact: Some("8 October 2026 at 07:14:00"),
             };
             let context = egui::Context::default();
             let mut output = context.run_ui(egui::RawInput::default(), |ui| {
