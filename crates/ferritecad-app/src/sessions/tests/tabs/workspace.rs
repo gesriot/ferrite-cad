@@ -320,10 +320,9 @@ fn actions_on_a_document_with_both_sweeps_offer_no_separate_numeric_editor() {
     let ctx = egui::Context::default();
     let out = settle(&mut w, &ctx, (1280., 1400.), 1., QUIET).out;
     let labels = crate::sketch_mode::tests::widgets::text(&out);
-    assert!(
-        labels.iter().any(|label| label == "Parameters"),
-        "{labels:?}"
-    );
+    // The table is the one place for numbers. Its icon may stand without a name.
+    let table = egui::Id::new(("top button", "Parameters…"));
+    assert!(ctx.data(|d| d.get_temp::<egui::Rect>(table).is_some()));
     let retired: Vec<_> = labels
         .iter()
         .filter(|label| {

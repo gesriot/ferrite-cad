@@ -102,11 +102,12 @@ impl Form {
                 let Ok(row) = MetricSize::get(*size) else {
                     return;
                 };
-                egui::ComboBox::from_label("Pitch (mm)")
-                    .selected_text(pitch.to_string())
+                // The pitch belongs to the metric designation in any document.
+                egui::ComboBox::from_label("Pitch")
+                    .selected_text(format!("{pitch} mm"))
                     .show_ui(ui, |ui| {
                         for &(p, _) in row.taps {
-                            ui.selectable_value(pitch, p, p.to_string());
+                            ui.selectable_value(pitch, p, format!("{p} mm"));
                         }
                     });
             }

@@ -402,6 +402,7 @@ fn view_commands(ui: &mut Ui, a: Activity<'_>, chosen: &mut Chosen) {
     row.max.x -= 90.;
     strip(
         &mut ui.new_child(egui::UiBuilder::new().max_rect(row)),
+        0,
         views(),
         |mut c| {
             if c.icon == Projection {
@@ -524,6 +525,7 @@ fn inspect(
     let readout = nav.and_then(|n| n.readout.as_deref());
     strip(
         ui,
+        0,
         inspections(),
         |c| c,
         |ui, c, tile| {
