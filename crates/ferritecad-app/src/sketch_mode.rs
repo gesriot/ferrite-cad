@@ -16,6 +16,7 @@ mod patterns;
 mod point_line;
 mod prediction;
 mod projections;
+pub(crate) mod repairs;
 mod rules;
 pub(crate) use geometry::{curve_distance, projected, screen, trace};
 pub(crate) use rules::handles;
@@ -49,6 +50,8 @@ pub(crate) struct Editor {
     version: Option<DocumentVersion>,
     pending: Option<EditRequest>,
     look: bool,
+    repair: repairs::Cache,
+    zoom_repair: Option<ferritecad_eval::ProfileMark>,
     gesture: Option<drag::Gesture>,
     deferred: std::collections::VecDeque<drag::Input>,
     snapping: snapping::Snapping,
@@ -280,6 +283,11 @@ impl Editor {
     }
 
     pub(crate) fn look(&mut self, input: &mut ferritecad_ui::ViewportInput) {
+        if let Some(mark) = self.zoom_repair.take()
+            && let Some(plane) = self.draft.as_ref().and_then(Draft::frame)
+        {
+            repairs::zoom(input, plane, mark);
+        }
         if !std::mem::take(&mut self.look) {
             return;
         }
@@ -612,6 +620,12 @@ impl Editor {
                 self.rectangle_fields = None;
                 if let Some(prompt) = draft.prompt() {
                     ui.label(prompt);
+                }
+                if draft.tool == Tool::Select
+                    && let Some(mark) = self.repair.locate(&draft.state.curves)
+                    && repairs::link(ui, mark, draft.units)
+                {
+                    self.zoom_repair = Some(mark);
                 }
                 constraint_panel::controls(ui, draft, &mut self.value_field);
                 false

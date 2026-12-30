@@ -287,6 +287,14 @@ difference from its start angle to its end angle. Nested circles produce an anal
 annulus with a genuine hole. Use [Extrude or Revolve](extrude-and-revolve.md#sketch-regions)
 on the finished sketch to create a solid.
 
+In **Select**, look for orange rings at both free ends and the distance
+between them in the drawing units. Click **Open ends** to face the plane
+and frame the gap. A branch marks the joint where a tail starts. Two
+crossing lines have a marker at their intersection. Trim the extra segment
+or make it construction geometry. On a saved drawing, select the sketch
+in Model and click the same link under **Details**. Zooming leaves the
+sketch and its Undo history intact.
+
 ## Finish, Cancel and Undo
 
 **Undo** and **Redo** operate on the draft while the form is open. **Finish** submits

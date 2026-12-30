@@ -43,6 +43,7 @@ use ferritecad_types::{ObjectId, StableEntityId};
 /// saw, and the compiler is what stops it being written rather than a test.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SketchPresentation {
+    pub(crate) repair: Option<crate::ProfileMark>,
     /// The document's word for this sketch.
     sketch: ObjectId,
     /// Where the sketch actually sits, after its datum's placement was read.
@@ -66,6 +67,7 @@ impl SketchPresentation {
         evaluated: &ExpandedSketch<'_>,
     ) -> ferritecad_types::Result<Self> {
         Ok(Self {
+            repair: None,
             sketch,
             plane,
             curves: evaluated
@@ -91,6 +93,11 @@ impl SketchPresentation {
                 })
                 .collect::<ferritecad_types::Result<_>>()?,
         })
+    }
+
+    /// A repair marker in the same solved coordinates as the strokes.
+    pub fn repair(&self) -> Option<crate::ProfileMark> {
+        self.repair
     }
 
     /// The sketch this drawing belongs to.
