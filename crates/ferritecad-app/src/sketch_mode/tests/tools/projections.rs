@@ -534,7 +534,7 @@ fn projected_boundary_guides_trim_extend_and_offset() -> Result<()> {
         click(&mut w, point(6., end), false);
         ui.press(&mut w, tool, false);
         click(&mut w, point(6., at), false);
-        assert!(draft(&w).message.is_empty(), "{}", draft(&w).message);
+        assert_eq!(draft(&w).message, "Removed: Vertical on Line 2");
         step(&mut w, &mut ui);
         let G::Line { end, .. } = draft(&w).state.curves[1].geometry else {
             panic!("line")

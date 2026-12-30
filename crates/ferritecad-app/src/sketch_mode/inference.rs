@@ -54,7 +54,9 @@ struct Cue {
 #[derive(Default, Debug)]
 pub(super) struct Inference {
     pub disabled: bool,
+    pub at: Option<[f64; 2]>,
     first: Option<Hit>,
+    second: Option<Hit>,
     cue: Cue,
 }
 
@@ -67,6 +69,7 @@ fn distance(a: Point2, b: Point2) -> f64 {
 
 impl Inference {
     pub fn clear(&mut self) {
+        self.at = None;
         self.cue = Cue::default();
     }
     pub fn label(&self) -> String {
@@ -220,6 +223,17 @@ impl Inference {
                 }
             }
         }
+        if d.tool == Tool::CenterArc
+            && let Some(Pending::Arc {
+                first,
+                second: Some(second),
+            }) = d.pending
+            && (distance(first, p) - distance(first, second)).abs() > 1e-7
+        {
+            // The final pick gives only a direction if it is off the rim.
+            self.cue.hit = None;
+            return point;
+        }
         let Some(a) = anchor else {
             return p;
         };
@@ -240,7 +254,8 @@ impl Inference {
                 y: a.y + k * v,
             };
             let error = pixels(q);
-            if error < limit && distance(p, q) < l * 0.08 {
+            let contact = matches!(dir, Direction::Tangent(_)) && !grid && error < 1e-6;
+            if (error < limit || contact) && distance(p, q) < l * 0.08 {
                 limit = error;
                 self.cue.direction = Some(dir);
                 return Some(q);
@@ -257,7 +272,9 @@ impl Inference {
                     snapped = align(-v, u, Direction::Perpendicular(c.id)).or(snapped);
                 }
                 G::Circle { center, radius } | G::Arc { center, radius, .. }
-                    if (distance(center, a) - radius).abs() < 1e-7 =>
+                    if (distance(center, a) - radius).abs() < 1e-7
+                        && !self.cue.continuing
+                        && matches!(self.first, Some(Hit::On(id) | Hit::Joint(P { curve: id, .. })) if c.id == id) =>
                 {
                     let (u, v) = delta(center, a);
                     snapped = align(-v, u, Direction::Tangent(c.id)).or(snapped);
@@ -293,21 +310,24 @@ impl Inference {
         }
         if d.pending.is_none() {
             self.first = self.cue.hit;
+            self.second = None;
+        } else if matches!(d.pending, Some(Pending::Arc { second: None, .. })) {
+            self.second = self.cue.hit;
         }
-        let (first, cue) = (self.first, self.cue);
+        let (first, second, cue) = (self.first, self.second, self.cue);
         if d.tool != Tool::Point
             && (d.pending.is_none() || matches!(d.pending, Some(Pending::Arc { second: None, .. })))
         {
             d.click(p);
         } else if d.defer(d.state.curves.len() + 4, d.state.constraints.len() + 5) {
-            d.edit_later(move |d| place(d, p, first, cue));
+            d.edit_later(move |d| place(d, p, first, second, cue));
         } else {
-            place(d, p, first, cue);
+            place(d, p, first, second, cue);
         }
     }
 }
 
-fn place(d: &mut Draft, p: Point2, first: Option<Hit>, cue: Cue) {
+fn place(d: &mut Draft, p: Point2, first: Option<Hit>, second: Option<Hit>, cue: Cue) {
     let before = d.state.curves.len();
     let old = d.state.constraints.len();
     d.click(p);
@@ -326,22 +346,33 @@ fn place(d: &mut Draft, p: Point2, first: Option<Hit>, cue: Cue) {
     }
     let a = P::new(id, S::Start);
     let b = P::new(id, S::End);
+    let tangent = matches!(cue.direction, Some(Direction::Tangent(_)));
     if !cue.continuing
+        && !tangent
         && let Some(hit) = first
     {
         let selector = match d.tool {
             Tool::Circle | Tool::CenterArc => S::Center,
             Tool::Point => S::At,
-            Tool::ThreePointArc if matches!(hit, Hit::Joint(_)) => return,
             _ => S::Start,
         };
         propose(d, hit.rule(P::new(id, selector)));
     }
+    if d.tool == Tool::CenterArc
+        && let Some(hit) = second
+    {
+        propose(d, hit.rule(a));
+    }
+    let end = match d.tool {
+        Tool::ThreePointArc => second,
+        Tool::CenterArc | Tool::Line => cue.hit,
+        _ => None,
+    };
+    if let Some(hit) = end {
+        propose(d, hit.rule(b));
+    }
     if d.tool != Tool::Line {
         return;
-    }
-    if let Some(hit) = cue.hit {
-        propose(d, hit.rule(b));
     }
     let line = segment(id);
     if let Some(dir) = cue.direction {
@@ -358,12 +389,39 @@ fn place(d: &mut Draft, p: Point2, first: Option<Hit>, cue: Cue) {
                     a: segment(other),
                     b: line,
                 },
-                Direction::Tangent(other) => R::Tangent(Touch::Curves {
-                    curve_a: other,
-                    curve_b: id,
-                }),
+                Direction::Tangent(other) => match first {
+                    Some(Hit::Joint(endpoint)) => R::Tangent(Touch::Ends { a: endpoint, b: a }),
+                    _ => R::Tangent(Touch::Curves {
+                        curve_a: other,
+                        curve_b: id,
+                    }),
+                },
             },
         );
+    }
+    if let (Some(Direction::Tangent(other)), Some(Hit::On(_))) = (cue.direction, first) {
+        // Point-on-circle and tangent have dependent derivatives at contact.
+        // Keep the contact at the line start with the normal through the centre.
+        if d.state.constraints[old..]
+            .iter()
+            .any(|c| matches!(c.rule, R::Tangent(_)))
+        {
+            propose(
+                d,
+                R::Perpendicular {
+                    a: Segment::new(P::new(other, S::Center), a),
+                    b: line,
+                },
+            );
+        } else {
+            propose(
+                d,
+                R::PointOnCurve {
+                    point: a,
+                    curve: other,
+                },
+            );
+        }
     }
     if let Some(n) = cue.length
         && let Ok(distance) = Expression::constant(n)

@@ -93,6 +93,47 @@ fn nine_grid_clicks_keep_the_steps_axial_when_a_radius_changes() {
     );
     assert!((end.x - start.x).abs() < 1e-7);
     assert!(d.changes().is_ok());
+    if ferritecad_occt::is_available() {
+        check_shaft(d);
+    }
+}
+
+// The two remaining freedoms translate the whole drawing. Use the closing
+// line as the axis so the check works at any position on the sketch plane.
+fn check_shaft(d: &Draft) {
+    use ferritecad_kernel::{
+        GeometryKernel, PlanarPoint, RevolveAxis, RevolveRequest, RevolveTurn,
+    };
+    let sketch = Sketch {
+        plane: d.planes[d.plane].id,
+        curves: d.state.curves.clone(),
+        constraints: d.state.constraints.clone(),
+    };
+    let profile =
+        ferritecad_eval::profile_from_sketch(&sketch, d.sketch, d.frame().expect("plane"))
+            .and_then(|drawing| drawing.profile)
+            .expect("closed shaft");
+    let G::Line { start, end } = d.state.curves[7].geometry else {
+        panic!("axis")
+    };
+    let axis = RevolveAxis::Line {
+        start: PlanarPoint::new(start.x, start.y).expect("start"),
+        end: PlanarPoint::new(end.x, end.y).expect("end"),
+    };
+    let mut kernel = ferritecad_occt::OcctKernel::new().expect("kernel");
+    let request = RevolveRequest::new(profile, axis, RevolveTurn::Full);
+    let shape = kernel
+        .revolve(&request, &Default::default())
+        .expect("shaft")
+        .shape;
+    let (faces, volume) = kernel.shape_stats(shape).expect("shaft stats");
+    kernel.release(shape);
+    let expected = std::f64::consts::PI * (100. * 20. + 256. * 25. + 441. * 15.);
+    assert_eq!(faces, 7);
+    assert!(
+        (volume - expected).abs() <= expected * 1e-7,
+        "{volume} vs {expected}"
+    );
 }
 
 #[test]
@@ -164,6 +205,16 @@ fn inference_shows_the_neighbour_relation_before_the_click() {
         );
         draw(&mut e, &cam, point(x, y), true);
         let d = e.draft.as_ref().expect("draft");
+        if word == "Tangent" {
+            assert!(
+                d.state
+                    .constraints
+                    .iter()
+                    .any(|c| matches!(c.rule, R::Perpendicular { .. })),
+                "{:?}",
+                d.state.constraints
+            );
+        }
         assert!(
             d.state.constraints.iter().any(|c| matches!(
                 (&c.rule, word),
@@ -175,4 +226,43 @@ fn inference_shows_the_neighbour_relation_before_the_click() {
             d.state.constraints
         );
     }
+}
+
+#[test]
+fn a_line_joining_two_fixed_points_skips_the_redundant_direction() {
+    if !ferritecad_eval::solver_available() {
+        return;
+    }
+    let cam = camera(SketchPlane::world_xy(), Projection::Orthographic);
+    let mut e = editor();
+    let d = e.draft.as_mut().expect("draft");
+    let endpoints = [point(2., 3.), point(2., 14.)];
+    for at in endpoints {
+        let c = curve(G::Point { at });
+        d.state.constraints.push(SketchConstraint {
+            id: StableEntityId::new(),
+            rule: R::Fixed {
+                point: SketchPointRef::new(c.id, S::At),
+                x: ferritecad_document::Expression::constant(at.x).expect("x"),
+                y: ferritecad_document::Expression::constant(at.y).expect("y"),
+            },
+        });
+        d.state.curves.push(c);
+    }
+    let before = d.state.clone();
+    draw(&mut e, &cam, endpoints[0], true);
+    draw(&mut e, &cam, endpoints[1], false);
+    assert!(e.inference.label().contains("Vertical"));
+    draw(&mut e, &cam, endpoints[1], true);
+    let d = e.draft.as_ref().expect("draft");
+    assert_eq!(&d.state.curves[..2], before.curves);
+    assert_eq!(d.state.constraints.len(), 4, "{:?}", d.state.constraints);
+    assert!(
+        d.state.constraints[2..]
+            .iter()
+            .all(|c| matches!(c.rule, R::Coincident { .. }))
+    );
+    let report = d.state.report.as_ref().expect("solution");
+    assert!(report.redundant().is_empty());
+    assert_eq!(report.degrees_of_freedom(), 0);
 }

@@ -426,6 +426,7 @@ impl Editor {
             _ => None,
         };
         let (point, snapped) = self.snapping.resolve(point, object, anchor, camera, plane);
+        self.inference.at = Some(at);
         let resolved = self.inference.resolve(
             draft,
             camera,

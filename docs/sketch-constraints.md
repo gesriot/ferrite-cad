@@ -1270,7 +1270,6 @@ measurement is unavailable. It cannot be used in a formula.
 
 See [the storage decision](decisions/0052-reference-dimensions.md).
 
-
 ## Rules while drawing
 
 With PlaneGCS, watch the cue beside the pointer before placing geometry.

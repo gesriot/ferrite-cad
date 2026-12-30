@@ -189,7 +189,13 @@ impl super::Editor {
         if self.active() {
             if let WindowEvent::ModifiersChanged(mods) = event {
                 let mods = mods.state();
-                self.inference.disabled = mods.control_key() || mods.super_key();
+                let disabled = mods.control_key() || mods.super_key();
+                if self.inference.disabled != disabled {
+                    self.inference.disabled = disabled;
+                    if let Some(at) = self.inference.at {
+                        self.pointer(input.camera(), at, false, false);
+                    }
+                }
                 input.request_redraw();
             }
             if matches!(event, WindowEvent::Focused(false)) {
