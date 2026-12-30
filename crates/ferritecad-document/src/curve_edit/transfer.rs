@@ -158,6 +158,7 @@ pub(super) fn map_points(rule: &mut Rule, remap: impl Fn(&mut Point) -> Option<(
         Rule::PointLineDistance { point, .. } | Rule::PointOnCurve { point, .. } => remap(point)?,
         Rule::Radius { .. }
         | Rule::RadiusDifference { .. }
+        | Rule::Pattern { .. }
         | Rule::Tangent(SketchTangency::Curves { .. }) => {}
     }
     Some(())

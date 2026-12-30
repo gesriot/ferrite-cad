@@ -217,6 +217,15 @@ pub(super) fn pattern_detail(
     if let Some((label, value, unit)) = pattern_measure(p, meta) {
         words.push_str(&format!(", {label} {value} {unit}"));
     }
+    if let Some(rows) = p.rows() {
+        let unit = meta.display_length_unit;
+        words.push_str(&format!(
+            ", {} rows at {} {}",
+            rows.count.value(),
+            crate::json::display_value(rows.spacing_mm.value(), unit),
+            unit.symbol()
+        ));
+    }
     words
 }
 

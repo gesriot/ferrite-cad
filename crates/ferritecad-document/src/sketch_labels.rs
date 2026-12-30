@@ -154,6 +154,7 @@ impl SketchLabels {
                     self.curve(curve)
                 )
             }
+            Pattern { ref pattern } => pattern.label(),
             DirectedAngle { a, b, ref angle } => format!(
                 "Directed angle {} from {} to {}",
                 self.units.angle(angle.value()),

@@ -1200,11 +1200,25 @@ fn run<K: GeometryKernel + ?Sized>(
 
                 ObjectPayload::Hole(h) => {
                     let (mut request, key) = hole::resolve(*id, h, state, &scoped)?;
-                    if !source.feature(kernel, &scoped, key, *id, state, events)? {
+                    let restored = source.feature(kernel, &scoped, key, *id, state, events)?;
+                    if !restored || repeated.contains(id) {
+                        hole::profile(h, &mut request, kernel)?;
+                    }
+                    if !restored {
                         hole::cut(*id, h, &mut request, state, &scoped, kernel)?;
                         if let Source::Sidecar(cache) = &mut source {
                             store(kernel, cache, key, *id, state, events);
                         }
+                    }
+                    if repeated.contains(id) {
+                        tools.insert(
+                            *id,
+                            (
+                                key,
+                                ferritecad_kernel::BooleanKind::Cut,
+                                pattern::Tool::Hole(request),
+                            ),
+                        );
                     }
                     state.keys.insert(*id, key);
                 }
